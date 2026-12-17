@@ -37,3 +37,30 @@ to the system. This is path compatibility, **not** a security sandbox.
 Do **not** run the binary without arguments against your usual home or use
 `just install` for testing. Herdr Core is an external program, not built or
 updated by these recipes.
+
+## Optional local push guard and worktrees
+
+Review `lefthook.yml` and `scripts/repo-hooks/`, then run `just test-hooks`
+(local scratch Git repositories only). `just install-hooks` explicitly installs
+snapshots of the launcher and config in the common Git directory's `hooks/`
+as `pre-push` and `herdr-pre-push.yml`. This affects **all linked worktrees**,
+including branches predating this tooling. Installation refuses conflicting
+hooks and custom `core.hooksPath` settings. For removal or replacement inspect
+those two files and remove only the copies you installed.
+
+Push from the dev shell (Lefthook 2 must be on PATH). The guard rejects any
+update to the remote branches `main` and `master`, including refspecs, force
+pushes and deletions. It is a local reminder, not access control: `--no-verify`
+can bypass it. Use a topic branch and target the fork, not upstream.
+
+Worktrunk is optional. Use your host `wt` with `pre-start` support. From the
+trusted starting checkout, inspect `wt hook show` and `.config/wt.toml`. The
+only project command is `bash scripts/repo-hooks/setup.sh` (same shared install
+as above). Run `wt switch --create my-topic --base master` from the dev shell
+once the foundation is on `master`; until then use the stack tip as the base.
+Review the approval prompt before allowing the hook. If you want persistent
+approval, review **all** commands with `wt config approvals list` on recent
+versions, then use `wt config approvals add` interactively. Trust is keyed to
+command text, not the contents of the scripts: review the target checkout too.
+Direnv approval and `just setup` remain separate per worktree. Plain Git
+worktrees don't run Worktrunk hooks.

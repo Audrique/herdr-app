@@ -8,6 +8,16 @@ setup:
     git submodule update --init --depth 1 -- vendor/ghostty
     bun install --frozen-lockfile
 
+# Opt in after reviewing the shared pre-push hook.
+[unix]
+install-hooks:
+    bash scripts/repo-hooks/setup.sh
+
+# Exercise real pushes against a temporary local bare repository only.
+[unix]
+test-hooks:
+    bash scripts/repo-hooks/test.sh
+
 notes-clip scene version="":
     bun scripts/notes-media.ts clip "{{scene}}" "{{version}}"
 
