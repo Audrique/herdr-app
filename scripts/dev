@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Open the debug build on this desktop. Everything in the throwaway session
+# (including its terminals) is removed when the window closes or on Ctrl-C.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/isolated.sh
+
+[[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] || fail 'dev needs a desktop display; use scripts/smoke for headless testing.'
+# Preserve access to the display before replacing HOME and XDG_RUNTIME_DIR.
+if [[ -n ${WAYLAND_DISPLAY:-} && $WAYLAND_DISPLAY != /* ]]; then
+  export WAYLAND_DISPLAY=${XDG_RUNTIME_DIR:?Wayland needs XDG_RUNTIME_DIR}/$WAYLAND_DISPLAY
+fi
+if [[ -z ${XAUTHORITY:-} && -f $HOME/.Xauthority ]]; then export XAUTHORITY=$HOME/.Xauthority; fi
+
+isolate
+export HERDR_APP_ID=herdr-app-dev
+start_core
+echo "Dev home: $HERDR_APP_HOME (Core: $HC_SESSION). Closing the window discards both."
+"$bin" </dev/null &
+app_pid=$!
+wait "$app_pid"

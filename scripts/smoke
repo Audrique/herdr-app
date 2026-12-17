@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Exercise a real window and Core without injecting keyboard or pointer input.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/isolated.sh
+
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+require weston Xwayland
+isolate
+start_display "$root" "$name" --no-config
+start_core
+# Skip onboarding so the frame we render shows the terminal, not the welcome.
+printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"
+"$bin" >"$root/app.log" 2>&1 </dev/null &
+app_pid=$!
+
+app() { timeout -k 2 35 "$bin" "$@"; }
+check_running() {
+  kill -0 "$weston_pid" 2>/dev/null || fail 'Weston exited unexpectedly.'
+  kill -0 "$app_pid" 2>/dev/null || fail 'Herdr exited unexpectedly.'
+}
+
+deadline=$((SECONDS + 45))
+until app status >"$root/status" 2>&1; do
+  check_running
+  (( SECONDS < deadline )) || fail "Window not ready: $(<"$root/status")"
+  sleep 0.2
+done
+
+# The control socket can answer before the initial layout document arrives.
+# Only retry a refusal, never replay a launch after a timeout.
+while ! launch=$(app 'do' space.new --name smoke --folder "$HOME" \
+    --argv '["sh","-c","echo HERDR_SMOKE_OK; exec sleep 120"]'); do
+  check_running
+  [[ $launch == *unavailable* && $SECONDS -lt $deadline ]] || fail "space.new failed: $launch"
+  sleep 0.2
+done
+terminal=$(jq -er '.terminal | select(test("^t[0-9a-z]+$"))' <<<"$launch") || fail "Bad launch: $launch"
+
+deadline=$((SECONDS + 15))
+until core read "$terminal" | grep -Fq HERDR_SMOKE_OK; do
+  check_running
+  (( SECONDS < deadline )) || fail "No smoke output from $terminal."
+  sleep 0.2
+done
+
+record=$(core get --json "$terminal")
+jq -e --argjson new "$launch" '
+  .state == "live" and .address == $new.terminal and .labels["herdr.space"] == $new.space
+' <<<"$record" >/dev/null || fail "Unexpected Core terminal: $record"
+
+world=$(app ls)
+jq -e --argjson new "$launch" '
+  any(.spaces[]; .active and .id == $new.space and
+    any(.tabs[]; .active and .id == $new.tab and
+      any(.terminals[]; .terminal == $new.terminal and .pane != null)))
+' <<<"$world" >/dev/null || fail "Missing active terminal for $launch: $world"
+
+app shot "$root/window.png" >/dev/null
+# Command substitution strips the PNG signature's final newline.
+[[ $(head -c 8 "$root/window.png") == $'\x89PNG\r\n\x1a' ]] || fail 'No rendered PNG frame.'
+status=$(app status)
+jq -e --argjson new "$launch" '
+  .errors == [] and (.layout | length > 0) and .space == $new.space and .tab == $new.tab
+' <<<"$status" >/dev/null || fail "Unexpected window status: $status"
+check_running
+echo "PASS: rendered the active smoke tab, read output from Core terminal $terminal, no window errors."
