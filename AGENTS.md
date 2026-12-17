@@ -13,8 +13,8 @@ that match the task. This file is for contributors, not installed app users.
 - Prefer mods. Before growing the app model, machine layout documents, commands
   or shared mod APIs, answer: Does the app act on it? Can only the app see it?
   Can mods not do it correctly? If all three are no, keep it in mods, even at
-  the cost of some repetition. Otherwise discuss with Can (`ogulcancelik`)
-  and wait for approval. Changes to what the app asks of Core need his OK too.
+  the cost of some repetition. For native changes, explain the boundary in the
+  fork PR. Keep Core external and preserve its published protocol.
 - Use [DEVELOPMENT.md](DEVELOPMENT.md) for the [Nix shell](flake.nix), setup,
   Worktrunk and hook approvals. Don't grant trust or install hooks implicitly.
   Discover recipes with `just --list`; inspect the [justfile](justfile) before
