@@ -1,0 +1,19 @@
+no_auto_install: true
+no_tty: true
+
+pre-push:
+  jobs:
+    - name: protect remote main and master
+      use_stdin: true
+      run: |
+        # Git sends local-ref local-oid remote-ref remote-oid for each update.
+        blocked=0
+        while read -r local_ref local_oid destination remote_oid; do
+          case "$destination" in
+            refs/heads/main|refs/heads/master)
+              echo "Push refused: remote destination $destination is protected." >&2
+              blocked=1
+              ;;
+          esac
+        done
+        exit "$blocked"

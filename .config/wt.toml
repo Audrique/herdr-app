@@ -1,0 +1,3 @@
+# Approve only for trusted checkouts. Git shares hooks across all worktrees.
+[pre-start]
+repo-hooks = "bash scripts/repo-hooks/setup.sh"
