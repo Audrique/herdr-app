@@ -43,6 +43,11 @@
   ],
   "components": [
     {
+      "name": "Whistle and Whistle UI (modified for Herdr Desktop)",
+      "source": "https://github.com/Tuuxic/herdr-whistle/tree/00ca233b8c3cfab8f580bd1ddad0cfb5888a163f",
+      "files": ["defaults/addons/nix-whistle/LICENSE"]
+    },
+    {
       "name": "Ghostty (libghostty-vt)",
       "source": "https://github.com/ghostty-org/ghostty/tree/291fd050b9e9c293c8adb6a140742649b7e42d3a",
       "files": [

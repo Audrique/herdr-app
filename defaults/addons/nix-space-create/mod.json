@@ -1,0 +1,23 @@
+{
+  "place": "none",
+  "title": "Create space",
+  "overlay": {
+    "kind": "dialog",
+    "width": 560,
+    "height": 540,
+    "props": {
+      "action": "Create"
+    }
+  },
+  "palette": [
+    {
+      "group": "Space",
+      "title": "Create space",
+      "command": "mod.open",
+      "args": {
+        "name": "nix-space-create"
+      },
+      "words": "project folder"
+    }
+  ]
+}

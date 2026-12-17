@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "New session",
+  "overlay": {
+    "kind": "dialog",
+    "width": 540,
+    "height": 336,
+    "props": {
+      "action": "New session"
+    }
+  }
+}

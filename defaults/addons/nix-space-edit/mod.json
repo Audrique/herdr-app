@@ -1,0 +1,23 @@
+{
+  "place": "none",
+  "title": "Edit space",
+  "overlay": {
+    "kind": "dialog",
+    "width": 560,
+    "height": 540,
+    "props": {
+      "action": "Edit"
+    }
+  },
+  "palette": [
+    {
+      "group": "Space",
+      "title": "Edit space",
+      "command": "mod.open",
+      "args": {
+        "name": "nix-space-edit"
+      },
+      "words": "project folder"
+    }
+  ]
+}
