@@ -8,13 +8,17 @@ class Element {
   calls: Record<string, any[]> = {};
   constructor() {
     const proxy: Element = new Proxy(this, {
-      get: (target, key: string) => key in target ? (target as any)[key] : (...args: any[]) => {
-        if (key === "child") target.nodes.push(args[0]);
-        else if (key === "children") target.nodes.push(...args[0]);
-        else if (key === "when") { if (args[0]) args[1](proxy); }
-        else target.calls[key] = args;
-        return proxy;
-      },
+      get: (target, key: string) =>
+        key in target
+          ? (target as any)[key]
+          : (...args: any[]) => {
+              if (key === "child") target.nodes.push(args[0]);
+              else if (key === "children") target.nodes.push(...args[0]);
+              else if (key === "when") {
+                if (args[0]) args[1](proxy);
+              } else target.calls[key] = args;
+              return proxy;
+            },
     });
     return proxy;
   }
@@ -25,13 +29,42 @@ const commands: unknown[][] = [];
 let testSpaces: any[] = [];
 let closed = 0;
 const values: Record<string, any> = {
-  View: class {}, div: element, svg: element, v_flex: element, h_flex: element,
-  Input: { new: element }, InputState: { new: () => ({ handlers: {} as Record<string, any>, on(name: string, handler: any) { this.handlers[name] = handler; }, focus() {} }) },
-  agents: () => [], spaces: () => testSpaces, terminals: () => [], theme: () => ({ hover: "hover" }),
-  settings: () => ({ zoom: 1.2 }), props: () => ({}), shared: () => ({}),
-  setShared() {}, closeOverlay() { closed++; }, openOverlay() {}, run(...args: unknown[]) { commands.push(args); }, hc() {},
+  View: class {},
+  div: element,
+  svg: element,
+  v_flex: element,
+  h_flex: element,
+  Input: { new: element },
+  InputState: {
+    new: () => ({
+      handlers: {} as Record<string, any>,
+      on(name: string, handler: any) {
+        this.handlers[name] = handler;
+      },
+      focus() {},
+    }),
+  },
+  agents: () => [],
+  spaces: () => testSpaces,
+  terminals: () => [],
+  theme: () => ({ hover: "hover" }),
+  settings: () => ({ zoom: 1.2 }),
+  props: () => ({}),
+  shared: () => ({}),
+  setShared() {},
+  closeOverlay() {
+    closed++;
+  },
+  openOverlay() {},
+  run(...args: unknown[]) {
+    commands.push(args);
+  },
+  hc() {},
 };
-const Picker = new Function(...Object.keys(values), source.replace(/^import .*;\n/gm, "").replace("export default class Picker", "return class Picker"))(...Object.values(values));
+const Picker = new Function(
+  ...Object.keys(values),
+  source.replace(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
+)(...Object.values(values));
 const cx = { notify() {}, stop_propagation() {}, timer: { after() {} }, focus_handle() {}, spawn() {} };
 function picker(machines = 12) {
   testSpaces = [];
@@ -56,7 +89,10 @@ function measure(view: any, height: number) {
 }
 
 test("picker reveals keyboard selection in its measured, constrained list", () => {
-  for (const [machines, height] of [[12, 144], [0, 48]]) {
+  for (const [machines, height] of [
+    [12, 144],
+    [0, 48],
+  ]) {
     const view = picker(machines);
     measure(view, height);
     let tree = view.render();
@@ -90,7 +126,13 @@ test("picker space choices explicitly target this computer or the selected machi
 test("picker arrows reach earlier and Enter unfolds without closing or losing selection", () => {
   const view = picker(0);
   testSpaces = [
-    { id: "busy", name: "busy", status: "working", tabs: [{ id: "busy-tab", name: "busy tab", active: true }], active: true },
+    {
+      id: "busy",
+      name: "busy",
+      status: "working",
+      tabs: [{ id: "busy-tab", name: "busy tab", active: true }],
+      active: true,
+    },
     { id: "quiet", name: "quiet", tabs: [{ id: "quiet-tab", name: "quiet tab" }] },
   ];
   commands.length = 0;
@@ -140,7 +182,12 @@ test("picker search selects the first matching tab before earlier", () => {
   for (const busyMatches of [false, true]) {
     const view = picker(0);
     testSpaces = [
-      { id: "busy", name: "busy", status: "working", tabs: [{ id: "busy-tab", name: busyMatches ? "match busy" : "busy tab" }] },
+      {
+        id: "busy",
+        name: "busy",
+        status: "working",
+        tabs: [{ id: "busy-tab", name: busyMatches ? "match busy" : "busy tab" }],
+      },
       { id: "quiet", name: "quiet", tabs: [{ id: "quiet-tab", name: "match quiet" }] },
     ];
     commands.length = 0;

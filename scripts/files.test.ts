@@ -4,13 +4,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const source = await readFile(new URL("../defaults/mods/files/main.js", import.meta.url), "utf8");
-const directorySource = source.slice(source.indexOf("async function directory("), source.indexOf("\nexport default class"));
-const loadDirectory = (exec: Function, platform: string, settings = {}) => new Function("exec", "window", "settings", `${directorySource}; return directory;`)(exec, () => ({ platform }), () => settings);
+const directorySource = source.slice(
+  source.indexOf("async function directory("),
+  source.indexOf("\nexport default class"),
+);
+const loadDirectory = (exec: Function, platform: string, settings = {}) =>
+  new Function("exec", "window", "settings", `${directorySource}; return directory;`)(
+    exec,
+    () => ({ platform }),
+    () => settings,
+  );
 const directory = loadDirectory(
   async (command: string, args: string[]) => {
     // Hidden like the app's spawns: a visible console would give PowerShell UTF-8 and hide code page bugs.
     const p = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
-    const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    const [code, stdout, stderr] = await Promise.all([
+      p.exited,
+      new Response(p.stdout).text(),
+      new Response(p.stderr).text(),
+    ]);
     return { code, stdout, stderr };
   },
   process.platform === "win32" ? "windows" : process.platform,
@@ -18,14 +30,23 @@ const directory = loadDirectory(
 
 test("Files previews guest files under / without constructing a UNC path", async () => {
   const reads: string[] = [];
-  const Files = new Function("View", "readTextFile", `${source.replace(/^import .*;$/gm, "").replace("export default class", "class")}; return Files;`)(
-    class {}, async (path: string) => { reads.push(path); return null; },
-  );
+  const Files = new Function(
+    "View",
+    "readTextFile",
+    `${source.replace(/^import [^;]+;/gm, "").replace("export default class", "class")}; return Files;`,
+  )(class {}, async (path: string) => {
+    reads.push(path);
+    return null;
+  });
   const files = new Files();
   files.root = "/";
   files.current = () => true;
   let pending: Promise<void> | undefined;
-  files.show("etc/hosts", { spawn: (f: (cx: { notify(): void }) => Promise<void>) => { pending = f({ notify() {} }); } });
+  files.show("etc/hosts", {
+    spawn: (f: (cx: { notify(): void }) => Promise<void>) => {
+      pending = f({ notify() {} });
+    },
+  });
   await pending;
   expect(reads).toEqual(["/etc/hosts"]);
 });
@@ -39,21 +60,30 @@ test("Files retries a remote Windows directory with PowerShell on that machine",
   }, "linux");
   const path = "C:/O’Brien's $folder";
   expect(await list(path, "winvm")).toEqual([{ name: "中文.txt", dir: false }]);
-  expect(calls.map(c => [c.command, c.on])).toEqual([["sh", "winvm"], ["powershell", "winvm"]]);
+  expect(calls.map((c) => [c.command, c.on])).toEqual([
+    ["sh", "winvm"],
+    ["powershell", "winvm"],
+  ]);
   expect(calls[0].args.at(-1)).toBe(path);
   expect(calls[1].args.at(-1)).toContain("'C:/O’’Brien''s $folder'");
   expect(calls[1].args.at(-1)).toContain("[Console]::OutputEncoding");
 });
 
 test("Files does not mask remote command failures with PowerShell", async () => {
-  for (const failure of [new Error("connection lost"), new Error("cannot start sh: permission denied"), { code: 1, stdout: "", stderr: "folder denied" }]) {
+  for (const failure of [
+    new Error("connection lost"),
+    new Error("cannot start sh: permission denied"),
+    { code: 1, stdout: "", stderr: "folder denied" },
+  ]) {
     const calls: string[] = [];
     const list = loadDirectory(async (command: string) => {
       calls.push(command);
       if (failure instanceof Error) throw failure;
       return failure;
     }, "linux");
-    await expect(list("/folder", "linuxvm")).rejects.toThrow(failure instanceof Error ? failure.message : failure.stderr);
+    await expect(list("/folder", "linuxvm")).rejects.toThrow(
+      failure instanceof Error ? failure.message : failure.stderr,
+    );
     expect(calls).toEqual(["sh"]);
   }
 });
@@ -64,7 +94,10 @@ test("Files keeps remote POSIX directory listings on sh", async () => {
     calls.push(command);
     return { code: 0, stdout: "d\0folder\0f\0file.txt\0", stderr: "" };
   }, "windows");
-  expect(await list("/folder", "linuxvm")).toEqual([{ name: "folder", dir: true }, { name: "file.txt", dir: false }]);
+  expect(await list("/folder", "linuxvm")).toEqual([
+    { name: "folder", dir: true },
+    { name: "file.txt", dir: false },
+  ]);
   expect(calls).toEqual(["sh"]);
 });
 
@@ -77,7 +110,8 @@ test("Files lists literal folder names, not shell expressions", async () => {
       await writeFile(join(folder, "hello.txt"), "hello");
       const entries = await directory(folder, null);
       expect(entries.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name))).toEqual([
-        { name: "child", dir: true }, { name: "hello.txt", dir: false },
+        { name: "child", dir: true },
+        { name: "hello.txt", dir: false },
       ]);
     }
   } finally {
@@ -88,7 +122,9 @@ test("Files lists literal folder names, not shell expressions", async () => {
 test("Files preserves Unicode names when listing and expanding folders", async () => {
   const root = await mkdtemp(join(tmpdir(), "herdr-files-unicode-"));
   try {
-    const folder = "中文目录 O'Brien (测试)", file = "项目说明.txt", child = "子文件.txt";
+    const folder = "中文目录 O'Brien (测试)",
+      file = "项目说明.txt",
+      child = "子文件.txt";
     await mkdir(join(root, folder));
     await writeFile(join(root, file), "hello");
     await writeFile(join(root, folder, child), "hello");
@@ -155,7 +191,9 @@ test("Files uses guest shell only for WSL or remote folders on Windows", async (
       async (name: string, args: string[], options: unknown) => {
         calls.push([name, args, options]);
         return { code: 0, stdout: name === "sh" ? "f\0note.txt\0" : '[{"name":"note.txt","dir":false}]', stderr: "" };
-      }, platform as string, { wsl },
+      },
+      platform as string,
+      { wsl },
     );
     const path = "/home/O'Brien [literal]/中文";
     expect(await list(path, on)).toEqual([{ name: "note.txt", dir: false }]);

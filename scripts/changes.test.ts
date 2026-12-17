@@ -8,67 +8,120 @@ const diffRows = new Function(`${rowsSource}; return diffRows;`)();
 
 test("Changes keeps tab indentation, to the next 4-column stop", () => {
   const rows = diffRows(["@@ -1,2 +1,2 @@", "-\tif x {", "+\t\tif x {", " a\tb", "+    spaces"]);
-  expect(rows.map((r: { text: string }) => r.text)).toEqual(["@@ -1,2 +1,2 @@", "    if x {", "        if x {", "a   b", "    spaces"]);
+  expect(rows.map((r: { text: string }) => r.text)).toEqual([
+    "@@ -1,2 +1,2 @@",
+    "    if x {",
+    "        if x {",
+    "a   b",
+    "    spaces",
+  ]);
 });
 
 // A timer turn runs every promise continuation that is ready.
-const settled = () => new Promise(resolve => setTimeout(resolve));
-const held = () => { let release!: () => void; const wait = new Promise<void>(resolve => { release = resolve; }); return { wait, release }; };
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+const held = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+};
 const never = new Promise<void>(() => {});
 type Answer<T> = T & { wait?: Promise<void>; fail?: boolean };
 
 // The panel on a machine with git repos /repo-a and /repo-b; any other folder is not a repo.
 // Each git status in a repo, and each read of a file, takes the next answer queued for it, after its
 // wait; without one, a repo has one untracked file (a.txt, b.txt) and a file reads "text".
-async function panel(statuses: Record<string, Answer<{ files: string[] }>[]> = {}, reads: Record<string, Answer<{ text: string }>[]> = {}, both = false, startDelay = 50) {
+async function panel(
+  statuses: Record<string, Answer<{ files: string[] }>[]> = {},
+  reads: Record<string, Answer<{ text: string }>[]> = {},
+  both = false,
+  startDelay = 50,
+) {
   const at = { cwd: "/repo-a", active: true };
   const directoryEntries = new Set(["a.txt"]);
-  const asked: string[] = [], vm = {};
+  const asked: string[] = [],
+    vm = {};
   let now = 1;
-  const sleepers: { at: number, wake: () => void }[] = [];
+  const sleepers: { at: number; wake: () => void }[] = [];
   const watches = new Set<(paths: string[]) => void>();
-  const define = (source: string) => new Function("View", "InputState", "spaces", "panes", "focused", "exec", "readTextFile", "watchFolder", "window", "globalThis", "Date",
-    source.replace(/^import .*;\n/gm, "").replace("export default class", "return class"))(
-    class {},
-    { new: () => ({ on() {}, value: () => "", set_value() {} }) },
-    () => [{ active: true, folder: at.cwd, machine: null }], () => [], () => null,
-    async (command: string, args: string[], { cwd }: { cwd: string }) => {
-      if (command === "sh") return { code: 0, stdout: [...directoryEntries].map(entry => `f\0${entry}\0`).join(""), stderr: "" };
-      const repo = /^\/repo-[ab]/.exec(cwd)?.[0];
-      if (!repo) return { code: 128, stdout: "", stderr: "not a git repository" };
-      if (args.includes("--show-toplevel")) return { code: 0, stdout: `${repo}\n`, stderr: "" };
-      if (args.includes("status")) {
-        asked.push(repo);
-        const answer = statuses[repo]?.shift() ?? { files: [`${repo.slice(-1)}.txt`] };
+  const define = (source: string) =>
+    new Function(
+      "View",
+      "InputState",
+      "spaces",
+      "panes",
+      "focused",
+      "exec",
+      "readTextFile",
+      "watchFolder",
+      "window",
+      "globalThis",
+      "Date",
+      source.replace(/^import [^;]+;/gm, "").replace("export default class", "return class"),
+    )(
+      class {},
+      { new: () => ({ on() {}, value: () => "", set_value() {} }) },
+      () => [{ active: true, folder: at.cwd, machine: null }],
+      () => [],
+      () => null,
+      async (command: string, args: string[], { cwd }: { cwd: string }) => {
+        if (command === "sh")
+          return { code: 0, stdout: [...directoryEntries].map((entry) => `f\0${entry}\0`).join(""), stderr: "" };
+        const repo = /^\/repo-[ab]/.exec(cwd)?.[0];
+        if (!repo) return { code: 128, stdout: "", stderr: "not a git repository" };
+        if (args.includes("--show-toplevel")) return { code: 0, stdout: `${repo}\n`, stderr: "" };
+        if (args.includes("status")) {
+          asked.push(repo);
+          const answer = statuses[repo]?.shift() ?? { files: [`${repo.slice(-1)}.txt`] };
+          await answer.wait;
+          if (answer.fail) return { code: 128, stdout: "", stderr: "fatal: bad object HEAD" };
+          return { code: 0, stdout: answer.files.map((f) => `?? ${f}\0`).join(""), stderr: "" };
+        }
+        if (args.includes("HEAD")) return { code: 128, stdout: "", stderr: "no HEAD" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+      async (path: string) => {
+        const answer = reads[path]?.shift() ?? { text: "text\n" };
         await answer.wait;
-        if (answer.fail) return { code: 128, stdout: "", stderr: "fatal: bad object HEAD" };
-        return { code: 0, stdout: answer.files.map(f => `?? ${f}\0`).join(""), stderr: "" };
-      }
-      if (args.includes("HEAD")) return { code: 128, stdout: "", stderr: "no HEAD" };
-      return { code: 0, stdout: "", stderr: "" };
-    },
-    async (path: string) => {
-      const answer = reads[path]?.shift() ?? { text: "text\n" };
-      await answer.wait;
-      return answer.text;
-    },
-    () => {
-      let deliver!: (paths: string[]) => void;
-      const promise = new Promise<string[]>(resolve => { deliver = resolve; watches.add(resolve); });
-      return Object.assign(promise, { cancel() { watches.delete(deliver); deliver([]); } });
-    },
-    () => ({ active: at.active }), vm, { now: () => now },
-  );
-  const Changes = define(source), view = new Changes();
+        return answer.text;
+      },
+      () => {
+        let deliver!: (paths: string[]) => void;
+        const promise = new Promise<string[]>((resolve) => {
+          deliver = resolve;
+          watches.add(resolve);
+        });
+        return Object.assign(promise, {
+          cancel() {
+            watches.delete(deliver);
+            deliver([]);
+          },
+        });
+      },
+      () => ({ active: at.active }),
+      vm,
+      { now: () => now },
+    );
+  const Changes = define(source),
+    view = new Changes();
   const ticks: ((cx: unknown) => void)[] = [];
   const cx = {
     focus_handle: () => ({}),
-    timer: { every(_interval: number, tick: (cx: unknown) => void) { ticks.push(tick); } },
-    sleep(ms: number) { return new Promise<void>(wake => sleepers.push({ at: now + ms, wake })); },
+    timer: {
+      every(_interval: number, tick: (cx: unknown) => void) {
+        ticks.push(tick);
+      },
+    },
+    sleep(ms: number) {
+      return new Promise<void>((wake) => sleepers.push({ at: now + ms, wake }));
+    },
     notify() {},
     spawn(task: (cx: unknown) => Promise<unknown>) {
       let done = false;
-      task(cx).finally(() => { done = true; });
+      task(cx).finally(() => {
+        done = true;
+      });
       return { is_done: () => done };
     },
   };
@@ -90,7 +143,12 @@ async function panel(statuses: Record<string, Answer<{ files: string[] }>[]> = {
   files?.init({}, cx);
   await settled();
   await wait(startDelay);
-  const show = async (cwd: string) => { at.cwd = cwd; view.refresh(cx); await settled(); await wait(50); };
+  const show = async (cwd: string) => {
+    at.cwd = cwd;
+    view.refresh(cx);
+    await settled();
+    await wait(50);
+  };
   const edit = async (name = "a.txt") => {
     now++;
     directoryEntries.add(name);
@@ -100,9 +158,19 @@ async function panel(statuses: Record<string, Answer<{ files: string[] }>[]> = {
     await settled();
   };
   return {
-    view, files, cx, show, asked, edit, at,
+    view,
+    files,
+    cx,
+    show,
+    asked,
+    edit,
+    at,
     wait,
-    poll: async () => { for (const tick of ticks) tick(cx); await settled(); await wait(50); },
+    poll: async () => {
+      for (const tick of ticks) tick(cx);
+      await settled();
+      await wait(50);
+    },
     paths: () => view.files.map((f: { path: string }) => f.path),
     preview: () => view.rows.map((r: { text: string }) => r.text),
   };
@@ -127,8 +195,12 @@ test("Changes follows a space switch while the last repo's preview never finishe
 });
 
 test("Changes runs one load at a time in a repo, even when the one it left finishes late", async () => {
-  const preview = held(), status = held();
-  const h = await panel({ "/repo-b": [{ files: ["b.txt"], wait: status.wait }] }, { "/repo-a/a.txt": [{ text: "text\n", wait: preview.wait }] });
+  const preview = held(),
+    status = held();
+  const h = await panel(
+    { "/repo-b": [{ files: ["b.txt"], wait: status.wait }] },
+    { "/repo-a/a.txt": [{ text: "text\n", wait: preview.wait }] },
+  );
   await h.show("/repo-b");
   preview.release();
   await settled();

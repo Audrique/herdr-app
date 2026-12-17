@@ -7,13 +7,17 @@ class Element {
   calls: Record<string, any[]> = {};
   constructor() {
     const proxy: Element = new Proxy(this, {
-      get: (target, key: string) => key in target ? (target as any)[key] : (...args: any[]) => {
-        if (key === "child") target.nodes.push(args[0]);
-        else if (key === "children") target.nodes.push(...args[0]);
-        else if (key === "when") { if (args[0]) args[1](proxy); }
-        else target.calls[key] = args;
-        return proxy;
-      },
+      get: (target, key: string) =>
+        key in target
+          ? (target as any)[key]
+          : (...args: any[]) => {
+              if (key === "child") target.nodes.push(args[0]);
+              else if (key === "children") target.nodes.push(...args[0]);
+              else if (key === "when") {
+                if (args[0]) args[1](proxy);
+              } else target.calls[key] = args;
+              return proxy;
+            },
     });
     return proxy;
   }
@@ -25,18 +29,54 @@ const icons: string[] = [];
 let dark = true;
 const home = "/home/app";
 let disk: Record<string, string> = {};
-const shipped = [["graphite", false], ["ink", false], ["moss", false], ["paper", true], ["atom-one-dark", false], ["mine-light", true], ["win98", true]];
+const shipped = [
+  ["graphite", false],
+  ["ink", false],
+  ["moss", false],
+  ["paper", true],
+  ["atom-one-dark", false],
+  ["mine-light", true],
+  ["win98", true],
+];
 const values = {
-  View: class {}, div: element, svg: (path: string) => { icons.push(path); return element(); }, v_flex: element, h_flex: element, Input: { new: element }, theme: () => ({}), keys: () => [], win: () => ({ platform }),
+  View: class {},
+  div: element,
+  svg: (path: string) => {
+    icons.push(path);
+    return element();
+  },
+  v_flex: element,
+  h_flex: element,
+  Input: { new: element },
+  theme: () => ({}),
+  keys: () => [],
+  win: () => ({ platform }),
   commands: () => [
     { name: "app.theme", args: [{ name: "name", required: true }], about: "Use a theme." },
     { name: "mod.open", args: [{ name: "name", required: true }], about: "Open a mod." },
     { name: "mod.clone", args: [{ name: "name", required: true }], about: "Copy a mod." },
-    { name: "tab.rename", args: [{ name: "id", required: false }, { name: "name", required: true }], about: "Rename a tab." },
-    { name: "layout.resize", args: [{ name: "id", required: true }, { name: "px", required: false }], about: "Resize." },
+    {
+      name: "tab.rename",
+      args: [
+        { name: "id", required: false },
+        { name: "name", required: true },
+      ],
+      about: "Rename a tab.",
+    },
+    {
+      name: "layout.resize",
+      args: [
+        { name: "id", required: true },
+        { name: "px", required: false },
+      ],
+      about: "Resize.",
+    },
     { name: "tab.new", args: [{ name: "name", required: false }], about: "New tab." },
-  ], layouts: () => ["main", "win98"], shared: () => "main",
-  themes: () => shipped.map(([name, light]) => ({ name, light })), settings: () => ({ dark }),
+  ],
+  layouts: () => ["main", "win98"],
+  shared: () => "main",
+  themes: () => shipped.map(([name, light]) => ({ name, light })),
+  settings: () => ({ dark }),
   appHome: () => home,
   readdir: async (path: string) => {
     if (path !== `${home}/mods`) throw new Error("no such folder");
@@ -52,10 +92,13 @@ const values = {
   },
 };
 const body = source
-  .replace(/^import .*;\n/gm, "")
+  .replace(/^import [^;]+;/gm, "")
   .replace("export default class Palette", "class Palette")
   .replace("export async function modPalettes", "async function modPalettes");
-const { Palette, modPalettes, keyOf, formatShortcut } = new Function(...Object.keys(values), `${body}\nreturn { Palette, modPalettes, keyOf, formatShortcut };`)(...Object.values(values));
+const { Palette, modPalettes, keyOf, formatShortcut } = new Function(
+  ...Object.keys(values),
+  `${body}\nreturn { Palette, modPalettes, keyOf, formatShortcut };`,
+)(...Object.values(values));
 function find(root: Element, id: string): Element | undefined {
   if (root?.calls?.id?.[0] === id) return root;
   for (const child of root?.nodes ?? []) {
@@ -92,7 +135,11 @@ test("shortcut labels follow the key grammar on both platforms", () => {
 test("palette follows small pixel movements and converted wheel deltas", () => {
   for (const delta of [-1, -3.9, -4, -48]) {
     const view = new Palette();
-    view.query = "command"; view.at = 0; view.scroll = 0; view.input = {}; view.handle = {};
+    view.query = "command";
+    view.at = 0;
+    view.scroll = 0;
+    view.input = {};
+    view.handle = {};
     view.rows = () => Array.from({ length: 50 }, (_, i) => ({ e: { name: "test", title: `Command ${i}`, args: {} } }));
     const list = find(view.render(), "palette-rows");
     expect(list).toBeDefined();
@@ -102,10 +149,19 @@ test("palette follows small pixel movements and converted wheel deltas", () => {
 });
 
 test("palette input shows the command key only on macos", () => {
-  for (const [os, icon] of [["macos", "frame/palette/command.svg"], ["windows", "mods/workspace-chrome/search.svg"], ["linux", "mods/workspace-chrome/search.svg"]]) {
-    platform = os; icons.length = 0;
+  for (const [os, icon] of [
+    ["macos", "frame/palette/command.svg"],
+    ["windows", "mods/workspace-chrome/search.svg"],
+    ["linux", "mods/workspace-chrome/search.svg"],
+  ]) {
+    platform = os;
+    icons.length = 0;
     const view = new Palette();
-    view.query = ""; view.at = 0; view.scroll = 0; view.input = {}; view.handle = {};
+    view.query = "";
+    view.at = 0;
+    view.scroll = 0;
+    view.input = {};
+    view.handle = {};
     view.rows = () => [];
     view.render();
     expect(icons).toEqual([icon]);
@@ -115,8 +171,16 @@ test("palette input shows the command key only on macos", () => {
 test("palette scrolls past group titles with small movements", () => {
   for (const delta of [-3, -16, -25]) {
     const view = new Palette();
-    view.query = ""; view.at = 0; view.scroll = 0; view.input = {}; view.handle = {};
-    view.rows = () => Array.from({ length: 30 }, (_, i) => ({ head: `Group ${Math.floor(i / 6)}`, e: { name: "test", title: `Command ${i}`, args: {} } }));
+    view.query = "";
+    view.at = 0;
+    view.scroll = 0;
+    view.input = {};
+    view.handle = {};
+    view.rows = () =>
+      Array.from({ length: 30 }, (_, i) => ({
+        head: `Group ${Math.floor(i / 6)}`,
+        e: { name: "test", title: `Command ${i}`, args: {} },
+      }));
     for (let step = 0; step < 400 && (step === 0 || view.scroll < view.maxScroll); step++) {
       const list = find(view.render(), "palette-rows");
       const before = view.scroll;
@@ -131,8 +195,13 @@ test("palette scrolls past group titles with small movements", () => {
 test("palette offers only the themes that can show in the current appearance", () => {
   const offered = () => {
     const view = new Palette();
-    view.query = ""; view.recent = [];
-    return view.rows().map((r: any) => r.e).filter((e: any) => e.name === "app.theme").map((e: any) => e.args.name);
+    view.query = "";
+    view.recent = [];
+    return view
+      .rows()
+      .map((r: any) => r.e)
+      .filter((e: any) => e.name === "app.theme")
+      .map((e: any) => e.args.name);
   };
   dark = true;
   expect(offered()).toEqual(["graphite", "ink", "moss", "atom-one-dark"]);
@@ -149,10 +218,14 @@ async function listed(spec: Record<string, unknown>, query = "") {
     disk[`${home}/mods/${name}/main.js`] = "";
   }
   const view = new Palette();
-  view.query = query; view.recent = [];
+  view.query = query;
+  view.recent = [];
   const before = new Set(view.rows().map((r: any) => r.e.id));
   view.mods = await modPalettes(home);
-  return view.rows().map((r: any) => r.e).filter((e: any) => !before.has(e.id));
+  return view
+    .rows()
+    .map((r: any) => r.e)
+    .filter((e: any) => !before.has(e.id));
 }
 const tui = { title: "TUI sessions", command: "mod.open", args: { name: "tui-sessions" }, words: "tui agents" };
 
@@ -208,16 +281,22 @@ test("entries that can't run are skipped", async () => {
 });
 
 test("a rename entry may leave the name for the window to ask", async () => {
-  const found = await listed({ a: { palette: [{ title: "Rename this tab", command: "tab.rename", args: { id: "t1" } }] } });
+  const found = await listed({
+    a: { palette: [{ title: "Rename this tab", command: "tab.rename", args: { id: "t1" } }] },
+  });
   expect(found.map((e: any) => e.title)).toEqual(["Rename this tab"]);
 });
 
 test("a mod's entry that repeats a listed one isn't listed twice", async () => {
-  const found = await listed({ a: { palette: [
-    { title: "Mine", command: "tab.new" },
-    { title: "Next to Mine", command: "tab.new" },
-    { title: "Go", command: "mod.open", args: { name: "picker" } },
-  ] } });
+  const found = await listed({
+    a: {
+      palette: [
+        { title: "Mine", command: "tab.new" },
+        { title: "Next to Mine", command: "tab.new" },
+        { title: "Go", command: "mod.open", args: { name: "picker" } },
+      ],
+    },
+  });
   expect(found).toEqual([]);
 });
 
@@ -226,11 +305,13 @@ test("palette loader skips hidden folders and survives a folder it can't read", 
     [`${home}/mods/.git/mod.json`]: JSON.stringify({ palette: [{ title: "Hidden", command: "tab.new" }] }),
     [`${home}/mods/a/mod.json`]: JSON.stringify({ palette: [{ title: "Shown", command: "tab.new" }] }),
   };
-  const linkOnly = { palette: [
-    { ...tui, args: { name: "a" } },
-    { ...tui, args: { name: "blocked" } },
-    { title: "Still listed", command: "tab.new" },
-  ] };
+  const linkOnly = {
+    palette: [
+      { ...tui, args: { name: "a" } },
+      { ...tui, args: { name: "blocked" } },
+      { title: "Still listed", command: "tab.new" },
+    ],
+  };
   disk[`${home}/mods/b/mod.json`] = JSON.stringify(linkOnly);
   disk[`${home}/mods/blocked/main.js`] = "";
   expect((await modPalettes(home)).map((e: any) => e.title)).toEqual(["Shown", "Still listed"]);
@@ -239,15 +320,19 @@ test("palette loader skips hidden folders and survives a folder it can't read", 
 
 test("the palette deduplicates equivalent arguments and shows the binding for the whole action", async () => {
   const [first, ...rest] = await listed({
-    a: { palette: [
-      { title: "Show left", command: "layout.resize", args: { id: "left", px: 250 }, group: "Recent" },
-      { title: "Same action", command: "layout.resize", args: { px: 250, id: "left" } },
-    ] },
+    a: {
+      palette: [
+        { title: "Show left", command: "layout.resize", args: { id: "left", px: 250 }, group: "Recent" },
+        { title: "Same action", command: "layout.resize", args: { px: 250, id: "left" } },
+      ],
+    },
   });
   expect(rest).toEqual([]);
   expect(first).toMatchObject({ title: "Show left", group: "Mod" });
-  expect(keyOf(first, [
-    { section: "global", keys: "f6", action: "layout.resize:left" },
-    { section: "global", keys: "f7", action: '{"args":{"px":250,"id":"left"},"command":"layout.resize"}' },
-  ])).toBe("f7");
+  expect(
+    keyOf(first, [
+      { section: "global", keys: "f6", action: "layout.resize:left" },
+      { section: "global", keys: "f7", action: '{"args":{"px":250,"id":"left"},"command":"layout.resize"}' },
+    ]),
+  ).toBe("f7");
 });

@@ -24,7 +24,10 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, EntityId, IntoElement, ParentElement as _, Render, Styled as _, Window, div};
+use gpui::{
+    AnyElement, Context, EntityId, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div,
+};
 
 use crate::{
     engine::{ShellRuntime, ViewObject},

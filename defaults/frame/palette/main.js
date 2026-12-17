@@ -9,7 +9,21 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
-import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
+import {
+  appHome,
+  commands,
+  layouts,
+  keys,
+  run,
+  theme,
+  themes,
+  settings,
+  props,
+  closeOverlay,
+  openOverlay,
+  shared,
+  window as win,
+} from "herdr";
 
 // The list keeps one height while you move: rows and group titles have fixed
 // heights, and the window shows as many as fit in LIST_H.
@@ -65,16 +79,40 @@ const NAMED = [
 
 // Commands that act on something you point at (ids, terminals): not for a list.
 const HIDDEN = new Set([
-  "space.move", "tab.move", "space.select", "tab.select", "pane.focus", "terminal.keep",
-  "terminal.park", "terminal.kill", "terminal.show", "agent.focus", "layout.set", "layout.toggle",
-  "layout.show", "layout.hide", "layout.resize", "layout.select", "mod.open", "overlay.close",
-  "tab.settle", "tab.unsettle",
-  "app.palette", "app.hide", "app.hide_others", "app.show_all", "app.theme", "app.settings",
+  "space.move",
+  "tab.move",
+  "space.select",
+  "tab.select",
+  "pane.focus",
+  "terminal.keep",
+  "terminal.park",
+  "terminal.kill",
+  "terminal.show",
+  "agent.focus",
+  "layout.set",
+  "layout.toggle",
+  "layout.show",
+  "layout.hide",
+  "layout.resize",
+  "layout.select",
+  "mod.open",
+  "overlay.close",
+  "tab.settle",
+  "tab.unsettle",
+  "app.palette",
+  "app.hide",
+  "app.hide_others",
+  "app.show_all",
+  "app.theme",
+  "app.settings",
 ]);
 
 function titleOf(name) {
   const [noun, verb] = name.split(".");
-  return { group: noun.charAt(0).toUpperCase() + noun.slice(1), title: `${verb.replace(/_/g, " ")} ${noun}`.replace(/^./, (c) => c.toUpperCase()) };
+  return {
+    group: noun.charAt(0).toUpperCase() + noun.slice(1),
+    title: `${verb.replace(/_/g, " ")} ${noun}`.replace(/^./, (c) => c.toUpperCase()),
+  };
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -98,7 +136,7 @@ export async function modPalettes(root) {
         if (p.command === "mod.open") {
           const name = p.args?.name;
           try {
-            if (!names.has(name) || !await exists(`${dir}/${name}/main.js`)) continue;
+            if (!names.has(name) || !(await exists(`${dir}/${name}/main.js`))) continue;
           } catch {
             continue;
           }
@@ -129,19 +167,30 @@ function modEntry(p, known) {
     }
   } else {
     const at = p.command.indexOf(".");
-    if (at < 1 || p.command.slice(0, at) !== p.mod || !p.command.slice(at + 1).trim() || Object.keys(args).length) return null;
+    if (at < 1 || p.command.slice(0, at) !== p.mod || !p.command.slice(at + 1).trim() || Object.keys(args).length)
+      return null;
   }
   const group = typeof p.group === "string" ? p.group.trim() : "";
   return {
-    name: p.command, args, group: group && group !== "Recent" ? group : "Mod",
-    title: p.title, words: `${typeof p.words === "string" ? p.words : ""} ${p.mod}`,
+    name: p.command,
+    args,
+    group: group && group !== "Recent" ? group : "Mod",
+    title: p.title,
+    words: `${typeof p.words === "string" ? p.words : ""} ${p.mod}`,
     modArgs: c?.args,
   };
 }
 
 function entryId(name, args) {
   return `${name}:${JSON.stringify(args, (_k, value) =>
-    isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value)}`;
+    isObject(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, value[k]]),
+        )
+      : value,
+  )}`;
 }
 
 // Every entry for the state we're in now.
@@ -162,7 +211,13 @@ function entries(mods = []) {
   const dark = Boolean(settings().dark);
   for (const { name, light } of themes()) {
     if (Boolean(light) === dark || (name !== shared("layout") && shown.includes(name))) continue;
-    list.push({ name: "app.theme", args: { name }, group: "App", title: `Theme: ${name.replace(/-/g, " ")}`, words: "colors look" });
+    list.push({
+      name: "app.theme",
+      args: { name },
+      group: "App",
+      title: `Theme: ${name.replace(/-/g, " ")}`,
+      words: "colors look",
+    });
   }
   // Anything new in the app shows up too, until it gets a better name here.
   const named = new Set(NAMED.map(([n]) => n));
@@ -213,46 +268,65 @@ function formatShortcut(keys, mac) {
     ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
     : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
   const modifier = new Map([
-    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
-    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+    ["ctrl", "control"],
+    ["alt", "alt"],
+    ["shift", "shift"],
+    ["fn", "function"],
+    ["cmd", "platform"],
+    ["super", "platform"],
+    ["win", "platform"],
     ["secondary", mac ? "platform" : "control"],
   ]);
-  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
-  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  const keyLabels = new Map([
+    ...Object.entries(labels),
+    ["escape", "Esc"],
+    ["pageup", "Page Up"],
+    ["pagedown", "Page Down"],
+  ]);
+  const lowerAscii = (text) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 
-  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
-    const parts = stroke.split("-");
-    const held = new Set();
-    let key;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const lower = lowerAscii(part);
-      const mod = modifier.get(lower);
-      if (mod) {
-        held.add(mod);
-      } else if (i === parts.length - 1) {
-        if (/^[A-Z]$/.test(part)) held.add("shift");
-        key = lower;
-      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-        key = "-";
-        break;
-      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-        key = part;
-        i++;
-      } else {
-        return stroke;
+  return (keys ?? "")
+    .split(/\p{White_Space}+/u)
+    .filter(Boolean)
+    .map((stroke) => {
+      const parts = stroke.split("-");
+      const held = new Set();
+      let key;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        const lower = lowerAscii(part);
+        const mod = modifier.get(lower);
+        if (mod) {
+          held.add(mod);
+        } else if (i === parts.length - 1) {
+          if (/^[A-Z]$/.test(part)) held.add("shift");
+          key = lower;
+        } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
+          key = "-";
+          break;
+        } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
+          key = part;
+          i++;
+        } else {
+          return stroke;
+        }
       }
-    }
-    // A modifier-only stroke presses the first held key in GPUI's priority order.
-    if (key === undefined) {
-      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
-      if (key === undefined) return stroke;
-      held.delete(key);
-    }
-    const first = [...key][0] ?? "";
-    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
-  }).join(", ");
+      // A modifier-only stroke presses the first held key in GPUI's priority order.
+      if (key === undefined) {
+        key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
+        if (key === undefined) return stroke;
+        held.delete(key);
+      }
+      const first = [...key][0] ?? "";
+      const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
+      return [
+        ...Object.keys(labels)
+          .filter((mod) => held.has(mod))
+          .map((mod) => labels[mod]),
+        label,
+      ].join(mac ? "" : " ");
+    })
+    .join(", ");
 }
 
 // Fuzzy score of `q` in `text`, with the matched positions; null: no match.
@@ -278,7 +352,11 @@ export default class Palette extends View {
   init(_props, cx) {
     this.query = "";
     this.input = InputState.new({ placeholder: "Type a command…" });
-    this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.at = 0; cx.notify(); });
+    this.input.on("change", (_e, cx) => {
+      this.query = this.input.value();
+      this.at = 0;
+      cx.notify();
+    });
     this.input.on("submit", () => this.go(this.rows()[this.at]?.e));
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
@@ -306,10 +384,16 @@ export default class Palette extends View {
     localStorage.setItem("recent", JSON.stringify(this.recent));
     this.close();
     if (e.name === "mod.clone" && !e.args.name) {
-      openOverlay({ mod: "prompt", kind: "dialog", width: 380, props: {
-        title: "Duplicate mod", hint: "Mod to copy; creates <name>-copy",
-        command: { name: "mod.clone", args: {} },
-      } });
+      openOverlay({
+        mod: "prompt",
+        kind: "dialog",
+        width: 380,
+        props: {
+          title: "Duplicate mod",
+          hint: "Mod to copy; creates <name>-copy",
+          command: { name: "mod.clone", args: {} },
+        },
+      });
     } else {
       run(e.name, e.name === "layout.clone" && !e.args.name ? { name: shared("layout") ?? "main" } : e.args);
     }
@@ -320,10 +404,16 @@ export default class Palette extends View {
     const all = entries(this.mods);
     const q = this.query.trim().toLowerCase().replace(/\s+/g, "");
     if (!q) {
-      const recent = this.recent.map((id) => all.find((e) => e.id === id)).filter(Boolean).slice(0, 5);
+      const recent = this.recent
+        .map((id) => all.find((e) => e.id === id))
+        .filter(Boolean)
+        .slice(0, 5);
       const rest = GROUPS.slice(1).flatMap((g) => all.filter((e) => e.group === g && !recent.includes(e)));
       const others = all.filter((e) => !GROUPS.includes(e.group) && !recent.includes(e));
-      return [...recent.map((e) => ({ e, head: "Recent" })), ...[...rest, ...others].map((e) => ({ e, head: e.group }))];
+      return [
+        ...recent.map((e) => ({ e, head: "Recent" })),
+        ...[...rest, ...others].map((e) => ({ e, head: e.group })),
+      ];
     }
     const rank = (e) => this.recent.indexOf(e.id);
     return all
@@ -338,7 +428,10 @@ export default class Palette extends View {
   }
 
   title(t, text, hits, on) {
-    if (!hits?.length) return div().text_color(on ? t.foreground : t.muted).child(text);
+    if (!hits?.length)
+      return div()
+        .text_color(on ? t.foreground : t.muted)
+        .child(text);
     const parts = [];
     let cur = "";
     let lit = false;
@@ -352,7 +445,14 @@ export default class Palette extends View {
       cur += ch;
     });
     if (cur) parts.push([cur, lit]);
-    return h_flex().children(parts.map(([s, h]) => div().text_color(h ? t.accent : on ? t.foreground : t.muted).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, "\u00a0"))));
+    return h_flex().children(
+      parts.map(([s, h]) =>
+        div()
+          .text_color(h ? t.accent : on ? t.foreground : t.muted)
+          .when(h, (d) => d.font_semibold())
+          .child(s.replace(/ /g, "\u00a0")),
+      ),
+    );
   }
 
   render() {
@@ -387,13 +487,28 @@ export default class Palette extends View {
     // by row 40, cutting the selection off). Edges from the model can't add up.
     const place = (el, start, end) =>
       fixed
-        ? el.absolute().left(0).right(0).top(start - this.scroll).bottom(LIST_H - (end - this.scroll))
+        ? el
+            .absolute()
+            .left(0)
+            .right(0)
+            .top(start - this.scroll)
+            .bottom(LIST_H - (end - this.scroll))
         : el.flex_none().h(end - start);
     const visible = (start, end) => !fixed || (end > this.scroll && start < this.scroll + LIST_H);
     const list = [];
     rows.forEach((r, i) => {
       const { head, title, row } = tops[i];
-      if (head && visible(title, row)) list.push(place(h_flex(), title, row).px(14).pb(4).items_end().text_size(11).font_semibold().text_color(t.dim).child(r.head));
+      if (head && visible(title, row))
+        list.push(
+          place(h_flex(), title, row)
+            .px(14)
+            .pb(4)
+            .items_end()
+            .text_size(11)
+            .font_semibold()
+            .text_color(t.dim)
+            .child(r.head),
+        );
       if (!visible(row, row + ROW_H)) return;
       const on = i === this.at;
       const k = keyOf(r.e, bound);
@@ -410,9 +525,16 @@ export default class Palette extends View {
           .when(on, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.go(r.e))
-          .child(div().flex_1().min_w(0).child(this.title(t, r.e.title, r.hits, on)))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .child(this.title(t, r.e.title, r.hits, on)),
+          )
           .when(Boolean(this.query), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(r.e.group)))
-          .when(Boolean(k), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(formatShortcut(k, mac)))),
+          .when(Boolean(k), (el) =>
+            el.child(div().flex_none().text_size(11).text_color(t.dim).child(formatShortcut(k, mac))),
+          ),
       );
     });
     return v_flex()
@@ -446,7 +568,11 @@ export default class Palette extends View {
           .border_1()
           .border_color(t.accent)
           .bg(t.background)
-          .child(svg(win()?.platform === "macos" ? "frame/palette/command.svg" : "mods/workspace-chrome/search.svg").size(16).text_color(t.dim))
+          .child(
+            svg(win()?.platform === "macos" ? "frame/palette/command.svg" : "mods/workspace-chrome/search.svg")
+              .size(16)
+              .text_color(t.dim),
+          )
           .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
           .child(div().text_size(11).text_color(t.dim).child("Esc")),
       )
@@ -462,12 +588,21 @@ export default class Palette extends View {
                 this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
                 // The selection stays on screen, so the next frame doesn't scroll back to it.
                 // A row that opens a group is shown with its title, so the title counts.
-                while (this.at < rows.length - 1 && (tops[this.at].head ? tops[this.at].title : tops[this.at].row) < this.scroll) this.at++;
+                while (
+                  this.at < rows.length - 1 &&
+                  (tops[this.at].head ? tops[this.at].title : tops[this.at].row) < this.scroll
+                )
+                  this.at++;
                 while (this.at > 0 && tops[this.at].row + ROW_H > this.scroll + LIST_H) this.at--;
                 cx.notify();
               })
               .children(fixed ? list : [v_flex().children(list)])
-          : div().px(16).py(14).text_size(13).text_color(t.dim).child(`Nothing matches "${this.query}". Places are in the picker.`),
+          : div()
+              .px(16)
+              .py(14)
+              .text_size(13)
+              .text_color(t.dim)
+              .child(`Nothing matches "${this.query}". Places are in the picker.`),
       );
   }
 }

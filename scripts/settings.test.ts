@@ -20,8 +20,12 @@ function resetDisk(raw: string | null, { fail, readFail, race }: Pick<typeof dis
 function delayNextWrite() {
   let signalStarted!: () => void;
   let release!: () => void;
-  const started = new Promise<void>((resolve) => { signalStarted = resolve; });
-  const released = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => {
+    signalStarted = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   disk.beforeWrite = () => {
     disk.beforeWrite = undefined;
     signalStarted();
@@ -34,14 +38,23 @@ const shown = {
   options: {
     zebra: { kind: "switch", label: "Zebra", default: false },
     apple: { kind: "switch", label: "Apple", default: true },
-    mode: { kind: "choice", label: "Sidebar button", default: "rail", choices: [
-      { value: "rail", label: "Rail" }, { value: "hide", label: "Hide" },
-    ] },
+    mode: {
+      kind: "choice",
+      label: "Sidebar button",
+      default: "rail",
+      choices: [
+        { value: "rail", label: "Rail" },
+        { value: "hide", label: "Hide" },
+      ],
+    },
   },
 };
-const element: any = new Proxy({}, {
-  get: () => () => element,
-});
+const element: any = new Proxy(
+  {},
+  {
+    get: () => () => element,
+  },
+);
 type Rendered = {
   items: (Rendered | string)[];
   id?: string;
@@ -53,13 +66,33 @@ function recordElement() {
   const proxy: any = new Proxy(node, {
     get(target, method) {
       if (method in target || method === "id" || method === "click") {
-        if (method === "id" && !target.id) return (id: string) => { target.id = id; return proxy; };
+        if (method === "id" && !target.id)
+          return (id: string) => {
+            target.id = id;
+            return proxy;
+          };
         return Reflect.get(target, method);
       }
-      if (method === "child") return (item: Rendered | string) => { node.items.push(item); return proxy; };
-      if (method === "children") return (items: Rendered[]) => { node.items.push(...items); return proxy; };
-      if (method === "when") return (yes: boolean, build: (el: Rendered) => void) => { if (yes) build(proxy); return proxy; };
-      if (method === "on_click") return (action: Rendered["click"]) => { node.click = action; return proxy; };
+      if (method === "child")
+        return (item: Rendered | string) => {
+          node.items.push(item);
+          return proxy;
+        };
+      if (method === "children")
+        return (items: Rendered[]) => {
+          node.items.push(...items);
+          return proxy;
+        };
+      if (method === "when")
+        return (yes: boolean, build: (el: Rendered) => void) => {
+          if (yes) build(proxy);
+          return proxy;
+        };
+      if (method === "on_click")
+        return (action: Rendered["click"]) => {
+          node.click = action;
+          return proxy;
+        };
       return () => proxy;
     },
   });
@@ -89,24 +122,40 @@ const overlayChanges: unknown[][] = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
 const commands: string[] = [];
 let otherLayouts: Record<string, { title?: string }> = {};
-const makeElement = () => record ? recordElement() : element;
+const makeElement = () => (record ? recordElement() : element);
 let unavailable: Record<string, unknown> = {};
 let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
-mock.module("gpui-kit", () => ({ View: class {}, div: makeElement, svg: makeElement, image: makeElement, PathBuilder: {} }));
+mock.module("gpui-kit", () => ({
+  View: class {},
+  div: makeElement,
+  svg: makeElement,
+  image: makeElement,
+  PathBuilder: {},
+}));
 mock.module("gpui-base", () => ({
-  h_flex: makeElement, v_flex: makeElement, TextView: {}, Popup: { new: makeElement },
+  h_flex: makeElement,
+  v_flex: makeElement,
+  TextView: {},
+  Popup: { new: makeElement },
   Scrollbar: { new: makeElement, vertical: makeElement },
-  ScrollHandle: { new: () => ({ release() {} }) }, InputState: { new: makeElement }, Input: { new: makeElement },
+  ScrollHandle: { new: () => ({ release() {} }) },
+  InputState: { new: makeElement },
+  Input: { new: makeElement },
 }));
 mock.module("herdr", () => ({
-  theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }), themes: () => [], fonts: () => [], settings: () => ({ zoom: 1 }),
-  telemetry: () => ({}), playSound: () => {}, props: () => ({ overlay: "settings" }),
+  theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }),
+  themes: () => [],
+  fonts: () => [],
+  settings: () => ({ zoom: 1 }),
+  telemetry: () => ({}),
+  playSound: () => {},
+  props: () => ({ overlay: "settings" }),
   closeOverlay: (id: string) => overlayChanges.push(["close", id]),
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
   nextCommand: () => new Promise(() => {}),
   window: () => ({ platform }),
   updates: () => ({ app: {}, core: { version: "0.1.22" } }),
-  hc: async (args: string[]) => herdHc ? herdHc(args) : ({ code: 0, stdout: '{"machines":[]}', stderr: "" }),
+  hc: async (args: string[]) => (herdHc ? herdHc(args) : { code: 0, stdout: '{"machines":[]}', stderr: "" }),
   exec: async () => {
     if (wslList instanceof Error) throw wslList;
     return wslList;
@@ -119,9 +168,13 @@ mock.module("herdr", () => ({
   },
   layoutOptions: () => ({}),
   unavailableLayoutOptions: () => unavailable,
-  shared: (key: string) => key === "herd.enabled" ? herdEnabled : shown.name,
-  home: () => "/home", appHome: () => "/home", setShared: () => {},
-  notify: (n: any) => { disk.toasts.push(n); },
+  shared: (key: string) => (key === "herd.enabled" ? herdEnabled : shown.name),
+  home: () => "/home",
+  appHome: () => "/home",
+  setShared: () => {},
+  notify: (n: any) => {
+    disk.toasts.push(n);
+  },
   readTextFile: async () => {
     if (disk.readFail) throw new Error(disk.readFail);
     return disk.raw;
@@ -143,19 +196,40 @@ const { palette } = await import("../defaults/frame/settings/ui.js");
 const { surfaces } = await import("../defaults/mods/machine-add/main.js");
 
 function contrastRatio(a: string, b: string) {
-  const luminance = (hex: string) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
-    const offset = 1 + i * 2;
-    const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255;
-    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-  }, 0);
+  const luminance = (hex: string) =>
+    [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+      const offset = 1 + i * 2;
+      const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    }, 0);
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (light + 0.05) / (dark + 0.05);
 }
 
 const win98 = (await Bun.file(new URL("../defaults/themes/win98.json", import.meta.url)).json()).colors;
 test.each([
-  ["Graphite", { background: "#17191d", popover: "#25272b", foreground: "#eeeeef", muted: "#98999b", border: "#ffffff18", blocked: "#f0705f" }],
-  ["Paper", { background: "#ffffff", popover: "#ffffff", foreground: "#1b1b1e", muted: "#69696b", border: "#00000017", blocked: "#c93c2c" }],
+  [
+    "Graphite",
+    {
+      background: "#17191d",
+      popover: "#25272b",
+      foreground: "#eeeeef",
+      muted: "#98999b",
+      border: "#ffffff18",
+      blocked: "#f0705f",
+    },
+  ],
+  [
+    "Paper",
+    {
+      background: "#ffffff",
+      popover: "#ffffff",
+      foreground: "#1b1b1e",
+      muted: "#69696b",
+      border: "#00000017",
+      blocked: "#c93c2c",
+    },
+  ],
   ["Win98", win98],
 ])("%s keeps Settings and Add a machine readable", (name, theme) => {
   const settingsColors = palette(theme);
@@ -212,7 +286,9 @@ test("unavailable positions keep their row, explain why, and cannot be clicked",
 });
 
 test("a change writes settings.json, keeping what else it holds", async () => {
-  const { view, toasts } = await change('{"font_size": 15}', (q) => { q.wsl = "Ubuntu"; });
+  const { view, toasts } = await change('{"font_size": 15}', (q) => {
+    q.wsl = "Ubuntu";
+  });
   expect(JSON.parse(disk.raw!)).toEqual({ font_size: 15, wsl: "Ubuntu" });
   expect(view.person).toEqual({ font_size: 15, wsl: "Ubuntu" });
   expect(toasts).toEqual([]);
@@ -235,7 +311,10 @@ async function clickFirstOption(raw: string, race?: string, clicks = 1) {
   const view = new Settings();
   const labels: string[] = [];
   const actions: ((event: unknown, cx: unknown) => void)[] = [];
-  view.row = (_t: unknown, label: string) => { labels.push(label); return element; };
+  view.row = (_t: unknown, label: string) => {
+    labels.push(label);
+    return element;
+  };
   view.toggle = (_t: unknown, _id: string, _on: boolean, action: (event: unknown, cx: unknown) => void) => {
     actions.push(action);
     return element;
@@ -254,9 +333,7 @@ function layoutChoice(view: InstanceType<typeof Settings>) {
 
 test("the Layout card follows a pick and brings its options with it", () => {
   resetDisk(null);
-  otherLayouts = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [
-    `other-${i}`, { title: `Other ${i}` },
-  ]));
+  otherLayouts = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`other-${i}`, { title: `Other ${i}` }]));
   record = true;
   try {
     const view = new Settings();
@@ -343,25 +420,42 @@ test("an option click leaves malformed settings maps alone", async () => {
 
 test("a broken settings.json is never written over, and says so", async () => {
   for (const raw of ['{"font_size": 15, "theme": "x",}', "null", "[]", "42", "{broken"]) {
-    const { toasts } = await change(raw, (q) => { q.wsl = "Ubuntu"; });
+    const { toasts } = await change(raw, (q) => {
+      q.wsl = "Ubuntu";
+    });
     expect(disk.writes).toBe(0);
     expect(toasts).toEqual([{ title: "settings.json has errors: fix it first", level: "error" }]);
   }
 });
 
 test("a write that keeps failing is reported, not dropped", async () => {
-  const { view, toasts } = await change("{}", (q) => { q.wsl = "Ubuntu"; }, "disk full");
+  const { view, toasts } = await change(
+    "{}",
+    (q) => {
+      q.wsl = "Ubuntu";
+    },
+    "disk full",
+  );
   expect(disk.writes).toBe(3);
   expect(toasts).toEqual([{ title: "Not saved to settings.json", body: "disk full", level: "error" }]);
   expect(view.person?.wsl).toBeUndefined();
 });
 
 test("a settings.json that can't be read, or an edit that throws, says why", async () => {
-  const unread = await change("{}", (q) => { q.wsl = "Ubuntu"; }, undefined, "permission denied");
+  const unread = await change(
+    "{}",
+    (q) => {
+      q.wsl = "Ubuntu";
+    },
+    undefined,
+    "permission denied",
+  );
   expect(disk.writes).toBe(0);
   expect(unread.toasts).toEqual([{ title: "Cannot read settings.json", body: "permission denied", level: "error" }]);
 
-  const thrown = await change("{}", () => { throw new Error("no such section"); });
+  const thrown = await change("{}", () => {
+    throw new Error("no such section");
+  });
   expect(disk.writes).toBe(0);
   expect(thrown.toasts).toEqual([{ title: "Cannot read settings.json", body: "no such section", level: "error" }]);
 });
@@ -442,19 +536,30 @@ test("Your herd keeps the paused cloud link and gates setup and invites by core 
     view.herd = { joined: true, admin: false, mode: "hosted", sync_state: "connected" };
     tree = view.herdStatus(t);
     expect(control(view.machineHeaderAction(t), "st-herd-invite")?.click).toBeDefined();
-    expect(Array.from(renderedItems(tree))).toContain("Limited access · only herd admins can invite devices and manage access.");
+    expect(Array.from(renderedItems(tree))).toContain(
+      "Limited access · only herd admins can invite devices and manage access.",
+    );
 
     view.herd.admin = true;
     expect(control(view.machineHeaderAction(t), "st-herd-invite")?.click).toBeDefined();
     view.herd = { joined: false };
     expect(control(view.machineHeaderAction(t), "st-herd-setup")?.click).toBeDefined();
-  } finally { record = false; }
+  } finally {
+    record = false;
+  }
 });
 
 test("limited and last-admin devices cannot change the admin toggle", () => {
   const view = new Settings();
   const desktop = { key: "desktop", name: "Desktop", inbound: "everyone", outbound: "everyone", admin: true };
-  const phone = { key: "phone", name: "Phone", inbound: "nobody", outbound: "desktop", expires_at: 4_000_000_000, admin: false };
+  const phone = {
+    key: "phone",
+    name: "Phone",
+    inbound: "nobody",
+    outbound: "desktop",
+    expires_at: 4_000_000_000,
+    admin: false,
+  };
   const t = { muted: "#ccc", blocked: "#f00", border: "#333", background: "#111" };
   view.herd = { admin: true, members: [desktop, phone] };
   record = true;
@@ -476,7 +581,9 @@ test("limited and last-admin devices cannot change the admin toggle", () => {
     const readOnly = view.deviceDetail(t, phone);
     expect(control(readOnly, "st-device-admin")?.click).toBeUndefined();
     expect(control(readOnly, "st-herd-danger")).toBeUndefined();
-  } finally { record = false; }
+  } finally {
+    record = false;
+  }
 });
 
 test("Your herd keeps SSH add available when it cannot offer setup or invites", () => {
@@ -511,7 +618,9 @@ test("Your herd keeps SSH add available when it cannot offer setup or invites", 
       view.herd = status;
       expect(control(view.machines(t), "st-m-add-ssh")).toBeUndefined();
     }
-  } finally { record = false; }
+  } finally {
+    record = false;
+  }
 });
 
 test("legacy SSH remove stays compatible and switching requires a confirmed herd member", async () => {
@@ -524,9 +633,17 @@ test("legacy SSH remove stays compatible and switching requires a confirmed herd
   view.handle = { focus() {} };
   view.loadMachines = async () => {};
   let task: Promise<void> | undefined;
-  const cx = { notify() {}, spawn(run: (cx: any) => Promise<void>) { task = run(cx); } };
+  const cx = {
+    notify() {},
+    spawn(run: (cx: any) => Promise<void>) {
+      task = run(cx);
+    },
+  };
   const calls: string[][] = [];
-  herdHc = async (args) => { calls.push(args); return { code: 0, stdout: "{}", stderr: "" }; };
+  herdHc = async (args) => {
+    calls.push(args);
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
   record = true;
   try {
     view.herd = { joined: false };
@@ -541,7 +658,10 @@ test("legacy SSH remove stays compatible and switching requires a confirmed herd
     control(shadowed, "st-switch-lab")?.click?.(null, cx);
     await task;
     expect(calls.at(-1)).toEqual(["--json", "machine", "rm", "--ssh", "lab"]);
-  } finally { record = false; herdHc = undefined; }
+  } finally {
+    record = false;
+    herdHc = undefined;
+  }
 });
 
 test("Escape dismisses the picker, confirm strip, and device page before closing Settings", () => {
@@ -591,7 +711,9 @@ test("leaving the herd requires a separate confirmation control", () => {
     trigger(null, cx);
     control(render(), "st-herd-confirm-confirm")!.click!(null, cx);
     expect(actions).toEqual([args]);
-  } finally { record = false; }
+  } finally {
+    record = false;
+  }
 });
 
 test("broken settings.json shows a warning with the current section", async () => {
@@ -606,10 +728,14 @@ test("broken settings.json shows a warning with the current section", async () =
   try {
     resetDisk("{broken");
     await view.load();
-    expect([...renderedItems(view.render(cx))]).toContain("settings.json has errors. Check settings.error before making changes.");
+    expect([...renderedItems(view.render(cx))]).toContain(
+      "settings.json has errors. Check settings.error before making changes.",
+    );
     resetDisk('{"sounds":{"enabled":false}}');
     await view.load();
-    expect([...renderedItems(view.render(cx))]).not.toContain("settings.json has errors. Check settings.error before making changes.");
+    expect([...renderedItems(view.render(cx))]).not.toContain(
+      "settings.json has errors. Check settings.error before making changes.",
+    );
   } finally {
     record = false;
     Object.assign(globalThis, { window: previous });
@@ -625,10 +751,16 @@ test("Add a machine closes Settings before opening the settings hand-off", () =>
     view.openMachineAdd("invite", { name: "lab" });
     expect(overlayChanges).toEqual([
       ["close", "settings"],
-      ["open", expect.objectContaining({
-        mod: "machine-add", kind: "dialog",
-        props: { from: "settings", tab: "invite", herdSsh: { name: "lab" } },
-      })],
+      [
+        "open",
+        expect.objectContaining({
+          mod: "machine-add",
+          kind: "dialog",
+          props: { from: "settings", tab: "invite", herdSsh: { name: "lab" } },
+        }),
+      ],
     ]);
-  } finally { Object.assign(globalThis, { window: previous }); }
+  } finally {
+    Object.assign(globalThis, { window: previous });
+  }
 });
