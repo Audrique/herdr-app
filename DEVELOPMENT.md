@@ -38,6 +38,32 @@ Do **not** run the binary without arguments against your usual home or use
 `just install` for testing. Herdr Core is an external program, not built or
 updated by these recipes.
 
+## Run the candidate
+
+Have a compatible external `hc` on PATH (`hc --version`; tested with Herdr
+Core 0.1.23). From the dev shell after `just setup`:
+
+```sh
+just dev          # visible debug window on your Linux desktop
+just smoke        # automated, private headless Weston + Xwayland display
+```
+
+Both build first, clear inherited Core routing, and use a unique `/var/tmp`
+directory for HOME, XDG data, sockets and app settings, plus a new Core
+session. **Closing the dev window or pressing Ctrl-C discards the session and
+its local terminals.** Don't do durable work there. This isolates app state,
+not the filesystem, network or credentials in your environment. The dev
+window uses your real display. Never automate input on it. SIGKILL or a host
+crash can prevent cleanup; do not use an unscoped `hc server stop`.
+
+`just smoke` opens a space, checks its active pane and Core terminal output,
+captures a PNG and checks for reported window errors. It requires a working
+Vulkan driver, not a physical display. It does not check pixel correctness,
+remote connections or installed plugins. It runs separately from `just check`
+so the latter needs no external Core. CI uses the Linux test binary and a
+checksum-pinned, temporary upstream Core. For longer interactive headless
+sessions, the existing `scripts/sandbox up` / `down` commands remain available.
+
 ## Optional local push guard and worktrees
 
 Review `lefthook.yml` and `scripts/repo-hooks/`, then run `just test-hooks`

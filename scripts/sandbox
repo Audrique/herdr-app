@@ -31,6 +31,8 @@ if [[ -e $root/.git ]]; then
   exit 1
 fi
 bin=${HERDR_APP_BIN:-$here/../target/debug/herdr-app}
+# A caller running inside Herdr may also have an explicit socket or scope.
+unset "${!HC_@}"
 export HC_SESSION=herdr-app-$name HERDR_APP_HOME=$root/home
 # The core's state (machines, terminals) lives and dies with the sandbox:
 # a machine added in one run must not follow the next one there.
@@ -39,30 +41,12 @@ export XDG_STATE_HOME=$root/state
 export HERDR_APP_NO_SOUND=1
 
 # The private X display, once started (Weston picks the number).
-if [[ -f $root/display ]]; then export DISPLAY=$(cat "$root/display"); fi
+if [[ -f $root/display ]]; then DISPLAY=$(<"$root/display"); export DISPLAY; fi
 
 ours() { { tr '\0' '\n' <"/proc/$1/environ"; } 2>/dev/null | grep -qx "HERDR_APP_HOME=$HERDR_APP_HOME"; }
 
-start_display() {
-  mkdir -p "$root"
-  if [[ -f $root/xpid ]] && kill -0 "$(cat "$root/xpid")" 2>/dev/null; then return 0; fi
-  rm -f "$root/weston.log" "$root/display"
-  weston --backend=headless --xwayland --socket="herdr-app-$name" --width=1400 --height=900 \
-    --log="$root/weston.log" >/dev/null 2>&1 &
-  echo $! >"$root/xpid"
-  for _ in $(seq 50); do
-    local d
-    d=$(grep -o 'xserver listening on display :[0-9]*' "$root/weston.log" 2>/dev/null | grep -o ':[0-9]*$' || true)
-    if [[ -n $d ]]; then
-      echo "$d" >"$root/display"
-      export DISPLAY=$d
-      return 0
-    fi
-    sleep 0.1
-  done
-  echo "the sandbox display did not start; see $root/weston.log" >&2
-  return 1
-}
+# shellcheck source=scripts/isolated.sh
+source "$here/isolated.sh"
 
 stop_window() {
   [[ -f $root/pid ]] || return 0
@@ -77,7 +61,7 @@ stop_window() {
 
 start_window() {
   (cd "$here/.." && cargo build --locked)
-  start_display
+  start_display "$root" "$name"
   mkdir -p "$HERDR_APP_HOME" "$root/bin"
   if [[ -n ${HERDR_APP_SANDBOX_USER_HOME:-} ]]; then mkdir -p "$HERDR_APP_SANDBOX_USER_HOME"; fi
   # Opening a link would reach the real browser: log it instead (`scripts/sandbox opened`).
@@ -85,7 +69,7 @@ start_window() {
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$root/opened" >"$root/bin/$opener"
     chmod +x "$root/bin/$opener"
   done
-  HOME=${HERDR_APP_SANDBOX_USER_HOME:-$HOME} PATH=$root/bin:$PATH WAYLAND_DISPLAY= setsid "$bin" >"$root/app.log" 2>&1 </dev/null &
+  HOME=${HERDR_APP_SANDBOX_USER_HOME:-$HOME} PATH=$root/bin:$PATH WAYLAND_DISPLAY='' setsid "$bin" >"$root/app.log" 2>&1 </dev/null &
   echo $! >"$root/pid"
   for _ in $(seq 100); do
     "$bin" status >/dev/null 2>&1 && { echo "sandbox $name is up on $DISPLAY (log: $root/app.log)"; return 0; }

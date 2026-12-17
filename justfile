@@ -88,6 +88,16 @@ pre-release: test docs-check
 build:
     cargo build --locked
 
+# Open a disposable desktop window and Core, never your installed instance.
+[linux]
+dev: build
+    scripts/dev
+
+# Exercise a real window on a private headless display (requires external hc).
+[linux]
+smoke: build
+    scripts/smoke
+
 # Vendored gpui-base unit tests (Linux only; CI runs this on Linux alongside herdr-shell).
 [linux]
 test-base *args:

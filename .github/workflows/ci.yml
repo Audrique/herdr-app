@@ -207,6 +207,18 @@ jobs:
         env:
           FORMAT_BASE: HEAD^
         run: nix develop -c just format-check lint-js test-hooks
+      - name: Smoke-test the Linux window with external Core
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          core=$(mktemp -d)
+          trap 'rm -rf "$core"' EXIT
+          curl -fsSL --retry 3 https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz -o "$core/hc.tar.gz"
+          echo "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d  $core/hc.tar.gz" | sha256sum -c -
+          tar -xzf "$core/hc.tar.gz" -C "$core" herdr-core
+          ln -s herdr-core "$core/hc"
+          # Reuse the Ubuntu binary built by cargo test and its system libraries.
+          PATH="$core:$PATH" nix develop -c env -u LD_LIBRARY_PATH scripts/smoke
 
   # Keep the required check name stable while requiring every platform and the dependency check.
   test:
