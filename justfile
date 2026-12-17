@@ -3,6 +3,11 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list
 
+# Prepare this checkout without installing the app or granting trust.
+setup:
+    git submodule update --init --depth 1 -- vendor/ghostty
+    bun install --frozen-lockfile
+
 notes-clip scene version="":
     bun scripts/notes-media.ts clip "{{scene}}" "{{version}}"
 
