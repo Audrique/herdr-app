@@ -1,0 +1,45 @@
+---
+name: herdr-ui-check
+description: Verify a Herdr desktop UI change on Linux using headless smoke or a private named sandbox. Use for window, layout, rendering and interaction regressions.
+metadata:
+  scope: repository
+---
+
+# Verify a desktop UI change
+
+Follow [DEVELOPMENT.md](../../../DEVELOPMENT.md) for setup. Define the starting
+state, user action and observable result, then choose the smallest check:
+
+- **Startup or terminal integration:** run `just smoke`. [The smoke script](../../../scripts/smoke)
+  checks the active tab and pane, Core output, PNG capture and window errors.
+  A valid PNG does not prove the pixels are correct.
+- **Appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
+  Adapt this Bash block from the repository root. Keep all steps in one subshell;
+  reserve a fresh name and private window home before arming cleanup.
+
+```bash
+(
+  set -euo pipefail
+  hc --version
+  unset HERDR_APP_BIN CARGO_TARGET_DIR DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+  root=$(mktemp -d /var/tmp/herdr-app-ui-XXXXXXXXXX)
+  export HERDR_APP_SANDBOX=${root#/var/tmp/herdr-app-}
+  export HERDR_APP_SANDBOX_USER_HOME="$root/user" XDG_RUNTIME_DIR="$root"
+  export XDG_CONFIG_HOME="$root/config" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache"
+  trap 'scripts/sandbox down' EXIT
+  trap 'exit 1' HUP INT TERM
+  scripts/sandbox up
+  scripts/sandbox status
+  # Insert the scoped action and assertions here, before down deletes evidence.
+  scripts/sandbox status | jq -e '.errors == []'
+)
+```
+
+After startup, prefix every control, screenshot, Core and input command with
+`scripts/sandbox` (e.g. `scripts/sandbox shot` or `scripts/sandbox hc ls`). Never automate a real display or control an
+unscoped app or Core. If isolation is uncertain, stop and report the gap.
+
+A fresh home may show `frame-welcome`; check `overlays` before sending input.
+Compare before and after: poll `status` with a deadline for the expected focus
+or layout, inspect `shot` for clipping or overlap, and check `log` for failures.
+Report the action, observed result, cleanup outcome and anything unverified.

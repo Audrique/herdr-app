@@ -1,0 +1,37 @@
+# Mod Conventions
+
+## Shipped Defaults
+
+Edit the built-in [defaults](../defaults/), not installed copies. On startup:
+
+- Herdr replaces shipped [mods](../defaults/mods/) and [layouts](../defaults/layouts/),
+  moving edited versions to personal copies. Layout clicks are stored separately.
+  Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
+  without preserving edits.
+- Herdr installs a missing `keys.json` from [Linux and Windows defaults](../defaults/keys.json)
+  or [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte
+  matches of earlier shipped originals, never edited files. When changing defaults,
+  keep release originals in [shipped keys](../src/keys/shipped/) and register them
+  in the [platform lists](../src/keys.rs).
+
+## View State
+
+Copies share module code. Keep per-copy state on the `View`, not at module scope.
+Copies with the same mod and props share `localStorage`; preserve existing data.
+Use each callback's own `cx`. Guard helper launches and writes in `init()` with
+`checking()` because checks run real initialization. See the [view rules](../defaults/AGENTS.md#a-mod).
+
+## Mod API Lock
+
+Follow the [repository approval rules](../AGENTS.md) before expanding shared APIs.
+Keep the `herdr` exports in [the Rust bridge](../src/mods.rs) in sync with
+[herdr.d.ts](../defaults/herdr.d.ts). The [shell generator](../crates/herdr-shell/src/typings.rs)
+produces `gpui-kit.d.ts`. Regenerate the lock snapshots rather than editing them.
+
+- After additions, run `just api-update` and include the [current lock](../api/)
+  diff in the PR. The [Rust check](../tests/api_lock.rs) compares both declarations
+  with that lock. The [TypeScript check](../scripts/api-lock.test.ts) tests
+  compatibility against the [released floor](../api/released/).
+- A breaking change needs Can's explicit OK before `just api-bless` and landing.
+  Only Can releases. Before tagging, run `just api-bless` to advance the floor
+  for shipped additions; `just pre-release` fails if the floor lags the lock.
