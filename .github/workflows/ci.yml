@@ -70,10 +70,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          fetch-depth: 2 # HEAD^ is the PR merge commit's base (or the previous master).
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -191,6 +193,20 @@ jobs:
         run: |
           bun test scripts/docs.test.ts
           bun scripts/docs.ts check
+      - name: Lint Rust
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked --workspace --all-targets --no-deps \
+            --config 'profile.dev.package."*".opt-level=0' \
+            --config 'profile.dev.package.herdr-shell.opt-level=0' \
+            -- -W clippy::non_octal_unix_permissions
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: runner.os == 'Linux'
+      - name: Check fork development tools
+        if: runner.os == 'Linux'
+        env:
+          FORMAT_BASE: HEAD^
+        run: nix develop -c just format-check lint-js test-hooks
 
   # Keep the required check name stable while requiring every platform and the dependency check.
   test:
