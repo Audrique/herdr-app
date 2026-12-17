@@ -64,3 +64,31 @@ versions, then use `wt config approvals add` interactively. Trust is keyed to
 command text, not the contents of the scripts: review the target checkout too.
 Direnv approval and `just setup` remain separate per worktree. Plain Git
 worktrees don't run Worktrunk hooks.
+
+## Validation
+
+```sh
+just format          # writes changed Rust, JS and TS files
+just format-check    # same selection, read-only
+just lint            # Biome + Clippy (workspace, all targets, no dependencies)
+just check           # formatting, lint, local hook tests, just test, docs-check
+```
+
+Formatting checks whole changed files, not just changed lines. The inherited
+sources aren't uniformly formatted; don't rewrite them all. By default the
+comparison is to `HEAD` (including staged and untracked non-ignored files).
+To include commits, use e.g. `FORMAT_BASE=$(git merge-base origin/master HEAD) just check`.
+Use your PR's actual base branch for stacked work. Vendor sources and `.d.ts`
+API snapshots are out of scope. Rustfmt runs in edition 2024 without following
+child modules; Biome covers JS/TS under `defaults`, `scripts` and `tests`.
+
+Lint errors fail; warnings are visible but non-blocking. The four Biome rules
+set to `warn` in `biome.json` and Clippy's non-octal permissions rule flag
+existing code (including a test's `from_mode(0)`). This avoids editing shipped
+mods or imposing a clean-slate warnings policy.
+
+The existing Linux CI job uses the PR merge commit's first parent for
+formatting (previous commit on `master`), runs Clippy with CI's faster build
+profile, and enters the flake for formatting, JS lint and hook tests. The
+native platform matrix and dependency checks remain in `.github/workflows/ci.yml`;
+`just check` doesn't emulate other OSes, packaging or `cargo deny`.

@@ -27,6 +27,29 @@ notes-upload version:
 notes-check version:
     bun scripts/notes-media.ts check "{{version}}"
 
+# Format changed Rust and JS/TS files (set FORMAT_BASE to include commits).
+[linux]
+format:
+    bash scripts/format --write
+
+[linux]
+format-check:
+    bash scripts/format --check
+
+[linux]
+lint-js:
+    biome lint --reporter=summary defaults scripts tests
+
+[linux]
+lint: lint-js
+    # The inherited permission-denied fixture uses from_mode(0).
+    cargo clippy --locked --workspace --all-targets --no-deps -- -W clippy::non_octal_unix_permissions
+
+[linux]
+check: format-check lint test-hooks test docs-check
+
+[macos]
+[windows]
 check: test
 
 notices:
@@ -74,8 +97,8 @@ test-base *args:
 test:
     bun install --frozen-lockfile
     bun run test:scripts
-    cargo test --locked -p herdr-app -p herdr-shell
-    bash scripts/test-base
+    cargo test --locked -p herdr-app -p herdr-shell -- --test-threads 4
+    bash scripts/test-base -- --test-threads 4
 
 [macos]
 [windows]

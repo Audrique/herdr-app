@@ -1,0 +1,21 @@
+{
+  "files": {
+    "includes": ["defaults/**/*.{js,ts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "linter": {
+    "rules": {
+      "recommended": true,
+      "correctness": { "noConstructorReturn": "warn" },
+      "suspicious": {
+        "noAssignInExpressions": "warn",
+        "noDoubleEquals": "warn",
+        "useIterableCallbackReturn": "warn"
+      }
+    }
+  }
+}
