@@ -37,6 +37,7 @@ prepare_upgrade() {
   jq '.terminal["Secondary-Space"] = "app.help" | .global["alt-shift-w"] = "whistle.switch-mode"' \
     "$keys" >"$root/original-keys.json"
   cp "$root/original-keys.json" "$keys"
+  printf '%s\n' '{"mods":{"personal":false}}' >"$home/whistle.json"
   cp "$home/settings.json" "$root/settings.json"
   jq '(.children[] | select(.id=="work").children) |= map(select(.id | startswith("whistle-") | not))' \
     "$home/layouts/main.json" >"$root/personal.json"
@@ -65,7 +66,7 @@ prepare_upgrade() {
 }
 
 test_upgrade() {
-  local legacy=$1 mod
+  local legacy=$1 mod mode enabled
   await shared_state '."whistle.copies"["nix-whistle"] != null and (."whistle.copies" | has("whistle") | not)'
   click 420 340
   key ctrl+space
@@ -76,6 +77,15 @@ test_upgrade() {
   await shared_state '.whistle.mode == "whistle"'
   key i
   await shared_state '.whistle.mode == "type"'
+  # The bundled copy edits only its own settings, including while disabled.
+  for mode in off on; do
+    action "nix-whistle.$mode" >/dev/null
+    enabled=false
+    if [[ $mode == on ]]; then enabled=true; fi
+    await shared_state ".whistle.enabled == $enabled"
+    jq -e ". == {enabled:$enabled, mods:{personal:false}}" "$HERDR_APP_HOME/whistle.json" >/dev/null
+    cmp "$keys" "$root/original-keys.json"
+  done
   action layout.switch --name personal >/dev/null
   await status '.layout == "personal"'
   cmp "$keys" "$root/original-keys.json"

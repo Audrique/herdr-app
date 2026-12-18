@@ -54,7 +54,7 @@ export const SAFETY = {
 
 export const DEFAULTS = "mappings.json";
 export const USER = "whistle.json";
-// Herdr's keys.json (in Herdr's home): a problem's source, the file claims write.
+// Desktop owns keys.json. This copy reads it only to diagnose its bindings.
 export const KEYS = "keys.json";
 export const LAYOUT = "layout";
 export const MODS = "mods";
@@ -62,10 +62,9 @@ export const MODS = "mods";
 export const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 // One file's text against its last good version (good: { text, json } | null):
-// { good, missing } | { good, broken: why } | { good: the new version }. A text of undefined
-// is a file not read yet: { good, unread }.
+// { good, missing } | { good, broken: why } | { good }. Until the first read, keep the previous version.
 export function readFile(good, text) {
-  if (text === undefined) return { good, unread: true };
+  if (text === undefined) return { good };
   if (text === null) return { good, missing: true };
   if (good?.text === text) return { good };
   let json;
@@ -133,8 +132,8 @@ function whistleCommand(written, args) {
 
 // What's wrong with keys.json's lines that run this copy's commands (<folder>.<command>), as
 // config problems: a command whistle doesn't answer to, such as a jump key with an unknown verb
-// (ADR 0007). A block the layout lacks is not one (pressed, it raises an event). A keys.json that
-// doesn't parse is the claims' problem, not listed here.
+// (ADR 0007). A block the layout lacks is not one (pressed, it raises an event).
+// Desktop reports parse errors in keys.json.
 // Legacy bindings may coexist with the managed copy; validate only this copy's commands.
 export function keysProblems(text, folder) {
   let all;
@@ -432,65 +431,20 @@ export function compose(layers, { commands = null, platform = null } = {}) {
   return { map, keys, own, problems, conflicts, overrides, off };
 }
 
-// Every key the config uses: own keys, and mapped keys at every depth.
-export function usedKeys(config) {
-  const out = new Set(Object.keys(config.own));
-  const walk = (map) => {
-    for (const [k, v] of Object.entries(map)) {
-      out.add(k);
-      if (isGroup(v)) walk(v.map);
-    }
-  };
-  walk(config.map);
-  return [...out];
+// Edit the fresh whistle.json draft owned by userWrite, or say why we can't.
+export function switchMod(json, name, on) {
+  if (json.mods != null && !isObject(json.mods)) return "whistle.json's mods isn't an object: fix it first";
+  json.mods = { ...json.mods, [name]: on };
 }
 
-// The map as rows, groups depth first: [{ seq: ["w", "v"], action, group }].
-export function flatten(map, path = [], group = "") {
-  return Object.entries(map ?? {}).flatMap(([key, v]) => {
-    if (isGroup(v)) return flatten(v.map, [...path, key], v.name ?? key);
-    return [{ seq: [...path, key], action: v.run, group }];
-  });
-}
-
-// whistle.json's text (null: no file) with a mod switched on or off in its "mods" section, for
-// whistle.mappings-on and -off to write: { text } | { problem } (a whistle.json that doesn't read is left alone).
-export function switchMod(text, name, on) {
-  return edit(text, (json) => {
-    if (json.mods != null && !isObject(json.mods)) return "whistle.json's mods isn't an object: fix it first";
-    json.mods = { ...(json.mods ?? {}), [name]: on };
-    return null;
-  });
-}
-
-// whistle.json's text (null: no file) with a mod's mapping (as the mod wrote it) at the key
-// sequence seq, for whistle.keep-mapping: { text } | { problem }. Groups on the way that
-// whistle.json doesn't have yet are added (no name: the one below keeps its title).
-export function keepMapping(text, seq, value) {
-  return edit(text, (json) => {
-    if (json.map != null && !isObject(json.map)) return "whistle.json's map isn't an object: fix it first";
-    json.map = { ...(json.map ?? {}) };
-    let map = json.map;
-    for (const k of seq.slice(0, -1)) {
-      map[k] = isGroup(map[k]) ? { ...map[k], map: { ...map[k].map } } : { map: {} };
-      map = map[k].map;
-    }
-    map[seq.at(-1)] = value;
-    return null;
-  });
-}
-
-// whistle.json's text changed by change(json) (which may say why it can't): { text } | { problem }.
-function edit(text, change) {
-  let json = {};
-  if (text != null) {
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return { problem: `${USER} doesn't parse: fix it first` };
-    }
-    if (!isObject(json)) return { problem: `${USER} isn't a JSON object: fix it first` };
+// Add missing groups without a name so the layer below keeps its title.
+export function keepMapping(json, seq, value) {
+  if (json.map != null && !isObject(json.map)) return "whistle.json's map isn't an object: fix it first";
+  json.map ??= {};
+  let map = json.map;
+  for (const k of seq.slice(0, -1)) {
+    if (!isGroup(map[k])) map[k] = { map: {} };
+    map = map[k].map;
   }
-  const problem = change(json);
-  return problem ? { problem } : { text: `${JSON.stringify(json, null, 2)}\n` };
+  map[seq.at(-1)] = value;
 }

@@ -10,11 +10,9 @@
 //          last first), pane: the terminal's selected pane | null, holdUntil: ms until which
 //          whistle holds the keyboard (in WHISTLE: for the anchor; in TYPE, after a mapping that
 //          ends in TYPE: for the terminal Herdr focused),
-//          claims: keys.json as whistle keeps it (claims.js claimsTick), claimProblem: what went
-//          wrong keeping it, a config problem | null,
 //          files: { defaults, user }: mappings.json's and whistle.json's last good versions
-//          ({ text, json } | null), config: the layers composed (config.js) and whether a
-//          source is broken, problems: config problems [{ source, detail }] (a mod's under its
+//          ({ text, json } | null), config: the layers composed (config.js),
+//          problems: config problems [{ source, detail }] (a mod's under its
 //          name), conflicts, overrides: mapping conflicts and the keys mapped
 //          over mods' (config.js), mods: the shown layout's mods that offer mappings
 //          [{ name, on }],
@@ -23,7 +21,7 @@
 //          selected field's requests count after this ms, fieldProblems: keynav fields'
 //          problems [{ source: "keynav", detail }],
 //          told: why whistle is inert, as the notification this copy posted said it | null,
-//          enabled: whether WHISTLE is switched on, published: the whistle state last
+//          published: the whistle state last
 //          published (state() below, as JSON) | null, publicSent: the public keys (PUBLIC)
 //          last written, as JSON ({ hints, events, config }; null: not yet),
 //          events: the last EVENTS_KEPT events [{ seq, kind, groups, text, ...data }]
@@ -33,7 +31,7 @@
 // input: { command: "switch-mode" }      a whistle.<command>[:<argument>] from Herdr (keys.json,
 //                                          run()): "mode:type", 'keep-mapping:{"mod":…}'
 //                                          (commands.js parseCommand)
-//        { command: "key-<key>" }          a claimed key (claims.js), as if pressed
+//        { command: "key-<key>" }          an explicit key binding, as if pressed
 //        { command: "<verb>:<block>" }     a jump key (ADR 0007): "whistle.focus:agents"
 //        { key: "ctrl-l" }                 a key pressed on the anchor in WHISTLE (keynames.js)
 //        { tick: true }                    the shell's timer; world.now and world.anchorFocused
@@ -45,11 +43,10 @@
 //
 // world: { now: ms, layout: Herdr's layout tree (null: unknown), focused: { pane, terminal } | null,
 //          panes: [{ pane, title, program }], anchorFocused: whether the anchor holds the keyboard,
-//          keys: Herdr's key bindings [{ section, keys, action }], herdr: Herdr's version,
+//          keys: Herdr's effective bindings [{ section, keys, action }] for command passthrough,
+//          keysText: keys.json for diagnostics (null: no file, undefined: not read yet),
 //          folder: this copy's folder, copies: shared("whistle.copies") (inert.js),
-//          platform: "macos" | "linux" | "windows", layoutName: the shown layout's name,
-//          keysFile: { text: keys.json (null: no file), error: keys.error (null: none),
-//                      at: ms when the shell read them } | undefined (not read yet),
+//          platform: "macos" | "linux" | "windows", herdr: Herdr's version,
 //          configFiles: { defaults: mappings.json, user: whistle.json } as texts (null: no
 //                         file, undefined: not read yet),
 //          commands: Herdr's commands [{ name, args }] | null (unknown: not checked),
@@ -69,7 +66,7 @@
 //   { setShared: key, value }           set shared state; step adds the public keys (PUBLIC)
 //                                       that changed, then { setShared: "whistle" } last
 //                                       whenever the whistle state changes (state())
-//   { write: path, text, expected }     write a file (path relative to Herdr's home: "keys.json");
+//   { write: USER, text, expected }     update whistle.json if it still matches the last read;
 //                                       the outcome comes back as { wrote }
 //   { typeKey: key, terminal }          type a key into a terminal
 //   { notify: { title, body, level } }  post a Herdr notification (notify())
@@ -99,7 +96,6 @@ import {
   terminalOutside,
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
-import { claimWrote, CLAIMS } from "./claims.js";
 import {
   compose,
   readFile,
@@ -138,8 +134,6 @@ export const start = () => ({
   recent: [],
   pane: null,
   holdUntil: 0,
-  claims: CLAIMS,
-  claimProblem: null,
   told: null,
   files: { defaults: null, user: null },
   config: null,
@@ -149,7 +143,6 @@ export const start = () => ({
   mods: [],
   sequence: null,
   waitFor: null,
-  enabled: true,
   published: null,
   publicSent: NOTHING_SENT,
   events: [],
@@ -348,7 +341,7 @@ function configured(model, world) {
     offers,
     world.commands?.length ?? null,
     world.platform ?? null,
-    world.keysFile?.text ?? null,
+    world.keysText ?? null,
     world.sticky,
   ]);
   if (model.config?.sig === sig) return model;
@@ -381,13 +374,11 @@ function configured(model, world) {
     ],
     { commands: world.commands ?? null, platform: world.platform ?? null },
   );
-  // Broken (or not read yet): keys.json isn't written until every source reads.
   const before = new Set((model.conflicts ?? []).map(conflictId));
   const fresh = composed.conflicts.filter((x) => !before.has(conflictId(x)));
   const offering = new Set(offers.map((o) => o.name));
   const known = new Set((model.problems ?? []).filter((p) => offering.has(p.source)).map(problemId));
   const freshModProblems = composed.problems.filter((p) => offering.has(p.source) && !known.has(problemId(p)));
-  const broken = Boolean(defaults.unread || defaults.missing || defaults.broken || user.unread || user.broken);
   // Each new conflict and mod problem is an event.
   const events = [
     // Its key sequence is `keys`: an event's `seq` is its number.
@@ -408,19 +399,17 @@ function configured(model, world) {
       map: composed.map,
       keys: composed.keys,
       own: composed.own,
-      broken,
       ...chosen.settings,
       disabledActions: ["n", "x", "e", "E", "tab", "shift-tab"].filter(
         (key) => props.mappings?.[key] === null || userGood?.json?.map?.[key] === null,
       ),
     },
-    enabled: chosen.settings.enabled,
     problems: [
       ...fileProblems,
       ...block.problems.map((detail) => ({ source: LAYOUT, detail })),
       ...chosen.problems.map((detail) => ({ source: USER, detail })),
       ...composed.problems,
-      ...keysProblems(world.keysFile?.text, folder),
+      ...keysProblems(world.keysText, folder),
     ],
     conflicts: composed.conflicts,
     overrides: composed.overrides,
@@ -533,33 +522,26 @@ function jump(model, world, c) {
   );
 }
 
-// whistle.json as change(text) makes it ({ text } | { problem }: config.js edits), as a write
-// effect against the text last read; an event (settings-unread, settings-broken) if it can't be.
+// Edit a fresh draft, never the last good config: the file on disk may now be
+// missing or broken. Keep its exact bytes as the write precondition.
 function userWrite(model, world, change) {
-  const text = world.configFiles?.user;
-  if (text === undefined)
+  const expected = world.configFiles?.user;
+  if (expected === undefined)
     return { model: raised(model, { kind: "settings-unread", text: "whistle.json isn't read yet" }), effects: [] };
-  const r = text === null ? null : readFile(null, text);
-  if (r?.broken)
-    return {
-      model: raised(model, {
-        kind: "settings-broken",
-        detail: r.broken,
-        text: `whistle.json ${r.broken}; fix it first`,
-      }),
-      effects: [],
-    };
-  const out = change(text);
-  if (out.problem)
-    return { model: raised(model, { kind: "settings-broken", detail: out.problem, text: out.problem }), effects: [] };
-  return { model, effects: [{ write: USER, text: out.text, expected: text }] };
+  const { good, broken } = readFile(null, expected);
+  const draft = good?.json ?? {};
+  const detail = broken || change(draft);
+  if (detail) {
+    const text = broken ? `whistle.json ${detail}; fix it first` : detail;
+    return { model: raised(model, { kind: "settings-broken", detail, text }), effects: [] };
+  }
+  return { model, effects: [{ write: USER, text: `${JSON.stringify(draft, null, 2)}\n`, expected }] };
 }
 
-// whistle.json with one setting changed, as a write effect (an event if it can't be).
-const setUser = (model, world, key, value) =>
-  userWrite(model, world, (text) => ({
-    text: `${JSON.stringify({ ...(text === null ? {} : JSON.parse(text)), [key]: value }, null, 2)}\n`,
-  }));
+const setEnabled = (model, world, enabled) =>
+  userWrite(model, world, (draft) => {
+    draft.enabled = enabled;
+  });
 
 // A command that failed, as the command-failed event it raises (c: as Herdr hands it over).
 const failed = (model, world, c, error) => ({
@@ -576,7 +558,7 @@ function keepMod(model, world, c, { mod, keys: written }) {
   const keys = written.map((k) => canonicalKey(k, world.platform ?? null));
   const value = keys.every(Boolean) ? offered(world, mod, keys) : undefined;
   if (value === undefined) return failed(model, world, c, `${mod} maps nothing at ${written.join(" ")}`);
-  return userWrite(model, world, (text) => keepMapping(text, keys, value));
+  return userWrite(model, world, (draft) => keepMapping(draft, keys, value));
 }
 
 // The model with its key sequence ended and sequence-ended raised, by one of ENDED_BY; unchanged
@@ -628,9 +610,9 @@ function command(model, world, c) {
   const normal = model.resizePx ? { model: { ...model, resizePx: null }, effects: [] } : none;
   switch (p?.name) {
     case "on":
-      return setUser(model, world, "enabled", true);
+      return setEnabled(model, world, true);
     case "off":
-      return leaving(model, world, (m) => setUser(m, world, "enabled", false));
+      return leaving(model, world, (m) => setEnabled(m, world, false));
     case "switch-mode":
       return model.resizePx ? normal : inWhistle ? type(model, world) : whistle(model, world);
     case "mode":
@@ -654,7 +636,7 @@ function command(model, world, c) {
         : none;
     case "mappings-on":
     case "mappings-off":
-      return userWrite(model, world, (text) => switchMod(text, p.arg, p.name === "mappings-on"));
+      return userWrite(model, world, (draft) => switchMod(draft, p.arg, p.name === "mappings-on"));
     case "keep-mapping":
       return keepMod(model, world, c, p.arg);
     case "subscribe":
@@ -965,7 +947,7 @@ function menuAction(model, world, target, binding) {
 
 // A key pressed in WHISTLE.
 function key(model, world, name) {
-  const ready = fieldsChecked(configured(model, world), world);
+  const ready = fieldsChecked(model, world);
   if (ready.resizePx) return resizeKey(ready, world, name);
   if (
     world.sticky &&
@@ -1020,22 +1002,6 @@ function key(model, world, name) {
   return { model: m, effects: [], handled: true };
 }
 
-// A write's outcome: whistle.json's raises settings-write-failed if it failed; keys.json's goes to the claims.
-function wrote(model, world, input) {
-  if (input.wrote === USER)
-    return input.ok
-      ? { model, effects: [] }
-      : {
-          model: raised(model, {
-            kind: "settings-write-failed",
-            error: input.error ?? "unknown error",
-            text: `couldn't write whistle.json: ${input.error ?? "unknown error"}`,
-          }),
-          effects: [],
-        };
-  return claimWrote(model, world, input);
-}
-
 // The shell's timer: the anchor losing or taking the keyboard.
 function modeTick(model, world) {
   const none = { model, effects: [] };
@@ -1088,11 +1054,8 @@ function waitTick(model, world) {
 }
 
 function tick(model, world) {
-  // Herdr supplies the managed copy's bindings in memory. Never claim keys on disk.
-  return modeTick(
-    waitTick(fieldsChecked(requests(stillThere(configured(model, world), world), world), world), world),
-    world,
-  );
+  const current = requests(stillThere(model, world), world);
+  return modeTick(waitTick(fieldsChecked(current, world), world), world);
 }
 
 // The key Herdr binds to action as it resolves from a terminal: terminal, a layout, global.
@@ -1139,7 +1102,7 @@ function copiesTick(out, world) {
 
 export function step(model, input, world) {
   // A copy that is left out (an extra whistle block's, or in a layout with no whistle block,
-  // block.js leftOut): Herdr hands it every command and claimed key the running copy gets, so
+  // block.js leftOut): Herdr hands it every command the running copy gets, so
   // it acts on none of them.
   if (leftOut(world.layout, folderOf(world), world.props)) return { model, effects: [], handled: false };
   const why = inert(world);
@@ -1160,7 +1123,14 @@ export function step(model, input, world) {
 
 function stepped(model, input, world, why) {
   // A write's outcome counts whether or not whistle is inert now.
-  if ("wrote" in input) return wrote(model, world, input);
+  if ("wrote" in input) {
+    if (input.wrote !== USER || input.ok) return { model, effects: [] };
+    const error = input.error ?? "unknown error";
+    return {
+      model: raised(model, { kind: "settings-write-failed", error, text: `couldn't write whistle.json: ${error}` }),
+      effects: [],
+    };
+  }
   // A command that failed when pressed only raises command-failed.
   if ("ran" in input) {
     const error = input.error ?? "unknown error";
@@ -1211,7 +1181,7 @@ export const STATE = "whistle";
 // in WHISTLE (ADR 0015: keynav's active can't say it); field is the selected field's block id in
 // WHISTLE, else null; inert is why whistle stands aside ({ problem, fix }), else null.
 export function state(model, world) {
-  const enabled = model.enabled !== false;
+  const enabled = model.config?.enabled !== false;
   const keys = model.sequence ?? null;
   const group = keys?.length ? groupAt(model.config?.map, keys) : null;
   const why = inert(world);
@@ -1338,7 +1308,7 @@ function running(model, input, world) {
   if (named && !parseCommand(c)) return unknown(model, world, c);
   // Commands that work switched off too (commands.js `when`).
   if (named && parseCommand(c).when) return command(model, world, c);
-  if (model.enabled === false) return standAside(model, input, world);
+  if (model.config.enabled === false) return standAside(model, input, world);
   const pressed = (name) => (model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false });
   if (named) return command(model, world, c);
   if (isJump(input.command)) return jump(model, world, input.command);
