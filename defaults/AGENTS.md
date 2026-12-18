@@ -37,9 +37,10 @@ Normal. Use Ctrl+Shift+K for Go to. The Linux defaults leave Alt and Ctrl
 number jumps unbound. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
 Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move, `Tab` to fold a Space, `e` to edit the targeted Space or
-session, `n` to create, `x` to close. Agent close includes placed descendants.
-Interactive session, tab and pane closes ask first. On narrow windows the main
-layout stacks Files or Changes below the terminal without saving new widths.
+session, `n` to create, `x` to close. Agent close asks first, even when idle,
+and includes placed descendants. In `main`, session, tab and pane closes also
+ask first. On narrow windows the main layout stacks Files or Changes below
+the terminal without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
 `0`/`$` jump to the ends of the current row or list. In TYPE these are text.
@@ -877,8 +878,10 @@ The main ones:
   children with a pane or `herdr.space` label.
 - Terminals: `terminal.open {argv?, folder?, place?, name?}` (`folder` sets the
   starting directory for tabs and right/down splits, with or without `argv`),
-  `terminal.kill {terminal, include_placed?}` (ends the sub-agent tree, stopping at children with a
-  pane or `herdr.space` label unless `include_placed: true`; Core still applies parent-lifetime rules),
+  `terminal.kill {terminal, include_placed?, confirmed?}` (ends the sub-agent tree, stopping at children with a
+  pane or `herdr.space` label unless `include_placed: true`; Core still applies parent-lifetime rules).
+  The Agents list passes `confirmed: false` to ask before closing the selected tree.
+  Omit `confirmed` for immediate cleanup. `herdr-app do` never opens a dialog.
   `terminal.keep {terminal, place?}`, `terminal.park {terminal}`,
   `terminal.peek {terminal}` (peek over the tab, with keep-as-tab and close),
   `terminal.show {terminal?, pane?}`, `terminal.search` (screen and scrollback;
