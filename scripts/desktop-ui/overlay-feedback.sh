@@ -61,6 +61,17 @@ test_overlay_feedback() {
 
   key ctrl+space
   await whistle_pane "$left"
+  # The colon opens Commands (not Keys) and leaves its filter ready to type.
+  key alt+9 ctrl+9 slash backslash question
+  check_closed
+  key colon
+  opened frame-palette
+  text 'Rename tab'
+  key Return
+  opened prompt
+  key Escape
+  check_closed
+  await whistle_pane "$left"
   key ctrl+shift+k
   opened picker
   capture picker-type
@@ -84,6 +95,11 @@ test_overlay_feedback() {
   key Return
   check_closed
   await whistle_pane "$left"
+  key shift+p
+  opened nix-whistle-ui
+  capture pane-menu
+  key Escape
+  check_closed
   key ctrl+shift+f
   capture find-type
   key ctrl+space l ctrl+v ctrl+shift+v

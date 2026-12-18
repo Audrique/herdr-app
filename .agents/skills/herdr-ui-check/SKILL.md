@@ -19,7 +19,10 @@ state, user action and observable result, then choose the smallest check:
   e.g. `just test-ui --first-session --overlay-feedback`. On failure, inspect
   the reported scenario line and saved PNG, status and Whistle snapshots.
   The private Xvfb driver verifies its server and window before sending input;
-  don't redirect it to a desktop display.
+  don't redirect it to a desktop display. For focus regressions, assert both
+  the expected edit and the absence of terminal bytes (see [input safety](../../../scripts/desktop-ui/input-safety.sh)).
+  For scrolling and clamping, use the driver's `resize` and check the visible
+  outline **before** activation (see [Space forms](../../../scripts/desktop-ui/space-forms.sh)).
 - **Other appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
   Adapt this Bash block from the repository root. Keep all steps in one subshell;
   reserve a fresh name and private window home before arming cleanup.

@@ -128,7 +128,25 @@ prepare_spaces() {
 # Predicates are called indirectly by await.
 # shellcheck disable=SC2329
 test_spaces() {
-  local name checkout
+  local name checkout native
+  # The first header fills the empty state, but it isn't the target after a
+  # native session opens outside every saved Space. Edit must rename the row.
+  await shared_state '."nix-whistle.project" | endswith("/dotfiles")'
+  key ctrl+shift+n
+  await status '.focused_pane != null'
+  native=$(app status | jq -er .space)
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,0,1]'
+  key ctrl+space s e
+  opened nix-space-edit
+  sleep .3
+  key ctrl+a
+  text Native
+  key Return
+  closed
+  app ls | jq -e --arg id "$native" 'any(.spaces[]; .active and .id == $id and .name == "Native")' >/dev/null
+  key p i
+  action space.close --id "$native" --confirmed true >/dev/null
+  await status '.focused_pane == null'
   for name in 'Update dependencies' 'Review navigation'; do
     action space.new --name "$name" --folder "$HOME/dotfiles" --argv '["bash","--norc"]' >/dev/null
   done

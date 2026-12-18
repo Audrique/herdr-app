@@ -288,7 +288,20 @@ function stickyDefaults(defaults, axis) {
       ]),
     );
   if (!isGroup(defaults)) return defaults;
-  const bindings = map(defaults.map);
+  // Main has a small navigation vocabulary. Don't inherit unrelated launcher,
+  // layout or help shortcuts from the opt-in profile. Layout and user mappings
+  // still compose above these defaults, including overrides for punctuation.
+  const shipped = map(defaults.map);
+  const bindings = {
+    ":": ["Command palette", "app.palette"],
+    t: ["Focus Tabs", "whistle.focus:tabs"],
+    p: ["Focus Panes", "whistle.focus:main"],
+  };
+  for (const key of ["a", "A", "s", "S", "ctrl-u", "ctrl-d", "g", "G"]) {
+    if (shipped[key]) bindings[key] = shipped[key];
+  }
+  if (isGroup(shipped.t)) bindings.T = shipped.t;
+  if (isGroup(shipped.w)) bindings.P = shipped.w;
   if (axis) {
     const first = ["First item", "whistle.first"];
     const last = ["Last item", "whistle.last"];
@@ -308,16 +321,6 @@ function stickyDefaults(defaults, axis) {
       c: ["Changes", "sheet-tabs.utility-changes"],
     },
   };
-  if (isGroup(bindings.t)) {
-    bindings.T = bindings.t;
-    bindings.t = ["Focus Tabs", "whistle.focus:tabs"];
-  }
-  if (isGroup(bindings.w)) {
-    bindings.P = bindings.w;
-    delete bindings.w;
-    if (bindings.p) bindings[":"] = bindings.p;
-    bindings.p = ["Focus Panes", "whistle.focus:main"];
-  }
   return { ...defaults, map: bindings };
 }
 

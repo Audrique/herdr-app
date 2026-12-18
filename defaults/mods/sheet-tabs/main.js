@@ -40,6 +40,7 @@ const clean = (s) =>
     .replace(/^\[ [!.] \] /, "")
     .trim();
 const TAB_HEIGHT = 35;
+const MENU_ROW_HEIGHT = 31;
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live
 // title, as the agents list does; a name the person gave stays.
@@ -268,31 +269,37 @@ export default class Tabs extends View {
 
   renderMenu(t) {
     const close = () => closeOverlay(props().overlay);
+    const menu = this.menu;
+    const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => menu.ids.includes(tab.id));
+    // An empty popup would still own the keyboard, even without any rows.
+    if (!tabs.length) {
+      close();
+      return div();
+    }
     const allPanes = panes();
-    const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => this.menu.ids.includes(tab.id));
     // A terminal can exit while the menu is open. Keep the same tab, or
     // the nearest remaining row if the selected tab itself disappeared.
-    const menu = this.menu;
     const retained = tabs.findIndex((tab) => tab.id === menu.selected);
-    menu.at = retained >= 0 ? retained : Math.min(menu.at, Math.max(0, tabs.length - 1));
-    menu.selected = tabs[menu.at]?.id;
+    const next = retained >= 0 ? retained : Math.min(menu.at, tabs.length - 1);
+    if (next !== menu.at) menu.scroll.scroll_to_item(next);
+    menu.at = next;
+    menu.selected = tabs[menu.at].id;
     const pick = (tab) => {
       close();
       run("tab.select", { id: tab.id });
     };
-    return menu.keys
+    const root = menu.keys
       .bind(v_flex().id("hidden-tabs"), (key, cx, e) => {
         if (key === "escape") close();
-        else if (listMotion(key) && tabs.length) {
+        else if (listMotion(key)) {
           menu.at =
             e?.key === key
               ? (menu.at + (key === "down" ? 1 : tabs.length - 1)) % tabs.length
               : listIndex(menu.at, key, tabs.length);
           menu.selected = tabs[menu.at].id;
-          if (tabs.length > 9) menu.scroll.scroll_to_item(menu.at);
-        } else if (key === "enter") {
-          if (tabs[menu.at]) pick(tabs[menu.at]);
-        } else return;
+          menu.scroll.scroll_to_item(menu.at);
+        } else if (key === "enter") pick(tabs[menu.at]);
+        else return;
         cx.stop_propagation();
         cx.notify();
       })
@@ -301,7 +308,26 @@ export default class Tabs extends View {
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .when(tabs.length > 9, (el) => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(menu.scroll))
+      .child(
+        h_flex()
+          .h(28)
+          .flex_none()
+          .px(8)
+          .items_center()
+          .justify_between()
+          .text_size(11)
+          .text_color(t.dim)
+          .child("More tabs")
+          .child(menu.keys.hint("")),
+      );
+    // Keep the badge fixed and the tab indices relative to the list.
+    const list = v_flex()
+      .id("hidden-tab-list")
+      .min_h(0)
+      .h(Math.min(tabs.length, 9) * MENU_ROW_HEIGHT)
+      .overflow_y_scrollbar()
+      .mode("hover")
+      .track_scroll(menu.scroll)
       .children(
         tabs.map((tab, i) => {
           const lead =
@@ -309,7 +335,7 @@ export default class Tabs extends View {
           const program = lead?.program;
           return h_flex()
             .id(`hidden-tab-${tab.id}`)
-            .h(31)
+            .h(MENU_ROW_HEIGHT)
             .px(8)
             .gap(9)
             .rounded(7)
@@ -339,6 +365,7 @@ export default class Tabs extends View {
             );
         }),
       );
+    return root.child(list);
   }
 
   render(cx) {
@@ -582,7 +609,7 @@ export default class Tabs extends View {
                 mod: "sheet-tabs",
                 kind: "popup",
                 width: 220,
-                height: Math.min(310, hidden.length * 31 + 10),
+                height: 320,
                 props: { hidden },
               }),
             )

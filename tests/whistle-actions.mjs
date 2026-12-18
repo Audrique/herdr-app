@@ -75,8 +75,15 @@ assert.deepEqual(runs("agents", "ggG"), [
 assert.deepEqual(runs("spaces", "G"), [{ run: "space.select", args: { id: "s" } }]);
 assert.deepEqual(runs("tabs", "G", { configFiles: { defaults, user: '{"map":{"G":["Help","app.help"]}}' } }),
   [{ run: "app.help", args: {} }]);
-assert.deepEqual(runs("main", "gG0").filter(e => e.run !== "pane.focus").map(e => e.run),
-  ["terminal.scroll", "terminal.scroll", "app.zoom_reset"]);
+assert.deepEqual(runs("main", "gG").filter(e => e.run !== "pane.focus").map(e => e.run),
+  ["terminal.scroll", "terminal.scroll"]);
+for (const field of ["agents", "spaces", "tabs", "main", "utilities"]) {
+  assert.deepEqual(runs(field, ":"), [{ run: "app.palette", args: {} }]);
+  assert.deepEqual(runs(field, ["/", "\\", "?", ",", "+", "-", "b", "L", "ctrl-n"]), []);
+}
+assert.deepEqual(runs("main", "0"), []);
+assert.deepEqual(runs("tabs", "/", { configFiles: { defaults, user: '{"map":{"/":["Go to","mod.open:picker"]}}' } }),
+  [{ run: "mod.open:picker", args: {} }]);
 assert.deepEqual(runs("main", "nx", {}, { resizePx: 24 }), []);
 assert.deepEqual(runs("tabs", "nx", { sticky: false }), []);
 assert.deepEqual(runs("spaces", "x", { configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);

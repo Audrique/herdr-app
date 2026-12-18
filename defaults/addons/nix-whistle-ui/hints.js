@@ -5,6 +5,7 @@
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { dialogBadge } from "./dialog-keys.js";
 import { HINTS_BOX, hintsColumns, keyWidth, labelWidth, columnWidth } from "./box.js";
 
 const { ROW, PAD, HEAD, GAP, ARROW, INNER } = HINTS_BOX;
@@ -40,7 +41,8 @@ export function renderHints(vm, width, t) {
         .text_size(11)
         .text_color(t.dim)
         .child(vm.exit ?? ""),
-    );
+    )
+    .child(dialogBadge());
   return v_flex()
     .id("whistle-ui-hints")
     .size_full()

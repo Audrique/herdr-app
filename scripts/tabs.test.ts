@@ -252,11 +252,22 @@ test("overflow keeps the outlined tab when a different tab exits, and falls back
   }
 });
 
+test("overflow releases the keyboard when its last candidate disappears", () => {
+  const sheet = sheetTabs(["a", "active"], ["a"]);
+  expect(sheet.render().findById("hidden-tab-a")).toBeDefined();
+  expect(sheet.closed).toEqual([]);
+  const empty = sheet.render(["active"]);
+  expect(sheet.closed).toEqual(["overflow"]);
+  expect(empty.calls.on_key_down).toBeUndefined();
+  expect(sheet.picked).toEqual([]);
+});
+
 function sheetTabs(tabIds: string[], hidden?: string[]) {
   let ids = tabIds;
   const viewport = { width: 0, x: 0 };
   const scrolledTo: number[] = [];
   const picked: string[] = [];
+  const closed: string[] = [];
   const overlays: string[][] = [];
   const scroll = {
     scroll_to_item: (index: number) => scrolledTo.push(index),
@@ -268,10 +279,10 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
     ...values,
     v_flex: element,
     spaces: () => (ids.length ? [{ active: true, tabs: ids.map((id) => ({ id, named: true, name: id })) }] : []),
-    props: () => ({ hidden }),
+    props: () => ({ hidden, overlay: "overflow" }),
     checking: () => false,
     fieldOutline: () => (el: Element) => el,
-    closeOverlay() {},
+    closeOverlay: (id: string) => closed.push(id),
     run: (_command: string, { id }: { id: string }) => picked.push(id),
     openOverlay: ({ props }: { props: { hidden: string[] } }) => overlays.push(props.hidden),
     ScrollHandle: { new: () => scroll },
@@ -321,6 +332,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
     scroll,
     scrolledTo,
     picked,
+    closed,
     overlays,
   };
 }
@@ -403,7 +415,9 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
   const ids = Array.from({ length: 12 }, (_, i) => `tab-${i}`);
   const sheet = sheetTabs(ids, ids);
   const root = sheet.render();
-  expect(root.calls.track_scroll).toEqual([sheet.scroll]);
+  const list = root.findById("hidden-tab-list");
+  expect(list?.calls.track_scroll).toEqual([sheet.scroll]);
+  expect(list?.nodes.map((row) => row.calls.id[0])).toEqual(ids.map((id) => `hidden-tab-${id}`));
   const press = root.calls.on_key_down[0] as (event: { key: string }, cx: unknown) => void;
   for (const key of ["up", "down", "down", "up", "up", "enter"]) press({ key }, sheet.cx);
   expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);

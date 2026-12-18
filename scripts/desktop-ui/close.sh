@@ -49,6 +49,32 @@ test_targets() {
   closed
   await status ".space == \"$first\""
   live "$left_term"
+
+  # Optional custom shortcuts still work, but a failed lookup must leave the
+  # outlined header in place, not silently retarget x to the active session.
+  key shift+s n
+  opened nix-space-create
+  sleep .3
+  text Empty
+  key Return
+  text "$HOME/empty"
+  key ctrl+space shift+g Return
+  closed
+  key s g g
+  await shared_state '."nix-whistle.project" | endswith("/empty")'
+  key alt+9
+  opened toast
+  closed
+  shared_state '."nix-whistle.project" | endswith("/empty")'
+  key x
+  status ".space == \"$first\" and .overlays == []"
+  key alt+1
+  await shared_state '."nix-whistle.project" == null'
+  key x
+  opened confirm
+  key Escape
+  closed
+  live "$left_term"
 }
 
 test_close() {

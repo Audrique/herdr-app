@@ -56,7 +56,7 @@ test_keyboard() {
   key --delay 0 l q
   await whistle_pane "$right"
 
-  key --delay 0 f i Escape h q
+  key --delay 0 colon i Escape h q
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 
@@ -239,8 +239,11 @@ test_keyboard() {
     key p
     await whistle_pane "$new_pane"
   done
+  key slash backslash question comma b shift+l f
+  closed
+  await whistle_pane "$new_pane"
   key colon
-  await status '.overlays | index("frame-palette") != null'
+  opened frame-palette
   key Escape
   closed
   key shift+p

@@ -3,7 +3,7 @@
 
 // The box's measures (px): a row, the side padding, the title row, the gap between columns, the
 // arrow's width and the gap on each side of it.
-export const HINTS_BOX = { ROW: 18, PAD: 12, HEAD: 22, GAP: 32, ARROW: 14, INNER: 8 };
+export const HINTS_BOX = { ROW: 18, PAD: 12, HEAD: 32, GAP: 32, ARROW: 14, INNER: 8 };
 const { ROW, PAD, HEAD, GAP, ARROW, INNER } = HINTS_BOX;
 const itemText = (i) => (i.group ? `+${i.label}` : i.label);
 

@@ -18,8 +18,8 @@ def outline(name, mode, span=440):
     lines = [raw[i:i+stride] for i in range(0, len(raw), stride)]
     edges = [i for i, line in enumerate(lines) if rgb * span in line]
     assert len(edges) >= 4 and edges[-1] - edges[0] >= 24, (name, edges)
-    if not find:  # Native Find uses colored text, not the filled mod badge.
-        assert sum(line.count(rgb) >= 25 for line in lines) >= 12, (name, "missing mode badge")
+    badge = [line[:75*3] for line in lines] if find else lines
+    assert sum(line.count(rgb) >= 25 for line in badge) >= 12, (name, "missing mode badge")
     return edges[0]
 
 
@@ -36,4 +36,6 @@ assert outline("picker-empty-type", "type") == outline("picker-empty-normal", "w
 outline("confirm-cancel", "whistle", 45)
 assert outline("find-type", "type", 200) == outline("find-edit", "type", 200)
 outline("find-arrow", "whistle", 16)
+menu = subprocess.check_output(["magick", str(root / "pane-menu.png"), "-crop", "75x50+1195+680", "-depth", "8", "rgb:-"])
+assert menu.count(bytes.fromhex(colors["whistle"].lstrip("#"))) > 500, "missing menu badge"
 print("Popup mode badges, selection outlines and input isolation passed")
