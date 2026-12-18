@@ -752,7 +752,7 @@ function spaceDialog(action, selection) {
       kind: "dialog",
       mod,
       width: session ? 540 : 560,
-      height: session ? 336 : 540,
+      height: action === "New session" ? 400 : session ? 336 : 540,
       props: { action, ...selection },
     },
   };

@@ -4,7 +4,7 @@
   "overlay": {
     "kind": "dialog",
     "width": 540,
-    "height": 336,
+    "height": 400,
     "props": {
       "action": "New session"
     }

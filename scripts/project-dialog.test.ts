@@ -13,8 +13,10 @@ const source = (
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export (default )?/gm, "");
 
-function dialog(action: string, worktree = false) {
-  const project = { name: "Alpha", folder: "~/alpha", worktree };
+function dialog(action: string, worktree = false, beforeSession?: string, failure?: "changed" | "exit" | "timeout") {
+  const project = { name: "Alpha", folder: "~/alpha", worktree, beforeSession };
+  const calls: unknown[] = [];
+  let stale = false;
   const tasks: Promise<void>[] = [];
   const retries: (() => void)[] = [];
   const prepared: string[] = [];
@@ -55,6 +57,7 @@ function dialog(action: string, worktree = false) {
   const host = {
     View: class {},
     InputState: { new: () => new Input() },
+    TextareaState: { new: () => new Input() },
     ScrollHandle: { new: () => ({}) },
     checking: () => false,
     props: () => ({ action }),
@@ -64,7 +67,20 @@ function dialog(action: string, worktree = false) {
     shared: (key: string) => (key === "nix-whistle.projects" ? [project] : null),
     setShared() {},
     closeOverlay() {},
-    readTextFile: async (path: string) => (path === "/app/spaces.json" ? JSON.stringify([project]) : null),
+    readTextFile: async (path: string) => (path === "/app/spaces.json" ? JSON.stringify(stale ? [] : [project]) : null),
+    ApprovalRequired: class extends Error {},
+    createWorktree: async () => {
+      calls.push("checkout");
+      if (failure === "changed") stale = true;
+      return "/tmp/work tree; echo untrusted";
+    },
+    exec: async (bin: string, args: string[], options: { cwd: string }) => {
+      calls.push([bin, args, options.cwd]);
+      if (failure === "timeout") throw new Error("timed out");
+      if (failure === "exit") return { code: 42, stdout: "", stderr: "missing assets" };
+      return { code: 0 };
+    },
+    run: (command: string, args: unknown) => calls.push([command, args]),
     writeTextFile: async (_path: string, text: string) => saved.push(...JSON.parse(text)),
     localBranches: async () => ["Alpha-1"],
     prepareWorktree: async (path: string) => prepared.push(path),
@@ -74,6 +90,12 @@ function dialog(action: string, worktree = false) {
   view.init({}, cx);
   return {
     name: view.inputs.name as Input,
+    script: view.inputs.beforeSession as Input,
+    calls,
+    invalidate: () => {
+      stale = true;
+    },
+    error: () => view.error,
     focused: () => focused,
     ready: () => Promise.all(tasks),
     normal: () => view.move("name", cx),
@@ -120,6 +142,66 @@ for (const action of ["Create", "Edit", "New session"]) {
     form.retry();
     expect(form.name.value()).toBe(draft);
     expect(form.focused()).not.toBe(form.name);
+  });
+}
+
+test("editing and clearing a setup script only changes the saved plan", async () => {
+  for (const script of ["echo one\necho two", "  "]) {
+    const form = dialog("Edit", false, "old script");
+    await form.ready();
+    expect(form.script.value()).toBe("old script");
+    form.script.set_value(script);
+    form.normal();
+    form.key("last", "enter");
+    await form.ready();
+    expect(form.saved[0].beforeSession).toBe(script.trim() || undefined);
+    expect(form.calls).toEqual([]);
+  }
+});
+
+test("run one script after checkout, never interpolate paths or repeat on double Enter", async () => {
+  const script = "printf '%s' \"$PWD\"\nmake assets";
+  const form = dialog("New session", true, script);
+  await form.ready();
+  form.normal();
+  form.key("last", "enter", "enter");
+  await form.ready();
+  const folder = "/tmp/work tree; echo untrusted";
+  expect(form.calls).toEqual([
+    "checkout",
+    ["/bin/sh", ["-ec", "--", script], folder],
+    ["space.new", { name: "Alpha-2", project: "/home/test/alpha", folder, machine: "" }],
+  ]);
+});
+
+test("a changed or removed plan cannot run the stale setup or create a checkout", async () => {
+  const form = dialog("New session", true, "make assets");
+  await form.ready();
+  form.invalidate();
+  form.normal();
+  form.key("last", "enter");
+  await form.ready();
+  expect(form.error()).toContain("spaces.json changed");
+  expect(form.calls).toEqual([]);
+});
+
+for (const [failure, detail] of [
+  ["changed", "spaces.json changed"],
+  ["exit", "missing assets"],
+  ["timeout", "timed out"],
+] as const) {
+  test(`setup ${failure} after checkout leaves the folder and never starts a pane`, async () => {
+    const form = dialog("New session", true, "make assets", failure);
+    await form.ready();
+    form.normal();
+    form.key("last", "enter");
+    await form.ready();
+    expect(form.error()).toContain(detail);
+    expect(form.error()).toContain("/tmp/work tree; echo untrusted");
+    expect(form.error()).toContain("Worktree kept");
+    expect(form.calls).toHaveLength(failure === "changed" ? 1 : 2);
+    expect(form.calls[0]).toBe("checkout");
+    if (failure !== "changed") expect(form.calls[1]).toContain("/bin/sh");
   });
 }
 

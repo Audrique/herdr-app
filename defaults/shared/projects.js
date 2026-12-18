@@ -67,6 +67,11 @@ export function validate(projects) {
     if (p.worktree !== undefined && typeof p.worktree !== "boolean") throw new Error("worktree must be true or false");
     if (p.base !== undefined && (typeof p.base !== "string" || !p.base.trim()))
       throw new Error("base must be a branch name");
+    if (
+      p.beforeSession !== undefined &&
+      (typeof p.beforeSession !== "string" || !p.beforeSession.trim() || p.beforeSession.includes("\0"))
+    )
+      throw new Error("beforeSession must be a nonempty shell script without NUL characters");
     startupTabs(p);
     if (seen.has(path)) throw new Error("That folder already has a space");
     seen.add(path);
@@ -80,10 +85,19 @@ export async function readProjects() {
   return { raw, projects };
 }
 
+// The sidebar only needs metadata. Don't persist another copy of a user's
+// shell script in shared.json; New session reads the actual file before launch.
+function publishProjects(projects) {
+  setShared(
+    "nix-whistle.projects",
+    projects.map(({ beforeSession: _script, ...project }) => project),
+  );
+}
+
 export async function saveProjects(projects, raw) {
   validate(projects);
   await writeTextFile(file(), JSON.stringify(projects, null, 2) + "\n", raw);
-  setShared("nix-whistle.projects", projects);
+  publishProjects(projects);
 }
 
 export function loadProjects(cx) {
@@ -92,7 +106,7 @@ export function loadProjects(cx) {
     try {
       const { projects } = await readProjects();
       if (JSON.stringify(previous) !== JSON.stringify(shared("nix-whistle.projects"))) return;
-      setShared("nix-whistle.projects", projects);
+      publishProjects(projects);
       const selected = shared("nix-whistle.project");
       if (selected && !projects.some((p) => directory(p.folder) === selected)) setShared("nix-whistle.project", null);
     } catch (error) {

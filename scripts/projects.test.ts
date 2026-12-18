@@ -88,6 +88,26 @@ test("startup overrides remain literal argv and reject malformed panes and model
   expect(() => projects.startupTabs({ startup: "agent", model: "--flag" })).toThrow("model");
 });
 
+test("beforeSession is an explicit script, not a coerced value or a shared sidebar secret", async () => {
+  const space = { name: "Web", folder: "~/web", beforeSession: "printf 'hello'\nmake assets" };
+  for (const beforeSession of [true, null, [], {}, "  ", "pwd\0echo"]) {
+    expect(() => projects.validate([{ ...space, beforeSession }])).toThrow("beforeSession");
+  }
+  let disk = "";
+  const published: unknown[] = [];
+  const { saveProjects } = await load("projects", ["saveProjects"], {
+    appHome: () => "/app",
+    home: () => "/home/test",
+    writeTextFile: (_path: string, value: string) => {
+      disk = value;
+    },
+    setShared: (_key: string, value: unknown) => published.push(value),
+  });
+  await saveProjects([space], null);
+  expect(JSON.parse(disk)).toEqual([space]);
+  expect(published).toEqual([[{ name: "Web", folder: "~/web" }]]);
+});
+
 test("stale Worktrunk reviews never approve a different hook set, and background setup blocks switch", async () => {
   const calls: string[] = [];
   let approved = false;

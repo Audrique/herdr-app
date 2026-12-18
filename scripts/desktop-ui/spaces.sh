@@ -113,14 +113,19 @@ prepare_spaces() {
   git -C "$HOME/website" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m init
   # Only the Pi fixture is a stand-in. Verify Neovim gets the literal dot
   # and run it without user config in the terminal's actual working folder.
-  printf '#!%s\npwd > %q\necho "Pi · test terminal"\nexec bash --norc\n' "$BASH" "$HOME/pi.cwd" > "$TMPDIR/bin/pi"
+  # The first pane must see completed checkout setup, not race it. Use a
+  # private stand-in for direnv, never an actual approval or a user hook.
+  # shellcheck disable=SC2016 # The fixture checks its own argv.
+  printf '#!%s\n[[ $1 == allow && -f .git ]] || exit 98\npwd >> %q\n' "$BASH" "$HOME/allow.cwd" > "$TMPDIR/bin/direnv"
+  printf '#!%s\n[[ -f setup.done ]] || exit 99\npwd > %q\necho "Pi · test terminal"\nexec bash --norc\n' "$BASH" "$HOME/pi.cwd" > "$TMPDIR/bin/pi"
   # shellcheck disable=SC2016
   printf '#!%s\n[[ $HOME == %q && $# == 1 && $1 == . ]] || exit 98\npwd > %q\nexec %q --clean "$@"\n' \
     "$BASH" "$HOME" "$HOME/nvim.cwd" "$(command -v nvim)" > "$TMPDIR/bin/nvim"
-  chmod +x "$TMPDIR/bin/"{pi,nvim}
+  chmod +x "$TMPDIR/bin/"{pi,nvim,direnv}
   git -C "$HOME/website" branch page-1
   jq -n --arg bin "$TMPDIR/bin" '[{"name":"Dotfiles","folder":"~/dotfiles","startup":"agent+nvim"},
     {"name":"Website","folder":"~/website","sessionPrefix":"page","worktree":true,"base":"main",
+     "beforeSession":($bin+"/direnv allow\ntouch setup.done"),
      "tabs":[{"name":"Code","panes":[[($bin+"/pi")],[($bin+"/nvim"),"."]]},{"name":"Shell","split":"down","panes":[[],[]]}]}]' > "$HOME/spaces.json"
   ln -s "$HOME/spaces.json" "$HERDR_APP_HOME/spaces.json"
 }
@@ -162,7 +167,7 @@ test_spaces() {
   sleep .2
   shot create-space
   # No wrap above Name. Traverse the visible rows to Create, then Cancel and back.
-  key ctrl+space k k l j j j j j j h h l l Return
+  key ctrl+space k k l j j j j j j j h h l l Return
   closed
   test -L "$HERDR_APP_HOME/spaces.json"
   jq -e '.[2].name == "Notes" and .[2].folder == "~/notes"' "$HOME/spaces.json"
@@ -341,6 +346,8 @@ test_spaces() {
   await test -s "$HOME/pi.cwd"
   await test -s "$HOME/nvim.cwd"
   cmp "$HOME/pi.cwd" "$HOME/nvim.cwd"
+  cmp "$HOME/pi.cwd" "$HOME/allow.cwd"
+  [[ ! -e $HOME/website/setup.done ]]
   checkout=$(realpath -e "$(<"$HOME/pi.cwd")")
   [[ $checkout == "$HOME/"* && $checkout != "$HOME/website" ]]
   test "$(git -C "$checkout" branch --show-current)" = page-2
