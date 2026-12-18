@@ -16,6 +16,49 @@ const world = {
   spaceGroups: [{ path: "/project", sessions: ["s"] }],
 };
 
+// Desktop owns keys.json. The bundled copy diagnoses only its own commands,
+// still accepts explicit key-* bindings and passes through when disabled.
+const keysText = JSON.stringify({ global: {
+  x: "nix-whistle.key-x", y: "whistle.unknown", z: "nix-whistle.unknown",
+} });
+const polled = step(start(), { tick: true }, { ...world, keysText });
+assert.deepEqual(polled.effects.filter(e => e.write), []);
+assert.deepEqual(polled.effects.find(e => e.setShared === "whistle.config").value.problems, [
+  { source: "keys.json", detail: "global › z: unknown whistle command nix-whistle.unknown" },
+]);
+const bound = step({ ...polled.model, mode: "whistle", field: "tabs" }, { command: "key-x" }, world);
+assert.deepEqual(bound.effects.filter(e => e.run), [{ run: "tab.close", args: { id: "t" } }]);
+const disabled = step(start(), { command: "mode:whistle" }, {
+  ...world, configFiles: { defaults, user: '{"enabled":false}' }, focused: { terminal: "t7" },
+  keys: [
+    { section: "global", keys: "ctrl-g", action: "nix-whistle.mode:whistle" },
+    { section: "terminal", keys: "ctrl-space", action: "nix-whistle.mode:whistle" },
+  ],
+});
+assert.deepEqual(disabled.effects.filter(e => e.typeKey), [{ typeKey: "ctrl-space", terminal: "t7" }]);
+
+// Settings edits must compare against the exact input, not a re-serialized
+// object or the last good config retained while a broken file is being fixed.
+const user = '{ "custom": 42 }\n';
+const offered = ["Help", "app.help"];
+const modMappings = { "sheet-tabs": { v: 1, map: { g: { map: { q: offered } } } } };
+for (const [command, change] of [
+  ["off", { enabled: false }], ["mappings-off:sheet-tabs", { mods: { "sheet-tabs": false } }],
+  ['keep-mapping:{"mod":"sheet-tabs","keys":["g","q"]}', { map: { g: { map: { q: offered } } } }],
+]) {
+  const out = step(start(), { command }, { ...world, configFiles: { defaults, user }, modMappings });
+  assert.deepEqual(out.effects.filter(e => e.write), [
+    { write: "whistle.json", expected: user, text: JSON.stringify({ custom: 42, ...change }, null, 2) + "\n" },
+  ]);
+  assert.deepEqual(out.model.files.user.json, { custom: 42 });
+  const broken = step(out.model, { command }, { ...world, configFiles: { defaults, user: "{" }, modMappings });
+  assert.deepEqual(broken.effects.filter(e => e.write), []);
+  assert.equal(broken.model.events.at(-1).kind, "settings-broken");
+}
+const stale = step(start(), { wrote: "whistle.json", ok: false, error: "changed" }, world);
+assert.equal(stale.model.events.at(-1).kind, "settings-write-failed");
+assert.deepEqual(stale.effects.filter(e => e.write), []);
+
 function runs(field, keys, overrides = {}, state = {}) {
   let model = { ...start(), mode: "whistle", field, ...state };
   const commands = [];

@@ -2,7 +2,7 @@
 // config (whistle.config), worked out from the core's model. Pure. Clients decide how to show
 // them; nothing here is about looks.
 
-import { isGroup, groupAt, ACTIONS, USER, LAYOUT, KEYS } from "./config.js";
+import { isGroup, groupAt, ACTIONS, USER, LAYOUT } from "./config.js";
 import { keyLabel, canonicalKey } from "./keynames.js";
 import { fieldAt, declaredKeys, KEYNAV } from "./fields.js";
 
@@ -12,16 +12,10 @@ const fromMod = (model) => {
   return (p) => mods.has(p.source);
 };
 
-// Every config problem: [{ source, detail }], whistle's config first, then the keynav fields',
-// then keys.json's. Problems in mods' offered mappings aren't config problems: config lists them
-// under each mod.
+// Problems in mods' offered mappings are listed under each mod, not in the general config problems.
 export function problems(model) {
   const mod = fromMod(model);
-  return [
-    ...(model.problems ?? []).filter((p) => !mod(p)),
-    ...(model.fieldProblems ?? []),
-    ...(model.claimProblem ? [{ source: KEYS, detail: model.claimProblem }] : []),
-  ];
+  return [...(model.problems ?? []).filter((p) => !mod(p)), ...(model.fieldProblems ?? [])];
 }
 
 const seqLabel = (seq) => seq.map(keyLabel).join(" ");

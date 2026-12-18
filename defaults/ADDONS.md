@@ -9,7 +9,11 @@ These are modified sources, not a submodule or a patch application step.
 The `nix-` names are existing installation identities. Changing them would
 strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
-pair does not supply standalone `keys.json` files.
+pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
+adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
+[diagnostics](addons/nix-whistle/config.js), never to claim or rewrite keys.
+Its settings edits target only `whistle.json` and must match the last read;
+see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select

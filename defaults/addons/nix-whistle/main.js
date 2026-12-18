@@ -32,6 +32,7 @@ import {
 // Through the namespace, so a Herdr without them still loads whistle, which then stands aside.
 import * as herdr from "herdr";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
+import { DEFAULTS, KEYS, USER } from "./config.js";
 import { keyName, hcKey } from "./keynames.js";
 import { renderAnchor } from "./anchor.js";
 import { HOME } from "./version.js";
@@ -49,8 +50,8 @@ const call = (f) => {
 
 // How often the shell ticks (ms): configuration, field requests and passive state updates.
 const TICK_MS = 120;
-// How often the shell reads keys.json, keys.error, mappings.json and whistle.json (ms).
-const KEYS_MS = 1000;
+// How often the shell refreshes mappings, settings and shortcut diagnostics (ms).
+const CONFIG_MS = 1000;
 
 // A path the core names, relative to Herdr's home ("keys.json").
 const home = (path) => `${appHome()}/${path}`;
@@ -59,7 +60,6 @@ export default class Whistle extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.model = start();
-    this.keysFile = undefined; // { text, error, at }, once read
     this.configFiles = {}; // { defaults, user }: mappings.json and whistle.json, once read
     this.commands = call(() => herdr.commands()); // Herdr's commands, to check mappings against
     this.failed = []; // commands that failed when run, fed back after the effects
@@ -67,7 +67,7 @@ export default class Whistle extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         await Promise.all([this.readKeys(), this.readConfig()]);
-        await cx.sleep(KEYS_MS);
+        await cx.sleep(CONFIG_MS);
       }
     });
     cx.spawn(async (cx) => {
@@ -84,18 +84,14 @@ export default class Whistle extends View {
     });
   }
 
-  // keys.json and keys.error as last read.
+  // Diagnostics use the raw file, not Desktop's in-memory shortcut defaults.
   async readKeys() {
-    const [text, error] = await Promise.all([readTextFile(home("keys.json")), readTextFile(home("keys.error"))]);
-    this.keysFile = { text, error, at: Date.now() };
+    this.keysText = await readTextFile(home(KEYS));
   }
 
   // whistle's config files as last read (null: no file).
   async readConfig() {
-    const [defaults, user] = await Promise.all([
-      readTextFile(home(`${HOME}mappings.json`)),
-      readTextFile(home("whistle.json")),
-    ]);
+    const [defaults, user] = await Promise.all([readTextFile(home(`${HOME}${DEFAULTS}`)), readTextFile(home(USER))]);
     this.configFiles = { defaults, user };
   }
 
@@ -111,7 +107,7 @@ export default class Whistle extends View {
   }
 
   // Herdr as the core sees it.
-  world() {
+  world(input) {
     const tree = layout();
     const inputMode = herdr.whistleInputMode?.() ?? null;
     return {
@@ -121,13 +117,14 @@ export default class Whistle extends View {
       focused: focused(),
       panes: panes(),
       anchorFocused: this.handle.is_focused(),
-      keys: call(() => herdr.keys()) ?? [],
+      // keys() reads and resolves the file synchronously. Only command
+      // passthrough while disabled or inert needs those effective bindings.
+      keys: input.command ? call(() => herdr.keys()) : null,
+      keysText: this.keysText,
       herdr: call(() => herdr.updates().app.version),
       folder: FOLDER,
       copies: shared(COPIES) ?? {},
       platform: call(() => herdr.window().platform),
-      layoutName: shared("layout") ?? null,
-      keysFile: this.keysFile,
       configFiles: this.configFiles,
       commands: this.commands,
       modMappings: shared("whistle.mappings") ?? {},
@@ -155,7 +152,7 @@ export default class Whistle extends View {
   // One input through the core: the new model and its effects carried out. A command Herdr
   // refused goes back to the core, which raises an event for it.
   feed(input) {
-    const world = this.world();
+    const world = this.world(input);
     if ((this.sticky && !world.sticky) || (world.inputMode === "type" && this.model.mode === "whistle"))
       this.model = start();
     this.sticky = world.sticky;
@@ -187,13 +184,13 @@ export default class Whistle extends View {
       if (!this.sticky) this.handle.focus();
     } else if ("setShared" in e) setShared(e.setShared, e.value);
     else if (e.overlay) herdr.openOverlay(e.overlay);
-    else if ("write" in e) {
+    else if (e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok, error) =>
         Promise.all([this.readKeys(), this.readConfig()])
           .catch(() => {})
-          .then(() => this.feed({ wrote: e.write, ok, error }));
-      writeTextFile(home(e.write), e.text, e.expected ?? null).then(
+          .then(() => this.feed({ wrote: USER, ok, error }));
+      writeTextFile(home(USER), e.text, e.expected).then(
         () => after(true, null),
         (err) => after(false, String(err?.message ?? err)),
       );
