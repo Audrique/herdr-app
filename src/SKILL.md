@@ -164,6 +164,11 @@ an agent tree, even when idle. Interactive main-layout closes also ask first;
 scripted `herdr-app do terminal.kill` still ends the tree without prompting.
 `agent.rename` sets a sidebar label, not a tab or process name. `app.history`
 shows recent management changes; `app.undo` is interactive only.
+`app.recently_closed` shows this window's reviewed local closes. The person can
+reopen as fresh shells or, for one terminal, select a saved Pi or Codex
+conversation in its own picker. `app.reopen` and `app.forget_closed` are
+interactive only. No command replay, resumption of killed processes or saved
+Space setup. Check `ls` for surviving work before starting anything new.
 
 On this fork a saved Space is a local folder in `spaces.json`; a **session**
 is the native space addressed by `space.*` and `herdr.space`. An ordinary

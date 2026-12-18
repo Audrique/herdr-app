@@ -7,6 +7,7 @@ source scripts/desktop-ui/overlay-feedback.sh
 source scripts/desktop-ui/dialogs.sh
 source scripts/desktop-ui/keyboard.sh
 source scripts/desktop-ui/close.sh
+source scripts/desktop-ui/reopen.sh
 source scripts/desktop-ui/spaces.sh
 source scripts/desktop-ui/space-forms.sh
 source scripts/desktop-ui/session-setup.sh
@@ -228,6 +229,7 @@ case $suite in
   first-session) test_first_session ;;
   upgrade) test_upgrade "$3" ;;
   close) test_close ;;
+  reopen) test_reopen ;;
   *)
     split_fixture
     case $suite in

@@ -29,13 +29,18 @@ impl AppWindow {
         Some((self.model.space_of(&target)?.clone(), Some(target)))
     }
 
-    pub(super) fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_history(
+        &mut self,
+        recently_closed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.overlays.iter().any(|o| o.id == "history") {
             self.close_overlay("history", window, cx);
             return;
         }
         let rows = self.history.rows(|undo| self.undo_available(undo));
-        let spec = json!({"mod":"frame-history","kind":"dialog","width":640,"height":0.72,"props":{"rows":rows}});
+        let spec = json!({"mod":"frame-history","kind":"dialog","width":640,"height":0.72,"props":{"rows":rows, "closed":self.closed.rows(), "recentlyClosed":recently_closed}});
         self.open_overlay("history".into(), spec, window, cx);
     }
 

@@ -7,7 +7,8 @@
 use crate::hc::Core;
 mod actions;
 mod project;
-use project::ProjectStartup;
+mod reopen;
+use project::LaunchSequence;
 mod corners;
 use crate::history;
 mod floats;
@@ -726,6 +727,7 @@ pub struct AppWindow {
     divider_hover_epoch: u64,
     divider_window_hovered: bool,
     history: history::History,
+    closed: reopen::Closed,
     model: Model,
     /// Terminal views by block id (panes and chrome terminal blocks).
     terms: HashMap<String, Term>,
@@ -894,6 +896,7 @@ impl AppWindow {
             divider_hover_epoch: 0,
             divider_window_hovered: true,
             history: history::History::default(),
+            closed: reopen::Closed::default(),
             model: Model::default(),
             terms: HashMap::new(),
             copies: HashMap::new(),
@@ -1392,6 +1395,7 @@ impl AppWindow {
         tracing::info!("reconnected to the core");
         self.core_generation += 1;
         self.history.reset();
+        self.closed.reset();
         self.documents_watching = false;
         for (machine, slot) in &mut self.documents {
             slot.available = false;
@@ -4027,7 +4031,7 @@ impl AppWindow {
         launch: TerminalLaunch,
         name: &str,
         mut reply: Option<std::sync::mpsc::Sender<Value>>,
-        mut project: Option<ProjectStartup>,
+        mut sequence: Option<LaunchSequence>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -4041,17 +4045,23 @@ impl AppWindow {
         let display = crate::terminal::initial_display(window);
         let name = name.to_owned();
         self.pending_launches.insert(launch.pane.clone());
-        let saved_session = project.is_some();
-        // A native New session (including the picker) can open outside every
-        // saved Space. Retire the old header only on a successful focused launch,
-        // never on failure or if the user browsed elsewhere while Core started.
+        let saved_session = sequence.as_ref().is_some_and(|s| s.project.is_some());
+        let check = sequence.as_mut().and_then(LaunchSequence::reopen_check);
+        // A native New session or Reopen can land outside the selected Space.
+        // Retire its header only on a successful, still-focused launch.
+        let reopening = check.is_some() && launch.focus;
         let previous_header = (launch.focus
-            && !saved_session
-            && matches!(launch.target, LaunchTarget::Space { .. })
+            && (reopening
+                || (!saved_session && matches!(launch.target, LaunchTarget::Space { .. })))
             && mods::whistle_owner().is_some())
         .then(|| mods::shared("nix-whistle.project"))
         .flatten();
         let job = cx.background_executor().spawn(async move {
+            if let Some(check) = check
+                && let Err(error) = check.verify(&core)
+            {
+                return (launch, Err(error));
+            }
             let on = launch.machine.as_deref();
             let argv = launch.argv.as_deref().unwrap_or_default();
             let labels = json!({
@@ -4097,7 +4107,7 @@ impl AppWindow {
                     this.pending_launches.remove(&launch.pane);
                     // Once the first pane commits, retrying the whole plan may
                     // run commands twice. Identify the step that didn't start.
-                    let mut partial = project.as_ref().filter(|s| s.reply.is_some()).map(|s| s.position);
+                    let mut partial = sequence.as_ref().filter(|s| s.reply.is_some()).map(|s| s.position);
                     let result = result.and_then(|(address, cwd)| {
                         let fresh = FreshLaunch {
                             pane: launch.pane.clone(),
@@ -4107,7 +4117,7 @@ impl AppWindow {
                         let space = launch.space.clone();
                         // Snapshot at commit, not before the async Core call: unrelated edits must survive undo.
                         let new_space = matches!(launch.target, LaunchTarget::Space { .. });
-                        let before = if new_space || project.is_some() {
+                        let before = if new_space || sequence.is_some() {
                             None
                         } else {
                             let target = match &launch.target {
@@ -4129,6 +4139,17 @@ impl AppWindow {
                         };
                         match committed {
                             Ok(value) => {
+                                // A reopened split can belong to a different tab than the active one.
+                                if reopening && revision == this.navigation_revision {
+                                    this.model.focus_pane(&fresh.pane);
+                                }
+                                if previous_header.is_some()
+                                    && revision == this.navigation_revision
+                                    && this.model.active.as_ref() == Some(&space)
+                                    && mods::shared("nix-whistle.project") == previous_header
+                                {
+                                    mods::set_shared("nix-whistle.project".into(), Value::Null);
+                                }
                                 if let Some((old, target)) = before {
                                     this.history.record(
                                         &name,
@@ -4138,31 +4159,23 @@ impl AppWindow {
                                         &this.live,
                                     );
                                 } else if new_space {
-                                    if previous_header.is_some()
-                                        && this.model.active.as_ref() == Some(&space)
-                                        && mods::shared("nix-whistle.project") == previous_header
-                                    {
-                                        mods::set_shared("nix-whistle.project".into(), Value::Null);
-                                    }
                                     this.history.push(
                                         format!("New session · {space} · processes started"),
                                         None,
                                     );
                                 }
-                                if let Some(session) = &mut project
+                                if let Some(session) = &mut sequence
                                     && session.reply.is_none()
                                 {
-                                    this.model
-                                        .space_mut(&space)
-                                        .unwrap()
-                                        .rest
-                                        .insert("nix_project".into(), json!(session.path));
+                                    if new_space {
+                                        session.restore_session(this.model.space_mut(&space).unwrap());
+                                    }
                                     session.reply = Some(value.clone());
                                 }
                                 let pane = fresh.pane.clone();
                                 this.sync_with_launch(Some(fresh), window, cx);
                                 this.flush_documents(false, window, cx);
-                                if let Some(mut session) = project.take() {
+                                if let Some(mut session) = sequence.take() {
                                     let session_reply = session.reply.clone().unwrap();
                                     let next = session.next(this, &space, pane, window);
                                     partial = Some(session.position);
@@ -4182,7 +4195,7 @@ impl AppWindow {
                             }
                             Err(error) => {
                                 if this.model.pane_of(&address).is_none() {
-                                    this.kill(vec![address], cx);
+                                    this.kill(vec![address], None, cx);
                                 }
                                 Err(error)
                             }
@@ -4950,22 +4963,44 @@ impl AppWindow {
             // End descendants before their parents so Core doesn't end them first.
             doomed.reverse();
         }
-        self.kill(doomed, cx);
+        let closed = review.and_then(|_| self.closed_agent(address));
+        self.kill(doomed, closed, cx);
     }
 
-    fn close_terminals(&mut self, addresses: Vec<String>, cx: &mut Context<Self>) {
+    fn close_terminals(
+        &mut self,
+        addresses: Vec<String>,
+        closed: Option<reopen::Entry>,
+        cx: &mut Context<Self>,
+    ) {
         let legacy =
             |address: &str| legacy_terminal_core(address, &self.core.hello, &self.documents);
         let doomed = kill_targets(addresses, &self.model, &self.live, false, legacy);
-        self.kill(doomed, cx);
+        self.kill(doomed, closed, cx);
     }
 
-    fn kill(&mut self, addresses: Vec<String>, cx: &mut Context<Self>) {
+    fn kill(
+        &mut self,
+        addresses: Vec<String>,
+        closed: Option<reopen::Entry>,
+        cx: &mut Context<Self>,
+    ) {
         self.closing_terminals
             .extend(addresses.iter().cloned().map(|a| (a, false)));
         // Off the UI thread: a kill waits for the program to go, and for slow machines.
         let core = self.core.clone();
+        let generation = self.core_generation;
         cx.spawn(async move |this, cx| {
+            // Exit cleanup can remove or replace a checkout. Take the baseline
+            // before the first kill, never after it. Failure only skips history.
+            let mut closed = match closed {
+                Some(entry) => {
+                    cx.background_executor()
+                        .spawn(async move { entry.snapshot() })
+                        .await
+                }
+                None => None,
+            };
             for address in addresses {
                 let core = core.clone();
                 let addr = address.clone();
@@ -4973,8 +5008,11 @@ impl AppWindow {
                     .background_executor()
                     .spawn(async move { core.call("terminal.kill", json!({ "terminal": addr })) })
                     .await;
+                if result.is_err() {
+                    closed = None;
+                }
                 let _ = this.update(cx, |this, _| {
-                    if result.is_ok() {
+                    if generation == this.core_generation && result.is_ok() {
                         this.history.push(
                             format!("Terminal ended · {address} · cannot restore process"),
                             None,
@@ -4985,6 +5023,13 @@ impl AppWindow {
                         this.closing_terminals.insert(address, true);
                     } else {
                         this.closing_terminals.remove(&address);
+                    }
+                });
+            }
+            if let Some(entry) = closed {
+                let _ = this.update(cx, |this, _| {
+                    if generation == this.core_generation {
+                        this.closed.remember(entry);
                     }
                 });
             }
@@ -5236,7 +5281,7 @@ impl AppWindow {
                 }
                 let mut launch = launch;
                 let project = if name == "space.new" {
-                    match ProjectStartup::prepare(&args, &mut launch) {
+                    match LaunchSequence::prepare(&args, &mut launch) {
                         Ok(project) => project,
                         Err(error) => return json!({"error": error}),
                     }
@@ -5437,7 +5482,18 @@ impl AppWindow {
         }
         let before = self.action_target(name, a);
         match name {
-            "app.history" => return self.show_history(window, cx),
+            "app.history" | "app.recently_closed" => {
+                return self.show_history(name == "app.recently_closed", window, cx);
+            }
+            "app.reopen" | "app.forget_closed" => {
+                if !person {
+                    return self.fail("Use Recently Closed interactively");
+                }
+                if let Err(e) = self.closed_action(name, a, window, cx) {
+                    return self.fail(e);
+                }
+                return;
+            }
             "app.undo" => {
                 if !person {
                     return self.fail("Use Recent actions to undo interactively");
@@ -5479,9 +5535,10 @@ impl AppWindow {
                     );
                     return;
                 }
+                let closed = self.closed_layout(person, a, name, &id);
                 let addrs = self.model.remove_space(&id);
                 self.history.push(format!("Closed space · {id}"), None);
-                self.close_terminals(addrs, cx);
+                self.close_terminals(addrs, closed, cx);
             }
             "space.rename" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else {
@@ -5596,8 +5653,9 @@ impl AppWindow {
                 {
                     return;
                 }
+                let closed = self.closed_layout(person, a, name, &id);
                 let (addrs, _) = self.model.remove_tab(&id);
-                self.close_terminals(addrs, cx);
+                self.close_terminals(addrs, closed, cx);
             }
             "tab.rename" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else {
@@ -5743,9 +5801,10 @@ impl AppWindow {
                 {
                     return;
                 }
+                let closed = self.closed_layout(person, a, name, &pane);
                 let addr = self.model.address_of(&pane);
                 self.model.remove_pane(&pane);
-                self.close_terminals(addr.into_iter().collect(), cx);
+                self.close_terminals(addr.into_iter().collect(), closed, cx);
             }
             "pane.zoom" => {
                 if let Some(pane) = Self::owned(a, "pane").or_else(|| self.model.focused_pane()) {

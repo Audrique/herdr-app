@@ -343,6 +343,21 @@ pub const COMMANDS: &[Command] = &[
         "Show recent management actions and available undo choices.",
     ),
     cmd(
+        "app.recently_closed",
+        &[],
+        "Show recently closed local panes, tabs, sessions and agents in this window.",
+    ),
+    cmd(
+        "app.reopen",
+        &[req("entry"), opt("agent"), opt("confirmed")],
+        "Review reopening a closed layout with fresh shells, or a single terminal with the pi or codex conversation picker (interactive only).",
+    ),
+    cmd(
+        "app.forget_closed",
+        &[req("entry")],
+        "Forget a Recently Closed entry in this window (interactive only).",
+    ),
+    cmd(
         "app.undo",
         &[opt("entry"), opt("confirmed")],
         "Undo a selected or the latest available management action (interactive only).",

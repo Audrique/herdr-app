@@ -939,6 +939,12 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `app.history` (recent management actions), `app.undo {entry?, confirmed?}` (latest available by default, interactive only; never restores a killed process).
+  `app.recently_closed` opens Recently Closed (also Tab in Recent actions).
+  Reviewed local terminal closes only, up to 20 in this window until reconnect.
+  `app.reopen {entry, agent?, confirmed?}` and `app.forget_closed {entry}` are
+  interactive only. Reopen starts **fresh shells**, not saved commands, worktree
+  setup or old processes. Single terminals can instead open the `pi` or `codex`
+  conversation picker. The person chooses the conversation; never guess an ID.
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}` (open or raise the movable Settings window and optionally select a section)
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, and `keyboard` on macOS; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (check on demand, including when automatic checks are off), `app.download_update` (stage a release reported by `updates().app.available`), `app.update_core` (a newer herdr-core of this generation, terminals kept;

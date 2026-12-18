@@ -85,6 +85,7 @@ just test-ui --first-session              # Welcome through the first split
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus
 just test-ui --session-setup --spaces    # setup failures, retry and real worktree startup
+just test-ui --close --reopen            # reviewed closes, fresh shells and surviving panes
 ```
 
 Each suite starts its own authenticated Xvfb display, app home and Core. The
