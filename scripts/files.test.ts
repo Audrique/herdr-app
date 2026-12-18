@@ -28,6 +28,270 @@ const directory = loadDirectory(
   process.platform === "win32" ? "windows" : process.platform,
 );
 
+const dialogKeys = await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8");
+const listIndex = new Function(
+  `${dialogKeys.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "")}; return listIndex;`,
+)();
+
+// Exercise the real render callbacks, cursor and lazy directory loads without GPUI.
+async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
+  const state = { folder: "/repo", mode: "whistle", field: "files", enabled: true };
+  const commands: string[] = [],
+    outlines: string[] = [],
+    clicks = new Map<string, () => void>();
+  const pending: Promise<void>[] = [];
+  const cx = {
+    notify() {},
+    stop_propagation() {},
+    timer: { every() {} },
+    spawn(task: (cx: unknown) => Promise<void>) {
+      pending.push(task(cx));
+    },
+  };
+  function element() {
+    let id = "";
+    const el: object = new Proxy(
+      {},
+      {
+        get: (_, method) => {
+          if (method === "name") return id;
+          if (method === "id")
+            return (name: string) => {
+              id = name;
+              return el;
+            };
+          if (method === "when") return (test: boolean, apply: (node: object) => object) => (test ? apply(el) : el);
+          if (method === "on_click")
+            return (click: (event: object, context: typeof cx) => void) => {
+              clicks.set(id, () => click({}, cx));
+              return el;
+            };
+          if (method === "on_size_change")
+            return (resize: (size: { height: number }, context: typeof cx) => void) => {
+              resize({ height: 120 }, cx);
+              return el;
+            };
+          return () => el;
+        },
+      },
+    );
+    return el;
+  }
+  const folders: Record<string, string> = {
+    "/repo": "d\0src\0f\0top.txt\0",
+    "/repo/src": "d\0lib\0f\0util.ts\0",
+    "/repo/src/lib": "f\0deep.ts\0",
+  };
+  const scroll = {
+    last: -1,
+    viewport_size: () => ({ height: 120 }),
+    scroll_to_item(index: number) {
+      this.last = index;
+    },
+  };
+  const editor = {
+    range: { start: 0, end: 0 },
+    released: false,
+    blurred: false,
+    focus() {},
+    on(_event: string, handler: () => void) {
+      this.focus = handler;
+    },
+    selected_range() {
+      return this.range;
+    },
+    set_selected_range(range: { start: number; end: number }) {
+      this.range = range;
+    },
+    blur() {
+      this.blurred = true;
+    },
+    release() {
+      this.released = true;
+    },
+  };
+  const globals = {
+    View: class {},
+    div: element,
+    svg: element,
+    v_flex: element,
+    h_flex: element,
+    listIndex,
+    Scrollbar: { vertical: element },
+    ScrollHandle: { new: () => scroll },
+    Editor: { new: element },
+    EditorState: { new: (options: object) => Object.assign(editor, options) },
+    settings: () => ({ font_size: 20, zoom: 1 }),
+    theme: () => ({}),
+    props: () => ({ bare: true }),
+    focused: () => null,
+    window: () => ({}),
+    shared: () => state,
+    spaces: () => [{ active: true, machine: "remote", folder: state.folder }],
+    run: (command: string) => commands.push(command),
+    readTextFile: async () => text,
+    exec: async (cmd: string, args: string[]) =>
+      cmd === "sh" ? { code: 0, stdout: folders[args.at(-1) ?? ""] ?? "" } : { code: 1 },
+    Utility: class {
+      constructor(
+        public field: string,
+        _cx: unknown,
+        public move: (key: string, cx: unknown) => void,
+      ) {}
+      get enabled() {
+        return state.enabled;
+      }
+      get inside() {
+        return this.enabled && state.mode === "whistle" && this.field === state.field;
+      }
+      get pane() {
+        return this.enabled && state.field === "panel";
+      }
+      select() {
+        if (this.enabled && state.mode === "whistle") state.field = this.field;
+      }
+      back() {
+        if (this.enabled && state.mode === "whistle") state.field = "panel";
+      }
+      mark(el: { name: string }, selected: boolean) {
+        if (this.inside && selected) outlines.push(el.name);
+        return el;
+      }
+      frame(el: { name: string }) {
+        if (this.pane) outlines.push(el.name);
+        return el;
+      }
+    },
+  };
+  const Files = new Function(
+    ...Object.keys(globals),
+    source.replace(/^import [^;]+;/gm, "").replace("export default class", "return class"),
+  )(...Object.values(globals));
+  const view = new Files();
+  const render = async () => {
+    await Promise.all(pending.splice(0));
+    outlines.length = 0;
+    clicks.clear();
+    view.render(cx);
+    return [...outlines];
+  };
+  view.init({}, cx);
+  await render();
+  return {
+    view,
+    state,
+    commands,
+    scroll,
+    editor,
+    folders,
+    render,
+    key: (key: string) => {
+      view.nav.move(key, cx);
+      return render();
+    },
+    click: (id: string) => {
+      const click = clicks.get(id);
+      if (!click) throw new Error(`Missing Files click target ${id}`);
+      click();
+      return render();
+    },
+    refresh: () => {
+      view.refresh(cx);
+      return render();
+    },
+  };
+}
+
+test("Files follows visible tree rows, expands and collapses directories, and clamps at both ends", async () => {
+  const h = await inspector();
+  expect(await h.key("up")).toEqual(["file-src"]);
+  expect(await h.key("right")).toEqual(["file-src"]);
+  expect(await h.key("right")).toEqual(["file-src/lib"]);
+  await h.key("pick");
+  expect(await h.key("down")).toEqual(["file-src/lib/deep.ts"]);
+  expect(h.scroll.last).toBe(2);
+  expect(await h.key("left")).toEqual(["file-src/lib"]);
+  await h.key("left");
+  expect(await h.key("down")).toEqual(["file-src/util.ts"]);
+  expect(await h.key("last")).toEqual(["file-top.txt"]);
+  expect(await h.key("down")).toEqual(["file-top.txt"]);
+  expect(await h.key("page-up")).toEqual(["file-src"]);
+  expect(await h.key("page-down")).toEqual(["file-top.txt"]);
+  expect(await h.key("first")).toEqual(["file-src"]);
+  expect(h.commands).toEqual([]);
+});
+
+test("Files restores the selected path across refreshes and visits, even when its index changes", async () => {
+  const h = await inspector();
+  await h.click("file-src");
+  await h.key("down");
+  h.folders["/repo/src"] += "d\0another\0";
+  expect(await h.refresh()).toEqual(["file-src/lib"]);
+  expect(h.scroll.last).toBe(2);
+  h.state.folder = "/other";
+  await h.refresh();
+  h.state.folder = "/repo";
+  expect(await h.refresh()).toEqual(["file-src/lib"]);
+  h.folders["/repo/src"] = "";
+  expect(await h.refresh()).toEqual(["file-src"]);
+});
+
+test("Files moves through a readonly preview in UTF-16 offsets; Esc restores the row, then the pane", async () => {
+  const h = await inspector();
+  await h.key("last");
+  expect(await h.key("pick")).toEqual(["files-preview"]);
+  expect(h.editor).toMatchObject({ readonly: true });
+  for (const [key, at] of [
+    ["up", 0],
+    ["down", 4],
+    ["down", 5],
+    ["last", 15],
+    ["down", 15],
+    ["page-up", 4],
+    ["page-down", 15],
+    ["first", 0],
+  ] as const) {
+    await h.key(key);
+    expect(h.editor.range).toEqual({ start: at, end: at });
+  }
+  h.editor.range = { start: 7, end: 8 };
+  await h.key("up");
+  expect(h.editor.range.start).toBe(4);
+  h.editor.focus();
+  expect(h.editor.blurred).toBe(true);
+  expect(await h.key("cancel")).toEqual(["file-top.txt"]);
+  expect(h.editor.released).toBe(true);
+  expect(h.scroll.last).toBe(1);
+  expect(await h.key("cancel")).toEqual(["files"]);
+  expect(await h.key("up")).toEqual(["files"]);
+  expect(h.commands).toEqual([]);
+});
+
+test("Files clicks select the row or preview; a failed preview stays navigable", async () => {
+  const h = await inspector("binary\0");
+  expect(await h.click("files-header")).toEqual(["files"]);
+  expect(await h.click("file-top.txt")).toEqual(["files-preview"]);
+  expect(h.view.fileError).toContain("Binary");
+  expect(await h.key("down")).toEqual(["files-preview"]);
+  expect(await h.click("files-back")).toEqual(["file-top.txt"]);
+  await h.click("files-close");
+  expect(h.commands).toEqual(["sheet-tabs.utility-files"]);
+});
+
+test("Files never captures TYPE or an unmanaged editor", async () => {
+  for (const enabled of [true, false]) {
+    const h = await inspector();
+    h.state.enabled = enabled;
+    h.state.mode = enabled ? "type" : "whistle";
+    expect(await h.click("file-top.txt")).toEqual([]);
+    h.editor.focus();
+    expect(h.editor.blurred).toBe(false);
+    await h.key("cancel");
+    expect(h.view.file).toBe("top.txt");
+    expect(h.commands).toEqual([]);
+  }
+});
+
 test("Files previews guest files under / without constructing a UNC path", async () => {
   const reads: string[] = [];
   const Files = new Function(

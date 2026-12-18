@@ -187,13 +187,15 @@ export default class Tabs extends View {
     const index = this.utilities.indexOf(this.utility);
     if (delta < 0 && index === 0) return run("nix-whistle.utilities-left");
     const next =
-      command === "keynav-enter-from-tabs" || command === "keynav-first"
-        ? this.utilities[0]
-        : command === "keynav-last"
-          ? this.utilities.at(-1)
-          : delta
-            ? this.utilities[index + delta]
-            : null;
+      command === "keynav-current"
+        ? this.openUtility
+        : command === "keynav-enter-from-tabs" || command === "keynav-first"
+          ? this.utilities[0]
+          : command === "keynav-last"
+            ? this.utilities.at(-1)
+            : delta
+              ? this.utilities[index + delta]
+              : null;
     if (next) {
       this.utility = next;
       cx.notify();
@@ -640,6 +642,7 @@ export default class Tabs extends View {
         );
     this.syncPanel(space, panel, body, enabled, cx);
     this.utilities = controls.map(([id]) => id);
+    this.openUtility = shownPanel(panel, body);
     if (!this.utilities.includes(this.utility)) this.utility = this.utilities[0];
     const available = panelIcons && controls.length > 0;
     if (props()?.selectionField === "tabs" && !checking() && Boolean(shared("keynav.field:utilities")) !== available) {
@@ -650,7 +653,19 @@ export default class Tabs extends View {
       if (!this.utilities.includes(id)) return;
       this.utility = id;
       cx.notify();
-      this.choosePanel(space, shownPanel(panel, body) === id ? null : id, cx);
+      const opening = this.openUtility !== id;
+      this.choosePanel(space, opening ? id : null, cx);
+      // Explicit activation selects the frame. Restoring a saved panel on
+      // space change must not take the keyboard from the terminal.
+      const state = shared("whistle");
+      if (
+        state?.sticky &&
+        state.mode === "whistle" &&
+        props()?.selectionField === "tabs" &&
+        body?.children?.some((child) => child.id === id && child.content?.props?.selectionField === id)
+      ) {
+        run(opening ? "nix-whistle.field:panel" : "nix-whistle.field:main");
+      }
     };
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;

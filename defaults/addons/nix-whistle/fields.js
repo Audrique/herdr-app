@@ -5,7 +5,8 @@
 // for a keynav field. Kinds:
 //   - the terminal: each block that shows a pane;
 //   - stock fields: a block of one of Herdr's own spaces, tabs or agents mods (ADR 0016);
-//   - keynav (docs/contracts/keynav.md): any other mod's block whose entry
+//   - the panel frame, wrapping the selected, opted-in utility;
+//   - keynav (docs/contracts/keynav.md): a utility body or a mod whose entry
 //     shared("keynav.field:<fieldKey>") says v 3. `shared` is the shared state the shell read
 //     ({ "<shared key>": value }); stale entries for blocks not in the layout never count.
 
@@ -14,12 +15,13 @@ import { canonicalKey, isChord } from "./keynames.js";
 export const TERMINAL = "terminal";
 export const STOCK = "stock";
 export const KEYNAV = "keynav";
+export const PANEL = "panel";
 
 // The stock fields: Herdr's own mods, each to the Herdr commands its moves run (ADR 0016).
 // This is the one place whistle names a mod, and only Herdr's own; no config adds to it. A
 // direction left out does nothing. `pick: "terminal"`: pick (and the move into the item's
 // content, `right`) goes on to the terminal field; otherwise pick stays (the item is already
-// shown). The files block is not a field: Herdr gives it no commands.
+// shown). Utilities use keynav commands instead of stock commands.
 export const STOCK_FIELDS = {
   spaces: { label: "Spaces", down: "space.next", up: "space.prev" },
   tabs: { label: "Tabs", right: "tab.next", left: "tab.prev" },
@@ -113,6 +115,8 @@ function list(idx, shared) {
     // Herdr 0.1.20 combines its stock spaces and agents lists in sheet-side.
     const stock = c.mod === "sheet-side" ? c.props?.part : c.mod === "sheet-tabs" ? "tabs" : c.mod;
     if (c.pane) out.push({ block: id, kind: TERMINAL, label: "Terminal" });
+    else if (c.mod === id && c.props?.selectionField === id && idx.parent.get(n)?.id === "panel-body")
+      out.push({ block: id, kind: KEYNAV, label: id, mod: c.mod, key, utility: true });
     else if (e)
       out.push({
         block: id,
@@ -182,6 +186,12 @@ export function fieldAt(layout, block, recent, shared) {
   if (block === "utilities" && all.some((f) => f.block === "tabs" && f.stock === "tabs")) {
     const entry = entryOf(shared, block);
     if (entry) return { block, kind: KEYNAV, label: entry.label, mod: "sheet-tabs", key: block };
+  }
+  // Unlike a normal group, the inspector has a selection of its own.
+  // Its visible child only receives motion after Enter or a direct click.
+  if (block === "panel") {
+    const child = all.find((f) => f.utility && inside(idx, idx.nodes.get(block), f.block));
+    if (child) return { block, kind: PANEL, child: child.block };
   }
   const node = idx.nodes.get(block);
   return (

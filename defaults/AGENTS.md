@@ -39,8 +39,13 @@ Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move, `Tab` to fold a Space, `e` to edit the targeted Space or
 session, `n` to create, `x` to close. Agent close asks first, even when idle,
 and includes placed descendants. In `main`, session, tab and pane closes also
-ask first. On narrow windows the main layout stacks Files or Changes below
-the terminal without saving new widths.
+ask first. In Normal, `u` selects the utility strip; `h/l` chooses a tool,
+Enter opens its frame, and Enter again navigates inside. `U f` / `U c`
+toggle Files / Changes. `j/k` moves through rows, `gg` / `G` jumps to the
+ends, Enter opens the file or diff, and Esc steps back one level without
+closing. `p` returns directly to the terminal. From the terminal's right
+edge use `l` to reach the open utility, or `j` when the main layout stacks
+it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
 `0`/`$` jump to the ends of the current row or list. In TYPE these are text.

@@ -104,6 +104,9 @@ function where(state, world) {
     const name = (p?.title || p?.program?.name || "").slice(0, 40);
     return name ? `Terminal · ${name}` : "Terminal";
   }
+  if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  p to return";
+  if (state.field === "files") return "Files  ·  hjkl to move  ·  Enter to open  ·  Esc back  ·  p to return";
+  if (state.field === "changes") return "Changes  ·  j/k to move  ·  Enter for diff  ·  Esc back  ·  p to return";
   const active = world.shared?.keynav?.active;
   if (typeof active === "string") {
     const label = world.shared?.[`keynav.field:${active}`]?.label;

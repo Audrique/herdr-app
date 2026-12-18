@@ -460,7 +460,7 @@ export function keys(): { section: string; keys: string; action: string }[];
 /** @internal Native keyboard ownership for the visible managed Whistle anchor only. */
 export function whistleInputMode(normal?: boolean): "type" | "whistle" | null;
 /** @internal Pane targets for the managed Whistle input dispatch. */
-export function whistlePaneNavigation(): { pane: string | null; hover: string | null; visible: string[]; topRight: string | null; edges: { left: boolean; up: boolean } | null } | null;
+export function whistlePaneNavigation(): { pane: string | null; hover: string | null; visible: string[]; topRight: string | null; edges: { left: boolean; up: boolean } | null; panel?: { direction: "right" | "down"; adjacent: boolean } | null } | null;
 
 export interface OverlaySpec {
   /** One mod, or `layout`. */

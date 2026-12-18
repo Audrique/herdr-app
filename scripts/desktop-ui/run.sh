@@ -6,6 +6,7 @@ source scripts/desktop-ui/outline.sh
 source scripts/desktop-ui/overlay-feedback.sh
 source scripts/desktop-ui/dialogs.sh
 source scripts/desktop-ui/keyboard.sh
+source scripts/desktop-ui/utilities.sh
 source scripts/desktop-ui/close.sh
 source scripts/desktop-ui/reopen.sh
 source scripts/desktop-ui/spaces.sh
@@ -225,6 +226,7 @@ case $suite in
   space-forms) test_space_forms ;;
   session-setup) test_session_setup ;;
   input-safety) test_input_safety ;;
+  utilities) test_utilities ;;
   popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;
   upgrade) test_upgrade "$3" ;;

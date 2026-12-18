@@ -7122,6 +7122,23 @@ impl AppWindow {
                     "up": self.go_target(&from, "up").is_none(),
                 })
             });
+        // Layout mods see the saved row, not the narrow-window stack or the
+        // actual split geometry. Only expose a passage at the outside edge.
+        let chrome = self.shown_chrome();
+        let panel = chrome.find("panel").filter(|n| !n.hidden).and_then(|_| {
+            let fit = sheet_fit(
+                chrome,
+                f32::from(window.viewport_size().width) / settings::zoom(),
+            )?;
+            let direction = if fit.stacked { "down" } else { "right" };
+            // pane.go can see the zero-height keyboard anchor *below* the
+            // stack. It isn't an intervening split or a selectable panel.
+            let adjacent = pane.is_some_and(|id| {
+                self.go_target(id, direction)
+                    .is_none_or(|target| target == "whistle-anchor")
+            });
+            Some(json!({ "direction": direction, "adjacent": adjacent }))
+        });
         let top_right = tab.shown().top_right_pane().map(|n| &n.id);
         let hover = hover.filter(|id| {
             window.is_window_hovered()
@@ -7132,7 +7149,7 @@ impl AppWindow {
                     .is_some_and(|b| b.contains(&window.mouse_position()))
                 && visible.contains(&id)
         });
-        json!({ "pane": pane, "hover": hover, "visible": visible, "topRight": top_right, "edges": edges })
+        json!({ "pane": pane, "hover": hover, "visible": visible, "topRight": top_right, "edges": edges, "panel": panel })
     }
 
     fn whistle_input<R>(
