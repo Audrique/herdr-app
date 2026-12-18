@@ -105,6 +105,7 @@ function where(state, world) {
     return name ? `Terminal · ${name}` : "Terminal";
   }
   if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  p to return";
+  if (state.field === "browser") return "Browser  ·  Ctrl+L address  ·  Ctrl+R reload  ·  Ctrl+Space back to frame";
   if (state.field === "files") return "Files  ·  hjkl to move  ·  Enter to open  ·  Esc back  ·  p to return";
   if (state.field === "changes") return "Changes  ·  j/k to move  ·  Enter for diff  ·  Esc back  ·  p to return";
   const active = world.shared?.keynav?.active;

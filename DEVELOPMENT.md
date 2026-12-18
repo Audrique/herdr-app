@@ -80,7 +80,9 @@ followed by `just smoke` rebuilds both without touching installed mods.
 From the Linux dev shell, with `hc` on PATH, run:
 
 ```sh
-just test-ui                              # rebuild and run every suite
+just test-ui                              # rebuild and run the default suites
+just test-ui --browser                    # optional: Node 22+ and sandboxed google-chrome, synthetic loopback page
+HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional headless helper, no Desktop
 just test-ui --first-session              # Welcome through the first split
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus

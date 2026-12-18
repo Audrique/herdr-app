@@ -43,7 +43,7 @@ its **+** starts a named local shell without a saved Space or startup plan. Agen
 and includes placed descendants. In `main`, session, tab and pane closes also
 ask first. In Normal, `u` selects the utility strip; `h/l` chooses a tool,
 Enter opens its frame, and Enter again navigates inside. `U f` / `U c`
-toggle Files / Changes. `j/k` moves through rows, `gg` / `G` jumps to the
+toggle Files / Changes. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
 ends, Enter opens the file or diff, and Esc steps back one level without
 closing. `p` returns directly to the terminal. From the terminal's right
 edge use `l` to reach the open utility, or `j` when the main layout stacks
@@ -240,11 +240,15 @@ the highlighted line shows where it will land.
 Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
 shown one's name. The default is `main` ("Herdr"). Its active tab joins
-the terminal surface, with Files and Changes beside the panes when open.
+the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
-`sheet-tabs` shows tabs, opens the new-tab menu and remembers the Files or
-Changes panel per space. The welcome sets which panels are available in
-shared `"workspace.panels"`. `sheet-pane` draws pane headers. There is no
+`sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
+panel per space. The welcome sets which panels are available in
+shared `"workspace.panels"` (`files`, `changes`, Linux `browser`).
+`nix-browser` is a disposable preview for trusted loopback pages only. Go
+launches local `node` (22+) and `google-chrome` with a temporary profile.
+No external accounts, agent endpoint or remote machines. Ctrl+Space leaves
+page input; hiding it ends the preview. `sheet-pane` draws pane headers. There is no
 status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
 show their folder's git branch.

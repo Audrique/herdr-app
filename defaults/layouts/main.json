@@ -414,6 +414,17 @@
                               "bare": true
                             }
                           }
+                        },
+                        {
+                          "id": "browser",
+                          "type": "block",
+                          "content": {
+                            "mod": "nix-browser",
+                            "props": {
+                              "selectionField": "browser",
+                              "bare": true
+                            }
+                          }
                         }
                       ]
                     }

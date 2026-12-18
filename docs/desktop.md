@@ -334,13 +334,13 @@ Tabs and Utilities form one row. Press **l** on the last tab to outline the
 first visible utility, or **h** on the first utility to select the last open
 tab. If the icons are hidden, **l** stops at the last tab.
 
-**u** outlines a utility in the top bar. Browse Files and Changes
+**u** outlines a utility in the top bar. Browse enabled utilities
 with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
-Utilities menu: **f** for Files or **c** for Changes. The menu also works when
-the window is too narrow for icons. When both columns won't fit, Files or
-Changes moves below the terminal. Making the window wider restores the
+Utilities menu: **f** for Files, **c** for Changes or **b** for Browser on
+Linux. The menu also works when the window is too narrow for icons. When
+both columns won't fit, the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the palette or picker over a commit draft
 returns typing to that editor while it remains visible.
 
@@ -356,6 +356,20 @@ diff. In Changes, **i** edits the commit draft. Movement stops at the
 edges. **Esc** steps back from preview to list, list to frame, then frame
 to terminal. Use **p** to skip straight to the terminal in Normal. The
 utility stays visible until you toggle it off.
+
+**Browser (Linux preview).** If missing, enable Browser in the Welcome
+screen's panel choices. In a local session, enter its frame, press **Enter**
+to focus the address, type e.g. `localhost:3000` and press **Enter** or
+**Go**. This starts `google-chrome` through `node` (22 or later); both must
+be on your PATH. Nothing is installed or launched just by opening the panel.
+Click and type normally on the page. **Ctrl+L** edits the address,
+**Ctrl+R** reloads and **Ctrl+Space** returns to the frame.
+
+Use trusted test pages only. This is a single-origin preview, not a general
+browser or a network security boundary. Cross-origin assets may not load.
+It does not use your Chrome profile, support GitHub sign-in or expose an
+agent control port. Closing, hiding or switching away from the session,
+changing origins or reaching nine minutes discards the temporary preview.
 
 **h/j/k/l** move within a field first and never wrap. At a pane's left or
 upper edge, **h** outlines the current Space and **k** outlines the current

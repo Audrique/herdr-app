@@ -260,7 +260,7 @@ test_keyboard() {
   }
   key u
   await shared_state '.whistle.field == "utilities" and .keynav.active == "utilities"'
-  key shift+4 # Select Changes without opening it.
+  key l # Select Changes without opening it.
   selected "$new_pane"
   panel_state '.nodes.panel.hidden != false'
   key Return

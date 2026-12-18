@@ -31,7 +31,7 @@ const APPEARANCES = [
   ["dark", "Dark"],
 ];
 // The panels the layout offers (its "panel-body" stack), as the tab bar's buttons.
-const PANELS = [
+const panels = () => [
   {
     id: "files",
     icon: "files",
@@ -44,6 +44,16 @@ const PANELS = [
     title: "Changes",
     about: "What your agents changed: every file with its diff, and a commit box.",
   },
+  ...(window()?.platform === "linux"
+    ? [
+        {
+          id: "browser",
+          icon: "browser",
+          title: "Browser",
+          about: "Preview localhost in disposable Chrome. Requires google-chrome and Node.js 22+.",
+        },
+      ]
+    : []),
 ];
 
 function formatShortcut(keys, mac) {
@@ -200,7 +210,7 @@ export default class Welcome extends View {
 
   // The panels picked: the tab bar shows a button for each.
   panels() {
-    return shared("workspace.panels") ?? PANELS.map((p) => p.id);
+    return shared("workspace.panels") ?? panels().map((p) => p.id);
   }
 
   togglePanel(id) {
@@ -614,7 +624,7 @@ export default class Welcome extends View {
 
   pageThree(t) {
     // The first look at this page asks: nothing is picked yet (skipping the
-    // welcome leaves both on).
+    // welcome leaves all panels on).
     if (shared("workspace.panels") === undefined || shared("workspace.panels") === null)
       setShared("workspace.panels", []);
     return v_flex()
@@ -623,10 +633,10 @@ export default class Welcome extends View {
         this.title(
           t,
           "Choose your panels",
-          "Herdr comes with a couple of panels. Turn one on and it appears beside your terminals. Drag this window aside to see it. Later, the buttons in the tab bar open and close them.",
+          "Turn a panel on and it appears beside your terminals. Drag this window aside to see it. Later, the buttons in the tab bar open and close them.",
         ),
       )
-      .children(PANELS.map((p) => this.panelCard(t, p)))
+      .children(panels().map((p) => this.panelCard(t, p)))
       .child(
         h_flex()
           .gap(10)
