@@ -22,7 +22,9 @@ import {
   props,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
-import { groupSessions, loadProjects, projectHeader } from "./projects.js";
+import { groupSessions, loadProjects, projectHeader, STANDALONE } from "./projects.js";
+
+const headerKey = (group) => group.path ?? STANDALONE;
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -496,39 +498,38 @@ export class SpaceList {
     // A new row can be delayed by checkout discovery. Follow it only when
     // visible, and don't steal a header the user has since selected elsewhere.
     if (active && group) {
-      if (this.activeRow?.id !== active.id && project === group.path) project = null;
-      if (!project && group.folded) project = group.path;
-      this.activeRow = { id: active.id, path: group.path };
+      const key = headerKey(group);
+      if (this.activeRow?.id !== active.id && project === key) project = null;
+      if (!project && group.folded) project = key;
+      this.activeRow = { id: active.id, key };
     } else if (!active && !project) {
-      project = groups.find((g) => g.path === this.activeRow?.path)?.path ?? groups[0]?.path ?? null;
+      // Don't preselect Standalone while the initial saved Space list is loading.
+      const previous = groups.find((g) => headerKey(g) === this.activeRow?.key);
+      project = previous ? headerKey(previous) : groups[0].path;
       this.activeRow = null;
     }
     if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
     const outline = fieldOutline(props()?.selectionField, project ?? active?.id);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
-    const draw = (r) => {
+    const draw = (r, branch) => {
       visibleSpaces.push(r.w.id);
       if (collapsed) return this.compact(r, t, markFill(t, colors[r.w.id]), outline);
-      return outline(this.row(r, t, fromIndex, sp), r.w.id, 7);
+      return outline(this.row(r, t, fromIndex, sp, branch), r.w.id, 7);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     const items = [];
-    let rows = [];
     for (const group of groups) {
-      const selected = !!group.path && group.path === project;
+      const key = headerKey(group);
+      const selected = key === project;
       if (selected) this.activeAt = items.length;
       const header = projectHeader(group, t, collapsed, selected);
-      items.push(outline(group.path && this.hover ? this.hover.track(header, group.path) : header, group.path, 6));
-      if (!group.path) {
-        rows = group.sessions;
-        break;
-      }
-      if (group.folded) continue;
+      items.push(outline(this.hover ? this.hover.track(header, key) : header, key, 6));
+      if (!group.path || group.folded) continue;
       for (const row of group.sessions) {
         if (!project && row.w.active) this.activeAt = items.length;
-        items.push(draw(row));
+        items.push(draw(row, row === group.sessions.at(-1) ? "last" : "child"));
       }
     }
     if (this.managed) {
@@ -541,6 +542,10 @@ export class SpaceList {
       }));
       setShared("nix-whistle.space-groups", model);
     }
+    // Only the standalone section has machine headers, loading rows and repair controls.
+    const standalone = groups.at(-1);
+    if (standalone.folded) return items;
+    const rows = standalone.sessions;
     let before = items.length;
     const remote = [
       ...new Set([
@@ -572,7 +577,7 @@ export class SpaceList {
       if (loading(null) && !rows.length) return [...items, loadingRow(null)];
       const index = rows.findIndex((r) => r.w.active);
       if (!project && index >= 0) this.activeAt = before + index;
-      return [...items, ...rows.map(draw)];
+      return [...items, ...rows.map((row) => draw(row))];
     }
     const machineNames = [null, ...remote];
     return items.concat(
@@ -819,7 +824,7 @@ export class SpaceList {
         const items = [
           cell(heading),
           ...guidance,
-          ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)]),
+          ...(folded ? [] : mine.length ? mine.map((row) => draw(row)) : [loading(m) ? loadingRow(m) : cell(empty)]),
         ];
         const first = folded ? -1 : mine.findIndex((r) => r.w.active);
         if (!project && first >= 0) this.activeAt = before + 1 + guidance.length + first;
@@ -829,8 +834,10 @@ export class SpaceList {
     );
   }
 
-  row({ w, i, g }, t, fromIndex, sp) {
+  row({ w, i, g }, t, fromIndex, sp, branch) {
     const on = w.active;
+    // The guide starts under the Space chevron and ends at its last session.
+    const guideBottom = branch === "last" ? 15 : 0;
     return v_flex()
       .when(!!this.hover, (row) => this.hover.track(row, w.id, true))
       .relative()
@@ -880,11 +887,20 @@ export class SpaceList {
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
+      .when(!!branch, (el) =>
+        el
+          .child(div().absolute().left(13).top(0).bottom(guideBottom).w(1).bg(t.border))
+          .child(div().absolute().left(13).top(15).w(13).h(1).bg(t.border)),
+      )
       .child(
         h_flex()
-          .pl(18)
+          .pl(branch ? 29 : 0)
           .gap(5)
           .items_center()
+          .text_size(12.5)
+          .when(!branch, (el) =>
+            el.child(svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(t.dim)),
+          )
           .child(
             div()
               .flex_1()
@@ -972,7 +988,7 @@ export class SpaceList {
     const rows = this.grouped(t, collapsed, sp, ms, colors, visibleSpaces);
     if (this.managed) {
       this.hover.retain(
-        (id) => visibleSpaces.includes(id) || shared("nix-whistle.space-groups")?.some((g) => g.path === id),
+        (id) => visibleSpaces.includes(id) || shared("nix-whistle.space-groups")?.some((g) => headerKey(g) === id),
       );
       setShared("nix-whistle.spaces", visibleSpaces);
     }

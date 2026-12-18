@@ -7,6 +7,7 @@ import {
   directory,
   readProjects,
   saveProjects,
+  STANDALONE,
   startups,
   startupTabs,
   validate,
@@ -17,15 +18,15 @@ import { DialogKeys, listIndex, neighbor } from "./dialog-keys.js";
 import { renderBar } from "./bar.js";
 
 function suggestName(project, branches = []) {
-  const root = directory(project.folder);
+  const root = directory(project?.folder);
   const ids = shared("nix-whistle.space-groups")?.find((g) => g.path === root)?.sessions ?? [];
   const taken = new Set(
     spaces()
       .filter((s) => ids.includes(s.id))
       .map((s) => s.name),
   );
-  let prefix = (project.sessionPrefix ?? project.name).trim();
-  if (project.worktree) {
+  let prefix = (project?.sessionPrefix ?? project?.name ?? "Session").trim();
+  if (project?.worktree) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Git ref names exclude ASCII controls.
     prefix = prefix.replace(/[\s\x00-\x1f\x7f~^:?*[\\./]+/g, "-").replace(/^-+|-+$/g, "") || "session";
     for (const branch of branches) taken.add(branch.split("/")[0]);
@@ -100,6 +101,18 @@ export default class ProjectDialog extends View {
     });
     this.piDefault = "Pi default";
     if (checking()) return;
+    // Capture the explicit target before any async reads. A standalone shell
+    // needs neither spaces.json nor a saved plan, even if a Space is active.
+    this.standalone =
+      this.action === "New session" &&
+      (this.target ?? props()?.initial ?? shared("nix-whistle.project")) === STANDALONE;
+    if (this.standalone) {
+      this.projects = [];
+      this.choose(-1, suggestName());
+      this.inputs.name.focus();
+      this.keys.autofocus(cx, 100);
+      return;
+    }
     cx.spawn(async (cx) => {
       try {
         const settings = JSON.parse(await readTextFile(`${home()}/.pi/agent/settings.json`));
@@ -330,11 +343,23 @@ export default class ProjectDialog extends View {
           if (name !== session.name) run("space.rename", { id: session.id, name });
         } else if (this.session) {
           if (!name) throw new Error(this.worktree ? "Enter a new branch name" : "Enter a session name");
-          await launchSession(this.projects[this.index], name, review, this.raw, () => {
-            this.review = null;
-            this.settingUp = true;
-            this.move("save", cx);
-          });
+          if (this.standalone) {
+            const folds = shared("nix-whistle.folded-projects");
+            if (folds?.includes(STANDALONE))
+              setShared(
+                "nix-whistle.folded-projects",
+                folds.filter((key) => key !== STANDALONE),
+              );
+            // Explicit empty folder: use Core's default, not the focused cwd.
+            // The native session has no folder to match, even for a saved /.
+            run("space.new", { name, folder: "", machine: "" });
+          } else {
+            await launchSession(this.projects[this.index], name, review, this.raw, () => {
+              this.review = null;
+              this.settingUp = true;
+              this.move("save", cx);
+            });
+          }
         } else {
           const next = [...this.projects];
           const project = { ...next[this.index], name, folder: this.inputs.folder.value().trim() };
@@ -448,6 +473,7 @@ export default class ProjectDialog extends View {
             .truncate()
             .child(this.original.folder || this.original.name),
         );
+      if (this.standalone) body.child(div().text_color(t.muted).child("Standalone · Shell on this computer"));
       if (this.session && current)
         body.child(
           div()

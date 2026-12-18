@@ -64,7 +64,7 @@ test_space_forms() {
   click 618 329
   closed
   jq -e 'length == 20 and .[19] == {name:"abcdefg",folder:"~/space20"}' "$file" >/dev/null
-  await shared_state '."nix-whistle.space-groups" | length == 20'
+  await shared_state '."nix-whistle.space-groups" | map(select(.path)) | length == 20'
 
   key --delay 45 s g g e ctrl+a a l p h a
   opened nix-space-edit

@@ -662,18 +662,33 @@ function stockMove(model, world, field, dir) {
 // (the agent's).
 const toTerminal = (model, world) => ({ model: onTerminalPane(model, world), effects: [], handled: true });
 
+// Matches the sidebar's selection/fold key. The group itself keeps path: null;
+// never send the key to space.select or a saved Space editor.
+const STANDALONE = "@standalone";
+const headerKey = (group) => group.path ?? STANDALONE;
+
 function visibleSpaces(world) {
   const open = new Set(world.spaces?.filter((space) => space.tabs.length).map((space) => space.id));
   const rows = Array.isArray(world.spaceRows) ? world.spaceRows.filter((id) => open.has(id)) : [];
-  const projects = world.spaceGroups?.filter((g) => g.path) ?? [];
-  if (!projects.length) return rows;
+  if (!world.spaceGroups?.length) return rows;
   const visible = new Set(rows);
   // A motion can arrive after Tab but before the sidebar redraws.
   const folded = new Set(world.foldedProjects);
-  const grouped = projects.flatMap((g) => {
+  const grouped = [];
+  for (const g of world.spaceGroups) {
+    const key = headerKey(g);
+    grouped.push(key);
+    if (!g.path) {
+      // Preserve the sidebar's machine order and don't resurrect machine-folded rows.
+      if (folded.has(key)) return grouped;
+      if (g.folded && !world.spaces?.some((space) => space.machine)) {
+        return [...grouped, ...g.sessions.filter((id) => open.has(id))];
+      }
+      break;
+    }
     const sessions = g.sessions.filter((id) => visible.delete(id) || (g.folded && open.has(id)));
-    return folded.has(g.path) ? [g.path] : [g.path, ...sessions];
-  });
+    if (!folded.has(key)) grouped.push(...sessions);
+  }
   return [...grouped, ...visible];
 }
 
@@ -722,8 +737,11 @@ function actionTarget(field, world) {
   const id = hover ?? cursor.id;
   if (hover && !cursor.items.includes(id)) return { kind: "stale" };
   if (tab) return { kind: "tab", id };
-  const group = world.spaceGroups?.find((g) => g.path === id || g.sessions.includes(id));
-  return { kind: id && group?.path === id ? "project" : "session", id, path: group?.path, hover };
+  const group = world.spaceGroups?.find((g) => headerKey(g) === id || g.sessions.includes(id));
+  const kind = group && headerKey(group) === id ? "project" : "session";
+  // Remote sessions keep their own machine's native New session behavior.
+  const standalone = group?.path === null && !world.spaces?.find((space) => space.id === id)?.machine;
+  return { kind, id, path: group?.path, standalone, hover };
 }
 
 function spaceDialog(action, selection) {
@@ -757,10 +775,12 @@ function targetActions(target) {
     case "session": {
       const session = target.kind === "session" && id;
       return {
-        create: target.hover
-          ? target.path && spaceDialog("New session", { target: target.path })
-          : { run: "mod.open", args: { name: "nix-space-session" } },
-        edit: id && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
+        create: target.standalone
+          ? spaceDialog("New session", { target: STANDALONE })
+          : target.hover
+            ? target.path && spaceDialog("New session", { target: target.path })
+            : { run: "mod.open", args: { name: "nix-space-session" } },
+        edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
         close: session && { run: "space.close", args: { id } },
         rename: session && { run: "space.rename", args: { id } },
       };
@@ -784,7 +804,7 @@ function selectListItem(model, world, block, id) {
   const target = id && select(model, world, block);
   if (!target) return held(model, world, []);
   if (block === "tabs") return held(target, world, [{ run: "tab.select", args: { id } }]);
-  const header = world.spaceGroups?.some((g) => g.path === id);
+  const header = world.spaceGroups?.some((g) => headerKey(g) === id);
   const effects = [{ setShared: "nix-whistle.project", value: header ? id : null }];
   if (!header) effects.push({ run: "space.select", args: { id } });
   return held(target, world, effects);
@@ -849,7 +869,8 @@ function managedMove(model, world, field, dir) {
     // browsing. A folded session is represented by its own Space header.
     const active = world.focused?.space;
     const group = world.spaceGroups?.find((g) => g.sessions.includes(active));
-    const project = group?.path && world.foldedProjects?.includes(group.path) ? group.path : null;
+    const key = group && headerKey(group);
+    const project = key && world.foldedProjects?.includes(key) ? key : null;
     if (active && visibleSpaces(world).includes(project ?? active)) {
       return held(select(model, world, "spaces") ?? model, world, [
         { setShared: "nix-whistle.project", value: project },
@@ -918,7 +939,7 @@ function ownKey(model, world, action) {
     const target = world.sticky && managedTarget(field, world);
     if (target?.kind === "session") return enterPane(model, world);
     if (target?.kind === "project") {
-      const id = target.id && world.spaceGroups?.find((g) => g.path === target.id)?.sessions[0];
+      const id = target.id && world.spaceGroups?.find((g) => headerKey(g) === target.id)?.sessions[0];
       if (!id) return done;
       const picked = selectListItem(model, world, "spaces", id);
       return { ...picked, model: onTerminalPane(picked.model, world) };
@@ -999,6 +1020,7 @@ function key(model, world, name) {
     !ready.config.disabledActions.includes(name)
   ) {
     const target = managedTarget(field, world);
+    if (target?.kind === "agents") return toField(ready, world, field, name === "tab" ? "toggle-fold" : "expand");
     if (target?.kind === "project" && target.id) {
       const folded = new Set(world.foldedProjects);
       if (name === "shift-tab" || folded.has(target.id)) folded.delete(target.id);
