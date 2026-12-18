@@ -43,6 +43,8 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
     include_str!("keys/shipped/v0.1.20-keys.json"),
+    #[cfg(target_os = "linux")]
+    include_str!("keys/shipped/desktop-linux-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
@@ -576,20 +578,26 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_leaves_number_navigation_and_help_unbound() {
+        let keys: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
+        for (key, action) in keys["global"].as_object().unwrap() {
+            assert!(!key.starts_with("alt-"), "{key}");
+            assert!(!matches!(
+                action.as_str().unwrap().split(':').next(),
+                Some("space.select" | "tab.select" | "app.help" | "layout.switch")
+            ));
+        }
+        assert_eq!(keys["global"]["ctrl-shift-p"], "app.palette");
+    }
+
+    #[cfg(target_os = "linux")]
     #[gpui::test]
-    fn linux_help_binding_matches_shifted_slash(cx: &mut gpui::TestAppContext) {
+    fn linux_custom_help_binding_matches_shifted_slash(cx: &mut gpui::TestAppContext) {
         // Linux reports Ctrl+Shift+/ as Ctrl+? without the Shift modifier.
         let event = gpui::Keystroke::parse("ctrl-?").unwrap();
-        let defaults: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
-        let help = defaults["global"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .filter(|(_, action)| action.as_str() == Some("app.help"))
-            .map(|(keys, action)| (keys.clone(), action.clone()))
-            .collect::<serde_json::Map<_, _>>();
         let bindings = cx
-            .read(|cx| super::parse(&serde_json::json!({ "global": help }).to_string(), cx))
+            .read(|cx| super::parse(r#"{"global":{"ctrl-?":"app.help"}}"#, cx))
             .unwrap();
         assert!(
             bindings

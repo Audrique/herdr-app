@@ -70,6 +70,8 @@ export default class Picker extends View {
     this.input = InputState.new({ placeholder: "Go to a tab, session or agent…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
+      // Reveal matches on every edit without changing the unfiltered fold.
+      this.showMatches = true;
       this.at = this.filter
         ? Math.max(
             0,
@@ -137,8 +139,9 @@ export default class Picker extends View {
     };
     busy.forEach(add);
     if (quiet.length) {
-      out.push({ kind: "earlier", count: quiet.length });
-      if (this.showEarlier || f) quiet.forEach(add);
+      const expanded = f ? this.showMatches : this.showEarlier;
+      out.push({ kind: "earlier", count: quiet.length, expanded });
+      if (expanded) quiet.forEach(add);
     }
     // A search is for existing work. Enter on a miss must not start a shell.
     if (f) return out;
@@ -154,7 +157,8 @@ export default class Picker extends View {
       this.at = this.rows()
         .filter((r) => r.kind !== "head")
         .findIndex((r) => r.kind === "earlier");
-      this.showEarlier = !this.showEarlier;
+      if (this.filter) this.showMatches = !this.showMatches;
+      else this.showEarlier = !this.showEarlier;
       if (this.keys.typing) this.input.focus();
       cx.notify();
       return;
@@ -255,10 +259,10 @@ export default class Picker extends View {
           .text_size(12)
           .text_color(t.dim)
           .cursor_pointer()
-          .when(r === sel, (el) => el.bg(t.hover).text_color(t.foreground))
+          .when(r === sel, (el) => el.bg(t.selected).text_color(t.foreground))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.go(r, cx))
-          .child(`earlier: ${r.count} quiet session${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
+          .child(`earlier: ${r.count} quiet session${r.count > 1 ? "s" : ""} ${r.expanded ? "▴" : "▾"}`);
       }
       const on = r === sel;
       if (r.kind === "new" || r.kind === "space") {
@@ -274,7 +278,7 @@ export default class Picker extends View {
           .gap(8)
           .text_color(t.muted)
           .cursor_pointer()
-          .when(on, (el) => el.bg(t.hover))
+          .when(on, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.go(r))
           .child(div().w(12).child("+"))
@@ -291,7 +295,7 @@ export default class Picker extends View {
         .gap(10)
         .items_center()
         .cursor_pointer()
-        .when(on, (el) => el.bg(t.hover))
+        .when(on, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
         .on_click(() => this.go(r))
         .child(this.glyph(t, r.ctx.status))

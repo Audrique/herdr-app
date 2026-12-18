@@ -78,9 +78,10 @@ followed by `just smoke` rebuilds both without touching installed mods.
 From the Linux dev shell, with `hc` on PATH, run:
 
 ```sh
-just test-ui                              # rebuild and run all nine suites
+just test-ui                              # rebuild and run every suite
 just test-ui --first-session              # Welcome through the first split
 just test-ui --dialogs --keep-shots       # retain evidence even on success
+just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus
 ```
 
 Each suite starts its own authenticated Xvfb display, app home and Core. The

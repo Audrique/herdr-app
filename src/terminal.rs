@@ -4835,12 +4835,28 @@ impl Render for TerminalView {
                         .shadow_md()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .when(managed, |bar| {
+                            // Match the filled dialog badge, including custom mode colors.
+                            let fill = Rgba::from(color);
+                            let channel = |v: f32| (v * 255.).round() as u8;
+                            let fill = Rgb(channel(fill.r), channel(fill.g), channel(fill.b));
+                            let ink = if vt::contrast(fill, Rgb(0, 0, 0))
+                                >= vt::contrast(fill, Rgb(255, 255, 255))
+                            {
+                                rgb(0x000000)
+                            } else {
+                                rgb(0xffffff)
+                            };
                             bar.child(
                                 div()
                                     .flex_none()
                                     .mr_1()
-                                    .text_xs()
-                                    .text_color(color)
+                                    .px(crate::settings::z(6.))
+                                    .py(crate::settings::z(2.))
+                                    .rounded(crate::settings::z(4.))
+                                    .text_size(crate::settings::z(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .bg(color)
+                                    .text_color(ink)
                                     .child(if control.is_some() { "WHISTLE" } else { "TYPE" }),
                             )
                         })

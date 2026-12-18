@@ -483,7 +483,8 @@ export default class Changes extends View {
         .child(
           h_flex()
             .h(bare ? 32 : 42)
-            .flex_none()
+            .min_h(0)
+            .overflow_hidden()
             .px(14)
             .gap(8)
             .items_center()
@@ -509,8 +510,10 @@ export default class Changes extends View {
         .child(
           div()
             .flex_1()
-            .min_h(44)
-            .max_h(this.files.length * 28 + 12)
+            // In a short stacked sheet, let the list yield to the draft instead
+            // of keeping a focused editor below the bottom edge.
+            .min_h(0)
+            .max_h(Math.max(44, this.files.length * 28 + 12))
             .relative()
             .border_b(1)
             .border_color(t.border)

@@ -87,6 +87,14 @@ for line in sys.stdin:
             xtest.fake_input(d, X.ButtonRelease, 1)
             for key in args[2:]:  # Click and type in the same event batch.
                 stroke(key)
+    elif command == "resize":
+        width, height = map(int, args)
+        window.configure(width=width, height=height)
+        d.sync()
+        size = window.get_geometry()
+        if (size.width, size.height) != (width, height):
+            sys.exit(f"Expected a {width}x{height} client area, got {size.width}x{size.height}")
+        time.sleep(0.35)  # Let the app relayout and paint before the next screenshot.
     elif command in ("key", "text"):
         delay = 0.045
         if args[0] == "--delay":

@@ -85,6 +85,9 @@ stop_child() {
 
 cleanup() {
   local rc=$? addresses address log
+  # The scenario's ERR handler takes screenshots; never let a failed wait
+  # during teardown invoke it and interrupt cleanup of our Core or display.
+  trap - ERR
   trap '' HUP INT TERM
   set +e
   stop_child "$app_pid"

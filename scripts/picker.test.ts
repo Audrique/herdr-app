@@ -49,7 +49,7 @@ const values: Record<string, any> = {
   agents: () => [],
   spaces: () => testSpaces,
   terminals: () => [],
-  theme: () => ({ hover: "hover" }),
+  theme: () => ({ hover: "hover", selected: "selected" }),
   settings: () => ({ zoom: 1.2 }),
   props: () => ({}),
   shared: () => ({}),
@@ -152,22 +152,24 @@ test("picker arrows reach earlier and Enter unfolds without closing or losing se
   expect(view.at).toBe(0);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
+  expect(find(tree, "pk-quiet-tab")).toBeUndefined();
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(true);
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
   tree.calls.on_key_down[0]({ key: "up" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(false);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
+  expect(find(tree, "pk-quiet-tab")).toBeUndefined();
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
@@ -183,11 +185,11 @@ test("picker clicking earlier keeps selection on the toggle when rows shift", ()
   find(view.render(), "pk-earlier").calls.on_click[0]({}, cx);
   let tree = view.render();
   expect(view.showEarlier).toBe(true);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(closed).toBe(0);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
 });
 
 test("an unmatched search never launches a tab or session; clearing restores creation actions", () => {
@@ -226,28 +228,35 @@ test("picker search selects the first matching tab before earlier", () => {
     view.input.handlers.change({}, cx);
     const tree = view.render();
     const id = busyMatches ? "busy-tab" : "quiet-tab";
-    expect(find(tree, `pk-${id}`).calls.bg).toEqual(["hover"]);
+    expect(find(tree, `pk-${id}`).calls.bg).toEqual(["selected"]);
     view.input.handlers.submit({}, cx);
     expect(commands).toEqual([["tab.select", { id }]]);
     expect(closed).toBe(1);
   }
 });
 
-test("picker search still lets arrows select and unfold earlier", () => {
+test("filtered Earlier shows its actual fold and toggles matching rows without leaving the picker", () => {
   const view = picker(0);
   testSpaces = [{ id: "quiet", name: "quiet", tabs: [{ id: "quiet-tab", name: "quiet tab" }] }];
   commands.length = 0;
   view.input.value = () => "quiet tab";
   view.input.handlers.change({}, cx);
   let tree = view.render();
-  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
+  expect(find(tree, "pk-earlier").nodes).toContain("earlier: 1 quiet session ▴");
   tree.calls.on_key_down[0]({ key: "up" }, cx);
-  tree = view.render();
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  view.render();
   view.input.handlers.submit({}, cx);
   tree = view.render();
-  expect(view.showEarlier).toBe(true);
-  expect(find(tree, "pk-earlier").calls.bg).toEqual(["hover"]);
+  expect(find(tree, "pk-earlier").nodes).toContain("earlier: 1 quiet session ▾");
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
+  expect(find(tree, "pk-quiet-tab")).toBeUndefined();
+  expect(find(tree, "pk-new")).toBeUndefined();
+  view.input.handlers.submit({}, cx);
+  tree = view.render();
+  expect(find(tree, "pk-earlier").nodes).toContain("earlier: 1 quiet session ▴");
+  expect(find(tree, "pk-quiet-tab")).toBeDefined();
+  expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
   tree.calls.on_key_down[0]({ key: "down" }, cx);
@@ -255,6 +264,25 @@ test("picker search still lets arrows select and unfold earlier", () => {
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([["tab.select", { id: "quiet-tab" }]]);
   expect(closed).toBe(1);
+});
+
+test("editing a query reveals quiet matches again; clearing restores the original fold", () => {
+  for (const expanded of [false, true]) {
+    const view = picker(0);
+    testSpaces = [{ id: "quiet", name: "quiet", tabs: [{ id: "quiet-tab", name: "quiet tab" }] }];
+    const toggle = () => find(view.render(), "pk-earlier").calls.on_click[0]({}, cx);
+    const filter = (query: string) => {
+      view.input.value = () => query;
+      view.input.handlers.change({}, cx);
+      return find(view.render(), "pk-quiet-tab");
+    };
+    if (expanded) toggle();
+    expect(filter("qu")).toBeDefined();
+    toggle();
+    expect(find(view.render(), "pk-quiet-tab")).toBeUndefined();
+    expect(filter("qui").calls.bg).toEqual(["selected"]);
+    expect(Boolean(filter(""))).toBe(expanded);
+  }
 });
 
 test("picker preserves small pixel touchpad deltas", () => {

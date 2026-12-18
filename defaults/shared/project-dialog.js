@@ -1,5 +1,5 @@
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, Scrollbar } from "gpui-base";
 import { checking, closeOverlay, home, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import {
   agents,
@@ -16,7 +16,7 @@ import { dialogMode } from "./field-outline.js";
 import { DialogKeys, listIndex, neighbor } from "./dialog-keys.js";
 import { renderBar } from "./bar.js";
 
-async function suggestName(project) {
+function suggestName(project, branches = []) {
   const root = directory(project.folder);
   const ids = shared("nix-whistle.space-groups")?.find((g) => g.path === root)?.sessions ?? [];
   const taken = new Set(
@@ -27,8 +27,8 @@ async function suggestName(project) {
   let prefix = (project.sessionPrefix ?? project.name).trim();
   if (project.worktree) {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Git ref names exclude ASCII controls.
-    prefix = prefix.replace(/[\s\x00-\x1f\x7f~^:?*\[\\./]+/g, "-").replace(/^-+|-+$/g, "") || "session";
-    for (const branch of await localBranches(root)) taken.add(branch.split("/")[0]);
+    prefix = prefix.replace(/[\s\x00-\x1f\x7f~^:?*[\\./]+/g, "-").replace(/^-+|-+$/g, "") || "session";
+    for (const branch of branches) taken.add(branch.split("/")[0]);
   }
   let n = 1;
   while (taken.has(`${prefix}-${n}`)) n++;
@@ -57,7 +57,6 @@ export default class ProjectDialog extends View {
     this.rename = this.action === "Edit session";
     this.session = this.rename || this.action === "New session";
     this.scroll = ScrollHandle.new();
-    this.choiceScroll = ScrollHandle.new();
     this.inputs = {};
     for (const [key, placeholder] of Object.entries({
       name: "Name",
@@ -65,8 +64,11 @@ export default class ProjectDialog extends View {
       prefix: "Defaults to space name",
       model: "Use harness default",
     })) {
-      const input = (this.inputs[key] = InputState.new({ placeholder }));
-      input.on("submit", (_e, cx) => this.activate(key, cx));
+      const input = InputState.new({ placeholder });
+      this.inputs[key] = input;
+      input.on("submit", (_e, cx) => {
+        if (this.projects) this.activate(key, cx);
+      });
     }
     this.keys = new DialogKeys(cx, this.remove ? (this.target ? "save" : "space") : "name", this.inputs, () => {
       this.menu = null;
@@ -83,21 +85,35 @@ export default class ProjectDialog extends View {
       }
       cx.notify();
     });
-    cx.spawn(async (cx) => {
-      try {
-        if (this.rename) {
-          this.original = this.targetSession();
-          this.projects = [];
-          this.choose(-1, this.original.name);
-        } else {
-          await this.loadProjects();
-        }
-        if (!this.remove) this.keys.autofocus(cx, 100);
-      } catch (error) {
-        this.error = String(error);
+    try {
+      if (this.rename) {
+        this.original = this.targetSession();
+        this.projects = [];
+        this.choose(-1, this.original.name);
+      } else {
+        // Mount the native editor on the first frame, before disk or git can
+        // answer. Only seed Name from the sidebar; never save from its cache.
+        const cached = shared("nix-whistle.projects") ?? [];
+        const project = !this.remove && cached[this.projectIndex(cached)];
+        const seed = project ? (this.session ? suggestName(project) : project.name) : "";
+        if (seed) this.inputs.name.set_value(seed);
+        cx.spawn(async (cx) => {
+          try {
+            await this.loadProjects(seed);
+          } catch (error) {
+            this.error = String(error);
+            this.move("close", cx);
+          }
+          cx.notify();
+        });
       }
-      cx.notify();
-    });
+      if (!this.remove) {
+        this.inputs.name.focus();
+        this.keys.autofocus(cx, 100);
+      }
+    } catch (error) {
+      this.error = String(error);
+    }
   }
 
   targetSession() {
@@ -106,10 +122,8 @@ export default class ProjectDialog extends View {
     return session;
   }
 
-  async loadProjects() {
-    const { projects, raw } = await readProjects();
-    this.raw = raw;
-    if (!this.session && this.action !== "Create" && !projects.length) throw new Error("No spaces to manage");
+  projectIndex(projects, fresh = false) {
+    if (this.action === "Create") return -1;
     const active = spaces().find((s) => s.active)?.id;
     const initial = this.target ?? props()?.initial;
     const selected =
@@ -119,19 +133,41 @@ export default class ProjectDialog extends View {
         ? shared("nix-whistle.space-groups")?.find((g) => g.sessions.includes(active))?.path
         : directory(projects[0]?.folder));
     const index = projects.findIndex((p) => directory(p.folder) === selected);
-    if ((initial || this.session) && selected && index < 0) throw new Error("Selected space no longer exists");
-    const suggestion = this.session && projects[index] ? await suggestName(projects[index]) : "";
-    this.projects = projects;
-    this.choose(this.session ? index : this.action === "Create" ? -1 : Math.max(0, index), suggestion);
+    if ((initial || this.session) && selected && index < 0) {
+      if (fresh) throw new Error("Selected space no longer exists");
+      return -1;
+    }
+    return this.session ? index : Math.max(0, index);
   }
 
-  choose(index, suggestion = "") {
+  async loadProjects(seed) {
+    const { projects, raw } = await readProjects();
+    this.raw = raw;
+    if (!this.session && this.action !== "Create" && !projects.length) throw new Error("No spaces to manage");
+    const index = this.projectIndex(projects, true);
+    const project = projects[index];
+    const branches = this.session && project?.worktree ? await localBranches(directory(project.folder)) : [];
+    const suggestion = this.session && project ? suggestName(project, branches) : "";
+    this.projects = projects;
+    this.choose(index, suggestion, seed);
+  }
+
+  choose(index, suggestion = "", seed) {
     this.index = index;
     const project = this.projects[index];
     this.worktree = project?.worktree ?? false;
     this.startup = project?.startup ?? "shell";
     this.agent = project?.agent ?? "pi";
-    this.inputs.name.set_value(this.session ? suggestion : (project?.name ?? ""));
+    const name = this.session ? suggestion : (project?.name ?? "");
+    // Refresh a stale suggestion only if it's untouched. Ctrl+A can land
+    // before git answers and the replacement keystroke just after it.
+    const input = this.inputs.name;
+    if (seed === undefined) input.set_value(name);
+    else if (name !== seed && input.value() === seed) {
+      const { start, end } = input.selected_range();
+      input.set_value(name);
+      if (seed && start === 0 && end === seed.length) input.set_selected_range({ start: 0, end: name.length });
+    }
     this.inputs.prefix.set_value(project?.sessionPrefix ?? "");
     this.inputs.folder.set_value(project?.folder ?? "");
     this.inputs.model.set_value(project?.model ?? "");
@@ -146,7 +182,7 @@ export default class ProjectDialog extends View {
   }
 
   fields() {
-    if (this.session) return ["name"];
+    if (!this.projects || this.session) return ["name"];
     const keys = this.index >= 0 && !this.target ? ["space"] : [];
     if (!this.remove) {
       keys.push("name", "folder", "prefix", "worktree");
@@ -173,6 +209,7 @@ export default class ProjectDialog extends View {
 
   move(key, cx) {
     this.menu = null;
+    this.checkoutFocus = undefined;
     this.keys.move(key, cx);
   }
 
@@ -194,7 +231,7 @@ export default class ProjectDialog extends View {
       this.review = null;
       return this.move("save", cx);
     }
-    if (key === "worktree") return this.select(key, !this.worktree, cx);
+    if (key === "worktree") return this.select(key, this.checkoutFocus ?? !this.worktree, cx);
     const choices = this.options(key);
     if (!choices) {
       if (this.session) return this.save(cx);
@@ -223,7 +260,7 @@ export default class ProjectDialog extends View {
   }
 
   key(key, cx) {
-    if (!this.projects && key === "enter") return closeOverlay(props().overlay);
+    if (!this.projects && this.error && key === "enter") return closeOverlay(props().overlay);
     if (!this.projects || this.busy || this.typing || !key) return;
     if (this.menu) {
       const { choices, at } = this.menu;
@@ -231,8 +268,11 @@ export default class ProjectDialog extends View {
       else if (key === "left") this.move(this.field, cx);
       else this.menu.at = listIndex(at, key, choices.length);
     } else if (key === "enter") this.activate(this.field, cx);
-    else if (this.field === "worktree" && ["left", "right", "row-start", "row-end"].includes(key))
-      this.select("worktree", key === "right" || key === "row-end", cx);
+    // Keep h/l's direct radio selection, but jumps only move the outline until Enter.
+    else if (this.field === "worktree" && (key === "row-start" || key === "row-end"))
+      this.checkoutFocus = key === "row-end";
+    else if (this.field === "worktree" && (key === "left" || key === "right"))
+      this.select("worktree", key === "right", cx);
     else {
       const rows = this.review ? [["back", "approve"]] : [...this.fields().map((field) => [field]), ["cancel", "save"]];
       const next = neighbor(rows, this.field, key);
@@ -299,7 +339,8 @@ export default class ProjectDialog extends View {
     const click = (fn) => (_e, cx) => {
       if (!this.busy) fn(cx);
     };
-    const mode = dialogMode(!!this.projects && this.typing);
+    const loading = !this.projects && !this.error;
+    const mode = dialogMode((loading || !!this.projects) && this.typing);
     const color = mode.color ?? t.accent;
     const outline = (key) => (el) => {
       if (this.field !== key || this.menu) return el.rounded(6).border(1).border_color(t.input).bg(t.background);
@@ -321,9 +362,9 @@ export default class ProjectDialog extends View {
       .text_color(t.foreground);
     const root = v_flex().flex_1().min_h(0).px(18).py(12).gap(9);
     const title = this.review ? "Trust Worktrunk commands?" : this.session ? this.action : `${this.action} space`;
-    root.child(div().text_size(16).font_semibold().child(title));
-    const body = v_flex().id("fields").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).gap(9);
-    const footer = h_flex().gap(8).items_center().justify_end();
+    root.child(div().flex_none().text_size(16).font_semibold().child(title));
+    const body = v_flex().id("fields").size_full().overflow_y_scroll().track_scroll(this.scroll).gap(9);
+    const footer = h_flex().flex_none().gap(8).items_center().justify_end();
     if (this.review) {
       body
         .child(this.review.cwd)
@@ -347,7 +388,7 @@ export default class ProjectDialog extends View {
       footer
         .child(button("back", "Back", (cx) => this.activate("back", cx)))
         .child(button("approve", "Approve & continue", (cx) => this.activate("approve", cx)));
-    } else if (this.projects) {
+    } else if (this.projects || (loading && !this.remove)) {
       const labels = {
         space: "Space",
         name: this.session && this.worktree ? "Branch" : "Name",
@@ -375,8 +416,20 @@ export default class ProjectDialog extends View {
         );
       const fields = this.fields();
       const at = fields.indexOf(this.field);
-      if (at >= 0)
-        this.scroll.scroll_to_item(at + Number(this.rename || (this.session && !!current)) + Number(!!this.menu));
+      if (at >= 0) {
+        // Choices are direct children too: a single viewport reveals the actual
+        // focused row even when the window is shorter than the full menu.
+        const index = at + Number(this.rename || (this.session && !!current)) + (this.menu ? this.menu.at + 1 : 0);
+        const focus = `${this.field}:${index}:${this.typing}`;
+        if (this.revealed !== focus) this.scroll.scroll_to_item(index);
+        this.revealed = focus;
+        body.on_size_change((_size, cx) => {
+          this.revealed = null;
+          cx.notify();
+        });
+      } else {
+        this.revealed = null;
+      }
       for (const key of fields) {
         const choices = this.options(key);
         const row = h_flex()
@@ -394,7 +447,7 @@ export default class ProjectDialog extends View {
             [false, "Same folder"],
             [true, "New worktree"],
           ]) {
-            const active = this.field === key && this.worktree === value;
+            const active = this.field === key && (this.checkoutFocus ?? this.worktree) === value;
             row.child(
               div()
                 .id(label)
@@ -427,46 +480,32 @@ export default class ProjectDialog extends View {
         } else row.child(outline(key)(Input.new(this.inputs[key]).flex_1().min_w(0).h(34).px(10).items_center()));
         body.child(row);
         if (key === this.field && this.menu) {
-          this.choiceScroll.scroll_to_item(this.menu.at);
-          body.child(
-            v_flex()
-              .id("choices")
-              .ml(94)
-              .gap(3)
-              .rounded(6)
-              .p(4)
-              .bg(t.raised)
-              .flex_none()
-              .max_h(180)
-              .overflow_y_scrollbar()
-              .track_scroll(this.choiceScroll)
-              .children(
-                choices.map(([value, label], i) =>
-                  h_flex()
-                    .id(`choice-${i}`)
-                    .flex_none()
-                    .items_center()
-                    .gap(8)
-                    .rounded(4)
-                    .px(8)
-                    .py(6)
-                    .cursor_pointer()
-                    .when(i === this.menu.at, (el) =>
-                      el
-                        .bg(t.selected)
-                        .child(div().absolute().inset_0().rounded(4).border(mode.width).border_color(color)),
-                    )
-                    .hover((s) => s.bg(t.hover))
-                    .on_click(click((cx) => this.select(key, value, cx)))
-                    .when(key === "agent", (el) => el.child(logo(value)))
-                    .child(div().truncate().child(label)),
-                ),
-              ),
+          body.children(
+            choices.map(([value, label], i) =>
+              h_flex()
+                .id(`choice-${i}`)
+                .ml(94)
+                .bg(t.raised)
+                .flex_none()
+                .items_center()
+                .gap(8)
+                .rounded(4)
+                .px(8)
+                .py(6)
+                .cursor_pointer()
+                .when(i === this.menu.at, (el) =>
+                  el.bg(t.selected).child(div().absolute().inset_0().rounded(4).border(mode.width).border_color(color)),
+                )
+                .hover((s) => s.bg(t.hover))
+                .on_click(click((cx) => this.select(key, value, cx)))
+                .when(key === "agent", (el) => el.child(logo(value)))
+                .child(div().truncate().child(label)),
+            ),
           );
           break;
         }
       }
-      if (!this.menu && !this.remove) {
+      if (!loading && !this.menu && !this.remove) {
         if (this.rename) body.child("Clear the name to use the automatic label. The folder and branch stay unchanged.");
         if (this.worktree && this.session) body.child(`New branch from ${current.base ?? "the default branch"}`);
         if (current?.tabs) body.child("Custom tabs · spaces.json");
@@ -487,30 +526,33 @@ export default class ProjectDialog extends View {
           );
       }
       if (this.remove) body.child("Only the space entry will be removed. Sessions and files stay.");
-      footer
-        .child(button("cancel", "Cancel", () => closeOverlay(props().overlay)))
-        .child(button("save", this.rename || this.action === "Edit" ? "Save" : this.action, (cx) => this.save(cx)));
+      if (this.projects)
+        footer
+          .child(button("cancel", "Cancel", () => closeOverlay(props().overlay)))
+          .child(button("save", this.rename || this.action === "Edit" ? "Save" : this.action, (cx) => this.save(cx)));
     }
     const hint = this.typing
       ? "Esc  Move"
       : this.menu
         ? "j/k  Choose · Enter  Select · h  Back"
         : `h j k l  Move · ${editable() && this.inputs[this.field] ? "i  Edit · " : ""}Enter  Select`;
-    const label = !this.projects
-      ? "Esc  Close"
-      : this.busy
-        ? this.session && this.worktree
-          ? "Creating worktree…"
-          : "Saving…"
-        : hint;
-    if (!this.projects)
+    const label = loading
+      ? "Loading…"
+      : !this.projects
+        ? "Esc  Close"
+        : this.busy
+          ? this.session && this.worktree
+            ? "Creating worktree…"
+            : "Saving…"
+          : hint;
+    if (!this.projects && this.error)
       footer.child(
         button("close", "Close", () => closeOverlay(props().overlay))
           .border(mode.width)
           .border_color(color),
       );
     root
-      .child(body)
+      .child(div().relative().flex_1().min_h(0).child(body).child(Scrollbar.vertical("fields").absolute().inset_0()))
       .when(!!this.error, (el) =>
         el.child(div().max_h(78).overflow_y_scrollbar().text_color(t.blocked).child(this.error)),
       )

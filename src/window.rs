@@ -39,6 +39,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 const HEADER_HEIGHT: f32 = 30.0;
 const HANDLE: f32 = 6.0;
+const POPUP_MARGIN: f32 = 8.0;
 
 // The three native buttons plus their trailing breathing room (also used by the tabs mod).
 const TRAFFIC_LIGHT_WIDTH: f32 = 64.0;
@@ -560,6 +561,58 @@ struct Overlay {
     frame: bool,
 }
 
+/// State for one paint only: adapting to the viewport must not rewrite a
+/// saved sidebar or utility panel width (including while dragging a divider).
+#[derive(Default)]
+struct LayoutPass {
+    dividers: HashSet<(String, usize)>,
+    sheet: Option<SheetFit>,
+}
+
+struct SheetFit {
+    stacked: bool,
+    min_work: f32,
+}
+
+/// The shipped sheet can shrink its side columns down to their minimums.
+/// If even those won't fit, put the utility below the tab instead of
+/// clipping either the terminal or the utility's input off the right edge.
+fn sheet_fit(root: &Node, width: f32) -> Option<SheetFit> {
+    let sidebar = root.find("sidebar")?;
+    let body = root.find("work-body")?;
+    let sheet = body.find("sheet")?;
+    let [main, panel] = sheet.children() else {
+        return None;
+    };
+    if main.hidden || main.id != "main" || panel.id != "panel" || sheet.axis() != Some(Axis::Row) {
+        return None;
+    }
+    let fixed = |row: &Node| {
+        row.children()
+            .iter()
+            .filter(|n| !n.hidden)
+            .map(|n| match n.size {
+                Some(Span::Px { px }) => px
+                    .max(n.min.unwrap_or_default())
+                    .min(n.max.unwrap_or(f32::INFINITY)),
+                _ => 0.0,
+            })
+            .sum::<f32>()
+    };
+    let preferred = main.min? + fixed(body);
+    let rail = if sidebar.hidden {
+        0.0
+    } else {
+        sidebar.min.unwrap_or_default()
+    };
+    let divider = pane_size::separator_width(sheet, pane_size::gap(sheet, None));
+    Some(SheetFit {
+        stacked: !panel.hidden && width - fixed(root) < preferred + panel.min? + divider,
+        // At high zoom even the rail and the preferred tab width may not fit.
+        min_work: preferred.min((width - rail).max(0.0)),
+    })
+}
+
 enum DividerResize {
     Before,
     After,
@@ -679,6 +732,8 @@ pub struct AppWindow {
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
     overlays: Vec<Overlay>,
+    /// A mod editor underneath the modal stack, not a second owner of its input.
+    inline_focus: Option<gpui::WeakFocusHandle>,
     toast_scroll: ScrollHandle,
     folders: BTreeMap<String, Found>,
     link_handlers: Rc<RefCell<crate::links::Handlers>>,
@@ -843,6 +898,7 @@ impl AppWindow {
             terms: HashMap::new(),
             copies: HashMap::new(),
             overlays: Vec::new(),
+            inline_focus: None,
             toast_scroll: ScrollHandle::new(),
             folders: mods::scan(&BTreeMap::new()),
             link_handlers: Rc::default(),
@@ -3986,6 +4042,15 @@ impl AppWindow {
         let name = name.to_owned();
         self.pending_launches.insert(launch.pane.clone());
         let saved_session = project.is_some();
+        // A native New session (including the picker) can open outside every
+        // saved Space. Retire the old header only on a successful focused launch,
+        // never on failure or if the user browsed elsewhere while Core started.
+        let previous_header = (launch.focus
+            && !saved_session
+            && matches!(launch.target, LaunchTarget::Space { .. })
+            && mods::whistle_owner().is_some())
+        .then(|| mods::shared("nix-whistle.project"))
+        .flatten();
         let job = cx.background_executor().spawn(async move {
             let on = launch.machine.as_deref();
             let argv = launch.argv.as_deref().unwrap_or_default();
@@ -4073,6 +4138,12 @@ impl AppWindow {
                                         &this.live,
                                     );
                                 } else if new_space {
+                                    if previous_header.is_some()
+                                        && this.model.active.as_ref() == Some(&space)
+                                        && mods::shared("nix-whistle.project") == previous_header
+                                    {
+                                        mods::set_shared("nix-whistle.project".into(), Value::Null);
+                                    }
                                     this.history.push(
                                         format!("New session · {space} · processes started"),
                                         None,
@@ -4938,12 +5009,6 @@ impl AppWindow {
                 for key in ["nix-whistle.space-hover", "nix-whistle.tab-hover"] {
                     mods::set_shared(key.into(), Value::Null);
                 }
-                if matches!(
-                    current.split(':').next(),
-                    Some("space.select" | "space.next" | "space.prev")
-                ) {
-                    mods::set_shared("nix-whistle.project".into(), Value::Null);
-                }
             }
             self.run(name, args, window, cx);
         }
@@ -5438,6 +5503,10 @@ impl AppWindow {
                     Some(id) => self.model.active = Some(id),
                     None => return self.fail("no such space"),
                 }
+                // A failed lookup must not move the outline off a saved header.
+                if person && mods::whistle_owner().is_some() {
+                    mods::set_shared("nix-whistle.project".into(), Value::Null);
+                }
             }
             "space.next" | "space.prev" => {
                 let n = self.model.spaces.len();
@@ -5448,6 +5517,9 @@ impl AppWindow {
                         (i + n - 1) % n
                     };
                     self.model.active = Some(self.model.spaces[j].id.clone());
+                    if person && mods::whistle_owner().is_some() {
+                        mods::set_shared("nix-whistle.project".into(), Value::Null);
+                    }
                 }
             }
             // ---- tabs
@@ -6785,14 +6857,25 @@ impl AppWindow {
             },
         );
         let slot = format!("overlay:{id}");
-        // Remember the child, not just its overlay frame, for stacked dialogs.
-        let previous_focus = window.focused(cx).filter(|f| {
-            kind.modal_keys()
-                && self
-                    .overlays
-                    .iter()
-                    .any(|o| o.kind.modal_keys() && o.focus.contains(f, window))
-        });
+        // Stacked dialogs return to the exact child. Under the stack, preserve
+        // inline mod editors too: falling back to a pane would send drafts to a PTY.
+        let mut previous_focus = None;
+        if kind.modal_keys() {
+            if let Some(top) = self.overlays.iter().rev().find(|o| o.kind.modal_keys()) {
+                previous_focus = window.focused(cx).filter(|f| top.focus.contains(f, window));
+            } else {
+                let path = window.context_stack();
+                self.inline_focus = window
+                    .focused(cx)
+                    .filter(|_| {
+                        path.iter().any(|ctx| ctx.contains("Mod"))
+                            && path
+                                .iter()
+                                .any(|ctx| ctx.contains("Input") || ctx.contains("WhistleEditor"))
+                    })
+                    .map(|f| f.downgrade());
+            }
+        }
         // The frame takes the keyboard first, so a mod that focuses itself while loading wins.
         let focus = cx.focus_handle();
         if kind.modal_keys() || id == "settings" {
@@ -7039,17 +7122,21 @@ impl AppWindow {
             } else {
                 self.publish_shown_copies();
             }
-            // The keyboard never ends up nowhere: back to a dialog still open,
-            // else the pane, else the window (where the app's keys work). A
-            // window in the background had none to give back (one that had it:
-            // `restore_focus` runs on its own when its focus goes).
             if o.kind.modal_keys() {
-                if let Some(previous) = o.previous_focus
-                    && let Some(top) = self.overlays.iter().rev().find(|o| o.kind.modal_keys())
-                    && top.focus.contains(&previous, window)
-                    && !top.focus.contains_focused(window, cx)
+                if let Some(top) = self.overlays.iter().rev().find(|o| o.kind.modal_keys()) {
+                    if let Some(previous) = o.previous_focus
+                        && top.focus.contains(&previous, window)
+                        && !top.focus.contains_focused(window, cx)
+                    {
+                        previous.focus(window, cx);
+                    }
+                } else if let Some(editor) = self.inline_focus.take().and_then(|f| f.upgrade())
+                    && editor.is_rendered(window)
                 {
-                    previous.focus(window, cx);
+                    // A hidden slot keeps its copy alive, but cannot take the keyboard.
+                    editor.focus(window, cx);
+                    cx.notify();
+                    return;
                 }
                 self.restore_focus(window, cx);
             }
@@ -7957,7 +8044,7 @@ impl AppWindow {
         focused: &HashSet<String>,
         frame: Option<pane_size::TabFrame<'_>>,
         scope: corners::Scope<'_>,
-        rendered_dividers: &mut HashSet<(String, usize)>,
+        pass: &mut LayoutPass,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let own_cover = corners::Cover::new(n, scope);
@@ -7988,7 +8075,7 @@ impl AppWindow {
         }
         let el = match &n.kind {
             Kind::Block { content } => {
-                let inner = self.render_block(n, content, focused, scope, rendered_dividers, cx);
+                let inner = self.render_block(n, content, focused, scope, pass, cx);
                 if n.is_pane() {
                     let pane = n.id.clone();
                     let el =
@@ -8020,7 +8107,12 @@ impl AppWindow {
                 }
             }
             Kind::Row { children } | Kind::Column { children } => {
-                let axis = n.axis().unwrap();
+                let stacked = n.id == "sheet" && pass.sheet.as_ref().is_some_and(|s| s.stacked);
+                let axis = if stacked {
+                    Axis::Column
+                } else {
+                    n.axis().unwrap()
+                };
                 el = if axis == Axis::Row {
                     el.flex_row()
                 } else {
@@ -8036,19 +8128,27 @@ impl AppWindow {
                     .max(f32::EPSILON);
                 for (i, child) in shown.iter().enumerate() {
                     if i > 0 {
-                        el = el.child(self.separator(n, axis, gap, i - 1, rendered_dividers, cx));
+                        el = el.child(self.separator(n, axis, gap, i - 1, &mut pass.dividers, cx));
                     }
                     // No clipping here: a child's shadow may fall outside it (the child clips itself).
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
-                    slot = sized(slot, child, axis, total);
-                    el = el.child(slot.child(self.render_node(
-                        child,
-                        focused,
-                        frame,
-                        scope,
-                        rendered_dividers,
-                        cx,
-                    )));
+                    slot = if stacked {
+                        // Width preferences (including min/max) aren't heights.
+                        slot.flex_1().w_full()
+                    } else {
+                        let slot = sized(slot, child, axis, total);
+                        match (&pass.sheet, n.id.as_str(), child.id.as_str()) {
+                            (Some(fit), "root", "work") => slot.min_w(settings::z(fit.min_work)),
+                            (Some(_), "root", "sidebar") | (Some(_), "sheet", "panel") => {
+                                slot.flex_shrink_1()
+                            }
+                            (Some(_), "sheet", "main") if shown.len() == 1 => slot.min_w_0(),
+                            _ => slot,
+                        }
+                    };
+                    el = el.child(
+                        slot.child(self.render_node(child, focused, frame, scope, pass, cx)),
+                    );
                 }
                 el
             }
@@ -8073,9 +8173,7 @@ impl AppWindow {
                     )
                 });
                 let body = match n.active_child() {
-                    Some(child) => {
-                        self.render_node(child, focused, frame, scope, rendered_dividers, cx)
-                    }
+                    Some(child) => self.render_node(child, focused, frame, scope, pass, cx),
                     None => div().into_any_element(),
                 };
                 let body = div().flex_1().min_h_0().flex().child(body);
@@ -8105,7 +8203,7 @@ impl AppWindow {
         content: &Content,
         focused: &HashSet<String>,
         scope: corners::Scope<'_>,
-        rendered_dividers: &mut HashSet<(String, usize)>,
+        pass: &mut LayoutPass,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match content {
@@ -8174,14 +8272,7 @@ impl AppWindow {
                             }
                             _ => scope,
                         };
-                        self.render_node(
-                            tab.shown(),
-                            focused,
-                            frame,
-                            tab_scope,
-                            rendered_dividers,
-                            cx,
-                        )
+                        self.render_node(tab.shown(), focused, frame, tab_scope, pass, cx)
                     }
                     None if self
                         .documents
@@ -8391,7 +8482,8 @@ impl AppWindow {
     ) -> AnyElement {
         let row = axis == Axis::Row;
         let zoom = settings::zoom();
-        let resizable = self.resizable_divider(n, index).is_some();
+        // A temporary vertical split must not turn a height drag into a saved width.
+        let resizable = n.axis() == Some(axis) && self.resizable_divider(n, index).is_some();
         let hover_key = (resizable && n.divider.as_ref().is_some_and(|d| d.hover.is_some()))
             .then(|| (n.id.clone(), index));
         let hovered = self.divider_window_hovered
@@ -8639,7 +8731,7 @@ impl AppWindow {
     fn render_overlays(
         &self,
         viewport: Size<Pixels>,
-        rendered_dividers: &mut HashSet<(String, usize)>,
+        pass: &mut LayoutPass,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut windows = Vec::new();
@@ -8649,22 +8741,25 @@ impl AppWindow {
         let gap = settings::z(8.0);
         for o in &self.overlays {
             let id = o.id.clone();
-            // Up to 1: a share of the window (terminals in overlays want room, not px).
-            let span = |v: f32, full: Pixels| if v <= 1.0 { full * v } else { settings::z(v) };
+            // Fit again on every resize/zoom; keep the requested size for when
+            // space returns. Welcome is a movable frame, not a modal dialog.
+            let span = |v: f32, full: Pixels| {
+                let requested = if v <= 1.0 { full * v } else { settings::z(v) };
+                if o.kind.modal_keys() || (o.frame && o.kind == OverlayKind::Window) {
+                    requested.min((full - px(2.0 * POPUP_MARGIN)).max(px(1.0)))
+                } else {
+                    requested
+                }
+            };
             let (w, h) = (
                 span(o.size.width, viewport.width),
                 span(o.size.height, viewport.height),
             );
             let sized = |v: f32| v > 0.0 || o.kind != OverlayKind::Window;
             let content = match &o.layout {
-                Some(l) => self.render_node(
-                    l,
-                    &HashSet::new(),
-                    None,
-                    corners::Scope::Disabled,
-                    rendered_dividers,
-                    cx,
-                ),
+                Some(l) => {
+                    self.render_node(l, &HashSet::new(), None, corners::Scope::Disabled, pass, cx)
+                }
                 None => self.render_slot(&o.slot, cx),
             };
             let fit_toast = o.kind == OverlayKind::Toast && o.fit;
@@ -8716,6 +8811,17 @@ impl AppWindow {
                     d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 })
                 .child(content);
+            let dismiss = || {
+                let id = id.clone();
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    // Don't let this same press refocus the window or the terminal
+                    // underneath after returning the keyboard to an inline editor.
+                    if this.inline_focus.is_some() {
+                        cx.stop_propagation();
+                    }
+                    this.close_overlay(&id, window, cx);
+                })
+            };
             match o.kind {
                 OverlayKind::Window => windows.push(self.render_window(o, body, viewport, cx)),
                 OverlayKind::Dialog => overlays.push(
@@ -8727,12 +8833,7 @@ impl AppWindow {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(!o.modal, |d| {
-                            d.on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, w, cx| this.close_overlay(&id, w, cx)),
-                            )
-                        })
+                        .when(!o.modal, |d| d.on_mouse_down(MouseButton::Left, dismiss()))
                         .child(body)
                         .into_any_element(),
                 ),
@@ -8746,17 +8847,9 @@ impl AppWindow {
                         div()
                             .absolute()
                             .inset_0()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, w, cx| this.close_overlay(&id, w, cx)),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener({
-                                    let id = o.id.clone();
-                                    move |this, _, w, cx| this.close_overlay(&id, w, cx)
-                                }),
-                            )
+                            .when(self.inline_focus.is_some(), |d| d.occlude())
+                            .on_mouse_down(MouseButton::Left, dismiss())
+                            .on_mouse_down(MouseButton::Right, dismiss())
                             .child(position_popup(at, body))
                             .into_any_element(),
                     );
@@ -9166,8 +9259,11 @@ fn nearest(
 
 fn position_popup(at: Point<Pixels>, body: Stateful<Div>) -> Anchored {
     anchored()
-        .position(point(at.x.max(px(8.0)), at.y.max(px(8.0))))
-        .snap_to_window_with_margin(px(8.0))
+        .position(point(
+            at.x.max(px(POPUP_MARGIN)),
+            at.y.max(px(POPUP_MARGIN)),
+        ))
+        .snap_to_window_with_margin(px(POPUP_MARGIN))
         .child(body)
 }
 
@@ -9862,22 +9958,21 @@ impl Render for AppWindow {
             self.sync_terminal_padding(cx);
         }
         let focused = self.focused_path(window, cx);
-        let mut rendered_dividers = HashSet::new();
+        let viewport = window.viewport_size();
+        let mut pass = LayoutPass::default();
+        if self.layout_name == "main" {
+            pass.sheet = sheet_fit(
+                self.shown_chrome(),
+                f32::from(viewport.width) / settings::zoom(),
+            );
+        }
         let background = c("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);
-        let tree = self.render_node(
-            self.shown_chrome(),
-            &focused,
-            None,
-            scope,
-            &mut rendered_dividers,
-            cx,
-        );
+        let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut pass, cx);
         let tree = self.window_frame(tree, window, cx);
-        let overlays = self.render_overlays(window.viewport_size(), &mut rendered_dividers, cx);
+        let overlays = self.render_overlays(viewport, &mut pass, cx);
         // GPUI drops a removed handle without sending its hover-leave callback.
-        self.divider_hover
-            .retain(|key| rendered_dividers.contains(key));
+        self.divider_hover.retain(|key| pass.dividers.contains(key));
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
@@ -11136,6 +11231,75 @@ mod tests {
             super::traffic_light_divider_inset(&layout, crate::layout::Axis::Row, 0, true, 1.0),
             0.0
         );
+    }
+
+    #[test]
+    fn main_stacks_the_visible_utility_only_when_the_minimum_widths_do_not_fit() {
+        let mut layout = super::default_layout("main");
+        let fit = |root: &super::Node, width| super::sheet_fit(root, width).unwrap();
+        assert!(!fit(&layout, 520.).stacked);
+        layout.find_mut("panel").unwrap().hidden = false;
+        assert!(fit(&layout, 520.).stacked);
+        assert!(fit(&layout, 680.).stacked);
+        assert!(!fit(&layout, 800.).stacked);
+        assert_eq!(fit(&layout, 260.).min_work, 216.);
+        // A wider pane gap can change which layout fits at the same width.
+        layout.find_mut("sheet").unwrap().gap = Some(12.);
+        assert!(fit(&layout, 800.).stacked);
+        layout.find_mut("sidebar").unwrap().hidden = true;
+        layout.find_mut("sheet-left-margin").unwrap().hidden = false;
+        assert!(!fit(&layout, 680.).stacked);
+    }
+
+    #[test]
+    fn oversized_dialogs_popups_and_welcome_fit_inside_the_window() {
+        in_own_process("overlay_viewport_bounds");
+    }
+
+    #[gpui::test]
+    fn overlay_viewport_bounds(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("overlay_viewport_bounds") {
+            return;
+        }
+        let (view, cx) = open_window(
+            cx,
+            "unused",
+            "",
+            json!({"id":"root", "type":"row", "children":[]}),
+        );
+        for kind in ["dialog", "popup", "window"] {
+            view.update_in(cx, |this, window, cx| {
+                this.open_overlay(
+                    kind.into(),
+                    json!({
+                        "kind": kind, "mod": "frame-welcome", "width": 4000, "height": 4000,
+                        "layout": {"id":"body", "type":"row", "children":[]}
+                    }),
+                    window,
+                    cx,
+                );
+            });
+            // Movable frames measure on the first paint, center on the second.
+            for _ in 0..2 {
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            view.update_in(cx, |this, window, cx| {
+                let viewport = window.viewport_size();
+                let b = this.bounds.borrow()[&format!("ov{kind}/body")];
+                assert!(b.left() >= px(8.) && b.top() >= px(8.), "{kind}: {b:?}");
+                assert!(
+                    b.right() <= viewport.width - px(6.) && b.bottom() <= viewport.height - px(6.),
+                    "{kind}: {b:?}"
+                );
+                assert!(
+                    b.size.width >= viewport.width - px(20.)
+                        && b.size.height >= viewport.height - px(20.),
+                    "{kind}: {b:?}"
+                );
+                this.close_overlay(kind, window, cx);
+            });
+        }
     }
 
     #[gpui::test]
@@ -14108,6 +14272,78 @@ export default class extends View {
     }
 
     #[test]
+    fn modals_return_to_a_visible_inline_input_but_not_a_hidden_copy() {
+        in_own_process("inline_modal_focus");
+    }
+
+    #[gpui::test]
+    fn inline_modal_focus(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("inline_modal_focus") {
+            return;
+        }
+        let (view, cx) = open_window(
+            cx,
+            "draft",
+            r#"import { View, div } from "gpui-kit";
+import { Input, InputState } from "gpui-base";
+import { setShared } from "herdr";
+export default class Draft extends View {
+  init() {
+    this.field = InputState.new({});
+    this.field.on("change", () => setShared("probe.draft", this.field.value()));
+  }
+  render() { return div().size_full().child(Input.new(this.field).size_full()); }
+}"#,
+            json!({"id":"root", "type":"row", "children":[
+                {"id":"term", "type":"block", "content":{"terminal":"t1"}},
+                {"id":"draft", "type":"block", "content":{"mod":"draft"}}
+            ]}),
+        );
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let at = view.update(cx, |this, _| this.bounds.borrow()["draft"].center());
+        cx.simulate_click(at, Default::default());
+        cx.simulate_keystrokes("a");
+        assert_eq!(crate::mods::shared("probe.draft"), Some(json!("a")));
+        for hide in [false, true] {
+            for id in ["dialog", "popup"] {
+                view.update_in(cx, |this, window, cx| {
+                    this.open_overlay(
+                        id.into(),
+                        json!({"kind":id,"layout":{"type":"row","children":[]}}),
+                        window,
+                        cx,
+                    );
+                });
+                draw(cx);
+            }
+            if hide {
+                view.update_in(cx, |this, window, cx| {
+                    this.run("layout.hide", json!({"id":"draft"}), window, cx);
+                });
+                draw(cx);
+            }
+            for id in ["popup", "dialog"] {
+                view.update_in(cx, |this, window, cx| this.close_overlay(id, window, cx));
+                draw(cx);
+            }
+            if hide {
+                view.update_in(cx, |this, window, _| {
+                    assert!(this.copies.contains_key("draft"));
+                    assert!(this.focus.is_focused(window));
+                });
+            } else {
+                cx.simulate_keystrokes("b");
+                assert_eq!(crate::mods::shared("probe.draft"), Some(json!("ab")));
+            }
+        }
+    }
+
+    #[test]
     fn text_blur_gives_the_keyboard_back_to_the_terminal() {
         in_own_process("text_blur_handoff");
     }
@@ -15167,6 +15403,12 @@ export default class Probe extends View {
                 assert!(this.terms[expected].focus.is_focused(window));
             });
         }
+        // Linux users can still bind direct pane navigation in keys.json.
+        #[cfg(target_os = "linux")]
+        cx.update(|_, app| {
+            let keys = r#"{"global":{"alt-h":"pane.go:left","alt-l":"pane.go:right"}}"#;
+            app.bind_keys(crate::keys::parse(keys, app).unwrap());
+        });
         let (left, right) = if cfg!(target_os = "macos") {
             ("cmd-alt-left", "cmd-alt-right")
         } else {

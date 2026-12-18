@@ -344,6 +344,7 @@
                 {
                   "id": "main",
                   "type": "block",
+                  "min": 240,
                   "background": "border",
                   "content": {
                     "tab": "active",

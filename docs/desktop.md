@@ -43,7 +43,8 @@ or edit it first. The session starts in that Space's folder. The folder must alr
 check the expanded path in New session (`~` is temporary in `just dev`).
 No agent or launcher is needed for Shell. Changing directories
 in a shell doesn't move the session to another group. **x** asks before closing
-a session and does nothing on a Space header.
+a session and does nothing on a Space header. After a successful native
+New session, the outline follows that session, not the previous empty Space.
 
 The saved list lives in `spaces.json` under the app home. It can be a writable
 symlink. No personal list ships in this repo. Reopen Desktop after editing it
@@ -158,7 +159,9 @@ view and mode.
   The Worktrunk approval screen starts on Back; **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,
   or shortcut help. In Go to, clear the search to see New tab and New session;
-  pressing **Enter** on an unmatched search does nothing. In terminal search, **j/k** step through matches and
+  pressing **Enter** on an unmatched search does nothing. You can fold Earlier
+  while filtering; editing the query reveals matching rows again without
+  changing the unfiltered fold. In terminal search, **j/k** step through matches and
   **h/l** move between the query, arrows and close button.
 - **r** has no Resize target in these dialogs. A pane or sidebar in Resize
   stays put behind the dialog, then resumes in Resize when it closes.
@@ -197,14 +200,22 @@ commands keep their existing confirmation requirements.
 In Tabs, **h/l** select the previous/next tab. Hold Shift with a jump key to
 open its action menu instead: **Shift+P** then **v** splits right and **Shift+P** then **s**
 splits down. Press **r** in the Panes, Tabs or Spaces menu to rename the
-selection, or **x** to close it. **:** opens the command palette;
-**Ctrl+Shift+P** still works. Override mappings in `whistle.json`.
+selection, or **x** to close it. **:** opens the command palette, ready to
+search and run a command. **Ctrl+Shift+P** still works. Search for **Keys**
+in the palette for shortcut help. **/**, **\\** and **?** are unbound in
+Normal. Use **Ctrl+Shift+K** for Go to and **Ctrl+Shift+F** for terminal Find.
+
+Linux defaults no longer bind **Alt+1…9**, **Ctrl+1…9**, Alt pane shortcuts,
+Ctrl+Shift+L or the Ctrl+? help chords. Whistle keeps field movement and
+menus instead of duplicate launcher, sidebar, zoom and layout keys. Use
+`whistle.json` to add Normal mappings or `keys.json` for native shortcuts;
+only byte-identical old defaults upgrade automatically.
 
 In Agents, Spaces, Tabs and Utilities, **gg** jumps to the first visible item
 and **G** to the last. In Tabs and Utilities, **0** or **^** also goes to the
 start and **$** to the end. These jumps stay within the current section and
 skip folded rows and settled tabs. In Panes, **g** and **G** still scroll the
-terminal and **0** resets zoom.
+terminal. Use **Ctrl+0** to reset zoom.
 
 Tabs and Utilities form one row. Press **l** on the last tab to outline the
 first visible utility, or **h** on the first utility to select the last open
@@ -215,7 +226,10 @@ with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** moves down to the top-right visible pane without
 opening a utility. **p** returns to the selected pane instead. **Shift+U** opens the
 Utilities menu: **f** for Files or **c** for Changes. The menu also works when
-the window is too narrow for icons.
+the window is too narrow for icons. When both columns won't fit, Files or
+Changes moves below the terminal. Making the window wider restores the
+side-by-side layout. Dismissing the palette or picker over a commit draft
+returns typing to that editor while it remains visible.
 
 **h/j/k/l** move within a field first and never wrap. At a pane's left or
 upper edge, **h** outlines the current Space and **k** outlines the current

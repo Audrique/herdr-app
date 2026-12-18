@@ -8,6 +8,9 @@ source scripts/desktop-ui/dialogs.sh
 source scripts/desktop-ui/keyboard.sh
 source scripts/desktop-ui/close.sh
 source scripts/desktop-ui/spaces.sh
+source scripts/desktop-ui/space-forms.sh
+source scripts/desktop-ui/input-safety.sh
+source scripts/desktop-ui/popup-fixes.sh
 source scripts/desktop-ui/upgrade.sh
 
 [[ ! -v HOME && ! -v DISPLAY && ! -v WAYLAND_DISPLAY && ! -v WAYLAND_SOCKET && ! -v XAUTHORITY && ! -v DBUS_SESSION_BUS_ADDRESS ]] ||
@@ -111,6 +114,7 @@ key() { input key "$@"; }
 text() { input text "$1"; }
 move() { input move "$1" "$2"; }
 click() { input click "$@"; }
+resize() { input resize "$1" "$2"; }
 
 argv() {
   jq -cn --arg python "$python" --arg script "$helpers/terminal.py" --arg home "$HOME" --arg side "$1" --arg text "$2" \
@@ -154,6 +158,9 @@ jq -cn --arg version "${version##* }" '{last_run:$version}' >"$HERDR_APP_HOME/up
 keys=$HERDR_APP_HOME/keys.json
 case $suite in
   spaces) prepare_spaces ;;
+  targets)
+    # Exercise optional native navigation without relying on removed Linux defaults.
+    printf '%s\n' '{"global":{"alt-l":"pane.go:right","ctrl-1":"tab.select:1","alt-1":"space.select:1","alt-2":"space.select:2","alt-9":"space.select:9"}}' >"$keys" ;;
   dialogs)
     # Occupy the default, forcing the layout fallback. An explicit binding must work too.
     printf '%s\n' '{"global":{"ctrl-space":"pane.go:right","ctrl-alt-r":"pane.resize:right","ctrl-shift-t":"tab.rename","alt-l":"pane.go:right"},
@@ -213,6 +220,9 @@ input_fd=${INPUT[1]}
 input_ready
 case $suite in
   spaces) test_spaces ;;
+  space-forms) test_space_forms ;;
+  input-safety) test_input_safety ;;
+  popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;
   upgrade) test_upgrade "$3" ;;
   close) test_close ;;

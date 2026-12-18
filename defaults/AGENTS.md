@@ -21,11 +21,16 @@ approve a project's commands for the person. A project can pass its root as
 literal argv or `[]` for a shell. `spaces()` reports `project` even in a worktree.
 
 On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied); `i` returns
-to typing. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and Utilities. Use
+to typing. `:` opens the command palette. `/`, `\` and `?` are unbound in
+Normal. Use Ctrl+Shift+K for Go to. The Linux defaults leave Alt and Ctrl
+number jumps unbound. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
+Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move, `Tab` to fold a Space, `e` to edit the targeted Space or
 session, `n` to create, `x` to close. Agent close includes placed descendants.
-Interactive session, tab and pane closes ask first. A popup owns its own mode
-and outline. In popup Whistle, `gg`/`G` jump to the first/last choice;
+Interactive session, tab and pane closes ask first. On narrow windows the main
+layout stacks Files or Changes below the terminal without saving new widths.
+A popup owns its own mode and outline; dismissing it restores the visible
+editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
 `0`/`$` jump to the ends of the current row or list. In TYPE these are text.
 Ctrl+Z in Whistle undoes an available management change, not work
 or processes. Ctrl+Shift+Z shows history. `content.pane.selection_outline`
@@ -747,7 +752,7 @@ shortcuts must then be added by hand.
 
 ```json
 {
-  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right", "alt-1": "space.select:1" },
+  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right" },
   "terminal": { "ctrl-shift-c": "terminal.copy", "ctrl-left": "send:\u001bb", "ctrl-1": "terminal" },
   "layout:terminals": { "ctrl-shift-pagedown": "space.next", "ctrl-shift-pageup": "space.prev" },
   "mod:editor": { "ctrl-s": "editor.save" }
