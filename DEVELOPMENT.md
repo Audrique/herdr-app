@@ -64,6 +64,13 @@ so the latter needs no external Core. CI uses the Linux test binary and a
 checksum-pinned, temporary upstream Core. For longer interactive headless
 sessions, the existing `scripts/sandbox up` / `down` commands remain available.
 
+Keep separate Cargo target directories for different checkouts and archived
+revisions. Reusing one across older source timestamps can leave stale shell
+artifacts or embedded mod lists. If a freshly launched candidate reports a
+missing shared helper such as `field-outline.js`, verify the checkout and
+target first. In a private build directory, `cargo clean -p herdr-shell -p herdr-app`
+followed by `just smoke` rebuilds both without touching installed mods.
+
 ### Desktop interaction tests
 
 From the Linux dev shell, with `hc` on PATH, run:
