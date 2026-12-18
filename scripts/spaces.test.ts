@@ -4,10 +4,18 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const source = (await readFile(new URL("../defaults/mods/spaces/main.js", import.meta.url), "utf8"))
-  .replace(/^import .*;\n/gm, "").replace("export default class Spaces", "class Spaces").replace(/^export /gm, "");
+  .replace(/^import [^;]+;/gm, "")
+  .replace("export default class Spaces", "class Spaces")
+  .replace(/^export /gm, "");
 
 type Space = { id: string; name: string; folder: string; machine?: string | null; active?: boolean };
-function harness(replies: unknown[] = [], storage = new Map<string, string>(), snapshot: Space[] = [], execGit?: (...args: any[]) => Promise<unknown>, watch?: (repo: string) => Promise<string[]>) {
+function harness(
+  replies: unknown[] = [],
+  storage = new Map<string, string>(),
+  snapshot: Space[] = [],
+  execGit?: (...args: any[]) => Promise<unknown>,
+  watch?: (repo: string) => Promise<string[]>,
+) {
   const calls: string[][] = [];
   const tasks: Promise<unknown>[] = [];
   const availability = [{ name: null as string | null, layout: "ready" }];
@@ -15,18 +23,53 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
   const handlers: Record<string, (...args: any[]) => void> = {};
   const env = { layout: null as unknown };
   // The list's scroll position: the requests the view makes are what the sidebar would scroll by.
-  const ScrollHandle = { new: () => ({ calls: [] as number[], scroll_to_item(index: number) { this.calls.push(index); } }) };
+  const ScrollHandle = {
+    new: () => ({
+      calls: [] as number[],
+      scroll_to_item(index: number) {
+        this.calls.push(index);
+      },
+    }),
+  };
   const theme = () => new Proxy({}, { get: () => "#000000" });
   const tracked: unknown[] = [];
   const labels: string[] = [];
-  const element: any = new Proxy({}, { get: (_, method) => (...args: any[]) => {
-    if (String(method).startsWith("on_")) handlers[String(method)] = args.at(-1);
-    if (method === "track_scroll") tracked.push(args[0]);
-    if (method === "when" && args[0]) args[1](element);
-    if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
-    return element;
-  } });
-  const Spaces = new Function("View", "hc", "localStorage", "spaces", "panes", "run", "v_flex", "h_flex", "div", "svg", "shared", "machines", "exec", "window", "watchFolder", "ScrollHandle", "theme", "layout", "setShared", `${source}; return Spaces;`)(
+  const element: any = new Proxy(
+    {},
+    {
+      get:
+        (_, method) =>
+        (...args: any[]) => {
+          if (String(method).startsWith("on_")) handlers[String(method)] = args.at(-1);
+          if (method === "track_scroll") tracked.push(args[0]);
+          if (method === "when" && args[0]) args[1](element);
+          if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
+          return element;
+        },
+    },
+  );
+  const Spaces = new Function(
+    "View",
+    "hc",
+    "localStorage",
+    "spaces",
+    "panes",
+    "run",
+    "v_flex",
+    "h_flex",
+    "div",
+    "svg",
+    "shared",
+    "machines",
+    "exec",
+    "window",
+    "watchFolder",
+    "ScrollHandle",
+    "theme",
+    "layout",
+    "setShared",
+    `${source}; return Spaces;`,
+  )(
     class {},
     async (args: string[]) => {
       calls.push(args);
@@ -34,20 +77,42 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
       if (reply instanceof Error) throw reply;
       return reply ?? { code: 0, stdout: "{}", stderr: "" };
     },
-    { setItem(key: string, value: string) { storage.set(key, value); }, getItem(key: string) { return storage.get(key) ?? null; } },
-    () => snapshot, () => [],
+    {
+      setItem(key: string, value: string) {
+        storage.set(key, value);
+      },
+      getItem(key: string) {
+        return storage.get(key) ?? null;
+      },
+    },
+    () => snapshot,
+    () => [],
     (name: string, args: { id: string; index: number }) => {
       expect(name).toBe("space.move");
       moves.push(args);
     },
-    ...Array(4).fill(() => element), () => null, () => availability, execGit, () => ({ active: true }), watch,
-    ScrollHandle, theme, () => env.layout, () => {},
+    ...Array(4).fill(() => element),
+    () => null,
+    () => availability,
+    execGit,
+    () => ({ active: true }),
+    watch,
+    ScrollHandle,
+    theme,
+    () => env.layout,
+    () => {},
   );
   const view = new Spaces();
   view.reconnecting = {};
   view.folded = new Set(["cloud"]);
   view.refreshMachines = () => {};
-  const cx = { timer: { every() {} }, notify() {}, spawn(fn: (cx: unknown) => Promise<unknown>) { tasks.push(fn(cx)); } };
+  const cx = {
+    timer: { every() {} },
+    notify() {},
+    spawn(fn: (cx: unknown) => Promise<unknown>) {
+      tasks.push(fn(cx));
+    },
+  };
   return { view, calls, tasks, cx, storage, moves, handlers, snapshot, availability, env, tracked, labels };
 }
 
@@ -55,7 +120,18 @@ test("git grouping reads refs for normal, detached, unborn and bare worktrees", 
   // Git answers with real paths, and the temp folder is behind a link on macOS (/var -> /private/var).
   const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-spaces-")));
   const git = (cwd: string, ...args: string[]) => {
-    const result = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" } });
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    });
     if (result.exitCode) throw new Error(result.stderr.toString());
     return result.stdout.toString().trim();
   };
@@ -87,34 +163,63 @@ test("git grouping reads refs for normal, detached, unborn and bare worktrees", 
     expect(await check(repo)).toMatchObject({ name: "repo", branch: "main", ahead: 1, behind: 1, linked: false });
     const tree = join(root, "tree");
     git(repo, "worktree", "add", "-b", "topic", tree);
-    expect(await check(tree)).toMatchObject({ branch: "topic", ahead: 0, behind: 0, linked: true, repo: JSON.stringify([null, join(repo, ".git")]) });
+    expect(await check(tree)).toMatchObject({
+      branch: "topic",
+      ahead: 0,
+      behind: 0,
+      linked: true,
+      repo: JSON.stringify([null, join(repo, ".git")]),
+    });
     git(tree, "checkout", "--detach");
     expect(await check(tree)).toMatchObject({ branch: "(detached)", ahead: 0, behind: 0 });
     expect(await check(root)).toBeNull();
     expect(h.view.unsure.has(JSON.stringify([null, root]))).toBe(false);
-    const bare = join(root, "bare.git"), bareTree = join(root, "bare-tree");
+    const bare = join(root, "bare.git"),
+      bareTree = join(root, "bare-tree");
     git(root, "clone", "--bare", repo, bare);
     expect(await check(bare)).toBeNull();
     git(bare, "worktree", "add", "-b", "bare-topic", bareTree);
-    expect(await check(bareTree)).toMatchObject({ name: "bare", branch: "bare-topic", linked: true, repo: JSON.stringify([null, bare]) });
+    expect(await check(bareTree)).toMatchObject({
+      name: "bare",
+      branch: "bare-topic",
+      linked: true,
+      repo: JSON.stringify([null, bare]),
+    });
     // A bare repo hidden beside its worktrees (<project>/.bare) is named after its project.
-    const project = join(root, "project"), hidden = join(project, ".bare"), projectTree = join(project, "topic");
+    const project = join(root, "project"),
+      hidden = join(project, ".bare"),
+      projectTree = join(project, "topic");
     git(root, "clone", "--bare", repo, hidden);
     git(hidden, "worktree", "add", "-b", "project-topic", projectTree);
-    expect(await check(projectTree)).toMatchObject({ name: "project", branch: "project-topic", linked: true, repo: JSON.stringify([null, hidden]) });
+    expect(await check(projectTree)).toMatchObject({
+      name: "project",
+      branch: "project-topic",
+      linked: true,
+      repo: JSON.stringify([null, hidden]),
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test.each(["--show-toplevel", "--git-common-dir"])("a failed %s keeps worktrees nested until git can answer again", async (failedRead) => {
+test.each([
+  "--show-toplevel",
+  "--git-common-dir",
+])("a failed %s keeps worktrees nested until git can answer again", async (failedRead) => {
   let failure: string | null = null;
-  const snapshot = [{ id: "main", name: "main", folder: "/repo" }, { id: "tree", name: "tree", folder: "/tree" }];
+  const snapshot = [
+    { id: "main", name: "main", folder: "/repo" },
+    { id: "tree", name: "tree", folder: "/tree" },
+  ];
   const h = harness([], new Map(), snapshot, async (_command: string, args: string[], { cwd }: { cwd: string }) => {
     if (cwd === "/repo" && args.includes(failedRead) && failure) return { code: 128, stdout: "", stderr: failure };
-    const stdout = args.includes("--show-toplevel") ? cwd + "\n"
-      : args.includes("--git-common-dir") ? "/repo/.git\n"
-      : args[0] === "symbolic-ref" ? "refs/heads/main\n" : "0 0\n";
+    const stdout = args.includes("--show-toplevel")
+      ? cwd + "\n"
+      : args.includes("--git-common-dir")
+        ? "/repo/.git\n"
+        : args[0] === "symbolic-ref"
+          ? "refs/heads/main\n"
+          : "0 0\n";
     return { code: 0, stdout, stderr: "" };
   });
   h.view.init({}, h.cx);
@@ -124,12 +229,18 @@ test.each(["--show-toplevel", "--git-common-dir"])("a failed %s keeps worktrees 
   await h.view.check(main, h.cx);
   await h.view.check(tree, h.cx);
   const nesting = () => h.view.ordered().map((r: any) => [r.w.id, r.tree]);
-  expect(nesting()).toEqual([["main", null], ["tree", "└─"]]);
+  expect(nesting()).toEqual([
+    ["main", null],
+    ["tree", "└─"],
+  ]);
   const cached = h.view.git[main];
 
   failure = "fatal: unable to create thread: Too many open files";
   await h.view.check(main, h.cx);
-  expect(nesting()).toEqual([["main", null], ["tree", "└─"]]);
+  expect(nesting()).toEqual([
+    ["main", null],
+    ["tree", "└─"],
+  ]);
   expect(h.view.git[main]).toBe(cached);
   expect(h.view.unsure.has(main)).toBe(true);
   expect(h.view.due(Date.now() + 60001, snapshot, []).has(main)).toBe(true);
@@ -137,13 +248,19 @@ test.each(["--show-toplevel", "--git-common-dir"])("a failed %s keeps worktrees 
   failure = null;
   await h.view.check(main, h.cx);
   expect(h.view.unsure.has(main)).toBe(false);
-  expect(nesting()).toEqual([["main", null], ["tree", "└─"]]);
+  expect(nesting()).toEqual([
+    ["main", null],
+    ["tree", "└─"],
+  ]);
 
   failure = "fatal: not a git repository (or any of the parent directories): .git";
   await h.view.check(main, h.cx);
   expect(h.view.git[main]).toBeNull();
   expect(h.view.unsure.has(main)).toBe(false);
-  expect(nesting()).toEqual([["main", null], ["tree", null]]);
+  expect(nesting()).toEqual([
+    ["main", null],
+    ["tree", null],
+  ]);
 });
 
 test("closing spaces forgets old git state but keeps a shown worktree", () => {
@@ -151,7 +268,8 @@ test("closing spaces forgets old git state but keeps a shown worktree", () => {
   Object.assign(h.view, { git: {}, checked: {}, unsure: new Set(), watching: new Map(), at: {}, busy: {}, ready: {} });
   const key = (folder: string) => JSON.stringify([null, folder]);
   for (let i = 0; i < 75; i++) {
-    const folder = "/repo-" + i, repo = folder + "/.git";
+    const folder = "/repo-" + i,
+      repo = folder + "/.git";
     h.view.git[key(folder)] = { repo: key(repo) };
     h.view.checked[key(folder)] = 1;
     h.view.unsure.add(key(folder));
@@ -175,9 +293,19 @@ test("closing 75 quiet repos cancels each watch, preserving a shown worktree and
   let cancelled = 0;
   const h = harness([], new Map(), [], undefined, () => {
     let settle!: (paths: string[]) => void;
-    const promise = Object.assign(new Promise<string[]>(resolve => { settle = resolve; }), {
-      cancel() { if (pending.delete(promise)) { cancelled++; settle([]); } },
-    });
+    const promise = Object.assign(
+      new Promise<string[]>((resolve) => {
+        settle = resolve;
+      }),
+      {
+        cancel() {
+          if (pending.delete(promise)) {
+            cancelled++;
+            settle([]);
+          }
+        },
+      },
+    );
     pending.add(promise);
     return promise;
   });
@@ -186,7 +314,8 @@ test("closing 75 quiet repos cancels each watch, preserving a shown worktree and
   h.view.refreshGit = () => refreshes++;
   const key = (folder: string) => JSON.stringify([null, folder]);
   for (let i = 0; i < 75; i++) {
-    const repo = "/repo-" + i + "/.git", folder = "/repo-" + i;
+    const repo = "/repo-" + i + "/.git",
+      folder = "/repo-" + i;
     h.view.git[key(folder)] = { repo: key(repo) };
     h.view.git[key("/worktree")] = { repo: key(repo) };
     h.view.watch(repo, h.cx);
@@ -231,7 +360,15 @@ test("Connect preserves a via command and nondefault core session", async () => 
   view.reconnect({ ...machine, via: true, target: "ssh -p 2222 host", session: "work" }, cx);
   await Promise.all(tasks);
   expect(calls[1]).toEqual([
-    "machine", "add", "--via", "ssh -p 2222 host", "--name", "cloud", "--session", "work", "--json",
+    "machine",
+    "add",
+    "--via",
+    "ssh -p 2222 host",
+    "--name",
+    "cloud",
+    "--session",
+    "work",
+    "--json",
   ]);
 });
 
@@ -251,7 +388,7 @@ test("a failed removal never adds, and a failed add remains retryable without an
   expect(added.view.reconnecting.cloud.busy).toBe(false);
   added.view.reconnect(machine, added.cx);
   await Promise.all(added.tasks);
-  expect(added.calls.map(c => c[1])).toEqual(["rm", "add", "add"]);
+  expect(added.calls.map((c) => c[1])).toEqual(["rm", "add", "add"]);
   expect(added.view.reconnecting).toEqual({});
 });
 
@@ -273,7 +410,7 @@ test("failed pairing survives a sidebar restart and retries without removal", as
   expect(restarted.view.reconnecting.cloud.busy).toBe(false);
   restarted.view.reconnect(machine, restarted.cx);
   await Promise.all(restarted.tasks);
-  expect(restarted.calls.map(c => c[1])).toEqual(["add"]);
+  expect(restarted.calls.map((c) => c[1])).toEqual(["add"]);
   const completed = harness([], failed.storage);
   completed.view.init({}, completed.cx);
   expect(completed.view.reconnecting).toEqual({});
@@ -288,24 +425,28 @@ test("unexpected transport failures clear the busy state", async () => {
 });
 
 function orderedHarness(ids: string[]) {
-  const h = harness([], new Map(), ids.map(id => ({ id, name: id, folder: "/" + id })));
+  const h = harness(
+    [],
+    new Map(),
+    ids.map((id) => ({ id, name: id, folder: "/" + id })),
+  );
   h.view.git = {};
   h.view.shown = new Set(ids);
   h.view.born = {};
   h.view.pressed = null;
   h.view.over = null;
   const git = (id: string, repo: string, linked: boolean) => {
-    const s = h.snapshot.find(s => s.id === id)!;
+    const s = h.snapshot.find((s) => s.id === id)!;
     h.view.git[JSON.stringify([s.machine ?? null, s.folder])] = { repo, linked };
   };
   const flush = () => {
     for (const { id, index } of h.moves.splice(0)) {
-      const from = h.snapshot.findIndex(s => s.id === id);
+      const from = h.snapshot.findIndex((s) => s.id === id);
       h.snapshot.splice(index - 1, 0, h.snapshot.splice(from, 1)[0]);
     }
   };
   const rows = () => h.view.ordered();
-  const order = () => h.snapshot.map(s => s.id);
+  const order = () => h.snapshot.map((s) => s.id);
   return { ...h, git, flush, rows, order };
 }
 
@@ -315,7 +456,10 @@ test("the sidebar reconciles a full batch once, then the core echo is a no-op", 
   h.git("a", "repo", true);
   h.git("b", "repo", true);
   expect(h.rows().map((r: any) => r.w.id)).toEqual(["other", "main", "a", "b", "tail"]);
-  expect(h.moves).toEqual([{ id: "main", index: 2 }, { id: "b", index: 4 }]);
+  expect(h.moves).toEqual([
+    { id: "main", index: 2 },
+    { id: "b", index: 4 },
+  ]);
   h.rows();
   expect(h.moves).toHaveLength(2);
   h.flush();
@@ -347,7 +491,12 @@ test("machines and duplicate main-checkout spaces keep their own order", () => {
   h.rows();
   h.flush();
   expect(h.order()).toEqual(["main", "a", "main2", "remote-main", "remote-a"]);
-  expect(h.rows().filter((r: any) => r.tree).map((r: any) => r.w.id)).toEqual(["a", "remote-a"]);
+  expect(
+    h
+      .rows()
+      .filter((r: any) => r.tree)
+      .map((r: any) => r.w.id),
+  ).toEqual(["a", "remote-a"]);
   expect(h.moves).toEqual([]);
 });
 
@@ -361,7 +510,10 @@ test("dragging a main checkout moves the right id and its children follow", () =
   // dragged row's old index may be used to resolve the drop.
   h.view.pressed = "main";
   h.view.over = "last";
-  h.view.row(first.find((r: any) => r.w.id === "last"), {});
+  h.view.row(
+    first.find((r: any) => r.w.id === "last"),
+    {},
+  );
   h.handlers.on_mouse_up({}, h.cx);
   expect(h.moves).toEqual([{ id: "main", index: 4 }]);
   h.flush();
@@ -405,7 +557,11 @@ test("a lost write retries after settling even without an intermediate ordered r
     now.mockReturnValue(11000);
     let notified = false;
     h.view.due = () => new Set();
-    h.view.checkNew({ notify() { notified = true; } });
+    h.view.checkNew({
+      notify() {
+        notified = true;
+      },
+    });
     expect(notified).toBe(true);
     h.rows();
     expect(h.moves).toEqual([{ id: "main", index: 1 }]);
@@ -454,7 +610,8 @@ test("no reconciliation without a rendered sidebar", () => {
 });
 
 test("git checks run a few spaces at a time, not every space at once", async () => {
-  let running = 0, most = 0;
+  let running = 0,
+    most = 0;
   const execGit = async () => {
     running++;
     most = Math.max(most, running);
@@ -475,14 +632,36 @@ test("git checks run a few spaces at a time, not every space at once", async () 
 // The list scrolls by its direct children, so the active space's place counts machine headers too.
 function scrollHarness(spaces: Space[]) {
   const h = harness([], new Map(), spaces);
-  Object.assign(h.view, { git: {}, checked: {}, unsure: new Set(), pending: new Set(), watching: new Map(), folded: new Set(), machines: [] });
-  h.view.shown = new Set(spaces.map(s => s.id));
+  Object.assign(h.view, {
+    git: {},
+    checked: {},
+    unsure: new Set(),
+    pending: new Set(),
+    watching: new Map(),
+    folded: new Set(),
+    machines: [],
+  });
+  h.view.shown = new Set(spaces.map((s) => s.id));
   h.view.born = {};
   return h;
 }
-const withHandle = (h: ReturnType<typeof harness>) => { h.view.scroll = { calls: [] as number[], scroll_to_item(i: number) { this.calls.push(i); } }; return h; };
+const withHandle = (h: ReturnType<typeof harness>) => {
+  h.view.scroll = {
+    calls: [] as number[],
+    scroll_to_item(i: number) {
+      this.calls.push(i);
+    },
+  };
+  return h;
+};
 const spaceList = (ids: string[], active: string, remote: string[] = []): Space[] =>
-  ids.map(id => ({ id, name: id, folder: "/" + id, active: id === active, ...(remote.includes(id) ? { machine: "cloud" } : {}) }));
+  ids.map((id) => ({
+    id,
+    name: id,
+    folder: "/" + id,
+    active: id === active,
+    ...(remote.includes(id) ? { machine: "cloud" } : {}),
+  }));
 
 test("the active space is brought into view once, and left alone while it stays put", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "b", "c", "d"], "c")));
@@ -492,7 +671,9 @@ test("the active space is brought into view once, and left alone while it stays 
   h.view.render();
   h.view.render();
   expect(h.view.scroll.calls).toEqual([2]);
-  h.snapshot.forEach(s => { s.active = s.id === "a"; });
+  h.snapshot.forEach((s) => {
+    s.active = s.id === "a";
+  });
   h.view.render();
   expect(h.view.scroll.calls).toEqual([2, 0]);
 });
@@ -522,7 +703,9 @@ test("the narrow rail reveals the same child", () => {
 test("the list reveals the active space again when its own size changes, and only then", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "b", "c", "d"], "d")));
   let notified = 0;
-  h.cx.notify = () => { notified++; };
+  h.cx.notify = () => {
+    notified++;
+  };
   h.view.render();
   expect(h.view.scroll.calls).toEqual([3]);
   h.handlers.on_size_change({ width: 200, height: 60 }, h.cx);

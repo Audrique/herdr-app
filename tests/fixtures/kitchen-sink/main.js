@@ -1,14 +1,5 @@
 // @ts-check
-import {
-  View,
-  div,
-  svg,
-  image,
-  list,
-  uniform_list,
-  PathBuilder,
-  Background,
-} from "gpui-kit";
+import { View, div, svg, image, list, uniform_list, PathBuilder, Background } from "gpui-kit";
 import {
   h_flex,
   v_flex,
@@ -78,12 +69,7 @@ import {
   dock_content,
   set_theme,
 } from "gpui-base";
-import {
-  fps_monitor,
-  show_fps_monitor,
-  hide_fps_monitor,
-  fps_monitor_visible,
-} from "gpui-fps";
+import { fps_monitor, show_fps_monitor, hide_fps_monitor, fps_monitor_visible } from "gpui-fps";
 import { Buffer } from "buffer";
 import path, { join, resolve, dirname, basename } from "path";
 import { URL, URLSearchParams } from "url";
@@ -227,9 +213,7 @@ export default class KitchenSink extends View {
     this.disposableFocus.release();
 
     // Key bindings & context methods
-    cx.bind_keys([
-      { keystroke: "ctrl-k", action: "kitchen_sink::Ping", context: "KitchenSink" },
-    ]);
+    cx.bind_keys([{ keystroke: "ctrl-k", action: "kitchen_sink::Ping", context: "KitchenSink" }]);
     cx.phase();
     cx.open_url("https://example.com");
     cx.write_to_clipboard("kitchen-sink");
@@ -581,19 +565,18 @@ export default class KitchenSink extends View {
       .curve_to(24, 24, 28, 12)
       .cubic_bezier_to(0, 24, 18, 28, 6, 28)
       .arc_to(12, 12, 0, false, true, 0, 0)
-      .add_polygon([[2, 2], [10, 2], [6, 10]], true)
+      .add_polygon(
+        [
+          [2, 2],
+          [10, 2],
+          [6, 10],
+        ],
+        true,
+      )
       .close()
       .build();
-    const strokePath = PathBuilder.stroke(2)
-      .dash_array([4, 2])
-      .move_to(0, 12)
-      .line_to(24, 12)
-      .build();
-    const grad = Background.linear_gradient(
-      90,
-      Background.stop("#2563eb", 0),
-      Background.stop("#7c3aed", 1),
-    )
+    const strokePath = PathBuilder.stroke(2).dash_array([4, 2]).move_to(0, 12).line_to(24, 12).build();
+    const grad = Background.linear_gradient(90, Background.stop("#2563eb", 0), Background.stop("#7c3aed", 1))
       .opacity(0.9)
       .color_space("oklab");
     const solid = Background.solid("#1e293b");
@@ -637,7 +620,12 @@ export default class KitchenSink extends View {
             show_fps_monitor({ anchor: "top_right", frame_budget: 16.6 });
             void fps_monitor_visible();
             hide_fps_monitor();
-            const toastId = window.push_toast({ title: "Ready", description: "Kitchen sink", level: "info", timeout: null });
+            const toastId = window.push_toast({
+              title: "Ready",
+              description: "Kitchen sink",
+              level: "info",
+              timeout: null,
+            });
             window.remove_toast(toastId);
             window.clear_toasts();
             window.open_dialog(() => div().child("dialog"), { escape_dismissable: true, backdrop_dismissable: true });
@@ -834,376 +822,375 @@ export default class KitchenSink extends View {
           .child(Scrollbar.vertical("ks-bar-v").absolute().inset_0()),
       );
 
-    return v_flex()
-      .relative()
-      .w(960)
-      .h(760)
-      .bg("#111827")
-      .text_color("#f8fafc")
-      .on_size_change((_size, cx) => {
-        if (!this.events.includes("size-change")) {
-          this.events.push("size-change");
-          cx.notify();
-        }
-      })
-      .child(interactiveRow)
-      // Media, paths, motion, retained child view, FPS monitor, paired scrollbars & scroll variants
-      .child(
-        h_flex()
-          .h(32)
-          .gap(4)
-          .child(svg("icon.svg").size(16).spin(1200))
-          .child(image("pixel.png").size(16).loop("opacity", { from: 0.5, to: 1, period: 1000 }))
-          .child(div().frames(["-", "\\", "|", "/"], 100))
-          .child(window.paint_path(fillPath, grad).size(24))
-          .child(window.paint_path(strokePath, "#38bdf8").size(24))
-          .child(this.childEntity)
-          .child(fps_monitor().anchor("top_right").frame_budget(16.6))
-          .child(pairedScrollArea)
-          .child(div().id("ks-ox").w(24).h(24).overflow_x_scroll().child("x"))
-          .child(div().id("ks-osb").w(24).h(24).overflow_scrollbar().child("s"))
-          .child(div().id("ks-oxsb").w(24).h(24).overflow_x_scrollbar().child("xs"))
-          .child(div().id("ks-oysb").w(24).h(24).overflow_y_scrollbar().child("ys")),
-      )
-      // Controls: Link, Switch, Radio, Toggle, Tabs, Progress, Avatar, Pagination
-      .child(
-        h_flex()
-          .h(40)
-          .gap(4)
-          .child(div().tooltip("Docs").child(Link.new("ks-link").href("https://example.com").child("Docs")))
-          .child(
-            Switch.new("ks-switch")
-              .checked(this.switched)
-              .on_change((/** @type {boolean} */ v, cx) => {
-                this.switched = v;
-                cx.notify();
-              }),
-          )
-          .child(
-            RadioGroup.new("ks-radios").child(
-              Radio.new("ks-radio-a")
-                .checked(this.radioValue === "a")
-                .set_position(1, 1)
-                .child("A"),
-            ),
-          )
-          .child(
-            ToggleGroup.new("ks-toggles").child(
-              Toggle.new("ks-toggle-1").pressed(this.togglePressed).child("T"),
-            ),
-          )
-          .child(
-            Tabs.new("ks-tabs")
-              .child(Tab.new("ks-tab-0").selected(this.activeTab === 0).child("One"))
-              .child(Tab.new("ks-tab-1").selected(this.activeTab === 1).child("Two")),
-          )
-          .child(
-            Progress.new("ks-progress")
-              .value(65)
-              .child(
-                ProgressTrack.new()
-                  .w(60)
-                  .h(6)
-                  .child(ProgressIndicator.new().h_full()),
+    return (
+      v_flex()
+        .relative()
+        .w(960)
+        .h(760)
+        .bg("#111827")
+        .text_color("#f8fafc")
+        .on_size_change((_size, cx) => {
+          if (!this.events.includes("size-change")) {
+            this.events.push("size-change");
+            cx.notify();
+          }
+        })
+        .child(interactiveRow)
+        // Media, paths, motion, retained child view, FPS monitor, paired scrollbars & scroll variants
+        .child(
+          h_flex()
+            .h(32)
+            .gap(4)
+            .child(svg("icon.svg").size(16).spin(1200))
+            .child(image("pixel.png").size(16).loop("opacity", { from: 0.5, to: 1, period: 1000 }))
+            .child(div().frames(["-", "\\", "|", "/"], 100))
+            .child(window.paint_path(fillPath, grad).size(24))
+            .child(window.paint_path(strokePath, "#38bdf8").size(24))
+            .child(this.childEntity)
+            .child(fps_monitor().anchor("top_right").frame_budget(16.6))
+            .child(pairedScrollArea)
+            .child(div().id("ks-ox").w(24).h(24).overflow_x_scroll().child("x"))
+            .child(div().id("ks-osb").w(24).h(24).overflow_scrollbar().child("s"))
+            .child(div().id("ks-oxsb").w(24).h(24).overflow_x_scrollbar().child("xs"))
+            .child(div().id("ks-oysb").w(24).h(24).overflow_y_scrollbar().child("ys")),
+        )
+        // Controls: Link, Switch, Radio, Toggle, Tabs, Progress, Avatar, Pagination
+        .child(
+          h_flex()
+            .h(40)
+            .gap(4)
+            .child(div().tooltip("Docs").child(Link.new("ks-link").href("https://example.com").child("Docs")))
+            .child(
+              Switch.new("ks-switch")
+                .checked(this.switched)
+                .on_change((/** @type {boolean} */ v, cx) => {
+                  this.switched = v;
+                  cx.notify();
+                }),
+            )
+            .child(
+              RadioGroup.new("ks-radios").child(
+                Radio.new("ks-radio-a")
+                  .checked(this.radioValue === "a")
+                  .set_position(1, 1)
+                  .child("A"),
               ),
-          )
-          .child(
-            Avatar.new()
-              .size(24)
-              .image(/** @type {any} */ (AvatarImage).new("pixel.png"))
-              .fallback(AvatarFallback.new().child("KS")),
-          )
-          .child(
-            Pagination.new("ks-pages").children(
-              pages.map((entry, idx) =>
-                div().id(`pg-${idx}`).child(entry.page !== undefined ? `${entry.page}` : "..."),
-              ),
-            ),
-          ),
-      )
-      // TextView (markdown + html)
-      .child(
-        h_flex()
-          .h(40)
-          .gap(4)
-          .child(
-            TextView.markdown("ks-md", "**bold** [link](https://example.com)")
-              .selectable(true)
-              .scrollable(false)
-              .raw_html(false)
-              .highlight_range(0, 8, "#334155")
-              .on_link_click((_url, cx) => cx.notify())
-              .on_selection_change((_sel, cx) => cx.notify()),
-          )
-          .child(TextView.html("ks-html", "<span>html</span>").scrollable(false)),
-      )
-      // Accordion, Collapsible, Popover, HoverCard, Select, Combobox, DatePicker
-      .child(
-        h_flex()
-          .h(48)
-          .gap(4)
-          .child(
-            Accordion.new("ks-acc").child(
-              AccordionItem.new()
-                .open(this.accordionOpen)
-                .header(
-                  /** @type {any} */ (AccordionHeader).new(
-                    AccordionTrigger.new("ks-acc-t")
-                      .on_change((/** @type {boolean} */ open, cx) => {
-                        this.accordionOpen = open;
-                        cx.notify();
-                      })
-                      .child("Header"),
-                  ),
+            )
+            .child(
+              ToggleGroup.new("ks-toggles").child(Toggle.new("ks-toggle-1").pressed(this.togglePressed).child("T")),
+            )
+            .child(
+              Tabs.new("ks-tabs")
+                .child(
+                  Tab.new("ks-tab-0")
+                    .selected(this.activeTab === 0)
+                    .child("One"),
                 )
-                .panel(AccordionPanel.new().keep_mounted(true).child("Panel")),
+                .child(
+                  Tab.new("ks-tab-1")
+                    .selected(this.activeTab === 1)
+                    .child("Two"),
+                ),
+            )
+            .child(
+              Progress.new("ks-progress")
+                .value(65)
+                .child(ProgressTrack.new().w(60).h(6).child(ProgressIndicator.new().h_full())),
+            )
+            .child(
+              Avatar.new()
+                .size(24)
+                .image(/** @type {any} */ (AvatarImage).new("pixel.png"))
+                .fallback(AvatarFallback.new().child("KS")),
+            )
+            .child(
+              Pagination.new("ks-pages").children(
+                pages.map((entry, idx) =>
+                  div()
+                    .id(`pg-${idx}`)
+                    .child(entry.page !== undefined ? `${entry.page}` : "..."),
+                ),
+              ),
             ),
-          )
-          .child(
-            Collapsible.new()
-              .open(this.collapsibleOpen)
-              .default_open(true)
-              .content(div().child("Expanded")),
-          )
-          .child(
-            Popover.new("ks-pop")
-              .open(this.popoverOpen)
-              .mouse_button("left")
-              .overlay_closable(true)
-              .on_open_change((/** @type {boolean} */ open, cx) => {
-                this.popoverOpen = open;
-                cx.notify();
-              })
-              .trigger(div().id("ks-pop-t").child("Pop"))
-              .content(div().child("PopBody")),
-          )
-          .child(
-            HoverCard.new("ks-hc")
-              .open_delay(100)
-              .close_delay(100)
-              .trigger(div().id("ks-hc-t").child("Hover"))
-              .content(div().child("Card")),
-          )
-          .child(
-            Select.new("ks-select")
-              .open(this.selectOpen)
-              .track_focus(this.selectTriggerFocus)
-              .content_focus_handle(this.selectListFocus)
-              .on_open_change((/** @type {boolean} */ open, cx) => {
-                this.selectOpen = open;
-                cx.notify();
-              })
-              .child(
-                Popup.new("ks-select-pop", div().id("ks-sel-t").child("Select")).when(
-                  this.selectOpen,
-                  (el) =>
+        )
+        // TextView (markdown + html)
+        .child(
+          h_flex()
+            .h(40)
+            .gap(4)
+            .child(
+              TextView.markdown("ks-md", "**bold** [link](https://example.com)")
+                .selectable(true)
+                .scrollable(false)
+                .raw_html(false)
+                .highlight_range(0, 8, "#334155")
+                .on_link_click((_url, cx) => cx.notify())
+                .on_selection_change((_sel, cx) => cx.notify()),
+            )
+            .child(TextView.html("ks-html", "<span>html</span>").scrollable(false)),
+        )
+        // Accordion, Collapsible, Popover, HoverCard, Select, Combobox, DatePicker
+        .child(
+          h_flex()
+            .h(48)
+            .gap(4)
+            .child(
+              Accordion.new("ks-acc").child(
+                AccordionItem.new()
+                  .open(this.accordionOpen)
+                  .header(
+                    /** @type {any} */ (AccordionHeader).new(
+                      AccordionTrigger.new("ks-acc-t")
+                        .on_change((/** @type {boolean} */ open, cx) => {
+                          this.accordionOpen = open;
+                          cx.notify();
+                        })
+                        .child("Header"),
+                    ),
+                  )
+                  .panel(AccordionPanel.new().keep_mounted(true).child("Panel")),
+              ),
+            )
+            .child(Collapsible.new().open(this.collapsibleOpen).default_open(true).content(div().child("Expanded")))
+            .child(
+              Popover.new("ks-pop")
+                .open(this.popoverOpen)
+                .mouse_button("left")
+                .overlay_closable(true)
+                .on_open_change((/** @type {boolean} */ open, cx) => {
+                  this.popoverOpen = open;
+                  cx.notify();
+                })
+                .trigger(div().id("ks-pop-t").child("Pop"))
+                .content(div().child("PopBody")),
+            )
+            .child(
+              HoverCard.new("ks-hc")
+                .open_delay(100)
+                .close_delay(100)
+                .trigger(div().id("ks-hc-t").child("Hover"))
+                .content(div().child("Card")),
+            )
+            .child(
+              Select.new("ks-select")
+                .open(this.selectOpen)
+                .track_focus(this.selectTriggerFocus)
+                .content_focus_handle(this.selectListFocus)
+                .on_open_change((/** @type {boolean} */ open, cx) => {
+                  this.selectOpen = open;
+                  cx.notify();
+                })
+                .child(
+                  Popup.new("ks-select-pop", div().id("ks-sel-t").child("Select")).when(this.selectOpen, (el) =>
                     el.content(
                       div().role("list_box_option").aria_selected(true).aria_active_descendant().child("Option 1"),
                     ),
-                ),
-              ),
-          )
-          .child(
-            Combobox.new("ks-combo")
-              .open(this.comboOpen)
-              .track_focus(this.comboTriggerFocus)
-              .content_focus_handle(this.comboListFocus)
-              .on_open_change((/** @type {boolean} */ open, cx) => {
-                this.comboOpen = open;
-                cx.notify();
-              })
-              .child(div().child("Combo")),
-          )
-          .child(
-            DatePicker.new("ks-date", this.dateFocus)
-              .open(this.dateOpen)
-              .on_open_change((/** @type {boolean} */ open, cx) => {
-                this.dateOpen = open;
-                cx.notify();
-              })
-              .child(div().child("Date")),
-          ),
-      )
-      // Table
-      .child(
-        Table.new("ks-table")
-          .h(64)
-          .row_count(2)
-          .column_count(1)
-          .child(TableCaption.new("ks-cap").child("Summary"))
-          .child(
-            TableHeader.new("ks-th").child(
-              TableRow.new("ks-thr", 1).child(TableHead.new("ks-thc", 1).child("Col")),
-            ),
-          )
-          .child(
-            TableBody.new("ks-tb").child(
-              TableRow.new("ks-tbr", 2).child(TableCell.new("ks-tbc", 1).child("Val")),
-            ),
-          ),
-      )
-      // Inputs: NumberInput, Textarea, Editor, Slider, OtpInput
-      .child(
-        h_flex()
-          .h(80)
-          .gap(4)
-          .child(
-            NumberInput.new(this.numberInput)
-              .w(120)
-              .h(32)
-              .controls_right()
-              .input(h_flex().flex_1())
-              .decrement_button(div().w(20).h(20).child("-"))
-              .increment_button(div().w(20).h(20).child("+"))
-              .on_step((_dir, cx) => cx.notify()),
-          )
-          .child(Textarea.new(this.textarea).w(140).h(60))
-          .child(Editor.new(this.editor).w(160).h(60))
-          .child(
-            Slider.new(this.slider)
-              .axis("horizontal")
-              .w(120)
-              .child(
-                SliderTrack.new(this.slider)
-                  .flex()
-                  .items_center()
-                  .w_full()
-                  .h(20)
-                  .child(
-                    SliderIndicator.new(this.slider)
-                      .relative()
-                      .w_full()
-                      .h(6)
-                      .bg("#334155")
-                      .range_style((fill) => fill.bg("#2563eb"))
-                      .child(SliderThumb.new(this.slider).id("ks-thumb").start(false).size(12).bg("#38bdf8")),
                   ),
-              ),
-          )
-          .child(
-            OtpInput.new(this.otp)
-              .flex()
-              .gap(4)
-              .cell_style((cell) => cell.size(20).border_1().border_color("#334155"))
-              .cell_active_style((cell) => cell.border_color("#38bdf8"))
-              .caret_style((caret) => caret.w(1).h(12).bg("#f8fafc")),
-          ),
-      )
-      // Resizable panels (horizontal & vertical)
-      .child(
-        h_resizable("ks-hres")
-          .h(60)
-          .on_resize((_sizes, cx) => cx.notify())
-          .child(resizable_panel().size_range(40, 400).child(div().child("Left")))
-          .child(
-            resizable_panel().child(
-              v_resizable("ks-vres")
-                .size_full()
-                .child(resizable_panel().child(div().child("Top")))
-                .child(resizable_panel().child(div().child("Bottom"))),
-            ),
-          ),
-      )
-      // Lists: list, uniform_list, v_virtual_list, h_virtual_list
-      .child(
-        h_flex()
-          .h(60)
-          .gap(4)
-          .child(
-            list("ks-list", 3, (i) => `l-${i}`, (i) => div().h(18).child(`L${i}`))
-              .w(100)
-              .h(60)
-              .on_item_click((_key, cx) => cx.notify())
-              .on_item_secondary_click((_key, _ev, cx) => cx.notify()),
-          )
-          .child(
-            uniform_list(
-              "ks-ulist",
-              3,
-              (i) => `u-${i}`,
-              (range) => {
-                const items = [];
-                for (let i = range.start; i < range.end; i++) {
-                  items.push(div().h(18).child(`U${i}`));
-                }
-                return items;
-              },
-            )
-              .with_item_to_measure_index(0)
-              .w(100)
-              .h(60),
-          )
-          .child(
-            v_virtual_list(
-              "ks-vlist",
-              4,
-              18,
-              (i) => `v-${i}`,
-              (range) => {
-                const items = [];
-                for (let i = range.start; i < range.end; i++) {
-                  items.push(div().h(18).child(`V${i}`));
-                }
-                return items;
-              },
-            )
-              .track_scroll(this.vListHandle)
-              .w(100)
-              .h(60),
-          )
-          .child(
-            h_virtual_list(
-              "ks-hlist",
-              4,
-              40,
-              (i) => `h-${i}`,
-              (range) => {
-                const items = [];
-                for (let i = range.start; i < range.end; i++) {
-                  items.push(div().w(40).h(20).child(`H${i}`));
-                }
-                return items;
-              },
-            )
-              .w(160)
-              .h(60),
-          ),
-      )
-      // Dialog confirm/dismiss handler wiring & DockArea (with dock chrome commands)
-      .child(
-        div()
-          .id("ks-confirm-wire")
-          .h(16)
-          .on_confirm((_ev, cx) => cx.notify())
-          .on_dismiss((_ev, cx) => cx.notify())
-          .child(`events:${this.events.join(",")}`),
-      )
-      .child(
-        dock_area(this.dock)
-          .w(400)
-          .h(120)
-          .tab_bar((group) =>
-            h_flex()
-              .h(20)
-              .drop_tab(group)
-              .children(
-                group.tabs.map((tab, idx) =>
-                  h_flex()
-                    .child(div().select_tab(group, idx).drag_tab(group, idx).child(tab.name))
-                    .child(div().close_panel(group, tab.id).child("x")),
                 ),
+            )
+            .child(
+              Combobox.new("ks-combo")
+                .open(this.comboOpen)
+                .track_focus(this.comboTriggerFocus)
+                .content_focus_handle(this.comboListFocus)
+                .on_open_change((/** @type {boolean} */ open, cx) => {
+                  this.comboOpen = open;
+                  cx.notify();
+                })
+                .child(div().child("Combo")),
+            )
+            .child(
+              DatePicker.new("ks-date", this.dateFocus)
+                .open(this.dateOpen)
+                .on_open_change((/** @type {boolean} */ open, cx) => {
+                  this.dateOpen = open;
+                  cx.notify();
+                })
+                .child(div().child("Date")),
+            ),
+        )
+        // Table
+        .child(
+          Table.new("ks-table")
+            .h(64)
+            .row_count(2)
+            .column_count(1)
+            .child(TableCaption.new("ks-cap").child("Summary"))
+            .child(
+              TableHeader.new("ks-th").child(TableRow.new("ks-thr", 1).child(TableHead.new("ks-thc", 1).child("Col"))),
+            )
+            .child(
+              TableBody.new("ks-tb").child(TableRow.new("ks-tbr", 2).child(TableCell.new("ks-tbc", 1).child("Val"))),
+            ),
+        )
+        // Inputs: NumberInput, Textarea, Editor, Slider, OtpInput
+        .child(
+          h_flex()
+            .h(80)
+            .gap(4)
+            .child(
+              NumberInput.new(this.numberInput)
+                .w(120)
+                .h(32)
+                .controls_right()
+                .input(h_flex().flex_1())
+                .decrement_button(div().w(20).h(20).child("-"))
+                .increment_button(div().w(20).h(20).child("+"))
+                .on_step((_dir, cx) => cx.notify()),
+            )
+            .child(Textarea.new(this.textarea).w(140).h(60))
+            .child(Editor.new(this.editor).w(160).h(60))
+            .child(
+              Slider.new(this.slider)
+                .axis("horizontal")
+                .w(120)
+                .child(
+                  SliderTrack.new(this.slider)
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .h(20)
+                    .child(
+                      SliderIndicator.new(this.slider)
+                        .relative()
+                        .w_full()
+                        .h(6)
+                        .bg("#334155")
+                        .range_style((fill) => fill.bg("#2563eb"))
+                        .child(SliderThumb.new(this.slider).id("ks-thumb").start(false).size(12).bg("#38bdf8")),
+                    ),
+                ),
+            )
+            .child(
+              OtpInput.new(this.otp)
+                .flex()
+                .gap(4)
+                .cell_style((cell) => cell.size(20).border_1().border_color("#334155"))
+                .cell_active_style((cell) => cell.border_color("#38bdf8"))
+                .caret_style((caret) => caret.w(1).h(12).bg("#f8fafc")),
+            ),
+        )
+        // Resizable panels (horizontal & vertical)
+        .child(
+          h_resizable("ks-hres")
+            .h(60)
+            .on_resize((_sizes, cx) => cx.notify())
+            .child(resizable_panel().size_range(40, 400).child(div().child("Left")))
+            .child(
+              resizable_panel().child(
+                v_resizable("ks-vres")
+                  .size_full()
+                  .child(resizable_panel().child(div().child("Top")))
+                  .child(resizable_panel().child(div().child("Bottom"))),
+              ),
+            ),
+        )
+        // Lists: list, uniform_list, v_virtual_list, h_virtual_list
+        .child(
+          h_flex()
+            .h(60)
+            .gap(4)
+            .child(
+              list(
+                "ks-list",
+                3,
+                (i) => `l-${i}`,
+                (i) => div().h(18).child(`L${i}`),
               )
-              .child(div().toggle_zoom(group).child("z")),
-          )
-          .empty_group(() => div().child("empty"))
-          .drop_indicator(() => div().bg("#38bdf8"))
-          .dock((dock) =>
-            v_flex()
-              .size_full()
-              .child(div().toggle_dock(dock).child("toggle"))
-              .child(div().resize_dock(dock).h(2))
-              .child(dock_content()),
-          ),
-      );
+                .w(100)
+                .h(60)
+                .on_item_click((_key, cx) => cx.notify())
+                .on_item_secondary_click((_key, _ev, cx) => cx.notify()),
+            )
+            .child(
+              uniform_list(
+                "ks-ulist",
+                3,
+                (i) => `u-${i}`,
+                (range) => {
+                  const items = [];
+                  for (let i = range.start; i < range.end; i++) {
+                    items.push(div().h(18).child(`U${i}`));
+                  }
+                  return items;
+                },
+              )
+                .with_item_to_measure_index(0)
+                .w(100)
+                .h(60),
+            )
+            .child(
+              v_virtual_list(
+                "ks-vlist",
+                4,
+                18,
+                (i) => `v-${i}`,
+                (range) => {
+                  const items = [];
+                  for (let i = range.start; i < range.end; i++) {
+                    items.push(div().h(18).child(`V${i}`));
+                  }
+                  return items;
+                },
+              )
+                .track_scroll(this.vListHandle)
+                .w(100)
+                .h(60),
+            )
+            .child(
+              h_virtual_list(
+                "ks-hlist",
+                4,
+                40,
+                (i) => `h-${i}`,
+                (range) => {
+                  const items = [];
+                  for (let i = range.start; i < range.end; i++) {
+                    items.push(div().w(40).h(20).child(`H${i}`));
+                  }
+                  return items;
+                },
+              )
+                .w(160)
+                .h(60),
+            ),
+        )
+        // Dialog confirm/dismiss handler wiring & DockArea (with dock chrome commands)
+        .child(
+          div()
+            .id("ks-confirm-wire")
+            .h(16)
+            .on_confirm((_ev, cx) => cx.notify())
+            .on_dismiss((_ev, cx) => cx.notify())
+            .child(`events:${this.events.join(",")}`),
+        )
+        .child(
+          dock_area(this.dock)
+            .w(400)
+            .h(120)
+            .tab_bar((group) =>
+              h_flex()
+                .h(20)
+                .drop_tab(group)
+                .children(
+                  group.tabs.map((tab, idx) =>
+                    h_flex()
+                      .child(div().select_tab(group, idx).drag_tab(group, idx).child(tab.name))
+                      .child(div().close_panel(group, tab.id).child("x")),
+                  ),
+                )
+                .child(div().toggle_zoom(group).child("z")),
+            )
+            .empty_group(() => div().child("empty"))
+            .drop_indicator(() => div().bg("#38bdf8"))
+            .dock((dock) =>
+              v_flex()
+                .size_full()
+                .child(div().toggle_dock(dock).child("toggle"))
+                .child(div().resize_dock(dock).h(2))
+                .child(dock_content()),
+            ),
+        )
+    );
   }
 }

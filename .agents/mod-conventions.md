@@ -23,7 +23,7 @@ Use each callback's own `cx`. Guard helper launches and writes in `init()` with
 
 ## Mod API Lock
 
-Follow the [repository approval rules](../AGENTS.md) before expanding shared APIs.
+Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
 Keep the `herdr` exports in [the Rust bridge](../src/mods.rs) in sync with
 [herdr.d.ts](../defaults/herdr.d.ts). The [shell generator](../crates/herdr-shell/src/typings.rs)
 produces `gpui-kit.d.ts`. Regenerate the lock snapshots rather than editing them.
@@ -32,6 +32,6 @@ produces `gpui-kit.d.ts`. Regenerate the lock snapshots rather than editing them
   diff in the PR. The [Rust check](../tests/api_lock.rs) compares both declarations
   with that lock. The [TypeScript check](../scripts/api-lock.test.ts) tests
   compatibility against the [released floor](../api/released/).
-- A breaking change needs Can's explicit OK before `just api-bless` and landing.
-  Only Can releases. Before tagging, run `just api-bless` to advance the floor
-  for shipped additions; `just pre-release` fails if the floor lags the lock.
+- Breaking changes require explicit maintainer approval. Don't run `just api-bless`
+  during development: it advances the released floor. See the separate
+  [upstream release rules](knowledge/releases.md).

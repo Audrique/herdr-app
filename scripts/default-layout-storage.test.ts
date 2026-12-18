@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
   const url = new URL("../defaults/mods/" + mod + "/" + file, import.meta.url);
-  const source = (await readFile(url, "utf8")).replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
+  const source = (await readFile(url, "utf8")).replace(/^import [^;]+;/gm, "").replace(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), source + "\nreturn " + name)(...Object.values(bindings));
 }
 
@@ -15,30 +15,55 @@ async function harness() {
   const after = new Map<number, ((context: unknown) => void)[]>();
   const delay = Promise.withResolvers<void>();
   const globals = {
-    View: class {}, checking: () => false, props: () => null, ScrollHandle: { new: () => ({}) },
+    View: class {},
+    checking: () => false,
+    props: () => null,
+    ScrollHandle: { new: () => ({}) },
     localStorage: {
       getItem: (key: string) => data.get(key),
       setItem: (key: string, value: string) => data.set(key, value),
     },
     run: (...args: unknown[]) => actions.push(args),
-    hc: async (args: string[]) => { labels.push(args); await delay.promise; return { code: 0 }; },
+    hc: async (args: string[]) => {
+      labels.push(args);
+      await delay.promise;
+      return { code: 0 };
+    },
   };
   const cx = {
     notify() {},
-    spawn(fn: (context: unknown) => Promise<void>) { tasks.push(fn(cx)); },
+    spawn(fn: (context: unknown) => Promise<void>) {
+      tasks.push(fn(cx));
+    },
     timer: {
       every() {},
-      after(ms: number, fn: (context: unknown) => void) { after.set(ms, [...(after.get(ms) ?? []), fn]); },
+      after(ms: number, fn: (context: unknown) => void) {
+        after.set(ms, [...(after.get(ms) ?? []), fn]);
+      },
     },
   };
   const AgentList = await load("sheet-side", "agents.js", "AgentList", globals);
   const Tabs = await load("sheet-tabs", "main.js", "Tabs", globals);
   return {
-    data, labels, actions, cx, release: delay.resolve,
+    data,
+    labels,
+    actions,
+    cx,
+    release: delay.resolve,
     agents: () => new AgentList(cx, true),
-    tabs() { const view = new Tabs(); view.init(); return view; },
-    expire(ms: number) { const callbacks = after.get(ms) ?? []; after.delete(ms); for (const call of callbacks) call(cx); },
-    async settled() { await Promise.all(tasks.splice(0)); },
+    tabs() {
+      const view = new Tabs();
+      view.init();
+      return view;
+    },
+    expire(ms: number) {
+      const callbacks = after.get(ms) ?? [];
+      after.delete(ms);
+      for (const call of callbacks) call(cx);
+    },
+    async settled() {
+      await Promise.all(tasks.splice(0));
+    },
   };
 }
 
@@ -91,7 +116,10 @@ test("expiring optimistic feedback cannot drop an unpin queued behind a slow pin
   expect(h.labels).toEqual([["label", "cloud/t1", "herdr.pinned=1"]]);
   h.release();
   await h.settled();
-  expect(h.labels).toEqual([["label", "cloud/t1", "herdr.pinned=1"], ["label", "cloud/t1", "herdr.pinned="]]);
+  expect(h.labels).toEqual([
+    ["label", "cloud/t1", "herdr.pinned=1"],
+    ["label", "cloud/t1", "herdr.pinned="],
+  ]);
 });
 
 test("a click after feedback expires follows the pin state shown by the row", async () => {
@@ -103,5 +131,8 @@ test("a click after feedback expires follows the pin state shown by the row", as
   list.togglePin(agent, h.cx);
   h.release();
   await h.settled();
-  expect(h.labels).toEqual([["label", "cloud/t1", "herdr.pinned="], ["label", "cloud/t1", "herdr.pinned="]]);
+  expect(h.labels).toEqual([
+    ["label", "cloud/t1", "herdr.pinned="],
+    ["label", "cloud/t1", "herdr.pinned="],
+  ]);
 });

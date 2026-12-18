@@ -3,12 +3,21 @@ import { readFile } from "node:fs/promises";
 
 async function harness(mod: string, values: Record<string, string>) {
   const source = (await readFile(new URL(`../defaults/mods/${mod}/main.js`, import.meta.url), "utf8"))
-    .replace(/^import .*;\n/gm, "").replace(/export default class (\w+)/, "class $1").replace(/^export /gm, "");
+    .replace(/^import [^;]+;/gm, "")
+    .replace(/export default class (\w+)/, "class $1")
+    .replace(/^export /gm, "");
   const name = { agents: "Agents", spaces: "Spaces", tabs: "Tabs" }[mod]!;
   const data = new Map(Object.entries(values));
   const globals = {
-    View: class {}, props: () => ({}), spaces: () => [], ScrollHandle: { new: () => ({}) },
-    localStorage: { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value), removeItem: (key: string) => data.delete(key) },
+    View: class {},
+    props: () => ({}),
+    spaces: () => [],
+    ScrollHandle: { new: () => ({}) },
+    localStorage: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+      removeItem: (key: string) => data.delete(key),
+    },
   };
   const Mod = new Function(...Object.keys(globals), `${source}; return ${name};`)(...Object.values(globals));
   const view = new Mod();
@@ -54,7 +63,10 @@ test("valid saved state is retained and reconnects are ready to retry", async ()
   const { view: agents } = await harness("agents", { changed: '{"t1":{"s":"idle","at":123}}', pins: '["cloud/t1"]' });
   expect(agents.changed).toEqual({ t1: { s: "idle", at: 123 } });
   expect(agents.pendingPins).toEqual(["cloud/t1"]);
-  const { view: spaces } = await harness("spaces", { "machines.reconnecting": '{"cloud":{"busy":true,"removed":true}}', "machines.folded": '["cloud"]' });
+  const { view: spaces } = await harness("spaces", {
+    "machines.reconnecting": '{"cloud":{"busy":true,"removed":true}}',
+    "machines.folded": '["cloud"]',
+  });
   expect(spaces.reconnecting).toEqual({ cloud: { busy: false, removed: true } });
   expect([...spaces.folded]).toEqual(["cloud"]);
   const { view: tabs } = await harness("tabs", { panels: '{"s1":"files"}' });
