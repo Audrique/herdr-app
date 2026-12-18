@@ -9,6 +9,12 @@ Mods can also run programs on connected machines.
 There is no permission prompt for each program or network request. Read a mod before installing it, and treat it like a shell script you would run yourself.
 Layouts can load mods. Check those references too.
 
+A saved Space's optional [`beforeSession` script](desktop.md#run-commands-before-a-session)
+is also trusted code. Review `spaces.json` and the selected checkout. A command
+such as `direnv allow` grants trust to code from the checkout, not just to the
+text in the Space settings. No such approval ships as a default. Avoid secrets
+in command text, process arguments and diagnostic output.
+
 ## What stays on disk
 
 The default app home is `~/.config/herdr-app`, including on macOS and Windows (under your user home).

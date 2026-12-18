@@ -9,6 +9,7 @@ source scripts/desktop-ui/keyboard.sh
 source scripts/desktop-ui/close.sh
 source scripts/desktop-ui/spaces.sh
 source scripts/desktop-ui/space-forms.sh
+source scripts/desktop-ui/session-setup.sh
 source scripts/desktop-ui/input-safety.sh
 source scripts/desktop-ui/popup-fixes.sh
 source scripts/desktop-ui/upgrade.sh
@@ -221,6 +222,7 @@ input_ready
 case $suite in
   spaces) test_spaces ;;
   space-forms) test_space_forms ;;
+  session-setup) test_session_setup ;;
   input-safety) test_input_safety ;;
   popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;

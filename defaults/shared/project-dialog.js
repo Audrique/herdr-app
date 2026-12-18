@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, Scrollbar } from "gpui-base";
-import { checking, closeOverlay, home, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
+import { checking, closeOverlay, exec, home, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import {
   agents,
   claudeModels,
@@ -35,10 +35,31 @@ function suggestName(project, branches = []) {
   return `${prefix}-${n}`;
 }
 
-async function launchSession(project, name, review) {
+async function launchSession(project, name, review, raw, onSetup) {
   const root = directory(project?.folder);
   const tabs = project && startupTabs(project);
+  const script = project?.beforeSession;
+  const checkPlan = async () => {
+    if ((await readProjects()).raw !== raw) throw new Error("spaces.json changed; reopen New session");
+  };
+  if (script) await checkPlan();
   const folder = project?.worktree ? await createWorktree(root, name, project.base, review) : root;
+  if (script) {
+    onSetup();
+    try {
+      // Worktrunk may take minutes. Never run a stale plan, and never splice
+      // a branch, session name or checkout path into shell source.
+      if (project.worktree) await checkPlan();
+      const { code, stderr, stdout } = await exec("/bin/sh", ["-ec", "--", script], { cwd: folder, timeout: 600000 });
+      if (code !== 0) {
+        const detail = (stderr.trim() || stdout.trim()).slice(-500);
+        throw new Error(`exit ${code}${detail ? `: ${detail}` : ""}`);
+      }
+    } catch (error) {
+      const kept = project.worktree ? " Worktree kept; inspect it before retrying." : "";
+      throw new Error(`Setup failed in ${folder}: ${error.message ?? error}.${kept}`);
+    }
+  }
   // run() only queues the launch. Keep the requested header for Edit and retry
   // until the sidebar sees the new session, including launches from hover.
   setShared("nix-whistle.project", root);
@@ -70,6 +91,10 @@ export default class ProjectDialog extends View {
         if (this.projects) this.activate(key, cx);
       });
     }
+    this.inputs.beforeSession = TextareaState.new({
+      placeholder: "Optional shell script · runs in the session folder",
+      rows: 3,
+    });
     this.keys = new DialogKeys(cx, this.remove ? (this.target ? "save" : "space") : "name", this.inputs, () => {
       this.menu = null;
     });
@@ -171,6 +196,7 @@ export default class ProjectDialog extends View {
     this.inputs.prefix.set_value(project?.sessionPrefix ?? "");
     this.inputs.folder.set_value(project?.folder ?? "");
     this.inputs.model.set_value(project?.model ?? "");
+    this.inputs.beforeSession.set_value(project?.beforeSession ?? "");
     this.error = null;
   }
 
@@ -190,6 +216,7 @@ export default class ProjectDialog extends View {
         keys.push("startup");
         if (this.startup !== "shell") keys.push("agent", "model");
       }
+      keys.push("beforeSession");
     }
     return keys;
   }
@@ -235,7 +262,13 @@ export default class ProjectDialog extends View {
     const choices = this.options(key);
     if (!choices) {
       if (this.session) return this.save(cx);
-      const next = { name: "folder", folder: "prefix", prefix: "worktree", model: "save" }[key];
+      const next = {
+        name: "folder",
+        folder: "prefix",
+        prefix: "worktree",
+        model: "beforeSession",
+        beforeSession: "save",
+      }[key];
       if (this.typing && this.inputs[next]) return this.inputs[next].focus();
       return this.move(next, cx);
     }
@@ -297,12 +330,18 @@ export default class ProjectDialog extends View {
           if (name !== session.name) run("space.rename", { id: session.id, name });
         } else if (this.session) {
           if (!name) throw new Error(this.worktree ? "Enter a new branch name" : "Enter a session name");
-          await launchSession(this.projects[this.index], name, review);
+          await launchSession(this.projects[this.index], name, review, this.raw, () => {
+            this.review = null;
+            this.settingUp = true;
+            this.move("save", cx);
+          });
         } else {
           const next = [...this.projects];
           const project = { ...next[this.index], name, folder: this.inputs.folder.value().trim() };
           project.sessionPrefix = this.inputs.prefix.value().trim() || undefined;
           project.worktree = this.worktree || undefined;
+          const script = this.inputs.beforeSession.value();
+          project.beforeSession = script.trim() ? script : undefined;
           if (!project.tabs) {
             project.startup = this.startup === "shell" ? undefined : this.startup;
             project.agent = project.startup ? this.agent : undefined;
@@ -321,6 +360,7 @@ export default class ProjectDialog extends View {
         closeOverlay(props().overlay);
       } catch (error) {
         this.busy = false;
+        this.settingUp = false;
         if (error instanceof ApprovalRequired) {
           this.review = error;
           this.move("back", cx);
@@ -398,6 +438,7 @@ export default class ProjectDialog extends View {
         startup: "Open with",
         agent: "Harness",
         model: "Model",
+        beforeSession: "Before session",
       };
       const defaultModel = this.agent === "pi" ? this.piDefault : `${agents[this.agent]} default`;
       if (this.rename)
@@ -412,6 +453,7 @@ export default class ProjectDialog extends View {
           div()
             .text_color(t.muted)
             .truncate()
+            .tooltip(directory(current.folder))
             .child(`${current.name} · ${directory(current.folder)}`),
         );
       const fields = this.fields();
@@ -419,7 +461,8 @@ export default class ProjectDialog extends View {
       if (at >= 0) {
         // Choices are direct children too: a single viewport reveals the actual
         // focused row even when the window is shorter than the full menu.
-        const index = at + Number(this.rename || (this.session && !!current)) + (this.menu ? this.menu.at + 1 : 0);
+        // In session forms the only field is Name/Branch; reveal its folder too.
+        const index = at + (this.menu ? this.menu.at + 1 : 0);
         const focus = `${this.field}:${index}:${this.typing}`;
         if (this.revealed !== focus) this.scroll.scroll_to_item(index);
         this.revealed = focus;
@@ -477,6 +520,8 @@ export default class ProjectDialog extends View {
               .child(div().flex_1().truncate().child(label))
               .child(svg("mods/workspace-chrome/chevron-down.svg").size(12)),
           );
+        } else if (key === "beforeSession") {
+          row.child(outline(key)(Textarea.new(this.inputs[key]).flex_1().min_w(0).h(78).px(10).py(6)));
         } else row.child(outline(key)(Input.new(this.inputs[key]).flex_1().min_w(0).h(34).px(10).items_center()));
         body.child(row);
         if (key === this.field && this.menu) {
@@ -508,6 +553,15 @@ export default class ProjectDialog extends View {
       if (!loading && !this.menu && !this.remove) {
         if (this.rename) body.child("Clear the name to use the automatic label. The folder and branch stay unchanged.");
         if (this.worktree && this.session) body.child(`New branch from ${current.base ?? "the default branch"}`);
+        if (this.session && current?.beforeSession) {
+          body.child(
+            div()
+              .flex_none()
+              .text_color(t.muted)
+              .child(`Before session · sh -e in ${this.worktree ? "the new worktree" : "this folder"}`),
+          );
+          body.child(div().flex_none().p(8).rounded(6).bg(t.raised).child(current.beforeSession));
+        }
         if (current?.tabs) body.child("Custom tabs · spaces.json");
         else if (this.startup !== "shell")
           body.child(
@@ -526,10 +580,17 @@ export default class ProjectDialog extends View {
           );
       }
       if (this.remove) body.child("Only the space entry will be removed. Sessions and files stay.");
-      if (this.projects)
+      if (this.projects) {
+        const saveLabel =
+          this.rename || this.action === "Edit"
+            ? "Save"
+            : this.session && current?.beforeSession
+              ? "Run & start"
+              : this.action;
         footer
           .child(button("cancel", "Cancel", () => closeOverlay(props().overlay)))
-          .child(button("save", this.rename || this.action === "Edit" ? "Save" : this.action, (cx) => this.save(cx)));
+          .child(button("save", saveLabel, (cx) => this.save(cx)));
+      }
     }
     const hint = this.typing
       ? "Esc  Move"
@@ -540,11 +601,13 @@ export default class ProjectDialog extends View {
       ? "Loading…"
       : !this.projects
         ? "Esc  Close"
-        : this.busy
-          ? this.session && this.worktree
-            ? "Creating worktree…"
-            : "Saving…"
-          : hint;
+        : this.settingUp
+          ? "Running setup…"
+          : this.busy
+            ? this.session && this.worktree
+              ? "Creating worktree…"
+              : "Saving…"
+            : hint;
     if (!this.projects && this.error)
       footer.child(
         button("close", "Close", () => closeOverlay(props().overlay))

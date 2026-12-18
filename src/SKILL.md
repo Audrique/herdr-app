@@ -166,7 +166,10 @@ shows recent management changes; `app.undo` is interactive only.
 
 On this fork a saved Space is a local folder in `spaces.json`; a **session**
 is the native space addressed by `space.*` and `herdr.space`. An ordinary
-`space.new` doesn't apply saved startup or create a worktree. Explicit local
+`space.new` doesn't apply saved startup or create a worktree. Only the saved
+Space's New session flow runs its optional `beforeSession` shell script after
+checkout and before any panes. Setup failure can leave a worktree even when
+`ls` shows no session. Don't retry blindly or grant `direnv` trust. Explicit local
 startup accepts `project` (saved root), `folder` (checkout), `machine: ""`
 and `tabs` such as `[{"name":"Edit","panes":[[],["nvim","."]]}]`. Each
 pane uses literal argv or `[]` for a shell. Review commands and checkout setup

@@ -82,6 +82,7 @@ just test-ui                              # rebuild and run every suite
 just test-ui --first-session              # Welcome through the first split
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus
+just test-ui --session-setup --spaces    # setup failures, retry and real worktree startup
 ```
 
 Each suite starts its own authenticated Xvfb display, app home and Core. The
@@ -93,6 +94,9 @@ that directory when done. For a test-script-only change, `scripts/test-desktop-u
 accepts the same options and skips the rebuild. The
 Spaces suite also requires a recent external `wt` with JSON approvals and hook
 inspection. It uses a temporary Git repository, not your project's hooks.
+The [session setup checks](scripts/desktop-ui/session-setup.sh) use real
+`/bin/sh`; the [worktree check](scripts/desktop-ui/spaces.sh) uses a private
+stand-in for `direnv`, never a real `.envrc` approval.
 
 `scripts/test-desktop-ui --help` lists the suites. The optional
 `--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked

@@ -90,6 +90,48 @@ commands before launching sessions from a changed file. If a later pane fails,
 Herdr reports its tab and pane number and leaves earlier panes running. Check
 those panes before retrying so you don't run a startup command twice.
 
+### Run commands before a session
+
+In **Create Space** or **Edit Space**, put an optional shell script in
+**Before session**. From Name, use **Ctrl+Space G k i** to edit it. Enter adds
+a line. Use **Ctrl+Space G Enter** to save. Clear the field to disable it.
+Saving, editing and reopening Desktop do not run the script.
+
+For example, if you trust every checkout of this project and want to grant
+`direnv` approval there, set the field to `direnv allow`. The equivalent
+entry in your personal `spaces.json` is:
+
+```json
+{
+  "name": "Website",
+  "folder": "~/website",
+  "worktree": true,
+  "beforeSession": "direnv allow"
+}
+```
+
+Use **s**, select a saved Space, then **n**. Review the script in New session.
+**Run & start** (or Enter from Name/Branch) runs it **once**, not once per pane.
+For **New worktree**, Desktop first waits for Worktrunk and verifies the checkout,
+then runs the script there. For **Same folder**, it runs in the saved folder.
+Only after success does Desktop start the shell, agent or custom tabs. Native
+**Ctrl+Shift+N**, Go to → New session, `space.new` and adding tabs or splits
+bypass these saved settings.
+
+- Desktop uses non-interactive `/bin/sh -e` with its environment, no stdin and
+  a ten-minute timeout. Use newlines for multiple commands (`\n` in JSON).
+  Keep them in the foreground. An unsuccessful exit blocks **all** panes;
+  inspect the error and any files left behind before retrying. An already
+  created branch and worktree are **not** removed or reused automatically.
+- No command is enabled by default. `direnv allow` trusts the checkout's
+  `.envrc` and code it loads, which may differ by branch. Leave it out for
+  untrusted code. It does **not** import variables into subsequent processes:
+  shell hooks or an explicit `direnv exec . …` launcher handle that. Use the
+  latter in a pane's `argv` if a directly launched agent needs the environment.
+- Review scripts as code and keep secrets out of them. A script runs with your
+  access, not in a sandbox. Worktrunk approvals are separate; don't duplicate
+  setup you already run in a blocking hook.
+
 ### One worktree per session
 
 Select **New worktree** in Create or Edit Space (`"worktree": true` in JSON).

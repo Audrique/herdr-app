@@ -13,9 +13,13 @@ are native spaces (`space.*` commands and `herdr.space` labels). `spaces.json`
 is an optional array, e.g. `[{"name":"Web","folder":"~/web","sessionPrefix":"web"}]`.
 Use Create/Edit Space in the palette. Choose an existing folder; no launcher
 is required for Shell. In `just dev`, `~` is the disposable home. The list stores no live terminals. Review
-`startup`, `agent`, `model`, `worktree`, `base` and especially explicit `tabs`
-before starting a session: these can run commands and Worktrunk hooks. Never
-approve a project's commands for the person. A project can pass its root as
+`startup`, `agent`, `model`, `worktree`, `base`, `beforeSession` and explicit
+`tabs` before starting a session: these can run commands and Worktrunk hooks.
+**Before session** is an optional shell script string. New session from the
+saved Space runs it once with `/bin/sh -e` in the final folder after Worktrunk
+and before any pane. Failure blocks startup but keeps the checkout. Native
+`space.new` bypasses this. Never add trust commands like `direnv allow` or
+approve a project's hooks without explicit permission. A project can pass its root as
 `project`, its checkout as `folder`, `machine: ""` and `tabs` such as
 `[{"name":"Code","panes":[[],["nvim","."]]}]` to `space.new`. Each pane uses
 literal argv or `[]` for a shell. `spaces()` reports `project` even in a worktree.
