@@ -2,7 +2,7 @@
 // Reads keys.json through keys(); edit keys.json to change any of them.
 
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
 
@@ -95,6 +95,7 @@ export default class Help extends View {
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
       this.at = 0;
+      this.scroll.scroll_to_item(0);
       cx.notify();
     });
     this.at = 0;
@@ -122,7 +123,7 @@ export default class Help extends View {
     const lines = groups.flatMap(([name, rows]) => [name, ...rows]);
     return this.keys
       .bind(v_flex().id("help"), (key, cx) => {
-        if (this.keys.typing || (key !== "up" && key !== "down")) return;
+        if (this.keys.typing || !listMotion(key)) return;
         this.at = listIndex(this.at, key, lines.length);
         this.scroll.scroll_to_item(this.at);
         cx.notify();

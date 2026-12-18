@@ -491,8 +491,19 @@ export class SpaceList {
     const groups = groupSessions(shared("nix-whistle.projects") ?? [], this.ordered(sp, ms));
     const active = sp.find((s) => s.active);
     const selectedProject = shared("nix-whistle.project");
-    const project = selectedProject ?? groups.find((g) => g.folded && g.sessions.some((r) => r.w.active))?.path;
-    if (this.managed && project && !selectedProject) setShared("nix-whistle.project", project);
+    const group = groups.find((g) => g.sessions.some((r) => r.w.active));
+    let project = selectedProject;
+    // A new row can be delayed by checkout discovery. Follow it only when
+    // visible, and don't steal a header the user has since selected elsewhere.
+    if (active && group) {
+      if (this.activeRow?.id !== active.id && project === group.path) project = null;
+      if (!project && group.folded) project = group.path;
+      this.activeRow = { id: active.id, path: group.path };
+    } else if (!active && !project) {
+      project = groups.find((g) => g.path === this.activeRow?.path)?.path ?? groups[0]?.path ?? null;
+      this.activeRow = null;
+    }
+    if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
     const outline = fieldOutline(props()?.selectionField, project ?? active?.id);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
     const draw = (r) => {
@@ -734,7 +745,7 @@ export class SpaceList {
               .w(RAIL_CELL)
               .rounded(6)
               .justify_center()
-              .tooltip(`New space on ${m ?? "this computer"}`)
+              .tooltip(`New session on ${m ?? "this computer"}`)
               .child(
                 h_flex()
                   .size(18)
@@ -746,7 +757,9 @@ export class SpaceList {
                   .child(svg("mods/workspace-chrome/plus.svg").size(10)),
               ),
           )
-          .when(!collapsed, (el) => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
+          .when(!collapsed, (el) =>
+            el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New session there"),
+          );
         const headRepresentsActive =
           active &&
           (active.machine ?? null) === m &&

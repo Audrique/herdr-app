@@ -27,15 +27,27 @@ export function dialogOutline(el, typing = false) {
 
 const directions = { h: "left", j: "down", k: "up", l: "right" };
 
-export function dialogKey({ key, modifiers: m, is_held }, typing = false) {
-  if (m.control || m.alt || m.platform || m.function || (m.shift && key !== "tab")) return;
-  if (is_held && (key === "enter" || key === "i")) return;
+export function dialogKey({ key, key_char, modifiers: m = {}, is_held }, typing = false) {
+  if (m.control || m.alt || m.platform || m.function) return;
   if (key === "tab") return m.shift ? "previous" : "next";
-  if (key.length === 1) return !typing && managed() ? (directions[key] ?? key) : undefined;
-  return key;
+  if (is_held && (key === "enter" || key === "i")) return;
+  if (key.length !== 1) return m.shift ? undefined : key;
+  if (typing || !managed()) return;
+  // GPUI reports shifted punctuation in key_char, not necessarily in key.
+  const char = key_char || (m.shift ? key.toUpperCase() : key);
+  if (char === "G") return "last";
+  if (char === "0" || char === "^") return "row-start";
+  if (char === "$") return "row-end";
+  if (!m.shift) return directions[key] ?? key;
+}
+
+export function listMotion(key) {
+  return ["up", "down", "first", "last", "row-start", "row-end"].includes(key);
 }
 
 export function listIndex(at, key, count) {
+  if (key === "first" || key === "row-start") return 0;
+  if (key === "last" || key === "row-end") return Math.max(0, count - 1);
   const delta = key === "up" ? -1 : key === "down" ? 1 : 0;
   return Math.max(0, Math.min(count - 1, at + delta));
 }
@@ -46,6 +58,10 @@ export function neighbor(rows, field, key) {
   const y = rows.findIndex((row) => row.includes(field));
   if (y < 0) return field;
   const row = rows[y];
+  if (key === "first") return rows[0][0];
+  if (key === "last") return rows.at(-1).at(-1);
+  if (key === "row-start") return row[0];
+  if (key === "row-end") return row.at(-1);
   if (key === "next" || key === "previous") {
     const fields = rows.flat();
     const step = key === "next" ? 1 : -1;
@@ -69,6 +85,7 @@ export class DialogKeys {
       input.on("focus", (_e, cx) => {
         this.field = name;
         this.typing = true;
+        this.pendingG = false;
         onFocus?.(name);
         cx.notify();
       });
@@ -85,6 +102,7 @@ export class DialogKeys {
   }
 
   move(field, cx) {
+    this.pendingG = false;
     this.field = field;
     this.typing = false;
     this.handle.focus();
@@ -108,7 +126,17 @@ export class DialogKeys {
           .on_action("dialog.previous", traverse("previous")),
       )
       .on_key_down((e, cx) => {
-        const key = dialogKey(e, this.typing);
+        let key = dialogKey(e, this.typing);
+        if (key === "g") {
+          cx.stop_propagation();
+          if (e.is_held) return;
+          if (!this.pendingG) {
+            this.pendingG = true;
+            return;
+          }
+          key = "first";
+        }
+        this.pendingG = false;
         if (key === "i" && this.inputs[this.field] && editable()) {
           this.inputs[this.field].focus();
           cx.stop_propagation();

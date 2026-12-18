@@ -25,9 +25,14 @@ def outline(name, mode, span=440):
 
 top = outline("palette-type", "type")
 first = outline("palette-first", "whistle")
-assert top < first < outline("palette-next", "whistle")
+second = outline("palette-next", "whistle")
+assert top < first < second
+assert second < outline("palette-last", "whistle") == outline("palette-end", "whistle")
+assert top < outline("palette-top", "whistle") == outline("palette-start", "whistle") < second
 assert top == outline("palette-empty", "whistle") == outline("palette-edit", "type")
+assert outline("help-filtered", "whistle") == outline("help-first", "whistle") < outline("help-last", "whistle")
 assert outline("picker-type", "type") < outline("picker-row", "whistle")
+assert outline("picker-empty-type", "type") == outline("picker-empty-normal", "whistle")
 outline("confirm-cancel", "whistle", 45)
 assert outline("find-type", "type", 200) == outline("find-edit", "type", 200)
 outline("find-arrow", "whistle", 16)

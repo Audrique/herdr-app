@@ -265,6 +265,7 @@ pub struct TerminalView {
     search_open: bool,
     search_nav: FocusHandle,
     search_control: Option<usize>,
+    search_pending_g: bool,
     pub(crate) search_outline: Option<(f32, crate::layout::SelectionOutline)>,
     /// Restore the last keyboard target when returning to this pane.
     search_keys: bool,
@@ -538,6 +539,7 @@ impl TerminalView {
             search_open: false,
             search_nav: cx.focus_handle(),
             search_control: None,
+            search_pending_g: false,
             search_outline: None,
             search_keys: false,
             search_query: String::new(),
@@ -1338,6 +1340,7 @@ impl TerminalView {
                 InputEvent::Focus => {
                     this.search_keys = true;
                     this.search_control = None;
+                    this.search_pending_g = false;
                     cx.notify();
                 }
                 _ => {}
@@ -1373,6 +1376,7 @@ impl TerminalView {
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = false;
         self.search_control = None;
+        self.search_pending_g = false;
         self.pending_search_nav = None;
         self.search_task.take();
         self.grid.borrow_mut().vt.clear_search();
@@ -1460,9 +1464,25 @@ impl TerminalView {
             return;
         }
         if self.search_nav.is_focused(window) {
-            if ev.keystroke.modifiers == Modifiers::default() {
+            let stroke = &ev.keystroke;
+            let plain = stroke.modifiers == Modifiers::default();
+            let shifted = stroke.modifiers
+                == (Modifiers {
+                    shift: true,
+                    ..Default::default()
+                });
+            let key = stroke.key_char.as_deref().unwrap_or(&stroke.key);
+            let pending = std::mem::take(&mut self.search_pending_g);
+            if (plain || shifted) && matches!(key, "$" | "G") {
+                self.search_control = Some(3);
+            } else if (plain || shifted) && matches!(key, "0" | "^") {
+                self.search_control = Some(0);
+            } else if plain {
                 let at = self.search_control.unwrap_or_default();
-                match ev.keystroke.key.as_str() {
+                match stroke.key.as_str() {
+                    "g" if ev.is_held => self.search_pending_g = pending,
+                    "g" if pending => self.search_control = Some(0),
+                    "g" => self.search_pending_g = true,
                     "h" | "left" => self.search_control = Some(at.saturating_sub(1)),
                     "l" | "right" => self.search_control = Some((at + 1).min(3)),
                     "i" if at == 0 && !ev.is_held => self.focus_search_input(window, cx),
@@ -1472,8 +1492,8 @@ impl TerminalView {
                     "j" | "down" => self.queue_search_navigation(true, cx),
                     _ => {}
                 }
-                cx.notify();
             }
+            cx.notify();
             cx.stop_propagation();
             return;
         }
@@ -4422,6 +4442,7 @@ impl Render for TerminalView {
                             "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
                         ) && crate::mods::whistle_owner().is_some()
                         {
+                            this.search_pending_g = false;
                             this.search_control.get_or_insert(0);
                             this.search_nav.focus(window, cx);
                             cx.notify();

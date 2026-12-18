@@ -78,7 +78,7 @@ function items(p, git) {
       ];
     default:
       return [
-        ["New space", "space.new", {}],
+        ["New session", "space.new", {}],
         ["Keybinds", "app.help", {}],
         ["Theme: graphite", "app.theme", { name: "graphite" }],
         ["Theme: ink", "app.theme", { name: "ink" }],

@@ -11,7 +11,8 @@ or replaces it; put lasting notes about this machine's setup there.
 On the main layout a **Space** is a saved local folder and its **sessions**
 are native spaces (`space.*` commands and `herdr.space` labels). `spaces.json`
 is an optional array, e.g. `[{"name":"Web","folder":"~/web","sessionPrefix":"web"}]`.
-Use Create/Edit Space in the palette. The list stores no live terminals. Review
+Use Create/Edit Space in the palette. Choose an existing folder; no launcher
+is required for Shell. In `just dev`, `~` is the disposable home. The list stores no live terminals. Review
 `startup`, `agent`, `model`, `worktree`, `base` and especially explicit `tabs`
 before starting a session: these can run commands and Worktrunk hooks. Never
 approve a project's commands for the person. A project can pass its root as
@@ -24,7 +25,9 @@ to typing. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and Utilities. Use
 `h/j/k/l` to move, `Tab` to fold a Space, `e` to edit the targeted Space or
 session, `n` to create, `x` to close. Agent close includes placed descendants.
 Interactive session, tab and pane closes ask first. A popup owns its own mode
-and outline. Ctrl+Z in Whistle undoes an available management change, not work
+and outline. In popup Whistle, `gg`/`G` jump to the first/last choice;
+`0`/`$` jump to the ends of the current row or list. In TYPE these are text.
+Ctrl+Z in Whistle undoes an available management change, not work
 or processes. Ctrl+Shift+Z shows history. `content.pane.selection_outline`
 sets mode colors for a positive-width border. Keep `nix-whistle` and
 `nix-whistle-ui` separate from user-installed copies. Managed add-ons update
@@ -129,8 +132,8 @@ If `shared.json` is invalid, Herdr logs a warning and keeps it as
 Every layout shows the same world; a layout may show less, never a
 different one. Each machine keeps its spaces, tabs and splits in its core's
 `herdr-app` document. Connected screens share that layout and live terminals,
-not their focus, zoom or attention. Use commands to change structure; there
-is no `spaces.json`. On simultaneous edits the newest accepted document wins
+not their focus, zoom or attention. Use commands to change structure;
+`spaces.json` stores saved folders, not the live layout. On simultaneous edits the newest accepted document wins
 (no merging); structural commands fail while that machine's layout is unavailable.
 Mod pane props are stored as given, never machine-qualified. Space order is local
 machine first, then machines by name; `space.move` stays inside its machine's block.

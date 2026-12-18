@@ -3985,6 +3985,7 @@ impl AppWindow {
         let display = crate::terminal::initial_display(window);
         let name = name.to_owned();
         self.pending_launches.insert(launch.pane.clone());
+        let saved_session = project.is_some();
         let job = cx.background_executor().spawn(async move {
             let on = launch.machine.as_deref();
             let argv = launch.argv.as_deref().unwrap_or_default();
@@ -4011,7 +4012,17 @@ impl AppWindow {
                     result => result,
                 }
             })
-            .map_err(|e| format!("cannot start a terminal: {e:#}"));
+            .map_err(|e| {
+                // Core's spawn error can name the shell even when only the cwd is missing.
+                if saved_session
+                    && on.is_none()
+                    && crate::wsl::active().is_none()
+                    && let Some(message) = project::folder_error(&launch.cwd)
+                {
+                    return message;
+                }
+                format!("cannot start a terminal: {e:#}")
+            });
             (launch, result)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -4019,6 +4030,9 @@ impl AppWindow {
             let result = this
                 .update_in(cx, |this, window, cx| {
                     this.pending_launches.remove(&launch.pane);
+                    // Once the first pane commits, retrying the whole plan may
+                    // run commands twice. Identify the step that didn't start.
+                    let mut partial = project.as_ref().filter(|s| s.reply.is_some()).map(|s| s.position);
                     let result = result.and_then(|(address, cwd)| {
                         let fresh = FreshLaunch {
                             pane: launch.pane.clone(),
@@ -4079,7 +4093,9 @@ impl AppWindow {
                                 this.flush_documents(false, window, cx);
                                 if let Some(mut session) = project.take() {
                                     let session_reply = session.reply.clone().unwrap();
-                                    if let Some(next) = session.next(this, &space, pane, window)? {
+                                    let next = session.next(this, &space, pane, window);
+                                    partial = Some(session.position);
+                                    if let Some(next) = next? {
                                         this.start_launch(
                                             next,
                                             &name,
@@ -4101,10 +4117,15 @@ impl AppWindow {
                             }
                         }
                     });
+                    let result = result.map_err(|error| match partial {
+                        Some((tab, pane)) => format!("Session started, but tab {tab}, pane {pane} failed. Earlier panes were left running. {error}"),
+                        None => error,
+                    });
                     if let Err(error) = &result {
                         tracing::warn!("{name} failed: {error}");
                         if reply.is_none() && !this.draining {
-                            this.command_error(&name, error, window, cx);
+                            let title = if partial.is_some() { "Session setup" } else { &name };
+                            this.command_error(title, error, window, cx);
                         }
                     }
                     result
@@ -4889,7 +4910,8 @@ impl AppWindow {
             return;
         }
         // Close the dialog holding the keyboard, not the terminal behind it.
-        let implicit_close = match crate::keys::current(name).as_str() {
+        let current = crate::keys::current(name);
+        let implicit_close = match current.as_str() {
             "tab.close" => Self::arg(&args, "id").is_none(),
             "pane.close" => Self::arg(&args, "pane").is_none(),
             _ => false,
@@ -4907,6 +4929,22 @@ impl AppWindow {
             // the workspace behind a modal. Explicit run() calls bypass run_key.
             return;
         } else {
+            // Native shortcuts bypass Whistle's raw-key handler. As with h/j/k/l,
+            // a stationary pointer must not override the next keyboard action.
+            if mods::whistle_normal()
+                && matches!(current.split_once('.'), Some(("pane" | "tab" | "space", _)))
+            {
+                self.whistle_pane_hover = None;
+                for key in ["nix-whistle.space-hover", "nix-whistle.tab-hover"] {
+                    mods::set_shared(key.into(), Value::Null);
+                }
+                if matches!(
+                    current.split(':').next(),
+                    Some("space.select" | "space.next" | "space.prev")
+                ) {
+                    mods::set_shared("nix-whistle.project".into(), Value::Null);
+                }
+            }
             self.run(name, args, window, cx);
         }
     }
@@ -5225,7 +5263,12 @@ impl AppWindow {
                     .and_then(|i| self.model.space(i))
                     .map(|p| p.name.clone());
                 args["id"] = json!(id);
-                ("rename space", "empty: named after its folder", current)
+                let title = if self.layout_name == "main" {
+                    "rename session"
+                } else {
+                    "rename space"
+                };
+                (title, "empty: named after its folder", current)
             }
             "pane.rename" => {
                 let id = Self::owned(&args, "pane").or_else(|| self.model.focused_pane());
@@ -8148,11 +8191,33 @@ impl AppWindow {
                         div().size_full().into_any_element()
                     }
                     None => {
-                        let hint = crate::keys::listing().into_iter().find(|(section, _, action)| section == "global" && action == "space.new")
-                            .map_or_else(
-                                || "A space keeps a folder, its terminals, and its agents together.".into(),
-                                |(_, key, _)| format!("Press {} to create a space.", crate::keys::shortcut_label(&key)),
-                            );
+                        let main = self.layout_name == "main";
+                        let shortcut = crate::keys::listing()
+                            .into_iter()
+                            .find(|(section, _, action)| {
+                                section == "global" && action == "space.new"
+                            })
+                            .map(|(_, key, _)| crate::keys::shortcut_label(&key));
+                        let hint = match (main, shortcut) {
+                            (true, Some(key)) => format!(
+                                "Press {key} to open a session, or use + beside Spaces to save a project folder."
+                            ),
+                            (true, None) => "Use + beside Spaces to save a project folder.".into(),
+                            (false, Some(key)) => format!("Press {key} to create a space."),
+                            (false, None) => {
+                                "A space keeps a folder, its terminals, and its agents together."
+                                    .into()
+                            }
+                        };
+                        // Before the first session there is no tab frame to paint the selection.
+                        let selection = pane.as_ref().and_then(|style| {
+                            let line = style.border.as_ref().filter(|l| l.width > 0.)?;
+                            let color = self.selection_outline_color(
+                                &n.id,
+                                style.selection_outline.as_ref()?,
+                            )?;
+                            Some((line.width, color))
+                        });
                         let surface = c("surface");
                         let opacity = settings::get().terminal_opacity;
                         let radius = settings::z(
@@ -8167,6 +8232,9 @@ impl AppWindow {
                             .justify_center()
                             .bg(surface.opacity(opacity))
                             .rounded(radius)
+                            .when_some(selection, |el, (width, color)| {
+                                el.border(settings::z(width)).border_color(c(color))
+                            })
                             .child(
                                 div()
                                     .w_full()
@@ -8185,7 +8253,11 @@ impl AppWindow {
                                             .text_size(settings::z(16.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(c("foreground"))
-                                            .child("No space open"),
+                                            .child(if main {
+                                                "No session open"
+                                            } else {
+                                                "No space open"
+                                            }),
                                     )
                                     .child(
                                         div()

@@ -1,5 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   theme,
@@ -148,7 +148,7 @@ export default class NewMenu extends View {
     return this.keys
       .bind(v_flex().id("new-menu"), (key, cx, e) => {
         if (key === "enter") return this.actions.get(this.keys.field)?.();
-        if (key === "up" || key === "down") {
+        if (listMotion(key)) {
           const ids = [...this.actions.keys()];
           const at = listIndex(ids.indexOf(this.keys.field), key, ids.length);
           if (at > 0 && at <= installed.length) this.scroll.scroll_to_item(at - 1);
@@ -214,7 +214,7 @@ export default class NewMenu extends View {
           ),
       )
       .child(div().h(1).mx(4).my(5).bg(t.border))
-      .child(this.row("space", div().w(14).child("+"), "New space", () => run("space.new"), shortcut("space.new")))
+      .child(this.row("space", div().w(14).child("+"), "New session", () => run("space.new"), shortcut("space.new")))
       .child(
         this.row(
           "worktree",

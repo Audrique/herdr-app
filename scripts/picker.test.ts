@@ -190,6 +190,24 @@ test("picker clicking earlier keeps selection on the toggle when rows shift", ()
   expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["hover"]);
 });
 
+test("an unmatched search never launches a tab or session; clearing restores creation actions", () => {
+  const view = picker(1);
+  testSpaces = [{ id: "quiet", name: "quiet", tabs: [{ id: "quiet-tab", name: "quiet tab" }] }];
+  commands.length = 0;
+  view.input.value = () => "no-such-tab";
+  view.input.handlers.change({}, cx);
+  view.input.handlers.submit({}, cx);
+  view.keys.typing = false;
+  for (const key of ["down", "up", "enter"]) view.render().calls.on_key_down[0]({ key }, cx);
+  expect(commands).toEqual([]);
+  expect(closed).toBe(0);
+  expect(find(view.render(), "pk-empty")).toBeDefined();
+  view.input.value = () => "";
+  view.input.handlers.change({}, cx);
+  expect(find(view.render(), "pk-new")).toBeDefined();
+  expect(find(view.render(), "pk-space-machine-0")).toBeDefined();
+});
+
 test("picker search selects the first matching tab before earlier", () => {
   for (const busyMatches of [false, true]) {
     const view = picker(0);

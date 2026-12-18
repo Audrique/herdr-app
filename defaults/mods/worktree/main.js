@@ -2,7 +2,7 @@
 // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
 
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
 
@@ -175,6 +175,7 @@ export default class Worktree extends View {
       this.text = this.input.value();
       this.error = "";
       this.at = 0;
+      if (this.opening) this.scroll.scroll_to_item(0);
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));
@@ -330,7 +331,7 @@ export default class Worktree extends View {
       this.closingTerminals?.size &&
       terminals().some((t) => t.state === "live" && this.closingTerminals.has(t.address))
     ) {
-      if (Date.now() >= deadline) return "The space's terminals haven't stopped yet. Press Enter to check again.";
+      if (Date.now() >= deadline) return "The session's terminals haven't stopped yet. Press Enter to check again.";
       await cx.sleep(50);
     }
     const force = this.dirty || mods.length > 0;
@@ -351,7 +352,7 @@ export default class Worktree extends View {
         if (key === "enter" && !this.keys.typing) {
           if (this.opening) this.open(this.shown()[this.at]);
           else this.go(cx);
-        } else if (this.opening && (key === "down" || key === "up")) {
+        } else if (this.opening && listMotion(key)) {
           this.at = listIndex(this.at, key, this.shown().length);
           this.scroll.scroll_to_item(this.at);
         } else return;
@@ -515,8 +516,8 @@ export default class Worktree extends View {
           : remove
             ? !r.linked
               ? "This is the repository's main checkout, not a worktree."
-              : `Closes the space and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
-            : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
+              : `Closes the session and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
+            : `A new session on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
     const blocked = !r || (remove && !r.linked);
     return this.dialog()
       .size_full()

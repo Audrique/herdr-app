@@ -39,14 +39,17 @@ or **Esc Esc** from text input to cancel.
 **Enter** focuses the session (the first one on a header) without changing the
 fold. If the active session is hidden, its header takes the outline. Press **n**
 on a Space or one of its sessions. Press **Enter** to accept the suggested name
-or edit it first. The session starts in that Space's folder. Changing directories
+or edit it first. The session starts in that Space's folder. The folder must already exist;
+check the expanded path in New session (`~` is temporary in `just dev`).
+No agent or launcher is needed for Shell. Changing directories
 in a shell doesn't move the session to another group. **x** asks before closing
 a session and does nothing on a Space header.
 
 The saved list lives in `spaces.json` under the app home. It can be a writable
 symlink. No personal list ships in this repo. Reopen Desktop after editing it
 by hand. `space.new` without project arguments opens a native session directly,
-without running a saved startup plan.
+without running a saved startup plan. The default **Ctrl+Shift+N** shortcut
+opens a session this way; it does not save a new Space.
 
 ### Session names
 
@@ -82,7 +85,9 @@ the simple choices and survives dialog edits. For example:
 Each pane is a command and its literal arguments, or `[]` for a shell.
 Additional panes split right unless the tab specifies `down`. All start in
 one session directory. The first pane of the first tab gets focus. Review
-commands before launching sessions from a changed file.
+commands before launching sessions from a changed file. If a later pane fails,
+Herdr reports its tab and pane number and leaves earlier panes running. Check
+those panes before retrying so you don't run a startup command twice.
 
 ### One worktree per session
 
@@ -140,6 +145,10 @@ enter **WHISTLE**. Repeating it stays in WHISTLE. Only plain **i** on an
 editable field starts typing again. Closing a dialog restores the previous
 view and mode.
 
+- In popup **WHISTLE**, **gg** jumps to the first visible choice and **G** to
+  the last. **0** or **^** and **$** select the first and last controls on a
+  row (Cancel and Save, for example), or the ends of a list. These jumps don't
+  activate anything. In **TYPE**, the same characters are literal.
 - **j/k** move down/up through visible rows; **h/l** move left/right. At the
   bottom, **j** stops. From Save, **h** selects Cancel and **l** returns to
   Save. **l** on a text field does not edit it. Use **Enter** to activate the
@@ -148,7 +157,8 @@ view and mode.
 - In confirmations, **Enter** still confirms by default. **h Enter** cancels.
   The Worktrunk approval screen starts on Back; **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,
-  or shortcut help. In terminal search, **j/k** step through matches and
+  or shortcut help. In Go to, clear the search to see New tab and New session;
+  pressing **Enter** on an unmatched search does nothing. In terminal search, **j/k** step through matches and
   **h/l** move between the query, arrows and close button.
 - **r** has no Resize target in these dialogs. A pane or sidebar in Resize
   stays put behind the dialog, then resumes in Resize when it closes.
@@ -249,6 +259,7 @@ the mode and the corner displays hints when the bar is hidden.
 
 ### Persistent selection outline
 
+Before the first session opens, the empty main area takes the same outline as a pane.
 On `main`, the selected terminal has a green outline in TYPE, matching Neovim's
 Catppuccin Macchiato Insert color. In Normal (WHISTLE), the blue outline follows
 the active field and its selection. Resize turns that outline amber, whether

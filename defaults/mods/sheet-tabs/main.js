@@ -17,6 +17,7 @@ import {
   settings,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import {
   SIDEBAR,
   DEFAULT_SIDEBAR_WIDTH,
@@ -98,8 +99,7 @@ export default class Tabs extends View {
   init(_props, cx) {
     // Opened as the popup listing tabs scrolled out of view.
     if (props()?.hidden) {
-      this.menu = { ids: props().hidden, at: 0, focus: cx.focus_handle(), scroll: ScrollHandle.new() };
-      this.menu.focus.focus();
+      this.menu = { ids: props().hidden, at: 0, keys: new DialogKeys(cx, "tabs"), scroll: ScrollHandle.new() };
       return;
     }
     if (!checking() && props()?.selectionField === "tabs") {
@@ -270,30 +270,38 @@ export default class Tabs extends View {
     const close = () => closeOverlay(props().overlay);
     const allPanes = panes();
     const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => this.menu.ids.includes(tab.id));
+    // A terminal can exit while the menu is open. Keep the same tab, or
+    // the nearest remaining row if the selected tab itself disappeared.
+    const menu = this.menu;
+    const retained = tabs.findIndex((tab) => tab.id === menu.selected);
+    menu.at = retained >= 0 ? retained : Math.min(menu.at, Math.max(0, tabs.length - 1));
+    menu.selected = tabs[menu.at]?.id;
     const pick = (tab) => {
       close();
       run("tab.select", { id: tab.id });
     };
-    return v_flex()
-      .id("hidden-tabs")
-      .track_focus(this.menu.focus)
+    return menu.keys
+      .bind(v_flex().id("hidden-tabs"), (key, cx, e) => {
+        if (key === "escape") close();
+        else if (listMotion(key) && tabs.length) {
+          menu.at =
+            e?.key === key
+              ? (menu.at + (key === "down" ? 1 : tabs.length - 1)) % tabs.length
+              : listIndex(menu.at, key, tabs.length);
+          menu.selected = tabs[menu.at].id;
+          if (tabs.length > 9) menu.scroll.scroll_to_item(menu.at);
+        } else if (key === "enter") {
+          if (tabs[menu.at]) pick(tabs[menu.at]);
+        } else return;
+        cx.stop_propagation();
+        cx.notify();
+      })
       .w_full()
       .min_h(0)
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .when(tabs.length > 9, (el) => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll))
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") close();
-        else if ((e.key === "up" || e.key === "down") && tabs.length) {
-          this.menu.at = (this.menu.at + (e.key === "down" ? 1 : tabs.length - 1)) % tabs.length;
-          if (tabs.length > 9) this.menu.scroll.scroll_to_item(this.menu.at);
-        } else if (e.key === "enter") {
-          if (tabs[this.menu.at]) pick(tabs[this.menu.at]);
-        } else return;
-        cx.stop_propagation();
-        cx.notify();
-      })
+      .when(tabs.length > 9, (el) => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(menu.scroll))
       .children(
         tabs.map((tab, i) => {
           const lead =
@@ -308,7 +316,7 @@ export default class Tabs extends View {
             .items_center()
             .flex_none()
             .text_color(t.foreground)
-            .when(i === this.menu.at, (el) => el.bg(t.selected))
+            .when(i === menu.at, (el) => dialogOutline(el.bg(t.selected)))
             .hover((s) => s.bg(t.hover))
             .cursor_pointer()
             .on_click(() => pick(tab))

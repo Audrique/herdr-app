@@ -839,7 +839,18 @@ function jumpToEdge(model, world, edge) {
 function managedMove(model, world, field, dir) {
   const cursor = managedTarget(field, world);
   if (cursor?.kind === "pane" && world.paneNavigation?.edges?.[dir]) {
-    return enterList(model, world, dir === "left" ? "spaces" : "tabs");
+    if (dir !== "left") return enterList(model, world, "tabs");
+    // Crossing from a pane follows its session, not a header left behind by
+    // browsing. A folded session is represented by its own Space header.
+    const active = world.focused?.space;
+    const group = world.spaceGroups?.find((g) => g.sessions.includes(active));
+    const project = group?.path && world.foldedProjects?.includes(group.path) ? group.path : null;
+    if (active && visibleSpaces(world).includes(project ?? active)) {
+      return held(select(model, world, "spaces") ?? model, world, [
+        { setShared: "nix-whistle.project", value: project },
+      ]);
+    }
+    return enterList(model, world, "spaces");
   }
   if (cursor?.kind === "tab") {
     if (dir === "down") return enterPane(model, world);

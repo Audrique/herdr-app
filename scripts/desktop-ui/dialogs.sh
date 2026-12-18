@@ -84,7 +84,7 @@ test_dialogs() {
   done
   key ctrl+shift+f
   sleep .3
-  key ctrl+g l l l l i r
+  key ctrl+g l 0 '$' i r
   sleep .1
   shot find-close
   key Return
@@ -109,11 +109,11 @@ test_dialogs() {
   key n
   opened nix-space-session
   sleep .3
-  key ctrl+g l i ctrl+a
-  text hjklir
-  key ctrl+shift+space l r j j h l l Return
+  key ctrl+g shift+g g g i ctrl+a
+  text 'hjklirggG0$'
+  key ctrl+shift+space shift+g 0 '$' Return
   closed
   await status ".space != null and .focused_pane != \"$left\""
-  app ls | jq -e 'any(.spaces[]; .active and .name == "hjklir")' >/dev/null
+  app ls | jq -e 'any(.spaces[]; .active and .name == "hjklirggG0$")' >/dev/null
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 }

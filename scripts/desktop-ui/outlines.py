@@ -46,6 +46,12 @@ def edges(name, color, stroke=2):
     return a, ys[0], b, ys[-1]
 
 
+if (root / "empty-type.png").exists():
+    empty = edges("empty-type", type_color)
+    assert empty and empty == edges("empty-whistle", whistle_color)
+    assert edges("first-pane", whistle_color)
+    sys.exit(0)
+
 left = edges("01-type-left", type_color)
 right = edges("03-whistle-right", whistle_color)
 assert left and right and left[2] < right[0]
