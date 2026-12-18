@@ -2,6 +2,10 @@
 
 Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
 
+**Audrique fork:** See [saved Spaces, sessions and Whistle](docs/desktop.md) and
+[run a disposable candidate](DEVELOPMENT.md#run-the-candidate). The installers
+below are for upstream Herdr, not this fork.
+
 ## Install
 
 ### Linux and macOS

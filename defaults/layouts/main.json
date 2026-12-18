@@ -259,7 +259,8 @@
               "content": {
                 "mod": "sheet-side",
                 "props": {
-                  "part": "spaces"
+                  "part": "spaces",
+                  "selectionField": "spaces"
                 }
               }
             },
@@ -273,7 +274,8 @@
               "content": {
                 "mod": "sheet-side",
                 "props": {
-                  "part": "agents"
+                  "part": "agents",
+                  "selectionField": "agents"
                 }
               }
             }
@@ -307,7 +309,8 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "sheet-tabs",
+            "props": { "selectionField": "tabs" }
           }
         },
         {
@@ -347,8 +350,14 @@
                     "pane": {
                       "gap": 1,
                       "background": "background",
+                      "selection_outline": {
+                        "type": "#a6da95",
+                        "whistle": "#7fbbff",
+                        "resize": "#efb84f",
+                        "whistle_anchor": "whistle-anchor"
+                      },
                       "border": {
-                        "width": 1,
+                        "width": 2,
                         "color": "background"
                       },
                       "focus": {
@@ -434,6 +443,27 @@
             "px": 8
           },
           "children": []
+        },
+        {
+          "id": "whistle-anchor",
+          "type": "block",
+          "size": { "px": 0 },
+          "resizable": false,
+          "content": { "mod": "nix-whistle" }
+        },
+        {
+          "id": "whistle-bar",
+          "type": "block",
+          "size": { "px": 22 },
+          "resizable": false,
+          "content": { "mod": "nix-whistle-ui" }
+        },
+        {
+          "id": "whistle-corner",
+          "type": "block",
+          "size": { "px": 0 },
+          "resizable": false,
+          "content": { "mod": "nix-whistle-ui", "props": { "corner": true } }
         }
       ]
     }

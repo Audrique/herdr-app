@@ -157,7 +157,21 @@ Closing a pane, tab or space ends the terminals in it. Core ends their dependent
 children and keeps children started with `--outlive-parent` running. On cores
 older than 0.1.13, Herdr also ends hidden children when closing. `terminal.kill`
 always follows the sub-agent tree. Both walks stop at children with a pane or a
-`herdr.space` label. Core still applies parent-lifetime rules to every exit.
+`herdr.space` label by default. `terminal.kill` with `include_placed: true`
+explicitly includes those branches (as does Whistle's agent close). Core
+still applies parent-lifetime rules to every exit. Interactive main-layout
+closes ask first; scripts retain their existing confirmation requirements.
+`agent.rename` sets a sidebar label, not a tab or process name. `app.history`
+shows recent management changes; `app.undo` is interactive only.
+
+On this fork a saved Space is a local folder in `spaces.json`; a **session**
+is the native space addressed by `space.*` and `herdr.space`. An ordinary
+`space.new` doesn't apply saved startup or create a worktree. Explicit local
+startup accepts `project` (saved root), `folder` (checkout), `machine: ""`
+and `tabs` such as `[{"name":"Edit","panes":[[],["nvim","."]]}]`. Each
+pane uses literal argv or `[]` for a shell. Review commands and checkout setup
+first. A later launch failure can leave earlier panes running; inspect `ls`
+before retrying. Never approve hooks on the user's behalf.
 
 ## Customize layouts, keys, or mods
 

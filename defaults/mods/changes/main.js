@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
+import { dialogBadge, dialogKey, dialogOutline, managed } from "./dialog-keys.js";
+import { run, spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = (globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map());
@@ -450,6 +451,12 @@ export default class Changes extends View {
       del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const bare = props()?.bare === true;
+    const normal = (_e, cx) => {
+      this.typing = false;
+      this.handle.focus();
+      cx.notify();
+    };
+    const active = managed() && this.handle.is_focused();
     return (
       v_flex()
         .id("changes")
@@ -460,13 +467,18 @@ export default class Changes extends View {
         .text_size(13)
         .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
         .track_focus(this.handle)
+        .when(!!managed(), (el) =>
+          el
+            .key_context("WhistleEditor")
+            .on_action("nix-whistle.mode:whistle", normal)
+            .on_action("nix-whistle.switch-mode", normal),
+        )
         .on_key_down((e, cx) => {
-          if (e.key === "escape" && this.typing) {
-            this.typing = false;
-            this.handle.focus();
-            cx.stop_propagation();
-            cx.notify();
-          }
+          if (e.key === "escape" && this.typing) normal(e, cx);
+          else if (active && dialogKey(e) === "i") this.input.focus();
+          else if (active && e.key === "escape" && focused()?.pane) run("pane.focus", { pane: focused().pane });
+          else return;
+          cx.stop_propagation();
         })
         .child(
           h_flex()
@@ -622,6 +634,7 @@ export default class Changes extends View {
             .gap(8)
             .border_t(1)
             .border_color(t.border)
+            .when(!!(active || this.typing), (el) => el.child(dialogBadge(this.typing, true)))
             .child(
               div()
                 .id("commit-message")
@@ -636,7 +649,8 @@ export default class Changes extends View {
                 .border_color(this.typing ? t.accent : t.border)
                 .cursor_text()
                 .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)),
+                .child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground))
+                .when(!!(active || this.typing), (el) => dialogOutline(el, this.typing)),
             )
             .child(
               div()

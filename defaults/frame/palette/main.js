@@ -6,6 +6,7 @@
 // mod.json. Enter runs, ↑/↓ move, Esc closes.
 // The app's own mod: rewritten from the binary on every start.
 
+import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
@@ -49,11 +50,11 @@ const NAMED = [
   ["pane.zoom", {}, "Pane", "Zoom pane", "maximize fullscreen"],
   ...["left", "right", "up", "down"].map((d) => ["pane.go", { direction: d }, "Pane", `Focus pane ${d}`, "move go"]),
   ...["left", "right", "up", "down"].map((d) => ["pane.swap", { direction: d }, "Pane", `Swap pane ${d}`, "move"]),
-  ["space.new", {}, "Space", "New space", "workspace"],
-  ["space.rename", {}, "Space", "Rename space", "workspace"],
-  ["space.close", {}, "Space", "Close space", "workspace kill"],
-  ["space.next", {}, "Space", "Next space", "workspace"],
-  ["space.prev", {}, "Space", "Previous space", "workspace"],
+  ["space.new", {}, "Space", "New session", "workspace"],
+  ["space.rename", {}, "Space", "Rename session", "workspace"],
+  ["space.close", {}, "Space", "Close session", "workspace kill"],
+  ["space.next", {}, "Space", "Next session", "workspace"],
+  ["space.prev", {}, "Space", "Previous session", "workspace"],
   ["layout.switch", {}, "Layout", "Next layout", "look switch"],
   ["layout.reset", {}, "Layout", "Reset layout", "new version default restore herdr's"],
   ["layout.clone", {}, "Layout", "Duplicate layout", "clone copy customize"],
@@ -67,6 +68,7 @@ const NAMED = [
   ["window.maximize", {}, "Window", "Maximize window", "restore"],
   ["window.close", {}, "Window", "Close window", "quit"],
   ["app.settings", {}, "App", "Settings", "preferences options config look font theme sound"],
+  ["app.history", {}, "App", "Recent actions and undo", "history tab pane agent session"],
   ["app.help", {}, "App", "Keys", "keybindings shortcuts help"],
   ["app.welcome", {}, "App", "Welcome", "intro start onboarding"],
   ["app.whats_new", {}, "App", "What's new", "release changes news update"],
@@ -99,6 +101,7 @@ const HIDDEN = new Set([
   "overlay.close",
   "tab.settle",
   "tab.unsettle",
+  "app.undo",
   "app.palette",
   "app.hide",
   "app.hide_others",
@@ -358,13 +361,13 @@ export default class Palette extends View {
       cx.notify();
     });
     this.input.on("submit", () => this.go(this.rows()[this.at]?.e));
+    this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
+    this.keys.autofocus(cx);
     this.at = 0;
     // How far the list is scrolled, px.
     this.scroll = 0;
     this.recent = JSON.parse(localStorage.getItem("recent") ?? "[]");
-    this.handle = cx.focus_handle();
     this.mods = [];
     cx.spawn(async (cx) => {
       const mods = await modPalettes(appHome());
@@ -523,6 +526,7 @@ export default class Palette extends View {
           .cursor_pointer()
           .text_size(12.8)
           .when(on, (el) => el.bg(t.selected))
+          .when(on && !this.keys.typing, dialogOutline)
           .hover((s) => s.bg(t.hover))
           .on_click(() => this.go(r.e))
           .child(
@@ -537,26 +541,22 @@ export default class Palette extends View {
           ),
       );
     });
-    return v_flex()
-      .id("palette")
-      .track_focus(this.handle)
-      .w_full()
-      .min_h(0)
-      .p(18)
-      .gap(10)
-      .bg(t.popover)
-      .on_key_down((e, cx) => {
-        const k = e.key;
+    return this.keys
+      .bind(v_flex().id("palette"), (k, cx) => {
         if (k === "escape") return this.close();
-        // Stops at the ends: wrapping jumps out of sight.
-        if (k === "down") this.at = Math.min(this.at + 1, rows.length - 1);
-        else if (k === "up") this.at = Math.max(this.at - 1, 0);
-        else if (k === "pagedown") this.at = Math.min(this.at + SHOWN, rows.length - 1);
+        if (k === "enter" && !this.keys.typing) return this.go(rows[this.at]?.e);
+        if (k === "down" || k === "up") this.at = listIndex(this.at, k, rows.length);
+        else if (k === "pagedown") this.at = Math.max(0, Math.min(this.at + SHOWN, rows.length - 1));
         else if (k === "pageup") this.at = Math.max(this.at - SHOWN, 0);
         else return;
         cx.stop_propagation();
         cx.notify();
       })
+      .w_full()
+      .min_h(0)
+      .p(18)
+      .gap(10)
+      .bg(t.popover)
       .child(
         h_flex()
           .h(36)
@@ -574,7 +574,8 @@ export default class Palette extends View {
               .text_color(t.dim),
           )
           .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
-          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+          .child(this.keys.hint())
+          .when(this.keys.typing || !sel, (el) => dialogOutline(el, this.keys.typing)),
       )
       .child(
         rows.length

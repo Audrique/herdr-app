@@ -9,10 +9,13 @@ import {
   hc,
   run,
   shared,
+  setShared,
   setAgentOrder,
   window,
   layoutOptions,
 } from "herdr";
+import { fieldOutline } from "./field-outline.js";
+import { announce, isActive, move, toTerminal } from "./keynav.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = (status) => rank[status] ?? 0;
@@ -59,12 +62,13 @@ function labelsFor(list) {
       !path &&
       !live.includes("@") &&
       live.toLowerCase() !== lead?.program?.key;
-    const label = tab
+    const fallback = tab
       ? (tab.name === program || !tab.named || many) && telling
         ? live
         : tab.name
       : a.title || a.program?.name || "";
-    const detail = /^\d+$/.test(label) ? null : label;
+    const label = a.displayName || fallback;
+    const detail = !a.displayName && /^\d+$/.test(label) ? null : label;
     const key = JSON.stringify([a.space_name, detail]);
     seen.set(key, (seen.get(key) ?? 0) + 1);
     labels.set(a.address, { label, detail, key });
@@ -74,6 +78,8 @@ function labelsFor(list) {
   }
   return labels;
 }
+
+const agentName = (terminal) => terminal.labels?.["herdr.agent_name"];
 
 function age(ms) {
   const minutes = Math.floor(ms / 60000);
@@ -125,8 +131,11 @@ function helperChoices() {
 const saveHelperChoices = (choices) => localStorage.setItem("helpers.folded", JSON.stringify(choices));
 
 export class AgentList {
-  constructor(cx, persist) {
+  constructor(cx, persist, props) {
     this.persist = persist;
+    this.props = props;
+    this.topRows = [];
+    this.selectedAt = -1;
     this.idleOpen = localStorage.getItem("idle.open") === "true";
     this.folded = new Set();
     this.pendingPins = new Map();
@@ -246,7 +255,7 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced) {
+  row(t, a, { label, detail }, members, now, byPriority, folded, forced, activate) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
@@ -275,7 +284,7 @@ export class AgentList {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(activate)
       .when(Boolean(pic), (el) =>
         el.child(
           div()
@@ -351,7 +360,7 @@ export class AgentList {
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
 
-  subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
+  subRow(t, parent, { terminal: k, status, lines }, shown, byPriority, activate) {
     const pic = appIcon(k.program, 14, t);
     return h_flex()
       .id(`helper-${parent}-${k.address}`)
@@ -364,7 +373,7 @@ export class AgentList {
       .when(k.address === shown, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .cursor_pointer()
-      .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .on_click(activate)
       .children(
         lines.map((line) =>
           div()
@@ -385,15 +394,91 @@ export class AgentList {
           .min_w(0)
           .truncate()
           .text_color(k.address === shown ? t.foreground : t.muted)
-          .child(k.name || k.template || k.program?.name || k.address),
+          .child(agentName(k) || k.name || k.template || k.program?.name || k.address),
       )
       .child(mark(t, status, byPriority));
   }
 
+  visibleRows() {
+    return this.topRows.flatMap((row) => (row.open?.() ? [row, ...row.children] : [row]));
+  }
+
+  shownRow(rows) {
+    const shown = focused()?.agent;
+    return shown && (rows.find((row) => row.terminal === shown) ?? rows.find((row) => row.standsFor?.includes(shown)));
+  }
+
+  cursor(rows) {
+    if (!this.field || !isActive(this.field)) {
+      this.selected = null;
+      this.boundaryEntry = null;
+      return -1;
+    }
+    const current = rows.find((row) => row.id === this.selected) ?? this.shownRow(rows) ?? rows[0];
+    this.selected = current?.id ?? null;
+    return rows.indexOf(current);
+  }
+
+  activate(row, cx, keyboard = false) {
+    this.boundaryEntry = null;
+    this.selected = row.id;
+    if (row.toggle) row.toggle();
+    else if (row.docked) {
+      run("pane.focus", { terminal: row.terminal });
+      if (keyboard) toTerminal(this.field);
+    } else run("terminal.peek", { terminal: row.terminal });
+    cx.notify();
+  }
+
+  navigate(command, cx) {
+    if (!this.field || !isActive(this.field)) return;
+    const rows = this.visibleRows();
+    if (command === "close-agent" || command === "rename-agent") {
+      const terminal = rows.find((row) => row.id === this.selected)?.terminal;
+      if (!terminal) return;
+      if (command === "rename-agent") run("agent.rename", { terminal });
+      else run("terminal.kill", { terminal, include_placed: true });
+      return;
+    }
+    const managed = this.props?.selectionField === "agents" && shared("whistle")?.sticky;
+    if (managed && command === "keynav-enter-from-spaces") {
+      const first = rows.find((row) => row.terminal) ?? rows[0];
+      this.selected = (this.shownRow(rows) ?? first)?.id ?? null;
+      // Only a landing on the first agent can reverse straight back past its header.
+      this.boundaryEntry = this.selected === first?.id ? this.selected : null;
+      cx.notify();
+      return;
+    }
+    const edge = managed && (command === "keynav-first" || command === "keynav-last");
+    const motion = edge ? command : move(command);
+    if (!motion) return;
+    const index = this.cursor(rows);
+    if (index < 0) return;
+    const row = rows[index];
+    if (motion === "pick" || (motion === "right" && !row.toggle)) {
+      this.activate(row, cx, true);
+    } else if (edge || motion === "up" || motion === "down") {
+      if (managed && motion === "up" && (index === 0 || row.id === this.boundaryEntry)) {
+        run("nix-whistle.agents-up");
+        return;
+      }
+      const next = edge ? rows.at(command === "keynav-first" ? 0 : -1) : rows[index + (motion === "up" ? -1 : 1)];
+      if (!next) return;
+      this.boundaryEntry = null;
+      this.selected = next.id;
+      if (next.docked) run("agent.focus", { terminal: next.terminal });
+      cx.notify();
+    }
+  }
+
   rows(t, rail) {
+    if (this.persist && this.props?.selectionField) this.field = announce("sheet-side", this.props, "Agents");
     const all = terminals();
     if (this.persist) this.restorePins(all);
+    const names = new Map(all.filter(agentName).map((t) => [t.address, agentName(t)]));
     const list = agents().map((agent) => {
+      const displayName = names.get(agent.address);
+      if (displayName) agent = { ...agent, displayName };
       const request = this.pendingPins.get(agent.address);
       if (!request?.visible) return agent;
       if (request.accepted && agent.pinned === request.pinned) {
@@ -446,44 +531,64 @@ export class AgentList {
 
     const ordered = [...pinned, ...rest];
     setAgentOrder(ordered.map(({ agent }) => agent.address));
-    // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
+    // The same row records drive both drawing and keyboard order. The compact
+    // rail has only agent cells, with no headers or helper rows.
     if (rail)
-      return ordered.map(({ agent: a }, i) =>
-        h_flex()
-          .flex_none()
-          .justify_center()
-          .child(
-            h_flex()
-              .id(`agent-${a.address}`)
-              .w(36)
-              .h(26)
-              .px(1)
-              .gap(3)
-              .rounded(6)
-              .flex_none()
-              .items_center()
-              .when(a.focused, (el) => el.bg(t.selected))
-              .hover((s) => s.bg(t.hover))
-              .tooltip(`${a.space_name} · ${a.tab_name}`)
-              .on_click(() => run("pane.focus", { pane: a.pane }))
-              .child(
+      this.topRows = ordered.map(({ agent: a }, i) => ({
+        id: `agent-${a.address}`,
+        terminal: a.address,
+        docked: true,
+        standsFor: helpers.get(a.address).map((k) => k.terminal.address),
+        draw: (outline, activate) =>
+          h_flex()
+            .flex_none()
+            .justify_center()
+            .child(
+              outline(
                 h_flex()
-                  .flex_1()
-                  .min_w(0)
-                  .justify_end()
+                  .id(`agent-${a.address}`)
+                  .w(36)
+                  .h(26)
+                  .px(1)
+                  .gap(3)
+                  .rounded(6)
+                  .flex_none()
+                  .items_center()
+                  .when(a.focused, (el) => el.bg(t.selected))
+                  .hover((s) => s.bg(t.hover))
+                  .tooltip(`${a.space_name} · ${a.displayName || a.tab_name}`)
+                  .on_click(activate)
                   .child(
-                    appIcon(a.program, 15, t) ??
-                      div()
-                        .text_color(a.focused ? t.foreground : t.muted)
-                        .child(String(i + 1)),
-                  ),
-              )
-              .child(mark(t, a.status, true)),
-          ),
-      );
+                    h_flex()
+                      .flex_1()
+                      .min_w(0)
+                      .justify_end()
+                      .child(
+                        appIcon(a.program, 15, t) ??
+                          div()
+                            .text_color(a.focused ? t.foreground : t.muted)
+                            .child(String(i + 1)),
+                      ),
+                  )
+                  .child(mark(t, a.status, true)),
+                `agent-${a.address}`,
+                6,
+              ),
+            ),
+      }));
+    else this.topRows = this.sections(t, pinned, rest, helpers, listed, now, byPriority);
+    const rows = this.visibleRows();
+    if (this.persist && this.props?.selectionField === "agents") {
+      const hasRows = rows.length > 0;
+      if (shared("nix-whistle.agent-rows") !== hasRows) setShared("nix-whistle.agent-rows", hasRows);
+    }
+    this.selectedAt = this.cursor(rows);
+    const outline = fieldOutline(this.props?.selectionField, this.selected);
+    return rows.map((row) => row.draw(outline, (_e, cx) => this.activate(row, cx)));
+  }
 
-    const titles = labelsFor(ordered.map(({ agent }) => agent));
-    const shown = focused()?.agent;
+  sections(t, pinned, rest, helpers, listed, now, byPriority) {
+    const titles = labelsFor([...pinned, ...rest].map(({ agent }) => agent));
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : [];
     for (const item of rest) {
       const { agent, state } = item;
@@ -498,58 +603,96 @@ export class AgentList {
           state: byPriority ? section : null,
         });
     }
-    return groups.flatMap(({ id, label, members, state }) => {
+    const choices = helperChoices();
+    const defaultFolded = layoutOptions().helpers === "folded";
+    const shown = focused()?.agent;
+    return groups.map(({ id, label, members, state }) => {
       const idle = state === "idle";
-      const open = idle ? this.idleOpen : !this.folded.has(id);
+      const open = () => (idle ? this.idleOpen : !this.folded.has(id));
+      const toggle = () => {
+        if (idle) {
+          this.idleOpen = !this.idleOpen;
+          if (this.persist) localStorage.setItem("idle.open", String(this.idleOpen));
+        } else if (open()) this.folded.add(id);
+        else this.folded.delete(id);
+      };
+      const headerId = `agent-section-${id}`;
       const top = members.reduce((top, { agent }) => (urgency(agent.status) > urgency(top) ? agent.status : top), null);
-      const header = h_flex()
-        .id(`agent-section-${id}`)
-        .mt(4)
-        .h(26)
-        .px(8)
-        .gap(7)
-        .flex_none()
-        .items_center()
-        .text_size(11.5)
-        .text_color(idle ? t.muted : (t[state] ?? t.dim))
-        .child(div().font_medium().truncate().child(label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(members.length))))
-        .rounded(7)
-        .hover((s) => s.bg(t.hover))
-        .cursor_pointer()
-        .on_click((_e, cx) => {
-          if (idle) {
-            this.idleOpen = !open;
-            if (this.persist) localStorage.setItem("idle.open", String(this.idleOpen));
-          } else if (open) this.folded.add(id);
-          else this.folded.delete(id);
-          cx.notify();
-        })
-        .child(div().flex_1())
-        .when(!open && !byPriority && top && top !== "idle", (el) => el.child(mark(t, top, true)))
-        .when(!open || idle, (el) =>
-          el.child(
-            svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`)
-              .size(13)
-              .text_color(t.dim),
-          ),
-        );
-      const choices = helperChoices();
-      return [
-        header,
-        ...(open
-          ? members.flatMap(({ agent: a }) => {
-              const kids = helpers.get(a.address);
-              const forced = kids.some((k) => k.status === "blocked");
-              // Until the person chooses, the layout's option decides; a helper that needs you always shows.
-              const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
-              return [
-                this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
-                ...(folded ? [] : kids.map((k) => this.subRow(t, a.address, k, shown, listed, byPriority))),
-              ];
-            })
-          : []),
-      ];
+      return {
+        id: headerId,
+        open,
+        toggle,
+        get standsFor() {
+          return open()
+            ? []
+            : members.flatMap(({ agent }) => [
+                agent.address,
+                ...helpers.get(agent.address).map((k) => k.terminal.address),
+              ]);
+        },
+        draw: (outline, activate) => {
+          const expanded = open();
+          return outline(
+            h_flex()
+              .id(headerId)
+              .mt(4)
+              .h(26)
+              .px(8)
+              .gap(7)
+              .flex_none()
+              .items_center()
+              .text_size(11.5)
+              .text_color(idle ? t.muted : (t[state] ?? t.dim))
+              .child(div().font_medium().truncate().child(label))
+              .when(byPriority || !expanded, (el) => el.child(div().text_color(t.dim).child(String(members.length))))
+              .rounded(7)
+              .hover((s) => s.bg(t.hover))
+              .cursor_pointer()
+              .on_click(activate)
+              .child(div().flex_1())
+              .when(!expanded && !byPriority && top && top !== "idle", (el) => el.child(mark(t, top, true)))
+              .when(!expanded || idle, (el) =>
+                el.child(
+                  svg(`mods/workspace-chrome/chevron-${expanded ? "down" : "right"}.svg`)
+                    .size(13)
+                    .text_color(t.dim),
+                ),
+              ),
+            headerId,
+            7,
+          );
+        },
+        children: members.flatMap(({ agent: a }) => {
+          const kids = helpers.get(a.address);
+          const forced = kids.some((k) => k.status === "blocked");
+          // A helper that needs you always shows.
+          const folded = (choices[a.address] ?? defaultFolded) && !forced;
+          const key = `agent-${a.address}`;
+          return [
+            {
+              id: key,
+              terminal: a.address,
+              docked: true,
+              standsFor: folded ? kids.map((k) => k.terminal.address) : [],
+              draw: (outline, activate) =>
+                outline(this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced, activate), key, 7),
+            },
+            ...(folded
+              ? []
+              : kids.map((k) => {
+                  const terminal = k.terminal.address;
+                  const key = `helper-${a.address}-${terminal}`;
+                  return {
+                    id: key,
+                    terminal,
+                    docked: listed.has(terminal),
+                    draw: (outline, activate) =>
+                      outline(this.subRow(t, a.address, k, shown, byPriority, activate), key, 7),
+                  };
+                })),
+          ];
+        }),
+      };
     });
   }
 }

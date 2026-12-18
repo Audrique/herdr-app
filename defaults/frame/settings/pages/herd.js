@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
 import { MONO } from "../ui.js";
+import { dialogBorder, dialogOutline, neighbor } from "../dialog-keys.js";
 import { hc, exec, run, updates, settings, shared, openOverlay, window } from "herdr";
 
 async function herdCommand(args) {
@@ -43,14 +44,6 @@ export const herdPage = {
     this.machineResults = {};
     this.wslDistros = [];
     this.renameInput = InputState.new();
-    this.renameInput.on("focus", (_e, cx) => {
-      this.renameFocused = true;
-      cx.notify();
-    });
-    this.renameInput.on("blur", (_e, cx) => {
-      this.renameFocused = false;
-      cx.notify();
-    });
     this.renameInput.on("change", (_e, cx) => {
       if (this.machineEdit?.action === "rename") this.machineEdit.name = this.renameInput.value();
       cx.notify();
@@ -166,14 +159,32 @@ export const herdPage = {
     }
   },
 
+  machineKey(key, cx) {
+    const edit = this.machineEdit;
+    if (!key || this.keys.typing || this.machineBusy[edit.machine]) return;
+    const field = this.keys.field;
+    if (key === "enter") {
+      if (field === "cancel") this.cancelMachineEdit(cx);
+      else if (field === "save" || (field === "name" && edit.action === "rename")) {
+        this.machineAction(edit.machine, edit.action, cx, edit.name);
+      }
+      return;
+    }
+    const row = edit.action === "rename" ? ["name", "cancel", "save"] : ["cancel", "save"];
+    this.keys.move(neighbor([row], field, key), cx);
+  },
+
+  cancelMachineEdit(cx) {
+    this.machineEdit = null;
+    this.keys.move("section", cx);
+  },
+
   machineAction(machine, action, cx, name) {
     if (this.machineBusy[machine]) return;
     if (action === "rename" && (!name?.trim() || name.trim() === machine)) return;
     this.machineBusy[machine] = action;
     delete this.machineResults[machine];
-    this.machineEdit = null;
-    this.handle.focus();
-    cx.notify();
+    this.cancelMachineEdit(cx);
     cx.spawn(async (cx) => {
       try {
         const args = ["machine", action, machine];
@@ -285,10 +296,10 @@ export const herdPage = {
                   start: 0,
                   end: encodeURIComponent(m.name).replace(/%[0-9A-F]{2}/g, "_").length,
                 });
-                this.renameFocused = true;
+                this.keys.field = "name";
                 this.renameInput.focus();
-              }
-              cx.notify();
+                cx.notify();
+              } else this.keys.move("cancel", cx);
             },
             action === "rm" ? "danger" : "secondary",
           ),
@@ -371,11 +382,8 @@ export const herdPage = {
           .child("Copying this computer's herdr-core. Its terminals keep running."),
       );
     if (edit && !busy) {
-      const cancelEdit = (_e, cx) => {
-        this.machineEdit = null;
-        this.handle.focus();
-        cx.notify();
-      };
+      const cancelEdit = (_e, cx) => this.cancelMachineEdit(cx);
+      const field = this.keys.field;
       if (edit.action === "rm")
         row.child(
           this.confirmStrip(
@@ -384,6 +392,7 @@ export const herdPage = {
             `Remove ${m.name}? Its terminals keep running there.`,
             cancelEdit,
             (_e, cx) => this.machineAction(m.name, "rm", cx),
+            field,
           ),
         );
       else
@@ -401,23 +410,29 @@ export const herdPage = {
                     .min_w(0)
                     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
                     .child(
-                      Input.new(this.renameInput)
-                        .w_full()
-                        .h(32)
-                        .px(10)
-                        .rounded(7)
-                        .border_1()
-                        .border_color(this.renameFocused ? t.accent : t.input)
-                        .bg(t.rail)
-                        .text_size(13)
-                        .text_color(t.foreground),
+                      dialogBorder(
+                        Input.new(this.renameInput)
+                          .w_full()
+                          .h(32)
+                          .px(10)
+                          .rounded(7)
+                          .border_1()
+                          .border_color(field === "name" ? t.accent : t.input)
+                          .bg(t.rail)
+                          .text_size(13)
+                          .text_color(t.foreground),
+                        this.keys.typing,
+                        field === "name",
+                      ),
                     ),
                 )
-                .child(this.button(t, `st-m-cancel-${m.name}`, "Cancel", cancelEdit))
+                .child(
+                  this.button(t, `st-m-cancel-${m.name}`, "Cancel", cancelEdit).when(field === "cancel", dialogOutline),
+                )
                 .child(
                   this.button(t, `st-m-save-${m.name}`, "Save", (_e, cx) =>
                     this.machineAction(m.name, "rename", cx, edit.name),
-                  ),
+                  ).when(field === "save", dialogOutline),
                 ),
             ),
         );

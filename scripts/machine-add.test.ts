@@ -16,6 +16,10 @@ function setup(result: any) {
   const timers: ((cx: any) => void)[] = [];
   let task: Promise<void>;
   const values = {
+    DialogKeys: class {
+      autofocus() {}
+    },
+    ScrollHandle: { new: () => ({}) },
     View: class {},
     div() {},
     svg() {},

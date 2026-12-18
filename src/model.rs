@@ -889,6 +889,7 @@ pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home
         "name": m.space_name(p, home),
         "named": !p.name.is_empty(),
         "folder": p.folder,
+        "project": p.rest.get("nix_project"),
         "machine": p.machine,
         "branch": branch,
         "active": m.active.as_deref() == Some(&p.id),

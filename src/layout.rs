@@ -294,6 +294,20 @@ impl Header {
     }
 }
 
+/// Paints a framed terminal's resting border in the selected mode's color.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SelectionOutline {
+    #[serde(rename = "type")]
+    pub type_color: String,
+    #[serde(rename = "whistle")]
+    pub whistle_color: String,
+    #[serde(rename = "resize", default, skip_serializing_if = "Option::is_none")]
+    pub resize_color: Option<String>,
+    /// A visible Whistle block in this layout, not a keyboard focus target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whistle_anchor: Option<String>,
+}
+
 /// How a layout wraps each pane of the tab it shows: a look, and a
 /// header mod per pane (told its `pane` and `terminal` in props).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -313,6 +327,8 @@ pub struct PaneFrame {
     /// Whether to draw the focus line when the tab has one pane or is zoomed (default: true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_lone: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_outline: Option<SelectionOutline>,
     /// How much a pane fades while another pane of its tab is selected, 0 to
     /// 1: the terminal's background colour painted over it at that opacity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -898,6 +914,21 @@ impl Node {
             Kind::Row { children } | Kind::Column { children } => {
                 children.iter().flat_map(|c| c.visible_blocks()).collect()
             }
+        }
+    }
+
+    /// Follow the top-right corner through visible splits, even before first paint.
+    pub(crate) fn top_right_pane(&self) -> Option<&Node> {
+        if self.hidden {
+            return None;
+        }
+        match &self.kind {
+            Kind::Block { .. } => self.is_pane().then_some(self),
+            Kind::Stack {
+                children, active, ..
+            } => active_child(children, active.as_deref())?.top_right_pane(),
+            Kind::Row { children } => children.iter().rev().find_map(Node::top_right_pane),
+            Kind::Column { children } => children.iter().find_map(Node::top_right_pane),
         }
     }
 

@@ -171,6 +171,17 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
     const globals = {
       View: class {},
       spaces: () => [],
+      DialogKeys: class {
+        field = "terminal";
+        bind(root: unknown) {
+          return root;
+        }
+        hint(fallback: string) {
+          return fallback;
+        }
+      },
+      dialogOutline: (el: unknown) => el,
+      ScrollHandle: { new: () => ({}) },
       shared: () => ({ "": agents }),
       setShared: (...args: unknown[]) => writes.push(args),
       knownAgents: async () => {

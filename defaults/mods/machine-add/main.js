@@ -1,6 +1,7 @@
 // Add a device to your herd or connect a machine over SSH.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
+import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
+import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { hc, exec, home, readTextFile, shared, theme, props, closeOverlay, run } from "herdr";
 import { HerdAdd } from "./herd.js";
 
@@ -155,24 +156,12 @@ export default class MachineAdd extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.add(this.typed, cx));
-    this.inputFocused = false;
-    this.input.on("focus", (_e, cx) => {
-      this.inputFocused = true;
-      cx.notify();
-    });
-    this.input.on("blur", (_e, cx) => {
-      this.inputFocused = false;
-      cx.notify();
-    });
+    this.keys = new DialogKeys(cx, this.tab === "ssh" ? "target" : "herd", { target: this.input });
+    this.scroll = ScrollHandle.new();
     this.macs = {}; // target -> { name, core } for an added Mac
     this.opened = {};
-    this.handle = cx.focus_handle();
-    this.handle.focus();
     if (this.tab === "herd") this.herd = new HerdAdd(this, options, cx);
-    else
-      cx.timer.after(150, () => {
-        if (this.tab === "ssh") this.input.focus();
-      });
+    else this.keys.autofocus(cx, 150);
     cx.spawn(async (cx) => {
       this.hosts = await parseConfig(await readTextFile(`${home()}/.ssh/config`).catch(() => null));
       await this.refresh();
@@ -419,10 +408,14 @@ export default class MachineAdd extends View {
   selectTab(tab, cx) {
     if (this.tab === tab) return;
     this.tab = tab;
-    if (tab === "ssh") this.input.focus();
-    else {
+    if (tab === "ssh") {
+      this.keys.field = "target";
+      this.keys.typing = true;
+      this.input.focus();
+      this.keys.autofocus(cx, 150);
+    } else {
       this.input.blur();
-      this.handle.focus();
+      this.keys.move("herd", cx);
       this.herd ??= new HerdAdd(this, {}, cx);
     }
     cx.notify();
@@ -468,11 +461,23 @@ export default class MachineAdd extends View {
       );
   }
 
-  key(e, cx) {
-    if (e.key === "escape") {
+  key({ key }, cx, hosts) {
+    if (key === "escape") {
       this.dismiss(cx);
       cx.stop_propagation();
+      return;
     }
+    if (!hosts || this.dismissing || this.keys.typing || !key) return;
+    const ids = hosts.map((h) => `host:${h.alias}`);
+    const field = this.keys.field;
+    if (key === "enter") {
+      if (ids.includes(field)) this.add(field.slice(5), cx);
+      else if (field === "target" || field === "add") this.add(this.typed, cx);
+      return;
+    }
+    const next = neighbor([...ids.map((id) => [id]), ["target", "add"]], field, key);
+    if (ids.includes(next)) this.scroll.scroll_to_item(ids.indexOf(next));
+    this.keys.move(next, cx);
   }
 
   message(t, target) {
@@ -552,6 +557,7 @@ export default class MachineAdd extends View {
       .child(
         h_flex()
           .id(`ma-row-${target}`)
+          .when(this.keys.field === `host:${target}`, (el) => dialogOutline(el.bg(t.selected)))
           .h(40)
           .px(10)
           .gap(10)
@@ -583,8 +589,7 @@ export default class MachineAdd extends View {
       .when(machine?.keeps_running_after_logout === false, (el) => el.child(this.logoutCard(t, machine)));
   }
 
-  ssh(t) {
-    const hosts = this.hosts ?? [];
+  ssh(t, hosts) {
     return v_flex()
       .min_h(0)
       .child(
@@ -594,7 +599,7 @@ export default class MachineAdd extends View {
           .text_size(11.5)
           .font_medium()
           .text_color(t.dim)
-          .child(hosts.length ? "From your ssh config" : "Your ssh config lists no hosts"),
+          .child(this.hosts?.length ? "From your ssh config" : "Your ssh config lists no hosts"),
       )
       .child(
         v_flex()
@@ -603,20 +608,19 @@ export default class MachineAdd extends View {
           .min_h(0)
           .flex_shrink(1)
           .overflow_y_scroll()
+          .track_scroll(this.scroll)
           .children(
             this.hosts === null
               ? [div().px(10).py(8).text_size(12.5).text_color(t.dim).child("Reading ~/.ssh/config…")]
-              : hosts
-                  .filter((h) => !this.isAdded(h.alias))
-                  .map((h) =>
-                    this.row(
-                      t,
-                      h.alias,
-                      h.alias,
-                      [h.user, h.hostname].filter(Boolean).join("@") ||
-                        (h.aliases.length ? `also ${h.aliases.join(", ")}` : ""),
-                    ),
+              : hosts.map((h) =>
+                  this.row(
+                    t,
+                    h.alias,
+                    h.alias,
+                    [h.user, h.hostname].filter(Boolean).join("@") ||
+                      (h.aliases.length ? `also ${h.aliases.join(", ")}` : ""),
                   ),
+                ),
           ),
       )
       .when(this.added.length > 0, (el) =>
@@ -634,22 +638,27 @@ export default class MachineAdd extends View {
         h_flex()
           .gap(8)
           .child(
-            Input.new(this.input)
-              .flex_1()
-              .h(34)
-              .px(10)
-              .gap(6)
-              .items_center()
-              .rounded(8)
-              .border_1()
-              .border_color(this.inputFocused ? t.accent : t.input)
-              .bg(t.canvas)
-              .text_size(13)
-              .text_color(t.foreground),
+            dialogBorder(
+              Input.new(this.input)
+                .flex_1()
+                .h(34)
+                .px(10)
+                .gap(6)
+                .items_center()
+                .rounded(8)
+                .border_1()
+                .border_color(this.keys.field === "target" ? t.accent : t.input)
+                .bg(t.canvas)
+                .text_size(13)
+                .text_color(t.foreground),
+              this.keys.typing,
+              this.keys.field === "target",
+            ),
           )
           .child(
             div()
               .id("ma-add-typed")
+              .when(this.keys.field === "add", dialogOutline)
               .h(34)
               .px(14)
               .flex()
@@ -675,10 +684,20 @@ export default class MachineAdd extends View {
     const colors = theme();
     const t = { ...colors, ...surfaces(colors) };
     const title = this.tab === "ssh" ? "Add a machine" : (this.herd?.title ?? "Add a machine");
-    return v_flex()
-      .id("machine-add")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
+    const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.isAdded(h.alias)) : [];
+    if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field))
+      this.keys.field = "target";
+    // Herd has its own inputs and lifecycle; only SSH uses the host/target grid.
+    const root = v_flex().id("machine-add");
+    const dialog =
+      this.tab === "ssh"
+        ? this.keys.bind(
+            root,
+            (key, cx) => this.key({ key }, cx, hosts),
+            () => !this.dismissing,
+          )
+        : root.track_focus(this.keys.handle).on_key_down((e, cx) => this.key(e, cx));
+    return dialog
       .on_action("overlay.close", (_e, cx) => {
         this.dismiss(cx);
         cx.stop_propagation();
@@ -720,6 +739,7 @@ export default class MachineAdd extends View {
               .font_semibold()
               .child(title),
           )
+          .when(this.tab === "ssh", (el) => el.child(this.keys.hint()))
           .child(
             div()
               .id("ma-esc")
@@ -742,7 +762,7 @@ export default class MachineAdd extends View {
       .when(!this.dismissing, (el) =>
         el
           .when(this.herdOn, (row) => row.child(this.tabs(t)))
-          .child(this.tab === "ssh" ? this.ssh(t) : this.herd.render(t)),
+          .child(this.tab === "ssh" ? this.ssh(t, hosts) : this.herd.render(t)),
       );
   }
 }

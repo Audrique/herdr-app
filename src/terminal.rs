@@ -126,6 +126,7 @@ impl LinkCache {
 }
 
 pub enum TerminalEvent {
+    Clicked,
     Peek(String),
     Link(links::Click),
     TitleChanged,
@@ -262,6 +263,9 @@ pub struct TerminalView {
     /// Search UI and query belong to this terminal view, not the window. Each
     /// terminal in a tab therefore keeps its own query and match position.
     search_open: bool,
+    search_nav: FocusHandle,
+    search_control: Option<usize>,
+    pub(crate) search_outline: Option<(f32, crate::layout::SelectionOutline)>,
     /// Restore the last keyboard target when returning to this pane.
     search_keys: bool,
     search_query: String,
@@ -532,6 +536,9 @@ impl TerminalView {
             typed_at: Cell::new(None),
             scrolled: point(0.0, 0.0),
             search_open: false,
+            search_nav: cx.focus_handle(),
+            search_control: None,
+            search_outline: None,
             search_keys: false,
             search_query: String::new(),
             search_input: None,
@@ -765,17 +772,21 @@ impl TerminalView {
             && self.search_keys
             && let Some(input) = &self.search_input
         {
+            if self.search_control.is_some() {
+                return self.search_nav.clone();
+            }
             return input.read(cx).focus_handle(cx);
         }
         self.focus.clone()
     }
 
-    fn find_field_focused(&self, window: &Window, cx: &App) -> bool {
+    pub fn find_field_focused(&self, window: &Window, cx: &App) -> bool {
         self.search_open
-            && self
-                .search_input
-                .as_ref()
-                .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window))
+            && (self.search_nav.is_focused(window)
+                || self
+                    .search_input
+                    .as_ref()
+                    .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window)))
     }
 
     pub fn detach(&self) {
@@ -1324,7 +1335,11 @@ impl TerminalView {
                     cx.notify();
                 }
                 InputEvent::PressEnter { shift, .. } => this.queue_search_navigation(*shift, cx),
-                InputEvent::Focus => this.search_keys = true,
+                InputEvent::Focus => {
+                    this.search_keys = true;
+                    this.search_control = None;
+                    cx.notify();
+                }
                 _ => {}
             })
             .detach();
@@ -1357,6 +1372,7 @@ impl TerminalView {
 
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = false;
+        self.search_control = None;
         self.pending_search_nav = None;
         self.search_task.take();
         self.grid.borrow_mut().vt.clear_search();
@@ -1443,12 +1459,30 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
+        if self.search_nav.is_focused(window) {
+            if ev.keystroke.modifiers == Modifiers::default() {
+                let at = self.search_control.unwrap_or_default();
+                match ev.keystroke.key.as_str() {
+                    "h" | "left" => self.search_control = Some(at.saturating_sub(1)),
+                    "l" | "right" => self.search_control = Some((at + 1).min(3)),
+                    "i" if at == 0 && !ev.is_held => self.focus_search_input(window, cx),
+                    "enter" if at == 3 && !ev.is_held => self.close_search(window, cx),
+                    "enter" if at != 3 => self.queue_search_navigation(at == 2, cx),
+                    "k" | "up" => self.queue_search_navigation(false, cx),
+                    "j" | "down" => self.queue_search_navigation(true, cx),
+                    _ => {}
+                }
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.find_field_focused(window, cx) {
             // The input entity owns text editing and Enter navigation; never
             // leak its keystrokes into the shell running in this terminal.
             return;
         }
-        if self.send_key_event(ev, false, cx) {
+        if crate::mods::whistle_normal() || self.send_key_event(ev, false, cx) {
             cx.stop_propagation();
         }
     }
@@ -4188,6 +4222,10 @@ fn paint_grid(
 /// Native composition previews reach this handler; other keys go through
 /// `key_bytes`. The program gets the finished text as it is.
 impl EntityInputHandler for TerminalView {
+    fn accepts_text_input(&self, window: &mut Window, _cx: &mut Context<Self>) -> bool {
+        self.focus.is_focused(window) && !crate::mods::whistle_normal()
+    }
+
     fn text_for_range(
         &mut self,
         range: std::ops::Range<usize>,
@@ -4246,10 +4284,9 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.grid.borrow_mut().marked = None;
-        // While the find field holds the keys, the input-method path must not
-        // be a way around that (see `key_down`); with the terminal focused,
-        // input methods type into the program as usual.
-        if !self.find_field_focused(window, cx) {
+        // A platform commit can arrive without a key event, using the old
+        // frame's handler. Check the current focus and mode at admission.
+        if self.focus.is_focused(window) && !crate::mods::whistle_normal() {
             self.send(text.as_bytes());
         }
         cx.notify();
@@ -4263,9 +4300,7 @@ impl EntityInputHandler for TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Composition previews stay out of the terminal too while the find
-        // field holds the keys; with the terminal focused they show as usual.
-        if self.find_field_focused(window, cx) {
+        if !self.focus.is_focused(window) || crate::mods::whistle_normal() {
             return;
         }
         self.grid.borrow_mut().marked = (!text.is_empty()).then(|| text.to_owned());
@@ -4306,6 +4341,9 @@ impl Render for TerminalView {
             self.search_keys = false;
         }
         let search_focused = self.find_field_focused(window, cx);
+        let control = self
+            .search_control
+            .filter(|_| self.search_nav.is_focused(window));
         // The find input is part of this terminal's interaction, not a loss of
         // attention to the terminal itself. Keep core focus/cursor state, while
         // only installing the terminal's IME handler when its own focus handle
@@ -4379,9 +4417,27 @@ impl Render for TerminalView {
             .on_action(
                 cx.listener(|this, a: &herdr_shell::action::ShellAction, window, cx| {
                     if this.find_field_focused(window, cx) {
+                        if matches!(
+                            a.id(),
+                            "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
+                        ) && crate::mods::whistle_owner().is_some()
+                        {
+                            this.search_control.get_or_insert(0);
+                            this.search_nav.focus(window, cx);
+                            cx.notify();
+                            return;
+                        }
                         let action: Option<Box<dyn gpui::Action>> = match a.id() {
                             "terminal.copy" => Some(Box::new(gpui_base::input::Copy)),
-                            "terminal.paste" => Some(Box::new(gpui_base::input::Paste)),
+                            "terminal.paste" | "terminal.paste_image"
+                                if this.search_nav.is_focused(window) =>
+                            {
+                                cx.stop_propagation();
+                                return;
+                            }
+                            "terminal.paste" | "terminal.paste_image" => {
+                                Some(Box::new(gpui_base::input::Paste))
+                            }
                             _ => None,
                         };
                         if let Some(action) = action {
@@ -4392,7 +4448,12 @@ impl Render for TerminalView {
                     }
                     // `send:<text>` bindings from keys.json type into this terminal.
                     match a.id().strip_prefix("send:") {
-                        Some(_) if this.find_field_focused(window, cx) => cx.stop_propagation(),
+                        Some(_)
+                            if this.find_field_focused(window, cx)
+                                || crate::mods::whistle_normal() =>
+                        {
+                            cx.stop_propagation()
+                        }
                         Some(text) => this.send(text.as_bytes()),
                         None => cx.propagate(),
                     }
@@ -4418,6 +4479,9 @@ impl Render for TerminalView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                     this.focus.focus(window, cx);
+                    if crate::mods::whistle_normal() {
+                        cx.emit(TerminalEvent::Clicked);
+                    }
                     this.grid.borrow().request_fit();
                     cx.notify();
                     if link_mods(&ev.modifiers) && this.click_link(ev.position, cx) {
@@ -4709,11 +4773,28 @@ impl Render for TerminalView {
                 )
             })
             .when_some(search_input, |d, input| {
+                let managed = search_focused && crate::mods::whistle_owner().is_some();
+                let (stroke, color) = self
+                    .search_outline
+                    .as_ref()
+                    .map(|(width, style)| {
+                        let color = if control.is_some() {
+                            &style.whistle_color
+                        } else {
+                            &style.type_color
+                        };
+                        (
+                            crate::settings::z(*width),
+                            crate::settings::color_or_literal(color),
+                        )
+                    })
+                    .unwrap_or_else(|| (px(1.), crate::settings::color("accent")));
                 d.child(
                     div()
                         .flex()
                         .id(SharedString::from(format!("find-bar-{address}")))
                         .debug_selector(|| "find-bar".to_owned())
+                        .track_focus(&self.search_nav)
                         .absolute()
                         .top_2()
                         .left_0()
@@ -4732,11 +4813,24 @@ impl Render for TerminalView {
                         .bg(crate::settings::color("popover"))
                         .shadow_md()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .when(managed, |bar| {
+                            bar.child(
+                                div()
+                                    .flex_none()
+                                    .mr_1()
+                                    .text_xs()
+                                    .text_color(color)
+                                    .child(if control.is_some() { "WHISTLE" } else { "TYPE" }),
+                            )
+                        })
                         .child(
                             div()
                                 .flex_1()
                                 .min_w(px(48.0))
                                 .self_stretch()
+                                .when(managed && control.unwrap_or(0) == 0, |d| {
+                                    d.border(stroke).border_color(color)
+                                })
                                 .child(Input::new(&input)),
                         )
                         .when(!search_label.is_empty(), |bar| {
@@ -4764,6 +4858,7 @@ impl Render for TerminalView {
                             div()
                                 .id(SharedString::from(format!("find-next-{address}")))
                                 .debug_selector(|| "find-up".to_owned())
+                                .when(control == Some(1), |d| d.border(stroke).border_color(color))
                                 .flex_none()
                                 .ml_1()
                                 .w(px(26.0))
@@ -4784,6 +4879,7 @@ impl Render for TerminalView {
                             div()
                                 .id(SharedString::from(format!("find-prev-{address}")))
                                 .debug_selector(|| "find-down".to_owned())
+                                .when(control == Some(2), |d| d.border(stroke).border_color(color))
                                 .flex_none()
                                 .ml_1()
                                 .w(px(26.0))
@@ -4803,6 +4899,7 @@ impl Render for TerminalView {
                         .child(
                             div()
                                 .id(SharedString::from(format!("find-close-{address}")))
+                                .when(control == Some(3), |d| d.border(stroke).border_color(color))
                                 .flex_none()
                                 .ml_1()
                                 .w(px(26.0))

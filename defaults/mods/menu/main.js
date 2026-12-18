@@ -3,6 +3,7 @@
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
+import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
@@ -188,8 +189,7 @@ export default class Menu extends View {
   init(_props, cx) {
     this.at = 0;
     this.git = null;
-    this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.keys = new DialogKeys(cx, "menu");
     const p = props();
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
@@ -217,22 +217,18 @@ export default class Menu extends View {
   render(cx) {
     const t = theme();
     const list = items(props(), this.git);
-    return v_flex()
-      .id("menu")
-      .track_focus(this.handle)
+    return this.keys
+      .bind(v_flex().id("menu"), (key, cx) => {
+        if (key === "enter") return this.choose(this.at, cx);
+        this.at = listIndex(this.at, key, list.length);
+        cx.notify();
+      })
       .w_full()
       .min_h(0)
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(this.at, cx);
-        else if (e.key === "escape") closeOverlay(props().overlay);
-        else return;
-        cx.notify();
-      })
+      .child(this.keys.hint(""))
       .children(
         list.map((it, i) =>
           v_flex()
@@ -253,7 +249,7 @@ export default class Menu extends View {
                 .items_center()
                 .justify_between()
                 .text_color(t.foreground)
-                .when(i === this.at, (el) => el.bg(t.selected))
+                .when(i === this.at, (el) => dialogOutline(el.bg(t.selected)))
                 .hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.choose(i, cx))
                 .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))

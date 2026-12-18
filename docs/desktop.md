@@ -1,0 +1,285 @@
+# Using the fork's main layout on Linux
+
+[Try the disposable build](../DEVELOPMENT.md#run-the-candidate) to explore without changing your installed window. Start in **TYPE**. Press **Ctrl+Space** for navigation, **i** to type. Herdr Core remains external.
+
+## Spaces and sessions
+
+A Space is a saved project folder. Its sessions are Herdr's native spaces, each
+with its own tabs and panes. Empty Spaces stay in the sidebar. Session names
+are indented under bold Space headers. For local sessions without a saved
+Space, Herdr matches the original folder to the most specific Space. Unmatched
+sessions appear below **Unassigned**, a divider that **j/k** skips.
+
+Use **+** or **Shift+S n** in Normal to create a Space. Enter a name and an
+absolute folder or `~/…`. Select a header and use **Shift+S e** to edit or
+**Shift+S x** to remove the entry, not its sessions or files. The command
+palette also offers these actions. **Shift+S r** renames a session.
+
+Press **s** in Normal, then **j/k** to move between Space headers and visible
+sessions. **gg** and **G** jump to the first and last visible rows. On a Space
+header, **Tab** toggles the fold and **Shift+Tab** expands it. The outline stays
+on the header. A right-pointing chevron and a count mark hidden sessions;
+they keep running. Desktop remembers each fold by folder, not in `spaces.json`.
+
+In Spaces navigation, press **e** or **Shift+E** to edit the outlined row. You
+can also hover over another row and press the key without clicking or switching
+sessions. Moving off the row or navigating with the keyboard returns the target
+to the outline. In TYPE, both keys still type normally.
+
+On a header, edit the saved Space settings. On a session, edit only its name;
+clearing it restores the automatic label. Renaming a session doesn't rename its
+worktree or branch. **Enter** in the session name saves it. In a Space form,
+**Enter** advances from Name to Folder. In either form, **Ctrl+Space** or
+**Esc** leaves text input. Press **j/k** to move between rows, **h/l** to
+choose between side-by-side controls, **i** to edit a text field and **Enter**
+to activate a control. **Tab** and **Shift+Tab** cycle through controls. When
+editing a row directly, use **Ctrl+Space Shift+Tab Enter** from Name to save,
+or **Esc Esc** from text input to cancel.
+
+**Enter** focuses the session (the first one on a header) without changing the
+fold. If the active session is hidden, its header takes the outline. Press **n**
+on a Space or one of its sessions. Press **Enter** to accept the suggested name
+or edit it first. The session starts in that Space's folder. Changing directories
+in a shell doesn't move the session to another group. **x** asks before closing
+a session and does nothing on a Space header.
+
+The saved list lives in `spaces.json` under the app home. It can be a writable
+symlink. No personal list ships in this repo. Reopen Desktop after editing it
+by hand. `space.new` without project arguments opens a native session directly,
+without running a saved startup plan.
+
+### Session names
+
+New sessions use the first free number in the Space, starting at `Website-1`
+for a Space named Website. Set **Session prefix** in Create or Edit Space
+(`"sessionPrefix": "site"` in JSON) for names like `site-1`. Clear it to use
+the Space name again. Worktree suggestions replace branch-unsafe characters
+and slashes with hyphens and skip existing local branches.
+
+### Session startup
+
+In Create or Edit Space, use **Open with** to choose Shell, Agent or
+Agent + `nvim .` side by side. Use **Harness** to choose Pi, Codex or Claude.
+Changes apply to new sessions only. The corresponding JSON fields are `startup` (`shell`, `agent` or `agent+nvim`) and `agent`
+(`pi`, `codex` or `claude`). Omitting both starts a shell.
+
+For custom layouts, add `tabs` to a Space in `spaces.json`. This overrides
+the simple choices and survives dialog edits. For example:
+
+```json
+{
+  "name": "Website",
+  "folder": "~/website",
+  "worktree": true,
+  "base": "main",
+  "tabs": [
+    { "name": "Code", "panes": [["pi"], ["nvim", "."]] },
+    { "name": "Shell", "split": "down", "panes": [[], []] }
+  ]
+}
+```
+
+Each pane is a command and its literal arguments, or `[]` for a shell.
+Additional panes split right unless the tab specifies `down`. All start in
+one session directory. The first pane of the first tab gets focus. Review
+commands before launching sessions from a changed file.
+
+### One worktree per session
+
+Select **New worktree** in Create or Edit Space (`"worktree": true` in JSON).
+**n** now asks for a new branch name. Herdr runs Worktrunk in the project
+folder, using its default branch unless you set `"base": "main"` or another
+local branch. The checkout can live outside the project folder. Closing the
+session leaves the worktree and branch intact.
+
+Review Worktrunk commands before approving: **Approve & continue** saves trust
+across branches, not just for this launch. Back cancels the approval. If
+blocking setup fails, inspect the checkout before retrying. For background
+`post-start` or `post-switch` hooks, prepare the checkout separately. See the
+[approval guide](../DEVELOPMENT.md#optional-local-push-guard-and-worktrees).
+
+## Recent actions and undo
+
+In Whistle, press **Ctrl+Z** to undo the latest available action. Press
+**Ctrl+Shift+Z** to browse the history. In TYPE these shortcuts retain their
+normal behavior. The command palette also offers **Recent actions and undo**.
+The list shows the last 32 management actions in this window, newest
+first. Click an available undo action, or use **j/k** to select one and press
+**Enter** for the action named at the bottom. **Esc** dismisses the list.
+
+You can undo changes such as a tab rename, a session move or an agent label
+change while the target still matches. Undoing a new terminal placement asks
+before parking the terminal. Parking removes it from the layout without killing
+it, but it can still exit with its parent. Undo does not roll back shell commands
+or file edits. Ended processes and whole-session creation or closure are shown
+for reference only.
+
+## Whistle keyboard mode
+
+[Whistle](https://github.com/Tuuxic/herdr-whistle)
+adds a Vim-style navigation mode and a bar that shows **TYPE** or **WHISTLE**.
+On the managed `main` layout, Herdr starts in **TYPE**. **Ctrl+Space** enters
+**WHISTLE** (Normal mode); only plain **i** returns to typing by default.
+**Enter** on a terminal and a second **Ctrl+Space** leave Normal on. Selecting,
+clicking, creating, splitting or closing panes does not start typing. Normal
+blocks ordinary local terminal keystrokes; explicit paste and scripted terminal
+input still work.
+
+### Dialog keys
+
+Read the badge **inside** the popup. The main bar shows where you'll return.
+A green **TYPE** outline marks the input. In **WHISTLE**, a blue outline marks
+the selected row or control. If filtering leaves no matches, the outline stays
+on the filter; **i** lets you edit it again. A menu or confirmation with no
+input stays in **WHISTLE**; **i** doesn't start typing in a pane behind it.
+
+New session, Create/Edit Space and
+rename prompts open ready to type. In **TYPE**, letters including **h j k l i r** are
+literal. Use the same configured **Ctrl+Space** shortcut as in the main view to
+enter **WHISTLE**. Repeating it stays in WHISTLE. Only plain **i** on an
+editable field starts typing again. Closing a dialog restores the previous
+view and mode.
+
+- **j/k** move down/up through visible rows; **h/l** move left/right. At the
+  bottom, **j** stops. From Save, **h** selects Cancel and **l** returns to
+  Save. **l** on a text field does not edit it. Use **Enter** to activate the
+  outlined choice. **Esc** closes a rename prompt; in the Space and session
+  forms it first leaves text input or backs out of an open list.
+- In confirmations, **Enter** still confirms by default. **h Enter** cancels.
+  The Worktrunk approval screen starts on Back; **l** selects Approve.
+- Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,
+  or shortcut help. In terminal search, **j/k** step through matches and
+  **h/l** move between the query, arrows and close button.
+- **r** has no Resize target in these dialogs. A pane or sidebar in Resize
+  stays put behind the dialog, then resumes in Resize when it closes.
+
+On Linux, **Ctrl+Shift+P** opens the command palette and **Ctrl+Shift+K**
+opens the picker. **Ctrl+Shift+V** and **Shift+Insert** paste in the terminal;
+they don't open a popup. Use **Ctrl+V** to paste text in a focused dialog
+input. Terminal Find also accepts the terminal paste shortcuts while editing.
+
+### Main view
+
+In Normal, **a**, **s**, **t**, **p** and **u** jump to Agents, Spaces, Tabs,
+Panes and Utilities.
+Press **n** to create or **x** to close in the outlined field. In Spaces,
+Tabs and Panes, moving the pointer over another item **in that field** targets
+it without a click. Keyboard navigation takes precedence again. For close,
+rename and split, the matching Shift menu takes its target when you open it.
+Movement and folding still start at the outline.
+
+| Field | **n** | **x** |
+| --- | --- | --- |
+| Agents | Open the new terminal menu | Close the outlined agent and its descendants |
+| Spaces | Start a session in the targeted Space | Ask to close the session |
+| Tabs | Create and select a tab | Ask to close the tab |
+| Panes | Split right | Ask to close the pane |
+
+**x** does nothing on a section header or utility. **Shift+S x** removes a saved
+Space entry, not its sessions. In `main`, closing a session, tab or pane asks
+for confirmation once, whether the terminal holds an idle shell, a running
+command or an agent. Closing the last pane closes its tab; closing the last tab closes its
+session. The dialog names what will close and counts the affected panes and
+terminals. **Esc** cancels. **Enter** activates the selected button. If the set
+changes while the dialog is open, review the target again. Scripted Desktop
+commands keep their existing confirmation requirements.
+
+In Tabs, **h/l** select the previous/next tab. Hold Shift with a jump key to
+open its action menu instead: **Shift+P** then **v** splits right and **Shift+P** then **s**
+splits down. Press **r** in the Panes, Tabs or Spaces menu to rename the
+selection, or **x** to close it. **:** opens the command palette;
+**Ctrl+Shift+P** still works. Override mappings in `whistle.json`.
+
+In Agents, Spaces, Tabs and Utilities, **gg** jumps to the first visible item
+and **G** to the last. In Tabs and Utilities, **0** or **^** also goes to the
+start and **$** to the end. These jumps stay within the current section and
+skip folded rows and settled tabs. In Panes, **g** and **G** still scroll the
+terminal and **0** resets zoom.
+
+Tabs and Utilities form one row. Press **l** on the last tab to outline the
+first visible utility, or **h** on the first utility to select the last open
+tab. If the icons are hidden, **l** stops at the last tab.
+
+**u** outlines a utility in the top bar. Browse Files and Changes
+with **h/l** without opening them. **Enter** does the same thing as clicking
+the outlined icon. **j** moves down to the top-right visible pane without
+opening a utility. **p** returns to the selected pane instead. **Shift+U** opens the
+Utilities menu: **f** for Files or **c** for Changes. The menu also works when
+the window is too narrow for icons.
+
+**h/j/k/l** move within a field first and never wrap. At a pane's left or
+upper edge, **h** outlines the current Space and **k** outlines the current
+Tab. **j** from Tabs and **l** from Spaces or Agents return to the selected
+pane. If that selection is gone, navigation uses the first visible item.
+**j** at the bottom of Spaces outlines the current agent or its folded group,
+falling back to the first visible agent without activating it. **k** from the
+top row returns to the current Space. You can also reverse immediately with
+**k** if you landed on the first agent. Hidden or empty fields are skipped.
+
+In Agents, **j/k** move through the sidebar in visual order, including section
+headers and visible sub-agents. Folded rows are skipped; if only headers are
+visible, entering from Spaces selects the first header. Press **Enter** on a
+header to open or close its section.
+On an agent, **Enter** takes you to its pane or peeks at an undocked helper.
+**Shift+A** then **r** gives the outlined agent a sidebar name, without changing
+its pane, tab or Pi session name. A blank name restores the automatic label.
+**x** (or **Shift+A** then **x**) closes the outlined agent and all its descendants,
+including sub-agents with their own panes or tabs. Neither action runs on a
+section header or outside Agents. The compact rail only navigates the cells it shows;
+expand it to navigate section headers and nested rows.
+
+From Normal, press **r** to enter **Resize**. In Panes, **h/j/k/l** move the
+nearest split divider left/down/up/right. From Spaces or Agents, **h/l** narrow
+or widen the sidebar. Repeat the keys to keep moving the divider. Press the
+same **Ctrl+Space** shortcut to return to Normal, or **i** to go straight to
+TYPE. **Esc** stays in Resize. In TYPE, **r** types normally; enter Normal
+first to resize. The default step is 24 px; an `r` mapping to
+`whistle.resize:16` in `whistle.json` would use 16 px instead.
+
+The app supplies **Ctrl+Space** and **Alt+,** (Whistle settings) on `main`
+without modifying `keys.json`. If Ctrl+Space is already assigned, it tries
+**Ctrl+Shift+Space**; conflicting defaults are skipped. To set your own entry
+shortcut, bind `nix-whistle.mode:whistle` under `layout:main` in `keys.json`.
+Explicit mode commands, disabling Whistle, and the behavior of opt-in Whistle
+copies are unchanged.
+
+Whistle uses no network and can run `hc` to pass keys through when it is off
+or inert. It reads `whistle.json` and keeps your settings there. The bar draws
+the mode and the corner displays hints when the bar is hidden.
+
+### Persistent selection outline
+
+On `main`, the selected terminal has a green outline in TYPE, matching Neovim's
+Catppuccin Macchiato Insert color. In Normal (WHISTLE), the blue outline follows
+the active field and its selection. Resize turns that outline amber, whether
+resizing panes or the sidebar. The status bar uses the same mode color across
+the full width of the work area.
+
+In Panes, **h/l** move between side-by-side panes. Press **t** to outline the
+current tab, then **h/l** to move the outline between tabs. Press **p** from
+Tabs, Spaces or Agents to return the outline to the selected pane without leaving
+Normal. Use **i** to return to typing and restore the green pane outline.
+
+Only the current field gets an outline; native selection backgrounds can still
+show elsewhere. The sidebar rail uses the same item selection as the expanded
+sidebar. A folded section can outline its header in place of its selected row.
+With no selected item (for example, no agents), there's no outline in that
+field; the Whistle bar still names it. A dialog dims the outline with the rest
+of the layout.
+
+The [main layout](../defaults/layouts/main.json) owns the outline
+width and the shared mode colors. Changes apply after rebuilding and reopening
+Herdr Desktop. The pane
+outline recolors the existing border and the item outlines paint inside their
+bounds, so switching fields or modes doesn't resize the layout or terminal grid.
+Other layouts keep their native look unless they opt in with
+`content.pane.selection_outline` and a positive `content.pane.border.width`.
+
+To opt in a view, bundle [the field-outline helper](../defaults/shared/field-outline.js)
+with the mod and call `fieldOutline(fieldId, selectedItemKey)` once per render.
+Pass the layout block ID Whistle publishes as its `field`, and get the selected
+key from the view's own model. Decorate each candidate item using
+`outline(element, itemKey, cornerRadius)`; only the matching key paints. Supply
+that key to a folded header instead of its hidden item, never to both. The
+bundled views get their block IDs from the layout's `selectionField` prop; no
+registry or change to Whistle is needed for additional views.

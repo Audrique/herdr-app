@@ -150,6 +150,8 @@ fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
         ("home", json!("/fixture")),
         ("appHome", json!("/fixture/app")),
         ("checking", json!(false)),
+        ("whistleInputMode", Value::Null),
+        ("whistlePaneNavigation", Value::Null),
         ("machines", json!([{ "name": null, "layout": "ready" }])),
         (
             "spaces",

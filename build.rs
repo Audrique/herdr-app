@@ -43,6 +43,55 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     let mut lines = Vec::new();
     let root = base.join(folder);
     walk(&root, base, &root, &mut lines);
+    // Mods can only import files inside their own installed directory. Keep a
+    // single source for the helpers shared by shipped views and owned add-ons.
+    let mut alias = |dir: &str, dest: &str, source: &str| {
+        let rel = format!("{dir}/{dest}");
+        assert!(!root.join(&rel).exists(), "duplicate bundled file {rel}");
+        println!("cargo:rerun-if-changed=defaults/{source}");
+        lines.push(format!("    ({rel:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/defaults/{source}\"))),"));
+    };
+    let dialogs: &[&str] = match folder {
+        "defaults/mods" => {
+            alias("sheet-tabs", "field-outline.js", "shared/field-outline.js");
+            alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");
+            alias("sheet-side", "projects.js", "shared/projects.js");
+            &[
+                "agents",
+                "changes",
+                "confirm",
+                "help",
+                "machine-add",
+                "menu",
+                "new-menu",
+                "picker",
+                "prompt",
+                "sheet-side",
+                "worktree",
+            ]
+        }
+        "defaults/frame" => &["feedback", "history", "palette", "settings"],
+        "defaults/addons" => &[
+            "nix-whistle-ui",
+            "nix-space-create",
+            "nix-space-edit",
+            "nix-space-remove",
+            "nix-space-session",
+        ],
+        _ => &[],
+    };
+    for &dir in dialogs {
+        alias(dir, "field-outline.js", "shared/field-outline.js");
+        alias(dir, "dialog-keys.js", "shared/dialog-keys.js");
+        if dir != "nix-whistle-ui" {
+            alias(dir, "bar.js", "addons/nix-whistle-ui/bar.js");
+        }
+        if dir.starts_with("nix-space-") {
+            alias(dir, "main.js", "shared/project-dialog.js");
+            alias(dir, "projects.js", "shared/projects.js");
+            alias(dir, "worktree.js", "shared/worktree.js");
+        }
+    }
     let code = format!(
         "pub const {name}: &[(&str, &[u8])] = &[\n{}\n];\n",
         lines.join("\n")
@@ -57,6 +106,12 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
 fn main() {
     let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
+    embed(
+        &base,
+        "defaults/addons",
+        "DEFAULT_ADDONS",
+        "default_addons.rs",
+    );
     embed(&base, "defaults/icons", "DEFAULT_ICONS", "default_icons.rs");
     embed(&base, "defaults/frame", "FRAME_MODS", "frame_mods.rs");
 

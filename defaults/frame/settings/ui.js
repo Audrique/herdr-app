@@ -1,5 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { dialogOutline } from "./dialog-keys.js";
 
 export const MONO = "JetBrains Mono";
 
@@ -94,7 +95,7 @@ export const ui = {
     return div().text_size(12.5).text_color(t.danger).child(message);
   },
 
-  confirmStrip(t, id, message, cancel, confirm) {
+  confirmStrip(t, id, message, cancel, confirm, field) {
     return h_flex()
       .id(id)
       .w_full()
@@ -119,8 +120,8 @@ export const ui = {
           .flex_none()
           .gap(8)
           .items_center()
-          .child(this.button(t, id + "-cancel", "Cancel", cancel))
-          .child(this.button(t, id + "-confirm", "Confirm", confirm, "confirm")),
+          .child(this.button(t, id + "-cancel", "Cancel", cancel).when(field === "cancel", dialogOutline))
+          .child(this.button(t, id + "-confirm", "Confirm", confirm, "confirm").when(field === "save", dialogOutline)),
       );
   },
 

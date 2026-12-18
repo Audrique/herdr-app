@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 include!(concat!(env!("OUT_DIR"), "/default_mods.rs"));
+include!(concat!(env!("OUT_DIR"), "/default_addons.rs"));
 include!(concat!(env!("OUT_DIR"), "/frame_mods.rs"));
 
 #[cfg(test)]
@@ -144,7 +145,14 @@ pub fn write_workspace() -> std::io::Result<()> {
         std::fs::create_dir_all(file.parent().unwrap())?;
         std::fs::write(&file, bytes)?;
     }
-    sync_defaults(&mods_dir(), &dir.join("installed.json"), DEFAULT_MODS)
+    sync_defaults(&mods_dir(), &dir.join("installed.json"), DEFAULT_MODS)?;
+    // Stock Herdr must not manage (or delete on downgrade) these addons.
+    sync_bundled(
+        &mods_dir(),
+        &dir.join("installed-addons.json"),
+        DEFAULT_ADDONS,
+        true,
+    )
 }
 
 // Seed a shipped replacement before any view can open its store. A store the
@@ -239,6 +247,16 @@ fn sync_defaults(
     installed_path: &Path,
     shipped_mods: &[(&str, &[u8])],
 ) -> std::io::Result<()> {
+    sync_bundled(mods, installed_path, shipped_mods, false)
+}
+
+fn sync_bundled(
+    mods: &Path,
+    installed_path: &Path,
+    shipped_mods: &[(&str, &[u8])],
+    addons: bool,
+) -> std::io::Result<()> {
+    let matches = if addons { addon_as_shipped } else { as_shipped };
     let text = std::fs::read_to_string(installed_path).unwrap_or_default();
     let mut installed: Installed = serde_json::from_str(&text).unwrap_or_default();
     let names: std::collections::BTreeSet<&str> = shipped_mods
@@ -251,10 +269,15 @@ fn sync_defaults(
         .cloned()
         .collect();
     for name in dropped {
+        // A manifest key names a direct child, never a path from the app home.
+        if Path::new(&name).file_name() != Some(name.as_ref()) {
+            installed.remove(&name);
+            continue;
+        }
         let target = mods.join(&name);
         if installed
             .get(&name)
-            .is_some_and(|was| target.exists() && as_shipped(&target, was))
+            .is_some_and(|was| target.exists() && matches(&target, was))
         {
             std::fs::remove_dir_all(&target)?;
         }
@@ -271,12 +294,19 @@ fn sync_defaults(
                 ))
             })
             .collect();
-        if installed.get(name) == Some(&shipped) && target.exists() && as_shipped(&target, &shipped)
+        if installed.get(name) == Some(&shipped) && target.exists() && matches(&target, &shipped) {
+            continue;
+        }
+        // Don't take ownership of opt-in copies or replace a modified addon.
+        if addons
+            && !std::fs::symlink_metadata(&target)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            && !installed.get(name).is_some_and(|was| matches(&target, was))
         {
             continue;
         }
         if target.exists() {
-            if !as_shipped(&target, installed.get(name).unwrap_or(&shipped)) {
+            if !matches(&target, installed.get(name).unwrap_or(&shipped)) {
                 let clone = available_name(mods, &format!("{name}-edited"), "", |_| false);
                 std::fs::rename(&target, mods.join(&clone))?;
                 edited_note(&clone);
@@ -560,7 +590,37 @@ pub fn kinds(names: &std::collections::BTreeSet<String>) -> (Vec<String>, usize,
     (builtin, edited, custom)
 }
 
-/// Exactly as installed: every file unchanged and none added.
+// Addons don't inherit the stock mods' allowance for untracked dotfiles.
+// Hidden files, empty directories, links and unreadable entries block replacement.
+fn addon_as_shipped(dir: &Path, files: &Files) -> bool {
+    fn walk(root: &Path, dir: &Path, files: &Files) -> Option<()> {
+        for entry in std::fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            let rel = path.strip_prefix(root).ok()?.to_str()?;
+            let kind = entry.file_type().ok()?;
+            if kind.is_dir() {
+                if !files.keys().any(|name| {
+                    name.strip_prefix(rel)
+                        .is_some_and(|rest| rest.starts_with('/'))
+                }) {
+                    return None;
+                }
+                walk(root, &path, files)?;
+            } else if !kind.is_file()
+                || (!files.contains_key(rel) && !matches!(rel, "gpui-kit.d.ts" | "jsconfig.json"))
+            {
+                return None;
+            }
+        }
+        Some(())
+    }
+    dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && walk(dir, dir, files).is_some()
+        && untouched(dir, files)
+}
+
+/// Exactly as installed: every shipped file unchanged and no visible additions.
 fn as_shipped(dir: &Path, files: &Files) -> bool {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -1353,6 +1413,52 @@ pub fn snapshot_changed(copy: u64) -> bool {
     })
 }
 
+type WhistleRuns = Vec<(String, Value)>;
+struct WhistleInput {
+    copy: u64,
+    navigation: Value,
+    runs: WhistleRuns,
+}
+thread_local! {
+    static WHISTLE_OWNER: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
+    static WHISTLE_INPUT: RefCell<Option<WhistleInput>> = const { RefCell::new(None) };
+}
+
+pub fn set_whistle_owner(copy: Option<u64>) {
+    WHISTLE_OWNER.with(|owner| {
+        if owner.get().map(|(id, _)| id) != copy {
+            owner.set(copy.map(|id| (id, false)));
+        }
+    });
+}
+
+pub fn whistle_owner() -> Option<u64> {
+    WHISTLE_OWNER.with(|owner| owner.get().map(|(id, _)| id))
+}
+
+pub fn whistle_normal() -> bool {
+    WHISTLE_OWNER.with(|owner| owner.get().is_some_and(|(_, normal)| normal))
+}
+
+// Collect only this mod's run() effects during physical dispatch. Apply them once
+// the view callback returns, before the next key can read the pane selection.
+pub fn whistle_input<R>(
+    copy: u64,
+    navigation: Value,
+    dispatch: impl FnOnce() -> R,
+) -> (R, WhistleRuns) {
+    WHISTLE_INPUT.with_borrow_mut(|input| {
+        *input = Some(WhistleInput {
+            copy,
+            navigation,
+            runs: Vec::new(),
+        })
+    });
+    let result = dispatch();
+    let input = WHISTLE_INPUT.with_borrow_mut(Option::take).unwrap();
+    (result, input.runs)
+}
+
 /// Delivers `command` to every shown copy of `mod`. Returns whether any listens.
 pub fn send_command(name: &str, command: &str) -> bool {
     let shown = SHOWN_COPIES.with(|s| s.borrow().clone());
@@ -2025,7 +2131,20 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             crate::sound::play(a.string(0)?);
             Ok(HostValue::Null)
         })
-        .function("run", |a| {
+        .function("whistleInputMode", move |a| {
+            let mode = WHISTLE_OWNER.with(|owner| {
+                let (id, current) = owner.get().filter(|(id, _)| *id == copy)?;
+                let normal = a.get(0).and_then(HostValue::as_bool).unwrap_or(current);
+                owner.set(Some((id, normal)));
+                Some(if normal { "whistle" } else { "type" })
+            });
+            Ok(mode.map(HostValue::from).unwrap_or(HostValue::Null))
+        })
+        .function("whistlePaneNavigation", move |_| {
+            Ok(WHISTLE_INPUT.with_borrow(|input| input.as_ref().filter(|input| input.copy == copy)
+                .map(|input| to_host(&input.navigation)).unwrap_or(HostValue::Null)))
+        })
+        .function("run", move |a| {
             let name = a.string(0)?.to_owned();
             let args = a.get(1).map(from_host).unwrap_or(Value::Null);
             if let Some(command) = crate::commands::find(&name) {
@@ -2037,7 +2156,15 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
-                request(Request::Run { name, args });
+                let mut run = Some((name, args));
+                WHISTLE_INPUT.with_borrow_mut(|input| {
+                    if let Some(input) = input && input.copy == copy {
+                        input.runs.push(run.take().unwrap());
+                    }
+                });
+                if let Some((name, args)) = run {
+                    request(Request::Run { name, args });
+                }
             }
             Ok(HostValue::Null)
         })
@@ -3418,6 +3545,56 @@ mod tests {
         std::fs::remove_file(dir.join("a.json")).unwrap();
         sync_layouts(&root, &[("a", "a3")]).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), "a3");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn managed_addons_upgrade_without_claiming_opt_ins_or_deleting_personal_files() {
+        let root =
+            std::env::temp_dir().join(format!("herdr-managed-addons-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mods = root.join("mods");
+        let record = root.join("installed-addons.json");
+        let write = |path: &str, data: &str| {
+            let path = mods.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        };
+        let read = |path: &str| std::fs::read_to_string(mods.join(path)).unwrap();
+        write("whistle/main.js", "opt-in");
+        write("nix-space-edit/main.js", "personal");
+        let v1: &[(&str, &[u8])] = &[
+            ("nix-whistle/main.js", b"1"),
+            ("nix-space-edit/main.js", b"1"),
+            ("nix-whistle-ui/main.js", b"1"),
+            ("ci-dash/main.js", b"1"),
+            ("recap/main.js", b"1"),
+        ];
+        sync_bundled(&mods, &record, v1, true).unwrap();
+        let mut previous: Installed =
+            serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        previous.insert("../outside".into(), previous["recap"].clone());
+        std::fs::write(&record, serde_json::to_string(&previous).unwrap()).unwrap();
+        write("../outside/main.js", "1");
+        write("nix-whistle/.local", "hidden");
+        write("ci-dash/local.txt", "keep");
+        let v2: &[(&str, &[u8])] = &[
+            ("nix-whistle/main.js", b"2"),
+            ("nix-space-edit/main.js", b"2"),
+            ("nix-whistle-ui/main.js", b"2"),
+        ];
+        sync_bundled(&mods, &record, v2, true).unwrap();
+        sync_defaults(&mods, &root.join("installed.json"), &[]).unwrap();
+        assert_eq!(read("../outside/main.js"), "1");
+        assert_eq!(read("whistle/main.js"), "opt-in");
+        assert_eq!(read("nix-space-edit/main.js"), "personal");
+        assert_eq!(read("nix-whistle/main.js"), "1");
+        assert_eq!(read("nix-whistle/.local"), "hidden");
+        assert_eq!(read("nix-whistle-ui/main.js"), "2");
+        assert_eq!(read("ci-dash/local.txt"), "keep");
+        assert!(!mods.join("recap").exists());
+        let installed: Installed = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
+        assert!(!installed.contains_key("nix-space-edit") && !installed.contains_key("ci-dash"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
