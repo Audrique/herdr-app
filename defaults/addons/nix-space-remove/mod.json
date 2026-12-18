@@ -1,0 +1,23 @@
+{
+  "place": "none",
+  "title": "Remove space",
+  "overlay": {
+    "kind": "dialog",
+    "width": 560,
+    "height": 540,
+    "props": {
+      "action": "Remove"
+    }
+  },
+  "palette": [
+    {
+      "group": "Space",
+      "title": "Remove space",
+      "command": "mod.open",
+      "args": {
+        "name": "nix-space-remove"
+      },
+      "words": "project folder"
+    }
+  ]
+}
