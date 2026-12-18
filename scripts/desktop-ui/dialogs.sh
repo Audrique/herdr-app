@@ -1,0 +1,119 @@
+# shellcheck shell=bash
+# Sourced by scripts/desktop-ui/run.sh.
+
+test_dialogs() {
+  local left=$1 right=$2 command
+  tab_named() { app ls | jq -e --arg name "$1" 'any(.spaces[].tabs[]; .active and .name == $name)' >/dev/null; }
+  unchanged() {
+    selected "$left"
+    cmp "$HOME/left.grid" "$TMPDIR/left.before"
+    cmp "$HOME/right.grid" "$TMPDIR/right.before"
+    [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+  }
+  sleep .3
+  cp "$HOME/left.grid" "$TMPDIR/left.before"
+  cp "$HOME/right.grid" "$TMPDIR/right.before"
+
+  # Start in TYPE. The fallback and explicit bindings belong to the prompt,
+  # even across the stock delayed focus retry. Only plain i re-enters the input.
+  key ctrl+shift+t
+  opened prompt
+  key ctrl+shift+space
+  sleep .7
+  key k l r shift+i h j j
+  action app.help >/dev/null
+  await status '.overlays == ["prompt", "help"]'
+  key Escape
+  opened prompt
+  key h h
+  sleep .1
+  shot rename-cancel
+  key Return
+  closed
+  tab_named 'Synthetic split'
+  shared_state '.whistle.mode == "type"'
+  unchanged
+  key ctrl+g
+  await whistle_pane "$left"
+  key shift+t r
+  opened prompt
+  key ctrl+g ctrl+g l shift+i r i ctrl+a
+  text hjklir
+  # Tab cycles locally. Shift+Tab from Name selects Save; h selects Cancel.
+  key ctrl+g shift+Tab h Tab Tab l r alt+l ctrl+alt+r j j h h l l
+  shot rename-save
+  key Return
+  closed
+  await tab_named hjklir
+  await whistle_pane "$left"
+  unchanged
+
+  # Horizontal confirmation row: i/r and vertical motion have no effect.
+  key x
+  opened confirm
+  key ctrl+shift+space h h i r j k ctrl+alt+r Return
+  closed
+  unchanged
+  key r
+  await shared_state '.whistle.resize == "pane"'
+  action app.help >/dev/null
+  opened help
+  key ctrl+g r l l l j k ctrl+alt+r i
+  text hjklir
+  key Escape
+  closed
+  shared_state '.whistle.resize == "pane"'
+  unchanged
+  key ctrl+shift+space
+  await shared_state '.whistle.mode == "whistle" and .whistle.resize == null'
+
+  # The palette, picker, settings and terminal search must never drive the split.
+  for command in app.palette mod.open:picker app.settings app.history mod.open:machine-add mod.open:new-menu; do
+    if [[ $command == mod.open:* ]]; then
+      action mod.open --name "${command#*:}" >/dev/null
+      opened "${command#*:}"
+    else
+      action "$command" >/dev/null
+      opened "frame-${command#app.}"
+    fi
+    key ctrl+g r j k l h
+    shot "${command##*:}"
+    key Escape
+    closed
+    unchanged
+  done
+  key ctrl+shift+f
+  sleep .3
+  key ctrl+g l l l l i r
+  sleep .1
+  shot find-close
+  key Return
+  key l
+  await whistle_pane "$right"
+  key h
+  await whistle_pane "$left"
+  unchanged
+
+  # One row and two footer buttons. A canceled session must not launch anything.
+  key s n
+  opened nix-space-session
+  sleep .3
+  key ctrl+g k l r shift+i j j h h i r
+  sleep .1
+  shot session-cancel
+  key Return
+  closed
+  app ls | jq -e '.spaces | length == 1' >/dev/null
+  shared_state '.whistle.field == "spaces"'
+  unchanged
+  key n
+  opened nix-space-session
+  sleep .3
+  key ctrl+g l i ctrl+a
+  text hjklir
+  key ctrl+shift+space l r j j h l l Return
+  closed
+  await status ".space != null and .focused_pane != \"$left\""
+  app ls | jq -e 'any(.spaces[]; .active and .name == "hjklir")' >/dev/null
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+}

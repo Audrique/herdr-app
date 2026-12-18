@@ -1,0 +1,269 @@
+# shellcheck shell=bash
+# Sourced by scripts/desktop-ui/run.sh.
+
+prepare_spaces() {
+  mkdir -p "$HOME"/{dotfiles,website,notes}
+  git init -q -b main "$HOME/website"
+  git -C "$HOME/website" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m init
+  # Only the Pi fixture is a stand-in. Verify Neovim gets the literal dot
+  # and run it without user config in the terminal's actual working folder.
+  printf '#!%s\npwd > %q\necho "Pi · test terminal"\nexec bash --norc\n' "$BASH" "$HOME/pi.cwd" > "$TMPDIR/bin/pi"
+  # shellcheck disable=SC2016
+  printf '#!%s\n[[ $HOME == %q && $# == 1 && $1 == . ]] || exit 98\npwd > %q\nexec %q --clean "$@"\n' \
+    "$BASH" "$HOME" "$HOME/nvim.cwd" "$(command -v nvim)" > "$TMPDIR/bin/nvim"
+  chmod +x "$TMPDIR/bin/"{pi,nvim}
+  git -C "$HOME/website" branch page-1
+  jq -n --arg bin "$TMPDIR/bin" '[{"name":"Dotfiles","folder":"~/dotfiles","startup":"agent+nvim"},
+    {"name":"Website","folder":"~/website","sessionPrefix":"page","worktree":true,"base":"main",
+     "tabs":[{"name":"Code","panes":[[($bin+"/pi")],[($bin+"/nvim"),"."]]},{"name":"Shell","split":"down","panes":[[],[]]}]}]' > "$HOME/spaces.json"
+  ln -s "$HOME/spaces.json" "$HERDR_APP_HOME/spaces.json"
+}
+
+# Predicates are called indirectly by await.
+# shellcheck disable=SC2329
+test_spaces() {
+  local name checkout
+  for name in 'Update dependencies' 'Review navigation'; do
+    action space.new --name "$name" --folder "$HOME/dotfiles" --argv '["bash","--norc"]' >/dev/null
+  done
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0]'
+  key ctrl+space shift+s n
+  opened nix-space-create
+  sleep .3
+  text Notes
+  key Return
+  # Have Desktop expand the path, not the test shell.
+  # shellcheck disable=SC2088
+  text '~/notes'
+  sleep .2
+  shot create-space
+  # No wrap above Name. Traverse the visible rows to Create, then Cancel and back.
+  key ctrl+space k k l j j j j j j h h l l Return
+  closed
+  test -L "$HERDR_APP_HOME/spaces.json"
+  jq -e '.[2].name == "Notes" and .[2].folder == "~/notes"' "$HOME/spaces.json"
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
+  key s k
+  await shared_state '."nix-whistle.project" | endswith("/website")'
+  key x j
+  await shared_state '."nix-whistle.project" | endswith("/notes")'
+  status '.overlays == []'
+  shot project-spaces
+  key n
+  opened nix-space-session
+  sleep .3
+  shot new-session
+  key Return
+  closed
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,1]'
+  app ls | jq -e 'any(.spaces[]; .active and .name == "Notes-1")' >/dev/null
+  shot sessions
+
+  # Fold the first and last Spaces around an empty one. The native sessions
+  # stay live, even when the sidebar shows only headers.
+  groups=$(jq -c '."nix-whistle.space-groups"' "$HERDR_APP_HOME/shared.json")
+  first=$(jq -r '.[0].sessions[0]' <<< "$groups")
+  last=$(jq -r '.[2].sessions[0]' <<< "$groups")
+  space_header() {
+    shared_state ".whistle.field == \"spaces\" and .\"nix-whistle.project\" == \"$HOME/$1\""
+  }
+  visible_sessions() {
+    jq -e --argjson groups "$groups" --argjson indices "$1" '
+      (."nix-whistle.space-groups" | map(.sessions)) == ($groups | map(.sessions)) and
+      ."nix-whistle.spaces" == [$groups[$indices[]].sessions[]]' "$HERDR_APP_HOME/shared.json" >/dev/null
+  }
+  terminals=$(app ls | jq -er '[.spaces[].tabs[].terminals[].terminal] | select(length == 3) | .[]')
+  key s g g Tab
+  await space_header dotfiles
+  await visible_sessions '[2]'
+  key j
+  await space_header website
+  key j Tab
+  await space_header notes
+  await visible_sessions '[]'
+  status ".space == \"$last\" and .errors == []"
+  while read -r terminal; do
+    live "$terminal"
+  done <<< "$terminals"
+  shot folded-spaces
+  key g g
+  await space_header dotfiles
+  key Return
+  await status ".space == \"$first\""
+  await shared_state '.whistle.field == "main"'
+  key s
+  await space_header dotfiles
+  await visible_sessions '[]'
+  key shift+g
+  await space_header notes
+  key k
+  await space_header website
+  key k
+  await space_header dotfiles
+  key shift+Tab
+  await visible_sessions '[0]'
+  await space_header dotfiles
+  key --delay 0 shift+Tab Tab j
+  await space_header website
+  await visible_sessions '[]'
+  key --delay 0 k shift+Tab j
+  await visible_sessions '[0]'
+  await status ".space == \"$first\""
+  await shared_state '."nix-whistle.project" == null'
+  key Tab shift+g
+  await space_header notes
+  await visible_sessions '[0]'
+  key Tab
+  await visible_sessions '[0,2]'
+  await space_header notes
+  key shift+g
+  await status ".space == \"$last\" and .errors == []"
+  await shared_state '."nix-whistle.project" == null'
+  shot expanded-spaces
+
+  # Real pointer moves, not clicks: Notes-1 stays active while editing other rows.
+  hover_row() {
+    move 90 "$1"
+    await shared_state ".\"nix-whistle.space-hover\" == \"$2\""
+  }
+  edit_name() {
+    key "$1"
+    opened nix-space-edit
+    sleep .3 # Let the dialog focus its name input.
+    shot "$2"
+    key ctrl+a
+    text "$3"
+  }
+  session_named() {
+    app ls | jq -e --arg id "$1" --arg name "$2" 'any(.spaces[]; .id == $id and .name == $name)' >/dev/null
+  }
+  hover_row 90 "$HOME/dotfiles"
+  key x
+  await shared_state '."nix-whistle.space-hover" == null'
+  status ".space == \"$last\" and .overlays == []"
+  hover_row 117 "$first"
+  key n
+  opened nix-space-session
+  sleep .3
+  shot hover-new-session
+  key Escape Escape
+  closed
+  hover_row 175 "$HOME/website"
+  key shift+s x
+  opened nix-space-remove
+  sleep .3
+  shot hover-remove-space
+  key Escape
+  closed
+  hover_row 90 "$HOME/dotfiles"
+  edit_name shift+e edit-hover-space Config
+  # Open with starts on its last choice. Neither the list nor the form wraps.
+  key Escape j j j j i l Return j Return j j j j h l Return
+  await status ".overlays == [] and .space == \"$last\" and .errors == []"
+  jq -e 'map(.name) == ["Config","Website","Notes"] and .[0].startup == "agent+nvim"' "$HOME/spaces.json"
+  hover_row 117 "$first"
+  edit_name e edit-hover-session Dependencies
+  key Return
+  await status ".overlays == [] and .space == \"$last\" and .errors == []"
+  await session_named "$first" Dependencies
+  session_named "$last" Notes-1
+  cp "$HOME/spaces.json" "$TMPDIR/before-cancel.json"
+  hover_row 175 "$HOME/website"
+  edit_name e cancel-hover-space Discard
+  click 790 610 # Cancel at zoom 1
+  await status ".overlays == [] and .space == \"$last\" and .errors == []"
+  cmp "$TMPDIR/before-cancel.json" "$HOME/spaces.json"
+
+  # Keyboard navigation wins even if the pointer stays over another row.
+  hover_row 90 "$HOME/dotfiles"
+  key k
+  await space_header notes
+  edit_name e edit-keyboard-space Notebook
+  key ctrl+space shift+Tab h l Return
+  closed
+  jq -e 'map(.name) == ["Config","Website","Notebook"]' "$HOME/spaces.json"
+  key j
+  await shared_state '."nix-whistle.project" == null'
+  hover_row 117 "$first"
+  move 500 350
+  await shared_state '."nix-whistle.space-hover" == null'
+  edit_name shift+e edit-keyboard-session Discard
+  key Escape Escape
+  closed
+  session_named "$last" Notes-1
+  session_named "$first" Dependencies
+  key s x
+  opened confirm
+  key Return
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
+  key s j
+  await shared_state '."nix-whistle.project" | endswith("/website")'
+  key n
+  opened nix-space-session
+  sleep .3
+  # Accept the suggested name; page-1 already exists outside Desktop.
+  shot new-worktree
+  key Return
+  closed
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0]'
+  git -C "$HOME/website" worktree list --porcelain | grep -Fx 'branch refs/heads/page-2'
+  layout_ready() {
+    app ls | jq -e 'any(.spaces[]; .active and (.tabs | map(.name) == ["Code","Shell"]) and
+      (.tabs | map(.terminals | length) == [2,2]))' >/dev/null
+  }
+  await layout_ready
+  await test -s "$HOME/pi.cwd"
+  await test -s "$HOME/nvim.cwd"
+  cmp "$HOME/pi.cwd" "$HOME/nvim.cwd"
+  checkout=$(realpath -e "$(<"$HOME/pi.cwd")")
+  [[ $checkout == "$HOME/"* && $checkout != "$HOME/website" ]]
+  test "$(git -C "$checkout" branch --show-current)" = page-2
+  worktree_session=$(app status | jq -er .space)
+  await session_named "$worktree_session" page-2
+  terminals=$(app ls | jq -er '[.spaces[] | select(.active) | .tabs[].terminals[].terminal] | select(length == 4) | .[]')
+  while read -r terminal; do live "$terminal"; done <<< "$terminals"
+  shot worktree-session
+  cp "$HOME/spaces.json" "$TMPDIR/before-rename.json"
+  key s
+  edit_name e edit-worktree-session Landing
+  key Return
+  closed
+  await session_named "$worktree_session" Landing
+  test "$(git -C "$checkout" branch --show-current)" = page-2
+  cmp "$TMPDIR/before-rename.json" "$HOME/spaces.json"
+  key s k k k k
+  await shared_state '."nix-whistle.project" | endswith("/dotfiles")'
+  key shift+s e
+  opened nix-space-edit
+  sleep .3
+  shot edit-startup
+  key Escape Escape
+  closed
+  key s j
+  await shared_state '."nix-whistle.project" == null'
+
+  action space.new --name Scratch --folder "$HOME" --argv '["bash","--norc"]' >/dev/null
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0,1] and
+    .[-1].name == "Unassigned" and .[-1].path == null'
+  scratch_id=$(jq -er '."nix-whistle.space-groups"[-1].sessions[0]' "$HERDR_APP_HOME/shared.json")
+  await status ".space == \"$scratch_id\""
+  key s k
+  await shared_state '."nix-whistle.project" | endswith("/notes")'
+  key j
+  await shared_state '."nix-whistle.project" == null and .whistle.mode == "whistle" and .whistle.field == "spaces"'
+  status ".space == \"$scratch_id\" and .errors == []"
+  shot minimal-sessions
+
+  # A disappeared target must never turn into a rename of the active session.
+  hover_row 117 "$first"
+  edit_name e edit-removed-session Discard
+  action space.close --id "$first" --confirmed true >/dev/null
+  await shared_state ".\"nix-whistle.spaces\" | index(\"$first\") == null"
+  key Return
+  sleep .3
+  status '.overlays == ["nix-space-edit"] and .errors == []'
+  shot removed-session
+  key Escape
+  closed
+  session_named "$scratch_id" Scratch
+}

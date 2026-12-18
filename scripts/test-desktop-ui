@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Real keyboard, pointer, PTY and pixel regressions, not part of the build.
+# From the dev shell, after `just build`: scripts/test-desktop-ui [--keep-shots] [--SUITE ...]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+suites=(outline overlay-feedback dialogs keyboard-only close spaces upgrade)
+requested=()
+legacy=''
+keep=no
+for arg; do
+  case $arg in
+    --keep-shots) keep=yes ;;
+    --legacy-whistle=*)
+      legacy=$(realpath -e -- "${arg#*=}")
+      [[ -f $legacy/whistle/mod.json && -f $legacy/whistle-ui/mod.json ]] || exit 2
+      requested+=(upgrade) ;;
+    --help|-h)
+      echo 'Usage: scripts/test-desktop-ui [--keep-shots] [--SUITE ...]'
+      echo "Suites (default: all): ${suites[*]}"
+      echo 'Optional: --legacy-whistle=DIR runs upgrade with a trusted, unpacked pair (executes JS).'
+      echo 'Needs the debug build, hc, Xvfb, xauth, Python Xlib and ImageMagick; spaces also needs Git, wt and nvim.'
+      exit 0 ;;
+    --outline|--overlay-feedback|--dialogs|--keyboard-only|--close|--spaces|--upgrade) requested+=("${arg#--}") ;;
+    *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
+  esac
+done
+if ((${#requested[@]} == 0)); then requested=("${suites[@]}"); fi
+
+# Never inherit a display, Core address, user config, shell startup file, Git
+# routing, Worktrunk wrapper, agent credentials or an alternate app binary.
+# Keep the dev shell's graphics loader paths. Each suite owns a fresh process
+# and its own isolated.sh cleanup trap, even when running all suites together.
+for suite in "${requested[@]}"; do
+  echo "Desktop UI: $suite"
+  env -i PATH="$PATH" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}" \
+    "$BASH" scripts/desktop-ui/run.sh "$suite" "$keep" "$legacy"
+done
