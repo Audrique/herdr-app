@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# Use the trusted install snapshot, not the pushing branch's config (including
+# lefthook-local overrides). This guard only needs Git's stdin, not any files.
+GIT_DIR=$(git rev-parse --absolute-git-dir)
+export GIT_DIR
+cd "$(dirname "$0")"
+export GIT_WORK_TREE="$PWD"
+export LEFTHOOK_CONFIG="$PWD/herdr-pre-push.yml"
+[ -f "$LEFTHOOK_CONFIG" ] || { echo "Missing $LEFTHOOK_CONFIG" >&2; exit 1; }
+exec lefthook run pre-push --force --no-auto-install --no-stage-fixed --skip-lfs

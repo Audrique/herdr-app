@@ -24,6 +24,13 @@ approve a project's hooks without explicit permission. A project can pass its ro
 `[{"name":"Code","panes":[[],["nvim","."]]}]` to `space.new`. Each pane uses
 literal argv or `[]` for a shell. `spaces()` reports `project` even in a worktree.
 
+For New worktree failures, check `wt config approvals list --format json`,
+`wt hook show` and `git worktree list` in the saved folder. Blocking `pre-start`
+commands are per repository and may run concurrently, without an interactive
+dev shell. Review the target checkout too. `direnv` trust is checkout-specific;
+splits don't rerun Worktrunk. Once setup is verified, **Open worktree** reuses
+an existing checkout without rerunning saved startup.
+
 On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied); `i` returns
 to typing. `:` opens the command palette. `/`, `\` and `?` are unbound in
 Normal. Use Ctrl+Shift+K for Go to. The Linux defaults leave Alt and Ctrl

@@ -8,5 +8,14 @@ export GIT_DIR
 cd "$(dirname "$0")"
 export GIT_WORK_TREE="$PWD"
 export LEFTHOOK_CONFIG="$PWD/herdr-pre-push.yml"
-[ -f "$LEFTHOOK_CONFIG" ] || { echo "Missing $LEFTHOOK_CONFIG" >&2; exit 1; }
-exec lefthook run pre-push --force --no-auto-install --no-stage-fixed --skip-lfs
+[ -f "$LEFTHOOK_CONFIG" ] && [ ! -L "$LEFTHOOK_CONFIG" ] || {
+  echo "Missing or unsafe $LEFTHOOK_CONFIG" >&2; exit 1;
+}
+# Never enter a pushing worktree's dev shell or look there for Lefthook.
+runner=$(readlink "$PWD/herdr-lefthook") || runner=
+case "$runner" in /*) ;; *) runner= ;; esac
+if [ ! -f "$runner" ] || [ ! -x "$runner" ]; then
+  echo "Missing pinned Lefthook in $PWD; restore the dev shell or reinstall (see DEVELOPMENT.md)." >&2
+  exit 1
+fi
+exec "$runner" run pre-push --force --no-auto-install --no-stage-fixed --skip-lfs
