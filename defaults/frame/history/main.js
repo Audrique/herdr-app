@@ -1,25 +1,98 @@
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion, managed } from "./dialog-keys.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 
 export default class History extends View {
   init(_props, cx) {
-    this.keys = new DialogKeys(cx, "actions");
-    this.scroll = ScrollHandle.new();
-    this.at = 0;
+    this.keys = new DialogKeys(cx, props()?.recentlyClosed ? "closed" : "actions");
+    this.scroll = { actions: ScrollHandle.new(), closed: ScrollHandle.new() };
+    this.at = { actions: 0, closed: 0 };
+    this.choice = 0;
+  }
+
+  switchTo(tab, cx) {
+    this.choice = 0;
+    this.keys.move(tab, cx);
   }
 
   render() {
     const t = theme();
-    const { rows = [], overlay } = props() ?? {};
-    const undo = (entry) => {
+    const { rows = [], closed = [], overlay } = props() ?? {};
+    const page = this.keys.field;
+    const showingClosed = page === "closed";
+    const items = showingClosed ? closed : rows;
+    const available = showingClosed ? closed : rows.filter((row) => row.enabled);
+    const selected = available[this.at[page]];
+    const dispatch = (name, args) => {
       closeOverlay(overlay);
-      run("app.undo", { entry });
+      run(name, args);
     };
-    const available = rows.filter((row) => row.enabled);
-    const selected = available[this.at];
-    const row = ({ id, title, action, enabled }) =>
+    const undo = (entry) => dispatch("app.undo", { entry });
+    const choices = ({ id: entry, count }) => {
+      const actions = [{ label: "Reopen", click: () => dispatch("app.reopen", { entry }) }];
+      if (count === 1) {
+        actions.push(
+          { label: "Pi…", click: () => dispatch("app.reopen", { entry, agent: "pi" }) },
+          { label: "Codex…", click: () => dispatch("app.reopen", { entry, agent: "codex" }) },
+        );
+      }
+      actions.push({ label: "Forget", click: () => dispatch("app.forget_closed", { entry }) });
+      return actions;
+    };
+    const options = showingClosed && selected ? choices(selected) : [];
+    const onKey = (key, cx) => {
+      if (key === "next" || key === "previous") {
+        this.switchTo(showingClosed ? "actions" : "closed", cx);
+      } else if (key === "enter") {
+        if (!selected) closeOverlay(overlay);
+        else if (showingClosed) options[this.choice].click();
+        else undo(selected.id);
+      } else if (selected && listMotion(key)) {
+        this.at[page] = listIndex(this.at[page], key, available.length);
+        this.choice = 0;
+        this.scroll[page].scroll_to_item(items.indexOf(available[this.at[page]]));
+        cx.notify();
+      } else if (options.length && (key === "left" || key === "right")) {
+        this.choice = Math.max(0, Math.min(options.length - 1, this.choice + (key === "left" ? -1 : 1)));
+        this.scroll.closed.scroll_to_item(this.at.closed);
+        cx.notify();
+      } else return;
+      cx.stop_propagation();
+    };
+    const switchTab = (_e, cx) => onKey("next", cx);
+    const tab = (id, label) =>
+      div()
+        .id(`tab-${id}`)
+        .px(8)
+        .py(4)
+        .rounded(6)
+        .font_semibold()
+        .text_size(15)
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .when(page === id, (el) => el.bg(t.selected).text_color(t.foreground))
+        .on_click((_e, cx) => this.switchTo(id, cx))
+        .child(label);
+    const button = (id, label, click, focused = false) =>
+      div()
+        .id(id)
+        .flex_none()
+        .px(10)
+        .py(4)
+        .rounded(6)
+        .text_color(t.dim)
+        .when(!!click, (el) =>
+          el
+            .cursor_pointer()
+            .bg(t.raised)
+            .text_color(t.accent)
+            .hover((s) => s.opacity(0.8))
+            .on_click(click),
+        )
+        .when(focused, (el) => dialogOutline(el.bg(t.solid).text_color(t.solid_foreground)))
+        .child(label);
+    const actionRow = ({ id, title, action, enabled }) =>
       h_flex()
         .flex_none()
         .h(34)
@@ -27,31 +100,47 @@ export default class History extends View {
         .gap(10)
         .when(id === selected?.id, (el) => dialogOutline(el.bg(t.selected)))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(title))
+        .child(button(`action-${id}`, action, enabled ? () => undo(id) : null));
+    const closedRow = (item) =>
+      h_flex()
+        .flex_none()
+        .h(50)
+        .px(6)
+        .rounded(6)
+        .items_center()
+        .gap(6)
+        .when(item === selected, (el) => el.bg(t.selected))
         .child(
-          div()
-            .id(`action-${id}`)
-            .px(10)
-            .py(4)
-            .rounded(6)
-            .text_color(t.dim)
-            .when(enabled, (el) =>
-              el
-                .cursor_pointer()
-                .bg(t.raised)
-                .text_color(t.accent)
-                .hover((s) => s.opacity(0.8))
-                .on_click(() => undo(id)),
-            )
-            .child(action),
+          v_flex()
+            .flex_1()
+            .min_w(0)
+            .child(div().truncate().text_color(t.foreground).child(item.label))
+            .child(
+              div()
+                .truncate()
+                .text_size(12)
+                .child(`${item.count} ${item.count === 1 ? "pane" : "panes"} · ${item.folder}`),
+            ),
+        )
+        .children(
+          (item === selected ? options : choices(item)).map(({ label, click }, i) =>
+            button(`closed-${item.id}-${i}`, label, click, item === selected && i === this.choice),
+          ),
         );
+    let hint;
+    if (showingClosed) {
+      hint = selected
+        ? `↑↓ Layout · ←→ Action · Enter: ${options[this.choice].label} · ${selected.label}`
+        : "Enter to close";
+    } else {
+      hint = selected ? `Enter: ${selected.action} · ${selected.title}` : "No undo available";
+    }
+    // Outside Whistle, reserve Tab here too so ShellRoot doesn't move focus out of the dialog.
     return this.keys
-      .bind(v_flex().id("history"), (key, cx) => {
-        if (key === "enter") return selected ? undo(selected.id) : closeOverlay(overlay);
-        if (!selected) return;
-        this.at = listIndex(this.at, key, available.length);
-        this.scroll.scroll_to_item(rows.indexOf(available[this.at]));
-        cx.notify();
-      })
+      .bind(v_flex().id("history"), onKey)
+      .when(!managed(), (el) =>
+        el.key_context("WhistleDialog").on_action("dialog.next", switchTab).on_action("dialog.previous", switchTab),
+      )
       .size_full()
       .min_h(0)
       .p(18)
@@ -63,7 +152,10 @@ export default class History extends View {
       .child(
         h_flex()
           .items_center()
-          .child(div().flex_1().font_semibold().text_size(16).text_color(t.foreground).child("Recent actions"))
+          .gap(6)
+          .child(tab("actions", "Recent actions"))
+          .child(tab("closed", "Recently Closed"))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).child("Tab to switch"))
           .child(this.keys.hint(""))
           .child(
             div()
@@ -76,21 +168,24 @@ export default class History extends View {
               .when(!selected, dialogOutline),
           ),
       )
-      .child("This window · newest first. Ended processes cannot be restored.")
+      .child(
+        showingClosed
+          ? "Fresh shells, no command replay. Pi and Codex open conversation pickers for single panes."
+          : "This window · newest first. Ended processes cannot be restored.",
+      )
       .child(
         v_flex()
-          .id("actions")
+          .id(page)
           .flex_1()
           .min_h(0)
           .overflow_y_scrollbar()
-          .track_scroll(this.scroll)
-          .children(rows.length ? rows.map(row) : [div().child("No management actions yet.")]),
+          .track_scroll(this.scroll[page])
+          .children(
+            items.length
+              ? items.map(showingClosed ? closedRow : actionRow)
+              : [div().child(showingClosed ? "No recently closed layouts." : "No management actions yet.")],
+          ),
       )
-      .child(
-        div()
-          .truncate()
-          .text_size(12)
-          .child(selected ? `Enter: ${selected.action} · ${selected.title}` : "No undo available"),
-      );
+      .child(div().truncate().text_size(12).child(hint));
   }
 }

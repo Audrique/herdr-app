@@ -560,6 +560,30 @@ Show recent management actions and available undo choices.
 
 No arguments.
 
+## `app.recently_closed`
+
+Show recently closed local panes, tabs, sessions and agents in this window.
+
+No arguments.
+
+## `app.reopen`
+
+Review reopening a closed layout with fresh shells, or a single terminal with the pi or codex conversation picker (interactive only).
+
+| Argument | Required |
+|---|---|
+| `entry` | yes |
+| `agent` | no |
+| `confirmed` | no |
+
+## `app.forget_closed`
+
+Forget a Recently Closed entry in this window (interactive only).
+
+| Argument | Required |
+|---|---|
+| `entry` | yes |
+
 ## `app.undo`
 
 Undo a selected or the latest available management action (interactive only).

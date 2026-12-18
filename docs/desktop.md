@@ -198,6 +198,34 @@ it, but it can still exit with its parent. Undo does not roll back shell command
 or file edits. Ended processes and whole-session creation or closure are shown
 for reference only.
 
+## Recently Closed
+
+In Whistle, press **Ctrl+Shift+Z**, then **Tab** to switch from Recent actions.
+Or choose **Recently Closed** in the palette. Use **↑/↓** to pick an item,
+**←/→** to choose an action and **Enter** to review it. **Esc** cancels.
+
+- **Reopen** creates fresh shells in the last known folders. Sessions regain
+  their tabs and split directions, not exact sizes, zoom or focus. A pane
+  splits beside a surviving neighbor when possible. Otherwise it opens as a
+  tab in the original session, or in a new local session if that one is gone.
+- **Pi…** and **Codex…** open the agent's own conversation picker for a
+  single terminal (`pi --resume` or `codex --no-daemon resume`). Choose the
+  conversation yourself. An agent's terminal ID isn't its conversation ID.
+  Closing from Agents records only the selected agent, not its helpers.
+- **Forget** removes the entry immediately. It doesn't delete files or chats.
+
+The list keeps up to 20 reviewed local closes in this window, cleared on Core
+reconnect or window exit. It covers terminal-only layouts up to 32 panes, not
+mod panes, remote machines, WSL, normal process exits or scripted cleanup.
+It stores no commands, terminal output or chat transcripts. If the terminal
+is still running, show it instead of launching a duplicate.
+
+Reopen doesn't replay jobs, run saved startup, approve hooks or recreate a
+worktree. Normal shell profiles and agent configuration still apply. Review
+the folders before confirming. Reopen refuses missing or changed directories;
+if only some panes start, inspect them before continuing. A confirmed attempt
+consumes the entry so a second click can't start the same layout twice.
+
 ## Whistle keyboard mode
 
 [Whistle](https://github.com/Tuuxic/herdr-whistle)
