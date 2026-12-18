@@ -279,7 +279,8 @@ test_keyboard() {
   split=$(action pane.split --direction down --argv "$(agent_argv idle)")
   idle=$(jq -er .terminal <<<"$split")
   lower_right=$(jq -er .pane <<<"$split")
-  helper=$(core run --bg --json --no-notify --parent "$working" -- python3 -u -c "$reporter" working | jq -er .address)
+  # A visible helper may not yet have reported an agent status.
+  helper=$(core run --bg --json --no-notify --parent "$working" -- sleep 600 | jq -er .address)
   agent_status() { app ls | jq -e --arg working "$working" --arg idle "$idle" --arg helper "$helper" '
     [.spaces[].tabs[].terminals[]] as $terminals |
     any($terminals[]; .terminal == $idle and .status == "idle") and
@@ -339,6 +340,11 @@ test_keyboard() {
   # Idle starts folded. G selects its header, then its last row after expansion.
   key Return shift+g Return shift+g
   await status ".agent == \"$idle\" and .errors == []"
+  key x
+  opened confirm
+  key Escape
+  closed
+  live "$idle"
   key k Return k Return j j
   key shift+a r
   rename_prompt 'Renamed helper'
@@ -349,7 +355,15 @@ test_keyboard() {
   await status '(.overlays | index("layout") != null) and .errors == []'
   action overlay.close --id terminal-peek >/dev/null
   closed
-  key k shift+a r
+  # The outlined helper has no pane. Confirming must not kill its focused parent.
+  key shift+a x
+  opened confirm
+  live "$helper"
+  key Return
+  closed
+  await ended "$helper"
+  live "$working"
+  key g g j shift+a r
   rename_prompt 'Renamed agent'
   await agent_named "$working" 'Renamed agent'
   key Return
@@ -370,6 +384,16 @@ test_keyboard() {
   await shared_state '.whistle.field == "agents" and (.keynav.active | startswith("sheet-side "))'
   await status ".agent == \"$working\" and .errors == []"
   key x
+  opened confirm
+  # Don't silently expand an open confirmation to a newly launched helper.
+  helper=$(core run --bg --json --no-notify --parent "$working" -- python3 -u -c "$reporter" idle | jq -er .address)
+  await agent_status
+  key Return
+  closed
+  for terminal in "$working" "$helper" "$placed" "$grandchild"; do live "$terminal"; done
+  key x
+  opened confirm
+  key Return
   for terminal in "$working" "$helper" "$placed" "$grandchild"; do await ended "$terminal"; done
   action pane.focus --terminal "$idle" >/dev/null
   await status ".tab == \"$new_tab\" and .agent == \"$idle\" and .errors == []"

@@ -159,8 +159,9 @@ older than 0.1.13, Herdr also ends hidden children when closing. `terminal.kill`
 always follows the sub-agent tree. Both walks stop at children with a pane or a
 `herdr.space` label by default. `terminal.kill` with `include_placed: true`
 explicitly includes those branches (as does Whistle's agent close). Core
-still applies parent-lifetime rules to every exit. Interactive main-layout
-closes ask first; scripts retain their existing confirmation requirements.
+still applies parent-lifetime rules to every exit. Whistle asks before closing
+an agent tree, even when idle. Interactive main-layout closes also ask first;
+scripted `herdr-app do terminal.kill` still ends the tree without prompting.
 `agent.rename` sets a sidebar label, not a tab or process name. `app.history`
 shows recent management changes; `app.undo` is interactive only.
 

@@ -172,12 +172,13 @@ Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pi
 
 ## `terminal.kill`
 
-End a terminal and its sub-agents. Set include_placed to true to also end branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.
+End a terminal and its sub-agents. Interactive callers can pass confirmed: false to ask before ending the selected tree. Omit it for immediate termination. Set include_placed to true to also end branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.
 
 | Argument | Required |
 |---|---|
 | `terminal` | yes |
 | `include_placed` | no |
+| `confirmed` | no |
 
 ## `space.select`
 

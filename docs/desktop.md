@@ -261,7 +261,7 @@ Movement and folding still start at the outline.
 
 | Field | **n** | **x** |
 | --- | --- | --- |
-| Agents | Open the new terminal menu | Close the outlined agent and its descendants |
+| Agents | Open the new terminal menu | Ask to close the outlined agent and its descendants |
 | Spaces | Start a session in the targeted Space | Ask to close the session |
 | Tabs | Create and select a tab | Ask to close the tab |
 | Panes | Split right | Ask to close the pane |
@@ -325,8 +325,9 @@ header to open or close its section.
 On an agent, **Enter** takes you to its pane or peeks at an undocked helper.
 **Shift+A** then **r** gives the outlined agent a sidebar name, without changing
 its pane, tab or Pi session name. A blank name restores the automatic label.
-**x** (or **Shift+A** then **x**) closes the outlined agent and all its descendants,
-including sub-agents with their own panes or tabs. Neither action runs on a
+**x** (or **Shift+A** then **x**) asks before closing the outlined agent, even
+when idle. Confirming ends its entire tree, including sub-agents with their
+own panes or tabs. **Esc** cancels. Neither action runs on a
 section header or outside Agents. The compact rail only navigates the cells it shows;
 expand it to navigate section headers and nested rows.
 

@@ -4899,7 +4899,14 @@ impl AppWindow {
         }
     }
 
-    fn kill_tree(&mut self, address: &str, include_placed: bool, cx: &mut Context<Self>) {
+    fn kill_tree(
+        &mut self,
+        address: &str,
+        include_placed: bool,
+        review: Option<&Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut doomed = kill_targets(
             vec![address.to_owned()],
             &self.model,
@@ -4907,6 +4914,38 @@ impl AppWindow {
             include_placed,
             |_| true,
         );
+        if let Some(confirmed) = review {
+            // Bind the dialog to the selected address and the reviewed tree, not
+            // the focused pane or the order of Core's next terminal snapshot.
+            let targets = doomed.iter().collect::<BTreeSet<_>>();
+            let scope = json!([address, include_placed, targets]);
+            if confirmed != &scope {
+                if confirmed.is_array() {
+                    return self.fail("Close target changed. Review it again.");
+                }
+                let record = &self.live[address];
+                let mut detail = address.to_owned();
+                if let Some(name) = record["labels"][Self::AGENT_NAME_LABEL]
+                    .as_str()
+                    .or_else(|| record["name"].as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    detail.push_str(&format!(" · {name}"));
+                }
+                detail.push_str(&format!("\nTerminals to end: {}", targets.len()));
+                if include_placed {
+                    detail.push_str("\nIncludes descendants in other panes and tabs.");
+                }
+                return self.confirm(
+                    "Close agent?",
+                    &detail,
+                    "terminal.kill",
+                    json!({"terminal": address, "include_placed": include_placed, "confirmed": scope}),
+                    window,
+                    cx,
+                );
+            }
+        }
         if include_placed {
             // End descendants before their parents so Core doesn't end them first.
             doomed.reverse();
@@ -5852,7 +5891,17 @@ impl AppWindow {
                     Some(Value::Bool(include)) => *include,
                     _ => return self.fail("terminal.kill include_placed is true or false"),
                 };
-                self.kill_tree(t, include_placed, cx);
+                // A mod's run() may also be unattended cleanup. Only prompt when
+                // the caller explicitly requests review, as the Agents list does.
+                let review = match &a["confirmed"] {
+                    Value::Null | Value::Bool(true) => None,
+                    value @ (Value::Bool(false) | Value::Array(_)) if person => Some(value),
+                    _ => {
+                        return self
+                            .fail("terminal.kill needs confirmed: true or no confirmed argument");
+                    }
+                };
+                self.kill_tree(t, include_placed, review, window, cx);
             }
             "terminal.peek" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default();

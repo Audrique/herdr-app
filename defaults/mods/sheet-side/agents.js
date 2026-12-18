@@ -437,7 +437,7 @@ export class AgentList {
       const terminal = rows.find((row) => row.id === this.selected)?.terminal;
       if (!terminal) return;
       if (command === "rename-agent") run("agent.rename", { terminal });
-      else run("terminal.kill", { terminal, include_placed: true });
+      else run("terminal.kill", { terminal, include_placed: true, confirmed: false });
       return;
     }
     const managed = this.props?.selectionField === "agents" && shared("whistle")?.sticky;
