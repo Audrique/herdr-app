@@ -146,6 +146,42 @@ blocking setup fails, inspect the checkout before retrying. For background
 `post-start` or `post-switch` hooks, prepare the checkout separately. See the
 [approval guide](../DEVELOPMENT.md#optional-local-push-guard-and-worktrees).
 
+### When a worktree session won't start
+
+Worktree setup belongs to **each repository**, not to the app. A project
+without `.config/wt.toml` can still open normally, but won't install Git hooks
+or trust `.envrc` for you. In a trusted project, for example:
+
+```toml
+# .config/wt.toml — review both commands and the code they load first
+[pre-start]
+repo-hooks = "bash scripts/repo-hooks/setup.sh --nix"
+nix-environment = "direnv allow"
+```
+
+This example uses **this fork's** installer. Adapt it to the repository; omit
+commands you don't need. The commands run in parallel. `direnv allow` neither
+installs Lefthook nor changes Desktop's `PATH`. Use an installer that can find
+its own dependencies without an interactive shell. Approval covers project
+command text, not the contents of scripts, `.envrc` or the flake. Don't enable
+automatic trust for unreviewed checkouts.
+
+1. In the **saved folder**, run `wt config approvals list --format json`,
+   `wt hook show` and `git worktree list`. Worktrunk reads the invoking
+   checkout's hook definitions but runs setup in the new checkout. Check that
+   the selected **local base** includes the installer and is up to date.
+2. If approval succeeded but no session appeared, inspect the reported folder
+   and hook error. A failing `pre-start` stops Desktop **before** it opens
+   panes. Another hook may already have succeeded. Check dependencies in the
+   environment Desktop launches from, not just inside `nix develop`.
+3. If splits repeat a direnv warning, check `pwd` and `direnv status` **in that
+   checkout**. A new shell checks the same folder again. Review `.envrc` and
+   everything it loads before granting trust. New hooks aren't retroactive.
+4. After fixing the failed step, use **Open worktree** for an existing checkout,
+   not **New** with the same branch. This opens the folder without rerunning
+   Worktrunk, **Before session** or saved startup. Don't delete a checkout to
+   dismiss an error.
+
 ## Recent actions and undo
 
 In Whistle, press **Ctrl+Z** to undo the latest available action. Press

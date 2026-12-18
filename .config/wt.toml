@@ -1,3 +1,4 @@
-# Approve only for trusted checkouts. Git shares hooks across all worktrees.
+# These run independently. Trust the target .envrc, flake and shared hook installer first.
 [pre-start]
-repo-hooks = "bash scripts/repo-hooks/setup.sh"
+nix-environment = "direnv allow"
+repo-hooks = "bash scripts/repo-hooks/setup.sh --nix"

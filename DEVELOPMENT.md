@@ -19,7 +19,9 @@ just test         # Bun scripts, Rust app + shell, and Linux gpui-base tests
 For one command use `nix develop -c just build`. With direnv and its shell
 hook installed, review `.envrc` and run `direnv allow` in each trusted checkout
 instead of entering `nix develop`. Approval of `.envrc` also trusts the flake
-it loads: review changes before entering a branch. No setup step grants approval.
+it loads: review changes before entering a branch. `just setup` never grants
+approval. The [optional Worktrunk hooks](#optional-local-push-guard-and-worktrees)
+include an explicit `direnv allow`.
 
 The shell pins Rust 1.95, Zig 0.16 and Bun 1.4.4 to match CI. The first run
 needs network access for Nix, Git submodules, Bun, Cargo and Zig dependencies.
@@ -108,29 +110,45 @@ claim its own `mod:whistle` bindings. See the [migration map](docs/desktop-migra
 ## Optional local push guard and worktrees
 
 Review `lefthook.yml` and `scripts/repo-hooks/`, then run `just test-hooks`
-(local scratch Git repositories only). `just install-hooks` explicitly installs
-snapshots of the launcher and config in the common Git directory's `hooks/`
-as `pre-push` and `herdr-pre-push.yml`. This affects **all linked worktrees**,
-including branches predating this tooling. Installation refuses conflicting
-hooks and custom `core.hooksPath` settings. For removal or replacement inspect
-those two files and remove only the copies you installed.
+(local scratch Git repositories only). To opt in manually, run `just install-hooks`
+from the trusted dev shell. The guard rejects updates to remote `main` and
+`master`, including force pushes and deletions. It's a reminder, not access
+control: `--no-verify` can bypass it. Use a topic branch and target the fork.
 
-Push from the dev shell (Lefthook 2 must be on PATH). The guard rejects any
-update to the remote branches `main` and `master`, including refspecs, force
-pushes and deletions. It is a local reminder, not access control: `--no-verify`
-can bypass it. Use a topic branch and target the fork, not upstream.
+For Worktrunk, have `wt`, `direnv`, Nix, Bash and Git on the launching process's
+PATH. From the starting checkout inspect `.config/wt.toml`, `wt hook show` and
+`wt config approvals list`. The two blocking `pre-start` commands run **in
+parallel in the new checkout**:
 
-Worktrunk is optional. Use your host `wt` with `pre-start` support. From the
-trusted starting checkout, inspect `wt hook show` and `.config/wt.toml`. The
-only project command is `bash scripts/repo-hooks/setup.sh` (same shared install
-as above). Run `wt switch --create my-topic --base master` from the dev shell
-once the foundation is on `master`; until then use the stack tip as the base.
-Review the approval prompt before allowing the hook. If you want persistent
-approval, review **all** commands with `wt config approvals list` on recent
-versions, then use `wt config approvals add` interactively. Trust is keyed to
-command text, not the contents of the scripts: review the target checkout too.
-Direnv approval and `just setup` remain separate per worktree. Plain Git
-worktrees don't run Worktrunk hooks.
+- `direnv allow` trusts that checkout's `.envrc`, including the flake it loads.
+  It doesn't activate the dev shell for the other command.
+- `bash scripts/repo-hooks/setup.sh --nix` installs the shared guard. Only on
+  first install does it enter `nix develop --no-update-lock-file` to get
+  Lefthook 2. Desktop doesn't need Lefthook on PATH.
+
+Review the **target** `.envrc`, `flake.nix`, `flake.lock`, installer and guard
+before creating a worktree (e.g. `wt switch --create my-topic --base master`).
+Worktrunk remembers command text, not script contents. Review **all** commands
+and aliases before approving interactively or using `wt config approvals add`.
+Clearing Worktrunk approvals with `wt config approvals clear` doesn't revoke
+existing direnv grants (`direnv deny` in that checkout) or remove Git hooks.
+Plain Git worktrees skip both setup commands. `just setup` remains separate.
+
+**Shared files and recovery.** Inspect `$(git rev-parse --git-common-dir)/hooks/`.
+New installs snapshot `pre-push` and `herdr-pre-push.yml` and link
+`herdr-lefthook` to the absolute binary resolved at install time. This affects
+**all linked worktrees**. Pushes don't enter Nix or load the pushing branch's
+Lefthook config, and work outside the dev shell. The link isn't a Nix GC root:
+if the binary disappears, pushes fail closed. Re-enter the original trusted
+dev shell to restore it, or reinstall.
+
+Setup refuses conflicting hooks and custom `core.hooksPath`. It leaves an
+exact previous two-file install alone; keep pushing from the dev shell or
+upgrade explicitly. To reinstall, inspect and move aside only the files and
+link you installed, then run `just install-hooks` from a reviewed dev shell.
+A failed `pre-start` can leave a worktree and either command's effects behind.
+Check `git worktree list` and inspect that checkout before retrying only the
+failed command there.
 
 ## Validation
 
