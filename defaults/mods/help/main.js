@@ -2,7 +2,8 @@
 // Reads keys.json through keys(); edit keys.json to change any of them.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { DialogKeys, dialogBorder, dialogOutline, listIndex } from "./dialog-keys.js";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
 
 const GROUPS = [
@@ -93,11 +94,14 @@ export default class Help extends View {
     this.input = InputState.new({ placeholder: "Type to filter…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
+      this.at = 0;
       cx.notify();
     });
+    this.at = 0;
+    this.scroll = ScrollHandle.new();
+    this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
-    this.handle = cx.focus_handle();
+    this.keys.autofocus(cx);
   }
 
   render(cx) {
@@ -115,11 +119,13 @@ export default class Help extends View {
       const rows = all.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
       return [name, rows];
     }).filter(([, rows]) => rows.length > 0);
-    return v_flex()
-      .id("help")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") return closeOverlay(props().overlay);
+    const lines = groups.flatMap(([name, rows]) => [name, ...rows]);
+    return this.keys
+      .bind(v_flex().id("help"), (key, cx) => {
+        if (this.keys.typing || (key !== "up" && key !== "down")) return;
+        this.at = listIndex(this.at, key, lines.length);
+        this.scroll.scroll_to_item(this.at);
+        cx.notify();
       })
       .size_full()
       .min_h(0)
@@ -144,49 +150,52 @@ export default class Help extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => closeOverlay(props().overlay))
-              .child("Esc"),
+              .child(this.keys.hint()),
           ),
       )
       .child(
-        Input.new(this.input)
-          .h(36)
-          .flex_none()
-          .px(10)
-          .rounded(9)
-          .border_1()
-          .border_color(t.accent)
-          .bg(t.background)
-          .text_size(12.8)
-          .text_color(t.foreground),
+        dialogBorder(
+          Input.new(this.input)
+            .h(36)
+            .flex_none()
+            .px(10)
+            .rounded(9)
+            .border_1()
+            .border_color(t.accent)
+            .bg(t.background)
+            .text_size(12.8)
+            .text_color(t.foreground),
+          this.keys.typing,
+          this.keys.typing || !lines.length,
+        ),
       )
       .child(
         v_flex()
           .flex_1()
           .min_h(0)
           .overflow_y_scrollbar()
+          .track_scroll(this.scroll)
           .py(2)
-          .gap(10)
+          .gap(2)
           .children(
-            groups.map(([name, rows]) =>
-              v_flex()
-                .gap(2)
-                .child(div().text_size(11.5).font_medium().text_color(t.dim).child(name))
-                .children(
-                  rows.map((k) =>
-                    h_flex()
-                      .h(32)
-                      .px(8)
-                      .rounded(7)
-                      .items_center()
-                      .child(
-                        div()
-                          .w(190)
-                          .text_color(t.accent)
-                          .child(k.shortcut + (k.section !== "global" ? `  (${k.section})` : "")),
-                      )
-                      .child(div().text_color(t.foreground).child(label(k.action))),
-                  ),
-                ),
+            lines.map((k, i) =>
+              (typeof k === "string"
+                ? div().pt(8).text_size(11.5).font_medium().text_color(t.dim).child(k)
+                : h_flex()
+                    .h(32)
+                    .px(8)
+                    .rounded(7)
+                    .items_center()
+                    .child(
+                      div()
+                        .w(190)
+                        .text_color(t.accent)
+                        .child(k.shortcut + (k.section !== "global" ? `  (${k.section})` : "")),
+                    )
+                    .child(div().text_color(t.foreground).child(label(k.action)))
+              )
+                .flex_none()
+                .when(!this.keys.typing && this.at === i, (el) => dialogOutline(el.bg(t.selected))),
             ),
           ),
       );

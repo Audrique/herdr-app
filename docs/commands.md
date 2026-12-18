@@ -19,12 +19,14 @@ Mods can add their own actions, which are not listed here.
 
 ## `space.new`
 
-Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown).
+Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.
 
 | Argument | Required |
 |---|---|
 | `name` | no |
 | `folder` | no |
+| `project` | no |
+| `tabs` | no |
 | `tab` | no |
 | `argv` | no |
 | `task` | no |
@@ -75,7 +77,7 @@ Make a tab in a space (default: the selected one; name default: none, so it's ca
 
 ## `tab.close`
 
-Close a tab and end its terminals.
+Close a tab and end its terminals (interactive main layout asks first).
 
 | Argument | Required |
 |---|---|
@@ -115,11 +117,12 @@ Split a pane (default: the focused one) "right" or "down" with a new terminal, o
 
 ## `pane.close`
 
-Close a pane and end its terminal.
+Close a pane and end its terminal (interactive main layout asks first).
 
 | Argument | Required |
 |---|---|
 | `pane` | no |
+| `confirmed` | no |
 
 ## `terminal.open`
 
@@ -169,11 +172,12 @@ Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pi
 
 ## `terminal.kill`
 
-End a terminal and its sub-agents. Spare branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.
+End a terminal and its sub-agents. Set include_placed to true to also end branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.
 
 | Argument | Required |
 |---|---|
 | `terminal` | yes |
+| `include_placed` | no |
 
 ## `space.select`
 
@@ -384,6 +388,15 @@ Search the focused terminal's screen and scrollback; the find bar and query stay
 
 No arguments.
 
+## `agent.rename`
+
+Set the agent's sidebar name (asks the person when no name; an empty name restores its automatic label).
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `name` | no |
+
 ## `agent.focus`
 
 Show an agent (sub-agents too).
@@ -539,6 +552,21 @@ Draft feedback for the person to review and send (from: person or agent).
 |---|---|
 | `message` | no |
 | `from` | no |
+
+## `app.history`
+
+Show recent management actions and available undo choices.
+
+No arguments.
+
+## `app.undo`
+
+Undo a selected or the latest available management action (interactive only).
+
+| Argument | Required |
+|---|---|
+| `entry` | no |
+| `confirmed` | no |
 
 ## `app.palette`
 

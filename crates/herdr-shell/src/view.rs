@@ -201,6 +201,52 @@ impl ScriptView {
         self.policy.clone()
     }
 
+    /// Deliver a key to this view's root without moving native focus.
+    pub fn dispatch_root_key_down(
+        view: &gpui::Entity<Self>,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) {
+        if let Some((runtime, id)) = view.read(cx).root_callback(|op| match op {
+            crate::spec::SpecOp::Callback("on_key_down", id) => Some(*id),
+            _ => None,
+        }) {
+            runtime.dispatch_key(id, &event.keystroke, Some(event.is_held), window, cx);
+        }
+    }
+
+    /// Deliver a host action only if this view registered it on its root.
+    pub fn dispatch_root_action(
+        view: &gpui::Entity<Self>,
+        action: &str,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> bool {
+        let Some((runtime, id)) = view.read(cx).root_callback(|op| match op {
+            crate::spec::SpecOp::ActionCallback(name, id) if name.as_ref() == action => Some(*id),
+            _ => None,
+        }) else {
+            return false;
+        };
+        runtime.dispatch_action(id, action, window, cx);
+        true
+    }
+
+    fn root_callback(
+        &self,
+        find: impl FnMut(&crate::spec::SpecOp) -> Option<crate::spec::CallbackId>,
+    ) -> Option<(Rc<ShellRuntime>, crate::spec::CallbackId)> {
+        let snapshot = self.current.as_ref()?;
+        let id = snapshot
+            .arena()
+            .node(snapshot.root())?
+            .ops()
+            .iter()
+            .find_map(find)?;
+        Some((self.runtime.clone(), id))
+    }
+
     pub(crate) fn runtime(&self) -> Rc<ShellRuntime> {
         self.runtime.clone()
     }

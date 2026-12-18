@@ -40,13 +40,15 @@ pub const COMMANDS: &[Command] = &[
         &[
             opt("name"),
             opt("folder"),
+            opt("project"),
+            opt("tabs"),
             opt("tab"),
             opt("argv"),
             opt("task"),
             opt("machine"),
             opt("focus"),
         ],
-        "Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown).",
+        "Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown). A saved local project can pass its root as project, its checkout as folder and optional tabs: [{name?, panes: [argv, ...], split?: 'right' or 'down'}]. Each argv is literal; [] starts a shell.",
     ),
     cmd(
         "space.close",
@@ -80,7 +82,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "tab.close",
         &[opt("id"), opt("confirmed")],
-        "Close a tab and end its terminals.",
+        "Close a tab and end its terminals (interactive main layout asks first).",
     ),
     cmd(
         "tab.rename",
@@ -105,8 +107,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "pane.close",
-        &[opt("pane")],
-        "Close a pane and end its terminal.",
+        &[opt("pane"), opt("confirmed")],
+        "Close a pane and end its terminal (interactive main layout asks first).",
     ),
     cmd(
         "terminal.open",
@@ -135,8 +137,8 @@ pub const COMMANDS: &[Command] = &[
     ),
     cmd(
         "terminal.kill",
-        &[req("terminal")],
-        "End a terminal and its sub-agents. Spare branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.",
+        &[req("terminal"), opt("include_placed")],
+        "End a terminal and its sub-agents. Set include_placed to true to also end branches whose first sub-agent has a pane or a herdr.space label. Core still applies parent-lifetime rules.",
     ),
     // What you see.
     cmd(
@@ -254,6 +256,11 @@ pub const COMMANDS: &[Command] = &[
         "Search the focused terminal's screen and scrollback; the find bar and query stay with that terminal.",
     ),
     cmd(
+        "agent.rename",
+        &[req("terminal"), opt("name")],
+        "Set the agent's sidebar name (asks the person when no name; an empty name restores its automatic label).",
+    ),
+    cmd(
         "agent.focus",
         &[req("terminal")],
         "Show an agent (sub-agents too).",
@@ -329,6 +336,16 @@ pub const COMMANDS: &[Command] = &[
         "app.feedback",
         &[opt("message"), opt("from")],
         "Draft feedback for the person to review and send (from: person or agent).",
+    ),
+    cmd(
+        "app.history",
+        &[],
+        "Show recent management actions and available undo choices.",
+    ),
+    cmd(
+        "app.undo",
+        &[opt("entry"), opt("confirmed")],
+        "Undo a selected or the latest available management action (interactive only).",
     ),
     cmd(
         "app.palette",

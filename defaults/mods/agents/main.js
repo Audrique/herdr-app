@@ -1,5 +1,6 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
+import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
@@ -115,7 +116,10 @@ function icon(p, size, color) {
 
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.sortMenu) return;
+    if (props()?.sortMenu) {
+      this.keys = new DialogKeys(cx, sortOf().id);
+      return;
+    }
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try {
@@ -183,12 +187,32 @@ export default class Agents extends View {
 
   sortMenu(t) {
     const on = sortOf().id;
-    return v_flex()
+    const choose = (id) => {
+      setShared("agents.sort", id);
+      closeOverlay(props().overlay);
+    };
+    return this.keys
+      .bind(v_flex().id("sort-menu"), (key, cx) => {
+        if (key === "enter") return choose(this.keys.field);
+        const at = SORTS.findIndex((s) => s.id === this.keys.field);
+        this.keys.move(SORTS[listIndex(at, key, SORTS.length)].id, cx);
+      })
       .w_full()
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Sort agents"))
+      .child(
+        h_flex()
+          .px(8)
+          .pt(4)
+          .pb(6)
+          .items_center()
+          .justify_between()
+          .text_size(11)
+          .text_color(t.dim)
+          .child("Sort agents")
+          .child(this.keys.hint("")),
+      )
       .children(
         SORTS.map((s) =>
           h_flex()
@@ -200,10 +224,8 @@ export default class Agents extends View {
             .items_center()
             .text_color(t.foreground)
             .hover((el) => el.bg(t.hover))
-            .on_click(() => {
-              setShared("agents.sort", s.id);
-              closeOverlay(props().overlay);
-            })
+            .when(this.keys.field === s.id, (el) => dialogOutline(el.bg(t.selected)))
+            .on_click(() => choose(s.id))
             .child(svg(`mods/workspace-chrome/${s.icon}.svg`).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().child(s.label))
             .when(s.id === on, (el) =>

@@ -127,7 +127,11 @@ impl Staged {
         ));
         std::fs::create_dir_all(&path).unwrap();
         let staged = Self(path);
-        for (folder, files) in [("mods", DEFAULT_MODS), ("frame", FRAME_MODS)] {
+        for (folder, files) in [
+            ("mods", DEFAULT_MODS),
+            ("mods", super::DEFAULT_ADDONS),
+            ("frame", FRAME_MODS),
+        ] {
             for (name, bytes) in files {
                 let path = staged.0.join(folder).join(name);
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -207,6 +211,7 @@ fn fixture(populated: bool, props: Value, update: Value) -> BTreeMap<String, Val
         ("window".into(), json!({"platform":"linux","titlebar":"none","buttons":true,"maximized":false,"fullscreen":false,"active":true,"visible":true})),
         ("placement".into(), Value::Null),
         ("home".into(), json!("/fixture")), ("appHome".into(), json!("/fixture/app")),
+        ("whistleInputMode".into(), Value::Null), ("whistlePaneNavigation".into(), Value::Null),
         ("keys".into(), Value::Array(serde_json::from_str::<BTreeMap<String, BTreeMap<String, String>>>(include_str!("../../defaults/keys.json")).unwrap().into_iter().flat_map(|(section, bindings)| bindings.into_iter().map(move |(keys, action)| json!({"section":section,"keys":keys,"action":action}))).collect())),
         ("commands".into(), Value::Array(crate::commands::COMMANDS.iter().map(|c| json!({"name":c.name,"about":c.about,"args":c.args.iter().map(|a| json!({"name":a.name,"required":a.required})).collect::<Vec<_>>()})).collect())),
     ]);
@@ -322,7 +327,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
         module = module.async_function(name, move |a| {
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
-                "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
+                "readTextFile" if matches!(first.as_str(), Some("/fixture/app/settings.json" | "/fixture/.ssh/config" | "/fixture/app/spaces.json" | "/fixture/.pi/agent/settings.json" | "/fixture/app/whistle.json" | "/fixture/app/keys.json" | "/fixture/app/keys.error")) => Some(Value::Null),
+                "readTextFile" if first == "/fixture/app/mods/nix-whistle/mappings.json" => Some(json!(include_str!("../../defaults/addons/nix-whistle/mappings.json"))),
                 "writeTextFile" if first == "/fixture/app/settings.json" => Some(Value::Null),
                 "readTextFile" => first
                     .as_str()

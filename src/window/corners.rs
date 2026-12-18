@@ -281,11 +281,28 @@ fn opaque_frame_background(background: Option<&Paint>) -> Option<Hsla> {
 }
 
 fn frame_outline(style: &PaneFrame, base: Option<Hsla>) -> Outline {
+    let selection_colors = style
+        .selection_outline
+        .iter()
+        .filter(|_| {
+            style
+                .border
+                .as_ref()
+                .is_some_and(|border| border.width > 0.)
+        })
+        .flat_map(|outline| {
+            [&outline.type_color, &outline.whistle_color]
+                .into_iter()
+                .chain(outline.resize_color.iter())
+        })
+        .map(|color| c(color))
+        .filter(|color| color.a > 0.);
     let mut colors = style
         .border
         .iter()
         .chain(&style.focus)
         .filter_map(visible_color)
+        .chain(selection_colors)
         .peekable();
     if colors.peek().is_none() {
         Outline::None

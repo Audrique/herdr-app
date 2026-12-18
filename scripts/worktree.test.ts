@@ -15,6 +15,7 @@ function element() {
     get: (_, method) => {
       if (method === "node") return node;
       return (...args: any[]) => {
+        if (method === "on_key_down") el.node.keyDown = args[0];
         if (method === "id") node.id = args[0];
         if (method === "child") node.children.push(args[0]?.node ?? args[0]);
         if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
@@ -52,6 +53,24 @@ function harness(
     Scrollbar: { vertical: element },
     theme: () => ({}),
     appHome: () => "/app",
+    ScrollHandle: { new: () => ({}) },
+    dialogBorder: (el: unknown) => el,
+    dialogOutline: (el: unknown) => el,
+    DialogKeys: class {
+      constructor(
+        _cx: unknown,
+        public field: string,
+      ) {}
+      get typing() {
+        return this.field === "name";
+      }
+      hint(fallback: string) {
+        return fallback;
+      }
+      bind(root: any, onKey: Function) {
+        return root.on_key_down((e: { key: string }, cx: unknown) => onKey(e.key, cx));
+      }
+    },
     readTextFile: async () => raw,
     spaces: () => {
       reads.spaces++;
@@ -78,6 +97,7 @@ function harness(
   );
   const worktree = new Worktree();
   Object.assign(worktree, {
+    keys: new globals.DialogKeys({}, "name"),
     opening: true,
     text: "",
     at: 0,
@@ -362,6 +382,7 @@ function removeDialog(
   const cx = {
     notify() {},
     sleep,
+    stop_propagation() {},
     focus_handle: () => ({ focus() {} }),
     spawn: (task: (context: { notify(): void }) => Promise<void>) => {
       pending = task(cx);
@@ -374,7 +395,7 @@ function removeDialog(
     closedOverlays,
     ready: pending,
     enter: async () => {
-      worktree.key({ key: "enter" }, cx);
+      worktree.dialog().node.keyDown({ key: "enter" }, cx);
       await pending;
     },
   };

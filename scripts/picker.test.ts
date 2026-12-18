@@ -16,6 +16,8 @@ class Element {
               else if (key === "children") target.nodes.push(...args[0]);
               else if (key === "when") {
                 if (args[0]) args[1](proxy);
+              } else if (key === "on_key_down") {
+                target.calls[key] = [(event: object, cx: unknown) => args[0]({ modifiers: {}, ...event }, cx)];
               } else target.calls[key] = args;
               return proxy;
             },
@@ -61,11 +63,21 @@ const values: Record<string, any> = {
   },
   hc() {},
 };
+// Use the shipped navigation logic, including selection at list boundaries.
+const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+  .replace(/^import [^;]+;/gm, "")
+  .replace(/^export /gm, "");
 const Picker = new Function(
   ...Object.keys(values),
-  source.replace(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
+  dialog + "\n" + source.replace(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
 )(...Object.values(values));
-const cx = { notify() {}, stop_propagation() {}, timer: { after() {} }, focus_handle() {}, spawn() {} };
+const cx = {
+  notify() {},
+  stop_propagation() {},
+  timer: { after() {} },
+  focus_handle: () => ({ focus() {} }),
+  spawn() {},
+};
 function picker(machines = 12) {
   testSpaces = [];
   closed = 0;

@@ -2,7 +2,8 @@
 // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { DialogKeys, dialogBorder, dialogOutline, listIndex } from "./dialog-keys.js";
+import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -176,19 +177,9 @@ export default class Worktree extends View {
       this.at = 0;
       cx.notify();
     });
-    this.input.on("submit", (_e, cx) => this.go(cx));
-    this.inputFocused = true;
-    this.input.on("focus", (_e, cx) => {
-      this.inputFocused = true;
-      cx.notify();
-    });
-    this.input.on("blur", (_e, cx) => {
-      this.inputFocused = false;
-      cx.notify();
-    });
-    this.handle = cx.focus_handle();
-    this.handle.focus(); // the root is mounted from the first frame: keep the keyboard here while loading
-    if (props()?.action !== "remove") this.input.focus();
+    this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));
+    this.scroll = ScrollHandle.new();
+    this.keys = new DialogKeys(cx, props()?.action === "remove" ? "remove" : "name", { name: this.input });
     this.busy = false;
     this.error = "";
     this.repo = undefined; // undefined: looking, null: not in git
@@ -229,8 +220,7 @@ export default class Worktree extends View {
         // The list (and with it the filter input) only mounts once loading is
         // done, so the keyboard must move there now — a focus call made while
         // loading lands on nothing and the dialog stays keyboard-dead.
-        this.handle.focus();
-        if (props().action !== "remove") cx.timer.after(100, () => this.input.focus());
+        if (repo && props().action !== "remove") this.keys.autofocus(cx, 100);
         if (props().branch) await this.work(cx);
       } catch (error) {
         this.repo = null;
@@ -354,17 +344,22 @@ export default class Worktree extends View {
     return "";
   }
 
-  key(e, cx) {
-    if (e.key === "escape") return this.close();
-    if (this.opening) {
-      const n = this.shown().length;
-      if (e.key === "enter") this.open(this.shown()[this.at]);
-      else if ((e.key === "down" || e.key === "up") && n) this.at = (this.at + (e.key === "down" ? 1 : n - 1)) % n;
-      else return;
-      cx.stop_propagation();
-      return cx.notify();
-    }
-    if (e.key === "enter" && props()?.action === "remove") return this.go(cx);
+  dialog() {
+    return this.keys.bind(
+      v_flex().id("worktree"),
+      (key, cx) => {
+        if (key === "enter" && !this.keys.typing) {
+          if (this.opening) this.open(this.shown()[this.at]);
+          else this.go(cx);
+        } else if (this.opening && (key === "down" || key === "up")) {
+          this.at = listIndex(this.at, key, this.shown().length);
+          this.scroll.scroll_to_item(this.at);
+        } else return;
+        cx.stop_propagation();
+        cx.notify();
+      },
+      () => !!this.repo && !this.busy,
+    );
   }
 
   renderOpen(t) {
@@ -385,6 +380,7 @@ export default class Worktree extends View {
         .rounded(7)
         .cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
+        .when(on && !this.keys.typing, dialogOutline)
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click(() => this.open(c))
         .child(
@@ -414,10 +410,7 @@ export default class Worktree extends View {
         );
     };
     const count = rows.length === all.length ? `${all.length} checkouts` : `${rows.length}/${all.length} checkouts`;
-    return v_flex()
-      .id("worktree")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
+    return this.dialog()
       .size_full()
       .p(16)
       .gap(10)
@@ -455,15 +448,19 @@ export default class Worktree extends View {
       .when(Boolean(r && this.list), (el) =>
         el
           .child(
-            Input.new(this.input)
-              .h(32)
-              .px(10)
-              .items_center()
-              .rounded(6)
-              .border(1)
-              .border_color(this.inputFocused ? t.accent : t.input)
-              .bg(t.background)
-              .text_color(t.foreground),
+            dialogBorder(
+              Input.new(this.input)
+                .h(32)
+                .px(10)
+                .items_center()
+                .rounded(6)
+                .border(1)
+                .border_color(this.keys.typing ? t.accent : t.input)
+                .bg(t.background)
+                .text_color(t.foreground),
+              this.keys.typing,
+              this.keys.typing || !rows.length,
+            ),
           )
           .child(
             div()
@@ -475,6 +472,7 @@ export default class Worktree extends View {
                   .id("wt-list")
                   .size_full()
                   .overflow_y_scroll()
+                  .track_scroll(this.scroll)
                   .children(rows.map(row))
                   .when(rows.length === 0, (el) =>
                     el.child(div().p(10).text_color(t.dim).child("No matching worktrees.")),
@@ -485,10 +483,20 @@ export default class Worktree extends View {
       )
       .child(
         h_flex()
+          .flex_none()
+          .items_center()
           .justify_end()
+          .gap(6)
           .text_size(11)
           .text_color(t.dim)
-          .child("\u2191\u2193 choose \u00b7 \u21b5 open \u00b7 esc close"),
+          .child(this.keys.hint("", !!r))
+          .child(
+            div()
+              .px(6)
+              .py(3)
+              .child(rows.length ? "↑↓ choose · ↵ open · esc close" : "esc close")
+              .when(!r, dialogOutline),
+          ),
       );
   }
 
@@ -510,10 +518,7 @@ export default class Worktree extends View {
               : `Closes the space and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
             : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
     const blocked = !r || (remove && !r.linked);
-    return v_flex()
-      .id("worktree")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
+    return this.dialog()
       .size_full()
       .p(16)
       .gap(10)
@@ -533,15 +538,18 @@ export default class Worktree extends View {
       )
       .when(!remove && !blocked, (el) =>
         el.child(
-          Input.new(this.input)
-            .h(32)
-            .px(10)
-            .items_center()
-            .rounded(6)
-            .border(1)
-            .border_color(this.inputFocused ? t.accent : t.input)
-            .bg(t.background)
-            .text_color(t.foreground),
+          dialogBorder(
+            Input.new(this.input)
+              .h(32)
+              .px(10)
+              .items_center()
+              .rounded(6)
+              .border(1)
+              .border_color(this.keys.typing ? t.accent : t.input)
+              .bg(t.background)
+              .text_color(t.foreground),
+            this.keys.typing,
+          ),
         ),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
@@ -553,8 +561,21 @@ export default class Worktree extends View {
           .text_color(t.dim)
           .gap(6)
           .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
+          .child(this.keys.hint("", !blocked && !remove && (!this.busy || this.keys.typing)))
           .child(
-            this.busy ? "working…" : blocked ? "esc close" : remove ? "↵ remove · esc cancel" : "↵ create · esc cancel",
+            div()
+              .px(6)
+              .py(3)
+              .when(blocked || remove, dialogOutline)
+              .child(
+                this.busy
+                  ? "working…"
+                  : blocked
+                    ? "esc close"
+                    : remove
+                      ? "↵ remove · esc cancel"
+                      : "↵ create · esc cancel",
+              ),
           ),
       );
   }

@@ -27,18 +27,22 @@ pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
 /// The shipped keys: prefix-free; plain ctrl+letter always stays with the
 /// program. Herdr uses ctrl+shift (defaults/keys.json), or cmd on macOS
 /// (defaults/keys.macos.json, with Mac terminal editing keys).
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
+// Without Linux's managed anchor, keep the navigation shortcuts it replaces.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub const DEFAULTS: &str = include_str!("keys/shipped/v0.1.20-keys.json");
 #[cfg(target_os = "macos")]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
 
-// Exact originals from release tags, deduplicated across v0.1.4–v0.1.15.
+// Exact originals from release tags, deduplicated across v0.1.4–v0.1.20.
 // Keep these when defaults change: only untouched shipped files may migrate.
 #[cfg(any(not(target_os = "macos"), test))]
 const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.json"),
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
+    include_str!("keys/shipped/v0.1.20-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
@@ -99,7 +103,7 @@ fn defaults() -> Sections {
 /// Every binding as `(section, keys, action)`, for the keybind help.
 pub fn listing() -> Vec<(String, String, String)> {
     let text = std::fs::read_to_string(path()).unwrap_or_default();
-    let sections: Sections = serde_json::from_str(&text).unwrap_or_else(|_| defaults());
+    let sections = with_whistle(serde_json::from_str(&text).unwrap_or_else(|_| defaults()));
     let mut out = Vec::new();
     for (s, keys) in sections {
         for (k, a) in keys {
@@ -249,7 +253,9 @@ pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
     let originals = SHIPPED_MACOS_KEYS;
-    parse(&load_text(&path(), DEFAULTS, originals)?, cx)
+    let text = load_text(&path(), DEFAULTS, originals)?;
+    let sections = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    bindings(with_whistle(sections), cx)
 }
 
 fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
@@ -268,8 +274,62 @@ fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Resu
     Ok(text)
 }
 
+// Keep keys.json untouched. Compare parsed first strokes to protect aliases and chords.
+fn with_whistle(mut sections: Sections) -> Sections {
+    if !cfg!(target_os = "linux") || !crate::mods::mods_dir().join("nix-whistle").is_dir() {
+        return sections;
+    }
+    let parse = |s: &str| gpui::Keystroke::parse_with_os(s, gpui::OperatingSystem::Linux).ok();
+    let free = |key: &str| {
+        let key = parse(key).unwrap();
+        !["global", "layout:main", "terminal", "mod:nix-whistle"]
+            .iter()
+            .any(|section| {
+                sections
+                    .get(*section)
+                    .into_iter()
+                    .flatten()
+                    .any(|(binding, _)| {
+                        binding
+                            .split_whitespace()
+                            .next()
+                            .and_then(parse)
+                            .is_some_and(|other| {
+                                other.key == key.key && other.modifiers == key.modifiers
+                            })
+                    })
+            })
+    };
+    let enter_normal = ["ctrl-space", "ctrl-shift-space"]
+        .into_iter()
+        .find(|k| free(k));
+    let shortcuts: Vec<_> = [("alt-,", "nix-whistle-ui.settings")]
+        .into_iter()
+        .filter(|(key, _)| free(key))
+        .collect();
+    let main = sections.entry("layout:main".into()).or_default();
+    for (key, action) in shortcuts
+        .into_iter()
+        .chain(enter_normal.map(|key| (key, "nix-whistle.mode:whistle")))
+    {
+        main.insert(key.into(), Binding::String(action.into()));
+    }
+    let whistle = sections.entry("mod:nix-whistle".into()).or_default();
+    for (key, action) in [("ctrl-z", "app.undo"), ("ctrl-shift-z", "app.history")] {
+        whistle
+            .entry(key.into())
+            .or_insert_with(|| Binding::String(action.into()));
+    }
+    sections
+}
+
+// Parse an explicit file independently of optional mods in the installed home.
+#[cfg(test)]
 pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
-    let sections: Sections = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    bindings(serde_json::from_str(text).map_err(|e| e.to_string())?, cx)
+}
+
+fn bindings(sections: Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for (section, keys) in &sections {
@@ -355,6 +415,17 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(ESCAPE_HATCH, ShellAction::new("app.reset"), None),
         KeyBinding::new("escape", ShellAction::new("overlay.close"), Some("Overlay")),
+        // ShellRoot's Tab actions would walk focus out of a scripted modal.
+        KeyBinding::new(
+            "tab",
+            ShellAction::new("dialog.next"),
+            Some("WhistleDialog"),
+        ),
+        KeyBinding::new(
+            "shift-tab",
+            ShellAction::new("dialog.previous"),
+            Some("WhistleDialog"),
+        ),
     ]);
     // The menu bar shows the keys it finds when it's built.
     #[cfg(target_os = "macos")]
@@ -399,6 +470,13 @@ mod tests {
                 "{keys}"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_keeps_tab_navigation_without_managed_whistle() {
+        let keys: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
+        assert_eq!(keys["global"]["ctrl-tab"], "tab.next");
     }
 
     #[test]

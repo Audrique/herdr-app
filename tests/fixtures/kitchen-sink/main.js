@@ -104,6 +104,8 @@ import {
   layouts,
   commands,
   window as herdrWindow,
+  whistleInputMode,
+  whistlePaneNavigation,
   setWindowTitle,
   setBadge,
   systemNotify,
@@ -433,6 +435,8 @@ export default class KitchenSink extends View {
     void layouts();
     void commands();
     void herdrWindow();
+    void whistleInputMode();
+    void whistlePaneNavigation();
     setWindowTitle("Kitchen Sink");
     setBadge("1");
     systemNotify({ tag: "ks", title: "Kitchen Sink", body: "Loaded" });

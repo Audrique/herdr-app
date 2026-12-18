@@ -1,6 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { theme, settings, updates, props, run, closeOverlay, nextCommand, window } from "herdr";
+import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
 import { MONO, palette, ui } from "./ui.js";
 import { store } from "./store.js";
 import { lookPage } from "./pages/look.js";
@@ -24,10 +25,11 @@ export default class Settings extends View {
     this.person = {};
     this.stack = [];
     this.section = null;
-    this.handle = cx.focus_handle();
     this.picking = null;
     this.initLook();
     this.initHerd();
+    this.keys = new DialogKeys(cx, "section", { name: this.renameInput, font: this.fontInput });
+    this.handle = this.keys.handle;
     this.selectSection(props()?.section ?? "look", cx);
     cx.spawn(async (cx) => {
       for (;;) {
@@ -46,7 +48,7 @@ export default class Settings extends View {
   }
 
   focus(cx) {
-    this.handle.focus();
+    this.keys.move(this.picking || this.machineEdit ? this.keys.field : "section", cx);
     this.reload(cx);
   }
 
@@ -65,7 +67,6 @@ export default class Settings extends View {
       if (section === "machines") this.enterHerd(cx);
     }
     this.focus(cx);
-    cx.notify();
   }
 
   pushDevice(member, cx) {
@@ -73,15 +74,13 @@ export default class Settings extends View {
     this.stack.push({ key: member.key, name: member.name });
     this.detailScroll?.release();
     this.detailScroll = ScrollHandle.new();
-    this.handle.focus();
-    cx.notify();
+    this.keys.move("section", cx);
   }
 
   popPage(cx) {
     this.stack.pop();
     this.cancelHerdEdit();
-    this.handle.focus();
-    cx.notify();
+    this.keys.move("section", cx);
   }
 
   dismiss(cx) {
@@ -91,8 +90,23 @@ export default class Settings extends View {
       else this.closeWindow();
       return;
     }
-    this.handle.focus();
-    cx.notify();
+    this.keys.move("section", cx);
+  }
+
+  key(key, cx) {
+    if (key === "escape") {
+      this.dismiss(cx);
+      cx.stop_propagation();
+      return;
+    }
+    if (this.picking === "wsl") return;
+    if (this.picking) return this.fontKey?.(key, cx);
+    if (this.machineEdit) return this.machineKey(key, cx);
+    if (key !== "up" && key !== "down") return;
+    const options = sections();
+    const at = options.findIndex((option) => option.id === this.section);
+    const next = options[listIndex(at, key, options.length)].id;
+    if (next !== this.section) this.selectSection(next, cx);
   }
 
   closeWindow() {
@@ -204,6 +218,7 @@ export default class Settings extends View {
             el.child(div().text_size(10.5).font_family(MONO).text_color(t.dim).child(u.app.version)),
           ),
       )
+      .when(!this.picking, (el) => el.child(this.keys.hint("")))
       .child(
         div()
           .id("st-nav-scroll")
@@ -236,6 +251,7 @@ export default class Settings extends View {
                         .font_medium()
                         .child(div().absolute().left(0).top(6).w(2).h(16).rounded(1).bg(t.accent)),
                     )
+                    .when(selected && !this.machineEdit && !this.picking, dialogOutline)
                     .when(!selected, (el) => el.hover((s) => s.bg(t.navHover).text_color(t.foreground)))
                     .text_color(selected ? t.foreground : t.muted)
                     .on_click((_e, cx) => this.selectSection(id, cx))
@@ -302,17 +318,21 @@ export default class Settings extends View {
       : (sections().find(({ id }) => id === this.section)?.title ?? "Look");
     const action = !detail && this.section === "machines" ? this.machineHeaderAction(t) : null;
     const scrollId = detail ? "st-detail-body" : "st-body";
-    return h_flex()
-      .id("settings")
-      .track_focus(this.handle)
+    return this.keys
+      .bind(
+        h_flex().id("settings"),
+        (key, cx) => this.key(key, cx),
+        () => this.picking === "font" || this.picking === "ui_font" || this.machineEdit?.action === "rename",
+      )
+      .when(Boolean(this.picking || this.machineEdit || this.herdConfirm || detail), (el) =>
+        el.on_action("overlay.close", (_e, cx) => {
+          this.dismiss(cx);
+          cx.stop_propagation();
+        }),
+      )
       .w_full()
       .bg(t.canvas)
       .h(Math.max(1, Math.min(740, (height * 0.86) / zoom) - 2))
-      .on_key_down((e, cx) => {
-        if (e.key !== "escape") return;
-        this.dismiss(cx);
-        cx.stop_propagation();
-      })
       .child(this.navigation(t, compact))
       .child(
         v_flex()
@@ -328,7 +348,7 @@ export default class Settings extends View {
               .min_h(0)
               .id("st-page")
               .on_mouse_down("left", (_e, cx) => {
-                if (!this.picking && !this.renameFocused && !this.handle.is_focused()) this.focus(cx);
+                if (!this.picking && !this.keys.typing && !this.handle.is_focused()) this.focus(cx);
                 cx.stop_propagation();
               })
               .child(

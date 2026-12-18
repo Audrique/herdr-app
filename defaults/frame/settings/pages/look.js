@@ -1,5 +1,6 @@
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
+import { dialogOutline, listIndex } from "../dialog-keys.js";
 import {
   run,
   theme,
@@ -37,8 +38,11 @@ export const lookPage = {
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
     this.fontInput.on("change", (_e, cx) => {
       this.filter = this.fontInput.value();
+      this.fontAt = 0;
       cx.notify();
     });
+    this.fontAt = 0;
+    this.fontScroll = ScrollHandle.new();
   },
 
   // Each layout file may name itself and a picture of itself.
@@ -460,10 +464,13 @@ export const lookPage = {
       .on_click((_e, cx) => {
         this.picking = open ? null : which;
         this.filter = "";
+        this.fontAt = 0;
         this.fontInput.set_value("");
-        if (this.picking) this.fontInput.focus();
-        else this.handle.focus();
-        cx.notify();
+        if (this.picking) {
+          this.keys.field = "font";
+          this.fontInput.focus();
+          cx.notify();
+        } else this.keys.move("section", cx);
       })
       .child(div().font_family(family).text_size(13.5).text_color(t.foreground).child(family));
     return Popup.new(`st-fp-${which}`, trigger).when(open, (el) => el.content(this.fontList(t, which, def)));
@@ -484,27 +491,40 @@ export const lookPage = {
         which,
       );
       this.picking = null;
-      this.handle.focus();
+      this.keys.move("section", cx);
+    };
+    const options = q ? matches : [null, ...matches];
+    this.fontKey = (key, cx) => {
+      if (key === "enter" && !this.keys.typing && this.fontAt < options.length) return choose(options[this.fontAt], cx);
+      if (key !== "up" && key !== "down") return;
+      this.fontAt = listIndex(this.fontAt, key, options.length);
+      this.fontScroll.scroll_to_item(this.fontAt);
       cx.notify();
     };
-    const item = (id, label, family, onClick) =>
+    const item = (font, index) =>
       div()
-        .id(id)
+        .id(font === null ? `st-fd-${which}` : `st-fi-${which}-${q ? index : index - 1}`)
+        .when(!this.keys.typing && index === this.fontAt, (el) => dialogOutline(el.bg(t.selected)))
         .px(10)
         .py(5)
         .rounded(6)
         .cursor_pointer()
         .hover((s) => s.bg(t.rowHover))
-        .on_click(onClick)
-        .child(div().font_family(family).text_size(13.5).text_color(t.foreground).child(label));
+        .on_click((_e, cx) => choose(font, cx))
+        .child(
+          div()
+            .font_family(font ?? def)
+            .text_size(13.5)
+            .text_color(t.foreground)
+            .child(font ?? `Default (${def})`),
+        );
     return (
       v_flex()
         .id(`st-font-list-${which}`)
         .w(360)
         .on_mouse_down_out((_e, cx) => {
           this.picking = null;
-          this.handle.focus();
-          cx.notify();
+          this.keys.move("section", cx);
         })
         .rounded(8)
         .border_1()
@@ -519,7 +539,9 @@ export const lookPage = {
             .border_b(1)
             .border_color(t.border)
             .text_size(13)
-            .child(Input.new(this.fontInput).h(28).text_color(t.foreground)),
+            .child(this.keys.hint(""))
+            .child(Input.new(this.fontInput).h(28).text_color(t.foreground))
+            .when(this.keys.typing || !options.length, (el) => dialogOutline(el, this.keys.typing)),
         )
         .child(
           div()
@@ -527,8 +549,8 @@ export const lookPage = {
             .h(200)
             .p(4)
             .overflow_y_scrollbar()
-            .when(!q, (el) => el.child(item(`st-fd-${which}`, `Default (${def})`, def, (_e, cx) => choose(null, cx))))
-            .children(matches.map((f, i) => item(`st-fi-${which}-${i}`, f, f, (_e, cx) => choose(f, cx)))),
+            .track_scroll(this.fontScroll)
+            .children(options.map(item)),
         )
     );
   },

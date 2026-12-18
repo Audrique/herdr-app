@@ -141,6 +141,8 @@ export interface SpaceInfo {
   named: boolean;
   /** Where its new terminals start (on its machine; empty: that machine's home). */
   folder: string;
+  /** Saved local project root, even for an external worktree; null when unassigned. */
+  project?: string | null;
   /** The machine it lives on (`hc machine ls`), null for this one. */
   machine: string | null;
   /** The git branch of the terminal it shows first, if any. */
@@ -455,6 +457,10 @@ export function settings(): Record<string, unknown>;
 
 /** Every key binding: { section, keys, action }. */
 export function keys(): { section: string; keys: string; action: string }[];
+/** @internal Native keyboard ownership for the visible managed Whistle anchor only. */
+export function whistleInputMode(normal?: boolean): "type" | "whistle" | null;
+/** @internal Pane targets for the managed Whistle input dispatch. */
+export function whistlePaneNavigation(): { pane: string | null; hover: string | null; visible: string[]; topRight: string | null; edges: { left: boolean; up: boolean } | null } | null;
 
 export interface OverlaySpec {
   /** One mod, or `layout`. */
@@ -540,10 +546,11 @@ export type HandleLink = (click: LinkClick) => "handled" | "pass" | Promise<"han
  * The exported View may implement async close(cx) for bounded final cleanup. */
 export function props(): any;
 
-/** Reads a value every mod can see (persisted). */
+/** Reads a value every mod can see (persisted). Live: a copy that read a key
+ *  (in render, a callback or a child) re-renders when that key changes. */
 export function shared(key: string): unknown;
 
-/** Sets a shared value; every mod re-renders so it can react. */
+/** Sets a shared value; the copies that read that key re-render so they can react. */
 export function setShared(key: string, value: unknown): null;
 
 /**

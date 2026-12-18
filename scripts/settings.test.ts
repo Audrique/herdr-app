@@ -191,7 +191,26 @@ mock.module("herdr", () => ({
     disk.raw = text;
   },
 }));
-const { default: Settings } = await import("../defaults/frame/settings/main.js");
+// build.rs supplies these local imports only in the installed app.
+Bun.plugin({
+  name: "settings-build-aliases",
+  setup(build) {
+    const defaults = (file: string) => Bun.fileURLToPath(new URL(`../defaults/${file}`, import.meta.url));
+    build.onResolve({ filter: /^\.\.?\/dialog-keys\.js$/ }, ({ importer }) => {
+      if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
+        return { path: defaults("shared/dialog-keys.js") };
+      }
+    });
+    build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
+      if (importer === defaults("shared/dialog-keys.js")) return { path: defaults("addons/nix-whistle-ui/bar.js") };
+    });
+  },
+});
+const { DialogKeys } = await import("../defaults/shared/dialog-keys.js");
+const { default: SettingsView } = await import("../defaults/frame/settings/main.js");
+class Settings extends SettingsView {
+  keys = new DialogKeys({ focus_handle: () => ({ focus() {} }) }, "section");
+}
 const { palette } = await import("../defaults/frame/settings/ui.js");
 const { surfaces } = await import("../defaults/mods/machine-add/main.js");
 

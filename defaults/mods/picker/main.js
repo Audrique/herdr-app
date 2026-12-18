@@ -4,6 +4,7 @@
 // a tab, Esc to leave. Last rows: new work (a tab here, a space on this
 // computer or on each connected machine).
 
+import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -80,13 +81,14 @@ export default class Picker extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.go(this.rows().filter((r) => r.kind !== "head")[this.at], cx));
+    this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
+    this.keys.autofocus(cx);
     this.at = null;
     this.scroll = 0;
     this.showEarlier = false;
     this.machines = [];
-    this.handle = cx.focus_handle();
+
     cx.spawn(async (cx) => {
       try {
         const r = await hc(["machine", "ls", "--json"]);
@@ -151,7 +153,7 @@ export default class Picker extends View {
         .filter((r) => r.kind !== "head")
         .findIndex((r) => r.kind === "earlier");
       this.showEarlier = !this.showEarlier;
-      this.input.focus();
+      if (this.keys.typing) this.input.focus();
       cx.notify();
       return;
     }
@@ -311,21 +313,17 @@ export default class Picker extends View {
         );
     };
 
-    return v_flex()
-      .id("picker")
-      .track_focus(this.handle)
-      .w_full()
-      .min_h(0)
-      .p(18)
-      .gap(10)
-      .bg(t.popover)
-      .text_size(13)
-      .on_key_down((e, cx) => {
-        const k = e.key;
+    return this.keys
+      .bind(v_flex().id("picker"), (k, cx, e) => {
         if (k === "escape") return this.close();
-        if (k === "down") this.at = (this.at + 1) % pickable.length;
-        else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
-        else if (k === "d" && e.modifiers.control) {
+        if (k === "enter" && !this.keys.typing) return this.go(pickable[this.at], cx);
+        // Keep the picker's arrow-key wrap; Whistle j/k stop at the edge.
+        if (k === "down" || k === "up") {
+          this.at =
+            e?.key === k && pickable.length
+              ? (this.at + (k === "down" ? 1 : -1) + pickable.length) % pickable.length
+              : listIndex(this.at, k, pickable.length);
+        } else if (e?.key === "d" && e.modifiers.control) {
           if (sel?.kind === "ctx") {
             this.close();
             run("tab.close", { id: sel.ctx.id });
@@ -334,6 +332,12 @@ export default class Picker extends View {
         cx.stop_propagation();
         cx.notify();
       })
+      .w_full()
+      .min_h(0)
+      .p(18)
+      .gap(10)
+      .bg(t.popover)
+      .text_size(13)
       .child(
         h_flex()
           .items_center()
@@ -349,7 +353,7 @@ export default class Picker extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => this.close())
-              .child("Esc"),
+              .child(this.keys.hint()),
           ),
       )
       .child(
@@ -364,7 +368,8 @@ export default class Picker extends View {
           .border_color(t.accent)
           .bg(t.background)
           .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
+          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
+          .when(this.keys.typing || !sel, (el) => dialogOutline(el, this.keys.typing)),
       )
       .child(
         v_flex()
@@ -389,7 +394,11 @@ export default class Picker extends View {
               cx.notify();
             }),
           )
-          .children(rows.map((r, i) => (visible(i) ? place(row(r), i) : null)).filter(Boolean)),
+          .children(
+            rows
+              .map((r, i) => (visible(i) ? place(row(r), i).when(r === sel && !this.keys.typing, dialogOutline) : null))
+              .filter(Boolean),
+          ),
       );
   }
 }

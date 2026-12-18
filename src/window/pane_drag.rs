@@ -207,10 +207,15 @@ impl AppWindow {
             cx.notify();
             return true;
         }
+        let before = self.model.space_of(&d.pane).cloned();
         if self.pane_movable(&d.pane)
             && let Some((target, edge)) = target
             && self.model.move_pane(&d.pane, &target, edge)
         {
+            if let Some(old) = before {
+                self.history
+                    .record("pane.move", old, &self.model, Some(&d.pane), &self.live);
+            }
             self.sync(window, cx);
         }
         cx.defer_in(window, |this, window, cx| this.restore_focus(window, cx));

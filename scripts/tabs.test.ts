@@ -158,6 +158,7 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
     ...values,
     v_flex: element,
     keys: () => [],
+    dialogOutline: (el: Element) => el,
     props: () => ({}),
     closeOverlay() {},
     run(command: string, args: (typeof launches)[number]) {
@@ -170,6 +171,11 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
     menuSource.replace(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
   )(...Object.values(globals));
   const menu = new Menu();
+  menu.keys = {
+    field: "terminal",
+    hint: (fallback: string) => fallback,
+    bind: (root: any, onKey: Function) => root.on_key_down((e: { key: string }, cx: unknown) => onKey(e.key, cx, e)),
+  };
   menu.agents = [{ ...claude.program, run: ["claude"], installed: true }];
   const root: Element = menu.render();
   (root.findById("claude")!.calls.on_click[0] as () => void)();
@@ -241,6 +247,8 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
     v_flex: element,
     spaces: () => (ids.length ? [{ active: true, tabs: ids.map((id) => ({ id, named: true, name: id })) }] : []),
     props: () => ({ hidden }),
+    checking: () => false,
+    fieldOutline: () => (el: Element) => el,
     closeOverlay() {},
     run: (_command: string, { id }: { id: string }) => picked.push(id),
     openOverlay: ({ props }: { props: { hidden: string[] } }) => overlays.push(props.hidden),

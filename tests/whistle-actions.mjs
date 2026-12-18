@@ -1,0 +1,105 @@
+// Exercise the bundled state machine without a window or Core.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { entryKey, fieldKey } from "../defaults/addons/nix-whistle/fields.js";
+import { start, step } from "../defaults/addons/nix-whistle/step.js";
+
+const read = path => readFileSync(new URL(`../defaults/${path}`, import.meta.url), "utf8");
+const defaults = read("addons/nix-whistle/mappings.json");
+const agents = entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }));
+const world = {
+  sticky: true, inputMode: "whistle", now: 1, platform: "linux", folder: "nix-whistle", herdr: "0.1.20",
+  layout: JSON.parse(read("layouts/main.json")), configFiles: { defaults, user: null },
+  shared: { [agents]: { v: 3 }, [entryKey("utilities")]: { v: 3 } },
+  focused: { space: "s", tab: "t", pane: "p" }, paneNavigation: { pane: "p" }, panes: [{ pane: "p" }],
+  spaces: [{ id: "s", tabs: [{ id: "t" }] }], spaceRows: ["s"],
+  spaceGroups: [{ path: "/project", sessions: ["s"] }],
+};
+
+function runs(field, keys, overrides = {}, state = {}) {
+  let model = { ...start(), mode: "whistle", field, ...state };
+  const commands = [];
+  for (const key of keys) {
+    const out = step(model, { key }, { ...world, ...overrides });
+    model = out.model;
+    commands.push(...out.effects.filter(e => e.run));
+  }
+  assert.equal(model.field, field);
+  assert.equal(model.mode, state.mode ?? "whistle");
+  return commands;
+}
+
+assert.deepEqual(runs("tabs", "nx"), [{ run: "tab.new", args: {} }, { run: "tab.close", args: { id: "t" } }]);
+assert.deepEqual(runs("spaces", "nx"), [
+  { run: "mod.open", args: { name: "nix-space-session" } }, { run: "space.close", args: { id: "s" } },
+]);
+assert.deepEqual(runs("agents", "n"), [{ run: "mod.open", args: { name: "new-menu" } }]);
+assert.deepEqual(runs("agents", "x"), [{ run: "sheet-side.close-agent", args: {} }]);
+assert.deepEqual(runs("agents", "An"), runs("agents", "n"));
+assert.deepEqual(runs("agents", "Ax"), runs("agents", "x"));
+assert.deepEqual(runs("agents", "x", { shared: {} }), []);
+assert.deepEqual(runs("agents", "x", { shared: { [agents]: { v: 3, keys: { x: "Custom" } } } }),
+  [{ run: "sheet-side.keynav-key-x", args: {} }]);
+assert.deepEqual(runs("tabs", "Tx"), runs("tabs", "x"));
+assert.deepEqual(runs("main", "nx"), [
+  { run: "pane.focus", args: { pane: "p" } }, { run: "pane.split", args: { pane: "p", direction: "right" } },
+  { run: "pane.focus", args: { pane: "p" } }, { run: "pane.close", args: { pane: "p" } },
+]);
+assert.deepEqual(runs("spaces", "nx", { project: "/project" }), runs("spaces", "n"));
+assert.deepEqual(runs("spaces", "x", { spaceRows: [] }), []);
+assert.deepEqual(runs("tabs", "x", { spaces: [{ id: "s", tabs: [{ id: "t", settled: true }] }] }), []);
+assert.deepEqual(runs("main", "nx", { paneNavigation: { pane: "other" } }), []);
+assert.deepEqual(runs("utilities", "nx"), []);
+
+const tabs = { spaces: [{ id: "s", tabs: [{ id: "a" }, { id: "b" }, { id: "hidden", settled: true }] }] };
+for (const key of ["gg", "0", "^", "G", "$"]) {
+  const first = ["gg", "0", "^"].includes(key);
+  assert.deepEqual(runs("tabs", key, tabs), [{ run: "tab.select", args: { id: first ? "a" : "b" } }]);
+  assert.deepEqual(runs("utilities", key), [{ run: `sheet-tabs.keynav-${first ? "first" : "last"}`, args: {} }]);
+}
+assert.deepEqual(runs("tabs", "g"), []);
+assert.deepEqual(runs("tabs", "G", { spaces: [] }), []);
+assert.deepEqual(runs("agents", "ggG"), [
+  { run: "sheet-side.keynav-first", args: {} }, { run: "sheet-side.keynav-last", args: {} },
+]);
+assert.deepEqual(runs("spaces", "G"), [{ run: "space.select", args: { id: "s" } }]);
+assert.deepEqual(runs("tabs", "G", { configFiles: { defaults, user: '{"map":{"G":["Help","app.help"]}}' } }),
+  [{ run: "app.help", args: {} }]);
+assert.deepEqual(runs("main", "gG0").filter(e => e.run !== "pane.focus").map(e => e.run),
+  ["terminal.scroll", "terminal.scroll", "app.zoom_reset"]);
+assert.deepEqual(runs("main", "nx", {}, { resizePx: 24 }), []);
+assert.deepEqual(runs("tabs", "nx", { sticky: false }), []);
+assert.deepEqual(runs("spaces", "x", { configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
+assert.deepEqual(runs("tabs", "nx", {}, { mode: "type" }), []);
+assert.deepEqual(runs("tabs", "nx", { configFiles: { defaults, user: '{"map":{"n":null,"x":["Help","app.help"]}}' } }),
+  [{ run: "app.help", args: {} }]);
+
+function edit(key, overrides = {}, state = {}) {
+  const model = { ...start(), mode: "whistle", field: "spaces", ...state };
+  const out = step(model, { key }, { ...world, ...overrides });
+  return out.effects.find(e => e.overlay)?.overlay.props;
+}
+assert.deepEqual(runs("spaces", "x", { spaceHover: "/project" }), []);
+assert.deepEqual(runs("spaces", "x", { spaceHover: "missing" }), []);
+assert.deepEqual(runs("spaces", "x", { project: "/project", spaceHover: "s" }), runs("spaces", "x"));
+assert.deepEqual(runs("spaces", "Sr", { spaceHover: "/project" }), []);
+assert.deepEqual(runs("tabs", "x", { ...tabs, tabHover: "hidden" }), []);
+for (const keys of ["x", "Tx"]) {
+  assert.deepEqual(runs("tabs", keys, { ...tabs, tabHover: "a" }), [{ run: "tab.close", args: { id: "a" } }]);
+}
+const hover = { paneNavigation: { pane: "p", hover: "other", visible: ["p", "other"] } };
+for (const keys of ["x", "Px"]) {
+  assert.deepEqual(runs("main", keys, hover), [{ run: "pane.close", args: { pane: "other" } }]);
+}
+assert.deepEqual(runs("main", "Pr", hover), [{ run: "pane.rename", args: { pane: "other" } }]);
+assert.deepEqual(edit("n", { spaceHover: "s" }), { action: "New session", target: "/project" });
+assert.deepEqual(edit("e"), { action: "Edit session", target: "s" });
+assert.deepEqual(edit("E", { spaceHover: "/project" }), { action: "Edit", target: "/project" });
+assert.equal(edit("e", { spaceHover: "missing" }), undefined);
+assert.equal(edit("e", { project: "/project", spaceHover: "s", foldedProjects: ["/project"] }), undefined);
+assert.equal(edit("e", { spaceRows: [] }), undefined);
+assert.equal(edit("e", {}, { field: "main" }), undefined);
+assert.equal(edit("e", {}, { mode: "type" }), undefined);
+assert.equal(edit("e", {}, { resizePx: 24 }), undefined);
+assert.equal(edit("e", { configFiles: { defaults, user: '{"map":{"e":null}}' } }), undefined);
+assert.deepEqual(runs("spaces", "E", { configFiles: { defaults, user: '{"map":{"E":["Help","app.help"]}}' } }), [{ run: "app.help", args: {} }]);

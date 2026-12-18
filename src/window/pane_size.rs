@@ -2,7 +2,8 @@
 //! Layout metrics are shared with the renderer; normal resize still handles pixel rounding.
 
 use super::*;
-use crate::layout::Header;
+use crate::layout::{Header, SelectionOutline};
+use std::borrow::Cow;
 
 pub(super) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
     n.focus
@@ -20,6 +21,7 @@ pub(super) fn padding(n: &Node) -> (f32, f32) {
 pub(super) struct TabFrame<'a> {
     pub(super) style: &'a PaneFrame,
     show_focus: bool,
+    selected_outline: Option<(&'a str, &'a str)>,
 }
 
 impl<'a> TabFrame<'a> {
@@ -32,10 +34,36 @@ impl<'a> TabFrame<'a> {
         (style.lone || split).then_some(Self {
             style,
             show_focus: style.focus_lone.unwrap_or(true) || (split && !shown.is_pane()),
+            selected_outline: None,
         })
     }
 
-    pub(super) fn border(self, focused: bool) -> Option<&'a Line> {
+    pub(super) fn with_selection(mut self, selection: Option<(&'a str, &'a str)>) -> Self {
+        self.selected_outline = selection;
+        self
+    }
+
+    pub(super) fn selection_outline(self) -> Option<&'a SelectionOutline> {
+        self.style.border.as_ref().filter(|line| line.width > 0.)?;
+        self.style.selection_outline.as_ref()
+    }
+
+    pub(super) fn pane_border(self, pane: &Node, focused: bool) -> Option<Cow<'a, Line>> {
+        if pane.terminal().is_some() && self.selection_outline().is_some() {
+            let resting = self.style.border.as_ref()?;
+            // Focus and mode can only recolor the resting border, never resize it.
+            return Some(match self.selected_outline {
+                Some((id, color)) if id == pane.id => Cow::Owned(Line {
+                    width: resting.width,
+                    color: color.into(),
+                }),
+                _ => Cow::Borrowed(resting),
+            });
+        }
+        self.border(focused).map(Cow::Borrowed)
+    }
+
+    fn border(self, focused: bool) -> Option<&'a Line> {
         if focused && self.show_focus {
             self.style.focus.as_ref().or(self.style.border.as_ref())
         } else {
@@ -226,7 +254,7 @@ fn pane_size(
     let mut size = inset(bounds.size, 2.0 * x * zoom, 2.0 * y * zoom);
     if let Some(frame) = frame.filter(|_| n.is_pane()) {
         let border = frame
-            .border(focused.contains(&n.id))
+            .pane_border(n, focused.contains(&n.id))
             .map_or(0.0, |line| line.width)
             * zoom;
         let header = frame

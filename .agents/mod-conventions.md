@@ -8,8 +8,12 @@ Edit the built-in [defaults](../defaults/), not installed copies. On startup:
   moving edited versions to personal copies. Layout clicks are stored separately.
   Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
   without preserving edits.
-- Herdr installs a missing `keys.json` from [Linux and Windows defaults](../defaults/keys.json)
-  or [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte
+- [Managed add-ons](../defaults/ADDONS.md) have a separate `installed-addons.json`.
+  Never replace an edited or untracked copy. [build.rs](../build.rs) embeds shared
+  helpers inside each mod because imports cannot cross mod directories.
+- Herdr installs a missing `keys.json` from [Linux defaults](../defaults/keys.json),
+  [Windows defaults](../src/keys/shipped/v0.1.20-keys.json) or
+  [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte
   matches of earlier shipped originals, never edited files. When changing defaults,
   keep release originals in [shipped keys](../src/keys/shipped/) and register them
   in the [platform lists](../src/keys.rs).

@@ -6,6 +6,32 @@ If `AGENTS.local.md` is in this folder, read it too: the person's own notes
 on their setup (what they changed and how they like it). Herdr never writes
 or replaces it; put lasting notes about this machine's setup there.
 
+## Fork: saved Spaces and Whistle
+
+On the main layout a **Space** is a saved local folder and its **sessions**
+are native spaces (`space.*` commands and `herdr.space` labels). `spaces.json`
+is an optional array, e.g. `[{"name":"Web","folder":"~/web","sessionPrefix":"web"}]`.
+Use Create/Edit Space in the palette. The list stores no live terminals. Review
+`startup`, `agent`, `model`, `worktree`, `base` and especially explicit `tabs`
+before starting a session: these can run commands and Worktrunk hooks. Never
+approve a project's commands for the person. A project can pass its root as
+`project`, its checkout as `folder`, `machine: ""` and `tabs` such as
+`[{"name":"Code","panes":[[],["nvim","."]]}]` to `space.new`. Each pane uses
+literal argv or `[]` for a shell. `spaces()` reports `project` even in a worktree.
+
+On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied); `i` returns
+to typing. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and Utilities. Use
+`h/j/k/l` to move, `Tab` to fold a Space, `e` to edit the targeted Space or
+session, `n` to create, `x` to close. Agent close includes placed descendants.
+Interactive session, tab and pane closes ask first. A popup owns its own mode
+and outline. Ctrl+Z in Whistle undoes an available management change, not work
+or processes. Ctrl+Shift+Z shows history. `content.pane.selection_outline`
+sets mode colors for a positive-width border. Keep `nix-whistle` and
+`nix-whistle-ui` separate from user-installed copies. Managed add-ons update
+only when unedited. The two internal Whistle host calls are for the main anchor.
+
+## Files and customization
+
 This folder is **the Herdr app's whole interface, as files**. The Herdr app
 is a desktop app for terminals and coding agents, and it redraws itself from
 these files while it runs: change a layout, a key or a panel here and the
@@ -81,6 +107,9 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 |---|---|---|
 | `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `terminals`, `win98`, any you add) | live |
 | `keys.json` | what every key does | live |
+| `spaces.json` | saved local project folders and session startup, not the live layout | on reopen or dialog save |
+| `whistle.json` | personal Whistle mappings and settings | on load or settings save |
+| `installed-addons.json` | fingerprints of managed `nix-*` add-ons; do not edit | startup |
 | `settings.json` | the person: zoom, sounds, fonts, layout options, worktree directory | live |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `AGENTS.local.md` | the person's notes on their setup, for agents | never written by Herdr |
@@ -771,7 +800,7 @@ Target IDs (`id`, `pane`, `space`, `terminal`) must be strings. Other non-null
 types are rejected before a current-target default applies; null means omitted.
 The main ones:
 
-- Spaces: `space.new {name?, folder?, tab?, argv?, task?, machine?, focus?}`
+- Spaces: `space.new {name?, folder?, project?, tabs?, tab?, argv?, task?, machine?, focus?}`
   (machine: another machine from `hc machine ls`; omitted: the focused space's
   machine for keys and clicks, this computer for scripts; `""`: this computer.
   The space lives there, its tabs and splits stay there, and `spaces()` gives
@@ -800,7 +829,7 @@ The main ones:
   space shown, the new space is shown), for work the person looks at later;
   such tabs go last in their space, in the order made. `focus` is a boolean.
 - Panes: `pane.split {direction: "right" | "down", pane?, argv? | mod?, props?}` (a new
-  terminal, or a mod pane), `pane.close {pane?}`,
+  terminal, or a mod pane), `pane.close {pane?, confirmed?}`,
   `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
@@ -829,8 +858,8 @@ The main ones:
   children with a pane or `herdr.space` label.
 - Terminals: `terminal.open {argv?, folder?, place?, name?}` (`folder` sets the
   starting directory for tabs and right/down splits, with or without `argv`),
-  `terminal.kill {terminal}` (ends the sub-agent tree, stopping at children with a
-  pane or `herdr.space` label; core still applies parent-lifetime rules),
+  `terminal.kill {terminal, include_placed?}` (ends the sub-agent tree, stopping at children with a
+  pane or `herdr.space` label unless `include_placed: true`; Core still applies parent-lifetime rules),
   `terminal.keep {terminal, place?}`, `terminal.park {terminal}`,
   `terminal.peek {terminal}` (peek over the tab, with keep-as-tab and close),
   `terminal.show {terminal?, pane?}`, `terminal.search` (screen and scrollback;
@@ -881,12 +910,13 @@ The main ones:
   Shift+click with a selection moves its end to the clicked cell, keeping its start.
   Terminals display Kitty graphics, including Unicode placeholder images used by
   programs such as yazi; partial images and scrolling follow the placeholder cells.
-- Agents: `agent.next`, `agent.prev`, `agent.select {index}`, `agent.focus {terminal}`.
+- Agents: `agent.next`, `agent.prev`, `agent.select {index}`, `agent.focus {terminal}`, `agent.rename {terminal, name?}`.
 - Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
+- App: `app.history` (recent management actions), `app.undo {entry?, confirmed?}` (latest available by default, interactive only; never restores a killed process).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}` (open or raise the movable Settings window and optionally select a section)
   (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, and `keyboard` on macOS; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (check on demand, including when automatic checks are off), `app.download_update` (stage a release reported by `updates().app.available`), `app.update_core` (a newer herdr-core of this generation, terminals kept;

@@ -1,3 +1,4 @@
+import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import {
@@ -41,7 +42,7 @@ export default class Feedback extends View {
     this.sending = false;
     this.sent = false;
     this.error = null;
-    this.handle = cx.focus_handle();
+    this.keys = new DialogKeys(cx, "message", { message: this.message, email: this.email });
     this.message.focus();
   }
 
@@ -120,7 +121,8 @@ export default class Feedback extends View {
       .py(7)
       .rounded(7)
       .border_1()
-      .border_color(t.border)
+      .border_color(this.keys.field === id ? t.accent : t.border)
+      .when(this.keys.field === id, dialogOutline)
       .bg(primary && !disabled ? t.accent : t.raised)
       .text_color(primary && !disabled ? t.accent_foreground : t.muted)
       .cursor_pointer()
@@ -153,20 +155,33 @@ export default class Feedback extends View {
     const body = preview.body;
     const disabled = !preview.available || this.sending || !this.message.value().trim();
     const label = (text) => div().text_size(13).text_color(t.muted).child(text);
-    const field = (el) =>
-      el
-        .w_full()
-        .p(10)
-        .rounded(7)
-        .border_1()
-        .border_color(t.border)
-        .bg(t.background)
-        .text_color(t.foreground)
-        .text_size(14);
+    const field = (el, id) =>
+      dialogBorder(
+        el
+          .w_full()
+          .p(10)
+          .rounded(7)
+          .border_1()
+          .border_color(this.keys.field === id ? t.accent : t.border)
+          .bg(t.background)
+          .text_color(t.foreground)
+          .text_size(14),
+        this.keys.typing,
+        this.keys.field === id,
+      );
+    const rows = this.sent
+      ? [["feedback-cancel"]]
+      : [["message"], ...(this.shots.length < MAX_SHOTS ? [["feedback-add"]] : []), ["email"], ["feedback-cancel"]];
+    if (!rows.flat().includes(this.keys.field)) this.keys.field = this.sent ? "feedback-cancel" : "email";
     return (
-      v_flex()
-        .id("feedback")
-        .track_focus(this.handle)
+      this.keys
+        .bind(v_flex().id("feedback"), (key, cx) => {
+          if (key === "escape") return this.close();
+          if (this.keys.typing || !key) return;
+          if (key === "enter" && this.keys.field === "feedback-cancel") return this.close();
+          if (key === "enter" && this.keys.field === "feedback-add") return this.pick(cx);
+          this.keys.move(neighbor(rows, this.keys.field, key), cx);
+        })
         .w_full()
         .min_h(0)
         .h(650)
@@ -177,23 +192,20 @@ export default class Feedback extends View {
           else this.add(feedbackAttachImages(e.paths.slice(0, MAX_SHOTS - this.shots.length)));
           cx.notify();
         })
-        .on_key_down((e, cx) => {
-          if (e.key === "escape") {
-            this.close();
-            cx.stop_propagation();
-          }
-        })
         // The title drags the window; everything below keeps its presses (selecting text).
         .child(
-          div()
+          h_flex()
             .flex_none()
             .px(24)
             .py(18)
+            .gap(12)
+            .items_center()
             .cursor_grab()
             .text_size(19)
             .font_semibold()
             .text_color(t.foreground)
-            .child("Send feedback"),
+            .child("Send feedback")
+            .child(this.keys.hint("", !this.sent)),
         )
         .when(!preview.available, (el) =>
           el.child(
@@ -235,10 +247,10 @@ export default class Feedback extends View {
             .when(!this.sent, (el) =>
               el
                 .child(label("Your message (up to 4000 characters). Paste or drop screenshots, up to 3."))
-                .child(field(Textarea.new(this.message)).h(130))
+                .child(field(Textarea.new(this.message), "message").h(130))
                 .child(this.shots_row(t))
                 .child(label("Email: only if you want a reply"))
-                .child(field(Input.new(this.email)).h(40))
+                .child(field(Input.new(this.email), "email").h(40))
                 .child(label("What we send: exactly this JSON, plus the screenshots above. No logs or install ID."))
                 .child(
                   v_flex()

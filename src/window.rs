@@ -5,7 +5,11 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use crate::hc::Core;
+mod actions;
+mod project;
+use project::ProjectStartup;
 mod corners;
+use crate::history;
 mod floats;
 mod movable;
 mod pane_drag;
@@ -475,6 +479,10 @@ enum TerminalChange {
         axis: Axis,
     },
     Park,
+    Undo {
+        entry: u64,
+        layout: Box<history::Layout>,
+    },
 }
 
 struct PendingTerminalChange {
@@ -527,6 +535,7 @@ impl OverlayKind {
 struct Overlay {
     id: String,
     kind: OverlayKind,
+    previous_focus: Option<FocusHandle>,
     slot: String,
     at: Point<Pixels>,
     /// As designed; drawn at the current zoom. Up to 1: a share of the window.
@@ -663,6 +672,7 @@ pub struct AppWindow {
     divider_hover: HashSet<(String, usize)>,
     divider_hover_epoch: u64,
     divider_window_hovered: bool,
+    history: history::History,
     model: Model,
     /// Terminal views by block id (panes and chrome terminal blocks).
     terms: HashMap<String, Term>,
@@ -732,6 +742,7 @@ pub struct AppWindow {
     documents: std::collections::BTreeMap<String, crate::mirror_sync::Slot>,
     initial_view: Option<crate::mirror::View>,
     pointer: Point<Pixels>,
+    whistle_pane_hover: Option<String>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
     titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,
@@ -827,6 +838,7 @@ impl AppWindow {
             divider_hover: HashSet::new(),
             divider_hover_epoch: 0,
             divider_window_hovered: true,
+            history: history::History::default(),
             model: Model::default(),
             terms: HashMap::new(),
             copies: HashMap::new(),
@@ -888,6 +900,7 @@ impl AppWindow {
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
+            whistle_pane_hover: None,
             drag_from: None,
             titlebar_applied: None,
             // Windows open opaque: leave the platform alone until a layout asks for blur.
@@ -1322,6 +1335,7 @@ impl AppWindow {
     fn reconnected(&mut self, core: Arc<Core>, cx: &mut Context<Self>) {
         tracing::info!("reconnected to the core");
         self.core_generation += 1;
+        self.history.reset();
         self.documents_watching = false;
         for (machine, slot) in &mut self.documents {
             slot.available = false;
@@ -2323,6 +2337,21 @@ impl AppWindow {
                 &view,
                 window,
                 move |this, _, ev: &TerminalEvent, window, cx| match ev {
+                    TerminalEvent::Clicked => {
+                        if mods::whistle_normal()
+                            && !this.whistle_input_yielded(window, cx)
+                            && let Some((id, view)) = this.whistle_view(cx)
+                        {
+                            this.whistle_input(id, window, cx, |window, cx| {
+                                herdr_shell::ScriptView::dispatch_root_action(
+                                    &view,
+                                    "whistle.select-terminal",
+                                    window,
+                                    cx,
+                                );
+                            });
+                        }
+                    }
                     TerminalEvent::Peek(address) => this.peek_terminal(address, window, cx),
                     TerminalEvent::Link(click) => {
                         this.handle_link(&block, &addr, click, window, cx)
@@ -3442,6 +3471,7 @@ impl AppWindow {
             obj.remove(crate::hc::AGENT_SINCE);
         }
         self.live = live;
+        self.history.observe(&self.live);
         self.closing_terminals
             .retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
@@ -3940,7 +3970,8 @@ impl AppWindow {
         &mut self,
         launch: TerminalLaunch,
         name: &str,
-        reply: Option<std::sync::mpsc::Sender<Value>>,
+        mut reply: Option<std::sync::mpsc::Sender<Value>>,
+        mut project: Option<ProjectStartup>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3994,6 +4025,18 @@ impl AppWindow {
                             address: &address,
                             size: launch.size,
                         };
+                        let space = launch.space.clone();
+                        // Snapshot at commit, not before the async Core call: unrelated edits must survive undo.
+                        let new_space = matches!(launch.target, LaunchTarget::Space { .. });
+                        let before = if new_space || project.is_some() {
+                            None
+                        } else {
+                            let target = match &launch.target {
+                                LaunchTarget::Split { target, .. } => Some(target.clone()),
+                                _ => None,
+                            };
+                            this.model.space(&space).cloned().map(|old| (old, target))
+                        };
                         let committed = if generation != this.core_generation || this.draining {
                             Err("the core connection changed during launch".into())
                         } else {
@@ -4007,8 +4050,47 @@ impl AppWindow {
                         };
                         match committed {
                             Ok(value) => {
+                                if let Some((old, target)) = before {
+                                    this.history.record(
+                                        &name,
+                                        old,
+                                        &this.model,
+                                        target.as_deref(),
+                                        &this.live,
+                                    );
+                                } else if new_space {
+                                    this.history.push(
+                                        format!("New session · {space} · processes started"),
+                                        None,
+                                    );
+                                }
+                                if let Some(session) = &mut project
+                                    && session.reply.is_none()
+                                {
+                                    this.model
+                                        .space_mut(&space)
+                                        .unwrap()
+                                        .rest
+                                        .insert("nix_project".into(), json!(session.path));
+                                    session.reply = Some(value.clone());
+                                }
+                                let pane = fresh.pane.clone();
                                 this.sync_with_launch(Some(fresh), window, cx);
                                 this.flush_documents(false, window, cx);
+                                if let Some(mut session) = project.take() {
+                                    let session_reply = session.reply.clone().unwrap();
+                                    if let Some(next) = session.next(this, &space, pane, window)? {
+                                        this.start_launch(
+                                            next,
+                                            &name,
+                                            reply.take(),
+                                            Some(session),
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                    return Ok(session_reply);
+                                }
                                 Ok(value)
                             }
                             Err(error) => {
@@ -4566,9 +4648,22 @@ impl AppWindow {
                 }),
             ),
             TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
+            TerminalChange::Undo { layout, .. } => {
+                let keep = !layout.placement.as_ref().unwrap().park;
+                let labels = if keep {
+                    json!({"herdr.space":crate::mirror::local(&layout.space, machine), "herdr.tab":crate::mirror::local(&layout.tab, machine)})
+                } else {
+                    json!({"herdr.space":"","herdr.tab":""})
+                };
+                (keep, labels)
+            }
         };
         let (tx, rx) = std::sync::mpsc::channel();
         self.changing_terminals.insert(address.clone());
+        let guard = match &change {
+            TerminalChange::Undo { layout, .. } => Some(layout.clone()),
+            _ => None,
+        };
         self.pending_terminals
             .insert(address.clone(), PendingTerminalChange { change, reply: rx });
         let core = self.core.clone();
@@ -4576,6 +4671,10 @@ impl AppWindow {
         // The drain must not need the foreground continuation to start this work.
         let job = cx.background_executor().spawn(async move {
             let result = (|| {
+                if let Some(layout) = guard {
+                    let record = core.call("terminal.get", json!({"terminal":addr}))?;
+                    anyhow::ensure!(layout.matches_core(&record), history::STALE);
+                }
                 core.call("terminal.label", json!({"terminal":addr,"labels":labels}))?;
                 core.call("terminal.keep", json!({"terminal":addr,"keep":keep}))?;
                 anyhow::Ok(())
@@ -4618,7 +4717,44 @@ impl AppWindow {
             }
             return;
         }
+        let before = match &change {
+            TerminalChange::Keep { space, .. } => self
+                .model
+                .space(space)
+                .cloned()
+                .map(|s| ("terminal.keep", s)),
+            TerminalChange::Park => self
+                .model
+                .pane_of(&address)
+                .and_then(|p| self.model.space_of(&p))
+                .cloned()
+                .map(|s| ("terminal.park", s)),
+            TerminalChange::Undo { .. } => None,
+        };
         match change {
+            TerminalChange::Undo { entry, layout } => {
+                if self.history.get(entry).is_err()
+                    || self.require_document(layout.machine.as_deref()).is_err()
+                    || self.live.get(&address).is_none_or(|r| {
+                        r["state"] != "live"
+                            || r["created_ms"].as_u64()
+                                != layout.placement.as_ref().and_then(|p| p.created)
+                    })
+                    || self.closing_terminals.contains_key(&address)
+                    || layout.restore(&mut self.model).is_err()
+                {
+                    if !self.draining {
+                        self.layout_notice(
+                            "Core placement changed; local layout changed meanwhile",
+                            history::STALE,
+                            window,
+                            cx,
+                        );
+                    }
+                    return;
+                }
+                self.history.done(entry);
+            }
             TerminalChange::Keep {
                 space,
                 tab,
@@ -4661,22 +4797,35 @@ impl AppWindow {
                 }
             }
         }
+        if let Some((action, old)) = before {
+            self.history
+                .record(action, old, &self.model, Some(&address), &self.live);
+        }
         if !self.draining {
             self.sync(window, cx);
             self.flush_documents(false, window, cx);
         }
     }
 
-    /// An explicit terminal.kill follows sub-agents until it reaches one placed in the window.
-    fn kill_tree(&mut self, address: &str, cx: &mut Context<Self>) {
-        let doomed = kill_targets(vec![address.to_owned()], &self.model, &self.live, |_| true);
+    fn kill_tree(&mut self, address: &str, include_placed: bool, cx: &mut Context<Self>) {
+        let mut doomed = kill_targets(
+            vec![address.to_owned()],
+            &self.model,
+            &self.live,
+            include_placed,
+            |_| true,
+        );
+        if include_placed {
+            // End descendants before their parents so Core doesn't end them first.
+            doomed.reverse();
+        }
         self.kill(doomed, cx);
     }
 
     fn close_terminals(&mut self, addresses: Vec<String>, cx: &mut Context<Self>) {
         let legacy =
             |address: &str| legacy_terminal_core(address, &self.core.hello, &self.documents);
-        let doomed = kill_targets(addresses, &self.model, &self.live, legacy);
+        let doomed = kill_targets(addresses, &self.model, &self.live, false, legacy);
         self.kill(doomed, cx);
     }
 
@@ -4694,6 +4843,12 @@ impl AppWindow {
                     .spawn(async move { core.call("terminal.kill", json!({ "terminal": addr })) })
                     .await;
                 let _ = this.update(cx, |this, _| {
+                    if result.is_ok() {
+                        this.history.push(
+                            format!("Terminal ended · {address} · cannot restore process"),
+                            None,
+                        );
+                    }
                     if result.is_ok() && this.live.contains_key(&address) {
                         // The live snapshot may still predate the kill's reply.
                         this.closing_terminals.insert(address, true);
@@ -4718,6 +4873,21 @@ impl AppWindow {
     }
 
     fn run_key(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(name, "nix-whistle.mode:whistle" | "nix-whistle.switch-mode")
+            && let Some((id, view)) = self.whistle_view(cx)
+        {
+            if self.whistle_input_yielded(window, cx) {
+                return;
+            }
+            if self.whistle_input(id, window, cx, |window, cx| {
+                herdr_shell::ScriptView::dispatch_root_action(&view, name, window, cx)
+            }) {
+                return;
+            }
+        }
+        if name == "terminal.send_key" && mods::whistle_normal() {
+            return;
+        }
         // Close the dialog holding the keyboard, not the terminal behind it.
         let implicit_close = match crate::keys::current(name).as_str() {
             "tab.close" => Self::arg(&args, "id").is_none(),
@@ -4726,6 +4896,16 @@ impl AppWindow {
         };
         if implicit_close && self.overlays.iter().any(|o| o.kind.modal_keys()) {
             self.run("overlay.close", json!({}), window, cx);
+        } else if mods::whistle_owner().is_some()
+            && self.overlays.iter().any(|o| o.kind.modal_keys())
+            && (matches!(
+                name.split_once('.').map(|(prefix, _)| prefix),
+                Some("pane" | "tab" | "space" | "layout" | "terminal" | "nix-whistle")
+            ) || name == "app.undo")
+        {
+            // A global binding (including a custom resize chord) must not act on
+            // the workspace behind a modal. Explicit run() calls bypass run_key.
+            return;
         } else {
             self.run(name, args, window, cx);
         }
@@ -4849,12 +5029,12 @@ impl AppWindow {
         {
             return json!({ "error": "a terminal layout block is focused, not a pane; focus a pane or pass an explicit pane id" });
         }
+        if let Some(arg) = crate::commands::missing(command, &args) {
+            return json!({ "error": format!("{name} needs {arg}") });
+        }
         if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
             self.ask_name(name, args, window, cx);
             return json!({ "asked": "name" });
-        }
-        if let Some(arg) = crate::commands::missing(command, &args) {
-            return json!({ "error": format!("{name} needs {arg}") });
         }
         if person {
             crate::telemetry::command(command.name);
@@ -4912,7 +5092,16 @@ impl AppWindow {
                 if let Err(error) = self.require_document(launch.machine.as_deref()) {
                     return json!({"error": error});
                 }
-                self.start_launch(launch, name, reply.take(), window, cx);
+                let mut launch = launch;
+                let project = if name == "space.new" {
+                    match ProjectStartup::prepare(&args, &mut launch) {
+                        Ok(project) => project,
+                        Err(error) => return json!({"error": error}),
+                    }
+                } else {
+                    None
+                };
+                self.start_launch(launch, name, reply.take(), project, window, cx);
                 return json!({"ok": true});
             }
             Ok(None) => {}
@@ -5014,7 +5203,9 @@ impl AppWindow {
         Ok(Some(launch))
     }
 
-    /// Asks the person for a new name (space.rename, tab.rename, pane.rename), then runs it with it.
+    const AGENT_NAME_LABEL: &str = "herdr.agent_name";
+
+    /// Prompts for a name, then runs the rename command with it.
     /// The prompt starts with the name someone gave, empty for an automatic one.
     fn ask_name(
         &mut self,
@@ -5043,6 +5234,13 @@ impl AppWindow {
                     .and_then(|i| self.model.tab_of(i)?.root.find(i)?.title.clone());
                 args["pane"] = json!(id);
                 ("rename pane", "empty: unnamed", current)
+            }
+            "agent.rename" => {
+                let current = Self::arg(&args, "terminal")
+                    .and_then(|addr| self.live.get(addr))
+                    .and_then(|r| r["labels"][Self::AGENT_NAME_LABEL].as_str())
+                    .map(str::to_owned);
+                ("rename agent", "empty: automatic name", current)
             }
             _ => {
                 let id = Self::owned(&args, "id")
@@ -5074,7 +5272,33 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
+        // Palette commands use run(), not run_key(). Closing the palette can
+        // reveal another dialog: never use focused_terminal's pane fallback there.
+        if person
+            && matches!(
+                name,
+                "terminal.paste" | "terminal.paste_image" | "terminal.send_key"
+            )
+            && mods::whistle_owner().is_some()
+            && self.whistle_input_yielded(window, cx)
+            && !self
+                .terms
+                .values()
+                .any(|t| t.view.read(cx).focus_handle().is_focused(window))
+        {
+            return;
+        }
+        let before = self.action_target(name, a);
         match name {
+            "app.history" => return self.show_history(window, cx),
+            "app.undo" => {
+                if !person {
+                    return self.fail("Use Recent actions to undo interactively");
+                }
+                if let Err(e) = self.undo_action(a, window, cx) {
+                    return self.fail(e);
+                }
+            }
             // ---- spaces
             "space.close" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else {
@@ -5083,7 +5307,11 @@ impl AppWindow {
                 let Some(p) = self.model.space(&id) else {
                     return self.fail(format!("no space {id:?}"));
                 };
-                if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
+                if person && self.layout_name == "main" {
+                    if self.ask_close(name, &id, a, window, cx) {
+                        return;
+                    }
+                } else if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
                         return self.fail("space.close ends its terminals: pass confirmed: true");
                     }
@@ -5105,6 +5333,7 @@ impl AppWindow {
                     return;
                 }
                 let addrs = self.model.remove_space(&id);
+                self.history.push(format!("Closed space · {id}"), None);
                 self.close_terminals(addrs, cx);
             }
             "space.rename" => {
@@ -5117,7 +5346,18 @@ impl AppWindow {
                 let Some(p) = self.model.space_mut(&id) else {
                     return self.fail(format!("no space {id:?}"));
                 };
-                p.name = name.trim().to_owned();
+                let before = std::mem::replace(&mut p.name, name.trim().to_owned());
+                if p.name != before {
+                    self.history.push(
+                        format!("Rename session · {id} · {}", p.name),
+                        Some(history::Undo::RenameSpace {
+                            id,
+                            machine: p.machine.clone(),
+                            before,
+                            after: p.name.clone(),
+                        }),
+                    );
+                }
             }
             "space.move" => {
                 let (Some(id), Some(i)) =
@@ -5125,8 +5365,22 @@ impl AppWindow {
                 else {
                     return self.fail("space.move needs id and index");
                 };
+                let before = history::spaces(&self.model);
                 if !self.model.move_space(id, i as usize) {
                     return self.fail(format!("no space {id:?}"));
+                }
+                let after = history::spaces(&self.model);
+                if before != after
+                    && let Some(index) = before.iter().position(|(space, _)| space == id)
+                {
+                    self.history.push(
+                        format!("Move session · {id}"),
+                        Some(history::Undo::MoveSpace {
+                            id: id.to_owned(),
+                            index: index + 1,
+                            after,
+                        }),
+                    );
                 }
             }
             "space.select" => {
@@ -5175,7 +5429,7 @@ impl AppWindow {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else {
                     return self.fail("no tab to close");
                 };
-                let Some(p) = self.model.space_of(&id) else {
+                let Some(p) = self.model.space_of(&id).filter(|p| p.tab(&id).is_some()) else {
                     return self.fail(format!("no tab {id:?}"));
                 };
                 // The last tab takes its space with it: ask like closing the space.
@@ -5183,6 +5437,10 @@ impl AppWindow {
                     let mut args = json!({ "id": p.id });
                     args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
                     return self.dispatch("space.close", &args, person, window, cx);
+                }
+                if person && self.layout_name == "main" && self.ask_close(name, &id, a, window, cx)
+                {
+                    return;
                 }
                 let (addrs, _) = self.model.remove_tab(&id);
                 self.close_terminals(addrs, cx);
@@ -5314,12 +5572,22 @@ impl AppWindow {
                 let Some(c) = self.model.tab_of(&pane) else {
                     return self.fail(format!("no pane {pane:?}"));
                 };
-                if c.root.find(&pane).is_some_and(|n| !n.closable()) {
+                if !c
+                    .root
+                    .find(&pane)
+                    .is_some_and(|n| n.is_pane() && n.closable())
+                {
                     return;
                 }
                 if c.root.panes().len() == 1 {
                     let id = c.id.clone();
                     return self.dispatch("tab.close", &json!({ "id": id }), person, window, cx);
+                }
+                if person
+                    && self.layout_name == "main"
+                    && self.ask_close(name, &pane, a, window, cx)
+                {
+                    return;
                 }
                 let addr = self.model.address_of(&pane);
                 self.model.remove_pane(&pane);
@@ -5450,22 +5718,26 @@ impl AppWindow {
                 if !self.live.contains_key(&t) {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
-                let core = self.core.clone();
-                let params = json!({ "terminal": t, "labels": { "herdr.pinned": if pinned { "1" } else { "" } } });
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Err(e) = core.call("terminal.label", params) {
-                            tracing::warn!("pin label: {e:#}");
-                        }
-                    })
-                    .detach();
+                self.change_agent_label(
+                    &t,
+                    "herdr.pinned",
+                    if pinned { "1" } else { "" },
+                    None,
+                    window,
+                    cx,
+                );
             }
             "terminal.kill" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default();
                 if !self.live.contains_key(t) {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
-                self.kill_tree(t, cx);
+                let include_placed = match a.get("include_placed") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(include)) => *include,
+                    _ => return self.fail("terminal.kill include_placed is true or false"),
+                };
+                self.kill_tree(t, include_placed, cx);
             }
             "terminal.peek" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default();
@@ -5519,7 +5791,16 @@ impl AppWindow {
                 let Some(t) = self.focused_terminal(window, cx) else {
                     return self.fail("no focused terminal to search");
                 };
-                t.view.update(cx, |view, cx| view.open_search(window, cx));
+                let outline = self.pane_style().and_then(|frame| {
+                    Some((
+                        frame.border.as_ref()?.width,
+                        frame.selection_outline.clone()?,
+                    ))
+                });
+                t.view.update(cx, |view, cx| {
+                    view.search_outline = outline;
+                    view.open_search(window, cx);
+                });
                 return;
             }
             "terminal.copy" | "terminal.paste" | "terminal.paste_image" => {
@@ -5570,6 +5851,23 @@ impl AppWindow {
                 }
             }
             // ---- agents
+            "agent.rename" => {
+                let terminal = Self::arg(a, "terminal").unwrap_or_default();
+                let Some(name) = Self::arg(a, "name") else {
+                    return self.fail("agent.rename needs name (empty: automatic)");
+                };
+                if !self.live.contains_key(terminal) {
+                    return self.fail(format!("no running terminal {terminal:?}"));
+                }
+                self.change_agent_label(
+                    terminal,
+                    Self::AGENT_NAME_LABEL,
+                    name.trim(),
+                    None,
+                    window,
+                    cx,
+                );
+            }
             "agent.focus" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
                 if !self.live.contains_key(&t) {
@@ -5945,6 +6243,15 @@ impl AppWindow {
                 return;
             }
         }
+        if let Some((old, target)) = before {
+            self.history
+                .record(name, old, &self.model, target.as_deref(), &self.live);
+        } else if matches!(name, "tab.new" | "space.new")
+            && let Some(space) = self.reply.as_ref().and_then(|v| v["space"].as_str())
+        {
+            self.history
+                .push(format!("New session · {space} · processes started"), None);
+        }
         self.sync(window, cx);
     }
 
@@ -5996,6 +6303,14 @@ impl AppWindow {
         )
     }
 
+    fn go_target(&self, from: &str, dir: &str) -> Option<String> {
+        self.model
+            .active_tab()
+            .filter(|tab| tab.zoomed.as_deref() == Some(from))
+            .and_then(|tab| self.unzoomed_neighbor(tab, from, dir))
+            .or_else(|| self.neighbor(from, dir, true))
+    }
+
     /// `pane.go`: the nearest pane or focusable mod.
     fn go(&mut self, dir: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self
@@ -6005,12 +6320,7 @@ impl AppWindow {
         else {
             return;
         };
-        let to = self
-            .model
-            .active_tab()
-            .filter(|tab| tab.zoomed.as_deref() == Some(from.as_str()))
-            .and_then(|tab| self.unzoomed_neighbor(tab, &from, dir))
-            .or_else(|| self.neighbor(&from, dir, true));
+        let to = self.go_target(&from, dir);
         let Some(to) = to else { return };
         if self.focusable(&to) {
             return self.focus_block(&to, window, cx);
@@ -6160,6 +6470,92 @@ impl AppWindow {
     }
 
     // ---- overlays ----------------------------------------------------------
+
+    // Called after last-pane / last-tab escalation. Confirm the actual scope once,
+    // not the old focus, and never apply a response to newly added work.
+    fn ask_close(
+        &mut self,
+        command: &str,
+        id: &str,
+        args: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if args["confirmed"] == true {
+            return false;
+        } // Already reviewed, e.g. by the worktree mod.
+        let (title, space, tab) = match command {
+            "space.close" => ("Close session?", self.model.space(id), None),
+            "tab.close" => ("Close tab?", self.model.space_of(id), self.model.tab(id)),
+            "pane.close" => (
+                "Close pane?",
+                self.model.space_of(id),
+                self.model.tab_of(id),
+            ),
+            _ => unreachable!(),
+        };
+        let space = space.expect("validated close target");
+        let mut detail = self.model.space_name(space, &home());
+        if let Some(tab) = tab {
+            detail.push_str(&format!(" · tab {}", Model::tab_name(space, tab)));
+        } else {
+            detail.push_str(&format!(" · tabs: {}", space.tabs.len()));
+        }
+        let mut affected = Vec::new();
+        let mut terminals = 0;
+        for t in space
+            .tabs
+            .iter()
+            .filter(|t| tab.is_none_or(|selected| selected.id == t.id))
+        {
+            for pane in t
+                .root
+                .panes()
+                .into_iter()
+                .filter(|p| command != "pane.close" || p.id == id)
+            {
+                if command == "pane.close" {
+                    detail.push_str(&format!(
+                        " · {}",
+                        pane.title
+                            .as_deref()
+                            .or_else(|| pane.terminal())
+                            .unwrap_or("mod pane")
+                    ));
+                }
+                if pane.terminal().is_some() {
+                    terminals += 1;
+                }
+                affected.push((&t.id, &pane.id, pane.terminal()));
+            }
+        }
+        detail.push_str(&format!(
+            "\nPanes: {} · Terminals to end: {terminals}",
+            affected.len()
+        ));
+        let scope = json!([command, id, space.id, detail, affected]);
+        if args["confirmed"] == scope {
+            return false;
+        }
+        if args["confirmed"].is_array() {
+            self.fail("Close target changed. Review it again.");
+            return true;
+        }
+        let key = if command == "pane.close" {
+            "pane"
+        } else {
+            "id"
+        };
+        self.confirm(
+            title,
+            &detail,
+            command,
+            json!({key: id, "confirmed": scope}),
+            window,
+            cx,
+        );
+        true
+    }
 
     fn confirm(
         &mut self,
@@ -6346,6 +6742,14 @@ impl AppWindow {
             },
         );
         let slot = format!("overlay:{id}");
+        // Remember the child, not just its overlay frame, for stacked dialogs.
+        let previous_focus = window.focused(cx).filter(|f| {
+            kind.modal_keys()
+                && self
+                    .overlays
+                    .iter()
+                    .any(|o| o.kind.modal_keys() && o.focus.contains(f, window))
+        });
         // The frame takes the keyboard first, so a mod that focuses itself while loading wins.
         let focus = cx.focus_handle();
         if kind.modal_keys() || id == "settings" {
@@ -6368,6 +6772,7 @@ impl AppWindow {
         let has_layout = layout.is_some();
         self.overlays.push(Overlay {
             id,
+            previous_focus,
             kind,
             slot,
             at,
@@ -6426,9 +6831,116 @@ impl AppWindow {
         }), window, cx);
     }
 
+    /// The managed anchor is the only copy that can gate the window's terminals.
+    fn whistle_view(&self, cx: &App) -> Option<(u64, Entity<herdr_shell::ScriptView>)> {
+        let id = mods::whistle_owner()?;
+        let copy = self.copies.get("whistle-anchor").filter(|c| c.id == id)?;
+        let view = copy
+            .root
+            .as_ref()?
+            .read(cx)
+            .content()
+            .clone()
+            .downcast()
+            .ok()?;
+        Some((id, view))
+    }
+
+    fn whistle_input_yielded(&self, window: &Window, cx: &App) -> bool {
+        self.overlays.iter().any(|o| {
+            o.kind.modal_keys()
+                || (o.kind == OverlayKind::Window && o.focus.contains_focused(window, cx))
+        }) || gpui_base::active_focus_trap(window, cx).is_some()
+            || self
+                .terms
+                .values()
+                .any(|t| t.view.read(cx).find_field_focused(window, cx))
+            || window
+                .context_stack()
+                .iter()
+                .any(|ctx| ctx.contains("Input") || ctx.contains("WhistleEditor"))
+    }
+
+    fn whistle_pane_navigation(&mut self, window: &Window) -> Value {
+        // Only a new mouse move may supersede subsequent keyboard navigation.
+        let hover = self.whistle_pane_hover.take();
+        let Some(tab) = self.model.active_tab() else {
+            return Value::Null;
+        };
+        let focused = tab.focused_pane();
+        // Prefer the selection, falling back to split order if hidden or zoomed away.
+        let visible: Vec<_> = tab
+            .shown()
+            .visible_blocks()
+            .into_iter()
+            .filter(|n| n.is_pane())
+            .map(|n| &n.id)
+            .collect();
+        let pane = visible
+            .iter()
+            .copied()
+            .min_by_key(|id| Some(*id) != focused.as_ref());
+        let edges = focused
+            .filter(|pane| self.bounds.borrow().contains_key(pane))
+            .map(|from| {
+                json!({
+                    "left": self.go_target(&from, "left").is_none(),
+                    "up": self.go_target(&from, "up").is_none(),
+                })
+            });
+        let top_right = tab.shown().top_right_pane().map(|n| &n.id);
+        let hover = hover.filter(|id| {
+            window.is_window_hovered()
+                && self
+                    .bounds
+                    .borrow()
+                    .get(id)
+                    .is_some_and(|b| b.contains(&window.mouse_position()))
+                && visible.contains(&id)
+        });
+        json!({ "pane": pane, "hover": hover, "visible": visible, "topRight": top_right, "edges": edges })
+    }
+
+    fn whistle_input<R>(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        dispatch: impl FnOnce(&mut Window, &mut App) -> R,
+    ) -> R {
+        let normal = mods::whistle_normal();
+        let navigation = if normal {
+            self.whistle_pane_navigation(window)
+        } else {
+            Value::Null
+        };
+        let (result, runs) = mods::whistle_input(id, navigation, || dispatch(window, cx));
+        for (name, args) in runs {
+            self.run(&name, args, window, cx);
+        }
+        if normal != mods::whistle_normal() {
+            window.refresh();
+        }
+        result
+    }
+
     /// Which copies are on screen, for `<mod>.<command>` (`mods::send_command`).
     fn publish_shown_copies(&self) {
         let (_, shown) = self.visible();
+        let owner = if self.layout_name == "main" && cfg!(target_os = "linux") {
+            shown
+                .iter()
+                .find(|(slot, inst)| slot == "whistle-anchor" && inst.name == "nix-whistle")
+                .and_then(|(slot, inst)| {
+                    self.copies
+                        .get(slot)
+                        .filter(|c| c.inst == *inst && c.root.is_some())
+                })
+                .map(|c| c.id)
+        } else {
+            None
+        };
+        mods::set_whistle_owner(owner);
         mods::set_shown_copies(
             shown
                 .iter()
@@ -6489,6 +7001,13 @@ impl AppWindow {
             // window in the background had none to give back (one that had it:
             // `restore_focus` runs on its own when its focus goes).
             if o.kind.modal_keys() {
+                if let Some(previous) = o.previous_focus
+                    && let Some(top) = self.overlays.iter().rev().find(|o| o.kind.modal_keys())
+                    && top.focus.contains(&previous, window)
+                    && !top.focus.contains_focused(window, cx)
+                {
+                    previous.focus(window, cx);
+                }
                 self.restore_focus(window, cx);
             }
             cx.notify();
@@ -6533,7 +7052,15 @@ impl AppWindow {
             Request::WithdrawSystemNotification(tag) => {
                 cx.dismiss_system_notification(&tag).detach()
             }
-            Request::Refresh => self.refresh_mods(cx),
+            Request::Refresh => {
+                self.refresh_mods(cx);
+                if self
+                    .pane_style()
+                    .is_some_and(|style| style.selection_outline.is_some())
+                {
+                    cx.notify();
+                }
+            }
             Request::Changed => self.refresh_snapshot_mods(cx),
             Request::Control { cmd, reply } => {
                 let mut reply = Some(reply);
@@ -7063,6 +7590,40 @@ impl AppWindow {
         out
     }
 
+    fn selection_outline_color<'a>(
+        &self,
+        block: &str,
+        outline: &'a crate::layout::SelectionOutline,
+    ) -> Option<&'a str> {
+        // The outline describes selection, even under a modal. Whistle can
+        // change its published mode when the keyboard leaves its anchor.
+        // A saved publication can outlive its mod. Only use it when the layout
+        // has a live anchor. The active tab, not Whistle, chooses the pane.
+        let has_anchor = outline.whistle_anchor.as_deref().is_some_and(|id| {
+            self.mod_block_shown(id) && self.copies.get(id).is_some_and(|copy| copy.root.is_some())
+        });
+        if has_anchor
+            && let Some(state) = mods::shared("whistle")
+            && state["v"].as_u64() == Some(1)
+            && state["mode"].as_str() == Some("whistle")
+            && state["enabled"].as_bool() == Some(true)
+            && state["inert"].is_null()
+        {
+            let color = if state["resize"].as_str() == Some("pane") {
+                outline
+                    .resize_color
+                    .as_deref()
+                    .unwrap_or(&outline.whistle_color)
+            } else {
+                outline.whistle_color.as_str()
+            };
+            return (state["onTerminal"].as_bool() == Some(true)
+                && state["field"].as_str() == Some(block))
+            .then_some(color);
+        }
+        Some(outline.type_color.as_str())
+    }
+
     fn pane_style(&self) -> Option<&PaneFrame> {
         self.shown_chrome()
             .visible_blocks()
@@ -7147,7 +7708,8 @@ impl AppWindow {
     ) -> AnyElement {
         let own_cover = scope.pane_cover();
         let cover = own_cover.as_ref().or_else(|| scope.active());
-        let line = frame.border(on);
+        let line = frame.pane_border(n, on);
+        let line = line.as_deref();
         let f = frame.style;
         let group = SharedString::from(format!("pane-{}", n.id));
         let mut el = div()
@@ -7385,6 +7947,17 @@ impl AppWindow {
             Kind::Block { content } => {
                 let inner = self.render_block(n, content, focused, scope, rendered_dividers, cx);
                 if n.is_pane() {
+                    let pane = n.id.clone();
+                    let el =
+                        el.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, _| {
+                            if mods::whistle_normal()
+                                && ev.pressed_button.is_none()
+                                && this.whistle_pane_hover.as_ref() != Some(&pane)
+                                && !this.overlays.iter().any(|o| o.kind.modal_keys())
+                            {
+                                this.whistle_pane_hover = Some(pane.clone());
+                            }
+                        }));
                     match frame {
                         Some(f) => el.child(self.frame_pane(
                             n,
@@ -7541,6 +8114,17 @@ impl AppWindow {
                         let style = self.pane_style();
                         let frame =
                             style.and_then(|style| pane_size::TabFrame::for_tab(style, tab));
+                        let selected = frame
+                            .and_then(pane_size::TabFrame::selection_outline)
+                            .and_then(|_| tab.focused_pane());
+                        let frame = frame.map(|frame| {
+                            let selection = selected.as_deref().and_then(|id| {
+                                let outline = frame.selection_outline()?;
+                                let color = self.selection_outline_color(&n.id, outline)?;
+                                Some((id, color))
+                            });
+                            frame.with_selection(selection)
+                        });
                         let tab_scope = match (pane.as_ref(), style) {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => {
                                 scope.for_tab(n, &tab.root, style)
@@ -8960,6 +9544,7 @@ fn kill_targets(
     mut doomed: Vec<String>,
     model: &Model,
     live: &HashMap<String, Value>,
+    include_placed: bool,
     walk: impl Fn(&str) -> bool,
 ) -> Vec<String> {
     let mut i = 0;
@@ -8973,11 +9558,12 @@ fn kill_targets(
             if rec["parent"].as_str() == Some(parent.as_str())
                 && walk(addr)
                 && !doomed.contains(addr)
-                && model.pane_of(addr).is_none()
-                && !rec
-                    .pointer("/labels/herdr.space")
-                    .and_then(Value::as_str)
-                    .is_some_and(|space| !space.is_empty())
+                && (include_placed
+                    || (model.pane_of(addr).is_none()
+                        && !rec
+                            .pointer("/labels/herdr.space")
+                            .and_then(Value::as_str)
+                            .is_some_and(|space| !space.is_empty())))
             {
                 doomed.push(addr.clone());
             }
@@ -9223,11 +9809,15 @@ impl Render for AppWindow {
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
+        let mut keys = key_context("Herdr", "layout", &self.layout_name);
+        // Keep the managed mod's key section active without focusing its anchor.
+        if mods::whistle_normal() && !self.whistle_input_yielded(window, cx) {
+            keys.set("mod", "nix-whistle");
+        }
         div()
             .id("herdr")
             .track_focus(&self.focus)
-            // `layout:<name>` key sections apply while that layout shows.
-            .key_context(key_context("Herdr", "layout", &self.layout_name))
+            .key_context(keys)
             .size_full()
             .relative()
             .bg(background)
@@ -9282,9 +9872,21 @@ impl Render for AppWindow {
                     if this.pane_drag.is_some() {
                         this.cancel_pane_drag(cx);
                         cx.stop_propagation();
+                        return;
                     } else if cx.stop_active_drag(window) {
                         cx.stop_propagation();
+                        return;
                     }
+                }
+                // Preserve native shortcuts, but route raw Normal keys independently
+                // of the current native focus. Terminal admissions also guard IME/replay.
+                if mods::whistle_normal() && !this.whistle_input_yielded(window, cx) {
+                    if let Some((id, view)) = this.whistle_view(cx) {
+                        this.whistle_input(id, window, cx, |window, cx| {
+                            herdr_shell::ScriptView::dispatch_root_key_down(&view, ev, window, cx);
+                        });
+                    }
+                    cx.stop_propagation();
                 }
             }))
             .capture_any_mouse_down(
@@ -9474,7 +10076,7 @@ mod tests {
         let close = |version| {
             let hello = json!({"version": version});
             let roots = ["t1", "old/t1", "new/t1"].map(str::to_owned).to_vec();
-            let mut targets = kill_targets(roots, &model, &live, |address| {
+            let mut targets = kill_targets(roots, &model, &live, false, |address| {
                 legacy_terminal_core(address, &hello, &documents)
             });
             targets.sort();
@@ -9487,6 +10089,14 @@ mod tests {
         assert_eq!(
             close("hc 0.1.13"),
             ["new/t1", "old/t1", "old/t2", "old/t3", "t1"]
+        );
+        let mut tree = kill_targets(vec!["old/t1".into()], &model, &live, true, |_| true);
+        tree.sort();
+        assert_eq!(
+            tree,
+            [
+                "new/t3", "old/t1", "old/t2", "old/t3", "old/t4", "old/t5", "old/t6"
+            ]
         );
     }
 
@@ -12795,6 +13405,25 @@ export default class extends View {
                         .is_some(),
                     "scripts get no prompt"
                 );
+                let rows = this.history.rows(|_| true);
+                assert_eq!(
+                    rows.as_array().unwrap().len(),
+                    2,
+                    "failed commands are not actions"
+                );
+                let undo = json!({"entry": rows[0]["id"]});
+                assert!(
+                    this.run_as("app.undo", undo.clone(), false, window, cx)
+                        .get("error")
+                        .is_some()
+                );
+                this.run("app.undo", undo.clone(), window, cx);
+                assert_eq!(title(this).as_deref(), Some("server"));
+                assert!(
+                    this.run_as("app.undo", undo, true, window, cx)
+                        .get("error")
+                        .is_some()
+                );
                 this.run("pane.rename", json!({}), window, cx);
                 assert_eq!(
                     this.overlays.iter().filter(|o| o.id == "rename").count(),
@@ -12962,7 +13591,7 @@ export default class extends View {
             let mut launch = this.prepare_space("one", None, None, None, None, None, true, window);
             launch.size = Some((93, 27));
             let pane = launch.pane.clone();
-            this.start_launch(launch, "space.new", None, window, cx);
+            this.start_launch(launch, "space.new", None, None, window, cx);
             pane
         });
         cx.run_until_parked();
@@ -12999,7 +13628,7 @@ export default class extends View {
                 .prepare_tab(None, "two", None, None, None, false, window)
                 .unwrap();
             launch.size = Some((93, 27));
-            this.start_launch(launch, "tab.new", None, window, cx);
+            this.start_launch(launch, "tab.new", None, None, window, cx);
         });
         cx.run_until_parked();
         cx.executor()

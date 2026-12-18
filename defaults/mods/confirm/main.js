@@ -2,14 +2,14 @@
 // dialog with props { title, detail, command: { name, args } }.
 // Enter confirms (runs the command), Esc cancels.
 
+import { DialogKeys, dialogOutline, neighbor } from "./dialog-keys.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 
 export default class Confirm extends View {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
-    this.handle.focus();
+    this.keys = new DialogKeys(cx, "yes");
   }
 
   yes() {
@@ -21,6 +21,13 @@ export default class Confirm extends View {
   render(cx) {
     const t = theme();
     const p = props() ?? {};
+    const key = (key, cx) => {
+      if (key === "enter") {
+        if (this.keys.field === "yes") this.yes();
+        else closeOverlay(p.overlay);
+      } else if (key) this.keys.move(neighbor([["no", "yes"]], this.keys.field, key), cx);
+      cx.stop_propagation();
+    };
     const button = (id, label, bg, fg, onClick) =>
       h_flex()
         .id(id)
@@ -32,19 +39,13 @@ export default class Confirm extends View {
         .border_color(id === "no" ? t.input : bg)
         .bg(bg)
         .text_color(fg)
+        .when(this.keys.field === id, (el) => dialogOutline(el.bg(t.selected).text_color(t.foreground)))
         .cursor_pointer()
         .hover((s) => s.opacity(0.88))
         .on_click(onClick)
         .child(label);
-    return v_flex()
-      .id("confirm")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key === "enter") this.yes();
-        else if (e.key === "escape") closeOverlay(props().overlay);
-        else return;
-        cx.stop_propagation();
-      })
+    return this.keys
+      .bind(v_flex().id("confirm"), key)
       .size_full()
       .min_h(0)
       .p(18)
@@ -63,7 +64,7 @@ export default class Confirm extends View {
               .text_color(t.foreground)
               .child(p.title ?? "Are you sure?"),
           )
-          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+          .child(div().text_size(11).text_color(t.accent).child(this.keys.hint())),
       )
       .child(
         div()

@@ -39,7 +39,10 @@ const shipped = [
   ["win98", true],
 ];
 const values = {
-  View: class {},
+  View: class {
+    keys = { typing: true, bind: (root: Element) => root, hint: () => "Esc" };
+  },
+  dialogOutline: (el: Element) => el,
   div: element,
   svg: (path: string) => {
     icons.push(path);

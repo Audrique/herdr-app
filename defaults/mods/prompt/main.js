@@ -1,4 +1,5 @@
 // A text prompt. Enter saves, Esc cancels.
+import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
@@ -13,18 +14,9 @@ export default class Prompt extends View {
       cx.notify();
     });
     this.input.on("submit", () => this.submit());
-    this.inputFocused = true;
-    this.input.on("focus", (_e, cx) => {
-      this.inputFocused = true;
-      cx.notify();
-    });
-    this.input.on("blur", (_e, cx) => {
-      this.inputFocused = false;
-      cx.notify();
-    });
+    this.keys = new DialogKeys(cx, "name", { name: this.input });
     this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
-    this.handle = cx.focus_handle();
+    this.keys.autofocus(cx);
   }
 
   submit() {
@@ -33,11 +25,17 @@ export default class Prompt extends View {
     run(p.command.name, { ...(p.command.args ?? {}), name: this.text });
   }
 
-  key(e, cx) {
-    if (e.key === "escape") {
-      closeOverlay(props().overlay);
-      cx.stop_propagation();
+  key(key, cx) {
+    if (!key || this.keys.typing) return;
+    const field = this.keys.field;
+    if (key === "enter") {
+      if (field === "pm-cancel") closeOverlay(props().overlay);
+      else this.submit();
+    } else {
+      const next = neighbor([["name"], ["pm-cancel", "pm-save"]], field, key);
+      if (next !== field) this.keys.move(next, cx);
     }
+    cx.stop_propagation();
   }
 
   render() {
@@ -58,13 +56,12 @@ export default class Prompt extends View {
         .text_size(12.5)
         .font_medium()
         .cursor_pointer()
+        .when(this.keys.field === id, (el) => dialogOutline(el.bg(t.selected).text_color(t.foreground)))
         .hover((s) => s.opacity(0.88))
         .on_click(action)
         .child(text);
-    return v_flex()
-      .id("prompt")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
+    return this.keys
+      .bind(v_flex().id("prompt"), (key, cx) => this.key(key, cx))
       .w_full()
       .min_h(0)
       .p(18)
@@ -80,19 +77,23 @@ export default class Prompt extends View {
               .font_semibold()
               .child((p.title ?? "").replace(/^./, (c) => c.toUpperCase())),
           )
-          .child(div().text_size(11).text_color(t.dim).child("Esc")),
+          .child(div().text_size(11).text_color(t.accent).child(this.keys.hint())),
       )
       .child(label("Name"))
       .child(
-        Input.new(this.input)
-          .h(36)
-          .px(10)
-          .rounded(9)
-          .border_1()
-          .border_color(this.inputFocused ? t.accent : t.input)
-          .bg(t.background)
-          .text_size(12.8)
-          .text_color(t.foreground),
+        dialogBorder(
+          Input.new(this.input)
+            .h(36)
+            .px(10)
+            .rounded(9)
+            .border_1()
+            .border_color(this.keys.field === "name" ? t.accent : t.input)
+            .bg(t.background)
+            .text_size(12.8)
+            .text_color(t.foreground),
+          this.keys.typing,
+          this.keys.field === "name",
+        ),
       )
       .when(Boolean(p.hint), (el) => el.child(div().pt(6).text_size(11.5).text_color(t.dim).child(p.hint)))
       .child(

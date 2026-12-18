@@ -6,6 +6,7 @@ import {
   hc,
   keys,
   layout,
+  nextCommand,
   openOverlay,
   props,
   run,
@@ -42,7 +43,12 @@ export default class SheetSide extends View {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
     } else if (this.part === "agents") {
-      this.agents = new AgentList(cx, persist);
+      this.agents = new AgentList(cx, persist, options);
+      this.agentScroll = ScrollHandle.new();
+      if (persist && options?.selectionField)
+        cx.spawn(async (cx) => {
+          for (;;) this.agents.navigate(await nextCommand(), cx);
+        });
       if (shared("herd.enabled") && persist && !shared("herd.discoveryDismissed")) {
         const refresh = (cx) => {
           if (!window()?.visible || this.loadingHerd || this.herdUnsupported || shared("herd.discoveryDismissed"))
@@ -261,7 +267,11 @@ export default class SheetSide extends View {
           .mt(1)
           .mx(narrow ? 0 : 8)
           .when(narrow, (el) => el.justify_center().px(0))
-          .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))),
+          .child(
+            this.button(t, "sheet-new-space", "plus", "Create space", () =>
+              run("mod.open", { name: "nix-space-create" }),
+            ),
+          ),
       )
       .child(
         v_flex()
@@ -338,6 +348,13 @@ export default class SheetSide extends View {
   }
 
   agentList(t, narrow) {
+    const rows = this.agents.rows(t, narrow);
+    const { selectedAt } = this.agents;
+    if (selectedAt !== this.revealedAgent || narrow !== this.narrowAgents) {
+      this.revealedAgent = selectedAt;
+      this.narrowAgents = narrow;
+      if (selectedAt >= 0) this.agentScroll.scroll_to_item(selectedAt);
+    }
     const grouped = groupedBySpace();
     const sort = this.button(
       t,
@@ -370,7 +387,8 @@ export default class SheetSide extends View {
           .px(narrow ? 0 : 8)
           .overflow_y_scrollbar()
           .mode("hover")
-          .children(this.agents.rows(t, narrow)),
+          .track_scroll(this.agentScroll)
+          .children(rows),
       )
       .when(!narrow && this.unpaired && !shared("herd.discoveryDismissed"), (el) => el.child(this.herdDiscovery(t)))
       .when(narrow, (el) =>

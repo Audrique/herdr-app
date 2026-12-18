@@ -10,6 +10,7 @@ mod core_bin;
 mod feedback;
 mod files;
 mod hc;
+mod history;
 mod keys;
 mod layout;
 mod layout_sync;

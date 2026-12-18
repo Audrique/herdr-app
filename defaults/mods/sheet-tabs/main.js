@@ -4,6 +4,7 @@ import {
   spaces,
   panes,
   checking,
+  nextCommand,
   run,
   openOverlay,
   closeOverlay,
@@ -15,6 +16,7 @@ import {
   layout,
   settings,
 } from "herdr";
+import { fieldOutline, rowHover } from "./field-outline.js";
 import {
   SIDEBAR,
   DEFAULT_SIDEBAR_WIDTH,
@@ -100,6 +102,12 @@ export default class Tabs extends View {
       this.menu.focus.focus();
       return;
     }
+    if (!checking() && props()?.selectionField === "tabs") {
+      this.hover = rowHover("tabs", "nix-whistle.tab-hover");
+      cx.spawn(async (cx) => {
+        for (;;) this.navigate(await nextCommand(), cx);
+      });
+    }
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
@@ -167,6 +175,28 @@ export default class Tabs extends View {
   choosePanel(space, value, cx) {
     if (space) this.savePanel(space.id, value);
     this.showPanel(value, cx);
+  }
+
+  navigate(command, cx) {
+    if (!this.utilities?.length) return;
+    if (command.startsWith("utility-")) return this.activateUtility(command.slice(8), cx);
+    if (shared("keynav")?.active !== "utilities") return;
+    if (command === "keynav-pick") return this.activateUtility(this.utility, cx);
+    const delta = command === "keynav-left" ? -1 : command === "keynav-right" ? 1 : 0;
+    const index = this.utilities.indexOf(this.utility);
+    if (delta < 0 && index === 0) return run("nix-whistle.utilities-left");
+    const next =
+      command === "keynav-enter-from-tabs" || command === "keynav-first"
+        ? this.utilities[0]
+        : command === "keynav-last"
+          ? this.utilities.at(-1)
+          : delta
+            ? this.utilities[index + delta]
+            : null;
+    if (next) {
+      this.utility = next;
+      cx.notify();
+    }
   }
 
   syncSidebar(sidebar) {
@@ -310,6 +340,8 @@ export default class Tabs extends View {
     const shown = space?.tabs ?? [];
     const active = shown.findIndex((tab) => tab.active);
     const selected = shown[active]?.id;
+    this.hover?.retain((id) => shown.some((c) => c.id === id && !c.settled));
+    const outline = fieldOutline(props()?.selectionField, selected);
     const allPanes = panes();
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
@@ -334,6 +366,12 @@ export default class Tabs extends View {
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const panel = findNode(root, "panel"),
+      body = findNode(root, "panel-body");
+    const controls = [
+      enabled.includes("files") && ["files", "Files", "mods/files/file.svg", 64],
+      enabled.includes("changes") && ["changes", "Changes", "mods/changes/changes.svg", 86],
+    ].filter(Boolean);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -344,11 +382,15 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
-    const iconWidths = enabled.filter((panel) => panel === "files" || panel === "changes").length * 32;
-    const panelLabels = tabRoom >= 110 + panelWidths;
-    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
-    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
+    const panelWidths = controls.reduce((width, control) => width + control[3], 0);
+    const iconWidths = controls.length * 32;
+    const headingWidth = 64;
+    const panelRoom = tabRoom - 110;
+    const panelIcons = panelRoom >= iconWidths;
+    const showHeading = controls.length > 0 && panelRoom >= iconWidths + headingWidth;
+    const panelLabels = panelRoom >= panelWidths + headingWidth;
+    const tabWidth =
+      tabRoom - (showHeading ? headingWidth : 0) - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, cx) => cx.stop_propagation();
@@ -407,6 +449,7 @@ export default class Tabs extends View {
             ),
         )
         .when(!programSheet, (el) => el.hover((s) => s.bg(t.hover)))
+        .when(!!this.hover, (el) => this.hover.track(el, c.id))
         .text_color(ink)
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
@@ -481,7 +524,7 @@ export default class Tabs extends View {
             }
             this.measure(cx);
           })
-          .child(tab)
+          .child(outline(tab, c.id, 9))
           .when(c.active && !compact, (el) => el.child(foot("left").left(0)))
           .when(c.active && !compact, (el) => el.child(foot("right").right(0)))
       );
@@ -560,29 +603,44 @@ export default class Tabs extends View {
             .left(0)
             .size_full(),
         );
-    const panel = findNode(root, "panel"),
-      body = findNode(root, "panel-body");
     this.syncPanel(space, panel, body, enabled, cx);
+    this.utilities = controls.map(([id]) => id);
+    if (!this.utilities.includes(this.utility)) this.utility = this.utilities[0];
+    const available = panelIcons && controls.length > 0;
+    if (props()?.selectionField === "tabs" && !checking() && Boolean(shared("keynav.field:utilities")) !== available) {
+      setShared("keynav.field:utilities", available ? { v: 3, label: "Utilities" } : null);
+    }
+    const highlight = fieldOutline("utilities", this.utility);
+    this.activateUtility = (id, cx) => {
+      if (!this.utilities.includes(id)) return;
+      this.utility = id;
+      cx.notify();
+      this.choosePanel(space, shownPanel(panel, body) === id ? null : id, cx);
+    };
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex()
-        .id(`panel-${id}`)
-        .h(28)
-        .px(9)
-        .gap(6)
-        .flex_none()
-        .items_center()
-        .rounded(7)
-        .accessibility_label(label)
-        .when(!panelLabels, (el) => el.tooltip(label))
-        .text_size(12.5)
-        .when(on, (el) => el.bg(t.selected))
-        .text_color(on ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover))
-        .on_mouse_down("left", stop)
-        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx))
-        .child(svg(icon).size(14))
-        .when(panelLabels, (el) => el.child(label));
+      return highlight(
+        h_flex()
+          .id(`panel-${id}`)
+          .h(28)
+          .px(9)
+          .gap(6)
+          .flex_none()
+          .items_center()
+          .rounded(7)
+          .accessibility_label(label)
+          .when(!panelLabels, (el) => el.tooltip(label))
+          .text_size(12.5)
+          .when(on, (el) => el.bg(t.selected))
+          .text_color(on ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover))
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => this.activateUtility(id, cx))
+          .child(svg(icon).size(14))
+          .when(panelLabels, (el) => el.child(label)),
+        id,
+        7,
+      );
     };
     const windowIcon = (name) => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
@@ -681,12 +739,21 @@ export default class Tabs extends View {
           .self_end()
           .flex_none()
           .items_center()
-          .when(panelIcons && enabled.includes("files"), (el) =>
-            el.child(panelButton("files", "Files", "mods/files/file.svg")),
+          .when(showHeading, (el) =>
+            el.child(
+              h_flex()
+                .w(headingWidth)
+                .h(30)
+                .flex_none()
+                .px(8)
+                .items_center()
+                .text_size(11.5)
+                .font_medium()
+                .text_color(t.dim)
+                .child("Utilities"),
+            ),
           )
-          .when(panelIcons && enabled.includes("changes"), (el) =>
-            el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")),
-          )
+          .when(panelIcons, (el) => el.children(controls.map(([id, label, icon]) => panelButton(id, label, icon))))
           .when(w?.buttons, (el) =>
             el.child(
               h_flex()
