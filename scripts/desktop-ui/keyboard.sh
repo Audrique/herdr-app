@@ -1,0 +1,378 @@
+# shellcheck shell=bash
+# Sourced by scripts/desktop-ui/run.sh.
+
+# Predicates are called indirectly by await.
+# shellcheck disable=SC2329
+test_keyboard() {
+  local left=$1 right=$2
+  key --delay 0 ctrl+space l q Return ctrl+space shift+i ctrl+Right
+  await whistle_pane "$right"
+  key y
+  await shared_state '.whistle.mode == "whistle" and .whistle.field == "spaces"'
+  key alt+comma
+  await status '.overlays | index("nix-whistle-ui") != null'
+  key Escape
+  closed
+  shared_state '.whistle.mode == "whistle" and .whistle.field == "spaces"'
+  click 400 400 q
+  await whistle_pane "$left"
+
+  # Every action menu uses r for a rename prompt, without leaving Normal.
+  rename_prompt() {
+    await status '.overlays | index("prompt") != null'
+    key ctrl+a
+    text "$1"
+    key Return
+    closed
+  }
+  key shift+p r
+  rename_prompt 'Renamed pane'
+  await whistle_pane "$left"
+  key s shift+s r
+  rename_prompt 'Renamed space'
+  app ls | jq -e 'any(.spaces[]; .active and .name == "Renamed space")' >/dev/null
+  await shared_state '.whistle.mode == "whistle" and .whistle.field == "spaces"'
+  key p
+  await whistle_pane "$left"
+
+  # Plain i belongs to the tab rename prompt until it closes.
+  key --delay 0 shift+t r
+  await status '.overlays | index("prompt") != null'
+  key ctrl+a
+  key --delay 0 k i u Return
+  closed
+  app ls | jq -e '[.spaces[].tabs[].name] | index("kiu") != null' >/dev/null
+  key ctrl+z
+  closed
+  app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null
+  key shift+t r
+  rename_prompt 'Undo via list'
+  key ctrl+shift+z
+  await status '.overlays | index("frame-history") != null'
+  key Return
+  closed
+  app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null
+  await whistle_pane "$left"
+  key --delay 0 l q
+  await whistle_pane "$right"
+
+  key --delay 0 f i Escape h q
+  await whistle_pane "$left"
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+
+  columns() { tail -1 "$HOME/$1.grid" | awk '{print $1}'; }
+  narrower() { [[ $(columns left) -lt $1 ]]; }
+  wider() { [[ $(columns left) -gt $1 ]]; }
+  same_width() { [[ $(columns left) -eq $1 ]]; }
+  with_resize() { shared_state ".whistle.mode == \"whistle\" and .whistle.resize == \"$1\""; }
+  normal() { shared_state '.whistle.mode == "whistle" and .whistle.resize == null'; }
+  before=$(columns left)
+  key r
+  await with_resize pane
+  key h
+  await narrower "$before"
+  first=$(columns left)
+  key h
+  await narrower "$first"
+  key --delay 100 l l
+  await same_width "$before"
+  key Escape shift+i
+  with_resize pane
+  whistle_pane "$left"
+  key i
+  await shared_state '.whistle.mode == "type" and .whistle.resize == null'
+  [[ ! -s $HOME/left.input ]]
+  key ctrl+space
+  await normal
+  key l
+  await whistle_pane "$right"
+  key h s r
+  await with_resize sidebar
+  key h
+  await wider "$before"
+  key l
+  await same_width "$before"
+  key ctrl+space
+  await normal
+  shared_state '.whistle.field == "spaces"'
+  key p
+  await whistle_pane "$left"
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+
+  # Scripted sends remain deliberate. Only the key *after* i is delivered
+  # physically, and it goes to the pane selected by the immediately prior l.
+  action terminal.send_key --keys z >/dev/null
+  await test -s "$HOME/left.input"
+  key --delay 0 l i q
+  await shared_state '.whistle.mode == "type"'
+  await test -s "$HOME/right.input"
+  cmp <(printf z) "$HOME/left.input"
+  cmp <(printf q) "$HOME/right.input"
+
+  original_tab=$(app status | jq -er .tab)
+  tabs_field='.whistle | .mode == "whistle" and .field == "tabs" and .onTerminal == false'
+  key --delay 0 e shift+e r n x p ctrl+z ctrl+space t
+  await shared_state "$tabs_field"
+  typed_bytes() { cmp -s <(printf 'qeErnxp\x1a') "$HOME/right.input"; }
+  await typed_bytes
+  key n
+  await status ".tab != null and .tab != \"$original_tab\" and .focused_pane != null and .errors == []"
+  new_tab=$(app status | jq -er .tab)
+  shared_state "$tabs_field"
+  key n
+  await status ".tab != null and .tab != \"$new_tab\" and .focused_pane != null"
+  disposable_tab=$(app status | jq -er .tab)
+  key x
+  opened confirm
+  key Return
+  await status ".tab == \"$new_tab\" and .errors == []"
+  app ls | jq -e --arg id "$disposable_tab" 'all(.spaces[].tabs[]; .id != $id)' >/dev/null
+  shared_state "$tabs_field"
+  key h
+  await status ".tab == \"$original_tab\""
+  key l
+  await status ".tab == \"$new_tab\""
+  shared_state "$tabs_field"
+  new_pane=$(app status | jq -er .focused_pane)
+  first_space=$(app status | jq -er .space)
+  field_is() { shared_state ".whistle | .mode == \"whistle\" and .field == \"$1\" and (.onTerminal | not)"; }
+
+  for first in 0 shift+6; do
+    key "$first"
+    await status ".tab == \"$original_tab\""
+    key shift+4
+    await status ".tab == \"$new_tab\""
+    field_is tabs
+  done
+
+  # The last tab borders the first utility, even after browsing to Changes.
+  key l
+  await field_is utilities
+  key l 0 h
+  await field_is tabs
+  key l
+  await field_is utilities
+  status ".tab == \"$new_tab\" and .focused_pane == \"$new_pane\""
+  key h
+  await field_is tabs
+  status ".tab == \"$new_tab\" and .focused_pane == \"$new_pane\""
+
+  # Direct Utilities entry from an earlier tab still exits to the last tab.
+  key h
+  await status ".tab == \"$original_tab\""
+  key u
+  await field_is utilities
+  key h
+  await field_is tabs
+  await status ".tab == \"$new_tab\" and .focused_pane == \"$new_pane\""
+
+  # Crossing between Panes and Tabs keeps the selected pane.
+  key p k
+  await field_is tabs
+  status ".tab == \"$new_tab\" and .focused_pane == \"$new_pane\""
+  key j
+  await whistle_pane "$new_pane"
+  key k h
+  await status ".tab == \"$original_tab\" and .focused_pane == \"$right\""
+  key h
+  sleep .2
+  status ".tab == \"$original_tab\""
+  key j
+  await whistle_pane "$right"
+  key h
+  await whistle_pane "$left"
+  lower=$(action pane.split --pane "$left" --direction down --argv "$(argv lower 'Below the first pane')" | jq -er .pane)
+  await whistle_pane "$lower"
+  key k
+  await whistle_pane "$left"
+  key j
+  await whistle_pane "$lower"
+  key t j
+  await whistle_pane "$lower"
+
+  # Spaces entry from a non-first Space, no wrapping or empty Agents entry,
+  # and no sidebar reveal from a pane when Spaces is hidden.
+  action space.new --name 'Second Space' --folder "$HOME" --argv "$(argv second 'Second Space')" >/dev/null
+  await status ".space != null and .space != \"$first_space\" and .focused_pane != null"
+  second_space=$(app status | jq -er .space)
+  second_pane=$(app status | jq -er .focused_pane)
+  await shared_state ".\"nix-whistle.spaces\" == [\"$first_space\", \"$second_space\"]"
+  action layout.hide --id sidebar >/dev/null
+  key h
+  sleep .2
+  whistle_pane "$second_pane"
+  action layout.show --id sidebar >/dev/null
+  key h
+  await field_is spaces
+  status ".space == \"$second_space\""
+  key g
+  await shared_state '.whistle.sequence.group == "Go to"'
+  status ".space == \"$second_space\""
+  key g
+  await status ".space == \"$first_space\""
+  key shift+g
+  await status ".space == \"$second_space\""
+  field_is spaces
+  key l
+  await whistle_pane "$second_pane"
+  key h k
+  await status ".space == \"$first_space\""
+  action pane.focus --pane "$right" >/dev/null
+  key l
+  await whistle_pane "$right"
+  key s k
+  sleep .2
+  field_is spaces
+  status ".space == \"$first_space\""
+  key j
+  await status ".space == \"$second_space\""
+  key j
+  sleep .2
+  field_is spaces
+  status ".space == \"$second_space\""
+  action tab.select --id "$new_tab" >/dev/null
+  key p
+  await whistle_pane "$new_pane"
+  for field in t:tabs s:spaces a:agents; do
+    key "${field%%:*}"
+    await shared_state ".whistle.mode == \"whistle\" and .whistle.field == \"${field#*:}\""
+    key p
+    await whistle_pane "$new_pane"
+  done
+  key colon
+  await status '.overlays | index("frame-palette") != null'
+  key Escape
+  closed
+  key shift+p
+  await shared_state '.whistle.sequence.group == "Panes"'
+  key Escape
+
+  # Browsing the strip does not activate a panel or move terminal focus.
+  panel_state() {
+    local state="$HERDR_APP_HOME/layouts/.state/main.json"
+    if [[ -f $state ]]; then jq -e "$1" "$state" >/dev/null; else jq -ne "$1" >/dev/null; fi
+  }
+  key u
+  await shared_state '.whistle.field == "utilities" and .keynav.active == "utilities"'
+  key shift+4 # Select Changes without opening it.
+  selected "$new_pane"
+  panel_state '.nodes.panel.hidden != false'
+  key Return
+  await panel_state '.nodes.panel.hidden == false and .nodes["panel-body"].active == "changes"'
+  key shift+u
+  await shared_state '.whistle.sequence.group == "Utilities"'
+  key c
+  await panel_state '.nodes.panel.hidden != false'
+  key p
+  await whistle_pane "$new_pane"
+
+  # Synthetic OSC status reporters only: two in a tab and one undocked.
+  # The private Core sees the same parent/child tree as with real agents.
+  reporter='import sys, time; print("\x1b]7501;state=" + sys.argv[1] + ":app=fixture\x07", flush=True); time.sleep(600)'
+  agent_argv() { jq -cn --arg python "$python" --arg code "$reporter" --arg state "$1" '[$python, "-u", "-c", $code, $state]'; }
+  split=$(action pane.split --direction right --argv "$(agent_argv working)")
+  working=$(jq -er .terminal <<<"$split")
+  upper_right=$(jq -er .pane <<<"$split")
+  split=$(action pane.split --direction down --argv "$(agent_argv idle)")
+  idle=$(jq -er .terminal <<<"$split")
+  lower_right=$(jq -er .pane <<<"$split")
+  helper=$(core run --bg --json --no-notify --parent "$working" -- python3 -u -c "$reporter" working | jq -er .address)
+  agent_status() { app ls | jq -e --arg working "$working" --arg idle "$idle" --arg helper "$helper" '
+    [.spaces[].tabs[].terminals[]] as $terminals |
+    any($terminals[]; .terminal == $idle and .status == "idle") and
+    any($terminals[]; .terminal == $working and .status == "working" and
+      any(.sub_agents[]; . == $helper or .terminal? == $helper))' >/dev/null; }
+  await agent_status
+  await whistle_pane "$lower_right"
+  # From Changes, leave the lower-right pane for the upper-right pane.
+  # From Files, also target that corner rather than the selected left pane.
+  key u j
+  await whistle_pane "$upper_right"
+  key h
+  await whistle_pane "$new_pane"
+  key u h j
+  await whistle_pane "$upper_right"
+  panel_state '.nodes.panel.hidden != false'
+  key j
+  await whistle_pane "$lower_right"
+  await shared_state '."nix-whistle.agent-rows" == true'
+  action space.select --id "$second_space" >/dev/null
+  await status ".space == \"$second_space\" and .focused_pane == \"$second_pane\""
+  prior_agent=$(app status | jq -c .agent)
+  key s j
+  await field_is agents
+  status ".space == \"$second_space\" and .focused_pane == \"$second_pane\" and .agent == $prior_agent and .overlays == []"
+  key k
+  await field_is spaces
+  status ".space == \"$second_space\""
+  key j Return
+  await status ".agent == \"$working\" and .tab == \"$new_tab\" and .errors == []"
+  await shared_state '.whistle.onTerminal'
+  working_pane=$(app status | jq -er .focused_pane)
+  key a l
+  await whistle_pane "$working_pane"
+  action pane.focus --terminal "$working" >/dev/null
+  pane_rows() { core get --json "$working" | jq -er .rows; }
+  taller() { [[ $(pane_rows) -gt $1 ]]; }
+  same_height() { [[ $(pane_rows) -eq $1 ]]; }
+  before_rows=$(pane_rows)
+  key r
+  await with_resize pane
+  key j
+  await taller "$before_rows"
+  key k
+  await same_height "$before_rows"
+  key ctrl+space
+  await normal
+  key a
+  await shared_state '.whistle.field == "agents" and (.keynav.active | startswith("sheet-side "))'
+  # The first visible row is a header; moving above it returns to Spaces.
+  key g g k
+  await field_is spaces
+  status ".space == \"$first_space\" and .focused_pane == \"$working_pane\""
+  action pane.focus --terminal "$working" >/dev/null
+  key p a k x
+  await status ".agent == \"$working\" and .errors == []"
+  # Idle starts folded. G selects its header, then its last row after expansion.
+  key Return shift+g Return shift+g
+  await status ".agent == \"$idle\" and .errors == []"
+  key k Return k Return j j
+  key shift+a r
+  rename_prompt 'Renamed helper'
+  agent_named() { core get --json "$1" | jq -e --arg name "$2" '.labels["herdr.agent_name"] == $name' >/dev/null; }
+  await agent_named "$helper" 'Renamed helper'
+  await shared_state '.whistle.mode == "whistle" and .whistle.field == "agents"'
+  key Return
+  await status '(.overlays | index("layout") != null) and .errors == []'
+  action overlay.close --id terminal-peek >/dev/null
+  closed
+  key k shift+a r
+  rename_prompt 'Renamed agent'
+  await agent_named "$working" 'Renamed agent'
+  key Return
+  await status ".agent == \"$working\" and .errors == []"
+  await shared_state '.whistle.mode == "whistle" and .whistle.onTerminal'
+  placed=$(core run --bg --json --no-notify --outlive-parent --parent "$working" -- python3 -u -c "$reporter" working | jq -er .address)
+  grandchild=$(core run --bg --json --no-notify --outlive-parent --parent "$placed" -- python3 -u -c "$reporter" working | jq -er .address)
+  child_seen() { app ls | jq -e --arg parent "$working" --arg child "$placed" '
+    any(.spaces[].tabs[].terminals[]; .terminal == $parent and (.sub_agents | index($child) != null))' >/dev/null; }
+  await child_seen
+  action terminal.keep --terminal "$placed" --place tab >/dev/null
+  placed_in_tab() { app ls | jq -e --arg terminal "$placed" --arg tab "$new_tab" --arg child "$grandchild" '
+    any(.spaces[].tabs[]; .id != $tab and any(.terminals[];
+      .terminal == $terminal and (.sub_agents | index($child) != null)))' >/dev/null; }
+  await placed_in_tab
+  action pane.focus --terminal "$working" >/dev/null
+  key shift+a x a
+  await shared_state '.whistle.field == "agents" and (.keynav.active | startswith("sheet-side "))'
+  await status ".agent == \"$working\" and .errors == []"
+  key x
+  for terminal in "$working" "$helper" "$placed" "$grandchild"; do await ended "$terminal"; done
+  action pane.focus --terminal "$idle" >/dev/null
+  await status ".tab == \"$new_tab\" and .agent == \"$idle\" and .errors == []"
+  key p shift+p x
+  opened confirm
+  key Return
+  await ended "$idle"
+  await shared_state '.whistle.mode == "whistle"'
+}

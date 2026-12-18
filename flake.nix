@@ -60,11 +60,14 @@
               git
               just
               jq
-              python3
+              (python3.withPackages (ps: [ ps.xlib ]))
               lefthook
               direnv
               weston
               xwayland
+              xorg-server
+              xauth
+              neovim-unwrapped
               imagemagick
               uv
               util-linux

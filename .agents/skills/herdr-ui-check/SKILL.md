@@ -13,7 +13,12 @@ state, user action and observable result, then choose the smallest check:
 - **Startup or terminal integration:** run `just smoke`. [The smoke script](../../../scripts/smoke)
   checks the active tab and pane, Core output, PNG capture and window errors.
   A valid PNG does not prove the pixels are correct.
-- **Appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
+- **Whistle, Spaces, popups, outlines, upgrades and closes:** after `just build`,
+  use [scripts/test-desktop-ui](../../../scripts/test-desktop-ui) in the dev shell.
+  [Select the relevant suites](../../../DEVELOPMENT.md#desktop-interaction-tests).
+  The private Xvfb driver verifies its server and window before sending input;
+  don't redirect it to a desktop display.
+- **Other appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
   Adapt this Bash block from the repository root. Keep all steps in one subshell;
   reserve a fresh name and private window home before arming cleanup.
 

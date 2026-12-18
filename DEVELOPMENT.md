@@ -64,6 +64,37 @@ so the latter needs no external Core. CI uses the Linux test binary and a
 checksum-pinned, temporary upstream Core. For longer interactive headless
 sessions, the existing `scripts/sandbox up` / `down` commands remain available.
 
+Keep separate Cargo target directories for different checkouts and archived
+revisions. Reusing one across older source timestamps can leave stale shell
+artifacts or embedded mod lists. If a freshly launched candidate reports a
+missing shared helper such as `field-outline.js`, verify the checkout and
+target first. In a private build directory, `cargo clean -p herdr-shell -p herdr-app`
+followed by `just smoke` rebuilds both without touching installed mods.
+
+### Desktop interaction tests
+
+From the Linux dev shell, with `hc` on PATH, run:
+
+```sh
+just build
+scripts/test-desktop-ui                       # all seven suites
+scripts/test-desktop-ui --dialogs --keep-shots # or select suites and retain evidence
+```
+
+Each suite starts its own authenticated Xvfb display, app home and Core. The
+keyboard and pointer driver checks the X server and window PIDs before input.
+No physical display or inherited app routing is used. Retained screenshots and
+snapshots go to a new directory under `/var/tmp`; delete it when done. The
+Spaces suite also requires a recent external `wt` with JSON approvals and hook
+inspection. It uses a temporary Git repository, not your project's hooks.
+
+`scripts/test-desktop-ui --help` lists the suites. The optional
+`--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked
+`whistle/` and `whistle-ui/` pair (the previous opt-in installer payload,
+not a live home). This executes their JS in the test window. The managed
+layout leaves custom keys alone; an explicitly activated legacy copy can
+claim its own `mod:whistle` bindings. See the [migration map](docs/desktop-migration.md).
+
 ## Optional local push guard and worktrees
 
 Review `lefthook.yml` and `scripts/repo-hooks/`, then run `just test-hooks`

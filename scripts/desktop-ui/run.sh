@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Internal driver. scripts/test-desktop-ui starts one clean process per case.
+set -eEuo pipefail
+source scripts/isolated.sh
+source scripts/desktop-ui/outline.sh
+source scripts/desktop-ui/overlay-feedback.sh
+source scripts/desktop-ui/dialogs.sh
+source scripts/desktop-ui/keyboard.sh
+source scripts/desktop-ui/close.sh
+source scripts/desktop-ui/spaces.sh
+source scripts/desktop-ui/upgrade.sh
+
+[[ ! -v HOME && ! -v DISPLAY && ! -v WAYLAND_DISPLAY && ! -v WAYLAND_SOCKET && ! -v XAUTHORITY && ! -v DBUS_SESSION_BUS_ADDRESS ]] ||
+  fail 'Run scripts/test-desktop-ui, not the internal driver.'
+suite=$1
+helpers=$PWD/scripts/desktop-ui
+require Xvfb xauth python3 magick git
+if [[ $suite == spaces ]]; then require wt nvim; fi
+python3 -c 'from Xlib.ext import xtest'
+umask 077
+isolate
+bin=$PWD/$bin
+export SHELL=$BASH TMPDIR=$root HERDR_NOTES_MEDIA_DIR=$root/no-notes-media
+# A terminal's interactive shell can reset PATH (e.g. /etc/bashrc on NixOS).
+python=$(command -v python3)
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+export HERDR_APP_ID=herdr-ui-$name
+cd "$HOME"
+mkdir "$root/bin"
+export PATH="$root/bin:$PATH"
+for cmd in gh curl claude codex pi herdr-recap xdg-open open; do
+  printf '#!%s\nprintf "%%s\\n" %q >> %q\nexit 97\n' "$BASH" "$cmd" "$root/unexpected-helper" >"$root/bin/$cmd"
+done
+chmod +x "$root"/bin/*
+
+if [[ $2 == yes ]]; then
+  evidence=$(mktemp -d "/var/tmp/herdr-ui-$suite-XXXXXXXXXX")
+  echo "Screenshots and snapshots: $evidence"
+else
+  evidence=$root/shots
+  mkdir "$evidence"
+fi
+
+app() { timeout -k 2 55 "$bin" "$@"; }
+action() { app 'do' "$@"; }
+status() { app status 2>/dev/null | jq -e ".errors == [] and ($1)" >/dev/null; }
+shared_state() { jq -e "$1" "$HERDR_APP_HOME/shared.json" >/dev/null; }
+selected() { status ".focused_pane == \"$1\""; }
+whistle_pane() {
+  selected "$1" && shared_state ".whistle | .mode == \"whistle\" and .onTerminal and .pane == \"$1\""
+}
+opened() { await status ".overlays == [\"$1\"]"; }
+closed() { await status '.overlays == []'; }
+live() { core get --json "$1" | jq -e '.state == "live"' >/dev/null; }
+ended() { core get --json "$1" | jq -e '.state == "finished"' >/dev/null; }
+await() {
+  local deadline=$((SECONDS + 30))
+  until "$@"; do
+    if ! kill -0 "$weston_pid" "$app_pid" 2>/dev/null || (( SECONDS >= deadline )); then
+      echo "Not ready: $*" >&2
+      return 1
+    fi
+    sleep .1
+  done
+}
+failed() {
+  trap - ERR
+  echo "FAIL: $suite at ${BASH_SOURCE[1]}:${BASH_LINENO[0]}: $1" >&2
+  if [[ -n ${left:-} && ! -f $HOME/left.input ]]; then
+    core read t1 >&2 || true
+  fi
+  if [[ -s $root/unexpected-helper ]]; then echo "Unexpected helper: $(<"$root/unexpected-helper")" >&2; fi
+  app status >&2 || true
+  jq '.whistle' "$HERDR_APP_HOME/shared.json" >&2 || true
+  if [[ $evidence != "$root/shots" ]]; then app shot "$evidence/failure.png" || true; fi
+  exit 1
+}
+shot() {
+  app shot "$evidence/$1.png" >/dev/null
+  app status >"$evidence/$1.status.json"
+  jq -e '.errors == []' "$evidence/$1.status.json" >/dev/null
+  jq '.whistle' "$HERDR_APP_HOME/shared.json" >"$evidence/$1.whistle.json"
+}
+check_pixels() { python3 "$helpers/$1.py" "$evidence" "$root/outline-colors.json"; }
+
+# Keep a single XTest connection to preserve pointer hover and focus.
+# Wait for the server to process each batch, never
+# replay input, and keep zero-delay chords in the same batch.
+input_ready() {
+  local reply
+  IFS= read -r -t 20 reply <&"${INPUT[0]}" && [[ $reply == ok ]]
+}
+input() {
+  printf '%s\n' "$*" >&"$input_fd"
+  input_ready
+}
+key() { input key "$@"; }
+text() { input text "$1"; }
+move() { input move "$1" "$2"; }
+click() { input click "$@"; }
+
+argv() {
+  jq -cn --arg python "$python" --arg script "$helpers/terminal.py" --arg home "$HOME" --arg side "$1" --arg text "$2" \
+    '[$python, "-u", $script, $home, $side, $text]'
+}
+split_fixture() {
+  action space.new --name 'HUD Outline Test' --folder "$HOME" --argv "$(argv left 'First pane / start here')" >/dev/null
+  await status '.focused_pane != null'
+  left=$(app status | jq -er .focused_pane)
+  action tab.rename --name 'Synthetic split' >/dev/null
+  action pane.rename --pane "$left" --name Left >/dev/null
+  await test -f "$HOME/left.input"
+  if [[ $suite == outline ]]; then
+    shot single-type
+    key ctrl+space
+    await whistle_pane "$left"
+    sleep 1.2 # The outline must outlast the transient focus ring.
+    whistle_pane "$left"
+    shot single-whistle
+    key i
+    await shared_state '.whistle.mode == "type"'
+  fi
+  action pane.split --direction right --argv "$(argv right 'Second pane / move here with l')" >/dev/null
+  await status ".focused_pane != null and .focused_pane != \"$left\""
+  right=$(app status | jq -er .focused_pane)
+  action pane.rename --pane "$right" --name Right >/dev/null
+  action pane.focus --pane "$left" >/dev/null
+  await selected "$left"
+  await test -f "$HOME/right.input"
+}
+
+# Pin the logical client area before the server maps the window (src/place.rs).
+printf '%s\n' '{"state":"windowed","bounds":[0,0,1280,800]}' >"$HERDR_APP_HOME/window.json"
+printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"
+printf '%s\n' '{"appearance":"dark","zoom":1,"telemetry":false}' >"$HERDR_APP_HOME/settings.json"
+# Skipping Welcome makes this look like an upgrade; suppress What's New too.
+version=$(app --version)
+jq -cn --arg version "${version##* }" '{last_run:$version}' >"$HERDR_APP_HOME/update-notes.json"
+keys=$HERDR_APP_HOME/keys.json
+case $suite in
+  spaces) prepare_spaces ;;
+  dialogs)
+    # Occupy the default, forcing the layout fallback. An explicit binding must work too.
+    printf '%s\n' '{"global":{"ctrl-space":"pane.go:right","ctrl-alt-r":"pane.resize:right","ctrl-shift-t":"tab.rename","alt-l":"pane.go:right"},
+      "layout:main":{"ctrl-g":"nix-whistle.mode:whistle"},"terminal":{"ctrl-shift-f":"terminal.search"}}' >"$keys" ;;
+  keyboard-only)
+    printf '%s\n' '{"global":{"ctrl-shift-z":"pane.zoom"},"terminal":{"ctrl-right":"send:\u001bf"},"mod:nix-whistle":{"y":"nix-whistle.focus:spaces"}}' >"$keys" ;;
+esac
+if [[ -f $keys ]]; then cp "$keys" "$root/original-keys.json"; fi
+
+# A headless Weston seat can lack keyboard devices. Use a private, authenticated
+# Xvfb for XTest and the same process cleanup slot as start_display.
+export XAUTHORITY=$root/Xauthority
+cookie=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+touch "$XAUTHORITY"
+xauth add :0 . "$cookie"
+Xvfb -displayfd 3 -screen 0 1440x900x24 -auth "$XAUTHORITY" -nolisten tcp \
+  3>"$root/display" >"$root/weston.log" 2>&1 &
+weston_pid=$!
+for _ in {1..100}; do
+  [[ ! -s $root/display ]] || break
+  kill -0 "$weston_pid" || fail 'Xvfb exited.'
+  sleep .1
+done
+DISPLAY=":$(<"$root/display")"
+export DISPLAY
+[[ $DISPLAY =~ ^:[0-9]+$ ]] || fail 'No private X display.'
+xauth add "$DISPLAY" . "$cookie"
+start_desktop() {
+  "$bin" >>"$root/app.log" 2>&1 </dev/null &
+  app_pid=$!
+  await status '.layout == "main" and .zoom == 1 and .overlays == []'
+  await shared_state '.whistle.mode == "type" and .whistle.inert == null and ."whistle.config".problems == []'
+}
+stop_desktop() {
+  action window.close >/dev/null
+  for _ in {1..100}; do
+    kill -0 "$app_pid" 2>/dev/null || break
+    sleep .1
+  done
+  if kill -0 "$app_pid" 2>/dev/null; then fail 'Desktop did not close.'; fi
+  wait "$app_pid"
+  app_pid=''
+}
+start_core
+trap 'failed "$BASH_COMMAND"' ERR
+start_desktop
+if [[ $suite == upgrade ]]; then prepare_upgrade "$3"; fi
+if [[ ! -f $root/original-keys.json ]]; then cp "$keys" "$root/original-keys.json"; fi
+jq -e '.. | objects | select(.id? == "main" and .content.tab? == "active").content.pane |
+  select(.border.width == 2 and .selection_outline.whistle_anchor == "whistle-anchor") |
+  .selection_outline' "$HERDR_APP_HOME/layouts/main.json" >"$root/outline-colors.json"
+
+coproc INPUT { exec python3 -u "$helpers/input.py" "$weston_pid" "$app_pid"; }
+driver_pid=$INPUT_PID
+input_fd=${INPUT[1]}
+input_ready
+case $suite in
+  spaces) test_spaces ;;
+  upgrade) test_upgrade "$3" ;;
+  close) test_close ;;
+  *)
+    split_fixture
+    case $suite in
+      outline) test_outline "$left" "$right" ;;
+      overlay-feedback) test_overlay_feedback "$left" "$keys" ;;
+      dialogs) test_dialogs "$left" "$right" ;;
+      keyboard-only) test_keyboard "$left" "$right" ;;
+      *) fail "Unknown suite: $suite" ;;
+    esac ;;
+esac
+closed
+if [[ $suite == upgrade && -n $3 ]]; then
+  # Only the explicitly activated legacy copy writes its own claims.
+  jq -e --slurpfile before "$root/original-keys.json" '
+    del(.["mod:whistle"]) == $before[0] and
+    (.["mod:whistle"] | to_entries | all(.value == ("whistle.key-" + .key)))' "$keys" >/dev/null
+else
+  cmp "$keys" "$root/original-keys.json"
+fi
+exec {input_fd}>&-
+wait "$driver_pid"
+stop_desktop
+trap - ERR
+[[ ! -e $root/unexpected-helper ]] || fail "Unexpected helper: $(<"$root/unexpected-helper")"
+echo "PASS: $suite"
