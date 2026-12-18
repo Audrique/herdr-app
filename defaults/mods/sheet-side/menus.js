@@ -1,5 +1,5 @@
 import { div, svg } from "gpui-kit";
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   closeOverlay,
@@ -248,6 +248,8 @@ export class SidebarMenu {
             this.colors = false;
             this.colorAt = -1;
           } else closeOverlay(props().overlay);
+        } else if (this.colorAt >= 0 && (key === "row-start" || key === "row-end")) {
+          this.colorAt = listIndex(this.colorAt, key, PALETTE.length);
         } else if (key === "up" || key === "down") {
           const next = listIndex(this.at, key, menu.length);
           if (this.colors && this.colorAt < 0 && (key === "down" ? menu[this.at] : menu[next])?.label === "Color") {
@@ -257,6 +259,10 @@ export class SidebarMenu {
             if (this.colorAt < 0 || key === "down") this.at = next;
             this.colorAt = -1;
           }
+          this.scroll?.scroll_to_item(this.at);
+        } else if (listMotion(key)) {
+          this.colorAt = -1;
+          this.at = listIndex(this.at, key, menu.length);
           this.scroll?.scroll_to_item(this.at);
         } else if (this.colors && menu[this.at]?.label === "Color" && (key === "left" || key === "right")) {
           this.colorAt = Math.max(0, Math.min(PALETTE.length - 1, this.colorAt + (key === "right" ? 1 : -1)));

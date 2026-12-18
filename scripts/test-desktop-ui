@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-suites=(outline overlay-feedback dialogs keyboard-only close spaces upgrade)
+suites=(outline overlay-feedback dialogs keyboard-only close targets spaces first-session upgrade)
 requested=()
 legacy=''
 keep=no
@@ -18,10 +18,11 @@ for arg; do
     --help|-h)
       echo 'Usage: scripts/test-desktop-ui [--keep-shots] [--SUITE ...]'
       echo "Suites (default: all): ${suites[*]}"
+      echo 'Interaction failures keep screenshots and state automatically. Use --keep-shots to keep successful runs too.'
       echo 'Optional: --legacy-whistle=DIR runs upgrade with a trusted, unpacked pair (executes JS).'
       echo 'Needs the debug build, hc, Xvfb, xauth, Python Xlib and ImageMagick; spaces also needs Git, wt and nvim.'
       exit 0 ;;
-    --outline|--overlay-feedback|--dialogs|--keyboard-only|--close|--spaces|--upgrade) requested+=("${arg#--}") ;;
+    --outline|--overlay-feedback|--dialogs|--keyboard-only|--close|--targets|--spaces|--first-session|--upgrade) requested+=("${arg#--}") ;;
     *) echo "Unknown option: $arg (see --help)" >&2; exit 2 ;;
   esac
 done

@@ -19,6 +19,14 @@ test_overlay_feedback() {
   capture palette-first
   key j
   capture palette-next
+  key shift+g
+  capture palette-last
+  key g g
+  capture palette-top
+  key '$'
+  capture palette-end
+  key 0
+  capture palette-start
   key i
   text zzzzzzzzzzzzzz
   key ctrl+space j Return ctrl+shift+v ctrl+v
@@ -39,6 +47,15 @@ test_overlay_feedback() {
   text terminal.paste_image
   key Return
   opened help
+  key ctrl+space shift+g
+  capture help-last
+  # Editing a long list resets selection to the top, even if it still scrolls.
+  key i
+  text e
+  key ctrl+space
+  capture help-filtered
+  key g g
+  capture help-first
   key Escape
   check_closed
 
@@ -49,11 +66,20 @@ test_overlay_feedback() {
   capture picker-type
   key ctrl+space j
   capture picker-row
+  key i
+  text no-such-tab
+  key Return
+  capture picker-empty-type
+  status '.overlays == ["picker"]'
+  key ctrl+space shift+g g g Return
+  capture picker-empty-normal
+  status '.overlays == ["picker"]'
+  app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
   key Escape
   check_closed
   key x
   opened confirm
-  key h i ctrl+shift+v ctrl+v
+  key 0 i ctrl+shift+v ctrl+v
   capture confirm-cancel
   key Return
   check_closed
@@ -62,7 +88,7 @@ test_overlay_feedback() {
   capture find-type
   key ctrl+space l ctrl+v ctrl+shift+v
   capture find-arrow
-  key h i
+  key shift+g g g i
   capture find-edit
   key Escape
   sleep .25

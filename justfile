@@ -98,6 +98,12 @@ dev: build
 smoke: build
     scripts/smoke
 
+# Rebuild and run isolated Desktop regressions (e.g. just test-ui --first-session).
+[linux]
+[positional-arguments]
+test-ui *args: build
+    scripts/test-desktop-ui "$@"
+
 # Vendored gpui-base unit tests (Linux only; CI runs this on Linux alongside herdr-shell).
 [linux]
 test-base *args:

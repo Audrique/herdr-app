@@ -1,6 +1,56 @@
 # shellcheck shell=bash
 # Sourced by scripts/desktop-ui/run.sh.
 
+# Native shortcuts take a different input path than Whistle's h/j/k/l. A
+# stationary pointer must not keep targeting the previous row after either.
+test_targets() {
+  local left=$1 right=$2 first other second original left_term right_term
+  first=$(app status | jq -er .space)
+  original=$(app status | jq -er .tab)
+  left_term=$(app ls | jq -er --arg p "$left" '.spaces[].tabs[].terminals[] | select(.pane==$p).terminal')
+  right_term=$(app ls | jq -er --arg p "$right" '.spaces[].tabs[].terminals[] | select(.pane==$p).terminal')
+  key ctrl+space p
+  move 450 250
+  key alt+l
+  await selected "$right"
+  key x
+  opened confirm
+  key Return
+  closed
+  await selected "$left"
+  await ended "$right_term"
+  live "$left_term"
+
+  second=$(action tab.new --name Two --argv '["bash","--norc"]' | jq -er .tab)
+  await status ".tab == \"$second\""
+  key t
+  move 463 26
+  await shared_state ".\"nix-whistle.tab-hover\" == \"$second\""
+  key ctrl+1
+  await status ".tab == \"$original\""
+  key shift+t r
+  opened prompt
+  key ctrl+a
+  text Chosen
+  key Return
+  closed
+  app ls | jq -e --arg id "$original" 'any(.spaces[].tabs[]; .id == $id and .name == "Chosen")' >/dev/null
+
+  other=$(action space.new --name Other --folder "$HOME" --argv '["bash","--norc"]' | jq -er .space)
+  await status ".space == \"$other\""
+  key s
+  move 90 117
+  await shared_state ".\"nix-whistle.space-hover\" == \"$first\""
+  key alt+1 alt+2
+  await status ".space == \"$other\""
+  key x
+  opened confirm
+  key Return
+  closed
+  await status ".space == \"$first\""
+  live "$left_term"
+}
+
 test_close() {
   prompt() {
     key "$@"

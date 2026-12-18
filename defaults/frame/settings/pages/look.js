@@ -1,6 +1,6 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup, ScrollHandle } from "gpui-base";
-import { dialogOutline, listIndex } from "../dialog-keys.js";
+import { dialogOutline, listIndex, listMotion } from "../dialog-keys.js";
 import {
   run,
   theme,
@@ -39,6 +39,7 @@ export const lookPage = {
     this.fontInput.on("change", (_e, cx) => {
       this.filter = this.fontInput.value();
       this.fontAt = 0;
+      this.fontScroll.scroll_to_item(0);
       cx.notify();
     });
     this.fontAt = 0;
@@ -467,6 +468,7 @@ export const lookPage = {
         this.fontAt = 0;
         this.fontInput.set_value("");
         if (this.picking) {
+          this.fontScroll.scroll_to_item(0);
           this.keys.field = "font";
           this.fontInput.focus();
           cx.notify();
@@ -496,7 +498,7 @@ export const lookPage = {
     const options = q ? matches : [null, ...matches];
     this.fontKey = (key, cx) => {
       if (key === "enter" && !this.keys.typing && this.fontAt < options.length) return choose(options[this.fontAt], cx);
-      if (key !== "up" && key !== "down") return;
+      if (!listMotion(key)) return;
       this.fontAt = listIndex(this.fontAt, key, options.length);
       this.fontScroll.scroll_to_item(this.fontAt);
       cx.notify();

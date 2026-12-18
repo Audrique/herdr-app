@@ -1,6 +1,112 @@
 # shellcheck shell=bash
 # Sourced by scripts/desktop-ui/run.sh.
 
+# A fresh home has no launcher, tabs or terminals. Exercise the user path
+# before any scripted space.new call, including an unavailable project folder.
+# shellcheck disable=SC2088
+test_first_session() {
+  local pane tab other
+  shot first-welcome
+  key Escape
+  closed
+  await shared_state '."frame.welcomed" == "skipped"'
+  shot empty-type
+  key ctrl+space
+  await shared_state '.whistle.mode == "whistle"'
+  shot empty-whistle
+  # With nothing to undo the outline is on Close; Enter must dismiss it.
+  key ctrl+shift+z
+  opened frame-history
+  shot empty-history
+  key Return
+  closed
+  key shift+s n
+  opened nix-space-create
+  sleep .3
+  text Other
+  key Return
+  text '~/'
+  key ctrl+space shift+g Return
+  closed
+  key shift+s n
+  opened nix-space-create
+  sleep .3
+  text Sample
+  key Return
+  text '~/sample'
+  # G reaches Create. 0 selects Cancel and $ selects Create again.
+  key ctrl+space shift+g 0 '$' Return
+  closed
+  jq -e '.[1].name == "Sample" and .[1].startup == null and .[1].tabs == null' "$HERDR_APP_HOME/spaces.json" >/dev/null
+  key s n
+  opened nix-space-session
+  sleep .3
+  shot first-session
+  key Return
+  await status '.focused_pane == null and .overlays == ["toast"]'
+  shot missing-folder
+  closed
+  # Retry must never pick the first Space or the active session's startup plan.
+  shared_state ".\"nix-whistle.project\" == \"$HOME/sample\""
+  key e
+  opened nix-space-edit
+  sleep .3
+  key Escape Escape
+  closed
+  key ctrl+shift+n
+  await status '.focused_pane != null'
+  other=$(app status | jq -er .space)
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,0]'
+  jq -e 'length == 2' "$HERDR_APP_HOME/spaces.json" >/dev/null
+  key s shift+g n
+  opened nix-space-session
+  sleep .3
+  key Return
+  await status '.overlays == ["toast"]'
+  closed
+  shared_state ".\"nix-whistle.project\" == \"$HOME/sample\""
+  mkdir "$HOME/sample"
+  key n
+  opened nix-space-session
+  sleep .3
+  key Return
+  closed
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,1]'
+  app ls | jq -e --arg folder "$HOME/sample" 'any(.spaces[]; .active and .name == "Sample-1" and .folder == $folder and (.tabs | length) == 1)' >/dev/null
+  await shared_state '."nix-whistle.project" == null'
+  key s g g l h
+  await shared_state '.whistle.field == "spaces" and ."nix-whistle.project" == null'
+  pane=$(app status | jq -er .focused_pane)
+  tab=$(app status | jq -er .tab)
+  key p
+  await whistle_pane "$pane"
+  shot first-pane
+  check_pixels outlines
+  key t n
+  await status ".tab != null and .tab != \"$tab\""
+  pane=$(app status | jq -er .focused_pane)
+  key p n
+  await status ".focused_pane != null and .focused_pane != \"$pane\""
+  app ls | jq -e 'any(.spaces[]; .active and (.tabs | map(.terminals | length)) == [1,2])' >/dev/null
+
+  # Closing the only remaining session should outline its own saved header.
+  action space.close --id "$other" --confirmed true >/dev/null
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,1]'
+  key s x
+  opened confirm
+  key Return
+  closed
+  await status '.focused_pane == null'
+  await shared_state ".\"nix-whistle.project\" == \"$HOME/sample\""
+
+  # Don't imply a retry is harmless when the first startup command is already live.
+  local failure
+  failure=$(action space.new --name Partial --folder "$HOME/sample" --project "$HOME/sample" \
+    --tabs '[{"panes":[[],["/no-such-desktop-test-program"]]},{"panes":[[]]}]' 2>&1 || true)
+  [[ $failure == *'Session started'*'tab 1, pane 2'* ]]
+  app ls | jq -e 'any(.spaces[]; .name == "Partial" and (.tabs | map(.terminals | length)) == [1])' >/dev/null
+}
+
 prepare_spaces() {
   mkdir -p "$HOME"/{dotfiles,website,notes}
   git init -q -b main "$HOME/website"
@@ -173,6 +279,8 @@ test_spaces() {
   click 790 610 # Cancel at zoom 1
   await status ".overlays == [] and .space == \"$last\" and .errors == []"
   cmp "$TMPDIR/before-cancel.json" "$HOME/spaces.json"
+  # Wait for the exposed sidebar to paint before sending the only motion event.
+  shot after-pointer-cancel
 
   # Keyboard navigation wins even if the pointer stays over another row.
   hover_row 90 "$HOME/dotfiles"

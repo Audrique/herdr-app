@@ -39,8 +39,10 @@ async function launchSession(project, name, review) {
   const root = directory(project?.folder);
   const tabs = project && startupTabs(project);
   const folder = project?.worktree ? await createWorktree(root, name, project.base, review) : root;
+  // run() only queues the launch. Keep the requested header for Edit and retry
+  // until the sidebar sees the new session, including launches from hover.
+  setShared("nix-whistle.project", root);
   run("space.new", folder ? { name, folder, project: root, machine: "", ...(tabs && { tabs }) } : { name });
-  setShared("nix-whistle.project", null);
 }
 
 function logo(agent) {
@@ -229,8 +231,8 @@ export default class ProjectDialog extends View {
       else if (key === "left") this.move(this.field, cx);
       else this.menu.at = listIndex(at, key, choices.length);
     } else if (key === "enter") this.activate(this.field, cx);
-    else if (this.field === "worktree" && (key === "left" || key === "right"))
-      this.select("worktree", key === "right", cx);
+    else if (this.field === "worktree" && ["left", "right", "row-start", "row-end"].includes(key))
+      this.select("worktree", key === "right" || key === "row-end", cx);
     else {
       const rows = this.review ? [["back", "approve"]] : [...this.fields().map((field) => [field]), ["cancel", "save"]];
       const next = neighbor(rows, this.field, key);
@@ -365,7 +367,12 @@ export default class ProjectDialog extends View {
             .child(this.original.folder || this.original.name),
         );
       if (this.session && current)
-        body.child(div().text_color(t.muted).truncate().child(`${current.name} · ${current.folder}`));
+        body.child(
+          div()
+            .text_color(t.muted)
+            .truncate()
+            .child(`${current.name} · ${directory(current.folder)}`),
+        );
       const fields = this.fields();
       const at = fields.indexOf(this.field);
       if (at >= 0)

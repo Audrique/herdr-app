@@ -31,6 +31,9 @@ class Element {
   }
 }
 const source = await readFile(new URL("../defaults/mods/tabs/main.js", import.meta.url), "utf8");
+const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+  .replace(/^import [^;]+;/gm, "")
+  .replace(/^export /gm, "");
 const element = () => new Element();
 const commands: string[] = [];
 const store: Record<string, string> = {};
@@ -168,7 +171,9 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
   };
   const Menu = new Function(
     ...Object.keys(globals),
-    menuSource.replace(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
+    dialog +
+      "\n" +
+      menuSource.replace(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
   )(...Object.values(globals));
   const menu = new Menu();
   menu.keys = {
@@ -230,6 +235,23 @@ test("a shell's title never replaces its tab's name", () => {
 
 const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
 
+test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {
+  const ids = ["a", "b", "c", "d"];
+  for (const [remaining, expected] of [
+    [["b", "c", "d"], "c"],
+    [["a", "b"], "b"],
+  ] as const) {
+    const sheet = sheetTabs(ids, ids);
+    const press = (root: Element, key: string) =>
+      (root.calls.on_key_down[0] as (event: { key: string }, cx: unknown) => void)({ key }, sheet.cx);
+    const root = sheet.render();
+    press(root, "down");
+    press(root, "down");
+    press(sheet.render([...remaining]), "enter");
+    expect(sheet.picked).toEqual([expected]);
+  }
+});
+
 function sheetTabs(tabIds: string[], hidden?: string[]) {
   let ids = tabIds;
   const viewport = { width: 0, x: 0 };
@@ -263,7 +285,9 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
   };
   const SheetTabs = new Function(
     ...Object.keys(globals),
-    sheetSource.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+    dialog +
+      "\n" +
+      sheetSource.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
   )(...Object.values(globals));
   const view = new SheetTabs();
   const pending = new Set<() => void>();

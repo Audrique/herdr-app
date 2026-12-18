@@ -13,9 +13,11 @@ state, user action and observable result, then choose the smallest check:
 - **Startup or terminal integration:** run `just smoke`. [The smoke script](../../../scripts/smoke)
   checks the active tab and pane, Core output, PNG capture and window errors.
   A valid PNG does not prove the pixels are correct.
-- **Whistle, Spaces, popups, outlines, upgrades and closes:** after `just build`,
-  use [scripts/test-desktop-ui](../../../scripts/test-desktop-ui) in the dev shell.
-  [Select the relevant suites](../../../DEVELOPMENT.md#desktop-interaction-tests).
+- **Whistle, Spaces, popups, outlines, upgrades and closes:** run `just test-ui`
+  in the dev shell. It rebuilds before running [scripts/test-desktop-ui](../../../scripts/test-desktop-ui).
+  [Select the relevant suites](../../../DEVELOPMENT.md#desktop-interaction-tests),
+  e.g. `just test-ui --first-session --overlay-feedback`. On failure, inspect
+  the reported scenario line and saved PNG, status and Whistle snapshots.
   The private Xvfb driver verifies its server and window before sending input;
   don't redirect it to a desktop display.
 - **Other appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).

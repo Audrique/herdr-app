@@ -65,14 +65,27 @@ await() {
 }
 failed() {
   trap - ERR
-  echo "FAIL: $suite at ${BASH_SOURCE[1]}:${BASH_LINENO[0]}: $1" >&2
+  # A failed jq predicate often points to status(), not the scenario that called it.
+  echo "FAIL: $suite: $1" >&2
+  local i
+  for ((i = 1; i < ${#FUNCNAME[@]}; i++)); do
+    echo "  ${FUNCNAME[i]} at ${BASH_SOURCE[i]}:${BASH_LINENO[i-1]}" >&2
+  done
+  if [[ $evidence == "$root/shots" ]]; then
+    local saved
+    saved=$(mktemp -d "/var/tmp/herdr-ui-$suite-XXXXXXXXXX")
+    cp -R "$evidence/." "$saved/" || true
+    evidence=$saved
+    echo "Screenshots and snapshots: $evidence" >&2
+  fi
   if [[ -n ${left:-} && ! -f $HOME/left.input ]]; then
     core read t1 >&2 || true
   fi
   if [[ -s $root/unexpected-helper ]]; then echo "Unexpected helper: $(<"$root/unexpected-helper")" >&2; fi
-  app status >&2 || true
-  jq '.whistle' "$HERDR_APP_HOME/shared.json" >&2 || true
-  if [[ $evidence != "$root/shots" ]]; then app shot "$evidence/failure.png" || true; fi
+  app status | tee "$evidence/failure.status.json" >&2 || true
+  jq '.whistle' "$HERDR_APP_HOME/shared.json" | tee "$evidence/failure.whistle.json" >&2 || true
+  jq 'with_entries(select(.key | startswith("nix-whistle.")))' "$HERDR_APP_HOME/shared.json" >"$evidence/failure.navigation.json" || true
+  app shot "$evidence/failure.png" >/dev/null || true
   exit 1
 }
 shot() {
@@ -131,7 +144,9 @@ split_fixture() {
 
 # Pin the logical client area before the server maps the window (src/place.rs).
 printf '%s\n' '{"state":"windowed","bounds":[0,0,1280,800]}' >"$HERDR_APP_HOME/window.json"
-printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"
+if [[ $suite != first-session ]]; then
+  printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"
+fi
 printf '%s\n' '{"appearance":"dark","zoom":1,"telemetry":false}' >"$HERDR_APP_HOME/settings.json"
 # Skipping Welcome makes this look like an upgrade; suppress What's New too.
 version=$(app --version)
@@ -169,7 +184,8 @@ xauth add "$DISPLAY" . "$cookie"
 start_desktop() {
   "$bin" >>"$root/app.log" 2>&1 </dev/null &
   app_pid=$!
-  await status '.layout == "main" and .zoom == 1 and .overlays == []'
+  await status '.layout == "main" and .zoom == 1'
+  if [[ $suite == first-session ]]; then opened frame-welcome; else closed; fi
   await shared_state '.whistle.mode == "type" and .whistle.inert == null and ."whistle.config".problems == []'
 }
 stop_desktop() {
@@ -197,6 +213,7 @@ input_fd=${INPUT[1]}
 input_ready
 case $suite in
   spaces) test_spaces ;;
+  first-session) test_first_session ;;
   upgrade) test_upgrade "$3" ;;
   close) test_close ;;
   *)
@@ -206,6 +223,7 @@ case $suite in
       overlay-feedback) test_overlay_feedback "$left" "$keys" ;;
       dialogs) test_dialogs "$left" "$right" ;;
       keyboard-only) test_keyboard "$left" "$right" ;;
+      targets) test_targets "$left" "$right" ;;
       *) fail "Unknown suite: $suite" ;;
     esac ;;
 esac

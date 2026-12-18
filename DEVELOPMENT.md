@@ -52,7 +52,9 @@ Both build first, clear inherited Core routing, and use a unique `/var/tmp`
 directory for HOME, XDG data, sockets and app settings, plus a new Core
 session. **Closing the dev window or pressing Ctrl-C discards the session and
 its local terminals.** Don't do durable work there. This isolates app state,
-not the filesystem, network or credentials in your environment. The dev
+not the filesystem, network or credentials in your environment. In a dev Space, `~/` points to that temporary home, not your usual one.
+Use `~` for a disposable shell, or an existing absolute directory if you intend
+to work there. Files in an outside directory are **not** disposable. The dev
 window uses your real display. Never automate input on it. SIGKILL or a host
 crash can prevent cleanup; do not use an unscoped `hc server stop`.
 
@@ -76,15 +78,18 @@ followed by `just smoke` rebuilds both without touching installed mods.
 From the Linux dev shell, with `hc` on PATH, run:
 
 ```sh
-just build
-scripts/test-desktop-ui                       # all seven suites
-scripts/test-desktop-ui --dialogs --keep-shots # or select suites and retain evidence
+just test-ui                              # rebuild and run all nine suites
+just test-ui --first-session              # Welcome through the first split
+just test-ui --dialogs --keep-shots       # retain evidence even on success
 ```
 
 Each suite starts its own authenticated Xvfb display, app home and Core. The
 keyboard and pointer driver checks the X server and window PIDs before input.
-No physical display or inherited app routing is used. Retained screenshots and
-snapshots go to a new directory under `/var/tmp`; delete it when done. The
+No physical display or inherited app routing is used. On an interaction failure,
+the driver prints the scenario's file and line, saves the last screenshots,
+window status and Whistle state under `/var/tmp` and prints the path. Delete
+that directory when done. For a test-script-only change, `scripts/test-desktop-ui`
+accepts the same options and skips the rebuild. The
 Spaces suite also requires a recent external `wt` with JSON approvals and hook
 inspection. It uses a temporary Git repository, not your project's hooks.
 

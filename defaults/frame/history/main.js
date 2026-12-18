@@ -46,8 +46,8 @@ export default class History extends View {
         );
     return this.keys
       .bind(v_flex().id("history"), (key, cx) => {
+        if (key === "enter") return selected ? undo(selected.id) : closeOverlay(overlay);
         if (!selected) return;
-        if (key === "enter") return undo(available[this.at].id);
         this.at = listIndex(this.at, key, available.length);
         this.scroll.scroll_to_item(rows.indexOf(available[this.at]));
         cx.notify();

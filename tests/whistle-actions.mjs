@@ -57,6 +57,16 @@ for (const key of ["gg", "0", "^", "G", "$"]) {
   assert.deepEqual(runs("tabs", key, tabs), [{ run: "tab.select", args: { id: first ? "a" : "b" } }]);
   assert.deepEqual(runs("utilities", key), [{ run: `sheet-tabs.keynav-${first ? "first" : "last"}`, args: {} }]);
 }
+// Entering from the left edge of an active pane must not revive another header.
+for (const folded of [false, true]) {
+  const out = step({ ...start(), mode: "whistle", field: "main" }, { key: "h" }, {
+    ...world, project: "/old", paneNavigation: { pane: "p", edges: { left: true } },
+    foldedProjects: folded ? ["/project"] : [],
+    spaceGroups: [{ path: "/old", sessions: [] }, ...world.spaceGroups],
+  });
+  assert.equal(out.model.field, "spaces");
+  assert.equal(out.effects.find(e => e.setShared === "nix-whistle.project")?.value, folded ? "/project" : null);
+}
 assert.deepEqual(runs("tabs", "g"), []);
 assert.deepEqual(runs("tabs", "G", { spaces: [] }), []);
 assert.deepEqual(runs("agents", "ggG"), [

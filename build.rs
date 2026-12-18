@@ -53,7 +53,6 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     };
     let dialogs: &[&str] = match folder {
         "defaults/mods" => {
-            alias("sheet-tabs", "field-outline.js", "shared/field-outline.js");
             alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");
             alias("sheet-side", "projects.js", "shared/projects.js");
             &[
@@ -67,6 +66,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
                 "picker",
                 "prompt",
                 "sheet-side",
+                "sheet-tabs",
                 "worktree",
             ]
         }

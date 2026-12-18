@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { theme, settings, updates, props, run, closeOverlay, nextCommand, window } from "herdr";
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { MONO, palette, ui } from "./ui.js";
 import { store } from "./store.js";
 import { lookPage } from "./pages/look.js";
@@ -102,7 +102,7 @@ export default class Settings extends View {
     if (this.picking === "wsl") return;
     if (this.picking) return this.fontKey?.(key, cx);
     if (this.machineEdit) return this.machineKey(key, cx);
-    if (key !== "up" && key !== "down") return;
+    if (!listMotion(key)) return;
     const options = sections();
     const at = options.findIndex((option) => option.id === this.section);
     const next = options[listIndex(at, key, options.length)].id;

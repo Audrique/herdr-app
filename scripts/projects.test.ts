@@ -8,6 +8,47 @@ async function load(file: string, names: string[], host: Record<string, unknown>
   return new Function(...Object.keys(host), `${body}\nreturn {${names.join(",")}};`)(...Object.values(host));
 }
 
+test("popup jumps are local to Normal, visible rows and the current set of controls", async () => {
+  const { DialogKeys, listIndex, neighbor } = await load("dialog-keys", ["DialogKeys", "listIndex", "neighbor"], {
+    shared: (key: string) => (key === "layout" ? "main" : { sticky: true, enabled: true }),
+  });
+  const rows = [["name"], ["folder"], ["cancel", "save"]];
+  const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, notify() {} };
+  function dialog() {
+    const keys = new DialogKeys(cx, "folder");
+    const root = {
+      track_focus() {
+        return this;
+      },
+      when() {
+        return this;
+      },
+      on_key_down: (fn: Function) => fn,
+    };
+    const press = keys.bind(root, (key: string) => {
+      keys.field = neighbor(rows, keys.field, key);
+    });
+    return (key: string, extra = {}) => {
+      press({ key, ...extra }, cx);
+      return keys.field;
+    };
+  }
+  const a = dialog(),
+    b = dialog();
+  expect(a("g")).toBe("folder");
+  expect(a("g", { is_held: true })).toBe("folder");
+  expect(b("g")).toBe("folder");
+  expect(a("g")).toBe("name");
+  expect(b("j")).toBe("save");
+  expect(b("g")).toBe("save");
+  expect(b("0")).toBe("cancel");
+  expect(b("4", { key_char: "$", modifiers: { shift: true } })).toBe("save");
+  expect(a("g", { key_char: "G", modifiers: { shift: true } })).toBe("save");
+  expect(listIndex(1, "last", 3)).toBe(2);
+  expect(listIndex(1, "first", 3)).toBe(0);
+  expect(listIndex(0, "last", 0)).toBe(0);
+});
+
 const projects = await load("projects", ["validate", "startupTabs", "groupSessions"], {
   home: () => "/home/test",
   shared: (key: string) => (key === "nix-whistle.folded-projects" ? ["/home/test/app"] : null),

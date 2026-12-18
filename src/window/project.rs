@@ -17,6 +17,21 @@ pub(super) struct ProjectStartup {
     pub reply: Option<Value>,
     folder: String,
     tabs: VecDeque<StartupTab>,
+    pub position: (usize, usize),
+}
+
+/// Only probe on a failed local launch, off the window thread. Never substitute
+/// another folder: a saved command must run in the directory the user chose.
+pub(super) fn folder_error(folder: &str) -> Option<String> {
+    let reason = match std::fs::metadata(folder) {
+        Ok(info) if info.is_dir() => return None,
+        Ok(_) => "Not a directory",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "Folder not found",
+        Err(_) => "Cannot access folder",
+    };
+    Some(format!(
+        "{reason}: {folder}. Edit the Space to use an existing folder."
+    ))
 }
 
 fn parse_tabs(value: &Value) -> Result<VecDeque<StartupTab>, String> {
@@ -69,6 +84,7 @@ impl ProjectStartup {
             folder,
             tabs,
             reply: None,
+            position: (1, 1),
         }))
     }
 
@@ -83,6 +99,7 @@ impl ProjectStartup {
             return Ok(None);
         };
         if let Some(argv) = current.panes.pop_front() {
+            self.position.1 += 1;
             let axis = if current.split.as_deref() == Some("down") {
                 Axis::Column
             } else {
@@ -102,6 +119,7 @@ impl ProjectStartup {
         let Some(tab) = self.tabs.front_mut() else {
             return Ok(None);
         };
+        self.position = (self.position.0 + 1, 1);
         let mut launch = app.prepare_tab(
             Some(space.to_owned()),
             &tab.name,
@@ -114,6 +132,17 @@ impl ProjectStartup {
         launch.argv = tab.panes.pop_front();
         Ok(Some(launch))
     }
+}
+
+#[test]
+fn a_missing_folder_is_not_a_missing_shell() {
+    let dir = std::env::temp_dir();
+    assert_eq!(folder_error(dir.to_str().unwrap()), None);
+    let missing = dir.join(format!("herdr-missing-{}", std::process::id()));
+    let path = missing.to_str().unwrap();
+    let message = folder_error(path).unwrap();
+    assert!(message.contains("Folder not found") && message.contains(path));
+    assert!(folder_error(file!()).unwrap().contains("Not a directory"));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 // a tab, Esc to leave. Last rows: new work (a tab here, a space on this
 // computer or on each connected machine).
 
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -67,7 +67,7 @@ function spaceAvatar(name) {
 export default class Picker extends View {
   init(_props, cx) {
     this.filter = "";
-    this.input = InputState.new({ placeholder: "Go to a tab, space or agent…" });
+    this.input = InputState.new({ placeholder: "Go to a tab, session or agent…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
       this.at = this.filter
@@ -140,6 +140,8 @@ export default class Picker extends View {
       out.push({ kind: "earlier", count: quiet.length });
       if (this.showEarlier || f) quiet.forEach(add);
     }
+    // A search is for existing work. Enter on a miss must not start a shell.
+    if (f) return out;
     out.push({ kind: "new" });
     out.push({ kind: "space", machine: null });
     for (const m of this.machines) out.push({ kind: "space", machine: m });
@@ -183,7 +185,7 @@ export default class Picker extends View {
         0,
         pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active),
       );
-    this.at = Math.min(this.at, pickable.length - 1);
+    this.at = Math.min(this.at, Math.max(0, pickable.length - 1));
     const sel = pickable[this.at];
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
@@ -256,11 +258,11 @@ export default class Picker extends View {
           .when(r === sel, (el) => el.bg(t.hover).text_color(t.foreground))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.go(r, cx))
-          .child(`earlier: ${r.count} quiet space${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
+          .child(`earlier: ${r.count} quiet session${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
       }
       const on = r === sel;
       if (r.kind === "new" || r.kind === "space") {
-        const label = r.kind === "new" ? "new tab" : r.machine ? `new space on ${r.machine}` : "new space";
+        const label = r.kind === "new" ? "new tab" : r.machine ? `new session on ${r.machine}` : "new session";
         return h_flex()
           .id(r.kind === "new" ? "pk-new" : `pk-space-${r.machine ?? "here"}`)
           .mx(4)
@@ -318,7 +320,7 @@ export default class Picker extends View {
         if (k === "escape") return this.close();
         if (k === "enter" && !this.keys.typing) return this.go(pickable[this.at], cx);
         // Keep the picker's arrow-key wrap; Whistle j/k stop at the edge.
-        if (k === "down" || k === "up") {
+        if (listMotion(k)) {
           this.at =
             e?.key === k && pickable.length
               ? (this.at + (k === "down" ? 1 : -1) + pickable.length) % pickable.length
@@ -378,7 +380,8 @@ export default class Picker extends View {
             this.listHeight = size.height / settings().zoom;
             cx.notify();
           })
-          .h(Math.min(320, total))
+          .h(Math.min(320, total || 36))
+          .when(!pickable.length, (el) => el.child(div().id("pk-empty").p(8).text_color(t.muted).child("No matches")))
           .min_h(0)
           .mb(6)
           .when(fixed, (el) =>
