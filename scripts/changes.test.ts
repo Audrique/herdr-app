@@ -115,7 +115,6 @@ async function panel(
       "listIndex",
       "settings",
       "shared",
-      "run",
       "spaces",
       "panes",
       "focused",
@@ -129,16 +128,17 @@ async function panel(
     )(
       class {},
       { new: () => input },
-      Utility,
+      class extends Utility {
+        restoreFocus() {
+          commands.push("restoreFocus");
+          input.blur();
+        }
+      },
       scroll,
       scroll,
       listIndex,
       () => ({ font_size: 11 }),
       () => ({ mode: at.mode }),
-      (command: string) => {
-        commands.push(command);
-        if (command === "pane.focus") input.blur();
-      },
       () => [{ active: true, folder: at.cwd, machine: null }],
       () => [],
       () => ({ pane: "p1" }),
@@ -345,7 +345,7 @@ test("Changes yields to the draft, resumes the previous focus on Esc and clears 
   view.leaveEditor(cx);
   expect(nav.typing).toBe(false);
   expect(at.focus).toBe("terminal");
-  expect(commands).toEqual(["pane.focus"]);
+  expect(commands).toEqual(["restoreFocus"]);
   expect(view.expanded).toBe(true);
   expect(nav.inside).toBe(true);
   nav.inside = false; // Whistle's p jumps straight to the terminal.
@@ -359,7 +359,7 @@ test("Changes yields to the draft, resumes the previous focus on Esc and clears 
   view.clickPanel();
   expect(nav.inside).toBe(true);
   expect(at.focus).toBe("terminal");
-  expect(commands).toEqual(["pane.focus", "pane.focus"]);
+  expect(commands).toEqual(["restoreFocus", "restoreFocus"]);
 });
 
 test("Changes supports click selection, empty lists and opt-out copies without stealing navigation", async () => {

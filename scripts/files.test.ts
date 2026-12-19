@@ -153,6 +153,12 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
       back() {
         if (this.enabled && state.mode === "whistle") state.field = "panel";
       }
+      close() {
+        commands.push("close");
+      }
+      restoreFocus(editor: { blur(): void }) {
+        editor.blur();
+      }
       bindEditor(el: object) {
         return el;
       }
@@ -278,7 +284,7 @@ test("Files clicks select the row or preview; a failed preview stays navigable",
   expect(await h.key("down")).toEqual(["files-preview"]);
   expect(await h.click("files-back")).toEqual(["file-top.txt"]);
   await h.click("files-close");
-  expect(h.commands).toEqual(["sheet-tabs.utility-files"]);
+  expect(h.commands).toEqual(["close"]);
 });
 
 test("Files never captures TYPE or an unmanaged editor", async () => {

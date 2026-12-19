@@ -75,12 +75,15 @@ They share key normalization and local mode handling, not a blanket submit.
    new Core pane, public mod API or required registration for personal mods.
 3. Use `new Utility(id, cx, move)`, `frame` and `mark`. Enter from the frame
    **only selects**. Handle `left/right/up/down`, `first/last`, `pick`,
-   `type` and `cancel` locally. Stop at edges. Never send motions to a PTY.
-   Esc backs out one level; `p` returns to the terminal; `x` closes only the
-   selected open tool. Let Whistle and sheet-tabs own those last two actions.
+   `page-up/down`, `type` and `cancel` locally. Stop at edges. Never send
+   motions to a PTY. Esc backs out one level. Whistle routes `p` back to the
+   terminal and `x` to the selected open tool. Use `Utility.close()` for a
+   close button so a delayed click cannot toggle a replacement panel.
 4. Keep navigation separate from native focus. Editable controls must call
    `input(true/false)` on focus/blur, including clicks, and use `bindEditor`
-   and `normal()` to restore navigation on Esc or Ctrl+Space. While TYPE is
+   and `normal()` to restore navigation on Esc or Ctrl+Space. Use
+   `restoreFocus(editor)` for the native handoff. Calling `pane.focus`
+   directly would discard a temporary `terminal.show`. While TYPE is
    displayed, `hjkl` and `x` are text. Test popup return and hidden views.
 5. Don't launch helpers during checks or just by selecting the tool. Bound
    background work to its visible owner. Retire it on hide, switch or close.
