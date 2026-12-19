@@ -173,7 +173,7 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
       spaces: () => [],
       DialogKeys: class {
         field = "terminal";
-        bind(root: unknown) {
+        popup(root: unknown) {
           return root;
         }
         hint(fallback: string) {

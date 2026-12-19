@@ -2,7 +2,7 @@
 // dialog with props { title, detail, command: { name, args } }.
 // Enter confirms (runs the command), Esc cancels.
 
-import { DialogKeys, dialogOutline, neighbor } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
@@ -18,16 +18,10 @@ export default class Confirm extends View {
     run(p.command.name, p.command.args ?? {});
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     const p = props() ?? {};
-    const key = (key, cx) => {
-      if (key === "enter") {
-        if (this.keys.field === "yes") this.yes();
-        else closeOverlay(p.overlay);
-      } else if (key) this.keys.move(neighbor([["no", "yes"]], this.keys.field, key), cx);
-      cx.stop_propagation();
-    };
+    const cancel = () => closeOverlay(p.overlay);
     const button = (id, label, bg, fg, onClick) =>
       h_flex()
         .id(id)
@@ -45,7 +39,11 @@ export default class Confirm extends View {
         .on_click(onClick)
         .child(label);
     return this.keys
-      .bind(v_flex().id("confirm"), key)
+      .popup(v_flex().id("confirm"), {
+        rows: [["no", "yes"]],
+        activate: (field) => (field === "yes" ? this.yes() : cancel()),
+        cancel,
+      })
       .size_full()
       .min_h(0)
       .p(18)
@@ -79,7 +77,7 @@ export default class Confirm extends View {
           .justify_end()
           .gap(8)
           .text_size(12)
-          .child(button("no", "Cancel", t.raised, t.foreground, () => closeOverlay(props().overlay)))
+          .child(button("no", "Cancel", t.raised, t.foreground, cancel))
           .child(button("yes", "Confirm", t.solid, t.solid_foreground, () => this.yes())),
       );
   }

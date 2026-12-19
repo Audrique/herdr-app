@@ -272,7 +272,9 @@ view and mode.
   The Worktrunk approval screen starts on Back; **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,
   or shortcut help. In Go to, clear the search to see New tab and New session;
-  pressing **Enter** on an unmatched search does nothing. You can fold Earlier
+  pressing **Enter** on an unmatched search does nothing. If activity reorders
+  results, the same tab stays selected. If it disappears, move to a new result
+  before pressing **Enter** or **Ctrl+D**. You can fold Earlier
   while filtering; editing the query reveals matching rows again without
   changing the unfiltered fold. In terminal search, **j/k** step through matches and
   **h/l** move between the query, arrows and close button.

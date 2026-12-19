@@ -1,6 +1,6 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
@@ -192,10 +192,14 @@ export default class Agents extends View {
       closeOverlay(props().overlay);
     };
     return this.keys
-      .bind(v_flex().id("sort-menu"), (key, cx) => {
-        if (key === "enter") return choose(this.keys.field);
-        const at = SORTS.findIndex((s) => s.id === this.keys.field);
-        this.keys.move(SORTS[listIndex(at, key, SORTS.length)].id, cx);
+      .popup(v_flex().id("sort-menu"), {
+        list: {
+          count: SORTS.length,
+          index: () => SORTS.findIndex((s) => s.id === this.keys.field),
+          select: (at, cx) => this.keys.move(SORTS[at].id, cx),
+        },
+        activate: (at) => choose(SORTS[at].id),
+        cancel: () => closeOverlay(props().overlay),
       })
       .w_full()
       .p(5)

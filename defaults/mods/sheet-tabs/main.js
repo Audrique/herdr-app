@@ -18,7 +18,7 @@ import {
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { availableUtilities } from "./utilities.js";
-import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import {
   SIDEBAR,
   DEFAULT_SIDEBAR_WIDTH,
@@ -305,19 +305,19 @@ export default class Tabs extends View {
       run("tab.select", { id: tab.id });
     };
     const root = menu.keys
-      .bind(v_flex().id("hidden-tabs"), (key, cx, e) => {
-        if (key === "escape") close();
-        else if (listMotion(key)) {
-          menu.at =
-            e?.key === key
-              ? (menu.at + (key === "down" ? 1 : tabs.length - 1)) % tabs.length
-              : listIndex(menu.at, key, tabs.length);
-          menu.selected = tabs[menu.at].id;
-          menu.scroll.scroll_to_item(menu.at);
-        } else if (key === "enter") pick(tabs[menu.at]);
-        else return;
-        cx.stop_propagation();
-        cx.notify();
+      .popup(v_flex().id("hidden-tabs"), {
+        list: {
+          count: tabs.length,
+          index: () => menu.at,
+          wrapArrows: true,
+          select: (at) => {
+            menu.at = at;
+            menu.selected = tabs[at].id;
+            menu.scroll.scroll_to_item(at);
+          },
+        },
+        activate: (at) => pick(tabs[at]),
+        cancel: close,
       })
       .w_full()
       .min_h(0)

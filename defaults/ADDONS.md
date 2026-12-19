@@ -32,6 +32,32 @@ pane and a section header only folds. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/whistle-actions.mjs).
 
+## Popup interaction contract
+
+Use [DialogKeys.popup](shared/dialog-keys.js) for ordinary controls. Supply
+visible `rows` of field IDs or a `list` with `count`, a live `index()` and
+`select(at, cx)`. Supply `activate` and `cancel` separately. Native submit
+owns Enter while typing. Register inputs explicitly; `editable` can further
+restrict them while busy. Don't treat every rendered button as activatable.
+
+| Surface | Movement and activation |
+| --- | --- |
+| Rename, confirmation | Field rows; Tab traverses, Vim motion stops at the edge. Only Name is editable. |
+| Context menu, agent sort, New | List of enabled actions. New also supports explicit numbered shortcuts. |
+| Palette | List cursor independent of the input, with page-size jumps. |
+| Go to, More tabs | Vim motions clamp; only physical arrow keys wrap. |
+
+Use `reconcile` and `chosen` for a changing list whose index could redirect
+an action. `resetList` starts a new selection on intentional query edits.
+More tabs retains its own nearest-tab fallback for selection-only navigation.
+Test focus, key repeats, edge movement and invalidated choices in the
+[popup](../scripts/popup.test.ts) and [picker](../scripts/picker.test.ts) suites.
+
+The lower-level `bind` remains appropriate for nested forms, multi-page
+settings and history, busy worktree approval, scroll-only help or controls
+with deliberately restricted activation (Feedback Send is click-only).
+They share key normalization and local mode handling, not a blanket submit.
+
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and

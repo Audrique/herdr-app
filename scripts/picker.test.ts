@@ -30,6 +30,7 @@ const element = () => new Element();
 const commands: unknown[][] = [];
 let testSpaces: any[] = [];
 let closed = 0;
+let managed = false;
 const values: Record<string, any> = {
   View: class {},
   div: element,
@@ -52,7 +53,9 @@ const values: Record<string, any> = {
   theme: () => ({ hover: "hover", selected: "selected" }),
   settings: () => ({ zoom: 1.2 }),
   props: () => ({}),
-  shared: () => ({}),
+  shared: (key: string) => (key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : {}),
+  dialogMode: () => ({}),
+  renderDialogBadge: element,
   setShared() {},
   closeOverlay() {
     closed++;
@@ -78,7 +81,8 @@ const cx = {
   focus_handle: () => ({ focus() {} }),
   spawn() {},
 };
-function picker(machines = 12) {
+function picker(machines = 12, whistle = false) {
+  managed = whistle;
   testSpaces = [];
   closed = 0;
   const view = new Picker();
@@ -122,6 +126,78 @@ test("picker reveals keyboard selection in its measured, constrained list", () =
     expect(first.calls.top[0]).toBeGreaterThanOrEqual(0);
     expect(first.calls.bottom[0]).toBeGreaterThanOrEqual(0);
   }
+});
+
+test("picker: Type keeps text and native submit; only physical arrows wrap in Normal", () => {
+  const view = picker(1, true);
+  commands.length = 0;
+  const key = (key: string, extra = {}) => view.render().calls.on_key_down[0]({ key, ...extra }, cx);
+  for (const k of ["j", "g", "g", "$", "enter"]) key(k);
+  expect(view.at).toBe(0);
+  expect(commands).toEqual([]);
+  key("up");
+  expect(view.at).toBe(2);
+  expect(view.keys.typing).toBe(true);
+  view.keys.move("filter", cx);
+  key("j");
+  expect(view.at).toBe(2);
+  key("down");
+  key("k");
+  expect(view.at).toBe(0);
+  key("g", { modifiers: { shift: true } });
+  key("enter", { is_held: true });
+  expect(commands).toEqual([]);
+  key("enter");
+  expect(commands).toEqual([["space.new", { machine: "machine-0" }]]);
+});
+
+test("picker: status changes cannot redirect activation or close to the replacement at the old index", () => {
+  for (const action of ["submit", "enter", "close"]) {
+    const view = picker(0, true);
+    commands.length = 0;
+    const space = (id: string, status = "working") => ({ id, status, name: id, tabs: [{ id, name: id }] });
+    testSpaces = [space("one"), space("two")];
+    if (action !== "submit") view.keys.move("filter", cx);
+    view.render();
+    testSpaces = [space("one"), space("two", "blocked")];
+    const key = view.render().calls.on_key_down[0];
+    expect(view.at).toBe(1);
+    if (action === "submit") view.input.handlers.submit({}, cx);
+    else if (action === "enter") key({ key: "enter" }, cx);
+    else key({ key: "d", modifiers: { control: true } }, cx);
+    expect(commands).toEqual([[action === "close" ? "tab.close" : "tab.select", { id: "one" }]]);
+  }
+});
+
+test("picker: losing a result cannot select or create something else until the cursor moves", () => {
+  const view = picker(0, true);
+  commands.length = 0;
+  testSpaces = [{ id: "s", name: "s", status: "working", tabs: [{ id: "t", name: "t" }] }];
+  const before = view.render();
+  testSpaces = [];
+  before.calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+  view.input.handlers.submit({}, cx);
+  view.render();
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([]);
+  expect(closed).toBe(0);
+  view.render().calls.on_key_down[0]({ key: "down" }, cx);
+  view.input.handlers.submit({}, cx);
+  expect(commands).toEqual([["tab.new"]]);
+});
+
+test("picker: Ctrl+D is local to tab results and never closes a creation row", () => {
+  const view = picker(0);
+  testSpaces = [{ id: "s", name: "s", status: "working", tabs: [{ id: "t", name: "t" }] }];
+  commands.length = 0;
+  const close = () => view.render().calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+  view.render().calls.on_key_down[0]({ key: "down" }, cx);
+  close();
+  expect(closed).toBe(0);
+  view.render().calls.on_key_down[0]({ key: "up" }, cx);
+  close();
+  expect(closed).toBe(1);
+  expect(commands).toEqual([["tab.close", { id: "t" }]]);
 });
 
 test("picker space choices explicitly target this computer or the selected machine", () => {

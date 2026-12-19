@@ -4,7 +4,7 @@
 // a tab, Esc to leave. Last rows: new work (a tab here, a space on this
 // computer or on each connected machine).
 
-import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -64,6 +64,9 @@ function spaceAvatar(name) {
   return EMOJI.exec(name)?.[0] ?? [...name][0]?.toUpperCase() ?? "?";
 }
 
+const rowId = (row) =>
+  row.kind === "ctx" ? `tab:${row.ctx.id}` : row.kind === "space" ? `machine:${row.machine ?? ""}` : row.kind;
+
 export default class Picker extends View {
   init(_props, cx) {
     this.filter = "";
@@ -72,6 +75,7 @@ export default class Picker extends View {
       this.filter = this.input.value();
       // Reveal matches on every edit without changing the unfiltered fold.
       this.showMatches = true;
+      this.keys.resetList();
       this.at = this.filter
         ? Math.max(
             0,
@@ -82,7 +86,7 @@ export default class Picker extends View {
         : 0;
       cx.notify();
     });
-    this.input.on("submit", (_e, cx) => this.go(this.rows().filter((r) => r.kind !== "head")[this.at], cx));
+    this.input.on("submit", (_e, cx) => this.go(this.selected(), cx));
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
     this.keys.autofocus(cx);
@@ -151,6 +155,13 @@ export default class Picker extends View {
     return out;
   }
 
+  selected() {
+    return this.keys.chosen(
+      this.rows().filter((r) => r.kind !== "head"),
+      this.at,
+    );
+  }
+
   go(r, cx) {
     if (!r) return;
     if (r.kind === "earlier") {
@@ -189,7 +200,7 @@ export default class Picker extends View {
         0,
         pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active),
       );
-    this.at = Math.min(this.at, Math.max(0, pickable.length - 1));
+    this.at = this.keys.reconcile(pickable, this.at, rowId);
     const sel = pickable[this.at];
     // One continuous strip: each row (and the group title before it) at a fixed
     // y. Scrolling moves the strip only as far as it takes to keep the selected
@@ -320,23 +331,26 @@ export default class Picker extends View {
     };
 
     return this.keys
-      .bind(v_flex().id("picker"), (k, cx, e) => {
-        if (k === "escape") return this.close();
-        if (k === "enter" && !this.keys.typing) return this.go(pickable[this.at], cx);
-        // Keep the picker's arrow-key wrap; Whistle j/k stop at the edge.
-        if (listMotion(k)) {
-          this.at =
-            e?.key === k && pickable.length
-              ? (this.at + (k === "down" ? 1 : -1) + pickable.length) % pickable.length
-              : listIndex(this.at, k, pickable.length);
-        } else if (e?.key === "d" && e.modifiers.control) {
-          if (sel?.kind === "ctx") {
+      .popup(v_flex().id("picker"), {
+        list: {
+          count: pickable.length,
+          index: () => this.at,
+          select: (at) => {
+            this.at = at;
+          },
+          wrapArrows: true,
+        },
+        activate: (_at, cx) => this.go(this.selected(), cx),
+        cancel: () => this.close(),
+        shortcut: (e) => {
+          if (e.key !== "d" || !e.modifiers.control) return false;
+          const target = this.selected();
+          if (target?.kind === "ctx") {
             this.close();
-            run("tab.close", { id: sel.ctx.id });
+            run("tab.close", { id: target.ctx.id });
           }
-        } else return;
-        cx.stop_propagation();
-        cx.notify();
+          return true;
+        },
       })
       .w_full()
       .min_h(0)

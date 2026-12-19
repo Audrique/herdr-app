@@ -40,7 +40,7 @@ const shipped = [
 ];
 const values = {
   View: class {
-    keys = { typing: true, bind: (root: Element) => root, hint: () => "Esc" };
+    keys = { typing: true, popup: (root: Element) => root, hint: () => "Esc" };
   },
   dialogOutline: (el: Element) => el,
   div: element,

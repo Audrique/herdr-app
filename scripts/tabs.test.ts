@@ -176,15 +176,15 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
       menuSource.replace(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
   )(...Object.values(globals));
   const menu = new Menu();
-  menu.keys = {
-    field: "terminal",
-    hint: (fallback: string) => fallback,
-    bind: (root: any, onKey: Function) => root.on_key_down((e: { key: string }, cx: unknown) => onKey(e.key, cx, e)),
-  };
+  const DialogKeys = new Function("shared", `${dialog}\nreturn DialogKeys;`)(values.shared);
+  const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {} };
+  menu.keys = new DialogKeys(cx, "terminal");
   menu.agents = [{ ...claude.program, run: ["claude"], installed: true }];
   const root: Element = menu.render();
   (root.findById("claude")!.calls.on_click[0] as () => void)();
-  (root.calls.on_key_down[0] as Handler)({ key: "1", modifiers: {} });
+  const press = root.calls.on_key_down[0] as (event: object, context: typeof cx) => void;
+  press({ key: "1", modifiers: {} }, cx);
+  press({ key: "1", modifiers: {}, is_held: true }, cx);
 
   expect(launches).toHaveLength(2);
   for (const launch of launches) {

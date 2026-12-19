@@ -3,7 +3,7 @@
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
-import { DialogKeys, dialogOutline, listIndex } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
@@ -200,8 +200,8 @@ export default class Menu extends View {
       });
   }
 
-  choose(i, cx) {
-    const it = items(props(), this.git)[i];
+  choose(i) {
+    const it = this.keys.chosen(items(props(), this.git), i);
     if (!it) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree")
@@ -214,14 +214,21 @@ export default class Menu extends View {
     else run(it[1], it[2]);
   }
 
-  render(cx) {
+  render() {
     const t = theme();
     const list = items(props(), this.git);
+    this.at = this.keys.reconcile(list, this.at, JSON.stringify);
     return this.keys
-      .bind(v_flex().id("menu"), (key, cx) => {
-        if (key === "enter") return this.choose(this.at, cx);
-        this.at = listIndex(this.at, key, list.length);
-        cx.notify();
+      .popup(v_flex().id("menu"), {
+        list: {
+          count: list.length,
+          index: () => this.at,
+          select: (at) => {
+            this.at = at;
+          },
+        },
+        activate: (at) => this.choose(at),
+        cancel: () => closeOverlay(props()?.overlay),
       })
       .w_full()
       .min_h(0)
@@ -251,7 +258,7 @@ export default class Menu extends View {
                 .text_color(t.foreground)
                 .when(i === this.at, (el) => dialogOutline(el.bg(t.selected)))
                 .hover((s) => s.bg(t.hover))
-                .on_click((_e, cx) => this.choose(i, cx))
+                .on_click(() => this.choose(i))
                 .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
                 .child(div().flex_1().child(it[0]))
                 .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))),
