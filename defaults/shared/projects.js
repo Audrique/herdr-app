@@ -169,6 +169,14 @@ export function projectHeader(group, t, collapsed, selected) {
         .flex_none()
         .text_color(t.dim),
     )
+    .when(!!path, (el) =>
+      el.child(
+        svg("mods/workspace-chrome/folder.svg")
+          .size(collapsed ? 12 : 14)
+          .flex_none()
+          .text_color(selected ? t.accent : t.muted),
+      ),
+    )
     .when(!collapsed || !!path, (el) =>
       el.child(
         div()

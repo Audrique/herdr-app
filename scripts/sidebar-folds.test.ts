@@ -25,7 +25,7 @@ function press(field: string, key: string, world: Record<string, unknown>) {
   ).effects;
 }
 
-// Execute builders, retaining only the disclosure icons and real click handlers.
+// Execute builders, retaining the icons and real click handlers.
 function element(icon?: string) {
   const node = { icon, children: [] as any[], click: undefined as any };
   const el: any = new Proxy(node, {
@@ -60,6 +60,21 @@ function store() {
   };
   return { data, shared, setShared };
 }
+
+test("only saved Spaces show a folder beside the disclosure chevron in both sidebar widths", () => {
+  const { projectHeader, groupSessions } = load(projects, "projectHeader, groupSessions", {
+    ...store(),
+    home: () => "/",
+  });
+  const [space, standalone] = groupSessions([{ name: "App", folder: "/app" }], []);
+  for (const narrow of [false, true]) {
+    const folder = "mods/workspace-chrome/folder.svg";
+    expect(projectHeader(space, {}, narrow, false).node.children[1].icon).toBe(folder);
+    expect(projectHeader(standalone, {}, narrow, false).node.children).not.toContainEqual(
+      expect.objectContaining({ icon: folder }),
+    );
+  }
+});
 
 test("saved Space click selects its header and toggles only its sessions; Shift-Tab only expands", () => {
   const host = store();
