@@ -6,9 +6,14 @@
 
 A Space is a saved project folder. Its sessions are Herdr's native spaces, each
 with its own tabs and panes. Empty Spaces stay in the sidebar. Session names
-are indented under bold Space headers. For local sessions without a saved
+are indented with guide lines under their Space. For local sessions without a saved
 Space, Herdr matches the original folder to the most specific Space. Unmatched
-sessions appear below **Unassigned**, a divider that **j/k** skips.
+sessions appear under **Standalone** at the bottom of the list.
+
+For a scratch shell or a one-off chat, click **+** beside **Standalone** or
+outline that header and press **n**. Name the session and press **Enter**.
+It opens a local shell without inheriting the current folder, worktree or
+startup plan. You can start an agent there just as in any other shell.
 
 Use **+** or **Shift+S n** in Normal to create a Space. Enter a name and an
 absolute folder or `~/…`. Select a header and use **Shift+S e** to edit or
@@ -16,9 +21,11 @@ absolute folder or `~/…`. Select a header and use **Shift+S e** to edit or
 palette also offers these actions. **Shift+S r** renames a session.
 
 Press **s** in Normal, then **j/k** to move between Space headers and visible
-sessions. **gg** and **G** jump to the first and last visible rows. On a Space
-header, **Tab** toggles the fold and **Shift+Tab** expands it. The outline stays
-on the header. A right-pointing chevron and a count mark hidden sessions;
+sessions. **gg** and **G** jump to the first and last visible rows. Click a
+Space or Agent group header or press **Tab** on it to toggle the fold.
+**Shift+Tab** expands it. The same controls work on the left chevron of
+an agent with helpers, except when a blocked helper needs attention.
+A right-pointing chevron and a count mark hidden sessions;
 they keep running. Desktop remembers each fold by folder, not in `spaces.json`.
 
 In Spaces navigation, press **e** or **Shift+E** to edit the outlined row. You

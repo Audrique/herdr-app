@@ -255,12 +255,7 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced, activate) {
-    const toggle = (_e, cx) => {
-      cx.stop_propagation();
-      saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
-      cx.notify();
-    };
+  row(t, a, { label, detail }, members, now, byPriority, folded, toggle, activate) {
     const duration = age(now - this.changed[a.address].at);
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const pic = appIcon(a.program, 15, t);
@@ -285,13 +280,39 @@ export class AgentList {
         cx.notify();
       })
       .on_click(activate)
+      .when(Boolean(toggle), (el) =>
+        el.child(
+          h_flex()
+            .id(`helper-fold-${a.address}`)
+            .gap(2)
+            .flex_none()
+            .items_center()
+            .text_size(11.5)
+            .text_color(t.dim)
+            .h(18)
+            .px(3)
+            .rounded(4)
+            .cursor_pointer()
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click(toggle)
+            .tooltip(folded ? "Show helpers" : "Hide helpers")
+            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
+            .when(folded, (btn) =>
+              btn.child(
+                div()
+                  .text_color(t[helperStatus] ?? t.dim)
+                  .child(String(members.length)),
+              ),
+            ),
+        ),
+      )
       .when(Boolean(pic), (el) =>
         el.child(
           div()
             .id(`agent-icon-${a.address}`)
             .flex_none()
             .child(pic)
-            .when(members.length > 0 && !forced, (icon) => icon.on_click(toggle)),
+            .when(Boolean(toggle), (icon) => icon.on_click(toggle)),
         ),
       )
       .child(
@@ -313,29 +334,6 @@ export class AgentList {
           ),
       )
       .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-      .when(members.length > 0, (el) =>
-        el.child(
-          h_flex()
-            .id(`helper-fold-${a.address}`)
-            .gap(2)
-            .flex_none()
-            .items_center()
-            .text_size(11.5)
-            .text_color(folded ? (t[helperStatus] ?? t.dim) : t.dim)
-            .when(!forced, (btn) =>
-              btn
-                .h(18)
-                .px(3)
-                .rounded(4)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click(toggle)
-                .tooltip(folded ? "Show helpers" : "Hide helpers"),
-            )
-            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
-            .when(folded, (btn) => btn.child(String(members.length))),
-        ),
-      )
       .when(this.hovered === a.address, (el) =>
         el.child(
           div()
@@ -399,8 +397,9 @@ export class AgentList {
       .child(mark(t, status, byPriority));
   }
 
-  visibleRows() {
-    return this.topRows.flatMap((row) => (row.open?.() ? [row, ...row.children] : [row]));
+  // A motion can arrive before redraw. Use the current section and helper folds for both.
+  visibleRows(rows = this.topRows) {
+    return rows.flatMap((row) => (row.open?.() ? [row, ...this.visibleRows(row.children)] : [row]));
   }
 
   shownRow(rows) {
@@ -419,11 +418,18 @@ export class AgentList {
     return rows.indexOf(current);
   }
 
-  activate(row, cx, keyboard = false) {
+  fold(row, cx) {
     this.boundaryEntry = null;
     this.selected = row.id;
-    if (row.toggle) row.toggle();
-    else if (row.docked) {
+    row.toggle();
+    cx.notify();
+  }
+
+  activate(row, cx, keyboard = false) {
+    if (!row.terminal) return this.fold(row, cx);
+    this.boundaryEntry = null;
+    this.selected = row.id;
+    if (row.docked) {
       run("pane.focus", { terminal: row.terminal });
       if (keyboard) toTerminal(this.field);
     } else run("terminal.peek", { terminal: row.terminal });
@@ -449,13 +455,16 @@ export class AgentList {
       cx.notify();
       return;
     }
+    const fold = managed && (command === "keynav-toggle-fold" || command === "keynav-expand");
     const edge = managed && (command === "keynav-first" || command === "keynav-last");
-    const motion = edge ? command : move(command);
+    const motion = edge || fold ? command : move(command);
     if (!motion) return;
     const index = this.cursor(rows);
     if (index < 0) return;
     const row = rows[index];
-    if (motion === "pick" || (motion === "right" && !row.toggle)) {
+    if (fold) {
+      if (row.toggle && (command === "keynav-toggle-fold" || !row.open())) this.fold(row, cx);
+    } else if (motion === "pick" || (motion === "right" && row.terminal)) {
       this.activate(row, cx, true);
     } else if (edge || motion === "up" || motion === "down") {
       if (managed && motion === "up" && (index === 0 || row.id === this.boundaryEntry)) {
@@ -643,54 +652,65 @@ export class AgentList {
               .items_center()
               .text_size(11.5)
               .text_color(idle ? t.muted : (t[state] ?? t.dim))
-              .child(div().font_medium().truncate().child(label))
+              .child(
+                svg(`mods/workspace-chrome/chevron-${expanded ? "down" : "right"}.svg`)
+                  .size(11)
+                  .flex_none()
+                  .text_color(t.dim),
+              )
+              .child(div().font_medium().min_w(0).truncate().child(label))
               .when(byPriority || !expanded, (el) => el.child(div().text_color(t.dim).child(String(members.length))))
               .rounded(7)
               .hover((s) => s.bg(t.hover))
               .cursor_pointer()
               .on_click(activate)
               .child(div().flex_1())
-              .when(!expanded && !byPriority && top && top !== "idle", (el) => el.child(mark(t, top, true)))
-              .when(!expanded || idle, (el) =>
-                el.child(
-                  svg(`mods/workspace-chrome/chevron-${expanded ? "down" : "right"}.svg`)
-                    .size(13)
-                    .text_color(t.dim),
-                ),
-              ),
+              .when(!expanded && !byPriority && top && top !== "idle", (el) => el.child(mark(t, top, true))),
             headerId,
             7,
           );
         },
-        children: members.flatMap(({ agent: a }) => {
+        children: members.map(({ agent: a }) => {
           const kids = helpers.get(a.address);
-          const forced = kids.some((k) => k.status === "blocked");
-          // A helper that needs you always shows.
-          const folded = (choices[a.address] ?? defaultFolded) && !forced;
+          // A helper that needs you always shows, without changing the saved choice.
+          const canFold = kids.length > 0 && !kids.some((k) => k.status === "blocked");
+          let folded = canFold && (choices[a.address] ?? defaultFolded);
           const key = `agent-${a.address}`;
-          return [
-            {
-              id: key,
-              terminal: a.address,
-              docked: true,
-              standsFor: folded ? kids.map((k) => k.terminal.address) : [],
-              draw: (outline, activate) =>
-                outline(this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced, activate), key, 7),
+          const toggle = () => {
+            folded = !folded;
+            saveHelperChoices({ ...helperChoices(), [a.address]: folded });
+          };
+          const click = (_e, cx) => {
+            cx.stop_propagation();
+            this.fold(row, cx);
+          };
+          const row = {
+            id: key,
+            terminal: a.address,
+            docked: true,
+            open: () => kids.length > 0 && !folded,
+            toggle: canFold && toggle,
+            get standsFor() {
+              return folded ? kids.map((k) => k.terminal.address) : [];
             },
-            ...(folded
-              ? []
-              : kids.map((k) => {
-                  const terminal = k.terminal.address;
-                  const key = `helper-${a.address}-${terminal}`;
-                  return {
-                    id: key,
-                    terminal,
-                    docked: listed.has(terminal),
-                    draw: (outline, activate) =>
-                      outline(this.subRow(t, a.address, k, shown, byPriority, activate), key, 7),
-                  };
-                })),
-          ];
+            draw: (outline, activate) =>
+              outline(
+                this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, canFold && click, activate),
+                key,
+                7,
+              ),
+            children: kids.map((k) => {
+              const terminal = k.terminal.address;
+              const key = `helper-${a.address}-${terminal}`;
+              return {
+                id: key,
+                terminal,
+                docked: listed.has(terminal),
+                draw: (outline, activate) => outline(this.subRow(t, a.address, k, shown, byPriority, activate), key, 7),
+              };
+            }),
+          };
+          return row;
         }),
       };
     });

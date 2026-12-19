@@ -1,6 +1,9 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { appHome, home, readTextFile, setShared, shared, writeTextFile } from "herdr";
+import { appHome, home, openOverlay, readTextFile, setShared, shared, writeTextFile } from "herdr";
+
+// A sidebar selection/fold key, never a project path or native session ID.
+export const STANDALONE = "@standalone";
 
 const file = () => `${appHome()}/spaces.json`;
 
@@ -108,7 +111,8 @@ export function loadProjects(cx) {
       if (JSON.stringify(previous) !== JSON.stringify(shared("nix-whistle.projects"))) return;
       publishProjects(projects);
       const selected = shared("nix-whistle.project");
-      if (selected && !projects.some((p) => directory(p.folder) === selected)) setShared("nix-whistle.project", null);
+      if (selected && selected !== STANDALONE && !projects.some((p) => directory(p.folder) === selected))
+        setShared("nix-whistle.project", null);
     } catch (error) {
       console.error(`spaces.json: ${error}`);
     }
@@ -123,7 +127,7 @@ export function groupSessions(projects, rows) {
     return { ...p, path, folded: folded.has(path), sessions: [] };
   });
   const byDepth = [...groups].sort((a, b) => b.path.length - a.path.length);
-  const other = { name: "Unassigned", path: null, sessions: [] };
+  const other = { name: "Standalone", path: null, folded: folded.has(STANDALONE), sessions: [] };
   for (const row of rows) {
     const { machine, folder, project } = row.w;
     const path = !machine && directory(folder);
@@ -132,46 +136,77 @@ export function groupSessions(projects, rows) {
       (path && byDepth.find((p) => path === p.path || path.startsWith(p.path === "/" ? "/" : p.path + "/")));
     (group || other).sessions.push(row);
   }
-  if (other.sessions.length) groups.push(other);
-  return groups;
+  return [...groups, other];
 }
 
 export function projectHeader(group, t, collapsed, selected) {
   const { path, name, folded, sessions } = group;
+  const key = path ?? STANDALONE;
+  const label = path ? `${name} · ${path}` : "Standalone sessions";
   const header = h_flex()
-    .h(26)
+    .id(path ? `project:${path}` : "standalone-sessions")
+    .h(path ? 26 : 30)
     .px(collapsed ? 2 : 8)
     .flex_none()
-    .items_center();
-  if (!path)
-    return header
-      .gap(8)
-      .text_size(11)
-      .text_color(t.dim)
-      .when(!collapsed, (el) => el.child(name))
-      .child(div().flex_1().h(1).bg(t.border));
-  return header
-    .id(`project:${path}`)
+    .items_center()
     .rounded(6)
-    .gap(collapsed ? 2 : 6)
+    .gap(collapsed ? 2 : 7)
     .when(collapsed, (el) => el.justify_center())
-    .text_size(12)
-    .font_bold()
-    .text_color(selected ? t.accent : t.foreground)
-    .tooltip(`${name} · ${path} · Tab to ${folded ? "expand" : "collapse"}`)
+    .text_size(11.5)
+    .text_color(selected ? t.accent : t.muted)
+    .tooltip(`${label} · Click or Tab to ${folded ? "expand" : "collapse"}`)
     .cursor_pointer()
     .hover((s) => s.bg(t.hover))
-    .on_click(() => setShared("nix-whistle.project", path))
+    .on_click(() => {
+      const folds = new Set(shared("nix-whistle.folded-projects") ?? []);
+      if (!folds.delete(key)) folds.add(key);
+      setShared("nix-whistle.project", key);
+      setShared("nix-whistle.folded-projects", [...folds]);
+    })
     .child(
       svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
         .size(11)
-        .flex_none(),
+        .flex_none()
+        .text_color(t.dim),
     )
-    .child(
-      div()
-        .min_w(0)
-        .truncate()
-        .child(collapsed ? [...name][0] : name),
+    .when(!collapsed || !!path, (el) =>
+      el.child(
+        div()
+          .font_medium()
+          .min_w(0)
+          .truncate()
+          .child(collapsed ? [...name][0] : name),
+      ),
     )
     .when(folded && !collapsed, (el) => el.child(div().flex_none().text_color(t.dim).child(String(sessions.length))));
+  if (path) return header;
+  return header
+    .mt(4)
+    .pr(collapsed ? 2 : 0)
+    .border_t(1)
+    .border_color(t.border)
+    .child(div().flex_1())
+    .child(
+      h_flex()
+        .id("new-standalone-session")
+        .size(collapsed ? 22 : 26)
+        .flex_none()
+        .rounded(7)
+        .items_center()
+        .justify_center()
+        .text_color(t.dim)
+        .hover((s) => s.bg(t.selected).text_color(t.foreground))
+        .tooltip("New standalone session · n")
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({
+            kind: "dialog",
+            mod: "nix-space-session",
+            width: 540,
+            height: 400,
+            props: { action: "New session", target: STANDALONE },
+          });
+        })
+        .child(svg("mods/workspace-chrome/plus.svg").size(15)),
+    );
 }

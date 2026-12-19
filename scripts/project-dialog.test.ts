@@ -13,9 +13,20 @@ const source = (
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export (default )?/gm, "");
 
-function dialog(action: string, worktree = false, beforeSession?: string, failure?: "changed" | "exit" | "timeout") {
+function dialog(
+  action: string | { action: string; target: string },
+  worktree = false,
+  beforeSession?: string,
+  failure?: "changed" | "exit" | "timeout",
+) {
   const project = { name: "Alpha", folder: "~/alpha", worktree, beforeSession };
   const calls: unknown[] = [];
+  const reads: string[] = [];
+  const shared: Record<string, unknown> = {
+    "nix-whistle.projects": [project],
+    "nix-whistle.space-groups": [{ path: null, sessions: ["chat"] }],
+    "nix-whistle.folded-projects": ["/home/test/alpha", "@standalone"],
+  };
   let stale = false;
   const tasks: Promise<void>[] = [];
   const retries: (() => void)[] = [];
@@ -60,14 +71,19 @@ function dialog(action: string, worktree = false, beforeSession?: string, failur
     TextareaState: { new: () => new Input() },
     ScrollHandle: { new: () => ({}) },
     checking: () => false,
-    props: () => ({ action }),
-    spaces: () => [],
+    props: () => (typeof action === "string" ? { action } : action),
+    spaces: () => [{ id: "chat", name: "Session-1" }],
     home: () => "/home/test",
     appHome: () => "/app",
-    shared: (key: string) => (key === "nix-whistle.projects" ? [project] : null),
-    setShared() {},
+    shared: (key: string) => shared[key] ?? null,
+    setShared(key: string, value: unknown) {
+      shared[key] = value;
+    },
     closeOverlay() {},
-    readTextFile: async (path: string) => (path === "/app/spaces.json" ? JSON.stringify(stale ? [] : [project]) : null),
+    readTextFile: async (path: string) => {
+      reads.push(path);
+      return path === "/app/spaces.json" ? JSON.stringify(stale ? [] : [project]) : null;
+    },
     ApprovalRequired: class extends Error {},
     createWorktree: async () => {
       calls.push("checkout");
@@ -92,6 +108,8 @@ function dialog(action: string, worktree = false, beforeSession?: string, failur
     name: view.inputs.name as Input,
     script: view.inputs.beforeSession as Input,
     calls,
+    reads,
+    shared,
     invalidate: () => {
       stale = true;
     },
@@ -157,6 +175,20 @@ test("editing and clearing a setup script only changes the saved plan", async ()
     expect(form.saved[0].beforeSession).toBe(script.trim() || undefined);
     expect(form.calls).toEqual([]);
   }
+});
+
+test("Standalone bypasses saved plans, worktrees and the focused folder", async () => {
+  const form = dialog({ action: "New session", target: "@standalone" }, true, "must not run");
+  expect(form.name.value()).toBe("Session-2");
+  form.name.set_value("Any chat");
+  form.normal();
+  form.key("enter", "enter");
+  await form.ready();
+  expect(form.reads).toEqual([]);
+  expect(form.saved).toEqual([]);
+  expect(form.prepared).toEqual([]);
+  expect(form.calls).toEqual([["space.new", { name: "Any chat", machine: "", folder: "" }]]);
+  expect(form.shared["nix-whistle.folded-projects"]).toEqual(["/home/test/alpha"]);
 });
 
 test("run one script after checkout, never interpolate paths or repeat on double Enter", async () => {

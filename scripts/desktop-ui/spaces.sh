@@ -56,9 +56,9 @@ test_first_session() {
   key ctrl+shift+n
   await status '.focused_pane != null'
   other=$(app status | jq -er .space)
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,0]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,0,0]'
   jq -e 'length == 2' "$HERDR_APP_HOME/spaces.json" >/dev/null
-  key s shift+g n
+  key s shift+g k n
   opened nix-space-session
   sleep .3
   key Return
@@ -71,7 +71,7 @@ test_first_session() {
   sleep .3
   key Return
   closed
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,1]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,1,0]'
   app ls | jq -e --arg folder "$HOME/sample" 'any(.spaces[]; .active and .name == "Sample-1" and .folder == $folder and (.tabs | length) == 1)' >/dev/null
   await shared_state '."nix-whistle.project" == null'
   key s g g l h
@@ -91,7 +91,7 @@ test_first_session() {
 
   # Closing the only remaining session should outline its own saved header.
   action space.close --id "$other" --confirmed true >/dev/null
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,1]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,1,0]'
   key s x
   opened confirm
   key Return
@@ -155,7 +155,7 @@ test_spaces() {
   for name in 'Update dependencies' 'Review navigation'; do
     action space.new --name "$name" --folder "$HOME/dotfiles" --argv '["bash","--norc"]' >/dev/null
   done
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
   key ctrl+space shift+s n
   opened nix-space-create
   sleep .3
@@ -171,7 +171,7 @@ test_spaces() {
   closed
   test -L "$HERDR_APP_HOME/spaces.json"
   jq -e '.[2].name == "Notes" and .[2].folder == "~/notes"' "$HOME/spaces.json"
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0,0]'
   key s k
   await shared_state '."nix-whistle.project" | endswith("/website")'
   key x j
@@ -184,7 +184,7 @@ test_spaces() {
   shot new-session
   key Return
   closed
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,1]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,1,0]'
   app ls | jq -e 'any(.spaces[]; .active and .name == "Notes-1")' >/dev/null
   shot sessions
 
@@ -202,7 +202,8 @@ test_spaces() {
       ."nix-whistle.spaces" == [$groups[$indices[]].sessions[]]' "$HERDR_APP_HOME/shared.json" >/dev/null
   }
   terminals=$(app ls | jq -er '[.spaces[].tabs[].terminals[].terminal] | select(length == 3) | .[]')
-  key s g g Tab
+  key s g g
+  click 23 89 # left-hand disclosure, without activating a child
   await space_header dotfiles
   await visible_sessions '[2]'
   key j
@@ -223,7 +224,7 @@ test_spaces() {
   key s
   await space_header dotfiles
   await visible_sessions '[]'
-  key shift+g
+  key shift+g k
   await space_header notes
   key k
   await space_header website
@@ -239,13 +240,13 @@ test_spaces() {
   await visible_sessions '[0]'
   await status ".space == \"$first\""
   await shared_state '."nix-whistle.project" == null'
-  key Tab shift+g
+  key Tab shift+g k
   await space_header notes
   await visible_sessions '[0]'
   key Tab
   await visible_sessions '[0,2]'
   await space_header notes
-  key shift+g
+  key shift+g k
   await status ".space == \"$last\" and .errors == []"
   await shared_state '."nix-whistle.project" == null'
   shot expanded-spaces
@@ -326,7 +327,7 @@ test_spaces() {
   key s x
   opened confirm
   key Return
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0,0]'
   key s j
   await shared_state '."nix-whistle.project" | endswith("/website")'
   key n
@@ -336,7 +337,7 @@ test_spaces() {
   shot new-worktree
   key Return
   closed
-  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0]'
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0,0]'
   git -C "$HOME/website" worktree list --porcelain | grep -Fx 'branch refs/heads/page-2'
   layout_ready() {
     app ls | jq -e 'any(.spaces[]; .active and (.tabs | map(.name) == ["Code","Shell"]) and
@@ -375,14 +376,22 @@ test_spaces() {
   key s j
   await shared_state '."nix-whistle.project" == null'
 
-  action space.new --name Scratch --folder "$HOME" --argv '["bash","--norc"]' >/dev/null
+  key s shift+g Tab n
+  opened nix-space-session
+  key ctrl+a
+  text Scratch
+  shot new-standalone
+  key Return
+  closed
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0,1] and
-    .[-1].name == "Unassigned" and .[-1].path == null'
+    .[-1].name == "Standalone" and .[-1].path == null and (.[-1].folded | not)'
   scratch_id=$(jq -er '."nix-whistle.space-groups"[-1].sessions[0]' "$HERDR_APP_HOME/shared.json")
   await status ".space == \"$scratch_id\""
   key s k
+  await shared_state '."nix-whistle.project" == "@standalone"'
+  key k
   await shared_state '."nix-whistle.project" | endswith("/notes")'
-  key j
+  key j j
   await shared_state '."nix-whistle.project" == null and .whistle.mode == "whistle" and .whistle.field == "spaces"'
   status ".space == \"$scratch_id\" and .errors == []"
   shot minimal-sessions

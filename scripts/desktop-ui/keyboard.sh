@@ -209,6 +209,9 @@ test_keyboard() {
   await shared_state '.whistle.sequence.group == "Go to"'
   status ".space == \"$second_space\""
   key g
+  await shared_state '."nix-whistle.project" == "@standalone"'
+  status ".space == \"$second_space\""
+  key j
   await status ".space == \"$first_space\""
   key shift+g
   await status ".space == \"$second_space\""
@@ -220,11 +223,11 @@ test_keyboard() {
   action pane.focus --pane "$right" >/dev/null
   key l
   await whistle_pane "$right"
-  key s k
-  sleep .2
+  key s k k
+  await shared_state '."nix-whistle.project" == "@standalone"'
   field_is spaces
   status ".space == \"$first_space\""
-  key j
+  key j j
   await status ".space == \"$second_space\""
   key j
   sleep .2
@@ -331,7 +334,7 @@ test_keyboard() {
   key a
   await shared_state '.whistle.field == "agents" and (.keynav.active | startswith("sheet-side "))'
   # The first visible row is a header; moving above it returns to Spaces.
-  key g g k
+  key g g Tab shift+Tab shift+Tab k
   await field_is spaces
   status ".space == \"$first_space\" and .focused_pane == \"$working_pane\""
   action pane.focus --terminal "$working" >/dev/null

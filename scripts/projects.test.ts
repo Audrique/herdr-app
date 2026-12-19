@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { start, step } from "../defaults/addons/nix-whistle/step.js";
 
 // Exercise the exact local modules embedded in each project dialog. Don't run
 // real helpers (in particular, never approve hooks in a developer checkout).
@@ -49,7 +50,7 @@ test("popup jumps are local to Normal, visible rows and the current set of contr
   expect(listIndex(0, "last", 0)).toBe(0);
 });
 
-const projects = await load("projects", ["validate", "startupTabs", "groupSessions"], {
+const projects = await load("projects", ["validate", "startupTabs", "groupSessions", "STANDALONE"], {
   home: () => "/home/test",
   shared: (key: string) => (key === "nix-whistle.folded-projects" ? ["/home/test/app"] : null),
 });
@@ -71,6 +72,134 @@ test("explicit project follows an external checkout; otherwise the deepest local
   expect(nested.sessions).toEqual([rows[1]]);
   expect(other.sessions).toEqual(rows.slice(2));
   expect(() => projects.validate([...spaces, { name: "Alias", folder: "/home/test/app/sub/.." }])).toThrow("already");
+});
+
+test("Standalone is always last and keeps folderless shells even under a saved root", () => {
+  const empty = { name: "Standalone", path: null, folded: false, sessions: [] };
+  expect(projects.groupSessions([], [])).toEqual([empty]);
+  const root = [{ name: "Root", folder: "/" }];
+  expect(projects.groupSessions(root, []).at(-1)).toEqual(empty);
+  const shell = { w: { id: "chat", folder: "" } };
+  const saved = { w: { id: "local", folder: "/home/test" } };
+  const [group, standalone] = projects.groupSessions(root, [shell, saved]);
+  expect(group.sessions).toEqual([saved]);
+  expect(standalone).toEqual({ ...empty, sessions: [shell] });
+});
+
+test("Standalone + opens a named session independently of the fold in both sidebar widths", async () => {
+  const state = new Map<string, unknown>([["nix-whistle.folded-projects", ["/app"]]]);
+  type Click = (event: unknown, cx: unknown) => void;
+  const clicks = new Map<string, Click>();
+  const overlays: unknown[] = [];
+  // Only collect handlers on the real header and button. Let styles chain as in GPUI.
+  const node = () => {
+    let id = "";
+    return new Proxy(
+      {},
+      {
+        get: (_target, method, el) => (value: unknown, apply: (el: unknown) => unknown) => {
+          if (method === "id") id = String(value);
+          if (method === "on_click") clicks.set(id, value as Click);
+          return method === "when" && value ? apply(el) : el;
+        },
+      },
+    );
+  };
+  const { groupSessions, projectHeader, STANDALONE } = await load(
+    "projects",
+    ["groupSessions", "projectHeader", "STANDALONE"],
+    {
+      shared: (key: string) => state.get(key),
+      setShared: (key: string, value: unknown) => state.set(key, value),
+      h_flex: node,
+      div: node,
+      svg: node,
+      openOverlay: (overlay: unknown) => overlays.push(overlay),
+    },
+  );
+  for (const narrow of [false, true]) {
+    for (const folded of [false, true]) {
+      clicks.clear();
+      const group = groupSessions([], [])[0];
+      expect(group.folded).toBe(folded);
+      projectHeader(group, {}, narrow, false);
+      let stopped = false;
+      clicks.get("new-standalone-session")?.(
+        {},
+        {
+          stop_propagation: () => {
+            stopped = true;
+          },
+        },
+      );
+      expect(stopped).toBe(true);
+      expect(overlays.pop()).toMatchObject({
+        mod: "nix-space-session",
+        props: { action: "New session", target: STANDALONE },
+      });
+      expect(groupSessions([], [])[0].folded).toBe(folded);
+      clicks.get("standalone-sessions")?.({}, {});
+      expect(state.get("nix-whistle.project")).toBe(STANDALONE);
+      expect(state.get("nix-whistle.folded-projects")).toEqual(folded ? ["/app"] : ["/app", STANDALONE]);
+    }
+  }
+});
+
+test("Standalone navigation accepts creation and folds but never edits or selects a synthetic Space", async () => {
+  const read = (file: string) => Bun.file(new URL(`../defaults/${file}`, import.meta.url)).text();
+  const key = projects.STANDALONE;
+  const world = {
+    sticky: true,
+    inputMode: "whistle",
+    now: 1,
+    platform: "linux",
+    folder: "nix-whistle",
+    herdr: "0.1.20",
+    layout: JSON.parse(await read("layouts/main.json")),
+    configFiles: { defaults: await read("addons/nix-whistle/mappings.json"), user: null },
+    shared: {},
+    focused: { space: "chat", tab: "t", pane: "p" },
+    panes: [{ pane: "p" }],
+    spaces: [{ id: "chat", tabs: [{ id: "t" }] }],
+    spaceRows: ["chat"],
+    spaceGroups: [
+      { path: "/app", sessions: [] },
+      { path: null, sessions: ["chat"] },
+    ],
+    project: key,
+    foldedProjects: ["/app"],
+  };
+  const press = (key: string, extra = {}) =>
+    step({ ...start(), mode: "whistle", field: "spaces" }, { key }, { ...world, ...extra }).effects;
+  const selected = { setShared: "nix-whistle.project", value: key };
+  expect(press("k", { project: null })).toContainEqual(selected);
+  expect(
+    press("j", {
+      project: "/app",
+      spaces: [],
+      spaceRows: [],
+      spaceGroups: [
+        { path: "/app", sessions: [] },
+        { path: null, sessions: [] },
+      ],
+    }),
+  ).toContainEqual(selected);
+  for (const extra of [{}, { project: null }, { project: "/app", spaceHover: key }]) {
+    const overlay = press("n", extra).find((effect) => effect.overlay)?.overlay;
+    expect(overlay).toMatchObject({ mod: "nix-space-session", props: { action: "New session", target: key } });
+  }
+  for (const action of ["e", "r", "x"])
+    expect(press(action).filter((effect) => effect.run || effect.overlay)).toEqual([]);
+  expect(press("tab")).toContainEqual({ setShared: "nix-whistle.folded-projects", value: ["/app", key] });
+  const folded = { foldedProjects: ["/app", key] };
+  expect(press("shift-tab", folded)).toContainEqual({ setShared: "nix-whistle.folded-projects", value: ["/app"] });
+  expect(press("G", folded)).toContainEqual(selected);
+  expect(press("x", { ...folded, spaceHover: "chat" }).some((effect) => effect.run)).toBe(false);
+  expect(press("j")).toContainEqual({ run: "space.select", args: { id: "chat" } });
+  expect(press("e", { project: null }).find((effect) => effect.overlay)?.overlay.props).toEqual({
+    action: "Edit session",
+    target: "chat",
+  });
 });
 
 test("startup overrides remain literal argv and reject malformed panes and models", () => {

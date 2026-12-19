@@ -172,7 +172,9 @@ Space setup. Check `ls` for surviving work before starting anything new.
 
 On this fork a saved Space is a local folder in `spaces.json`; a **session**
 is the native space addressed by `space.*` and `herdr.space`. An ordinary
-`space.new` doesn't apply saved startup or create a worktree. Only the saved
+`space.new` doesn't apply saved startup or create a worktree. The sidebar's
+Standalone section groups unmatched sessions. Its **+** creates a local
+shell with `machine: ""` and `folder: ""`, not the focused folder. Only the saved
 Space's New session flow runs its optional `beforeSession` shell script after
 checkout and before any panes. Setup failure can leave a worktree even when
 `ls` shows no session. Don't retry blindly or grant `direnv` trust. Explicit local
