@@ -84,6 +84,7 @@ just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
+just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --prs                        # private Git checkout and fake gh; no network
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus

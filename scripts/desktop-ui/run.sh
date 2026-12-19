@@ -8,6 +8,7 @@ source scripts/desktop-ui/dialogs.sh
 source scripts/desktop-ui/keyboard.sh
 source scripts/desktop-ui/utilities.sh
 source scripts/desktop-ui/prs.sh
+source scripts/desktop-ui/automations.sh
 source scripts/desktop-ui/browser.sh
 source scripts/desktop-ui/close.sh
 source scripts/desktop-ui/reopen.sh
@@ -232,6 +233,7 @@ case $suite in
   input-safety) test_input_safety ;;
   utilities) test_utilities ;;
   prs) test_prs ;;
+  automations) test_automations ;;
   browser) test_browser ;;
   popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;
