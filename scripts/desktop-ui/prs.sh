@@ -31,7 +31,6 @@ GH
   key ctrl+space
   await whistle_pane "$left"
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
-  key shift+u p
   field() { await shared_state ".whistle | .mode == \"whistle\" and .field == \"$1\" and (.onTerminal | not)"; }
   typing() { await shared_state '.whistle | .mode == "type" and .utilityInput == "prs" and (.onTerminal | not)'; }
   # The shell can publish focus before the next GPUI paint. Wait for the
@@ -51,6 +50,24 @@ edges = [y for y in range(top, bottom) if color * length in rgb[(width*y+left)*3
 sys.exit(not edges or edges[-1] - edges[0] < height)
 PY
   }
+  # A toolbar click and a keyboard activation both land on the frame.
+  # Entering the panel and backing out must not run a GitHub command.
+  click 1150 27
+  field panel
+  key Return
+  field prs
+  key Escape
+  field panel
+  key x
+  await whistle_pane "$left"
+  key u
+  field utilities
+  await shared_state '."nix-whistle.selected-utility" == "prs"'
+  key Return
+  field panel
+  key x
+  await whistle_pane "$left"
+  key shift+u p
   field panel
   await outlined prs-frame 755 770 200
   key Return
@@ -135,10 +152,22 @@ PY
   action layout.resize --id panel --px 584 >/dev/null
   await outlined wide 705 749 500 685 1280 0
   action layout.resize --id panel --px 368 >/dev/null
-  await outlined restored 705 749 320
+  # Compare only the rendered code, clear of the terminal and scrollbars.
+  patch_position() {
+    local changed
+    shot "$1"
+    changed=$(magick "$evidence/patch-thread.png" "$evidence/$1.png" -crop 310x230+930+130 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == panned ]]; then (( changed > 500 )); else (( changed == 0 )); fi
+  }
+  await patch_position restored
+  key l
+  await patch_position panned
+  key h
+  await patch_position unpanned
   # Page up lands on the hunk. One more k reaches Back. From the
   # first row, page down clamps to the last line even past the edge.
-  key l h ctrl+u k
+  key ctrl+u k
   await outlined page-back 46 80 20
   key Down ctrl+d j j k k k k i
   typing
