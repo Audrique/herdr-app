@@ -72,7 +72,10 @@ function runs(field, keys, overrides = {}, state = {}) {
   return commands;
 }
 
-assert.deepEqual(runs("tabs", "nx"), [{ run: "tab.new", args: {} }, { run: "tab.close", args: { id: "t" } }]);
+assert.deepEqual(runs("tabs", "nx"), [{ run: "tab.new", args: { space: "s" } }, { run: "tab.close", args: { id: "t" } }]);
+assert.deepEqual(runs("tabs", "Tn"), runs("tabs", "n"));
+assert.deepEqual(runs("main", "Tn"), runs("tabs", "n"));
+assert.deepEqual(runs("tabs", "n", { focused: null, spaces: [] }), [{ run: "tab.new", args: {} }]);
 assert.deepEqual(runs("spaces", "nx"), [
   { run: "mod.open", args: { name: "nix-space-session" } }, { run: "space.close", args: { id: "s" } },
 ]);
@@ -84,6 +87,8 @@ for (const [field, prefix, key, change] of [
   ["agents", "A", "x", { selectedAgent: "parent" }],
   ["agents", "A", "r", { selectedAgent: null }],
   ["agents", "T", "x", { spaces: [{ id: "s", tabs: [{ id: "other" }] }] }],
+  ["tabs", "T", "n", { focused: { ...world.focused, space: "other" } }],
+  ["agents", "A", "n", { focused: { ...world.focused, space: "other" } }],
   ["tabs", "P", "x", { paneNavigation: { pane: "q", visible: ["q"] } }],
 ]) {
   const menu = step({ ...start(), mode: "whistle", field }, { key: prefix }, world);
@@ -192,6 +197,19 @@ assert.deepEqual(runs("spaces", "x", { spaceHover: "/project" }), []);
 assert.deepEqual(runs("spaces", "x", { spaceHover: "missing" }), []);
 assert.deepEqual(runs("spaces", "x", { project: "/project", spaceHover: "s" }), runs("spaces", "x"));
 assert.deepEqual(runs("spaces", "Sr", { spaceHover: "/project" }), []);
+for (const commands of [null, [{ name: "mod.open", args: [{ name: "name" }] }]]) {
+  for (const [key, action] of [["e", "Edit"], ["x", "Remove"]]) {
+    const menu = step({ ...start(), mode: "whistle", field: "spaces" }, { key: "S" }, { ...world, commands });
+    const pick = step(menu.model, { key }, { ...world, commands });
+    assert.deepEqual(pick.effects.find(e => e.overlay)?.overlay.props, { action, initial: "/project" });
+    const empty = { ...world, commands, spaceRows: [] };
+    const noRow = step({ ...start(), mode: "whistle", field: "spaces" }, { key: "S" }, empty);
+    for (const prefix of [menu, noRow]) {
+      const lost = step(prefix.model, { key }, empty);
+      assert.deepEqual(lost.effects.filter(e => e.run || e.overlay), []);
+    }
+  }
+}
 assert.deepEqual(runs("tabs", "x", { ...tabs, tabHover: "hidden" }), []);
 for (const keys of ["x", "Tx"]) {
   assert.deepEqual(runs("tabs", keys, { ...tabs, tabHover: "a" }), [{ run: "tab.close", args: { id: "a" } }]);
@@ -216,4 +234,10 @@ assert.equal(edit("e", {}, { field: "main" }), undefined);
 assert.equal(edit("e", {}, { mode: "type" }), undefined);
 assert.equal(edit("e", {}, { resize: { kind: "sidebar", id: "sidebar", px: 24 } }), undefined);
 assert.equal(edit("e", { configFiles: { defaults, user: '{"map":{"e":null}}' } }), undefined);
+assert.equal(edit("E", { configFiles: { defaults, user: '{"map":{"Shift-e":null}}' } }), undefined);
+const noExpand = step({ ...start(), mode: "whistle", field: "spaces" }, { key: "shift-tab" }, {
+  ...world, project: "/project", foldedProjects: ["/project"],
+  configFiles: { defaults, user: '{"map":{"Shift-Tab":null}}' },
+});
+assert.equal(noExpand.effects.some(e => e.setShared === "nix-whistle.folded-projects"), false);
 assert.deepEqual(runs("spaces", "E", { configFiles: { defaults, user: '{"map":{"E":["Help","app.help"]}}' } }), [{ run: "app.help", args: {} }]);

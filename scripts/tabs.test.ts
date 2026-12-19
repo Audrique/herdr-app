@@ -232,15 +232,16 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
 });
 
-const { availableUtilities } = await import("../defaults/addons/nix-whistle/utilities.js");
+const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.js");
 const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
 
 test("a delayed utility close cannot cross sessions, toggle a replacement or require an enabled icon", () => {
   const space = { id: "s", active: true };
-  const body = { active: "files" };
+  const body = { active: "files", children: [{ id: "files" }, { id: "changes" }, { id: "browser", hidden: true }] };
   const globals = {
     View: class {},
     spaces: () => [space],
+    stackActive,
     shared: () => null,
     layout: () => ({}),
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : { hidden: false }),
@@ -262,9 +263,63 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   body.active = "changes";
   tabs.navigate("close-utility:files:s", {});
   expect(changes).toEqual([]);
-  body.active = "files";
+  body.active = "browser"; // The stack shows the first visible child instead.
   tabs.navigate("close-utility:files:s", {});
   expect(changes).toEqual([null]);
+});
+
+test("utility motion publishes before paint and activation rechecks the icon, session and settings", () => {
+  const space = { id: "s", active: true, tabs: [] };
+  const body = {
+    active: "files",
+    children: ["files", "changes", "browser"].map((id) => ({
+      id,
+      content: { mod: id === "browser" ? "nix-browser" : id, props: { selectionField: id } },
+    })),
+  };
+  const data = new Map<string, unknown>([
+    ["keynav", { active: "utilities" }],
+    ["whistle", { sticky: true, mode: "whistle" }],
+  ]);
+  const sheet = sheetTabs([], undefined, {
+    spaces: () => [space],
+    props: () => ({ selectionField: "tabs" }),
+    window: () => ({ platform: "linux" }),
+    shared: (key: string) => data.get(key),
+    setShared: (key: string, value: unknown) => data.set(key, value),
+    rowHover: () => ({ retain() {} }),
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: true } : null),
+    run: (command: string) => commands.push(command),
+  });
+  const changes: string[] = [];
+  sheet.view.choosePanel = (_owner: object, id: string) => changes.push(id);
+  const send = (command: string) => sheet.view.navigate(command, sheet.cx);
+  sheet.render();
+  send("keynav-last");
+  expect(data.get("nix-whistle.selected-utility")).toBe("browser");
+  const pick = "keynav-pick:browser:s";
+  data.set("workspace.panels", ["files"]);
+  send(pick);
+  send("utility-browser:s");
+  sheet.render();
+  send(pick);
+  data.delete("workspace.panels");
+  sheet.render();
+  send(pick);
+  send("keynav-last");
+  space.id = "other";
+  send(pick);
+  sheet.render();
+  send(pick);
+  send("utility-browser:s");
+  send("keynav-pick:browser");
+  expect(changes).toEqual([]);
+  send("keynav-pick:browser:other");
+  send("utility-files:other");
+  send("utility-changes");
+  send("keynav-pick"); // Existing personal drivers still use the bare command.
+  expect(changes).toEqual(["browser", "files", "changes", "changes"]);
+  expect(commands).toEqual(Array(4).fill("nix-whistle.field:panel"));
 });
 
 test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {
@@ -294,7 +349,7 @@ test("overflow releases the keyboard when its last candidate disappears", () => 
   expect(sheet.picked).toEqual([]);
 });
 
-function sheetTabs(tabIds: string[], hidden?: string[]) {
+function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
   let ids = tabIds;
   const viewport = { width: 0, x: 0 };
   const scrolledTo: number[] = [];
@@ -311,6 +366,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
     ...values,
     v_flex: element,
     availableUtilities,
+    stackActive,
     spaces: () => (ids.length ? [{ active: true, tabs: ids.map((id) => ({ id, named: true, name: id })) }] : []),
     props: () => ({ hidden, overlay: "overflow" }),
     checking: () => false,
@@ -326,6 +382,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
     findNode: () => null,
     rememberWidth() {},
     sidebarMode: () => "rail",
+    ...extra,
   };
   const SheetTabs = new Function(
     ...Object.keys(globals),
@@ -336,6 +393,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
   const view = new SheetTabs();
   const pending = new Set<() => void>();
   const cx = {
+    spawn() {},
     focus_handle: () => ({ focus() {} }),
     notify() {},
     stop_propagation() {},
@@ -352,6 +410,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
   };
   view.init(undefined, cx);
   return {
+    view,
     render: (tabs = ids): Element => {
       ids = tabs;
       return view.render(cx);

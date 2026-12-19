@@ -359,7 +359,7 @@ function mergeKeys(base, over, ctx) {
 //   conflicts: mapping conflicts, for whistle.config [{ seq, mods, own?: the own key's action }],
 //   overrides: keys a later layer maps over a mod's (or over a group holding mods' mappings), or
 //     over a conflict [{ seq, source, over: mods }],
-//   off: the mods switched off (names) }.
+//   unbound: explicitly removed top-level keys, off: the mods switched off (names) }.
 // ctx: { commands: Herdr's command list | null, platform }.
 export function compose(layers, { commands = null, platform = null } = {}) {
   // Problems are listed layer by layer, each layer's map before its keys and mods.
@@ -380,6 +380,7 @@ export function compose(layers, { commands = null, platform = null } = {}) {
   let map = {};
   const conflicts = [],
     overrides = [],
+    unbound = new Set(),
     mods = new Set();
   layers.forEach((layer, i) => {
     if (layer.source === MODS) {
@@ -407,6 +408,11 @@ export function compose(layers, { commands = null, platform = null } = {}) {
     // written over a mod's mapping, or over a group with mods' mappings in it (unless as a group,
     // which merges), it's an override. Either is labelled with the last layer that wrote it.
     ctx.wrote = (seq, v, was) => {
+      // Fallback actions must honor the same aliases and layer order as mappings.
+      if (seq.length === 1) {
+        if (v === null) unbound.add(seq[0]);
+        else unbound.delete(seq[0]);
+      }
       const covers = (s) => same(s, seq) || (!isGroup(v) && startsWith(s, seq));
       for (const o of overrides) if (covers(o.seq)) o.source = layer.source;
       for (const c of conflicts.filter((x) => covers(x.seq))) {
@@ -428,7 +434,7 @@ export function compose(layers, { commands = null, platform = null } = {}) {
   });
   const problems = found.sort((a, b) => a.i - b.i || a.part - b.part).map(({ source, detail }) => ({ source, detail }));
   const off = Object.keys(on).filter((name) => on[name] === false);
-  return { map, keys, own, problems, conflicts, overrides, off };
+  return { map, keys, own, problems, conflicts, overrides, unbound: [...unbound], off };
 }
 
 // Edit the fresh whistle.json draft owned by userWrite, or say why we can't.

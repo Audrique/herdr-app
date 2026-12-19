@@ -361,6 +361,7 @@ function keptRender(
     labels: {},
   });
   const orders: string[][] = [];
+  const panes = list.map((a) => ({ tab: a.tab, terminal: a.address, program, title: a.title }));
   const { agents, writes } = harness([], {
     agents: () => list,
     terminals: () => [
@@ -369,7 +370,7 @@ function keptRender(
       ...paneless.map((k) => live(k.address, k.parent)),
       ...kept.map((k) => live(k.address, k.parent)),
     ],
-    panes: () => list.map((a) => ({ tab: a.tab, terminal: a.address, program, title: a.title })),
+    panes: () => panes,
     focused: () => null,
     spaces: () => [{ tabs: [{ id: "tab1", name: "Project", named: true }] }],
     layout: () => ({ id: "sidebar", size: { px: width } }),
@@ -394,8 +395,25 @@ function keptRender(
     (node?.children ?? []).forEach(walk);
   };
   walk(agents.render({}).node);
-  return { ids, clicks, writes, texts, order: orders[orders.length - 1] };
+  return { ids, clicks, writes, texts, panes, order: orders[orders.length - 1] };
 }
+
+test("the standalone Agents view also checks a helper's current pane and liveness at click time", () => {
+  const paneless = [{ address: "remote/t3", parent: "t1" }];
+  const { clicks, writes, panes } = keptRender("priority", { paneless, kept: [] });
+  const click = clicks.get("sub-remote/t3");
+  if (!click) throw new Error("Missing helper row");
+  panes.push({ ...panes[0], terminal: "remote/t3" });
+  click();
+  panes.pop();
+  click();
+  paneless.pop();
+  click();
+  expect(writes).toEqual([
+    ["pane.focus", { terminal: "remote/t3" }],
+    ["terminal.peek", { terminal: "remote/t3" }],
+  ]);
+});
 
 for (const sort of ["priority", "grouped"])
   test(`${sort}: a kept sub-agent shows once, under its parent, and its row focuses its pane`, () => {

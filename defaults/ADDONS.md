@@ -25,10 +25,11 @@ without activating it. `cancel` goes back one level. `close` is separate
 from both. `input` names a terminal handoff or a request to the view that
 owns editable controls. `resize` names a container, not permission to move
 an arbitrary divider. Pin its identity and recheck visibility on each input.
-A missing operation does nothing; never substitute the active
-terminal. Owners of dynamic items resolve their own rows again on delivery:
-for example, an undocked working agent opens in Peek, a docked one focuses a
-pane and a section header only folds. Closing a terminal must still go
+A missing operation does nothing. Publish a moved cursor before the next
+paint and recheck the original row on delivery. Check `panes()` for docking
+because `agents()` omits terminals without a status report. Only synchronous
+keys have pane geometry. Explicit `key-*` commands can still verify the
+selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/whistle-actions.mjs).
 

@@ -11,7 +11,7 @@
 //     ({ "<shared key>": value }); stale entries for blocks not in the layout never count.
 
 import { canonicalKey, isChord } from "./keynames.js";
-import { utilityFor } from "./utilities.js";
+import { stackActive, utilityFor } from "./utilities.js";
 
 export const TERMINAL = "terminal";
 export const STOCK = "stock";
@@ -87,8 +87,6 @@ function index(layout) {
   return { nodes, parent };
 }
 
-const stackActive = (s) =>
-  s.children?.find((c) => !c.hidden && c.id === s.active)?.id ?? s.children?.find((c) => !c.hidden)?.id;
 // The children that show: not hidden, and only the selected one of a stack.
 const kids = (n) => (n.children ?? []).filter((c) => !c.hidden && (n.type !== "stack" || c.id === stackActive(n)));
 

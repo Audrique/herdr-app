@@ -99,6 +99,7 @@ function agentList() {
   const storage = new Map<string, string>();
   const run: unknown[] = [];
   const helper = { address: "kid", parent: "parent", state: "live", status: "working" };
+  const panes = [{ terminal: "parent" }, { terminal: "other" }];
   const { AgentList } = load(agents, "AgentList", {
     ...host,
     ...load(keynav, "announce, isActive, move, toTerminal", host),
@@ -107,8 +108,8 @@ function agentList() {
       { address: "parent", status: "working", focused: true },
       { address: "other", status: "idle" },
     ],
-    terminals: () => [helper],
-    panes: () => [],
+    terminals: () => [helper, { address: "parent", state: "live" }, { address: "other", state: "live" }],
+    panes: () => panes,
     spaces: () => [],
     layoutOptions: () => ({}),
     focused: () => ({ agent: "parent" }),
@@ -123,13 +124,18 @@ function agentList() {
   host.data.keynav = { active: list.field };
   host.data.whistle = { sticky: true };
   render();
-  function key(name: string) {
-    const effects = press("agents", name, { shared: host.data });
+  function queue(name: string) {
+    const effects = press("agents", name, {
+      shared: host.data,
+      selectedAgent: host.data["nix-whistle.selected-agent"],
+      selectedAgentRow: host.data["nix-whistle.selected-agent-row"],
+    });
     const command = effects.find((e: any) => e.run)?.run;
-    expect(command).toStartWith("sheet-side.keynav-");
-    list.navigate(command.slice("sheet-side.".length), cx);
+    expect(command).toStartWith("sheet-side.");
+    return () => list.navigate(command.slice("sheet-side.".length), cx);
   }
-  return { list, helper, render, cx, key, storage, run, shared: host.data };
+  const key = (name: string) => queue(name)();
+  return { list, helper, panes, render, cx, key, queue, storage, run, shared: host.data };
 }
 
 test("Agent sections toggle on click, Tab and Enter, keep active focus and persist Idle", () => {
@@ -183,6 +189,60 @@ test("a leaf helper ignores fold keys and Enter still peeks without focusing its
   expect(run).toEqual([["terminal.peek", { terminal: "kid" }]]);
 });
 
+test("queued Enter and Tab cannot open or fold the replacement for a vanished helper", () => {
+  for (const name of ["enter", "tab", "shift-tab"]) {
+    const { helper, render, list, key, queue, run } = agentList();
+    key("j");
+    render();
+    const deliver = queue(name);
+    helper.state = "finished";
+    render();
+    expect(list.selected).toBe("agent-parent");
+    deliver();
+    expect(run).toEqual([]);
+  }
+});
+
+test("a queued header toggle cannot fold a different section when the original disappears", () => {
+  const { helper, key, queue, render, list } = agentList();
+  helper.status = "blocked";
+  render();
+  key("k");
+  render();
+  const toggle = queue("tab");
+  helper.status = "working";
+  render();
+  toggle();
+  expect(list.visibleRows().map((row: { id: string }) => row.id)).toContain("helper-parent-kid");
+});
+
+test("helper activation checks actual docking at delivery, even without an agent status", () => {
+  const { helper, key, panes, queue, render, run, cx } = agentList();
+  helper.address = "remote/kid";
+  render();
+  key("j");
+  const pick = queue("enter");
+  panes.push({ terminal: helper.address });
+  pick();
+  expect(run).toEqual([["pane.focus", { terminal: helper.address }]]);
+  const row = render()[2];
+  panes.pop();
+  row.click(null, cx);
+  expect(run.at(-1)).toEqual(["terminal.peek", { terminal: helper.address }]);
+  helper.state = "finished";
+  row.click(null, cx);
+  expect(run).toHaveLength(2);
+});
+
+test("a close after a fast motion addresses the new helper before repaint", () => {
+  const { helper, key, render, run } = agentList();
+  helper.address = "remote/kid";
+  render();
+  key("j");
+  key("x");
+  expect(run).toEqual([["terminal.kill", { terminal: helper.address, include_placed: true, confirmed: false }]]);
+});
+
 test("agent actions belong to the visible row, never its header or a focused substitute", () => {
   const { list, key, cx, run, render, shared } = agentList();
   key("j"); // working helper, not the focused parent
@@ -205,9 +265,13 @@ test("agent actions belong to the visible row, never its header or a focused sub
 
 test("custom and disabled Tab keys override the Agent fold fallback", () => {
   const { shared } = agentList();
-  const user = JSON.stringify({ map: { tab: ["Palette", "app.palette"], "shift-tab": null } });
+  const user = JSON.stringify({ map: { tab: ["Palette", "app.palette"], "Shift-Tab": null } });
   const runs = (key: string) =>
-    press("agents", key, { shared, configFiles: { defaults, user } }).filter((e: any) => e.run);
+    press("agents", key, {
+      shared,
+      selectedAgentRow: shared["nix-whistle.selected-agent-row"],
+      configFiles: { defaults, user },
+    }).filter((e: { run?: string }) => e.run);
   expect(runs("tab")).toEqual([{ run: "app.palette", args: {} }]);
   expect(runs("shift-tab")).toEqual([]);
 });

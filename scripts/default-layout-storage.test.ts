@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
+import { stackActive } from "../defaults/addons/nix-whistle/utilities.js";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
   const url = new URL("../defaults/mods/" + mod + "/" + file, import.meta.url);
@@ -43,7 +44,7 @@ async function harness() {
     },
   };
   const AgentList = await load("sheet-side", "agents.js", "AgentList", globals);
-  const Tabs = await load("sheet-tabs", "main.js", "Tabs", globals);
+  const Tabs = await load("sheet-tabs", "main.js", "Tabs", { ...globals, stackActive });
   return {
     data,
     labels,
@@ -99,8 +100,9 @@ test("closing a panel that is unavailable in this layout preserves its saved cho
   const h = await harness();
   h.data.set("panels", '{"s2":"prs"}');
   const tabs = h.tabs();
-  tabs.syncPanel({ id: "s1" }, { hidden: false }, { active: "files" }, ["files"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { hidden: false }, { active: "files" }, ["files"], h.cx);
+  const body = { active: "files", children: [{ id: "files" }] };
+  tabs.syncPanel({ id: "s1" }, { hidden: false }, body, ["files"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { hidden: false }, body, ["files"], h.cx);
   expect(h.actions).toEqual([["layout.hide", { id: "panel" }]]);
   tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["files"], h.cx);
   expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: "files", s2: "prs" });

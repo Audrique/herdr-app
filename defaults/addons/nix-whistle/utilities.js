@@ -40,11 +40,17 @@ export const utilities = [
 export const utilityFor = (id) => utilities.find((tool) => tool.id === id);
 export const offered = (platform) => utilities.filter((tool) => !tool.platform || tool.platform === platform);
 
+// Match layout::active_child, including when a saved selection is hidden.
+export const stackActive = (stack) =>
+  stack.children?.find((child) => !child.hidden && child.id === stack.active)?.id ??
+  stack.children?.find((child) => !child.hidden)?.id;
+
 export function availableUtilities(platform, body, enabled) {
   const supported = offered(platform).filter(({ id }) => !Array.isArray(enabled) || enabled.includes(id));
   // Old custom sheet layouts without a stack retain the two original buttons.
   if (!body) return supported.filter(({ id }) => id === "files" || id === "changes");
-  return (body.children ?? []).flatMap(({ id, content }) =>
-    supported.filter((tool) => tool.id === id && tool.mod === content?.mod),
+  if (body.hidden) return [];
+  return (body.children ?? []).flatMap(({ id, content, hidden }) =>
+    supported.filter((tool) => !hidden && tool.id === id && tool.mod === content?.mod),
   );
 }

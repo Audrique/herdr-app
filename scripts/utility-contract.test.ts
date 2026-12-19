@@ -65,11 +65,11 @@ test("the default stack and the shipped utility shortcuts agree", () => {
     commands[key] = String(runs[0]);
   }
   expect(commands).toMatchObject({
-    f: "sheet-tabs.utility-files",
-    c: "sheet-tabs.utility-changes",
-    b: "sheet-tabs.utility-browser",
+    f: "sheet-tabs.utility-files:s",
+    c: "sheet-tabs.utility-changes:s",
+    b: "sheet-tabs.utility-browser:s",
   });
-  expect(Object.values(commands).sort()).toEqual(ids.map((id) => `sheet-tabs.utility-${id}`).sort());
+  expect(Object.values(commands).sort()).toEqual(ids.map((id) => `sheet-tabs.utility-${id}:s`).sort());
   for (const platform of ["windows", "macos"]) {
     const other = world(platform);
     const prefix = step(normal("main"), { key: "U" }, other);
@@ -82,8 +82,35 @@ test("disabling a utility also removes it from an already configured Whistle men
   const configured = step(normal("main"), { tick: true }, w);
   const filtered = { ...w, panels: ["files"] };
   const prefix = step(configured.model, { key: "U" }, filtered);
-  expect(actions(step(prefix.model, { key: "f" }, filtered))).toEqual(["sheet-tabs.utility-files"]);
+  expect(actions(step(prefix.model, { key: "f" }, filtered))).toEqual(["sheet-tabs.utility-files:s"]);
   for (const key of ["b", "c"]) expect(actions(step(prefix.model, { key }, filtered))).toEqual([]);
+});
+
+test("utility menus stay in the original session, including when icons are hidden", () => {
+  const w = { ...world(), shared: {} };
+  w.focused.space = "remote:s";
+  const menu = step(normal("main"), { key: "U" }, w);
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-browser:remote%3As"]);
+  w.focused.space = "other";
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
+});
+
+test("a custom utility mapping keeps its original command and targeting", () => {
+  const user = JSON.stringify({ map: { U: { map: { b: ["Personal", "sheet-tabs.utility-files"] } } } });
+  const w = { ...world(), configFiles: { defaults: mappings, user } };
+  const menu = step(normal("main"), { key: "U" }, w);
+  w.focused.space = "other";
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-files"]);
+});
+
+test("a hidden stack choice is absent from the menu and the frame targets the visible fallback", () => {
+  const w = world();
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  find(w.layout, "browser").hidden = true;
+  const menu = step(normal("main"), { key: "U" }, w);
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
+  expect(actions(step(normal("panel"), { key: "x" }, w))).toEqual(["sheet-tabs.close-utility:files:s"]);
 });
 
 for (const { id, content } of body.children) {
@@ -119,6 +146,9 @@ for (const { id, content } of body.children) {
     expect(state(frame.model, w)).toMatchObject({ field: "panel", mode: "whistle", onTerminal: false });
     expect(actions(frame)).toEqual([]);
     const close = [`sheet-tabs.close-utility:${id}:s`];
+    expect(actions(step(normal("utilities"), { key: "enter" }, { ...w, selectedUtility: id }))).toEqual([
+      `sheet-tabs.keynav-pick:${id}:s`,
+    ]);
     expect(actions(step(frame.model, { key: "x" }, w))).toEqual(close);
     expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual(close);
     expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: "different" }))).toEqual([]);
@@ -160,6 +190,29 @@ function split() {
     focused: { ...w.focused, terminal: "one" },
   };
 }
+
+test("explicit key bindings can use the current pane without synchronous geometry, never a replacement", () => {
+  const w = { ...split(), paneNavigation: null };
+  const press = (field: string, key: string, changes = {}) =>
+    step(normal(field), { command: `key-${key}` }, { ...w, ...changes });
+  expect(press("tabs", "j").model.field).toBe("main");
+  expect(press("main", "x").effects).toContainEqual({ run: "pane.close", args: { pane: "p" } });
+  expect(press("main", "n").effects).toContainEqual({ run: "pane.split", args: { pane: "p", direction: "right" } });
+  for (const field of ["main", "tabs"]) {
+    const menu = press(field, "P");
+    const close = (changes = {}) => step(menu.model, { command: "key-x" }, { ...w, ...changes });
+    expect(close().effects).toContainEqual({ run: "pane.close", args: { pane: "p" } });
+    for (const changes of [
+      { panes: [] },
+      { focused: { ...w.focused, tab: "other" } },
+      { paneNavigation: { pane: "p", visible: ["q"] } },
+    ]) {
+      expect(actions(press("main", "x", changes))).toEqual([]);
+      expect(actions(close(changes))).toEqual([]);
+    }
+    expect(actions(close({ focused: { ...w.focused, pane: "q" } }))).toEqual([]);
+  }
+});
 
 test("Resize pins the container, survives ticks without geometry, and consumes the stroke that invalidated it", () => {
   const w = split();
@@ -208,6 +261,8 @@ test("TYPE requires a real destination, never resets a displayed swap or escapes
   expect(type("main", swapped).model.mode).toBe("type");
   expect(actions(type("main", swapped))).toEqual([]);
   expect(actions(step(normal("main"), { key: "ctrl-u" }, { ...w, ...swapped }))).toEqual(["terminal.scroll"]);
+  expect(actions(step(normal("main"), { key: "x" }, { ...w, ...swapped }))).toEqual(["pane.close"]);
+  expect(actions(step(normal("main"), { key: "l" }, { ...w, ...swapped }))).toEqual(["pane.go"]);
   find(w.layout, "panel").hidden = false;
   for (const field of ["utilities", "panel"]) {
     expect(type(field).model.mode).toBe("whistle");
