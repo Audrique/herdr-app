@@ -90,6 +90,7 @@ function harness() {
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
+  const state = { seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
     exit: (result: { code: number }) => void;
@@ -174,7 +175,7 @@ function harness() {
         exit = resolve;
       });
     },
-    readTextFile: async () => JSON.stringify({ seq: 0, frame: 1, size, url: "http://localhost:3000/" }),
+    readTextFile: async () => JSON.stringify(state),
     writeFile: async (path: string, text: string) => {
       writes.push([path, text]);
     },
@@ -200,6 +201,7 @@ function harness() {
     space,
     calls,
     writes,
+    state,
     images,
     move: (key: string) => view.navigate(key, cx),
     wake: () => wake(),
@@ -291,6 +293,25 @@ test("explicit Go reuses web history but never the same session for localhost", 
   await h.view.close();
 });
 
+test("successive frames keep the previous image underneath and never reuse a watched or cached path", async () => {
+  const h = harness();
+  h.view.open(h.cx);
+  await Bun.sleep(0);
+  const mailbox = `.nix-browser-${h.view.session.id}`;
+  // Cross the old six-slot wrap, then skip a frame between polls.
+  let previous = 1;
+  for (const frame of [2, 3, 4, 5, 6, 7, 9]) {
+    h.state.frame = frame;
+    h.wake();
+    await Bun.sleep(0);
+    h.images.length = 0;
+    h.view.render();
+    expect(h.images).toEqual([`${mailbox}/${previous}.jpg`, `${mailbox}/${frame}.jpg`]);
+    previous = frame;
+  }
+  await h.view.close();
+});
+
 test("switch and close retire only their mailbox; Ctrl+Space restores Browser Normal before the frame", async () => {
   const h = harness();
   h.view.open(h.cx);
@@ -314,7 +335,7 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   h.move("cancel");
   expect(h.host.back).toBe(1);
   h.view.render();
-  expect(h.images).toEqual([`mods/nix-browser-frames-${session.id}/1.jpg`]);
+  expect(h.images).toEqual([`.nix-browser-${session.id}/1.jpg`]);
   h.images.length = 0;
   h.space.id = "another";
   h.view.render();
@@ -351,7 +372,6 @@ function helper(preload = "") {
   const home = mkdtempSync(join(tmpdir(), "browser-test-"));
   const id = randomBytes(12).toString("hex");
   const box = join(home, `.nix-browser-${id}`);
-  const frames = join(home, "mods", `nix-browser-frames-${id}`);
   mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
   const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`] : [];
   const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id], {
@@ -388,7 +408,7 @@ function helper(preload = "") {
       rmSync(home, { recursive: true, force: true });
     }
   }
-  return { frames, send, wait, close };
+  return { box, send, wait, close };
 }
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -408,7 +428,15 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
-        if (new URL(req.url).pathname === "/next") loads++;
+        const path = new URL(req.url).pathname;
+        if (path === "/next") loads++;
+        if (path === "/animate")
+          return new Response(
+            "<style>body{animation:fade 1s infinite alternate}@keyframes fade{to{background:#123}}</style>",
+            {
+              headers: { "Content-Type": "text/html" },
+            },
+          );
         return new Response(
           `<body style="height:2000px"><input style="width:180px;height:60px" oninput="location.hash=this.value">
       <img src="${other.url}"><img src="http://localhost:${other.port}/"><script>onscroll=()=>location.hash='scrolled'</script>`,
@@ -416,14 +444,14 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         );
       },
     });
-    const { frames, send, wait, close } = helper();
+    const { box, send, wait, close } = helper();
     try {
       const url = server.url.href.replace("127.0.0.1", "localhost");
       expect((await wait(() => true)).frame).toBe(0);
       send({ action: "open", data: url });
       const first = await wait((s) => s.frame > 0 && s.url === url);
       expect(first.size).toEqual(size);
-      expect(readFileSync(join(frames, `${first.frame % 6}.jpg`)).readUInt16BE()).toBe(0xffd8);
+      expect(readFileSync(join(box, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xffd8);
       send(
         ...["mousePressed", "mouseReleased"].map((type) => ({
           action: "mouse",
@@ -445,12 +473,18 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await wait(() => loads > before);
       send({ action: "resize", data: { width: 380, height: 470 } });
       const resized = await wait((s) => s.size.width === 380);
-      const jpeg = readFileSync(join(frames, `${resized.frame % 6}.jpg`));
+      const jpeg = readFileSync(join(box, `${resized.frame}.jpg`));
       const sof = jpeg.indexOf(Buffer.from([0xff, 0xc0]));
       expect(sof).toBeGreaterThan(0);
       expect(jpeg.readUInt16BE(sof + 7)).toBe(380);
       expect(escaped).toBe(0);
-      expect(readdirSync(frames).length).toBeLessThanOrEqual(6);
+      // Exercise more than a full retention window with real screencast frames.
+      send({ action: "open", data: `${url}animate` });
+      const animated = await wait((s) => s.frame >= resized.frame + 8 && s.url.endsWith("/animate"));
+      expect(existsSync(join(box, `${resized.frame}.jpg`))).toBe(false);
+      for (const n of [animated.frame - 1, animated.frame])
+        expect(readFileSync(join(box, `${n}.jpg`)).readUInt16BE()).toBe(0xffd8);
+      expect(readdirSync(box).filter((name) => name.endsWith(".jpg")).length).toBeLessThanOrEqual(6);
     } finally {
       server.stop(true);
       other.stop(true);

@@ -22,9 +22,6 @@ if (process.platform !== "linux" || Number.parseInt(process.versions.node, 10) <
   process.exit(2);
 process.umask(0o077);
 const mailbox = join(home, `.nix-browser-${id}`);
-// Only watched assets are evicted from GPUI's cache. Never write into a
-// shipped mod (that would reload it and mark the installation as edited).
-const frames = join(home, "mods", `nix-browser-frames-${id}`);
 const owned = [];
 const state = { seq: 0, frame: 0, url: "", error: "" };
 let chrome, session, origin, target, main, lastFrame, closing, viewport, recovery;
@@ -248,9 +245,13 @@ function paint(data) {
   if (closing || (!state.url && !state.error)) return;
   if (data.length > 6 * 1024 * 1024) return stop(3);
   clearTimeout(recovery);
-  const path = join(frames, `${++state.frame % 6}.jpg`);
+  // GPUI caches by path. Reusing slots can show old pixels until the mods
+  // watcher evicts both visible layers together. Use immutable mailbox paths
+  // and let GPUI's bounded image cache retire idle frames.
+  const frame = ++state.frame;
   writeFileSync(join(mailbox, "frame"), Buffer.from(data, "base64"));
-  renameSync(join(mailbox, "frame"), path);
+  if (frame > 6) unlinkSync(join(mailbox, `${frame - 6}.jpg`));
+  renameSync(join(mailbox, "frame"), join(mailbox, `${frame}.jpg`));
   state.size = viewport;
   publish();
 }
@@ -396,10 +397,8 @@ async function poll() {
   publish();
 }
 
-for (const dir of [mailbox, frames]) {
-  mkdirSync(dir);
-  owned.push(dir);
-}
+mkdirSync(mailbox);
+owned.push(mailbox);
 publish();
 while (!closing) {
   await new Promise((resolve) => setTimeout(resolve, 20));

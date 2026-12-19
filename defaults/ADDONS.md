@@ -99,9 +99,12 @@ They share key normalization and local mode handling, not a blanket submit.
 
 ## Browser isolation
 
-`addons/nix-browser` uses a per-session mailbox. Only the Node helper owns
-Chrome's debugging pipes. Keep explicit Go, the watchdog and disposable
-profile. Each helper handles public web **or** one explicit loopback origin.
+`addons/nix-browser` uses a per-session mailbox. Give each JPEG a unique
+path there and retain only the last six. GPUI caches images by path; reusing
+filenames under `mods/` can briefly show an older frame before Desktop
+processes file changes. Only the Node helper owns Chrome's debugging pipes.
+Keep explicit Go, the watchdog and disposable profile. Each helper handles
+public web **or** one explicit loopback origin.
 Web traffic uses an ephemeral loopback SOCKS listener, not a control port.
 Only approved names and ports can connect; resolve at connection time and
 check every IPv4 answer before dialing a numeric address. Other local clients
