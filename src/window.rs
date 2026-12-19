@@ -7852,6 +7852,7 @@ impl AppWindow {
     ) -> Option<&'a str> {
         // The outline describes selection, even under a modal. Whistle can
         // change its published mode when the keyboard leaves its anchor.
+        // TYPE in a utility belongs to its editor, not to the underlying pane.
         // A saved publication can outlive its mod. Only use it when the layout
         // has a live anchor. The active tab, not Whistle, chooses the pane.
         let has_anchor = outline.whistle_anchor.as_deref().is_some_and(|id| {
@@ -7860,7 +7861,7 @@ impl AppWindow {
         if has_anchor
             && let Some(state) = mods::shared("whistle")
             && state["v"].as_u64() == Some(1)
-            && state["mode"].as_str() == Some("whistle")
+            && (state["mode"].as_str() == Some("whistle") || state["utilityInput"].is_string())
             && state["enabled"].as_bool() == Some(true)
             && state["inert"].is_null()
         {

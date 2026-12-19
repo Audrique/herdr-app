@@ -24,7 +24,9 @@ test_input_safety() {
   }
   for mode in type whistle; do
     if [[ $mode == whistle ]]; then
-      key Escape Escape ctrl+space
+      key Escape
+      await shared_state '.whistle.field == "changes"'
+      key p
       await whistle_pane "$left"
       click 1030 742
       key End
@@ -43,7 +45,7 @@ test_input_safety() {
         closed
         text marker
         shot "$name"
-        shared_state ".whistle.mode == \"$mode\""
+        await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "changes"'
         [[ ! -s $HOME/left.input ]]
         (( $(draft_difference "$name") < 45 ))
       done

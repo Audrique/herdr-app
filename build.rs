@@ -51,6 +51,13 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         println!("cargo:rerun-if-changed=defaults/{source}");
         lines.push(format!("    ({rel:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/defaults/{source}\"))),"));
     };
+    let registry = "addons/nix-whistle/utilities.js";
+    match folder {
+        "defaults/mods" => alias("sheet-tabs", "utilities.js", registry),
+        "defaults/frame" => alias("welcome", "utilities.js", registry),
+        "defaults/addons" => alias("nix-whistle-ui", "utilities.js", registry),
+        _ => {}
+    }
     let dialogs: &[&str] = match folder {
         "defaults/mods" => {
             alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");

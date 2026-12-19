@@ -301,7 +301,7 @@ Movement and folding still start at the outline.
 | Tabs | Create and select a tab | Ask to close the tab |
 | Panes | Split right | Ask to close the pane |
 
-**x** does nothing on a section header or utility. **Shift+S x** removes a saved
+**x** closes the selected utility without closing the terminal. It does nothing on a section header. **Shift+S x** removes a saved
 Space entry, not its sessions. In `main`, closing a session, tab or pane asks
 for confirmation once, whether the terminal holds an idle shell, a running
 command or an agent. Closing the last pane closes its tab; closing the last tab closes its
@@ -344,7 +344,7 @@ both columns won't fit, the utility moves below the terminal. Making the window 
 side-by-side layout. Dismissing the palette or picker over a commit draft
 returns typing to that editor while it remains visible.
 
-Opening Files or Changes in Normal outlines the whole utility. From the
+Opening a utility in Normal outlines the whole utility. From the
 rightmost terminal press **l** to select it; **h** goes back and **k**
 selects its toolbar button. When stacked, **j** enters the frame from the
 bottom terminal, **k** returns, and **h** goes to Spaces. A restored utility
@@ -355,21 +355,28 @@ jump to the first/last item, and **Enter** opens a folder, file or expanded
 diff. In Changes, **i** edits the commit draft. Movement stops at the
 edges. **Esc** steps back from preview to list, list to frame, then frame
 to terminal. Use **p** to skip straight to the terminal in Normal. The
-utility stays visible until you toggle it off.
+utility stays visible until you toggle it off or press **x** on the active
+icon, frame or inside the utility. In TYPE, **x** is text, not close.
 
-**Browser (Linux preview).** If missing, enable Browser in the Welcome
-screen's panel choices. In a local session, enter its frame, press **Enter**
-to focus the address, type e.g. `localhost:3000` and press **Enter** or
-**Go**. This starts `google-chrome` through `node` (22 or later); both must
-be on your PATH. Nothing is installed or launched just by opening the panel.
-Click and type normally on the page. **Ctrl+L** edits the address,
-**Ctrl+R** reloads and **Ctrl+Space** returns to the frame.
+**Browser (Linux).** If missing, enable Browser in Welcome. In a local
+session, press **Shift+U b** to open its frame, **Enter** to select the
+address in Whistle, then **i** or **Enter** to type. Enter `github.com`
+and press **Enter** or click **Go** to open `https://github.com`. Only Go
+starts `google-chrome` through `node` (22 or later); both must be on PATH.
 
-Use trusted test pages only. This is a single-origin preview, not a general
-browser or a network security boundary. Cross-origin assets may not load.
-It does not use your Chrome profile, support GitHub sign-in or expose an
-agent control port. Closing, hiding or switching away from the session,
-changing origins or reaching nine minutes discards the temporary preview.
+**Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
+**h/l** moves between controls, **j** selects the loaded page and **k**
+returns to the address. Press **Enter** on a control to activate it or on
+the page to interact. Clicking the address or page also enters TYPE.
+While interacting with the page, **Ctrl+L** edits the address and **Ctrl+R** reloads.
+
+Public sites share history in a temporary profile. Use HTTP or HTTPS on
+ports 80 or 443 with a public IPv4 DNS name. For local work, use a trusted
+address like `localhost:3000` with an explicit port. Switching between web
+and local, or changing local origin, starts fresh. A local page can only
+load its own origin. Closing, hiding, switching sessions or reaching nine
+minutes discards the profile. Don't sign in or enter secrets. Downloads,
+pop-ups and some embedded content won't work.
 
 **h/j/k/l** move within a field first and never wrap. At a pane's left or
 upper edge, **h** outlines the current Space and **k** outlines the current

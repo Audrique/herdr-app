@@ -153,6 +153,9 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
       back() {
         if (this.enabled && state.mode === "whistle") state.field = "panel";
       }
+      bindEditor(el: object) {
+        return el;
+      }
       mark(el: { name: string }, selected: boolean) {
         if (this.inside && selected) outlines.push(el.name);
         return el;

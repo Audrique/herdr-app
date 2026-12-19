@@ -11,6 +11,7 @@
 //     ({ "<shared key>": value }); stale entries for blocks not in the layout never count.
 
 import { canonicalKey, isChord } from "./keynames.js";
+import { utilityFor } from "./utilities.js";
 
 export const TERMINAL = "terminal";
 export const STOCK = "stock";
@@ -86,7 +87,8 @@ function index(layout) {
   return { nodes, parent };
 }
 
-const stackActive = (s) => s.active ?? s.children?.[0]?.id;
+const stackActive = (s) =>
+  s.children?.find((c) => !c.hidden && c.id === s.active)?.id ?? s.children?.find((c) => !c.hidden)?.id;
 // The children that show: not hidden, and only the selected one of a stack.
 const kids = (n) => (n.children ?? []).filter((c) => !c.hidden && (n.type !== "stack" || c.id === stackActive(n)));
 
@@ -116,7 +118,8 @@ function list(idx, shared) {
     const stock = c.mod === "sheet-side" ? c.props?.part : c.mod === "sheet-tabs" ? "tabs" : c.mod;
     if (c.pane) out.push({ block: id, kind: TERMINAL, label: "Terminal" });
     else if (
-      (c.mod === id || (id === "browser" && c.mod === "nix-browser")) &&
+      // Preserve same-name opt-in for existing personal utilities.
+      (c.mod === id || (c.mod && utilityFor(id)?.mod === c.mod)) &&
       c.props?.selectionField === id &&
       idx.parent.get(n)?.id === "panel-body"
     )

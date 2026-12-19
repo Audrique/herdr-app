@@ -28,6 +28,12 @@ test_utilities() {
   key Return
   sleep .3
   shot files-preview
+  key p i
+  await shared_state '.whistle.mode == "type"'
+  click 995 98
+  sleep .3
+  key ctrl+space
+  field files
   click 995 98 # Allow the native editor focus event to reach the mod.
   sleep .3
   key Escape
@@ -52,8 +58,8 @@ test_utilities() {
   key shift+g
   shot changes-diff
   key i
-  sleep .3
-  text utilitydraft
+  await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "changes"'
+  text utilitydraftx
   shot editing
   key Escape
   field changes
@@ -71,6 +77,37 @@ test_utilities() {
   shot stacked
   key k
   await whistle_pane "$left"
+  key j
+  field panel
+  key x
+  await whistle_pane "$left"
+  panel_hidden() {
+    local state=$HERDR_APP_HOME/layouts/.state/main.json
+    # The entire override file disappears when the stack returns to defaults.
+    [[ ! -f $state ]] || jq -e '.nodes.panel.hidden != false' "$state" >/dev/null
+  }
+  await panel_hidden
+  key shift+u f
+  field panel
+  key Return
+  field files
+  key x
+  await whistle_pane "$left"
+  await panel_hidden
+  resize 1280 800
+  key shift+u f
+  field panel
+  key k
+  field utilities
+  key l x # Changes isn't open: leave Files alone.
+  field utilities
+  key j
+  field panel
+  key k
+  field utilities
+  key x
+  await whistle_pane "$left"
+  await panel_hidden
   [[ ! -s $HOME/left.input ]]
   # The same terminal stays selected in Core. Check that the *only* long
   # horizontal edges belong to the requested frame, row or preview.

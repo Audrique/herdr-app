@@ -3,7 +3,8 @@ import { writeFile } from "fs/promises";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
 import { appHome, checking, exec, focused, layout, readTextFile, run, shared, spaces, theme, window } from "herdr";
-import { address, keyEvent, pointer, shown, viewport } from "./panel.js";
+import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
+import { dialogOutline } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
 
 const dependencies = "Preview needs Node.js 22+ and google-chrome on PATH. Nothing is installed automatically.";
@@ -42,21 +43,49 @@ function button(id, label, title, action, t) {
 export default class Browser extends View {
   init(_props, cx) {
     this.page = cx.focus_handle();
-    this.input = InputState.new({ placeholder: "localhost:3000" });
+    this.selected = "address";
+    this.input = InputState.new({ placeholder: "github.com or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
+      this.selected = "address";
       this.editing = true;
-      this.nav.select();
+      this.nav.input(true);
       cx.notify();
     });
     this.input.on("blur", (_e, cx) => {
       this.editing = false;
+      this.nav.input(this.page.is_focused());
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.open(cx));
-    this.nav = new Utility("browser", cx, (key, cx) => {
-      if (key === "enter" && context() && (!this.session || !this.page.is_focused())) this.edit();
-      if (key === "cancel") this.leave(cx);
-    });
+    this.nav = new Utility("browser", cx, (key, cx) => this.navigate(key, cx));
+  }
+
+  navigate(key, cx) {
+    if (key === "cancel") return this.nav.back();
+    if (!context()) return;
+    const toolbar = ["address", "go"];
+    if (this.session?.url) toolbar.unshift("back", "forward");
+    if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
+    if (this.session) toolbar.push("stop");
+    const index = toolbar.indexOf(this.selected);
+    if (key === "first" || (key === "up" && this.selected === "page")) this.selected = "address";
+    else if ((key === "down" || key === "last") && this.session?.frame) this.selected = "page";
+    else if (index >= 0 && (key === "left" || key === "right"))
+      this.selected = toolbar[index + (key === "left" ? -1 : 1)] ?? this.selected;
+    else if (key === "pick" || key === "type") {
+      if (this.selected === "page" && this.session?.frame) this.focusPage();
+      else if (key === "type" || this.selected === "address") this.edit();
+      else if (this.selected === "go") this.open(cx);
+      else if (this.selected === "stop") this.stop(cx);
+      else if (index >= 0) this.queue(this.selected);
+    }
+    cx.notify();
+  }
+
+  focusPage() {
+    this.selected = "page";
+    this.page.focus();
+    this.nav.input(true);
   }
 
   edit() {
@@ -65,8 +94,7 @@ export default class Browser extends View {
   }
 
   leave(cx) {
-    if (this.nav.enabled && shared("whistle")?.mode !== "whistle") run("nix-whistle.mode:whistle");
-    this.nav.back();
+    this.nav.normal();
     const pane = focused()?.pane;
     if (pane) run("pane.focus", { pane });
     else this.input.blur();
@@ -78,20 +106,20 @@ export default class Browser extends View {
     if (!owner || window()?.platform !== "linux" || !this.size) return;
     const url = address(this.input.value());
     if (!url) {
-      this.warning = "Use localhost, 127.0.0.1 or [::1] with a port. No credentials.";
+      this.warning = "Enter a web address or localhost with a port. No credentials.";
       cx.notify();
       return;
     }
     this.warning = null;
-    this.nav.select();
-    this.page.focus();
-    const origin = url.match(/^https?:\/\/[^/?#]+/)[0];
+    const origin = sessionKey(url);
     if (this.session?.owner === owner && this.session.origin === origin) {
+      this.focusPage();
       this.queue("open", url);
       cx.notify();
       return;
     }
-    if (this.session) this.stop(cx);
+    if (this.session) this.close();
+    this.focusPage();
     // A nonce names one exclusive mailbox, never a PID or a shared profile.
     const id = Array.from({ length: 24 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
     const s = {
@@ -135,6 +163,9 @@ export default class Browser extends View {
       try {
         while (this.session === s) {
           if (context() !== owner) return this.stop(cx);
+          // FocusHandle has no blur event. Reconcile modal restoration and
+          // clicks away from the page without reclaiming keyboard focus.
+          this.nav.input(this.editing || this.page.is_focused());
           const text = await readTextFile(`${s.dir}/state`);
           if (this.session !== s) return;
           if (text && context() === owner) {
@@ -179,6 +210,8 @@ export default class Browser extends View {
   stop(cx, message) {
     // Invalidate all in-flight callbacks before any asynchronous cleanup.
     this.close();
+    this.selected = "address";
+    if (this.page.is_focused()) this.leave(cx);
     this.warning = message;
     if (!message) this.input.set_value("");
     cx.notify();
@@ -202,8 +235,7 @@ export default class Browser extends View {
     if (type === "mousePressed") {
       if (this.session.url) this.input.set_value(this.session.url);
       this.warning = null;
-      this.nav.select();
-      this.page.focus();
+      this.focusPage();
       this.pressed = true;
     }
     if (type === "mouseReleased") {
@@ -215,7 +247,7 @@ export default class Browser extends View {
 
   key(e, cx, up) {
     cx.stop_propagation();
-    if (e.keystroke === "ctrl-space") return up ? undefined : this.leave(cx);
+    if (e.keystroke === "ctrl-space" || e.key === "escape") return up ? undefined : this.leave(cx);
     if (e.keystroke === "ctrl-l") return up ? undefined : this.edit();
     if (e.keystroke === "ctrl-r") return up ? undefined : this.queue("reload");
     const data = keyEvent(e, up);
@@ -229,6 +261,8 @@ export default class Browser extends View {
     const available = owner && window()?.platform === "linux";
     const go = (cx) => this.open(cx);
     const normal = (_e, cx) => this.leave(cx);
+    const mark = (el, id) => this.nav.mark(el, this.selected === id);
+    const control = (id, label, title, action) => mark(button(`browser-${id}`, label, title, action, t), id);
     const controls = h_flex()
       .flex_none()
       .items_center()
@@ -236,28 +270,33 @@ export default class Browser extends View {
       .gap(2)
       .border_b(1)
       .border_color(t.border)
-      .child(button("browser-back", "←", "Back", s?.url && (() => this.queue("back")), t))
-      .child(button("browser-forward", "→", "Forward", s?.url && (() => this.queue("forward")), t))
-      .child(button("browser-reload", "↻", "Reload", s?.frame && (() => this.queue("reload")), t))
+      .child(control("back", "←", "Back", s?.url && (() => this.queue("back"))))
+      .child(control("forward", "→", "Forward", s?.url && (() => this.queue("forward"))))
+      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue("reload"))))
       .child(
-        div()
-          .id("browser-address")
-          .flex_1()
-          .min_w(0)
-          .h(28)
-          .px(7)
-          .flex()
-          .items_center()
-          .rounded(6)
-          .bg(t.input)
-          .border_1()
-          .border_color(this.editing ? t.accent : t.border)
-          .cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground)),
+        mark(
+          div()
+            .relative()
+            .id("browser-address")
+            .flex_1()
+            .min_w(0)
+            .h(28)
+            .px(7)
+            .flex()
+            .items_center()
+            .rounded(6)
+            .bg(t.input)
+            .border_1()
+            .border_color(this.editing ? t.accent : t.border)
+            .cursor_text()
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground))
+            .when(!!this.editing, (el) => dialogOutline(el, true)),
+          "address",
+        ),
       )
-      .child(button("browser-go", "Go", "Open local preview", available && go, t))
-      .when(!!s, (el) => el.child(button("browser-stop", "×", "End disposable session", (cx) => this.stop(cx), t)));
+      .child(control("go", "Go", "Open address", available && go))
+      .when(!!s, (el) => el.child(control("stop", "×", "End disposable session", (cx) => this.stop(cx))));
     const page = div()
       .id("browser-page")
       .relative()
@@ -300,7 +339,7 @@ export default class Browser extends View {
               .child(
                 div()
                   .font_semibold()
-                  .child(s ? "Starting Chromium…" : "Local Chromium preview"),
+                  .child(s ? "Starting Chromium…" : "Browse the web"),
               )
               .child(
                 div()
@@ -308,10 +347,10 @@ export default class Browser extends View {
                   .child(
                     !available
                       ? "Open in a local Linux space."
-                      : "Enter a loopback address and port, then press Go. Use trusted test pages only. Do not sign in.",
+                      : "Enter a site like github.com or a local address like localhost:3000. Press Enter to open.",
                   ),
               )
-              .child(div().text_color(t.dim).child("One origin · 9 min max · hiding the panel discards the session")),
+              .child(div().text_color(t.dim).child("Temporary profile · 9 min max · Do not sign in")),
           ),
       );
     const notice = this.warning || s?.error;
@@ -323,19 +362,21 @@ export default class Browser extends View {
       .bg(t.background)
       .text_size(12)
       .text_color(t.foreground)
-      .key_context("WhistleEditor")
-      .when(!!this.nav.enabled, (el) =>
-        el.on_action("nix-whistle.mode:whistle", normal).on_action("nix-whistle.switch-mode", normal),
-      )
+      .when(!!this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
       .on_key_down((e, cx) => {
-        if (e.keystroke === "ctrl-space") {
+        if (e.keystroke === "ctrl-space" || e.key === "escape") {
           cx.stop_propagation();
           this.leave(cx);
         }
       })
       .child(controls)
       .when(!!notice, (el) => el.child(div().px(10).py(6).text_color(t.ansi3).child(notice)))
-      .child(page)
+      .child(
+        mark(
+          page.when(!!this.nav.typing && this.selected === "page", (el) => dialogOutline(el, true)),
+          "page",
+        ),
+      )
       .when(!!s, (el) =>
         el.child(
           div()
@@ -345,12 +386,12 @@ export default class Browser extends View {
             .text_size(11)
             .text_color(t.muted)
             .child(
-              this.nav.inside
-                ? "Disposable · Ctrl+L address · Ctrl+Space leave"
+              this.nav.typing
+                ? "Temporary · Ctrl+L address · Ctrl+Space navigate"
                 : "Disposable preview · Do not sign in",
             ),
         ),
       );
-    return this.nav.frame(this.nav.mark(root, true));
+    return this.nav.frame(root);
   }
 }

@@ -235,12 +235,13 @@ those files or the generated guide. The app rewrites them on start.
   `palette` list in `mod.json` adds named actions to the command palette.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives
   `"focus"` from `nextCommand()` and focuses its own keyboard handle.
-- In `main`, Whistle can outline Files or Changes without changing the
-  terminal supplying its folder. These utility frames are not model panes:
-  don't use `pane.focus` with a utility ID. Enter navigates inside, Esc steps
-  out, and `p` returns to the terminal in Normal. The Linux Browser utility
-  is a local loopback preview, not a browser automation endpoint. Don't use
-  it for credentials. Ctrl+Space returns page input to its frame.
+- In `main`, Whistle can outline a utility without changing the terminal
+  supplying its folder. Utilities are not model panes: don't use `pane.focus`
+  with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
+  the terminal and `x` closes the utility in Normal. TYPE sends text to the
+  focused editor or page. Ctrl+Space returns to navigation inside the tool.
+  Linux Browser supports public sites and isolated loopback previews. It's
+  not a browser automation endpoint. Don't use it for credentials.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
   is no longer shown. It resolves with `[]` and releases only that call.
 - Shipped mods belong to Herdr: duplicate with `mod.clone` before editing.

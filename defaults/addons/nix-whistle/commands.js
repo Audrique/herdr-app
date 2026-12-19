@@ -22,6 +22,8 @@ const COMMANDS = {
   mode: { arg: ["type", "whistle"] },
   "agents-up": NONE,
   "utilities-left": NONE,
+  "utility-input": PLAIN,
+  "utility-blur": PLAIN,
   first: NONE,
   last: NONE,
   resize: { arg: "json", valid: (px) => Number.isFinite(px) && px > 0 },

@@ -1,6 +1,7 @@
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
 import { View, div, svg, image } from "gpui-kit";
+import { offered } from "./utilities.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import {
   spaces,
@@ -31,30 +32,7 @@ const APPEARANCES = [
   ["dark", "Dark"],
 ];
 // The panels the layout offers (its "panel-body" stack), as the tab bar's buttons.
-const panels = () => [
-  {
-    id: "files",
-    icon: "files",
-    title: "Files",
-    about: "The folder you're in as a tree. Open a file to read it, highlighted.",
-  },
-  {
-    id: "changes",
-    icon: "git-compare",
-    title: "Changes",
-    about: "What your agents changed: every file with its diff, and a commit box.",
-  },
-  ...(window()?.platform === "linux"
-    ? [
-        {
-          id: "browser",
-          icon: "browser",
-          title: "Browser",
-          about: "Preview localhost in disposable Chrome. Requires google-chrome and Node.js 22+.",
-        },
-      ]
-    : []),
-];
+const panels = () => offered(window()?.platform);
 
 function formatShortcut(keys, mac) {
   const labels = mac
@@ -585,7 +563,7 @@ export default class Welcome extends View {
           .flex()
           .items_center()
           .justify_center()
-          .child(svg(W(p.icon)).size(16).text_color(t.foreground)),
+          .child(svg(W(p.welcomeIcon)).size(16).text_color(t.foreground)),
       )
       .child(
         v_flex()
@@ -597,7 +575,7 @@ export default class Welcome extends View {
               .gap(8)
               .items_center()
               .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(p.title))
-              .child(div().px(6).py(0.5).rounded(5).bg(t.hover).text_size(11).text_color(t.dim).child(`mods/${p.id}`)),
+              .child(div().px(6).py(0.5).rounded(5).bg(t.hover).text_size(11).text_color(t.dim).child(`mods/${p.mod}`)),
           )
           .child(this.para(t, p.about)),
       )

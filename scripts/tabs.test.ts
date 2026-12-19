@@ -233,6 +233,7 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
 });
 
+const { availableUtilities } = await import("../defaults/addons/nix-whistle/utilities.js");
 const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
 
 test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {
@@ -278,6 +279,7 @@ function sheetTabs(tabIds: string[], hidden?: string[]) {
   const globals = {
     ...values,
     v_flex: element,
+    availableUtilities,
     spaces: () => (ids.length ? [{ active: true, tabs: ids.map((id) => ({ id, named: true, name: id })) }] : []),
     props: () => ({ hidden, overlay: "overflow" }),
     checking: () => false,

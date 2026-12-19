@@ -1,6 +1,8 @@
-// Local Node helper. Never listen on a socket, discover an existing browser,
-// or pass the page URL through a shell. Only this process holds the CDP pipes.
+// Local Node helper. Never discover an existing browser or pass a URL through
+// a shell. CDP stays on anonymous pipes; the web proxy carries only page traffic.
 import { spawn } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +13,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { BlockList, connect, createServer, isIPv4 } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const [, , home, id] = process.argv;
@@ -75,19 +78,117 @@ function call(method, params = {}, sessionId = session) {
   });
 }
 
+function webHost(host) {
+  return (
+    host.length <= 253 &&
+    /\.[a-z]{2,}$/.test(host) &&
+    !/\.(localhost|local|internal|home\.arpa)$/.test(host) &&
+    host.split(".").every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+  );
+}
+
 function allowed(value) {
   try {
     const url = new URL(value);
-    return url.origin === origin && /^https?:$/.test(url.protocol) && !url.username && !url.password;
+    if (!/^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/i.test(value) || url.username || url.password) return false;
+    if (origin) return url.origin === origin;
+    return webHost(url.hostname) && (!url.port || url.port === "80" || url.port === "443");
   } catch {
     return false;
   }
 }
 
+// A URL allowlist or DNS preflight at Fetch.requestPaused is insufficient:
+// Chrome could resolve again, and workers, subframes and sockets can bypass
+// page interception. Resolve at the proxy, reject mixed answers and connect
+// to the checked numeric address. IPv4 only; no fallback to direct routing.
+const reserved = new BlockList();
+for (const range of [
+  "0.0.0.0/8",
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.0.0.0/24",
+  "192.0.2.0/24",
+  "192.88.99.0/24",
+  "192.168.0.0/16",
+  "198.18.0.0/15",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
+  "224.0.0.0/3",
+]) {
+  const [ip, bits] = range.split("/");
+  reserved.addSubnet(ip, Number(bits));
+}
+
+// Don't provide a general proxy to other local processes or to Chrome's
+// own speculative/background traffic. Only unlock endpoints seen at Fetch.
+const routes = new Set();
+function endpoint(url) {
+  return `${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`;
+}
+
+async function tunnel(client, host, port) {
+  if (!routes.has(`${host}:${port}`)) return client.destroy();
+  // Absolute DNS names only: never apply the machine's private search list.
+  const answers = await lookup(`${host}.`, { family: 4, all: true });
+  const local = Object.values(networkInterfaces()).flat();
+  if (
+    !answers.length ||
+    answers.some(
+      ({ address }) => !isIPv4(address) || reserved.check(address) || local.some((nic) => nic.address === address),
+    )
+  )
+    return client.destroy();
+  if (client.destroyed) return;
+  const remote = connect({ host: answers[0].address, port });
+  client.on("close", () => remote.destroy());
+  remote.on("error", () => client.destroy());
+  remote.on("connect", () => {
+    client.setTimeout(0);
+    client.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+    client.pipe(remote).pipe(client);
+  });
+}
+
+// Only Chrome's SOCKS5 handshake: no auth, CONNECT by name, no UDP or
+// binding. The ephemeral loopback listener cannot read or control CDP.
+async function webProxy() {
+  const server = createServer((client) => {
+    client.on("error", () => client.destroy());
+    client.setTimeout(15000, () => client.destroy());
+    let greeting = true;
+    let bytes = Buffer.alloc(0);
+    client.on("data", function handshake(chunk) {
+      bytes = Buffer.concat([bytes, chunk]);
+      if (greeting) {
+        if (bytes.length < 3) return;
+        if (!bytes.equals(Buffer.from([5, 1, 0]))) return client.destroy();
+        greeting = false;
+        bytes = Buffer.alloc(0);
+        client.write(Buffer.from([5, 0]));
+        return;
+      }
+      if (bytes.length < 5 || bytes.length < 7 + bytes[4]) return;
+      if (bytes.length !== 7 + bytes[4] || !bytes.subarray(0, 4).equals(Buffer.from([5, 1, 0, 3])))
+        return client.destroy();
+      client.pause();
+      client.off("data", handshake);
+      const end = bytes.length - 2;
+      tunnel(client, bytes.toString("latin1", 5, end), bytes.readUInt16BE(end)).catch(() => client.destroy());
+    });
+  });
+  server.maxConnections = 128;
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  return `127.0.0.1:${server.address().port}`;
+}
+
 function committed(value) {
   const url = new URL(value);
-  const port = url.port || (url.protocol === "https:" ? 443 : 80);
-  return `${url.protocol}//${url.hostname}:${port}${url.pathname}${url.search}${url.hash}`.slice(0, 4096);
+  if (!origin) return url.href.slice(0, 4096);
+  return `${url.protocol}//${endpoint(url)}${url.pathname}${url.search}${url.hash}`.slice(0, 4096);
 }
 
 function event({ method, params: p, sessionId }) {
@@ -102,9 +203,12 @@ function event({ method, params: p, sessionId }) {
     });
   if (method === "Fetch.requestPaused") {
     const requestId = p.requestId;
-    if (allowed(p.request.url)) return call("Fetch.continueRequest", { requestId });
-    if (p.resourceType === "Document") {
-      state.error = "Only this preview origin is allowed.";
+    if (allowed(p.request.url)) {
+      if (!origin && routes.size < 1024) routes.add(endpoint(new URL(p.request.url)));
+      return call("Fetch.continueRequest", { requestId });
+    }
+    if (p.resourceType === "Document" && p.frameId === main) {
+      state.error = origin ? "Only this preview origin is allowed." : "Only public web addresses are allowed.";
       publish();
     }
     return call("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
@@ -112,11 +216,12 @@ function event({ method, params: p, sessionId }) {
   if (method === "Page.javascriptDialogOpening") return call("Page.handleJavaScriptDialog", { accept: false });
   if (method === "Page.frameNavigated" && !p.frame.parentId) {
     main = p.frame.id;
-    if (p.frame.unreachableUrl) state.error = "Cannot load this page. Check the local server.";
+    if (p.frame.unreachableUrl)
+      state.error = origin ? "Cannot load this page. Check the local server." : "Cannot load this public web page.";
     else if (allowed(p.frame.url)) {
       state.url = committed(p.frame.url + (p.frame.urlFragment ?? ""));
       state.error = "";
-    } else if (p.frame.url !== "about:blank") return stop(3);
+    } else if (state.url || p.frame.url !== "about:blank") return stop(3);
     publish();
   }
   if (method === "Page.navigatedWithinDocument" && p.frameId === main && allowed(p.url)) {
@@ -193,16 +298,11 @@ async function resize({ width, height }) {
 
 async function start(value, size) {
   const url = new URL(value);
-  if (
-    !/^https?:$/.test(url.protocol) ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-    url.username ||
-    url.password
-  )
-    return stop(3);
-  origin = url.origin;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4}([/?#]|$)/i.test(value)) origin = url.origin;
+  if (!allowed(value)) return stop(3);
   const temp = mkdtempSync(join(tmpdir(), "herdr-preview-"));
   owned.push(temp);
+  const proxy = origin ? null : await webProxy();
   const args = [
     "--headless=new",
     "--remote-debugging-pipe",
@@ -220,11 +320,12 @@ async function start(value, size) {
     "--mute-audio",
     "--no-pings",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-    // Remove Chrome's implicit bypass of *all* loopback ports. Fetch also
-    // rejects cross-origin requests, including redirects, at the page level.
+    "--disable-quic",
+    // No browser-wide egress (including background Chrome services).
+    // Only the disposable page context below gets a working route.
     "--proxy-server=http://blocked.invalid:9",
-    `--proxy-bypass-list=<-loopback>;${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`,
-    `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${url.hostname}`,
+    "--proxy-bypass-list=<-loopback>",
+    `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${proxy ? "127.0.0.1" : url.hostname}`,
     "about:blank",
   ];
   chrome = spawn("google-chrome", args, {
@@ -244,9 +345,16 @@ async function start(value, size) {
   chrome.on("exit", () => process.exit(closing ? process.exitCode : 3));
   if (!chrome.pid) return stop(2);
   readPipe(chrome.stdio[4]);
-  const { targetInfos } = await call("Target.getTargets");
-  target = targetInfos.find((t) => t.type === "page" && t.url === "about:blank").targetId;
-  await call("Browser.setDownloadBehavior", { behavior: "deny" });
+  // Remove Chrome's implicit bypass of *all* loopback ports in both
+  // modes. Local previews get exactly one exception and no web proxy.
+  const { browserContextId } = await call("Target.createBrowserContext", {
+    disposeOnDetach: true,
+    proxyServer: proxy ? `socks5://${proxy}` : "http://blocked.invalid:9",
+    proxyBypassList: proxy ? "<-loopback>" : `<-loopback>;${endpoint(url)}`,
+  });
+  await call("Browser.setDownloadBehavior", { browserContextId, behavior: "deny" });
+  await call("Browser.grantPermissions", { browserContextId, permissions: [] });
+  target = (await call("Target.createTarget", { browserContextId, url: "about:blank" })).targetId;
   await call("Target.setDiscoverTargets", { discover: true });
   session = (await call("Target.attachToTarget", { targetId: target, flatten: true })).sessionId;
   await call("Page.enable");
@@ -260,7 +368,8 @@ async function start(value, size) {
 async function dispatch({ action, data }) {
   if (action === "open" && allowed(data)) {
     state.error = "";
-    await call("Page.navigate", { url: data });
+    // A slow origin must not block lease renewals or the next navigation.
+    call("Page.navigate", { url: data }).catch(() => stop(3));
   } else if (action === "back" || action === "forward") {
     const { entries, currentIndex } = await call("Page.getNavigationHistory");
     const entry = entries[currentIndex + (action === "back" ? -1 : 1)];

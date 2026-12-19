@@ -11,7 +11,7 @@ export class Utility {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command.startsWith("keynav-") && this.inside) move(command.slice(7), cx);
+        if (command.startsWith("keynav-") && this.inside && !this.typing) move(command.slice(7), cx);
       }
     });
   }
@@ -24,8 +24,34 @@ export class Utility {
     return this.enabled && shared("whistle")?.field === "panel";
   }
 
+  get typing() {
+    return this.enabled && shared("whistle")?.utilityInput === this.field;
+  }
+
   get inside() {
-    return this.enabled && shared("whistle")?.field === this.field;
+    return this.enabled && (shared("whistle")?.field === this.field || this.typing);
+  }
+
+  // Native editors own input only while focused. Keep the underlying
+  // selection so dismissing a popup or leaving TYPE can return to it.
+  input(focused) {
+    if (!this.enabled || this.ownsInput === focused) return;
+    this.ownsInput = focused;
+    run(`nix-whistle.utility-${focused ? "input" : "blur"}:${this.field}`);
+  }
+
+  normal() {
+    if (!this.enabled) return;
+    this.input(false);
+    run(`nix-whistle.field:${this.field}`);
+  }
+
+  bindEditor(root, normal) {
+    if (!this.enabled) return root;
+    return root
+      .key_context("WhistleEditor")
+      .on_action("nix-whistle.mode:whistle", normal)
+      .on_action("nix-whistle.switch-mode", normal);
   }
 
   select() {

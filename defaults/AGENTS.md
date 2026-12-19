@@ -45,7 +45,9 @@ ask first. In Normal, `u` selects the utility strip; `h/l` chooses a tool,
 Enter opens its frame, and Enter again navigates inside. `U f` / `U c`
 toggle Files / Changes. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
 ends, Enter opens the file or diff, and Esc steps back one level without
-closing. `p` returns directly to the terminal. From the terminal's right
+closing. `p` returns directly to the terminal. In Whistle, `x` closes the
+active utility from its icon, frame or contents. In TYPE, `x` is text.
+From the terminal's right
 edge use `l` to reach the open utility, or `j` when the main layout stacks
 it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
@@ -245,10 +247,13 @@ the terminal surface, with utilities beside the panes when open.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
 panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"` (`files`, `changes`, Linux `browser`).
-`nix-browser` is a disposable preview for trusted loopback pages only. Go
-launches local `node` (22+) and `google-chrome` with a temporary profile.
-No external accounts, agent endpoint or remote machines. Ctrl+Space leaves
-page input; hiding it ends the preview. `sheet-pane` draws pane headers. There is no
+In `nix-browser`, Enter from the frame selects the address without typing.
+Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
+or page enters TYPE. Esc or Ctrl+Space returns to Browser navigation.
+Go launches local `node` (22+) and `google-chrome` with a temporary profile.
+Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
+local sessions are separate. No credentials, agent endpoint or remote
+machines. Hiding Browser discards the session. `sheet-pane` draws pane headers. There is no
 status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
 show their folder's git branch.

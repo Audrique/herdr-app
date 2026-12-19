@@ -162,10 +162,12 @@ export default class Changes extends View {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => {
       this.typing = true;
+      this.nav.input(true);
       cx.notify();
     });
     this.input.on("blur", (_e, cx) => {
       this.typing = false;
+      this.nav.input(false);
       cx.notify();
     });
     this.refresh(cx);
@@ -430,6 +432,7 @@ export default class Changes extends View {
   leaveEditor(cx) {
     this.typing = false;
     if (this.nav.inside || this.nav.pane) {
+      this.nav.normal();
       this.restoreFocus();
       if (this.expanded) this.revealLine();
     } else this.handle.focus();
@@ -443,7 +446,7 @@ export default class Changes extends View {
   }
 
   clickPanel(header = false) {
-    if (!this.nav.enabled || shared("whistle")?.mode !== "whistle") return;
+    if (!this.nav.enabled || (shared("whistle")?.mode !== "whistle" && !this.nav.typing)) return;
     if (this.typing || this.handle.is_focused()) this.restoreFocus();
     if (header) this.nav.back();
     else if (!this.nav.inside) this.nav.select();
@@ -774,7 +777,8 @@ export default class Changes extends View {
       // A tracked element takes focus on mouse-down. In the inspector only
       // the draft should do that, not a row, a scrollbar or the empty space.
       .when(!inspector, (el) => el.track_focus(this.handle))
-      .when(!!managed(), (el) =>
+      .when(inspector, (el) => this.nav.bindEditor(el, normal))
+      .when(!inspector && !!managed(), (el) =>
         el
           .key_context("WhistleEditor")
           .on_action("nix-whistle.mode:whistle", normal)
