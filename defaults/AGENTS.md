@@ -46,7 +46,7 @@ Agent close asks first, even when idle, and includes placed descendants.
 In `main`, session, tab and pane closes also ask first.
 In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside. `U f` / `U c`
-toggle Files / Changes. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
+toggle Files / Changes; `U p` toggles PRs. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
 ends, Enter opens the file or diff, and Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -256,7 +256,14 @@ the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
 panel per space. The welcome sets which panels are available in
-shared `"workspace.panels"` (`files`, `changes`, Linux `browser`).
+shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`).
+`mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
+Enter the frame, then activate Load pull requests. Track PRs and draft comments
+locally per session and repo. On a PR or diff line, `i` writes a draft.
+Posting requires confirmation; Send starts a chosen agent in a new tab with
+local notes, not GitHub comments. After creating a PR, an agent can report it
+from its own terminal: `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+Use the actual number in both places. The loaded list imports live reports.
 In `nix-browser`, Enter from the frame selects the address without typing.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space

@@ -143,6 +143,7 @@ test("the default stack and the shipped utility shortcuts agree", () => {
   expect(commands).toMatchObject({
     f: "sheet-tabs.utility-files:s",
     c: "sheet-tabs.utility-changes:s",
+    p: "sheet-tabs.utility-prs:s",
     b: "sheet-tabs.utility-browser:s",
   });
   expect(Object.values(commands).sort()).toEqual(ids.map((id) => `sheet-tabs.utility-${id}:s`).sort());
@@ -159,7 +160,7 @@ test("disabling a utility also removes it from an already configured Whistle men
   const filtered = { ...w, panels: ["files"] };
   const prefix = step(configured.model, { key: "U" }, filtered);
   expect(actions(step(prefix.model, { key: "f" }, filtered))).toEqual(["sheet-tabs.utility-files:s"]);
-  for (const key of ["b", "c"]) expect(actions(step(prefix.model, { key }, filtered))).toEqual([]);
+  for (const key of ["b", "c", "p"]) expect(actions(step(prefix.model, { key }, filtered))).toEqual([]);
 });
 
 test("utility menus stay in the original session, including when icons are hidden", () => {

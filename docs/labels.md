@@ -60,6 +60,15 @@ client's usual order.
 In the desktop app, mods pin with `terminal.pin {terminal, pinned}` and
 read `pinned` from `agents()`; they never write the label themselves.
 
+## `herdr.pr.<number>=<url>`: a reported pull request
+
+An agent can label its own terminal after creating a PR, for example
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+The loaded Desktop PR list imports these hints as they arrive. It checks the
+number and github.com repository against the checkout and follows unplaced
+helpers only to their nearest pane. A label never triggers publishing or an
+agent launch. Private notes stay in Desktop mod storage, not Core labels.
+
 ## Adding more
 
 Labels suit small values that change at human speed. Use the `herdr.`

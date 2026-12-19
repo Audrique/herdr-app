@@ -984,6 +984,11 @@ fn herdr_tabs_keep_window_controls_and_the_active_tab_in_narrow_windows(cx: &mut
             }
             assert_eq!(tree.contains("mods/files/file.svg"), panels, "{tree}");
             assert_eq!(tree.contains("mods/changes/changes.svg"), panels, "{tree}");
+            assert_eq!(
+                tree.contains("mods/workspace-chrome/prs.svg"),
+                panels,
+                "{tree}"
+            );
         }
     }
 }

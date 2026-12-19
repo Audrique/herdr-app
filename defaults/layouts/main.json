@@ -416,6 +416,17 @@
                           }
                         },
                         {
+                          "id": "prs",
+                          "type": "block",
+                          "content": {
+                            "mod": "prs",
+                            "props": {
+                              "selectionField": "prs",
+                              "bare": true
+                            }
+                          }
+                        },
+                        {
                           "id": "browser",
                           "type": "block",
                           "content": {

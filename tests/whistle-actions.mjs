@@ -113,7 +113,7 @@ assert.deepEqual(runs("utilities", "nx"), []);
 
 // The frame owns movement between panes. Only Enter sends movement into
 // the open view, and it must never scroll or close the terminal behind it.
-for (const child of ["files", "changes"]) {
+for (const child of ["files", "changes", "prs"]) {
   const layout = structuredClone(world.layout);
   const panel = layout.children.find(n => n.id === "work").children.find(n => n.id === "work-body")
     .children.find(n => n.id === "sheet").children.find(n => n.id === "panel");

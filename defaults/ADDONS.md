@@ -79,6 +79,10 @@ They share key normalization and local mode handling, not a blanket submit.
    motions to a PTY. Esc backs out one level. Whistle routes `p` back to the
    terminal and `x` to the selected open tool. Use `Utility.close()` for a
    close button so a delayed click cannot toggle a replacement panel.
+   For changing lists, use `ListSelection` from [dialog-keys.js](shared/dialog-keys.js)
+   without creating a focus-owning dialog. Reconcile IDs on paint and check
+   the chosen ID before activating it. A [late PR report](../scripts/prs.test.ts)
+   can reorder rows between a keypress and delivery.
 4. Keep navigation separate from native focus. Editable controls must call
    `input(true/false)` on focus/blur, including clicks, and use `bindEditor`
    and `normal()` to restore navigation on Esc or Ctrl+Space. Use
