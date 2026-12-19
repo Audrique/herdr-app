@@ -451,9 +451,13 @@ export class AgentList {
   navigate(command, cx) {
     if (!this.field || !isActive(this.field)) return;
     const rows = this.visibleRows();
-    if (command === "close-agent" || command === "rename-agent") {
+    // A personal command can omit the address. Managed actions always pin
+    // it so a disappearing helper cannot redirect a close to its parent.
+    const request = /^(close|rename)-agent(?::(.+))?$/.exec(command);
+    if (request) {
       const row = rows.find((row) => row.id === this.selected);
-      const action = this.rowActions(row)[command === "rename-agent" ? "rename" : "close"];
+      if (request[2] && request[2] !== encodeURIComponent(row?.terminal)) return;
+      const action = this.rowActions(row)[request[1]];
       if (action) run(action.run, action.args);
       return;
     }
@@ -598,11 +602,13 @@ export class AgentList {
       }));
     else this.topRows = this.sections(t, pinned, rest, helpers, listed, now, byPriority);
     const rows = this.visibleRows();
+    this.selectedAt = this.cursor(rows);
     if (this.persist && this.props?.selectionField === "agents") {
+      const selected = rows[this.selectedAt]?.terminal ?? null;
+      if (shared("nix-whistle.selected-agent") !== selected) setShared("nix-whistle.selected-agent", selected);
       const hasRows = rows.length > 0;
       if (shared("nix-whistle.agent-rows") !== hasRows) setShared("nix-whistle.agent-rows", hasRows);
     }
-    this.selectedAt = this.cursor(rows);
     const outline = fieldOutline(this.props?.selectionField, this.selected);
     return rows.map((row) => row.draw(outline, (_e, cx) => this.activate(row, cx)));
   }

@@ -291,7 +291,9 @@ Panes and Utilities.
 Press **n** to create or **x** to close in the outlined field. In Spaces,
 Tabs and Panes, moving the pointer over another item **in that field** targets
 it without a click. Keyboard navigation takes precedence again. For close,
-rename and split, the matching Shift menu takes its target when you open it.
+rename, split, zoom and swap, the matching Shift menu takes its target when
+you open it. If that target disappears, reopen the menu. A helper that exits
+while the Agents menu is open won't redirect a close to its parent.
 Movement and folding still start at the outline.
 
 | Field | **n** | **x** |

@@ -39,7 +39,8 @@ Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move. Click a left chevron or use `Tab` to toggle a Space,
 Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. On **Standalone**, `n` or
-its **+** starts a named local shell without a saved Space or startup plan. Agent close asks first, even when idle,
+its **+** starts a named local shell without a saved Space or startup plan. The Shift menu keeps its original target. Reopen it if that target disappears.
+Agent close asks first, even when idle,
 and includes placed descendants. In `main`, session, tab and pane closes also
 ask first. In Normal, `u` selects the utility strip; `h/l` chooses a tool,
 Enter opens its frame, and Enter again navigates inside. `U f` / `U c`

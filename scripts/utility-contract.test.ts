@@ -118,7 +118,10 @@ for (const { id, content } of body.children) {
     const frame = step(normal("main"), { key: "l" }, w);
     expect(state(frame.model, w)).toMatchObject({ field: "panel", mode: "whistle", onTerminal: false });
     expect(actions(frame)).toEqual([]);
-    expect(actions(step(frame.model, { key: "x" }, w))).toEqual([`sheet-tabs.close-utility:${id}`]);
+    const close = [`sheet-tabs.close-utility:${id}:s`];
+    expect(actions(step(frame.model, { key: "x" }, w))).toEqual(close);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual(close);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: "different" }))).toEqual([]);
     const inside = step(frame.model, { key: "enter" }, w);
     expect(state(inside.model, w)).toMatchObject({ field: id, mode: "whistle", onTerminal: false });
     expect(actions(inside)).toEqual([]);
@@ -136,7 +139,7 @@ for (const { id, content } of body.children) {
       expect(out.handled).toBe(true);
       expect(actions(out)).toEqual([`${mod}.keynav-${command}`]);
     }
-    expect(actions(step(inside.model, { key: "x" }, w))).toEqual([`sheet-tabs.close-utility:${id}`]);
+    expect(actions(step(inside.model, { key: "x" }, w))).toEqual(close);
     expect(state(step(inside.model, { key: "p" }, w).model, w)).toMatchObject({ field: "main", mode: "whistle" });
     panel.hidden = true;
     const hidden = step(inside.model, { tick: true }, w);

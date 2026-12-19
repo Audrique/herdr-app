@@ -140,6 +140,8 @@ export default class Whistle extends View {
             spaces: herdr.spaces(),
             spaceRows: shared("nix-whistle.spaces"),
             agentRows: shared("nix-whistle.agent-rows"),
+            selectedAgent: shared("nix-whistle.selected-agent"),
+            selectedUtility: shared("nix-whistle.selected-utility"),
             spaceGroups: shared("nix-whistle.space-groups"),
             project: shared("nix-whistle.project"),
             foldedProjects: shared("nix-whistle.folded-projects") ?? [],

@@ -184,10 +184,17 @@ test("a leaf helper ignores fold keys and Enter still peeks without focusing its
 });
 
 test("agent actions belong to the visible row, never its header or a focused substitute", () => {
-  const { list, key, cx, run } = agentList();
+  const { list, key, cx, run, render, shared } = agentList();
   key("j"); // working helper, not the focused parent
-  list.navigate("close-agent", cx);
+  render();
+  expect(shared["nix-whistle.selected-agent"]).toBe("kid");
+  list.navigate("close-agent:kid", cx);
   expect(run).toEqual([["terminal.kill", { terminal: "kid", include_placed: true, confirmed: false }]]);
+  key("k");
+  render();
+  expect(run.pop()).toEqual(["agent.focus", { terminal: "parent" }]);
+  list.navigate("close-agent:kid", cx);
+  list.navigate("rename-agent:kid", cx);
   key("G"); // folded Idle header
   list.navigate("close-agent", cx);
   list.navigate("rename-agent", cx);

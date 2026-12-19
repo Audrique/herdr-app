@@ -236,6 +236,38 @@ test("a shell's title never replaces its tab's name", () => {
 const { availableUtilities } = await import("../defaults/addons/nix-whistle/utilities.js");
 const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
 
+test("a delayed utility close cannot cross sessions, toggle a replacement or require an enabled icon", () => {
+  const space = { id: "s", active: true };
+  const body = { active: "files" };
+  const globals = {
+    View: class {},
+    spaces: () => [space],
+    shared: () => null,
+    layout: () => ({}),
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : { hidden: false }),
+  };
+  const Tabs = new Function(
+    ...Object.keys(globals),
+    sheetSource.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+  )(...Object.values(globals));
+  const tabs = new Tabs();
+  const changes: unknown[] = [];
+  tabs.choosePanel = (_owner: object, id: unknown) => changes.push(id);
+  tabs.utilities = [];
+  tabs.space = space.id;
+  tabs.openUtility = "files";
+  tabs.navigate("close-utility:changes:s", {});
+  space.id = "another";
+  tabs.navigate("close-utility:files:s", {});
+  space.id = "s";
+  body.active = "changes";
+  tabs.navigate("close-utility:files:s", {});
+  expect(changes).toEqual([]);
+  body.active = "files";
+  tabs.navigate("close-utility:files:s", {});
+  expect(changes).toEqual([null]);
+});
+
 test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {
   const ids = ["a", "b", "c", "d"];
   for (const [remaining, expected] of [

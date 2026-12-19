@@ -22,7 +22,7 @@ export function spaceDialog(action, selection) {
 
 const run = (command, args = {}) => ({ run: command, args });
 const pick = { keynav: "pick" };
-const closeTool = (id) => id && run(`sheet-tabs.close-utility:${id}`);
+const closeTool = ({ id, space }) => id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
 
 export function capabilities(target) {
   const id = target?.id;
@@ -32,7 +32,8 @@ export function capabilities(target) {
         move: "vertical",
         open: pick,
         create: run("mod.open", { name: "new-menu" }),
-        close: run("sheet-side.close-agent"),
+        close: id && run(`sheet-side.close-agent:${encodeURIComponent(id)}`),
+        rename: id && run(`sheet-side.rename-agent:${encodeURIComponent(id)}`),
       };
     case "project":
     case "session": {
@@ -59,11 +60,11 @@ export function capabilities(target) {
         close: id && run("pane.close", { pane: id }),
       };
     case "utilities":
-      return { move: "horizontal", open: pick, close: target.open && closeTool("utilities") };
+      return { move: "horizontal", open: pick, close: closeTool(target) };
     case "frame":
-      return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(id) };
+      return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(target) };
     case "utility":
-      return { move: "vertical", open: pick, cancel: { keynav: "cancel" }, close: closeTool(id) };
+      return { move: "vertical", open: pick, cancel: { keynav: "cancel" }, close: closeTool(target) };
     default:
       return {};
   }
