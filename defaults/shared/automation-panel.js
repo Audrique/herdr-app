@@ -3,7 +3,7 @@ import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandl
 import * as host from "herdr";
 import { Utility } from "./utility.js";
 import { listIndex, ListSelection } from "./dialog-keys.js";
-import { Rules, describe, date, stamp, schedule, weekdays } from "./rules.js";
+import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
 import { discover } from "./github.js";
 
 const agents = { codex: "Codex", pi: "Pi", claude: "Claude Code", custom: "Custom command" };
@@ -40,7 +40,7 @@ function localCheckout() {
   const focus = host.focused();
   if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) return;
   const pane = host.panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
-  if (!pane?.terminal || pane.terminal !== focus.terminal) return;
+  if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) return;
   const cwd = pane.cwd || space.folder;
   if (!cwd) return;
   return {
@@ -177,7 +177,7 @@ export class Panel extends View {
 
   edit(cx, rule, trigger) {
     const space = host.spaces().find((s) => s.active);
-    const cwd = space && !space.machine ? host.focused()?.cwd || space.folder : "";
+    const cwd = space && !space.machine ? localCheckout()?.cwd || space.folder : "";
     const p = page("form", rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task", this.page);
     p.rule = rule;
     p.trigger = rule?.trigger ?? trigger;
@@ -409,17 +409,7 @@ export class Panel extends View {
         if (!r) return [row("missing", "Rule removed", (cx) => this.back(cx))];
         const event = r.trigger.kind === "pr";
         const active = r.active;
-        const live =
-          active &&
-          host
-            .terminals()
-            .find(
-              (t) =>
-                t.state === "live" &&
-                t.name === "auto-" + active.id &&
-                t.labels?.["herdr.automation"] === active.id &&
-                /^t[0-9a-z]+$/.test(t.address),
-            );
+        const live = active && host.terminals().find((t) => t.state === "live" && localRun(t, active.id));
         const next = event ? null : schedule(r.trigger, r.since, r.last, Date.now()).next;
         const upcoming = event
           ? "PR opened · " + describe(r.trigger)

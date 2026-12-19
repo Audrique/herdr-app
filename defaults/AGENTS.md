@@ -269,7 +269,8 @@ missed time per task and skips times covered by an earlier run.
 The local `data/automations/rules.json` contains
 trusted commands, instructions, progress and recent run metadata. Each
 launch starts a fresh background Core terminal. Open a running or finished
-entry for an output snapshot. Output stays in Core.
+entry for an output snapshot. The runner identifies local terminals by
+their `herdr.automation` run label, even after a rename. Output stays in Core.
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
 Enter the frame, then activate Load pull requests. Track PRs and draft comments
 locally per session and repo. On a PR or diff line, `i` writes a draft.

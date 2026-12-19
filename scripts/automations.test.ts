@@ -358,7 +358,7 @@ test("a live labelled terminal skips one missed slot, including on restart, with
   const { store, runner, host, read, data } = fixture();
   await runner.tick(await store.save(null, fields, before), due);
   const { active } = await read();
-  data.live = [{ state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
+  data.live = [{ address: "t1", state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
   for (let i = 0; i < 2; i++) await new Runner(new Rules(host)).tick(await read(), later);
   const skipped = await read();
   expect(skipped.last).toBe(day("2026-01-08"));
@@ -663,7 +663,9 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
   await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
   const rule = await read();
   host.hc = hc;
-  data.live = [{ name: "auto-" + rule.active.id, state: "live", labels: { "herdr.automation": rule.active.id } }];
+  data.live = [
+    { address: "t1", name: "auto-" + rule.active.id, state: "live", labels: { "herdr.automation": rule.active.id } },
+  ];
   await new Runner(new Rules(host)).tick(rule, later);
   await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
   expect(data.core).toHaveLength(1);
@@ -827,4 +829,90 @@ test("PR discovery and save use the pane's exact folder even when another agent 
   view.save(cx, view.page);
   await work;
   expect(await read()).toMatchObject({ cwd, trigger: pr });
+});
+
+test("a renamed local run still blocks overlap and exposes output after restart", async () => {
+  const { store, runner, host, read, data } = fixture();
+  await runner.tick(await store.save(null, fields, before), due);
+  const rule = await read();
+  const labels = { "herdr.automation": rule.active.id };
+  const local = { address: "t9", state: "live", name: "renamed", labels };
+  data.found = [local];
+  await new Runner(new Rules(host)).tick(rule, later);
+  expect((await read()).active).toEqual(rule.active);
+  await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
+  data.live = [local];
+  const view = panel(host);
+  view.rules = [rule];
+  const live = view.rows({ kind: "detail", id: rule.id }).find((row: { tag: string }) => row.tag === "Output ›");
+  expect(live?.action).toBeFunction();
+  data.live = [];
+  data.found = [{ ...local, state: "finished", exit_code: 0 }];
+  await runner.tick(await read(), later);
+  expect((await read()).history[0]).toMatchObject({ status: "Finished", address: "t9" });
+  expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(1);
+});
+
+test("a matching remote terminal cannot mask a finished local run or consume its next slot", async () => {
+  const { store, runner, read, data } = fixture();
+  await runner.tick(await store.save(null, fields, before), due);
+  const rule = await read();
+  const name = "auto-" + rule.active.id;
+  const labels = { "herdr.automation": rule.active.id };
+  data.live = [{ address: "peer/t9", name, labels, state: "live" }];
+  data.found = [...data.live, { address: "t9", name, labels, state: "finished", exit_code: 0 }];
+  data.info = { name, labels, finished_ms: due + 1000 };
+  await runner.tick(rule, later);
+  expect((await read()).history[0]).toMatchObject({ status: "Finished", address: "t9" });
+  expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(2);
+});
+
+test("a new schedule defaults to the local pane folder even when focus reports a different cwd", () => {
+  const pane = { pane: "p1", tab: "tab1", terminal: "t1", cwd: fields.cwd };
+  const view = panel({
+    spaces: () => [{ id: pr.space, active: true, folder: "/project" }],
+    focused: () => ({ ...pane, space: pr.space, cwd: "/different" }),
+    panes: () => [pane],
+  });
+  let cwd = "";
+  view.inputs = { cwd: { set_value: (s: string) => (cwd = s) } };
+  view.edit({ notify() {} });
+  expect(cwd).toBe(fields.cwd);
+});
+
+test("a remote pane cannot supply a local PR checkout or schedule folder", () => {
+  const pane = { pane: "p1", tab: "tab1", terminal: "peer/t1", cwd: "/remote" };
+  const view = panel({
+    spaces: () => [{ id: pr.space, active: true, folder: "/project" }],
+    focused: () => ({ ...pane, space: pr.space }),
+    panes: () => [pane],
+  });
+  const cx = { notify() {} };
+  view.newPR(cx);
+  expect(view.page.error).toContain("local terminal");
+  let cwd = "";
+  view.inputs = { cwd: { set_value: (s: string) => (cwd = s) } };
+  view.edit(cx);
+  expect(cwd).toBe("/project");
+});
+
+test("a reused local address with another run label never supplies output", async () => {
+  const view = panel({
+    hc: async (args: string[]) => {
+      expect(args).toEqual(["get", "--json", "t7"]);
+      return result({ name: "auto-run", labels: { "herdr.automation": "different" } });
+    },
+  });
+  let work: Promise<void> | undefined;
+  view.output(
+    {
+      notify() {},
+      spawn(fn: (cx: object) => Promise<void>) {
+        work = fn(this);
+      },
+    },
+    { address: "t7", id: "run" },
+  );
+  await work;
+  expect(view.page.error).toContain("no longer available");
 });

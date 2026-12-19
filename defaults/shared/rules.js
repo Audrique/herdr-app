@@ -135,6 +135,16 @@ export function validate(r) {
 
 export const token = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
 
+// Core names can change. Only a local terminal carrying this run's label
+// can block another launch or supply output to the panel.
+export function localRun(t, id, labelFiltered = false) {
+  if (!/^t[0-9a-z]+$/.test(t.address)) return false;
+  // A filtered ls can omit the label map. Keep the original name check
+  // for those records only, never for the unfiltered desktop snapshot.
+  if (labelFiltered && t.labels == null) return t.name === "auto-" + id;
+  return t.labels?.["herdr.automation"] === id;
+}
+
 const validId = (id) => typeof id === "string" && /^[a-z0-9-]{1,24}$/.test(id);
 const timestamp = (ms) => Number.isSafeInteger(ms) && ms >= 0 && ms < Date.UTC(10000, 0, 1);
 function validRun(run) {

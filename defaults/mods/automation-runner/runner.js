@@ -1,4 +1,4 @@
-import { RuleChanged, command, schedule, token } from "./rules.js";
+import { RuleChanged, command, localRun, schedule, token } from "./rules.js";
 import { discover, urlFor } from "./github.js";
 
 function result(response) {
@@ -166,20 +166,16 @@ export class Runner {
 
   async reconcile(r, now) {
     const { id, started } = r.active;
-    if (
-      this.host
-        .terminals()
-        .some((t) => t.state === "live" && t.name === "auto-" + id && t.labels?.["herdr.automation"] === id)
-    )
-      return r;
+    if (this.host.terminals().some((t) => t.state === "live" && localRun(t, id))) return r;
     const { terminals } = result(await this.host.hc(["ls", "--all", "--json", "--label", "herdr.automation=" + id]));
-    const found = terminals.find((t) => t.name === "auto-" + id && /^t[0-9a-z]+$/.test(t.address));
+    const matches = terminals.filter((t) => localRun(t, id, true));
+    if (matches.some((t) => t.state !== "finished")) return r;
+    const found = matches[0];
     if (!found) {
       // Wait for evidence before marking a due slot as overlapped.
       if (now - started < 60000) return;
       return this.finish(r, "Run unavailable", undefined, now);
     }
-    if (found.state !== "finished") return r;
     let finished = now;
     if (r.enabled && r.trigger.kind !== "pr" && schedule(r.trigger, r.since, r.last, now).due !== null) {
       // ls omits finished_ms. Ask for the full record only to decide if a
@@ -189,7 +185,6 @@ export class Runner {
       if (response.code === 0) {
         const info = result(response);
         if (
-          info.name === found.name &&
           info.labels?.["herdr.automation"] === id &&
           Number.isSafeInteger(info.finished_ms) &&
           info.finished_ms >= started &&
