@@ -40,6 +40,29 @@ The app exposes a local control socket in its home so agents can inspect and dri
 Treat access to that home as access to the window and its commands.
 Remote connections use SSH through the core.
 
+## Connecting your own Chrome
+
+Browser uses a disposable profile by default. With [Use my Chrome session](desktop.md#main-view)
+enabled in Settings → Privacy, approving a connection
+allows browser-wide debugging. The shipped helper requests a new tab, sends
+page and input commands only there, and asks Chrome to close just that tab
+on disconnect. It doesn't enumerate tabs, import cookies or save permission
+tokens. The permission itself is broader. Only approve a connection you just
+requested. Disable remote debugging in Chrome when not needed.
+
+The connected tab can navigate between HTTPS websites without a site list.
+It isn't a network sandbox. Frames, subresources, pop-ups, downloads,
+history, extensions and sign-ins use your
+normal Chrome settings. New tabs opened by websites aren't managed by Herdr.
+A lost connection or crash can leave a tab open. Check Chrome if this happens.
+
+The live helper uses a private Linux tmpfs directory under `/dev/shm` for
+URLs, input and the last six JPEG frames. The app home contains a temporary
+link to that directory. Normal shutdown removes both; a forced kill can leave
+them behind. This isn't secure erasure: tmpfs can swap, decoded images can
+remain in memory and other trusted programs, mods or window captures can see
+the page. Avoid entering secrets in the panel. Use Chrome itself for sign-in.
+
 ## Updates and signing
 
 Installed releases check the Herdr release service, download an update, and check its SHA-256 checksum against the release manifest before unpacking it.

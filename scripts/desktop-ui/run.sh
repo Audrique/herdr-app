@@ -212,6 +212,8 @@ stop_desktop() {
 }
 start_core
 trap 'failed "$BASH_COMMAND"' ERR
+# Browser tests must never resolve an inherited Chrome data directory.
+if [[ $suite == browser ]]; then unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME; fi
 start_desktop
 if [[ $suite == upgrade ]]; then prepare_upgrade "$3"; fi
 if [[ ! -f $root/original-keys.json ]]; then cp "$keys" "$root/original-keys.json"; fi

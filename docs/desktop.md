@@ -399,8 +399,8 @@ include secrets.
 **Browser (Linux).** If missing, enable Browser in Welcome. In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the
 address in Whistle, then **i** or **Enter** to type. Enter `github.com`
-and press **Enter** or click **Go** to open `https://github.com`. Only Go
-starts `google-chrome` through `node` (22 or later); both must be on PATH.
+and press **Enter** or click **Go** to open `https://github.com`. Browser
+needs `node` (22 or later) and `google-chrome` on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
 **h/l** moves between controls, **j** selects the loaded page and **k**
@@ -409,13 +409,33 @@ or **i** on the address or page to enter TYPE. Clicking either also enters
 TYPE. In Normal, **Ctrl+U/D** scrolls the loaded page by half a screen.
 While interacting with the page, **Ctrl+L** edits the address and **Ctrl+R** reloads.
 
-Public sites share history in a temporary profile. Use HTTP or HTTPS on
+**Temporary profile (default).** Public sites share history in a temporary
+profile. Use HTTP or HTTPS on
 ports 80 or 443 with a public IPv4 DNS name. For local work, use a trusted
 address like `localhost:3000` with an explicit port. Switching between web
 and local, or changing local origin, starts fresh. A local page can only
 load its own origin. Closing, hiding, switching sessions or reaching nine
 minutes discards the profile. Don't sign in or enter secrets. Downloads,
 pop-ups and some embedded content won't work.
+
+**Use your signed-in Chrome (Linux, Chrome 144+).**
+
+1. In Herdr, turn on **Settings → Privacy → Use my Chrome session**.
+2. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
+   Chrome controls the [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
+   This grants [browser-wide access](security.md#connecting-your-own-chrome).
+3. Type `mail.google.com` in Browser, press **Enter** as usual and approve
+   in Chrome. The **Live Chrome** footer means you're using your real profile.
+
+HTTPS websites and redirects share a new tab in a separate Chrome window.
+Keep that window open. Chrome chooses the profile. Local previews always
+stay disposable. A denied connection won't fall back to another profile.
+Use **×** to disconnect; hiding Browser, switching sessions or reaching nine
+minutes also ends the connection.
+
+The toggle is `"browser_use_chrome": true` in Herdr's existing `settings.json`.
+Changes apply to the next Browser session. No additional file, site list or
+restart is needed.
 
 **Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
 utility handles scrolling. Lists and the frame never scroll a pane behind them.

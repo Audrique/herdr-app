@@ -268,11 +268,17 @@ In `nix-browser`, Enter from the frame selects the address without typing.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space
 returns to Browser navigation, where Ctrl+U/D scrolls the loaded page.
-Go launches local `node` (22+) and `google-chrome` with a temporary profile.
+By default Go launches local `node` (22+) and `google-chrome` with a temporary profile.
 Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
 Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
-machines. Hiding Browser discards the session. `sheet-pane` draws pane headers. There is no
+machines. Hiding Browser discards the session.
+Settings → Privacy → **Use my Chrome session** uses your running Chrome for
+HTTPS websites. Enter or Go requests access. In Chrome 144+ enable remote
+debugging at `chrome://inspect/#remote-debugging`. Only a person should
+approve the browser-wide access prompt. The live tab uses real profile
+state; × disconnects. Don't automate approval or sign-in.
+`sheet-pane` draws pane headers. There is no
 status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
 show their folder's git branch.
@@ -1163,6 +1169,8 @@ What's about the user, never a look:
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
   drags to move through it.
+- `browser_use_chrome`: `true` uses running Chrome for the next Linux Browser
+  web session. Off by default. Local previews always use a temporary profile.
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:

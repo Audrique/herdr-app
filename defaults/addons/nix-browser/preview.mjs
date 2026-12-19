@@ -1,5 +1,6 @@
-// Local Node helper. Never discover an existing browser or pass a URL through
-// a shell. CDP stays on anonymous pipes; the web proxy carries only page traffic.
+// Local previews always use pipes and a fresh profile. Only a web session
+// with Herdr's explicit opt-in can request a live Chrome connection.
+import { connectChrome, liveMailbox, useChrome } from "./chrome.mjs";
 import { spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
@@ -17,14 +18,21 @@ import { BlockList, connect, createServer, isIPv4 } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [, , home, id] = process.argv;
+const [, , home, id, mode] = process.argv;
 if (process.platform !== "linux" || Number.parseInt(process.versions.node, 10) < 22 || !/^[0-9a-f]{24}$/.test(id))
   process.exit(2);
 process.umask(0o077);
 const mailbox = join(home, `.nix-browser-${id}`);
 const owned = [];
-const state = { seq: 0, frame: 0, url: "", error: "" };
+let live;
+try {
+  live = mode === "web" && useChrome(home);
+} catch {
+  process.exit(6);
+}
+const state = { live, seq: 0, frame: 0, url: "", error: "" };
 let chrome, session, origin, target, main, lastFrame, closing, viewport, recovery;
+let socket, creating, connecting;
 let heartbeat = Date.now();
 const pending = new Map();
 const acks = [];
@@ -40,6 +48,16 @@ function stop(code) {
   if (closing) return;
   closing = true;
   process.exitCode = code;
+  if (live) {
+    // Never close Chrome or another tab. If stopped during creation, wait
+    // briefly for our own ID. A lost connection cannot be safely resumed.
+    if (!creating || socket.readyState !== WebSocket.OPEN) return process.exit(code);
+    setTimeout(() => process.exit(code), 1500);
+    return creating
+      .then(({ targetId }) => call("Target.closeTarget", { targetId }, null))
+      .catch(() => {})
+      .finally(() => process.exit(code));
+  }
   if (!chrome?.pid || chrome.exitCode !== null || chrome.signalCode !== null) return process.exit(code);
   // Closing the debugging pipe also terminates Chrome if the helper dies.
   chrome.stdio[3].end();
@@ -62,16 +80,21 @@ process.on("uncaughtException", () => stop(3));
 // final callback: it stops renewing the lease, including during startup.
 setTimeout(() => stop(4), 540000);
 setInterval(() => {
-  if (existsSync(join(mailbox, "stop"))) stop(0);
+  if (closing) return;
+  const file = join(mailbox, "stop");
+  if (live ? readFileSync(file, "utf8") : existsSync(file)) stop(0);
   else if (Date.now() - heartbeat > 5000) stop(4);
 }, 100);
 
 function call(method, params = {}, sessionId = session) {
   return new Promise((resolve, reject) => {
-    if (closing || pending.size >= 256) return reject(new Error("Preview unavailable"));
+    if (method !== "Target.closeTarget" && (closing || pending.size >= 256))
+      return reject(new Error("Preview unavailable"));
     const id = ++nextId;
     pending.set(id, { resolve, reject });
-    chrome.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId: sessionId ?? undefined })}\0`);
+    const message = JSON.stringify({ id, method, params, sessionId: sessionId ?? undefined });
+    if (live) socket.send(message);
+    else chrome.stdio[3].write(`${message}\0`);
   });
 }
 
@@ -88,6 +111,7 @@ function allowed(value) {
   try {
     const url = new URL(value);
     if (!/^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/i.test(value) || url.username || url.password) return false;
+    if (live) return url.protocol === "https:" && webHost(url.hostname) && !url.port;
     if (origin) return url.origin === origin;
     return webHost(url.hostname) && (!url.port || url.port === "80" || url.port === "443");
   } catch {
@@ -189,16 +213,19 @@ function committed(value) {
 }
 
 function event({ method, params: p, sessionId }) {
-  if (method === "Target.targetCreated" && p.targetInfo.type === "page" && p.targetInfo.targetId !== target)
+  if (live) {
+    if (method === "Target.detachedFromTarget" && session && p.sessionId === session) return stop(5);
+    if (!session) return;
+  } else if (method === "Target.targetCreated" && p.targetInfo.type === "page" && p.targetInfo.targetId !== target)
     return call("Target.closeTarget", { targetId: p.targetInfo.targetId }, null);
   if (sessionId !== session) return;
   if (method === "Inspector.targetCrashed" || method === "Inspector.detached") return stop(3);
-  if (method === "Fetch.authRequired")
+  if (!live && method === "Fetch.authRequired")
     return call("Fetch.continueWithAuth", {
       requestId: p.requestId,
       authChallengeResponse: { response: "CancelAuth" },
     });
-  if (method === "Fetch.requestPaused") {
+  if (!live && method === "Fetch.requestPaused") {
     const requestId = p.requestId;
     if (allowed(p.request.url)) {
       if (!origin && routes.size < 1024) routes.add(endpoint(new URL(p.request.url)));
@@ -210,9 +237,10 @@ function event({ method, params: p, sessionId }) {
     }
     return call("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
   }
-  if (method === "Page.javascriptDialogOpening") return call("Page.handleJavaScriptDialog", { accept: false });
+  if (method === "Page.javascriptDialogOpening" && !live) return call("Page.handleJavaScriptDialog", { accept: false });
   if (method === "Page.frameNavigated" && !p.frame.parentId) {
     main = p.frame.id;
+    if (live && !allowed(p.frame.url) && (state.url || p.frame.url !== "about:blank")) return stop(7);
     if (p.frame.unreachableUrl)
       state.error = origin ? "Cannot load this page. Check the local server." : "Cannot load this public web page.";
     else if (allowed(p.frame.url)) {
@@ -221,7 +249,8 @@ function event({ method, params: p, sessionId }) {
     } else if (state.url || p.frame.url !== "about:blank") return stop(3);
     publish();
   }
-  if (method === "Page.navigatedWithinDocument" && p.frameId === main && allowed(p.url)) {
+  if (method === "Page.navigatedWithinDocument" && p.frameId === main) {
+    if (!allowed(p.url)) return live ? stop(7) : undefined;
     state.url = committed(p.url);
     publish();
   }
@@ -269,6 +298,17 @@ function recoverFrame() {
   }, 250);
 }
 
+function receive(message) {
+  if (!message.id) {
+    if (!closing) event(message)?.catch(() => stop(3));
+    return;
+  }
+  const request = pending.get(message.id);
+  pending.delete(message.id);
+  if (message.error) request.reject(new Error("Chromium refused the request"));
+  else request.resolve(message.result);
+}
+
 function readPipe(stream) {
   let buffer = "";
   stream.setEncoding("utf8");
@@ -278,14 +318,7 @@ function readPipe(stream) {
     for (let at = buffer.indexOf("\0"); at >= 0 && !closing; at = buffer.indexOf("\0")) {
       const message = JSON.parse(buffer.slice(0, at));
       buffer = buffer.slice(at + 1);
-      if (!message.id) {
-        event(message)?.catch(() => stop(3));
-        continue;
-      }
-      const request = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) request.reject(new Error("Chromium refused the request"));
-      else request.resolve(message.result);
+      receive(message);
     }
   });
 }
@@ -295,6 +328,23 @@ async function resize({ width, height }) {
   viewport = { width, height };
   await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   recoverFrame();
+}
+
+async function startLive(value, size) {
+  if (!allowed(value)) return stop(7);
+  const deadline = setTimeout(() => stop(5), 45000);
+  socket = connectChrome(receive, () => stop(5));
+  await once(socket, "open");
+  if (closing || readFileSync(join(mailbox, "stop"), "utf8")) return stop(0);
+  // Use only the default context of the approved browser, never attach
+  // to a pre-existing page. A separate window keeps the page renderable.
+  creating = call("Target.createTarget", { url: "about:blank", newWindow: true, background: true });
+  target = (await creating).targetId;
+  if (closing) return;
+  await attach(size);
+  clearTimeout(deadline);
+  await dispatch({ action: "open", data: value });
+  connecting = false;
 }
 
 async function start(value, size) {
@@ -357,17 +407,24 @@ async function start(value, size) {
   await call("Browser.grantPermissions", { browserContextId, permissions: [] });
   target = (await call("Target.createTarget", { browserContextId, url: "about:blank" })).targetId;
   await call("Target.setDiscoverTargets", { discover: true });
+  await attach(size);
+}
+
+async function attach(size) {
   session = (await call("Target.attachToTarget", { targetId: target, flatten: true })).sessionId;
   await call("Page.enable");
   await call("Page.setInterceptFileChooserDialog", { enabled: true });
-  await call("Network.setBypassServiceWorker", { bypass: true });
-  await call("Fetch.enable", { handleAuthRequests: true });
+  if (!live) {
+    await call("Network.setBypassServiceWorker", { bypass: true });
+    await call("Fetch.enable", { handleAuthRequests: true });
+  }
   await resize(size);
   await call("Page.startScreencast", { format: "jpeg", quality: 78 });
 }
 
 async function dispatch({ action, data }) {
-  if (action === "open" && allowed(data)) {
+  if (action === "open") {
+    if (!allowed(data)) return live ? stop(7) : undefined;
     state.error = "";
     // A slow origin must not block lease renewals or the next navigation.
     call("Page.navigate", { url: data }).catch(() => stop(3));
@@ -389,16 +446,33 @@ async function poll() {
   if (!input.endsWith("\n")) return;
   const batch = JSON.parse(input);
   if (batch.seq !== state.seq + 1 || batch.events.length > 128) return stop(3);
-  unlinkSync(join(mailbox, "input"));
+  if (live) writeFileSync(join(mailbox, "input"), "");
+  else unlinkSync(join(mailbox, "input"));
   heartbeat = Date.now();
-  if (!chrome) await start(batch.events[0].data, batch.size);
-  for (const e of batch.events) await dispatch(e);
+  if (live && !socket) {
+    // Keep acknowledging the View's lease while Chrome asks permission.
+    const first = batch.events[0];
+    if (first?.action !== "open") return stop(7);
+    connecting = true;
+    startLive(first.data, batch.size).catch(() => stop(5));
+  } else if (!connecting) {
+    if (!live && !chrome) await start(batch.events[0].data, batch.size);
+    for (const e of batch.events) await dispatch(e);
+  }
   state.seq = batch.seq;
   publish();
 }
 
-mkdirSync(mailbox);
-owned.push(mailbox);
+if (live) {
+  try {
+    liveMailbox(mailbox, owned);
+  } catch {
+    process.exit(6);
+  }
+} else {
+  mkdirSync(mailbox);
+  owned.push(mailbox);
+}
 publish();
 while (!closing) {
   await new Promise((resolve) => setTimeout(resolve, 20));

@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as panel from "../defaults/addons/nix-browser/panel.js";
@@ -79,7 +89,7 @@ test("pointer respects letterboxing, scroll direction and maximum viewport; norm
 
 // Evaluate the actual View with in-memory host boundaries. No desktop, home,
 // command, timer or Core access in the default Bun suite.
-function harness() {
+function harness(chrome = false) {
   const browser = { id: "browser", type: "block", content: { mod: "nix-browser" } };
   const stack = { type: "stack", active: "browser", children: [{ id: "files", type: "block" }, browser] };
   const root = { hidden: false, children: [stack] };
@@ -90,7 +100,7 @@ function harness() {
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
-  const state = { seq: 0, frame: 1, size, url: "http://localhost:3000/" };
+  const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
     exit: (result: { code: number }) => void;
@@ -176,6 +186,10 @@ function harness() {
       });
     },
     readTextFile: async () => JSON.stringify(state),
+    writeTextFile: async (path: string, text: string, expected: string) => {
+      expect(expected).toBe("");
+      writes.push([path, text]);
+    },
     writeFile: async (path: string, text: string) => {
       writes.push([path, text]);
     },
@@ -293,6 +307,36 @@ test("explicit Go reuses web history but never the same session for localhost", 
   await h.view.close();
 });
 
+test("ordinary Go uses the live session for web navigation but never for local previews", async () => {
+  const h = harness(true);
+  h.move("right");
+  h.move("right");
+  expect(h.view.selected).toBe("go");
+  expect(h.calls).toHaveLength(0);
+  h.view.input.set_value("site.test/inbox");
+  h.state.url = "https://site.test/inbox";
+  h.move("pick");
+  await Bun.sleep(0);
+  expect((h.calls[0][1] as string[]).at(-1)).toBe("web");
+  expect(h.view.session.live).toBe(true);
+  expect(JSON.stringify(h.calls)).not.toContain("inbox");
+  expect(h.writes[0][1]).toContain("https://site.test/inbox");
+  h.view.input.set_value("another.test");
+  h.view.open(h.cx);
+  expect(h.view.session.events).toEqual([{ action: "open", data: "https://another.test" }]);
+  expect(h.calls).toHaveLength(1);
+  h.space.id = "another";
+  h.wake();
+  await Bun.sleep(0);
+  expect(h.view.session).toBeNull();
+  expect(h.view.input.value()).toBe("");
+  expect(h.writes.at(-1)?.[0]).toEndWith("/stop");
+  h.view.input.set_value("localhost:3000");
+  h.view.open(h.cx);
+  expect((h.calls[1][1] as string[]).at(-1)).toBe("local");
+  await h.view.close();
+});
+
 test("successive frames keep the previous image underneath and never reuse a watched or cached path", async () => {
   const h = harness();
   h.view.open(h.cx);
@@ -368,21 +412,24 @@ test("missing local runtime is actionable and does not retry", async () => {
 
 // Explicit opt-in only: exercise the private CDP pipe using synthetic pages,
 // no app, display, user profile, agent, or inherited browser environment.
-function helper(preload = "") {
+function helper(preload = "", profile?: string, mode = "web") {
   const home = mkdtempSync(join(tmpdir(), "browser-test-"));
   const id = randomBytes(12).toString("hex");
   const box = join(home, `.nix-browser-${id}`);
   mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
   const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`] : [];
-  const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id], {
-    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home },
+  if (profile) writeFileSync(join(home, "settings.json"), JSON.stringify({ browser_use_chrome: true }));
+  const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id, mode], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CHROME_USER_DATA_DIR: profile },
     cwd: home,
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
   });
   let seq = 0;
-  async function wait(ok: (s: { frame: number; url: string; size: typeof size; error: string }) => boolean) {
+  async function wait(
+    ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
+  ) {
     for (let i = 0; i < 160; i++) {
       if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
       if (existsSync(join(box, "state"))) {
@@ -396,11 +443,11 @@ function helper(preload = "") {
   function send(...events: unknown[]) {
     writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
   }
-  async function close() {
+  async function close(code = 0) {
     try {
-      if (child.exitCode == null) writeFileSync(join(box, "stop"), "1");
-      expect(await child.exited).toBe(0);
-      expect(readdirSync(home)).toEqual(["mods"]);
+      if (!code && child.exitCode == null) writeFileSync(join(box, "stop"), "1");
+      expect(await child.exited).toBe(code);
+      expect(readdirSync(home).sort()).toEqual(profile ? ["mods", "settings.json"] : ["mods"]);
       expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
     } finally {
       if (child.exitCode == null) child.kill();
@@ -410,6 +457,162 @@ function helper(preload = "") {
   }
   return { box, send, wait, close };
 }
+
+test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
+  "live Chrome skips local previews, rejects unsafe URLs and never retries a denial",
+  async () => {
+    const profile = mkdtempSync(join(tmpdir(), "chrome-endpoint-"));
+    const requests: string[] = [];
+    const denied = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        requests.push(new URL(req.url).pathname);
+        return new Response(null, { status: 403 });
+      },
+    });
+    try {
+      const local = helper("", profile, "local");
+      expect((await local.wait(() => true)).live).toBe(false);
+      await local.close();
+      writeFileSync(join(profile, "DevToolsActivePort"), "9222\n//example.test");
+      for (const [url, code] of [
+        ["https://user@site.test/", 7],
+        ["http://localhost:3000/", 7],
+        ["https://site.test", 5],
+      ] as const) {
+        const h = helper("", profile);
+        await h.wait(() => true);
+        h.send({ action: "open", data: url });
+        await h.close(code);
+      }
+      writeFileSync(join(profile, "DevToolsActivePort"), `${denied.port}\n/devtools/browser`);
+      const h = helper("", profile);
+      await h.wait(() => true);
+      h.send({ action: "open", data: "https://site.test" });
+      await h.close(5);
+      expect(requests).toEqual(["/devtools/browser"]);
+    } finally {
+      denied.stop(true);
+      rmSync(profile, { recursive: true, force: true });
+    }
+  },
+);
+
+test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
+  "a new tab shares synthetic profile state and cleanup leaves the original Chrome tab alive",
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), "chrome-live-"));
+    const profile = join(home, "profile");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      TMPDIR: home,
+      XDG_RUNTIME_DIR: home,
+      FONTCONFIG_FILE: "/etc/fonts/fonts.conf",
+    };
+    const certificate = Bun.spawnSync(
+      [
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=site.test",
+        "-keyout",
+        "key",
+        "-out",
+        "cert",
+      ],
+      { cwd: home, env },
+    );
+    expect(certificate.exitCode).toBe(0);
+    let seeded = false;
+    const site = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: Bun.file(join(home, "key")), cert: Bun.file(join(home, "cert")) },
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/ready") seeded = true;
+        if (path === "/leave") return Response.redirect("https://outside.test/", 302);
+        return new Response(
+          path === "/seed"
+            ? `<script>localStorage.marker='shared';fetch('/ready')</script>`
+            : `<body><input style="width:200px;height:80px" oninput="location.hash=this.value"><script>location.hash=localStorage.marker</script>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+    // Disposable test Chrome has no approval UI. Substitute its unique test
+    // endpoint only in this test process, never in the shipped connector.
+    const chrome = Bun.spawn(
+      [
+        "google-chrome",
+        "--headless=new",
+        `--user-data-dir=${profile}`,
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--disable-background-networking",
+        "--disable-gpu",
+        "--ignore-certificate-errors",
+        "--no-proxy-server",
+        `--host-resolver-rules=MAP *.test 127.0.0.1:${site.port}, MAP * ~NOTFOUND`,
+        "https://site.test/seed",
+      ],
+      { env, cwd: home, stdout: "ignore", stderr: "ignore" },
+    );
+    try {
+      for (let i = 0; i < 200 && !seeded; i++) await Bun.sleep(25);
+      expect(seeded).toBe(true);
+      const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
+      const preload = `globalThis.WebSocket = class extends WebSocket { constructor(url) {
+        if(url !== 'ws://127.0.0.1:${port}/devtools/browser') throw Error('unexpected connection');
+        super(${JSON.stringify(`ws://127.0.0.1:${port}${path}`)});
+      } };`;
+      const h = helper(preload, profile);
+      let ram: string;
+      try {
+        await h.wait(() => true);
+        ram = readlinkSync(h.box);
+        expect(ram).toStartWith("/dev/shm/herdr-browser-");
+        expect(statSync(ram).mode & 0o777).toBe(0o700);
+        h.send({ action: "open", data: "https://site.test/page" });
+        const first = await h.wait((s) => s.frame > 0 && s.url.endsWith("#shared"));
+        expect(readFileSync(join(ram, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xffd8);
+        h.send(
+          ...["mousePressed", "mouseReleased"].map((type) => ({
+            action: "mouse",
+            data: panel.pointer(type, click, size),
+          })),
+          { action: "key", data: panel.keyEvent(key, false) },
+        );
+        await h.wait((s) => s.url.endsWith("#j"));
+        h.send({ action: "open", data: "https://site.test/leave" });
+        await h.wait((s) => s.live && s.url.startsWith("https://outside.test/"));
+      } finally {
+        await h.close();
+      }
+      expect(existsSync(ram)).toBe(false);
+      const pages = async () =>
+        (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json())
+          .filter((t: { type: string }) => t.type === "page")
+          .map((t: { url: string }) => t.url);
+      for (let i = 0; i < 80 && (await pages()).length > 1; i++) await Bun.sleep(25);
+      expect(await pages()).toEqual(["https://site.test/seed"]);
+    } finally {
+      chrome.kill();
+      await chrome.exited;
+      site.stop(true);
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+    }
+  },
+  20000,
+);
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
   "disposable headless helper paints, interacts, navigates and cleans up",
