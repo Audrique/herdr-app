@@ -92,7 +92,7 @@ export class Panel extends View {
         this.typing = null;
         this.nav.input(false);
       }
-      if (this.page.busy) this.page = this.home();
+      if (this.page.busy || this.page.kind === "result") this.page = this.home();
       return;
     }
     if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) return;
@@ -188,7 +188,7 @@ export class Panel extends View {
       return;
     }
     this.request(cx, async (current, cx) => {
-      const exec = (...args) => {
+      const checkSession = () => {
         const live = host.focused();
         if (
           !current() ||
@@ -198,19 +198,16 @@ export class Panel extends View {
           live.shown
         )
           throw new Error("Session changed. Select the checkout again.");
+      };
+      const exec = (...args) => {
+        checkSession();
         return host.exec(...args);
       };
       const { repo, branch } = await discover(exec, cwd);
       if (!branch) throw new Error("Check out a branch before creating this rule.");
-      if (
-        current() &&
-        host.focused()?.terminal === focus.terminal &&
-        host.focused()?.space === space.id &&
-        host.focused()?.cwd === focus.cwd
-      ) {
-        this.edit(cx, undefined, { kind: "pr", repo, branch, space: space.id });
-        this.inputs.cwd.set_value(cwd);
-      }
+      checkSession();
+      this.edit(cx, undefined, { kind: "pr", repo, branch, space: space.id });
+      this.inputs.cwd.set_value(cwd);
     });
   }
 
@@ -237,6 +234,8 @@ export class Panel extends View {
       trigger,
     };
     this.request(cx, async () => {
+      if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine))
+        throw new Error("The original session closed. Start a new rule in the right session.");
       const saved = await this.store.save(p.rule, fields, Date.now());
       this.rules = [...this.rules.filter((r) => r.id !== saved.id), saved];
       return { ...page("detail", saved.name, this.home()), id: saved.id };
@@ -261,7 +260,14 @@ export class Panel extends View {
       field("name"),
       field("prompt"),
       ...(event
-        ? [row("watch", "PR opened on this branch", null, describe(p.trigger))]
+        ? [
+            row(
+              "watch",
+              "PR opened · " + (host.spaces().find((s) => s.id === p.trigger.space)?.name || "Session closed"),
+              null,
+              describe(p.trigger),
+            ),
+          ]
         : [
             choice("mode", "Schedule", schedules),
             ...(p.mode === "days"
@@ -289,7 +295,7 @@ export class Panel extends View {
         : [
             field("cwd"),
             row("folder", "Choose folder…", (cx) =>
-              this.request(cx, async (current, cx) => {
+              this.request(cx, async (current) => {
                 const folder = await host.pickFolder();
                 if (folder && current()) this.inputs.cwd.set_value(folder);
               }),
@@ -305,7 +311,7 @@ export class Panel extends View {
   }
 
   output(cx, run) {
-    this.request(cx, async (current, cx) => {
+    this.request(cx, async (current) => {
       if (!/^t[0-9a-z]+$/.test(run.address) || !/^[a-z0-9-]+$/.test(run.id)) throw new Error("Invalid run.");
       const info = await host.hc(["get", "--json", run.address]);
       if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id)
@@ -386,11 +392,26 @@ export class Panel extends View {
           ),
         ];
       case "result":
-        return p.text.split("\n").map((title, i) => ({ id: String(i), text: title || " " }));
+        return p.text
+          .split("\n")
+          .slice(-320)
+          .map((title, i) => ({ id: String(i), text: title || " " }));
       case "detail": {
         const r = this.rules.find((r) => r.id === p.id);
         if (!r) return [row("missing", "Rule removed", (cx) => this.back(cx))];
         const event = r.trigger.kind === "pr";
+        const active = r.active;
+        const live =
+          active &&
+          host
+            .terminals()
+            .find(
+              (t) =>
+                t.state === "live" &&
+                t.name === "auto-" + active.id &&
+                t.labels?.["herdr.automation"] === active.id &&
+                /^t[0-9a-z]+$/.test(t.address),
+            );
         const next = event ? null : schedule(r.trigger, r.since, r.last, Date.now()).next;
         const upcoming = event
           ? "PR opened · " + describe(r.trigger)
@@ -425,7 +446,17 @@ export class Panel extends View {
           { id: "summary", text: [agents[r.agent], r.model, r.effort].filter(Boolean).join(" · ") + "\n" + r.cwd },
           { id: "instructions", text: r.prompt + (r.stop ? "\nStop when: " + r.stop : "") },
           { id: "history", text: "Recent runs" },
-          ...(r.active ? [row("live", "Running", null, stamp(r.active.started))] : []),
+          ...(active
+            ? [
+                row(
+                  "live-" + active.id,
+                  "Running",
+                  live ? (cx) => this.output(cx, { ...active, address: live.address }) : null,
+                  stamp(active.started),
+                  live ? "Output ›" : "",
+                ),
+              ]
+            : []),
           ...r.history.map((run) =>
             row(
               run.id,
@@ -485,14 +516,15 @@ export class Panel extends View {
       const input = this.inputs[item.id];
       const multi = item.id === "prompt" || item.id === "command";
       line.child(div().text_size(11).text_color(t.muted).child(item.title)).child(
-        div()
+        (multi ? Textarea.new(input) : Input.new(input))
           .h(multi ? 78 : 32)
           .p(6)
           .rounded(5)
           .border_1()
           .border_color(this.typing === item.id ? t.accent : t.border)
           .bg(t.input)
-          .child((multi ? Textarea.new(input) : Input.new(input)).size_full().text_size(13).text_color(t.foreground)),
+          .text_size(13)
+          .text_color(t.foreground),
       );
     } else if (item.text !== undefined) {
       line
@@ -532,6 +564,7 @@ export class Panel extends View {
     const t = host.theme(),
       p = this.page;
     const rows = this.rows(p);
+    const title = p.kind === "detail" ? (this.rules.find((r) => r.id === p.id)?.name ?? p.title) : p.title;
     const before = p.at;
     p.at = p.selection.reconcile(rows, p.at, (r) => r.id);
     if (p.at >= 0 && (this.reveal || before !== p.at)) this.scroll.scroll_to_item(p.at);
@@ -576,7 +609,7 @@ export class Panel extends View {
               .size(14)
               .text_color(t.muted),
           )
-          .child(div().flex_1().min_w(0).truncate().font_semibold().child(p.title))
+          .child(div().flex_1().min_w(0).truncate().font_semibold().child(title))
           .child(button("close", "×", () => this.nav.close())),
       );
     const error = this.readError || p.error;

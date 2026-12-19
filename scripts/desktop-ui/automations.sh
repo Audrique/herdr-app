@@ -50,6 +50,7 @@ GH
   closed
   typing tasks
   text 'compare prices hjklx'
+  shot tasks-typing
   key Escape
   field tasks
   key j j i
@@ -86,7 +87,16 @@ GH
   sleep .7
   shot all-rules
   [[ ! -e $HOME/polls ]]
-  key Return
+  # A schedule edited through Automations is the same record.
+  key shift+g Return
+  sleep .3
+  key j j Return
+  await saved '.rules | length == 1 and (.[0].enabled | not)'
+  sleep .3
+  key j j Return
+  await saved '.rules[0].enabled'
+  sleep .3
+  key Escape g g Return
   sleep .6
   shot pr-form
   key i
@@ -102,7 +112,7 @@ GH
   await saved '.rules[1].history[0].status == "Finished"'
   jq -se 'length == 2 and .[1].args[-1] == "review\n\nPull request: https://github.com/example/project/pull/42"' "$HOME/runs"
   [[ ! -s $HOME/left.input ]]
-  # Move the first schedule back a week with the app closed. Only the
+  # Move the first schedule into the past with the app closed. Only the
   # latest missed occurrence should fire, even with both panels hidden.
   stop_desktop
   jq '.rules[0].trigger.start = "2024-01-01" | .rules[0].since=1704067200000' "$file" >"$file.tmp"
@@ -114,4 +124,18 @@ GH
   sleep 6
   [[ $(wc -l < "$HOME/runs") == 3 && ! -s $HOME/left.input ]]
   saved '.rules[0].history | length == 2'
+  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+for name, lo, hi in [("tasks-frame", 700, 730), ("tasks-list", 48, 65),
+                     ("tasks-form", 62, 72), ("tasks-typing", 0, 0),
+                     ("tasks-save", 48, 65), ("all-rules", 48, 65)]:
+    rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
+    edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
+    if name == "tasks-typing":
+        assert not edges, (name, edges)
+    else:
+        assert len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi, (name, edges)
+PY
 }

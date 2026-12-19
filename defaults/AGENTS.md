@@ -46,7 +46,9 @@ Agent close asks first, even when idle, and includes placed descendants.
 In `main`, session, tab and pane closes also ask first.
 In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside. `U f` / `U c`
-toggle Files / Changes; `U p` toggles PRs. `U t` opens Scheduled Tasks and `U a` opens Automations. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
+toggle Files / Changes. `U p` toggles PRs. `U t` opens Scheduled Tasks and
+`U a` opens Automations. On Linux, `U b` toggles Browser when enabled.
+`j/k` moves through rows, `gg` / `G` jumps to the
 ends, Enter opens the file or diff, and Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -263,7 +265,8 @@ checks enabled rules while `main` is open, including with panels closed.
 Use Pause to stop future launches. Reopening catches up just the latest
 missed time per task. The local `data/automations/rules.json` contains
 trusted commands, instructions, progress and recent run metadata. Each
-launch starts a fresh background Core terminal. Output stays in Core.
+launch starts a fresh background Core terminal. Open a running or finished
+entry for an output snapshot. Output stays in Core.
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
 Enter the frame, then activate Load pull requests. Track PRs and draft comments
 locally per session and repo. On a PR or diff line, `i` writes a draft.

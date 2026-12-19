@@ -10,7 +10,12 @@ test_input_safety() {
   action space.new --name Draft --folder "$HOME" --argv "$(argv left 'First pane / start here')" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
-  click 1080 27 # Changes, between Files and PRs
+  click 835 27 # Changes, between Files and PRs
+  changes_open() {
+    local state=$HERDR_APP_HOME/layouts/.state/main.json
+    [[ -s $state ]] && jq -e '.nodes["panel-body"].active == "changes" and .nodes.panel.hidden == false' "$state" >/dev/null
+  }
+  await changes_open
   sleep .5
   click 1030 742 # Commit message
   text draftmarker
@@ -59,7 +64,7 @@ test_input_safety() {
   # Open Changes in a narrow client, then resize while it remains open. The
   # selected terminal must have a real grid and four visible edges in every mode.
   key Escape Escape
-  click 1080 27
+  click 835 27
   resize 520 520
   key shift+u c p
   await whistle_pane "$left"

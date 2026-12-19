@@ -845,6 +845,41 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scheduled_tasks_and_automations_filter_the_same_rules(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    let staged = Staged::new();
+    let setup = r#"
+        this.rules = [
+          {id:"clock",name:"Compare prices",enabled:false,
+           trigger:{kind:"days",every:2,start:"2026-01-01",time:"09:00"}},
+          {id:"pr",name:"Review changes",enabled:true,
+           trigger:{kind:"pr",space:"s1",repo:"example/project",branch:"topic"}}
+        ];
+    "#;
+    for (id, all) in [("tasks", false), ("automations", true)] {
+        let mut values = fixture(
+            true,
+            json!({"bare":true,"selectionField":id}),
+            updates("current", "current"),
+        );
+        values.insert("checking".into(), json!(true));
+        let tree =
+            describe_with_values(cx, &staged, &format!("mods/{id}"), values, Some(setup)).unwrap();
+        for label in [
+            "New scheduled task",
+            "Compare prices",
+            "Every 2 days at 09:00",
+            "Paused",
+        ] {
+            assert!(tree.contains(label), "{id} missing {label}: {tree}");
+        }
+        for label in ["New PR automation", "Review changes", "Watching"] {
+            assert_eq!(tree.contains(label), all, "{id} / {label}: {tree}");
+        }
+    }
+}
+
+#[gpui::test]
 fn herdr_sidebar_renders_its_lists_and_menus(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
@@ -984,6 +1019,13 @@ fn herdr_tabs_keep_window_controls_and_the_active_tab_in_narrow_windows(cx: &mut
             }
             assert_eq!(tree.contains("mods/files/file.svg"), panels, "{tree}");
             assert_eq!(tree.contains("mods/changes/changes.svg"), panels, "{tree}");
+            for icon in ["clock", "automation"] {
+                assert_eq!(
+                    tree.contains(&format!("mods/workspace-chrome/{icon}.svg")),
+                    panels,
+                    "{tree}"
+                );
+            }
             assert_eq!(
                 tree.contains("mods/workspace-chrome/prs.svg"),
                 panels,
