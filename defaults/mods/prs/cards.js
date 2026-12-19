@@ -153,7 +153,7 @@ export function paintRow(line, item, t) {
   const tag = item.status ?? item.tag;
   if (item.heading) line.pt(10).pb(3).text_size(13).font_semibold();
   if (item.status) line.py(4).text_size(12);
-  if (item.file && item.file.patch) line.border_1().border_color(t.border);
+  if (item.file?.patch) line.border_1().border_color(t.border);
   line.tooltip(title).child(
     h_flex()
       .gap(7)

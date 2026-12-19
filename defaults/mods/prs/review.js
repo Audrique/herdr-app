@@ -63,7 +63,8 @@ export class Review {
     const data = this.read();
     let changed = false;
     for (const number of reports) {
-      const item = (data[number] ??= {});
+      data[number] ??= {};
+      const item = data[number];
       if (!item.reason || item.reason === "Branch") {
         item.reason = "Reported";
         changed = true;

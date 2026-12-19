@@ -374,10 +374,11 @@ and sign in with `gh auth login`. **Shift+U p** opens the utility. **Enter**
 selects **Load pull requests**. Activate it to read the origin and load
 the session's PRs. Selecting the utility alone runs no helpers.
 
-Use **Link a pull request** to enter a number, `#42` or the full pull URL
-for that origin. Press **Enter** to verify it with GitHub and link it to
-this session. After creating a PR, an agent can report it from its terminal
-or helper with
+An [empty session](images/prs/empty.png) offers **Link a pull request**.
+In the [link form](images/prs/link.png), enter a number, `#42` or the full
+pull request URL for that origin. Press **Enter** to verify it with GitHub
+and link it to this session. After creating a PR, an agent can report it
+from its terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
 Replace the number and URL. The loaded list remembers reports while the
 terminal or its helper is present. Late reports appear by number until
@@ -395,7 +396,8 @@ returns up to 100 general and 100 inline comments here.
 
 Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.
-In the diff **h/l** pans. **G** goes to the last row. On nested pages,
+In the diff **h/l** pans. **G** goes to the last row. In Overview,
+**G** then **Enter** refreshes the PR. On nested pages,
 press **k** above the first row or **gg** to select **Back**, then
 **Enter** to return. **Esc** returns directly.
 

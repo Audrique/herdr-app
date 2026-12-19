@@ -313,10 +313,14 @@ export default class PullRequests extends View {
         },
       ];
     });
-    const width = Math.max(
-      300,
-      rows.reduce((w, r) => Math.max(w, r.text.replaceAll("\t", "    ").length), 0) * settings().font_size + 80,
-    );
+    // Measure both sides once. Deletion-only hunks can have much larger
+    // line numbers on the old side than any line in the new file.
+    let maxLine = 0,
+      columns = 0;
+    for (const r of rows) {
+      maxLine = Math.max(maxLine, r.oldLine ?? 0, r.newLine ?? 0);
+      columns = Math.max(columns, r.text.replaceAll("\t", "    ").length);
+    }
     this.horizontal.scroll_to_item(0);
     this.show(
       {
@@ -325,7 +329,8 @@ export default class PullRequests extends View {
         title: file.filename,
         pr,
         rows,
-        width,
+        digits: String(maxLine).length,
+        columns,
         pan: 0,
         at: Math.max(
           0,
@@ -482,7 +487,6 @@ export default class PullRequests extends View {
           `stack:${other.number}`,
         ),
       ),
-      row("Refresh PR", (cx) => this.open(pr.number, cx)),
       row(
         "Unlink from session",
         (cx) => {
@@ -493,6 +497,7 @@ export default class PullRequests extends View {
         },
         drafts.length ? "Relink to restore your local drafts" : null,
       ),
+      row("Refresh PR", (cx) => this.open(pr.number, cx)),
     ];
   }
 
@@ -786,7 +791,7 @@ export default class PullRequests extends View {
               }
               const line = paintRow(
                 v_flex()
-                  .id(`pr-${index}`)
+                  .id(`pr-${item.id ?? index}`)
                   .flex_none()
                   .rounded(7)
                   .px(10)
@@ -814,9 +819,11 @@ export default class PullRequests extends View {
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = this.nav.inside && !page.onBack ? page.at : -1;
     const height = Math.ceil(size * 1.8);
+    const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
+    const width = Math.max(300, page.columns * size + 2 * gutterWidth + 30);
     const gutter = (value, color) =>
       div()
-        .w(25)
+        .w(gutterWidth)
         .flex_none()
         .text_size(size - 1)
         .text_right()
@@ -868,12 +875,12 @@ export default class PullRequests extends View {
             .size_full()
             .overflow_x_scrollbar()
             .track_scroll(this.horizontal)
-            .child(div().w_full().min_w(page.width).h_full().child(list))
+            .child(div().w_full().min_w(width).h_full().child(list))
             .child(
               div()
                 .absolute()
                 .top(0)
-                .left(Math.min(page.pan, page.width - 1))
+                .left(Math.min(page.pan, width - 1))
                 .size(1),
             ),
         )

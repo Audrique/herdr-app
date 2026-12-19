@@ -264,7 +264,8 @@ or URL for the origin. Relinking restores earlier drafts. After creating a PR,
 report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
 Replace the number and URL. The loaded list imports live reports.
-Use `h/l` then Enter for Overview or Changes. Pan a diff with `h/l`.
+Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
+refreshes the PR. Pan a diff with `h/l`.
 On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
 Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
 Send starts a chosen agent in a new tab with local notes.

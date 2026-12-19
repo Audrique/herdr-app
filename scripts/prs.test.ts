@@ -433,7 +433,7 @@ test("link only exact same-origin pull URLs or positive safe numbers", () => {
     "1e2",
     "9007199254740992",
     "--repo",
-    pr.url + "?a",
+    `${pr.url}?a`,
     "https://github.com/x/y/pull/11",
     pr.url.replace("pull", "issues"),
   ])
@@ -618,4 +618,31 @@ test("virtual diff page motions use the viewport, clamp, and leave the header re
   panel.navigate("first", cx);
   panel.navigate("pick", cx);
   expect(panel.page).toBe(page.parent);
+});
+
+test("Overview keeps G then Enter on refresh even with local drafts", () => {
+  const { panel } = view();
+  const cx = { notify() {} };
+  const page = { kind: "detail", pr, parent: panel.page, at: 1, selection: new ListSelection() };
+  panel.page = page;
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([pr.number]);
+  panel.review.save(pr.number, draft);
+  const seen: number[] = [];
+  panel.open = (number: number) => seen.push(number);
+  page.selection.reconcile(panel.rows(page), page.at, (r: { id: string }) => r.id);
+  panel.navigate("last", cx);
+  panel.navigate("pick", cx);
+  expect(seen).toEqual([pr.number]);
+  expect(panel.review.rows([])[0].reason).toBe("Reported");
+});
+
+test("a large deleted line reserves both line-number gutters without counting patch metadata", () => {
+  const { panel } = view();
+  panel.page.parent = {};
+  panel.horizontal = { scroll_to_item() {} };
+  panel.diff(pr, { filename: "long.txt", patch: "@@ -100000,1 +1,0 @@\n-old" }, { notify() {} });
+  expect(panel.page.digits).toBe(6);
+  expect(panel.page.rows[1].oldLine).toBe(100000);
+  expect(panel.page.rows[1].newLine).toBeNull();
 });
