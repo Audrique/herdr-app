@@ -11,7 +11,7 @@ const world = {
   sticky: true, inputMode: "whistle", now: 1, platform: "linux", folder: "nix-whistle", herdr: "0.1.20",
   layout: JSON.parse(read("layouts/main.json")), configFiles: { defaults, user: null },
   shared: { [agents]: { v: 3 }, [entryKey("utilities")]: { v: 3 } },
-  focused: { space: "s", tab: "t", pane: "p" }, paneNavigation: { pane: "p" }, panes: [{ pane: "p" }],
+  focused: { space: "s", tab: "t", pane: "p", terminal: "t1" }, paneNavigation: { pane: "p" }, panes: [{ pane: "p", tab: "t", terminal: "t1" }],
   spaces: [{ id: "s", tabs: [{ id: "t" }] }], spaceRows: ["s"], selectedAgent: "kid",
   spaceGroups: [{ path: "/project", sessions: ["s"] }],
 };
@@ -176,7 +176,7 @@ assert.deepEqual(runs("spaces", "r", { configFiles: { defaults, user: '{"map":{"
   [{ run: "app.help", args: {} }]);
 assert.deepEqual(runs("tabs", "/", { configFiles: { defaults, user: '{"map":{"/":["Go to","mod.open:picker"]}}' } }),
   [{ run: "mod.open:picker", args: {} }]);
-assert.deepEqual(runs("main", "nx", {}, { resizePx: 24 }), []);
+assert.deepEqual(runs("main", "rnx"), []);
 assert.deepEqual(runs("tabs", "nx", { sticky: false }), []);
 assert.deepEqual(runs("spaces", "x", { configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
 assert.deepEqual(runs("tabs", "nx", {}, { mode: "type" }), []);
@@ -214,6 +214,6 @@ assert.equal(edit("e", { project: "/project", spaceHover: "s", foldedProjects: [
 assert.equal(edit("e", { spaceRows: [] }), undefined);
 assert.equal(edit("e", {}, { field: "main" }), undefined);
 assert.equal(edit("e", {}, { mode: "type" }), undefined);
-assert.equal(edit("e", {}, { resizePx: 24 }), undefined);
+assert.equal(edit("e", {}, { resize: { kind: "sidebar", id: "sidebar", px: 24 } }), undefined);
 assert.equal(edit("e", { configFiles: { defaults, user: '{"map":{"e":null}}' } }), undefined);
 assert.deepEqual(runs("spaces", "E", { configFiles: { defaults, user: '{"map":{"E":["Help","app.help"]}}' } }), [{ run: "app.help", args: {} }]);

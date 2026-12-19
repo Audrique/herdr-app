@@ -30,6 +30,8 @@ export function capabilities(target) {
     case "agents":
       return {
         move: "vertical",
+        input: "terminal",
+        resize: "sidebar",
         open: pick,
         create: run("mod.open", { name: "new-menu" }),
         close: id && run(`sheet-side.close-agent:${encodeURIComponent(id)}`),
@@ -40,6 +42,8 @@ export function capabilities(target) {
       const session = target.kind === "session" && id;
       return {
         move: "vertical",
+        input: "terminal",
+        resize: "sidebar",
         open: session ? { focus: "main" } : target.firstSession && { session: target.firstSession },
         create: target.standalone
           ? spaceDialog("New session", { target: STANDALONE })
@@ -52,10 +56,12 @@ export function capabilities(target) {
       };
     }
     case "tab":
-      return { move: "horizontal", create: run("tab.new"), close: id && run("tab.close", { id }) };
+      return { move: "horizontal", input: "terminal", create: run("tab.new"), close: id && run("tab.close", { id }) };
     case "pane":
       return {
         move: "spatial",
+        input: "terminal",
+        resize: "pane",
         create: id && run("pane.split", { pane: id, direction: "right" }),
         close: id && run("pane.close", { pane: id }),
       };
@@ -64,7 +70,7 @@ export function capabilities(target) {
     case "frame":
       return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(target) };
     case "utility":
-      return { move: "vertical", open: pick, cancel: { keynav: "cancel" }, close: closeTool(target) };
+      return { move: "vertical", input: "owner", open: pick, cancel: { keynav: "cancel" }, close: closeTool(target) };
     default:
       return {};
   }

@@ -352,7 +352,10 @@ selects its toolbar button. When stacked, **j** enters the frame from the
 bottom terminal, **k** returns, and **h** goes to Spaces. A restored utility
 doesn't take selection just because you switched sessions.
 
-**Enter** moves the outline inside. **j/k** move through files, **gg/G**
+**Enter** moves the outline inside. On an icon or frame, **i** never starts
+typing into a terminal behind it. Use **p i** to type in the current terminal.
+From Spaces, Agents or Tabs, **i** still returns to the current terminal.
+**j/k** move through files, **gg/G**
 jump to the first/last item, and **Enter** opens a folder, file or expanded
 diff. In Changes, **i** edits the commit draft. Movement stops at the
 edges. **Esc** steps back from preview to list, list to frame, then frame
@@ -405,7 +408,9 @@ own panes or tabs. **Esc** cancels. Neither action runs on a
 section header or outside Agents. The compact rail only navigates the cells it shows;
 expand it to navigate section headers and nested rows.
 
-From Normal, press **r** to enter **Resize**. In Panes, **h/j/k/l** move the
+From Normal, press **r** to enter **Resize**. Resize stays on the original
+pane or sidebar. If the pane changes, becomes zoomed or disappears, select
+the destination and press **r** again. In Panes, **h/j/k/l** move the
 nearest split divider left/down/up/right. From Spaces or Agents, **h/l** narrow
 or widen the sidebar. Repeat the keys to keep moving the divider. Press the
 same **Ctrl+Space** shortcut to return to Normal, or **i** to go straight to

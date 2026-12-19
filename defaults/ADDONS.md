@@ -22,7 +22,10 @@ looking up [capabilities](addons/nix-whistle/capabilities.js). Add the
 operation to the target, not a special key branch. `move` determines spatial
 or list travel. `open` activates the item; `enter` selects a nested body
 without activating it. `cancel` goes back one level. `close` is separate
-from both. A missing operation does nothing; never substitute the active
+from both. `input` names a terminal handoff or a request to the view that
+owns editable controls. `resize` names a container, not permission to move
+an arbitrary divider. Pin its identity and recheck visibility on each input.
+A missing operation does nothing; never substitute the active
 terminal. Owners of dynamic items resolve their own rows again on delivery:
 for example, an undocked working agent opens in Peek, a docked one focuses a
 pane and a section header only folds. Closing a terminal must still go

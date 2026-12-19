@@ -148,6 +148,74 @@ for (const { id, content } of body.children) {
   });
 }
 
+function split() {
+  const w = world();
+  return {
+    ...w,
+    panes: [
+      { pane: "p", tab: "t", terminal: "one" },
+      { pane: "q", tab: "t", terminal: "two" },
+    ],
+    paneNavigation: { pane: "p", visible: ["p", "q"] },
+    focused: { ...w.focused, terminal: "one" },
+  };
+}
+
+test("Resize pins the container, survives ticks without geometry, and consumes the stroke that invalidated it", () => {
+  const w = split();
+  const resizing = step(normal("main"), { key: "r" }, w).model;
+  expect(state(resizing, w).resize).toBe("pane");
+  const tick = step(resizing, { tick: true }, { ...w, paneNavigation: null });
+  expect(actions(step(tick.model, { key: "h" }, w))).toEqual(["pane.resize"]);
+  for (const changed of [
+    { focused: { ...w.focused, pane: "q", terminal: "two" }, paneNavigation: { pane: "q" } },
+    { panes: [{ ...w.panes[0], zoomed: true }] },
+    { paneNavigation: { pane: "q", visible: ["q"] } },
+    { focused: { ...w.focused, tab: "new" } },
+  ]) {
+    for (const input of [{ key: "x" }, { command: "key-x" }, { key: "l" }]) {
+      const out = step(resizing, input, { ...w, ...changed });
+      expect(actions(out)).toEqual([]);
+      expect(out.handled).toBe(true);
+      expect(state(out.model, w).resize).toBeUndefined();
+    }
+  }
+  const sidebar = step(normal("spaces"), { key: "r" }, w).model;
+  expect(state(sidebar, w).resize).toBe("sidebar");
+  expect(actions(step(sidebar, { key: "j" }, w))).toEqual([]);
+  expect(actions(step(sidebar, { key: "l" }, w))).toEqual(["layout.resize"]);
+  find(w.layout, "spaces").hidden = true;
+  expect(actions(step(sidebar, { key: "l" }, w))).toEqual([]);
+});
+
+test("TYPE requires a real destination, never resets a displayed swap or escapes a utility frame", () => {
+  const w = split();
+  const type = (field: string, change = {}) => step(normal(field), { key: "i" }, { ...w, ...change });
+  for (const change of [
+    { focused: null },
+    { panes: [] },
+    { panes: [{ ...w.panes[0], terminal: null, mod: "info" }] },
+    { paneNavigation: { pane: "q" } },
+  ]) {
+    const out = type("main", change);
+    expect(out.model.mode).toBe("whistle");
+    expect(actions(out)).toEqual([]);
+  }
+  const changed = { focused: { ...w.focused, pane: "q", terminal: "two" }, paneNavigation: { pane: "q" } };
+  expect(type("tabs", changed).model).toMatchObject({ pane: "q", mode: "type" });
+  expect(step(normal("tabs"), { key: "p" }, { ...w, ...changed }).model.pane).toBe("q");
+  const swapped = { focused: { ...w.focused, shown: "helper" } };
+  expect(type("main", swapped).model.mode).toBe("type");
+  expect(actions(type("main", swapped))).toEqual([]);
+  expect(actions(step(normal("main"), { key: "ctrl-u" }, { ...w, ...swapped }))).toEqual(["terminal.scroll"]);
+  find(w.layout, "panel").hidden = false;
+  for (const field of ["utilities", "panel"]) {
+    expect(type(field).model.mode).toBe("whistle");
+    expect(actions(type(field))).toEqual([]);
+    expect(step(normal(field), { key: "r" }, w).model.resize).toBeNull();
+  }
+});
+
 // Native focus belongs in the private desktop suite. Feed Utility's focus commands here,
 // checking the public mode separately from the terminal gate.
 test("Browser TYPE suspends navigation without arming terminal input; blur restores the body", () => {
@@ -170,6 +238,11 @@ test("Browser TYPE suspends navigation without arming terminal input; blur resto
     const out = step(typing.model, { key }, w);
     expect(out.handled).toBe(false);
     expect(actions(out)).toEqual([]);
+  }
+  for (const command of ["mode:type", "switch-mode", "first", "last", "resize:24"]) {
+    const result = step(typing.model, { command }, w);
+    expect(actions(result)).toEqual([]);
+    expect(state(result.model, w).utilityInput).toBe("browser");
   }
   const back = step(typing.model, { command: "utility-blur:browser" }, w);
   expect(state(back.model, w)).toMatchObject({ mode: "whistle", field: "browser" });
