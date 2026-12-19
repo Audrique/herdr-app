@@ -17,21 +17,35 @@ function at(day, time) {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m).getTime();
 }
 
+function selected(t, day, direction) {
+  if (t.kind !== "weekly") return day;
+  for (let i = 0; i < 7; i++, day += direction) {
+    if (t.days.includes(new Date(day * DAY).getUTCDay())) return day;
+  }
+  throw new Error("Choose at least one weekday.");
+}
+
 export function schedule(t, since, last, now) {
   const first = ordinal(t.start);
+  if (t.kind === "once") {
+    const when = at(first, t.time);
+    const pending = (last == null || last < first) && when > since;
+    return { due: pending && when <= now ? first : null, next: pending && when > now ? when : null };
+  }
   const today = ordinal(date(now));
-  const step = t.kind === "days" ? Number(t.every) : 1;
+  const step = t.kind === "days" ? t.every : 1;
   let day = first + Math.floor((today - first) / step) * step;
   if (at(day, t.time) > now) day -= step;
-  if (t.kind === "once") day = Math.min(first, day);
-  const selected = (n) => t.kind !== "weekly" || t.days.includes(new Date(n * DAY).getUTCDay());
-  while (!selected(day)) day--;
-  const eligible = (n) => n >= first && n > (last ?? -Infinity) && at(n, t.time) > since;
-  const due = eligible(day) ? day : null;
-  let next = Math.max(first, day + step);
-  if (last != null && next <= last) next = last + step;
-  while (!selected(next) || at(next, t.time) <= since) next += step;
-  return { due, next: t.kind === "once" && next > first ? null : at(next, t.time) };
+  day = selected(t, day, -1);
+  const due = day >= first && day > (last ?? -1) && at(day, t.time) > since ? day : null;
+
+  // Jump directly to the lower bound, even after a clock rollback. Never
+  // walk the calendar to reach a timestamp read from disk.
+  const after = Math.max(now, since);
+  const from = Math.max(first, (last ?? -1) + 1, ordinal(date(after)));
+  let next = first + Math.ceil((from - first) / step) * step;
+  if (at(next, t.time) <= after) next += step;
+  return { due, next: at(selected(t, next, 1), t.time) };
 }
 
 export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -48,7 +62,7 @@ export function command(r, url) {
   if (agent === "custom") {
     let argv;
     try {
-      argv = JSON.parse(r.command);
+      if (typeof r.command === "string") argv = JSON.parse(r.command);
     } catch {}
     if (
       !Array.isArray(argv) ||
@@ -79,15 +93,20 @@ export function command(r, url) {
 }
 
 export function validate(r) {
-  for (const key of ["name", "cwd", "prompt", "model", "effort", "stop"]) {
+  for (const key of ["name", "cwd", "prompt", "model", "effort", "stop", "agent"]) {
     if (typeof r[key] !== "string" || r[key].includes("\0")) throw new Error("Invalid " + key);
   }
   if (!r.name.trim() || !r.prompt.trim()) throw new Error("Enter a name and instructions.");
   if (!/^(?:\/|[a-z]:[\\/])/i.test(r.cwd)) throw new Error("Choose an absolute local folder.");
   command(r);
   const t = r.trigger;
+  if (!t) throw new Error("Unknown trigger.");
   if (t.kind === "pr") {
-    if (!t.space || !t.branch || !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(t.repo) || /\/\.{1,2}$/.test(t.repo))
+    if (
+      [t.space, t.branch, t.repo].some((s) => typeof s !== "string" || !s.trim() || s.includes("\0")) ||
+      !/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(t.repo) ||
+      /\/\.{1,2}$/.test(t.repo)
+    )
       throw new Error("Select a local session on a GitHub branch.");
     return;
   }
@@ -98,18 +117,28 @@ export function validate(r) {
     throw new Error("Choose at least one weekday.");
   if (!["once", "days", "weekly"].includes(t.kind)) throw new Error("Unknown trigger.");
   if (
+    typeof t.start !== "string" ||
     !/^\d{4}-\d\d-\d\d$/.test(t.start) ||
     !Number.isFinite(ordinal(t.start)) ||
     new Date(ordinal(t.start) * DAY).toISOString().slice(0, 10) !== t.start ||
     t.start < "1970"
   )
     throw new Error("Enter a date as YYYY-MM-DD.");
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)) throw new Error("Enter local time as HH:MM.");
+  if (typeof t.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time))
+    throw new Error("Enter local time as HH:MM.");
   if (t.kind === "days" && (!Number.isInteger(t.every) || t.every < 1 || t.every > 3650))
     throw new Error("Enter 1 to 3650 days.");
 }
 
 export const token = () => Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+
+const validId = (id) => typeof id === "string" && /^[a-z0-9-]{1,24}$/.test(id);
+const timestamp = (ms) => Number.isSafeInteger(ms) && ms >= 0 && ms < Date.UTC(10000, 0, 1);
+function validRun(run) {
+  return validId(run?.id) && timestamp(run.started) && typeof run.reason === "string";
+}
+
+export class RuleChanged extends Error {}
 
 export class Rules {
   constructor(host) {
@@ -124,12 +153,23 @@ export class Rules {
     const ids = new Set();
     for (const r of data.rules) {
       if (
-        !/^[a-z0-9-]{1,24}$/.test(r.id) ||
+        !validId(r?.id) ||
         ids.has(r.id) ||
-        !r.revision ||
-        !Number.isFinite(r.since) ||
+        !validId(r.revision) ||
+        !timestamp(r.since) ||
+        (r.last != null &&
+          (!Number.isSafeInteger(r.last) ||
+            (r.trigger?.kind === "pr" ? r.last < 1 : r.last < 0 || r.last > ordinal("9999-12-31")))) ||
         typeof r.enabled !== "boolean" ||
-        !Array.isArray(r.history)
+        (r.error != null && typeof r.error !== "string") ||
+        (r.active != null && !validRun(r.active)) ||
+        !Array.isArray(r.history) ||
+        r.history.some(
+          (run) =>
+            !validRun(run) ||
+            typeof run.status !== "string" ||
+            (run.address != null && !/^t[0-9a-z]+$/.test(run.address)),
+        )
       )
         throw new Error("Invalid rule record.");
       ids.add(r.id);
@@ -140,19 +180,23 @@ export class Rules {
 
   // Read again at the moment of mutation. A launch or a pause may have
   // changed the record while a user was editing or GitHub was answering.
-  update(expected, change) {
+  update(expected, change, runId) {
     // Independent clocks can be due together. Serialize just the short
     // read-modify-write step within this owner, never the network or agent.
-    const save = () => this.commit(expected, change);
+    const save = () => this.commit(expected, change, runId);
     this.queue = (this.queue ?? Promise.resolve()).then(save, save);
     return this.queue;
   }
 
-  async commit(expected, change) {
+  async commit(expected, change, runId) {
     const { rules, raw } = await this.read();
     const current = rules.find((r) => r.id === expected?.id);
-    if (expected && (!current || current.revision !== expected.revision))
-      throw new Error("Rule changed. Reopen it and try again.");
+    // Completing a run belongs to that run even if a concurrent edit or
+    // pause changed its rule. A late reply cannot finish a replacement.
+    if (runId != null) {
+      if (current?.active?.id !== runId) return;
+    } else if (expected && (!current || current.revision !== expected.revision))
+      throw new RuleChanged("Rule changed. Reopen it and try again.");
     const result = change(current);
     if (result === undefined) return;
     if (current) rules.splice(rules.indexOf(current), 1, ...(result ? [result] : []));
@@ -164,15 +208,21 @@ export class Rules {
   save(previous, fields, now) {
     validate(fields);
     return this.update(previous, (current) => {
-      const reset = JSON.stringify(current?.trigger) !== JSON.stringify(fields.trigger);
-      if (reset && fields.trigger.kind === "once" && at(ordinal(fields.trigger.start), fields.trigger.time) <= now)
+      const { name, cwd, agent, model, effort, prompt, stop, command, trigger } = fields;
+      const reset = JSON.stringify(current?.trigger) !== JSON.stringify(trigger);
+      if (reset && trigger.kind === "once" && at(ordinal(trigger.start), trigger.time) <= now)
         throw new Error("Choose a future time for a one-time task.");
       return {
-        id: token(),
-        enabled: true,
-        history: [],
-        ...current,
-        ...fields,
+        ...(current ?? { id: token(), enabled: true, history: [] }),
+        name,
+        cwd,
+        agent,
+        model,
+        effort,
+        prompt,
+        stop,
+        command,
+        trigger,
         revision: token(),
         error: null,
         ...(reset ? { since: now, last: null } : {}),

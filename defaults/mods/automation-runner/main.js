@@ -2,7 +2,7 @@
 import { View, div } from "gpui-kit";
 import * as host from "herdr";
 import { Rules } from "./rules.js";
-import { Runner } from "./runner.js";
+import { Runner, ready } from "./runner.js";
 
 export default class AutomationRunner extends View {
   init(_props, cx) {
@@ -11,7 +11,7 @@ export default class AutomationRunner extends View {
     const runner = new Runner(store);
     cx.spawn(async (cx) => {
       for (;;) {
-        if (host.shared("layout") === "main" && host.machines().some((m) => !m.name && m.layout === "ready")) {
+        if (ready(host)) {
           try {
             await runner.check(Date.now());
           } catch (e) {
@@ -23,8 +23,8 @@ export default class AutomationRunner extends View {
     });
     cx.spawn(async () => {
       for (;;) {
-        const [action, id, revision] = (await host.nextCommand()).split(":");
-        if (action !== "now" || host.shared("layout") !== "main") continue;
+        const [action, id, revision, extra] = (await host.nextCommand()).split(":");
+        if (action !== "now" || extra !== undefined || !ready(host)) continue;
         try {
           const { rules } = await store.read();
           const rule = rules.find((r) => r.id === id && r.revision === revision && r.trigger.kind !== "pr");

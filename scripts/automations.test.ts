@@ -1,0 +1,634 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import * as github from "../defaults/mods/prs/github.js";
+import * as rules from "../defaults/shared/rules.js";
+
+// build.rs installs both helpers beside the runner. Exercise the shipped
+// sources without running a shell, Core, Git, gh or any agent.
+function load(file: string, bindings: object, names: string) {
+  const code = readFileSync(new URL("../defaults/mods/automation-runner/" + file, import.meta.url), "utf8")
+    .replace(/^import [^;]+;/gm, "")
+    .replace(/^export (default )?/gm, "");
+  return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
+}
+const { Runner, ready } = load("runner.js", { ...rules, ...github }, "Runner, ready");
+const { Rules, schedule, validate, command } = rules;
+const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86400000;
+const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
+const daily = { kind: "days", start: "2026-01-05", every: 1, time: "09:00" };
+const pr = { kind: "pr", space: "s1", repo: "Example/Repo", branch: "topic/fix+test" };
+const fields = {
+  name: "Prices",
+  cwd: "/fixture/my project",
+  agent: "codex",
+  prompt: "Compare prices",
+  model: "",
+  effort: "",
+  command: "",
+  stop: "",
+  trigger: daily,
+};
+const before = time(daily.start, "08:00");
+const due = time(daily.start);
+const later = time("2026-01-08", "11:00");
+
+test("one-time tasks run at their local minute or catch up just once", async () => {
+  const trigger = { kind: "once", start: daily.start, time: daily.time };
+  expect(schedule(trigger, before, null, due - 1)).toEqual({ due: null, next: due });
+  for (const now of [due, later]) {
+    expect(schedule(trigger, before, null, now)).toEqual({ due: day(daily.start), next: null });
+    expect(schedule(trigger, before, day(daily.start), now)).toEqual({ due: null, next: null });
+    expect(schedule(trigger, due, null, now)).toEqual({ due: null, next: null });
+  }
+  const { store } = fixture();
+  await expect(store.save(null, { ...fields, trigger }, due)).rejects.toThrow("future");
+  const rule = await store.save(null, { ...fields, trigger }, before);
+  const updated = await store.save(rule, { ...fields, trigger, name: "Edited" }, later);
+  expect(updated.since).toBe(before);
+});
+
+test("intervals stay anchored across leap day, long gaps, future starts and clock rollback", () => {
+  const every = { ...daily, start: "2024-02-27", every: 2 };
+  const initial = time("2024-02-01");
+  const leap = day("2024-02-29");
+  expect(schedule(every, initial, null, initial)).toEqual({ due: null, next: time(every.start) });
+  expect(schedule(every, initial, null, time("2024-03-02", "08:59"))).toEqual({ due: leap, next: time("2024-03-02") });
+  expect(schedule(every, initial, leap, time("2024-02-28"))).toEqual({ due: null, next: time("2024-03-02") });
+  expect(schedule(every, time("2024-03-03"), null, initial)).toEqual({ due: null, next: time("2024-03-04") });
+  const result = schedule(every, initial, leap, later);
+  expect((result.due - day(every.start)) % 2).toBe(0);
+  expect(day("2026-01-08") - result.due).toBeLessThan(2);
+});
+
+test("weekly schedules honor the start, selected days and the resume boundary", () => {
+  const weekly = { ...daily, kind: "weekly", days: [2, 4] };
+  expect(schedule(weekly, before, null, due)).toEqual({ due: null, next: time("2026-01-06") });
+  expect(schedule(weekly, before, null, later - 3 * 3600000)).toEqual({
+    due: day("2026-01-06"),
+    next: time("2026-01-08"),
+  });
+  expect(schedule(weekly, before, null, later)).toEqual({ due: day("2026-01-08"), next: time("2026-01-13") });
+  expect(schedule(weekly, later, null, later)).toEqual({ due: null, next: time("2026-01-13") });
+  expect(() => schedule({ ...weekly, days: [] }, before, null, later)).toThrow("weekday");
+});
+
+test("local clock time survives DST, including the missing and repeated hour", () => {
+  // Bun's test runner may use UTC without an explicit TZ. Keep this
+  // timezone change in a separate Bun VM, away from other suites.
+  const inputs = [
+    [daily, before, null, Date.parse("2026-03-07T09:00:00-05:00")],
+    [daily, before, null, Date.parse("2026-10-31T09:00:00-04:00")],
+    [{ ...daily, time: "02:30" }, before, null, Date.parse("2026-03-07T09:00:00-05:00")],
+    [{ ...daily, time: "01:30" }, before, null, Date.parse("2026-11-01T01:30:00-04:00")],
+    [{ ...daily, time: "01:30" }, before, day("2026-11-01"), Date.parse("2026-11-01T01:30:00-05:00")],
+  ];
+  const url = new URL("../defaults/shared/rules.js", import.meta.url);
+  const code =
+    "import {schedule} from " +
+    JSON.stringify(url.href) +
+    ";console.log(JSON.stringify(" +
+    JSON.stringify(inputs) +
+    ".map(args=>schedule(...args))))";
+  const child = Bun.spawnSync([process.execPath, "-e", code], { env: { ...process.env, TZ: "America/New_York" } });
+  expect(child.exitCode).toBe(0);
+  const [march, november, missing, first, second] = JSON.parse(child.stdout.toString());
+  expect(march.next).toBe(Date.parse("2026-03-08T09:00:00-04:00"));
+  expect(november.next).toBe(Date.parse("2026-11-01T09:00:00-05:00"));
+  expect(missing.next).toBe(Date.parse("2026-03-08T03:30:00-04:00"));
+  expect(first.due).toBe(day("2026-11-01"));
+  expect(second).toEqual({ due: null, next: Date.parse("2026-11-02T01:30:00-05:00") });
+});
+
+test("bad calendar, checkout and agent fields fail before writing", () => {
+  for (const trigger of [
+    null,
+    { kind: "unknown" },
+    { ...daily, start: "2025-02-29" },
+    { ...daily, time: "24:00" },
+    { ...daily, time: ["09:00"] },
+    { ...daily, every: 0 },
+    { ...daily, every: 1.5 },
+    { ...daily, every: 3651 },
+    { ...daily, kind: "weekly", days: [] },
+    { ...daily, kind: "weekly", days: [7] },
+    { ...pr, space: "" },
+    { ...pr, branch: [] },
+    { ...pr, repo: "a/.." },
+    { ...pr, repo: "a/b?other" },
+  ])
+    expect(() => validate({ ...fields, trigger })).toThrow();
+  for (const invalid of [{ agent: "unknown" }, { agent: ["pi"] }, { cwd: "relative" }, { prompt: " " }, { stop: "\0" }])
+    expect(() => validate({ ...fields, ...invalid })).toThrow();
+});
+
+test("presets pass model, effort, canonical URL and stop instructions as literal arguments", () => {
+  const options = { ...fields, prompt: "-flag $(never run)", model: "model", effort: "high", stop: "Report once" };
+  const url = "https://github.com/Example/Repo/pull/42";
+  const task = options.prompt + "\n\nPull request: " + url + "\n\nStop when: " + options.stop;
+  expect(command(fields)).toEqual(["codex", "--no-daemon", "exec", "--", fields.prompt]);
+  expect(command(options, url)).toEqual([
+    "codex",
+    "--no-daemon",
+    "exec",
+    "--model",
+    "model",
+    "-c",
+    'model_reasoning_effort="high"',
+    "--",
+    task,
+  ]);
+  expect(command({ ...options, agent: "pi" }, url)).toEqual([
+    "pi",
+    "--print",
+    "--model",
+    "model",
+    "--thinking",
+    "high",
+    "--",
+    task,
+  ]);
+  expect(command({ ...options, agent: "claude" }, url)).toEqual([
+    "claude",
+    "--print",
+    "--model",
+    "model",
+    "--effort",
+    "high",
+    "--",
+    task,
+  ]);
+});
+
+test("custom argv substitutes once without a shell and requires placeholders for configured options", () => {
+  const options = {
+    ...fields,
+    agent: "custom",
+    model: "a {effort}",
+    effort: "high",
+    prompt: "{model}\n$&",
+    command: JSON.stringify(["local-tool", "--model={model}", "{effort}", "{prompt}"]),
+  };
+  expect(command(options)).toEqual(["local-tool", "--model=a {effort}", "high", "{model}\n$&"]);
+  for (const argv of [
+    [],
+    [""],
+    [1],
+    ["run", 2],
+    ["run", "a\0b"],
+    ["{prompt}"],
+    ["run", "{prompt}"],
+    ["run", "{prompt}", "{model}"],
+  ])
+    expect(() => validate({ ...options, command: JSON.stringify(argv) })).toThrow();
+  expect(() => validate({ ...options, command: "program {prompt}" })).toThrow("JSON");
+});
+
+const result = (data: unknown) => ({ code: 0, stdout: JSON.stringify(data), stderr: "" });
+const file = "/fixture/app/data/automations/rules.json";
+function fixture() {
+  const data = {
+    raw: null as string | null,
+    layout: "main",
+    ready: true,
+    session: pr.space,
+    remote: false,
+    branch: pr.branch,
+    repo: pr.repo,
+    pulls: [] as object[],
+    live: [] as object[],
+    found: [] as object[],
+    info: {} as object,
+    writes: 0,
+    helpers: [] as string[][],
+    core: [] as string[][],
+    notices: [] as object[],
+  };
+  const host = {
+    appHome: () => "/fixture/app",
+    shared: () => data.layout,
+    machines: () => [
+      { name: null, layout: data.ready ? "ready" : "loading" },
+      { name: "remote", layout: "ready" },
+    ],
+    spaces: () => [{ id: data.session, machine: data.remote ? "remote" : null }],
+    terminals: () => data.live,
+    notify: (notice: object) => data.notices.push(notice),
+    readTextFile: async (path: string) => {
+      expect(path).toBe(file);
+      return data.raw;
+    },
+    writeTextFile: async (path: string, text: string, expected: string | null) => {
+      expect(path).toBe(file);
+      if (expected !== data.raw) throw new Error("stale snapshot");
+      data.writes++;
+      data.raw = text;
+    },
+    hc: async (args: string[]) => {
+      data.core.push(args);
+      if (args[0] === "run") return result({ text: "private task output" });
+      if (args[0] === "ls") return result({ terminals: data.found });
+      if (args[0] === "get") return result(data.info);
+      throw new Error("unexpected Core request");
+    },
+    exec: async (program: string, args: string[], options?: { cwd: string }) => {
+      data.helpers.push([program, ...args]);
+      if (program === "git") {
+        expect(options).toEqual({ cwd: fields.cwd });
+        const origin = args.join(" ") === "remote get-url origin";
+        if (!origin) expect(args).toEqual(["branch", "--show-current"]);
+        return { code: 0, stdout: origin ? "git@github.com:" + data.repo + ".git\n" : data.branch + "\n", stderr: "" };
+      }
+      expect(program).toBe("gh");
+      expect(options).toBeUndefined();
+      return result(data.pulls);
+    },
+  };
+  const store = new Rules(host);
+  const read = async (index = 0) => (await store.read()).rules[index];
+  return { data, host, store, read, runner: new Runner(store) };
+}
+
+test("unreadable or corrupt records cannot hang the calendar or overwrite the shared file", async () => {
+  const { store, data } = fixture();
+  const valid = await store.save(null, fields, before);
+  for (const patch of [
+    { id: null },
+    { revision: [] },
+    { since: 1e30 },
+    { last: "60000" },
+    { last: 1e30 },
+    { last: -1 },
+    { trigger: { ...daily, kind: "weekly", days: [] } },
+    { history: [null] },
+    { active: { id: "run", started: "never" } },
+  ]) {
+    data.raw = JSON.stringify({ version: 1, rules: [{ ...valid, ...patch }] });
+    await expect(store.read()).rejects.toThrow();
+  }
+  for (const bad of ["{", "[]", JSON.stringify({ version: 1, rules: [valid, valid] })]) {
+    data.raw = bad;
+    await expect(store.toggle(valid, later)).rejects.toThrow();
+    expect(data.raw).toBe(bad);
+  }
+  expect(data.writes).toBe(1);
+});
+
+test("edits from either panel preserve a concurrent run and reject stale edits, deletes and manual launches", async () => {
+  const { store, host, runner, read } = fixture();
+  const other = new Rules(host);
+  const rule = await store.save(null, fields, before);
+  await runner.tick(rule, due);
+  const active = await read();
+  const edited = await other.save(rule, { ...rule, name: "New name" }, later);
+  expect(edited.active).toEqual(active.active);
+  expect(edited.last).toBe(day(daily.start));
+  await expect(store.save(rule, fields, later)).rejects.toThrow("changed");
+  await expect(store.remove(rule)).rejects.toThrow("changed");
+  await expect(runner.launch(rule, null, later)).rejects.toThrow("changed");
+  await expect(store.remove(edited)).rejects.toThrow("finish");
+  await runner.finish(active, "Finished", "t1");
+  const done = await read();
+  expect(done.name).toBe("New name");
+  expect(done.history[0].id).toBe(active.active.id);
+  const reset = await store.save(done, { ...done, trigger: { ...daily, every: 3 } }, later);
+  expect(reset).toMatchObject({ since: later, last: null, history: done.history });
+  await other.remove(reset);
+  expect(await read()).toBeUndefined();
+});
+
+test("manual runs work while paused, leave the schedule alone and cannot overlap", async () => {
+  const { store, runner, read, data } = fixture();
+  const paused = await store.toggle(await store.save(null, fields, before), before);
+  await runner.check(later);
+  expect(data.core).toEqual([]);
+  await runner.launch(paused, null, later);
+  await expect(runner.launch(paused, null, later)).rejects.toThrow("Already running");
+  const run = await read();
+  expect(run).toMatchObject({ enabled: false, last: null, active: { reason: "Manual" } });
+  expect(data.core).toEqual([
+    [
+      "run",
+      "--json",
+      "--bg",
+      "--no-parent",
+      "--no-notify",
+      "--name",
+      "auto-" + run.active.id,
+      "--cwd",
+      fields.cwd,
+      "--label",
+      "herdr.automation=" + run.active.id,
+      "--",
+      ...command(fields),
+    ],
+  ]);
+  await runner.finish(run, "Finished", "t1");
+  const resumed = await store.toggle(await read(), later);
+  await runner.tick(resumed, later);
+  expect(data.core).toHaveLength(1);
+  expect((await read()).history[0].reason).toBe("Manual");
+});
+
+test("concurrent due clocks serialize claims and catch up only their latest slots", async () => {
+  const { store, runner, read, data } = fixture();
+  const first = await store.save(null, fields, before);
+  const second = await store.save(null, { ...fields, name: "Other" }, before);
+  await Promise.all([runner.tick(first, later), runner.tick(second, later), runner.tick(first, later)]);
+  expect(data.core).toHaveLength(2);
+  for (const index of [0, 1]) {
+    const running = await read(index);
+    expect(running.last).toBe(day("2026-01-08"));
+    await runner.finish(running, "Finished", "t" + index);
+    await new Runner(store).tick(await read(index), later);
+  }
+  expect(data.core).toHaveLength(2);
+  expect(data.raw).not.toContain("private task output");
+});
+
+test("competing owners cannot launch before an accepted stale-snapshot write", async () => {
+  const { store, runner, host, data } = fixture();
+  const rule = await store.save(null, fields, before);
+  const another = new Runner(new Rules(host));
+  const result = await Promise.allSettled([runner.tick(rule, due), another.tick(rule, due)]);
+  expect(result.filter((r) => r.status === "rejected")).toHaveLength(1);
+  await another.tick(rule, due);
+  expect(data.core).toHaveLength(1);
+});
+
+test("a live labelled terminal skips one missed slot, including on restart, without polling Core", async () => {
+  const { store, runner, host, read, data } = fixture();
+  await runner.tick(await store.save(null, fields, before), due);
+  const { active } = await read();
+  data.live = [{ state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
+  for (let i = 0; i < 2; i++) await new Runner(new Rules(host)).tick(await read(), later);
+  const skipped = await read();
+  expect(skipped.last).toBe(day("2026-01-08"));
+  expect(skipped.history).toHaveLength(1);
+  expect(skipped.history[0].status).toContain("Skipped");
+  expect(skipped.active).toEqual(active);
+  expect(data.core).toHaveLength(1);
+});
+
+test("reopening uses a verified Core finish time to skip overlaps and still catch up a later slot", async () => {
+  for (const [finished, launches] of [
+    [time("2026-01-08"), 1],
+    [time("2026-01-07", "10:00"), 2],
+    [0, 1],
+  ]) {
+    const { store, runner, host, read, data } = fixture();
+    await runner.tick(await store.save(null, fields, before), due);
+    const { active } = await read();
+    const name = "auto-" + active.id;
+    data.found = [{ name, state: "finished", address: "t9", exit_code: 0 }];
+    data.info = { name, finished_ms: finished, labels: { "herdr.automation": active.id } };
+    await new Runner(new Rules(host)).tick(await read(), later);
+    const done = await read();
+    expect(done.history[0]).toMatchObject({ id: active.id, address: "t9", status: "Finished" });
+    expect(done.history[1].status).toContain("Skipped");
+    expect(done.last).toBe(day("2026-01-08"));
+    expect(data.core.slice(1, 3)).toEqual([
+      ["ls", "--all", "--json", "--label", "herdr.automation=" + active.id],
+      ["get", "--json", "t9"],
+    ]);
+    expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(launches);
+  }
+});
+
+test("a timeout retains the claim until the missing-terminal grace period expires", async () => {
+  const { store, runner, host, read, data } = fixture();
+  const hc = host.hc;
+  host.hc = async (args) => {
+    const response = await hc(args);
+    if (args[0] === "run") throw new Error("timeout");
+    return response;
+  };
+  await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
+  await runner.tick(await read(), due + 30000);
+  expect((await read()).active).toBeTruthy();
+  await runner.tick(await read(), due + 61000);
+  expect((await read()).history[0].status).toBe("Run unavailable");
+  expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(1);
+});
+
+test("failed launches keep only the latest ten run records and never copy command output", async () => {
+  const { store, runner, host, read, data } = fixture();
+  host.hc = async () => ({ code: 1, stdout: "private output", stderr: "private diagnostic" });
+  const rule = await store.save(null, fields, before);
+  for (let i = 0; i < 12; i++) await runner.launch(rule, null, due + i);
+  const { history, active } = await read();
+  expect(active).toBeNull();
+  expect(history).toHaveLength(10);
+  expect(history[0].started).toBe(due + 11);
+  expect(history[9].started).toBe(due + 2);
+  expect(history[0].status).toContain("Start failed");
+  expect(data.raw).not.toContain("private");
+});
+
+const watch = { ...fields, trigger: pr, stop: "Report the findings" };
+function pull(number: number) {
+  return {
+    number,
+    state: "open",
+    created_at: new Date(due).toISOString(),
+    title: "never use PR prose",
+    body: "never use PR prose",
+    html_url: github.urlFor(pr.repo, number),
+    head: { ref: pr.branch, repo: { full_name: pr.repo } },
+  };
+}
+
+test("only new matching open PRs with a canonical URL trigger, once each, in number order", async () => {
+  const { store, runner, data, read } = fixture();
+  const rule = await store.save(null, watch, before);
+  data.pulls = [
+    { ...pull(1), created_at: new Date(before).toISOString() },
+    { ...pull(2), state: "closed" },
+    { ...pull(3), head: { ...pull(3).head, ref: "other" } },
+    { ...pull(4), head: { ...pull(4).head, repo: { full_name: "fork/Repo" } } },
+    { ...pull(5), html_url: "https://github.com.evil/Example/Repo/pull/5" },
+    { ...pull(6), html_url: github.urlFor(pr.repo, 7) },
+    pull(43),
+    pull(42),
+  ];
+  await expect(runner.launch(rule, null, due)).rejects.toThrow("PR");
+  await runner.tick(rule, due);
+  const first = await read();
+  expect(first).toMatchObject({ last: 42, active: { reason: "#42" } });
+  expect(data.helpers[2]).toEqual([
+    "gh",
+    "api",
+    "--hostname",
+    "github.com",
+    "repos/Example/Repo/pulls?state=open&head=Example%3Atopic%2Ffix%2Btest&per_page=100",
+  ]);
+  expect(data.core[0].at(-1)).toBe(
+    "Compare prices\n\nPull request: https://github.com/Example/Repo/pull/42\n\nStop when: Report the findings",
+  );
+  expect(JSON.stringify(data.core)).not.toContain("never use PR prose");
+  await runner.finish(first, "Finished", "t1");
+  await runner.tick(await read(), due + 59000);
+  expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
+  await runner.tick(await read(), due + 60000);
+  expect((await read()).last).toBe(43);
+  await runner.finish(await read(), "Finished", "t2");
+  await new Runner(store).tick(await read(), later);
+  expect(data.core).toHaveLength(2);
+});
+
+test("an absent, remote or paused session never polls, and a terminal label alone cannot launch", async () => {
+  const { store, runner, data } = fixture();
+  const rule = await store.save(null, watch, before);
+  data.live = [{ state: "live", labels: { "herdr.pr.42": github.urlFor(pr.repo, 42) } }];
+  data.session = "elsewhere";
+  await runner.tick(rule, due);
+  data.session = pr.space;
+  data.remote = true;
+  await runner.tick(rule, due);
+  data.remote = false;
+  await runner.tick({ ...rule, enabled: false }, due);
+  expect(data.helpers).toEqual([]);
+  await runner.tick(rule, due);
+  expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
+  expect(data.core).toEqual([]);
+});
+
+test("closing the session during discovery prevents the next helper call", async () => {
+  const { store, runner, host, data } = fixture();
+  const exec = host.exec;
+  host.exec = async (...args) => {
+    const response = await exec(...args);
+    data.session = "other";
+    return response;
+  };
+  await runner.tick(await store.save(null, watch, before), due);
+  expect(data.helpers).toHaveLength(1);
+  expect(data.core).toEqual([]);
+});
+
+test("session, layout, origin or branch changes during GitHub prevent dispatch and preserve the event", async () => {
+  for (const change of [{ session: "other" }, { layout: "other" }, { branch: "other" }, { repo: "Other/Repo" }]) {
+    const { store, runner, host, data, read } = fixture();
+    data.pulls = [pull(42)];
+    const exec = host.exec;
+    host.exec = async (...args) => {
+      const response = await exec(...args);
+      if (args[0] === "gh") Object.assign(data, change);
+      return response;
+    };
+    await runner.tick(await store.save(null, watch, before), due);
+    const blocked = await read();
+    expect(data.core).toEqual([]);
+    expect(blocked.active).toBeFalsy();
+    expect(blocked.last).toBeNull();
+    host.exec = exec;
+    Object.assign(data, { layout: "main", session: pr.space, branch: pr.branch, repo: pr.repo });
+    await runner.tick(blocked, due + 60000);
+    expect(data.core).toHaveLength(1);
+    expect((await read()).last).toBe(42);
+  }
+});
+
+test("a slow GitHub request does not stall other clocks or queue another copy, and a pause wins", async () => {
+  const { store, runner, host, data, read } = fixture();
+  const pending = Promise.withResolvers<ReturnType<typeof result>>();
+  const exec = host.exec;
+  host.exec = async (...args) => {
+    const response = await exec(...args);
+    return args[0] === "gh" ? pending.promise : response;
+  };
+  const event = await store.save(null, watch, before);
+  await store.save(null, fields, before);
+  await runner.check(due);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(data.core).toHaveLength(1);
+  const scheduled = await read(1);
+  expect(scheduled.last).toBe(day(daily.start));
+  await runner.finish(scheduled, "Finished", "t3");
+  await runner.check(due + 61000);
+  await store.toggle(event, due + 62000);
+  pending.resolve(result([pull(42)]));
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
+  expect(data.core).toHaveLength(1);
+  expect(await read()).toMatchObject({ enabled: false, last: null, error: null });
+  expect(runner.pending.size).toBe(0);
+  expect(data.notices).toHaveLength(1);
+});
+
+test("a pause or layout switch while persisting a claim cancels before Core launch", async () => {
+  for (const pause of [true, false]) {
+    const { store, host, runner, data, read } = fixture();
+    const rule = await store.save(null, fields, before);
+    const write = host.writeTextFile;
+    host.writeTextFile = async (...args) => {
+      await write(...args);
+      host.writeTextFile = write;
+      if (pause) await new Rules(host).toggle(rule, due + 1);
+      else data.layout = "away";
+    };
+    await runner.tick(rule, due);
+    expect(data.core).toEqual([]);
+    expect(await read()).toMatchObject({ enabled: !pause, active: null, last: null });
+  }
+});
+
+test("a late Core result can complete a paused run, never a replacement run", async () => {
+  const { store, runner, host, data, read } = fixture();
+  const rule = await store.save(null, fields, before);
+  await runner.tick(rule, due);
+  const original = await read();
+  const pending = Promise.withResolvers<ReturnType<typeof result>>();
+  const hc = host.hc;
+  host.hc = () => pending.promise;
+  const tick = runner.tick(original, later);
+  await store.toggle(original, later);
+  pending.resolve(
+    result({ terminals: [{ name: "auto-" + original.active.id, state: "finished", address: "t5", exit_code: 3 }] }),
+  );
+  await tick;
+  const paused = await read();
+  expect(paused).toMatchObject({ enabled: false, active: null });
+  expect(paused.history[0].status).toContain("Failed");
+  host.hc = hc;
+  await runner.launch(paused, null, later);
+  await runner.finish(original, "Finished", "t6");
+  expect((await read()).active.id).not.toBe(original.active.id);
+  expect(data.notices).toHaveLength(1);
+});
+
+test("checks and ordinary view copies never mount the owner, and an unavailable local layout cannot launch", async () => {
+  const { host, store, runner, data } = fixture();
+  for (const [checking, background] of [
+    [true, true],
+    [false, false],
+    [false, true],
+  ]) {
+    const instance = { ...host, checking: () => checking, props: () => ({ background }) };
+    const { AutomationRunner } = load(
+      "main.js",
+      { View: class {}, host: instance, Rules, Runner, ready },
+      "AutomationRunner",
+    );
+    let spawns = 0;
+    new AutomationRunner().init(
+      {},
+      {
+        spawn: () => {
+          spawns++;
+        },
+      },
+    );
+    expect(spawns).toBe(checking || !background ? 0 : 2);
+  }
+  const task = await store.save(null, fields, before);
+  data.ready = false;
+  await runner.check(due);
+  await runner.launch(task, null, due);
+  data.ready = true;
+  data.layout = "other";
+  await runner.check(due);
+  await runner.launch(task, null, due);
+  expect(data.core).toEqual([]);
+  expect(data.helpers).toEqual([]);
+  expect(data.writes).toBe(1);
+});

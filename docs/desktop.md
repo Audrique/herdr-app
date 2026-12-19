@@ -398,8 +398,11 @@ checks can be missed. Recreate the rule to target a different session.
 
 The main layout checks the clock every five seconds, even with both panels
 closed. On reopening, each enabled schedule runs only its latest missed
-occurrence. A busy task skips a due slot. **Run now** leaves the calendar
-unchanged. **Pause** prevents future runs and **Resume** skips paused time.
+occurrence. A busy task skips a due slot. If a run ended while Desktop
+was closed, Desktop checks its finish time in Core to avoid repeating work.
+If Core cannot confirm when it ended, Desktop skips the missed slot.
+**Run now** leaves the calendar unchanged. **Pause** prevents future runs
+and **Resume** skips paused time.
 A run already in Core can finish after you quit Desktop. Every run starts
 fresh. Open a rule to see its ten most recent results. Choose **Output**
 on a running or finished entry for a snapshot of the last 320 lines

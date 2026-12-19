@@ -263,7 +263,8 @@ shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`, `tasks`
 PR triggers for a local session's GitHub branch. `mods/automation-runner`
 checks enabled rules while `main` is open, including with panels closed.
 Use Pause to stop future launches. Reopening catches up just the latest
-missed time per task. The local `data/automations/rules.json` contains
+missed time per task and skips times covered by an earlier run.
+The local `data/automations/rules.json` contains
 trusted commands, instructions, progress and recent run metadata. Each
 launch starts a fresh background Core terminal. Open a running or finished
 entry for an output snapshot. Output stays in Core.
