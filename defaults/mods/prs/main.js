@@ -471,6 +471,7 @@ export default class PullRequests extends View {
     if (!item) return;
     if (this.typing) this.leaveInput(cx);
     this.nav.select();
+    page.onBack = false;
     page.at = page.kind === "diff" ? index : (page.selection.listIds?.indexOf(rowId(item)) ?? index);
     if (item.anchor) this.edit(page.pr, cx, item.anchor);
     else item.action?.(cx);
@@ -481,7 +482,24 @@ export default class PullRequests extends View {
     const page = this.page;
     if (this.typing || page?.posting) return;
     if (key === "cancel") return this.back(cx);
-    if (!page || !this.current(page) || page.loading) return;
+    if (!page || !this.current(page)) return;
+    // The header stays mounted while a child loads. Keep its selection
+    // separate so a response or a reordered list cannot redirect Enter.
+    if (page.parent && (key === "first" || (key === "up" && (page.loading || page.at <= 0)))) {
+      page.onBack = true;
+      cx.notify();
+      return;
+    }
+    if (page.onBack) {
+      if (key === "pick") return this.back(cx);
+      if (page.loading || !["down", "page-down", "last"].includes(key)) return;
+      page.onBack = false;
+      page.at = 0;
+      this.reveal = true;
+      cx.notify();
+      if (key === "down") return;
+    }
+    if (page.loading) return;
     const diff = page.kind === "diff";
     if (key === "type") {
       if (page.kind === "edit") this.input.focus();
@@ -534,7 +552,7 @@ export default class PullRequests extends View {
           .gap(3)
           .children(
             rows.map((item, index) => {
-              const selected = this.nav.inside && !this.typing && page.at === index;
+              const selected = this.nav.inside && !this.typing && !page.onBack && page.at === index;
               const line = v_flex()
                 .id(`pr-${index}`)
                 .flex_none()
@@ -573,7 +591,7 @@ export default class PullRequests extends View {
   patch(page, t) {
     const size = settings().font_size;
     const mono = settings().font_family ?? "JetBrains Mono";
-    const selected = this.nav.inside ? page.at : -1;
+    const selected = this.nav.inside && !page.onBack ? page.at : -1;
     const height = Math.ceil(size * 1.8);
     const list = v_virtual_list(
       "pr-lines",
@@ -633,7 +651,7 @@ export default class PullRequests extends View {
             ),
         )
         .child(Scrollbar.vertical("pr-lines").absolute().inset_0()),
-      true,
+      selected >= 0,
     );
   }
 
@@ -681,7 +699,12 @@ export default class PullRequests extends View {
           .border_b(1)
           .border_color(t.border)
           .when(!!page?.parent, (el) =>
-            el.child(this.button("pr-back", "←", (cx) => this.current(page) && this.back(cx), t)),
+            el.child(
+              this.nav.mark(
+                this.button("pr-back", "←", (cx) => this.current(page) && this.back(cx), t).tooltip("Back"),
+                page.onBack && !this.typing,
+              ),
+            ),
           )
           .child(svg("mods/workspace-chrome/prs.svg").size(14).text_color(t.muted))
           .child(

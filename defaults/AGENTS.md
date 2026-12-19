@@ -259,7 +259,8 @@ panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`).
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
 Enter the frame, then activate Load pull requests. Track PRs and draft comments
-locally per session and repo. On a PR or diff line, `i` writes a draft.
+locally per session and repo. Press `k` above the first row or `gg` to select
+Back on a nested page, then Enter. On a PR or diff line, `i` writes a draft.
 Posting requires confirmation; Send starts a chosen agent in a new tab with
 local notes, not GitHub comments. After creating a PR, an agent can report it
 from its own terminal: `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.

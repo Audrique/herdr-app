@@ -374,7 +374,9 @@ local terminal in a checkout with a github.com `origin` and sign in with
 **Load pull requests**, then **Enter** again to query GitHub. Choose a PR,
 its changed files and a file to see GitHub's patch. The PR page includes its
 description, Conversation and links to open **Base** and **Next** PRs sharing
-a stack branch. Nothing checks out the PR.
+a stack branch. Nothing checks out the PR. On any nested page, use **k**
+above the first row or **gg** to select the back arrow, then **Enter**
+to return. **Esc** returns directly.
 
 The first 100 open PRs appear alongside PRs tracked in this session. A
 matching branch in the same repository is remembered as **Branch**, not

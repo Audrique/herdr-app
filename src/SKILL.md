@@ -253,7 +253,8 @@ those files or the generated guide. The app rewrites them on start.
   optional Use my Chrome session setting uses a real profile. Leave connection
   requests and browser-wide approval to the person at the keyboard.
 - `U p` opens PRs. Activate Load pull requests for a local github.com
-  origin using `gh`. After creating a PR, report its URL from your own
+  origin using `gh`. In a nested PR view, `gg` selects Back and Enter
+  follows it. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
   Substitute the actual number and URL. The loaded list remembers reports
   in that session. Branch matches are associations, not proof of creation.

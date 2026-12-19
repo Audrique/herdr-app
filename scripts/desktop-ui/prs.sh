@@ -57,6 +57,13 @@ GH
   key Return
   sleep .3
   shot patch
+  key k k
+  shot patch-back
+  key Return
+  sleep .2
+  key Return
+  sleep .2
+  field prs
   key j j j i # Clamp to the last line, not a wrapped selection.
   typing
   text reviewnote
@@ -99,6 +106,8 @@ GH
 import json, subprocess, sys
 from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+back = subprocess.check_output(["magick", str(Path(sys.argv[1]) / "patch-back.png"), "-depth", "8", "rgb:-"])
+assert any(color * 10 in back[(1280*y+905)*3:(1280*y+940)*3] for y in range(46, 80)), "Back isn't outlined"
 for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 48, 65), ("prs", 48, 65),
                      ("patch", 600, 640), ("draft", 0, 0)]:
     rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])

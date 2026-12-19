@@ -336,6 +336,26 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   expect(opened).toEqual([11, 11]);
 });
 
+test("Back is reachable from every PR child, including a loading page and a virtual diff", () => {
+  const { panel } = view();
+  const parent = panel.page;
+  const cx = { notify() {} };
+  for (const kind of ["detail", "files", "diff", "conversation", "edit", "confirm", "agents"]) {
+    const page = { kind, parent, at: 0, rows: [{}, {}], selection: { listIds: ["a", "b"] } };
+    panel.page = page;
+    for (const key of ["up", "up", "down", "down"]) panel.navigate(key, cx);
+    expect(page.at).toBe(1);
+    panel.navigate("first", cx);
+    panel.navigate("pick", cx);
+    expect(panel.page).toBe(parent);
+  }
+  panel.page = { kind: "detail", parent, loading: true, at: 1 };
+  panel.navigate("up", cx);
+  panel.page.loading = false;
+  panel.navigate("pick", cx);
+  expect(panel.page).toBe(parent);
+});
+
 test("a queued activation cannot run a replacement agent command under the same name", () => {
   const { panel, actions } = view();
   const page = panel.page;
