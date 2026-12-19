@@ -52,7 +52,7 @@ export function github(exec, repo) {
     check(await gh(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", detail]), repo, number);
   async function verify(pr) {
     const live = await pull(pr.number);
-    if (live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
+    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
   }
   return {
@@ -128,9 +128,9 @@ export function patchRows(pr, file) {
       head: pr.headRefOid,
       base: pr.baseRefOid,
     };
-    if (!removed) right++;
-    if (text[0] !== "+") left++;
-    return { text, anchor };
+    const oldLine = text[0] === "+" ? null : left++;
+    const newLine = removed ? null : right++;
+    return { text, anchor, oldLine, newLine };
   });
 }
 

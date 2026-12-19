@@ -112,6 +112,19 @@ test("drafts survive reload without crossing sessions, repositories, or PRs; lat
 });
 
 test("old/new side line numbers reset at each hunk and skip metadata", () => {
+  expect(
+    github
+      .patchRows(pr, file)
+      .filter((r) => r.anchor)
+      .map((r) => [r.oldLine, r.newLine]),
+  ).toEqual([
+    [3, 4],
+    [4, null],
+    [null, 5],
+    [5, 6],
+    [30, null],
+    [null, 90],
+  ]);
   expect(github.patchRows(pr, file).map((r) => r.anchor && [r.anchor.side, r.anchor.line])).toEqual([
     undefined,
     ["RIGHT", 4],
@@ -168,6 +181,8 @@ test("never publish, or offer a mixed-revision patch, if the PR moved", async ()
     await expect(api.post(pr, draft)).rejects.toThrow();
     expect(calls.some((args) => args.includes("POST"))).toBe(false);
   }
+  const missing = { ...pr, baseRefOid: "" };
+  await expect(service(missing).api.post(missing, { body: "general" })).rejects.toThrow("diff changed");
   const { api, calls } = service();
   await expect(api.post(pr, { ...draft, anchor: { ...anchor, base: "older" } })).rejects.toThrow();
   expect(calls).toEqual([]);
@@ -520,4 +535,87 @@ test("explicit linking verifies the response before restoring hidden drafts, and
     expect(reviewStore.drafts(11)).toEqual([draft]);
     if (mode === "success") expect(panel.page.kind).toBe("list");
   }
+});
+
+test("links are immediately available and a round trip retires the remaining detail lookups", async () => {
+  const db = store();
+  new review.Review(db, "s", repo).associate([10, 11]);
+  const pending = Promise.withResolvers<ReturnType<typeof result>>();
+  const started = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const { panel } = view({
+    spaces: () => [{ active: true, id: "s", tabs: [{ id: "tab" }] }],
+    terminals: () => [],
+    localStorage: db,
+    exec: async (cmd: string, args: string[]) => {
+      if (cmd === "git") return { code: 0, stdout: "git@github.com:Owner/Repo.git" };
+      calls.push(args[2]);
+      started.resolve();
+      return pending.promise;
+    },
+  });
+  const { cx, done } = tasks();
+  panel.refresh(cx);
+  await started.promise;
+  const list = panel.page;
+  expect(
+    panel
+      .rows(list)
+      .map((r: { id: string }) => r.id)
+      .slice(0, 2),
+  ).toEqual(["pr:10", "pr:11"]);
+  panel.show({ kind: "link", parent: list }, cx);
+  panel.back(cx);
+  pending.resolve(result(pr));
+  await done();
+  expect(calls).toEqual(["11"]);
+  expect(panel.pulls).toEqual([]);
+});
+
+test("tab motions never launch helpers and Back keeps priority over a pending activation", () => {
+  const { panel } = view();
+  const list = panel.page;
+  const page = { kind: "detail", pr, parent: list, at: 1, selection: new ListSelection() };
+  panel.page = page;
+  panel.pulls = [pr];
+  panel.review = new review.Review(store(), "s", repo);
+  const cx = { notify() {} };
+  const calls: number[] = [];
+  panel.files = (_pr: object, n: number) => calls.push(n);
+  page.selection.reconcile(panel.rows(page), 1, (r: { id: string }) => r.id);
+  for (const key of ["last", "page-up", "page-down", "left", "right", "first"]) panel.navigate(key, cx);
+  expect(calls).toEqual([]);
+  panel.navigate("pick", cx);
+  expect(panel.page).toBe(list);
+  panel.page = page;
+  for (const key of ["down", "right", "pick"]) panel.navigate(key, cx);
+  expect(calls).toEqual([1]);
+});
+
+test("virtual diff page motions use the viewport, clamp, and leave the header reachable", () => {
+  const { panel } = view();
+  const cx = { notify() {} };
+  const page = { kind: "diff", at: 5, parent: panel.page, rows: Array.from({ length: 10 }), onBack: false };
+  panel.page = page;
+  panel.lines = { viewport_size: () => ({ height: 72 }) };
+  for (const [key, index] of [
+    ["page-down", 8],
+    ["page-down", 9],
+    ["down", 9],
+    ["page-up", 6],
+    ["page-up", 3],
+    ["page-up", 0],
+  ]) {
+    panel.navigate(key, cx);
+    expect(page.at).toBe(index);
+    expect(page.onBack).toBe(false);
+  }
+  panel.navigate("page-up", cx);
+  expect(page.onBack).toBe(true);
+  panel.navigate("last", cx);
+  expect(page.at).toBe(9);
+  expect(page.onBack).toBe(false);
+  panel.navigate("first", cx);
+  panel.navigate("pick", cx);
+  expect(panel.page).toBe(page.parent);
 });

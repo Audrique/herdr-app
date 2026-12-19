@@ -67,6 +67,11 @@ function paragraphs(body, id) {
     .flatMap((p) => p.match(/[\s\S]{1,280}(?:\s|$)|[\s\S]{1,280}/gu) ?? [])
     .map((text, i) => ({ text: text.trim(), id: `${id}:${i}` }));
 }
+function commentRows(id, author, tag, body, reply = false) {
+  const [first, ...rest] = paragraphs(body || "", id);
+  return [{ id, author: author || "unknown", tag, text: first?.text, reply }, ...rest];
+}
+
 const summary = (pr) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
 const label = (pr) => `#${pr.number}  ${pr.title}`;
 
@@ -79,7 +84,7 @@ export default class PullRequests extends View {
     if (!checking())
       cx.timer.every(200, (cx) => {
         const page = this.page;
-        if ((page?.loading || page?.posting || this.typing) && !this.current(page)) {
+        if ((page?.loading || page?.refreshing || page?.posting || this.typing) && !this.current(page)) {
           this.reset(null);
           cx.notify();
         }
@@ -155,6 +160,9 @@ export default class PullRequests extends View {
   }
 
   show(page, cx) {
+    // Leaving even briefly retires a list refresh. Returning from a child
+    // must not resume a chain from the previous visit.
+    if (this.page && this.page !== page) this.page.refreshing = false;
     this.page = page;
     page.at ??= 0;
     page.selection ??= new ListSelection();
@@ -168,7 +176,7 @@ export default class PullRequests extends View {
     this.show(page, cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await request(this.review ? this.client(page) : null);
+        const result = await request(this.review ? this.client(page) : null, cx);
         if (this.current(page)) Object.assign(page, result);
       } catch (error) {
         if (this.current(page))
@@ -195,7 +203,7 @@ export default class PullRequests extends View {
     const visit = this.visit;
     const previous = this.page;
     const page = { kind: "list", title: "Session PRs", at: 0 };
-    this.load(page, cx, async () => {
+    this.load(page, cx, async (_api, task) => {
       const repo = await discover(this.execFor(page), visit.cwd);
       if (!this.current(page)) return;
       if (this.review?.repo === repo && previous.kind === "list") {
@@ -203,21 +211,29 @@ export default class PullRequests extends View {
         page.at = previous.at;
       }
       this.review = new Review(localStorage, visit.space.id, repo);
-      this.importReports(page, visit.space);
+      this.importReports(page, context().space);
       this.pulls = [];
       const api = this.client(page);
       // Bound the refresh. Older links are still addressable individually.
       const linked = this.review.rows([]).reverse().slice(0, 20);
+      if (!linked.length && !page.selection.listIds) page.at = 1;
+      // Show links immediately even when gh is slow or offline. Navigation
+      // cancels the remaining lookups, including after a quick round trip.
+      page.loading = false;
+      page.refreshing = true;
+      task.notify();
       for (const { number } of linked) {
         try {
           const pr = await api.pull(number);
-          if (!this.current(page)) return;
+          if (!page.refreshing || !this.current(page)) return;
           this.pulls.push(pr);
         } catch {
-          if (!this.current(page)) return;
+          if (!page.refreshing || !this.current(page)) return;
           page.note = "Some details unavailable. Open a PR to retry.";
         }
+        task.notify();
       }
+      page.refreshing = false;
     });
   }
 
@@ -239,7 +255,7 @@ export default class PullRequests extends View {
     }
     if (this.typing) this.leaveInput(cx);
     page.error = null;
-    this.load(page, cx, async (api) => {
+    this.load(page, cx, async (api, task) => {
       const pr = await api.pull(number);
       if (!this.current(page)) return;
       this.review.update(number, (item) => {
@@ -249,7 +265,7 @@ export default class PullRequests extends View {
       const list = page.parent;
       list.selection.resetList();
       list.at = this.listRows().findIndex((r) => r.id === `pr:${number}`);
-      this.show(list, cx);
+      this.show(list, task);
     });
   }
 
@@ -286,10 +302,12 @@ export default class PullRequests extends View {
       const threads = lineThreads(groups, r.anchor);
       if (!threads.length) return [r];
       const first = threads[0][0];
+      const count = threads.reduce((n, group) => n + group.length, 0);
       return [
         r,
         {
-          text: `@${first.user?.login ?? "unknown"}   ${first.body.split("\n")[0].slice(0, 100)}`,
+          text: `${count} ${count === 1 ? "comment" : "comments"}  ·  @${first.user?.login ?? "unknown"}`,
+          code: r.text,
           threads,
           line: r.anchor,
         },
@@ -439,14 +457,9 @@ export default class PullRequests extends View {
       })),
       ...(!checks.length ? [prose(activity ? "No checks reported." : "Check and review details unavailable.")] : []),
       { heading: "Review activity", tag: activity?.reviewDecision?.replaceAll("_", " ").toLowerCase() },
-      ...reviews.flatMap((review, i) => [
-        {
-          id: `review:${i}`,
-          title: `@${review.author?.login ?? "unknown"}`,
-          tag: review.state.replaceAll("_", " ").toLowerCase(),
-        },
-        ...(review.body ? paragraphs(review.body, `review:${i}`) : []),
-      ]),
+      ...reviews.flatMap((review, i) =>
+        commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
+      ),
       row(
         "Comments",
         (cx) => this.show({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr, groups }, cx),
@@ -514,15 +527,12 @@ export default class PullRequests extends View {
             ...(group[0].path
               ? [{ heading: `${group[0].path}:${group[0].line ?? "outdated"}`, id: `thread:${i}` }]
               : []),
-            ...group.flatMap((c, j) => [
-              {
-                title: `@${c.user?.login ?? "unknown"}`,
-                tag: c.created_at.slice(0, 10),
-                id: `author:${i}:${j}`,
-                reply: j > 0,
-              },
-              ...paragraphs(c.body, `comment:${i}:${j}`),
-            ]),
+            ...(page.code && i === 0
+              ? [{ id: "line", code: page.code, mono: settings().font_family ?? "JetBrains Mono" }]
+              : []),
+            ...group.flatMap((c, j) =>
+              commentRows(`comment:${i}:${j}`, c.user?.login, c.created_at.slice(0, 10), c.body, j > 0),
+            ),
           ]),
           ...(!page.groups?.length
             ? [prose(page.groups ? "No comments yet." : "Comments unavailable. Refresh PR to retry.")]
@@ -532,7 +542,7 @@ export default class PullRequests extends View {
         ];
       case "files":
         return [
-          { id: "summary", pr },
+          { id: "summary", pr, compact: this.short },
           this.tabs(page),
           ...(n > 1 ? [row("Previous files", (cx) => this.files(pr, n - 1, cx))] : []),
           ...page.files.map((file) => ({
@@ -609,7 +619,7 @@ export default class PullRequests extends View {
     if (!this.current(page) || page.posting || page.loading) return;
     if (page.kind !== "diff" && !page.selection.listIds) return;
     const rows = this.rows(page);
-    // A report can move a PR between groups; a draft can disappear. Resolve
+    // A report can insert a row and a draft can disappear. Resolve
     // against the row we drew, never whatever happens to occupy its index.
     const item =
       page.kind === "diff"
@@ -632,6 +642,7 @@ export default class PullRequests extends View {
           pr: page.pr,
           groups: item.threads,
           anchor: item.line,
+          code: item.code,
         },
         cx,
       );
@@ -752,7 +763,8 @@ export default class PullRequests extends View {
                           .truncate()
                           .cursor_pointer()
                           .font_medium()
-                          .text_color(tab === active ? t.foreground : t.muted)
+                          .text_color(tab === active ? t.accent : t.muted)
+                          .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
                           .border_b(2)
                           .border_color(tab === active ? t.accent : t.border)
                           .hover((el) => el.bg(t.hover))
@@ -802,14 +814,23 @@ export default class PullRequests extends View {
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = this.nav.inside && !page.onBack ? page.at : -1;
     const height = Math.ceil(size * 1.8);
+    const gutter = (value, color) =>
+      div()
+        .w(25)
+        .flex_none()
+        .text_size(size - 1)
+        .text_right()
+        .text_color(color ?? t.muted)
+        .child(String(value ?? ""));
     const list = v_virtual_list(
       "pr-lines",
       page.rows.length,
       height,
       (i) => String(i),
       (range) =>
-        page.rows.slice(range.start, range.end).map(({ text, anchor, threads }, i) => {
+        page.rows.slice(range.start, range.end).map(({ text, anchor, threads, oldLine, newLine }, i) => {
           const color = text[0] === "+" ? t.ansi2 : text[0] === "-" ? t.ansi1 : null;
+          const current = range.start + i === selected;
           return h_flex()
             .h(height)
             .px(5)
@@ -817,18 +838,12 @@ export default class PullRequests extends View {
             .items_center()
             .font_family(mono)
             .text_size(size)
-            .bg(color ? `${color}20` : threads ? t.raised : anchor ? t.canvas : `${t.accent}14`)
+            .bg(color ? `${color}${current ? "45" : "20"}` : threads ? t.raised : anchor ? t.canvas : `${t.accent}14`)
             .border_l(3)
-            .border_color(range.start + i === selected ? t.accent : (color ?? t.canvas))
-            .when(range.start + i === selected && !color, (el) => el.bg(t.selected))
-            .child(
-              div()
-                .w(33)
-                .flex_none()
-                .text_right()
-                .text_color(color ?? t.dim)
-                .child(String(anchor?.line ?? (threads ? "↳" : ""))),
-            )
+            .border_color(current ? t.accent : (color ?? t.canvas))
+            .when(current && !color, (el) => el.bg(`${t.accent}26`))
+            .child(gutter(oldLine, current ? t.accent : color))
+            .child(gutter(threads ? "↳" : newLine, threads || current ? t.accent : color))
             .child(
               div()
                 .flex_1()
@@ -885,6 +900,12 @@ export default class PullRequests extends View {
     const normal = (_e, cx) => this.leaveInput(cx);
     const root = v_flex()
       .id("prs")
+      .on_size_change(({ height }, cx) => {
+        // A utility can move below the terminal while a row is selected.
+        this.short = height < 410;
+        this.reveal = this.nav.inside;
+        cx.notify();
+      })
       .size_full()
       .overflow_hidden()
       .text_size(13)
@@ -922,8 +943,8 @@ export default class PullRequests extends View {
               .font_semibold()
               .child(page?.title ?? "Pull requests"),
           )
-          .when(page?.kind === "list" && !page.loading, (el) =>
-            el.child(this.button("pr-refresh", "Refresh", (cx) => this.current(page) && this.refresh(cx), t)),
+          .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
+            el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
           )
           .child(
             this.button(
