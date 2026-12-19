@@ -12,7 +12,7 @@ const world = {
   layout: JSON.parse(read("layouts/main.json")), configFiles: { defaults, user: null },
   shared: { [agents]: { v: 3 }, [entryKey("utilities")]: { v: 3 } },
   focused: { space: "s", tab: "t", pane: "p" }, paneNavigation: { pane: "p" }, panes: [{ pane: "p" }],
-  spaces: [{ id: "s", tabs: [{ id: "t" }] }], spaceRows: ["s"],
+  spaces: [{ id: "s", tabs: [{ id: "t" }] }], spaceRows: ["s"], selectedAgent: "kid",
   spaceGroups: [{ path: "/project", sessions: ["s"] }],
 };
 
@@ -77,7 +77,19 @@ assert.deepEqual(runs("spaces", "nx"), [
   { run: "mod.open", args: { name: "nix-space-session" } }, { run: "space.close", args: { id: "s" } },
 ]);
 assert.deepEqual(runs("agents", "n"), [{ run: "mod.open", args: { name: "new-menu" } }]);
-assert.deepEqual(runs("agents", "x"), [{ run: "sheet-side.close-agent", args: {} }]);
+assert.deepEqual(runs("agents", "x"), [{ run: "sheet-side.close-agent:kid", args: {} }]);
+assert.deepEqual(runs("agents", "x", { selectedAgent: null }), []);
+for (const [field, prefix, key, change] of [
+  ["main", "S", "r", { focused: { ...world.focused, space: "other" } }],
+  ["agents", "A", "x", { selectedAgent: "parent" }],
+  ["agents", "A", "r", { selectedAgent: null }],
+  ["agents", "T", "x", { spaces: [{ id: "s", tabs: [{ id: "other" }] }] }],
+  ["tabs", "P", "x", { paneNavigation: { pane: "q", visible: ["q"] } }],
+]) {
+  const menu = step({ ...start(), mode: "whistle", field }, { key: prefix }, world);
+  const changed = step(menu.model, { key }, { ...world, ...change });
+  assert.deepEqual(changed.effects.filter(e => e.run), []);
+}
 assert.deepEqual(runs("agents", "An"), runs("agents", "n"));
 assert.deepEqual(runs("agents", "Ax"), runs("agents", "x"));
 assert.deepEqual(runs("agents", "x", { shared: {} }), []);
@@ -116,7 +128,7 @@ for (const child of ["files", "changes"]) {
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
   for (const field of ["panel", child]) {
-    assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}`, args: {} }]);
+    assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}:s`, args: {} }]);
     assert.deepEqual(runs(field, "x", { layout, configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
   }
   assert.deepEqual(runs(child, ["j", "k", "h", "l", "enter", "escape", "g", "g", "G", "ctrl-u", "ctrl-d", "i"], { layout }).map(e => e.run),
@@ -191,6 +203,8 @@ for (const keys of ["x", "Px"]) {
 for (const keys of ["x", "Px", "n"]) {
   assert.deepEqual(runs("main", keys, { paneNavigation: { pane: "p", hover: "gone", visible: ["p"] } }), []);
 }
+assert.deepEqual(runs("main", "Pz", hover), [{ run: "pane.zoom", args: { pane: "other" } }]);
+assert.deepEqual(runs("main", "PH", hover), [{ run: "pane.swap", args: { direction: "left", pane: "other" } }]);
 assert.deepEqual(runs("main", "Pr", hover), [{ run: "pane.rename", args: { pane: "other" } }]);
 assert.deepEqual(edit("n", { spaceHover: "s" }), { action: "New session", target: "/project" });
 assert.deepEqual(edit("e"), { action: "Edit session", target: "s" });

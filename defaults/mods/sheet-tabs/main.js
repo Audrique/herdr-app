@@ -180,16 +180,20 @@ export default class Tabs extends View {
   }
 
   navigate(command, cx) {
-    if (!this.utilities?.length) return;
     if (command.startsWith("close-utility:")) {
-      const requested = command.slice("close-utility:".length);
-      const id = requested === "utilities" ? this.utility : requested;
+      const [, id, owner] = command.split(":");
+      const space = spaces().find((s) => s.active);
+      if (owner !== encodeURIComponent(space?.id ?? "") || (space && space.id !== this.space)) return;
       const root = layout();
-      // A stale x must never open a utility or close a replacement.
-      if (id && id === this.openUtility && id === shownPanel(findNode(root, "panel"), findNode(root, "panel-body")))
-        this.activateUtility(id, cx);
+      // Close is not a toggle. A queued command must not open another
+      // tool, or hide the same tool in a newly selected session.
+      if (!id || id !== this.openUtility || id !== shownPanel(findNode(root, "panel"), findNode(root, "panel-body")))
+        return;
+      this.choosePanel(space, null, cx);
+      if (shared("whistle")?.mode === "whistle") run("nix-whistle.field:main");
       return;
     }
+    if (!this.utilities?.length) return;
     if (command.startsWith("utility-")) return this.activateUtility(command.slice(8), cx);
     if (shared("keynav")?.active !== "utilities") return;
     if (command === "keynav-pick") return this.activateUtility(this.utility, cx);
@@ -652,6 +656,10 @@ export default class Tabs extends View {
     this.openUtility = shownPanel(panel, body);
     if (!this.utilities.includes(this.utility)) this.utility = this.utilities[0];
     const available = panelIcons && controls.length > 0;
+    if (props()?.selectionField === "tabs" && !checking()) {
+      const selected = available ? this.utility : null;
+      if (shared("nix-whistle.selected-utility") !== selected) setShared("nix-whistle.selected-utility", selected);
+    }
     if (props()?.selectionField === "tabs" && !checking() && Boolean(shared("keynav.field:utilities")) !== available) {
       setShared("keynav.field:utilities", available ? { v: 3, label: "Utilities" } : null);
     }

@@ -757,7 +757,12 @@ function actionTarget(field, world) {
     if (hover && !world.paneNavigation.visible?.includes(hover)) return { kind: "stale" };
     return { kind: "pane", id: hover ?? cursor.id };
   }
-  if (cursor.kind === "utilities") return { ...cursor, open: fieldAt(world.layout, "panel", [], world.shared)?.child };
+  if (cursor.kind === "agents") return { ...cursor, id: world.selectedAgent };
+  if (cursor.kind === "utilities") {
+    const open = fieldAt(world.layout, "panel", [], world.shared)?.child;
+    return { ...cursor, id: open === world.selectedUtility ? open : null, space: world.focused?.space };
+  }
+  if (cursor.kind === "utility" || cursor.kind === "frame") return { ...cursor, space: world.focused?.space };
   if (!cursor.items) return cursor;
   const tab = cursor.kind === "tab";
   const hover = tab ? world.tabHover : world.spaceHover;
@@ -954,18 +959,36 @@ function fieldsChecked(model, world) {
   return JSON.stringify(out) === JSON.stringify(model.fieldProblems ?? []) ? model : { ...model, fieldProblems: out };
 }
 
+// Global menus can be opened from another field. Pin their own destination,
+// never whatever happens to be focused on the second stroke.
+function menuTarget(prefix, field, world) {
+  const target = actionTarget(field, world);
+  if (prefix === "S" && field?.block !== "spaces")
+    return { kind: "workspace", space: world.focused?.space, project: world.project };
+  if (prefix === "P" && field?.kind !== TERMINAL) return { kind: "pane", id: world.paneNavigation?.pane };
+  if (prefix === "T" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab };
+  if (prefix === "A") return { kind: "agents", id: target?.kind === "agents" ? target.id : null };
+  return target;
+}
+
 // Keep the target from the menu prefix. Only the shipped actions inherit it;
 // custom commands retain their own arguments and targeting rules.
 function menuAction(model, world, target, binding) {
   const { run, args } = binding;
   const skip = held(model, world, []);
   if (target.kind === "stale") return skip;
+  if (target.kind === "workspace" && (target.space !== world.focused?.space || target.project !== world.project))
+    return skip;
+  if (target.kind === "agents" && (run === "sheet-side.close-agent" || run === "sheet-side.rename-agent")) {
+    if (!target.id || target.id !== world.selectedAgent) return skip;
+    return perform(model, world, null, capabilities(target)[run === "sheet-side.close-agent" ? "close" : "rename"]);
+  }
   if (target.kind === "tab" && ["tab.close", "tab.rename"].includes(run)) {
     if (!openTabs(world).includes(target.id)) return skip;
     if (run === "tab.close") return perform(model, world, null, capabilities(target).close);
     return runMapping(model, world, { ...binding, args: { ...args, id: target.id } });
   }
-  if (target.kind === "pane" && ["pane.close", "pane.rename", "pane.split"].includes(run)) {
+  if (target.kind === "pane" && ["pane.close", "pane.rename", "pane.split", "pane.zoom", "pane.swap"].includes(run)) {
     if (!world.paneNavigation?.visible?.includes(target.id)) return skip;
     if (run === "pane.close") return perform(model, world, null, capabilities(target).close);
     return runMapping(model, world, { ...binding, args: { ...args, pane: target.id } });
@@ -1030,7 +1053,7 @@ function key(model, world, name) {
   else m = { ...m, sequence };
   if (!ready.sequence?.length && sequence?.length) {
     m = raised(m, sequenceStarted(sequence, groupAt(ready.config.map, sequence)?.name ?? null));
-    if (world.sticky && ["S", "T", "P"].includes(name)) m = { ...m, menuTarget: actionTarget(field, world) };
+    if (world.sticky && ["S", "T", "P", "A"].includes(name)) m = { ...m, menuTarget: menuTarget(name, field, world) };
   }
   if (!act) return { model: m, effects: [], handled: false };
   if (act.declared !== undefined) return toField(m, world, field, `key-${act.declared}`);
