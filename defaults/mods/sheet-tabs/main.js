@@ -402,12 +402,14 @@ export default class Tabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
     const panel = findNode(root, "panel"),
       body = findNode(root, "panel-body");
+    const browser = w?.platform === "linux" && body?.children?.some((child) => child.content?.mod === "nix-browser");
+    const enabled = shared("workspace.panels") ?? (browser ? ["files", "changes", "browser"] : ["files", "changes"]);
     const controls = [
       enabled.includes("files") && ["files", "Files", "mods/files/file.svg", 64],
       enabled.includes("changes") && ["changes", "Changes", "mods/changes/changes.svg", 86],
+      browser && enabled.includes("browser") && ["browser", "Browser", "mods/workspace-chrome/browser.svg", 86],
     ].filter(Boolean);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;

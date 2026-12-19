@@ -115,7 +115,11 @@ function list(idx, shared) {
     // Herdr 0.1.20 combines its stock spaces and agents lists in sheet-side.
     const stock = c.mod === "sheet-side" ? c.props?.part : c.mod === "sheet-tabs" ? "tabs" : c.mod;
     if (c.pane) out.push({ block: id, kind: TERMINAL, label: "Terminal" });
-    else if (c.mod === id && c.props?.selectionField === id && idx.parent.get(n)?.id === "panel-body")
+    else if (
+      (c.mod === id || (id === "browser" && c.mod === "nix-browser")) &&
+      c.props?.selectionField === id &&
+      idx.parent.get(n)?.id === "panel-body"
+    )
       out.push({ block: id, kind: KEYNAV, label: id, mod: c.mod, key, utility: true });
     else if (e)
       out.push({

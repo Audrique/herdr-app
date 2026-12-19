@@ -76,6 +76,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         }
         "defaults/frame" => &["feedback", "history", "palette", "settings"],
         "defaults/addons" => &[
+            "nix-browser",
             "nix-whistle-ui",
             "nix-space-create",
             "nix-space-edit",
@@ -87,6 +88,9 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     for &dir in dialogs {
         alias(dir, "field-outline.js", "shared/field-outline.js");
         alias(dir, "dialog-keys.js", "shared/dialog-keys.js");
+        if dir == "nix-browser" {
+            alias(dir, "utility.js", "shared/utility.js");
+        }
         if dir != "nix-whistle-ui" {
             alias(dir, "bar.js", "addons/nix-whistle-ui/bar.js");
         }

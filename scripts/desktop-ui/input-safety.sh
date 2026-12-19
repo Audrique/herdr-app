@@ -10,7 +10,7 @@ test_input_safety() {
   action space.new --name Draft --folder "$HOME" --argv "$(argv left 'First pane / start here')" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
-  click 1224 27 # Changes
+  click 1135 27 # Changes, between Files and Browser
   sleep .5
   click 1030 742 # Commit message
   text draftmarker
@@ -57,9 +57,9 @@ test_input_safety() {
   # Open Changes in a narrow client, then resize while it remains open. The
   # selected terminal must have a real grid and four visible edges in every mode.
   key Escape Escape
-  click 1224 27
+  click 1135 27
   resize 520 520
-  key u l Return p
+  key shift+u c p
   await whistle_pane "$left"
   shot narrow-whistle
   key i

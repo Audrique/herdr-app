@@ -269,7 +269,7 @@ const problemId = (p) => JSON.stringify([p.source, p.detail]);
 
 // Only shipped mappings lose their implicit TYPE tails. A person's mapping
 // can still request an explicit mode change.
-function stickyDefaults(defaults, axis) {
+function stickyDefaults(defaults, axis, platform) {
   const map = (entries) =>
     Object.fromEntries(
       Object.entries(entries).map(([key, binding]) => [
@@ -313,6 +313,7 @@ function stickyDefaults(defaults, axis) {
     map: {
       f: ["Files", "sheet-tabs.utility-files"],
       c: ["Changes", "sheet-tabs.utility-changes"],
+      ...(platform === "linux" ? { b: ["Browser", "sheet-tabs.utility-browser"] } : {}),
     },
   };
   return { ...defaults, map: bindings };
@@ -368,7 +369,7 @@ function configured(model, world) {
   const shipped = defaults.good?.json ?? SAFETY;
   const composed = compose(
     [
-      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis) : shipped) },
+      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, world.platform) : shipped) },
       { source: MODS, offers },
       { source: LAYOUT, map: props.mappings, keys: props.keys, mods: props.mods },
       { source: USER, ...(userGood?.json ?? {}) },
@@ -924,7 +925,11 @@ function ownKey(model, world, action) {
   }
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   if (world.sticky && field?.kind === PANEL) {
-    if (own.kind === "pick") return held(select(model, world, field.child) ?? model, world, []);
+    if (own.kind === "pick") {
+      const inside = select(model, world, field.child) ?? model;
+      const child = fieldAt(world.layout, field.child, model.recent, world.shared);
+      return child?.mod === "nix-browser" ? toField(inside, world, child, "enter") : held(inside, world, []);
+    }
     if (own.kind === "cancel") return toTerminal(model, world);
   }
   if (world.sticky && field?.utility && own.kind === "cancel") return toField(model, world, field, "cancel");

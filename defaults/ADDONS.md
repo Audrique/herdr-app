@@ -15,6 +15,12 @@ adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
+`addons/nix-browser` is a Linux-only local preview. The JS view and its
+Node helper communicate through a per-preview mailbox; only the helper
+owns the Chrome debugging pipes. Keep the explicit Go action, origin check,
+watchdog and temporary profile. Don't test with personal pages or profiles.
+See [the private loopback test](../scripts/desktop-ui/browser.sh).
+
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
 different actions on one `project-dialog.js`. The embedded copies need local
