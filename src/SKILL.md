@@ -233,6 +233,10 @@ those files or the generated guide. The app rewrites them on start.
   `palette` list in `mod.json` adds named actions to the command palette.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives
   `"focus"` from `nextCommand()` and focuses its own keyboard handle.
+- In `main`, Whistle can outline Files or Changes without changing the
+  terminal supplying its folder. These utility frames are not model panes:
+  don't use `pane.focus` with a utility ID. Enter navigates inside, Esc steps
+  out, and `p` returns to the terminal in Normal.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
   is no longer shown. It resolves with `[]` and releases only that call.
 - Shipped mods belong to Herdr: duplicate with `mod.clone` before editing.

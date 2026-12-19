@@ -399,6 +399,7 @@
                           "content": {
                             "mod": "files",
                             "props": {
+                              "selectionField": "files",
                               "bare": true
                             }
                           }
@@ -409,6 +410,7 @@
                           "content": {
                             "mod": "changes",
                             "props": {
+                              "selectionField": "changes",
                               "bare": true
                             }
                           }

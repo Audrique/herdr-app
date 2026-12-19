@@ -94,6 +94,33 @@ assert.deepEqual(runs("tabs", "x", { spaces: [{ id: "s", tabs: [{ id: "t", settl
 assert.deepEqual(runs("main", "nx", { paneNavigation: { pane: "other" } }), []);
 assert.deepEqual(runs("utilities", "nx"), []);
 
+// The frame owns movement between panes. Only Enter sends movement into
+// the open view, and it must never scroll or close the terminal behind it.
+for (const child of ["files", "changes"]) {
+  const layout = structuredClone(world.layout);
+  const panel = layout.children.find(n => n.id === "work").children.find(n => n.id === "work-body")
+    .children.find(n => n.id === "sheet").children.find(n => n.id === "panel");
+  panel.hidden = false;
+  panel.children[0].active = child;
+  const move = (field, key, direction = "right", adjacent = true) => step(
+    { ...start(), mode: "whistle", field }, { key },
+    { ...world, layout, paneNavigation: { pane: "p", panel: { direction, adjacent } } },
+  ).model.field;
+  assert.equal(move("main", "l", "right", false), "main");
+  assert.equal(move("main", "l"), "panel");
+  assert.equal(move("main", "j", "down"), "panel");
+  assert.equal(move("panel", "h"), "main");
+  assert.equal(move("panel", "k"), "utilities");
+  assert.equal(move("panel", "k", "down"), "main");
+  assert.equal(move("utilities", "j"), "panel");
+  assert.equal(move("panel", "enter"), child);
+  assert.equal(move(child, "p"), "main");
+  assert.deepEqual(runs(child, ["j", "k", "h", "l", "enter", "escape", "g", "g", "G", "ctrl-u", "ctrl-d", "i", "x"], { layout }).map(e => e.run),
+    ["down", "up", "left", "right", "pick", "cancel", "first", "last", "page-up", "page-down", "type"].map(key => `${child}.keynav-${key}`));
+  panel.hidden = true;
+  assert.equal(move("main", "l"), "main");
+}
+
 const tabs = { spaces: [{ id: "s", tabs: [{ id: "a" }, { id: "b" }, { id: "hidden", settled: true }] }] };
 for (const key of ["gg", "0", "^", "G", "$"]) {
   const first = ["gg", "0", "^"].includes(key);

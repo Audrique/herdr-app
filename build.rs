@@ -55,10 +55,14 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         "defaults/mods" => {
             alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");
             alias("sheet-side", "projects.js", "shared/projects.js");
+            for panel in ["files", "changes"] {
+                alias(panel, "utility.js", "shared/utility.js");
+            }
             &[
                 "agents",
                 "changes",
                 "confirm",
+                "files",
                 "help",
                 "machine-add",
                 "menu",

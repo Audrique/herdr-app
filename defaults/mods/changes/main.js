@@ -1,7 +1,30 @@
-import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { dialogBadge, dialogKey, dialogOutline, managed } from "./dialog-keys.js";
-import { run, spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
+import { View, div, svg } from "gpui-kit";
+import {
+  v_flex,
+  h_flex,
+  InputState,
+  Input,
+  Scrollbar,
+  ScrollHandle,
+  VirtualListScrollHandle,
+  v_virtual_list,
+} from "gpui-base";
+import { dialogBadge, dialogKey, dialogOutline, listIndex, managed } from "./dialog-keys.js";
+import { Utility } from "./utility.js";
+import {
+  run,
+  spaces,
+  panes,
+  focused,
+  exec,
+  readTextFile,
+  watchFolder,
+  theme,
+  settings,
+  window,
+  props,
+  shared,
+} from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = (globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map());
@@ -89,6 +112,8 @@ function displayColumns(text) {
   return columns;
 }
 
+const fileHeight = 31;
+
 // The diff was laid out for 11px text: 20px rows, 7px characters.
 const rowHeight = (size) => Math.ceil(size * 1.8),
   charWidth = (size) => size * 0.64;
@@ -121,10 +146,11 @@ function diffRows(lines) {
 
 export default class Changes extends View {
   init(_props, cx) {
+    this.nav = new Utility("changes", cx, (key, cx) => this.navigate(key, cx));
+    this.listScroll = ScrollHandle.new();
+    this.diffScroll = VirtualListScrollHandle.new();
+    this.diffX = ScrollHandle.new();
     this.files = [];
-    this.rows = [];
-    this.longest = 0;
-    this.gutterChars = 4;
     this.message = "";
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
@@ -194,7 +220,7 @@ export default class Changes extends View {
       this.root = null;
       this.files = [];
       this.open = null;
-      this.setLines([]);
+      this.resetDiff();
       this.message = "";
       this.input.set_value("");
       this.error = null;
@@ -230,7 +256,7 @@ export default class Changes extends View {
         if (top.code !== 0) {
           this.root = null;
           this.files = [];
-          this.setLines([]);
+          this.resetDiff();
           this.open = null;
           this.error = "Not a git repository";
           return;
@@ -291,15 +317,17 @@ export default class Changes extends View {
         this.error = null;
         if (this.open && !files.some((f) => f.path === this.open)) {
           this.open = null;
-          this.setLines([]);
+          this.resetDiff();
         }
         // The first file's diff shows until you pick another.
         if (!this.open && !this.closed && files.length) this.open = files[0].path;
         if (this.open) {
+          const path = this.open;
           try {
-            await this.load(this.open, context);
+            await this.load(path, context);
           } catch {
-            if (this.current(context)) this.setLines(["Cannot preview this diff (too large or unreadable)"]);
+            if (this.current(context) && this.open === path)
+              this.setLines(["Cannot preview this diff (too large or unreadable)"]);
           }
         }
       } catch (e) {
@@ -359,15 +387,28 @@ export default class Changes extends View {
       );
   }
 
+  resetDiff() {
+    this.expanded = false;
+    this.line = 0;
+    this.pan = 0;
+    this.diffX.scroll_to_item(1);
+    this.diffScroll.scroll_to_item(0);
+    this.setLines([]);
+  }
+
   setLines(lines) {
     this.rows = diffRows(lines);
+    // Hunk headers provide context; movement visits the actual lines, not the headers.
+    this.code = this.rows.flatMap((row, i) => (row.kind === "@" ? [] : [i]));
+    this.line = Math.min(this.line, Math.max(0, this.code.length - 1));
     this.longest = Math.max(0, ...this.rows.map((row) => displayColumns(row.text)));
     this.gutterChars = Math.max(4, String(Math.max(0, ...this.rows.map((row) => row.number ?? 0))).length);
   }
 
   pick(path, cx) {
+    if (this.nav.enabled && this.open === path) return;
     this.open = this.open === path ? null : path;
-    this.setLines([]);
+    this.resetDiff();
     this.note = null;
     this.closed = !this.open;
     const context = this.context;
@@ -381,6 +422,84 @@ export default class Changes extends View {
         }
         cx.notify();
       });
+    cx.notify();
+  }
+
+  // Whistle routes keys without owning native focus. Leave the editor's
+  // yielding key context without changing Whistle's list/diff selection.
+  leaveEditor(cx) {
+    this.typing = false;
+    if (this.nav.inside || this.nav.pane) {
+      this.restoreFocus();
+      if (this.expanded) this.revealLine();
+    } else this.handle.focus();
+    cx.notify();
+  }
+
+  restoreFocus() {
+    const pane = focused()?.pane;
+    if (pane) run("pane.focus", { pane });
+    else this.input.blur();
+  }
+
+  clickPanel(header = false) {
+    if (!this.nav.enabled || shared("whistle")?.mode !== "whistle") return;
+    if (this.typing || this.handle.is_focused()) this.restoreFocus();
+    if (header) this.nav.back();
+    else if (!this.nav.inside) this.nav.select();
+  }
+
+  showDiff(cx, row) {
+    if (!this.open) return;
+    this.expanded = true;
+    if (row !== undefined) {
+      const at = this.code.findIndex((i) => i >= row);
+      if (at >= 0) this.line = at;
+    }
+    this.revealLine();
+    cx.notify();
+  }
+
+  revealLine() {
+    const row = this.code[this.line];
+    if (row !== undefined) this.diffScroll.scroll_to_item(row);
+  }
+
+  navigate(key, cx) {
+    if (!this.nav.inside || this.typing) return;
+    if (key === "type") return this.input.focus();
+    if (key === "cancel") {
+      if (this.expanded) this.expanded = false;
+      else this.nav.back();
+      cx.notify();
+      return;
+    }
+    if (!this.files.length) return;
+    if (key === "pick") {
+      if (!this.expanded) this.showDiff(cx);
+      return;
+    }
+    if (key === "left" || key === "right") {
+      if (!this.expanded) return;
+      const x = this.diffX.offset().x;
+      this.pan = key === "left" ? Math.max(0, x - 40) : x + this.diffX.viewport_size().width + 39;
+      this.diffX.scroll_to_item(1);
+      cx.notify();
+      return;
+    }
+    const scroll = this.expanded ? this.diffScroll : this.listScroll;
+    const height = this.expanded ? rowHeight(settings().font_size) : fileHeight;
+    const page = Math.max(1, Math.floor(scroll.viewport_size().height / height) - 1);
+    const delta = key === "page-up" ? -page : key === "page-down" ? page : 0;
+    if (this.expanded) {
+      this.line = listIndex(this.line + delta, key, this.code.length);
+      this.revealLine();
+    } else {
+      const at = this.files.findIndex((f) => f.path === this.open);
+      const next = listIndex(at + delta, key, this.files.length);
+      this.listScroll.scroll_to_item(next);
+      if (next !== at) return this.pick(this.files[next].path, cx);
+    }
     cx.notify();
   }
 
@@ -420,26 +539,214 @@ export default class Changes extends View {
     return Math.ceil(this.gutterChars * charWidth(size)) + 2;
   }
 
-  diffRow({ kind, number, text }, t, size) {
+  diffRow({ kind, number, text }, t, size, selected) {
     const height = rowHeight(size);
     if (kind === "@")
-      return div().w_full().px(12).h(height).flex_none().truncate().bg(t.raised).text_color(t.dim).child(text);
+      return div().w_full().px(14).h(height).flex_none().truncate().bg(t.raised).text_color(t.muted).child(text);
+    const ink = kind === "+" ? t.ansi2 : kind === "-" ? t.ansi1 : null;
     return h_flex()
       .w_full()
       .h(height)
       .flex_none()
-      .gap(10)
-      .when(kind === "+", (e) => e.bg(t.ansi2 + "18"))
-      .when(kind === "-", (e) => e.bg(t.ansi1 + "18"))
+      .gap(8)
+      .relative()
+      .when(!!ink, (e) => e.bg(`${ink}20`))
+      .when(selected, (e) => e.child(div().absolute().inset_0().bg(`${t.accent}20`).border_l(3).border_color(t.accent)))
       .child(
         div()
           .w(this.gutter(size))
           .flex_none()
           .text_right()
-          .text_color(t.dim)
+          .text_size(Math.max(10, size - 2))
+          .text_color(ink ?? t.dim)
           .child(number === undefined ? "" : String(number)),
       )
+      .child(
+        div()
+          .w(charWidth(size))
+          .flex_none()
+          .text_color(ink ?? t.dim)
+          .child(ink ? kind : ""),
+      )
       .child(div().flex_1().min_w(0).truncate().child(text));
+  }
+
+  fileRow(f, t, mono, browsing) {
+    const parts = f.path.split("/"),
+      name = parts.pop();
+    const selected = this.open === f.path;
+    const status = f.status === "A" ? t.ansi2 : f.status === "M" ? t.blocked : t.ansi1;
+    return h_flex()
+      .id(`change-${f.path}`)
+      .h(fileHeight)
+      .flex_none()
+      .px(10)
+      .gap(9)
+      .items_center()
+      .rounded(6)
+      .cursor_pointer()
+      .tooltip(f.path)
+      .when(selected, (e) => e.bg(browsing ? t.selection : t.selected))
+      .when(!selected, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_click((_e, cx) => {
+        this.clickPanel();
+        this.pick(f.path, cx);
+      })
+      .child(div().w(12).flex_none().font_family(mono).text_size(12).text_color(status).child(f.status))
+      .child(
+        div()
+          .w(132)
+          .min_w(0)
+          .truncate()
+          .when(selected, (e) => e.font_semibold())
+          .child(name),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(12)
+          .text_color(selected ? t.muted : t.dim)
+          .child(parts.join("/")),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(6)
+          .font_family(mono)
+          .text_size(12)
+          .child(
+            div()
+              .min_w(28)
+              .text_right()
+              .text_color(t.ansi2)
+              .child(f.add ? `+${f.add}` : ""),
+          )
+          .child(
+            div()
+              .min_w(24)
+              .text_right()
+              .text_color(t.ansi1)
+              .child(f.del ? `−${f.del}` : ""),
+          ),
+      )
+      .when(selected && browsing, (el) => this.nav.mark(el, true));
+  }
+
+  reader(t, mono, size, enabled) {
+    const selected = this.expanded && !this.typing && this.nav.inside;
+    const rowIndex = selected ? this.code[this.line] : -1;
+    const width = Math.max(300, (this.longest + 1) * charWidth(size) + this.gutter(size) + 32);
+    const diff = v_virtual_list(
+      "changes-diff",
+      this.rows.length,
+      rowHeight(size),
+      (i) => String(i),
+      (range) =>
+        this.rows
+          .slice(range.start, range.end)
+          .map((row, i) => this.diffRow(row, t, size, i + range.start === rowIndex)),
+    )
+      .size_full()
+      .track_scroll(this.diffScroll);
+    if (enabled)
+      diff.on_item_click((id, cx) => {
+        cx.stop_propagation();
+        this.clickPanel();
+        this.showDiff(cx, Number(id));
+      });
+    const reader = v_flex()
+      .flex_1()
+      .min_h(0)
+      .overflow_hidden()
+      .when(this.expanded, (el) => el.m(6).rounded(7))
+      .when(!!this.open && enabled, (el) =>
+        el.child(
+          h_flex()
+            .id("changes-diff-header")
+            .h(32)
+            .min_h(0)
+            .px(14)
+            .gap(10)
+            .overflow_hidden()
+            .text_size(12)
+            .text_color(t.muted)
+            .cursor_pointer()
+            .on_click((_e, cx) => {
+              this.clickPanel();
+              if (!this.expanded) return this.showDiff(cx);
+              this.expanded = false;
+              cx.notify();
+            })
+            .child("Diff")
+            .child(div().w(1).h(14).bg(t.border))
+            .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(this.open))
+            .child(
+              div()
+                .flex_none()
+                .text_color(t.accent)
+                .child(this.expanded ? "← Back to list" : "Focus diff ↗"),
+            ),
+        ),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_h(0)
+          .relative()
+          .font_family(mono)
+          .text_size(size)
+          .when(selected, (el) =>
+            el.on_size_change((_size, cx) => {
+              this.revealLine();
+              cx.notify();
+            }),
+          )
+          .when(enabled && !!this.open && !this.expanded, (el) =>
+            el
+              .id("changes-preview")
+              .cursor_pointer()
+              .on_click((_e, cx) => {
+                this.clickPanel();
+                this.showDiff(cx);
+              }),
+          )
+          .child(
+            div()
+              .id("changes-diff-x")
+              .size_full()
+              .overflow_x_scrollbar()
+              .track_scroll(this.diffX)
+              .child(div().w_full().min_w(width).h_full().child(diff))
+              // A plain handle reveals a direct child; this point moves to the desired horizontal edge.
+              .child(
+                div()
+                  .absolute()
+                  .top(0)
+                  .left(Math.min(this.pan, width - 1))
+                  .size(1),
+              ),
+          )
+          .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
+          .when(!this.open && this.files.length > 0, (e) =>
+            e.child(
+              div().absolute().top(6).px(12).text_size(11).text_color(t.dim).child("Select a file to view its changes"),
+            ),
+          ),
+      );
+    return this.nav.mark(reader, selected, 7);
+  }
+
+  syncFocus() {
+    const inside = this.nav.inside;
+    if (!inside && (this.wasInside || !this.nav.enabled)) this.expanded = false;
+    this.wasInside = inside;
+    const browsing = inside && !this.expanded && !this.typing;
+    const index = browsing ? this.files.findIndex((f) => f.path === this.open) : -1;
+    if (index >= 0 && this.revealed !== index) this.listScroll.scroll_to_item(index);
+    this.revealed = index;
+    return browsing;
   }
 
   render(cx) {
@@ -451,226 +758,189 @@ export default class Changes extends View {
       del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const bare = props()?.bare === true;
-    const normal = (_e, cx) => {
-      this.typing = false;
-      this.handle.focus();
-      cx.notify();
-    };
+    const normal = (_e, cx) => this.leaveEditor(cx);
     const active = managed() && this.handle.is_focused();
-    return (
-      v_flex()
-        .id("changes")
-        .size_full()
-        .min_h(0)
-        .overflow_hidden()
-        .text_color(t.foreground)
-        .text_size(13)
-        .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
-        .track_focus(this.handle)
-        .when(!!managed(), (el) =>
-          el
-            .key_context("WhistleEditor")
-            .on_action("nix-whistle.mode:whistle", normal)
-            .on_action("nix-whistle.switch-mode", normal),
-        )
-        .on_key_down((e, cx) => {
-          if (e.key === "escape" && this.typing) normal(e, cx);
-          else if (active && dialogKey(e) === "i") this.input.focus();
-          else if (active && e.key === "escape" && focused()?.pane) run("pane.focus", { pane: focused().pane });
-          else return;
-          cx.stop_propagation();
-        })
-        .child(
-          h_flex()
-            .h(bare ? 32 : 42)
-            .min_h(0)
-            .overflow_hidden()
-            .px(14)
-            .gap(8)
-            .items_center()
-            .when(bare, (el) => el.text_size(12.5))
-            .when(!bare, (el) => el.border_b(1).border_color(t.border))
-            .child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
-            .child(
-              div()
-                .px(5)
-                .py(1)
-                .rounded(4)
-                .border_1()
-                .border_color(t.border)
-                .text_size(10)
-                .text_color(t.muted)
-                .child(`${this.files.length} files`),
-            )
-            .child(div().flex_1())
-            .child(div().text_size(11).text_color(t.ansi2).child(`+${add}`))
-            .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)),
-        )
-        // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
-        .child(
-          div()
-            .flex_1()
-            // In a short stacked sheet, let the list yield to the draft instead
-            // of keeping a focused editor below the bottom edge.
-            .min_h(0)
-            .max_h(Math.max(44, this.files.length * 28 + 12))
-            .relative()
-            .border_b(1)
-            .border_color(t.border)
-            .child(
-              v_flex()
-                .id("changes-list")
-                .absolute()
-                .inset_0()
-                .overflow_y_scroll()
-                .p(6)
-                .children(
-                  this.files.map((f) => {
-                    const parts = f.path.split("/"),
-                      name = parts.pop();
-                    return h_flex()
-                      .id(`change-${f.path}`)
-                      .h(28)
-                      .flex_none()
-                      .px(8)
-                      .gap(8)
-                      .items_center()
-                      .rounded(7)
-                      .cursor_pointer()
-                      .when(this.open === f.path, (e) => e.bg(t.selected))
-                      .hover((s) => s.bg(t.hover))
-                      .on_click((_e, cx) => this.pick(f.path, cx))
-                      .child(
-                        div()
-                          .w(14)
-                          .text_size(11)
-                          .text_color(
-                            f.status === "A"
-                              ? t.ansi2
-                              : f.status === "D"
-                                ? t.ansi1
-                                : f.status === "U"
-                                  ? t.ansi1
-                                  : t.blocked,
-                          )
-                          .child(f.status),
-                      )
-                      .child(
-                        h_flex()
-                          .flex_1()
-                          .min_w(0)
-                          .child(
-                            div()
-                              .text_color(t.dim)
-                              .truncate()
-                              .child(parts.length ? parts.join("/") + "/" : ""),
-                          )
-                          .child(div().max_w(260).min_w(0).truncate().child(name)),
-                      )
-                      .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
-                      .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
-                  }),
-                )
-                .when(!this.files.length, (e) =>
-                  e.child(
-                    div()
-                      .p(8)
-                      .text_color(t.dim)
-                      .child(
-                        this.error ||
-                          (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
-                      ),
-                  ),
-                ),
-            )
-            .child(Scrollbar.vertical("changes-list").absolute().inset_0()),
-        )
-        .when(this.limited, (el) =>
-          el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")),
-        )
-        .child(
-          div()
-            .flex_1()
-            .min_h(0)
-            .relative()
-            .font_family(settings().font_family ?? "JetBrains Mono")
-            .text_size(size)
-            .child(
-              div()
-                .id("changes-diff-x")
-                .size_full()
-                .overflow_x_scrollbar()
-                .child(
-                  div()
-                    .w_full()
-                    .min_w(Math.max(300, this.longest * charWidth(size) + this.gutter(size) + 20))
-                    .h_full()
-                    .child(
-                      v_virtual_list(
-                        "changes-diff",
-                        this.rows.length,
-                        rowHeight(size),
-                        (i) => String(i),
-                        (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, size)),
-                      ).size_full(),
-                    ),
-                ),
-            )
-            .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
-            .when(!this.open && this.files.length > 0, (e) =>
-              e.child(
+    const inspector = this.nav.enabled,
+      browsing = this.syncFocus();
+    const mono = settings().font_family ?? "JetBrains Mono";
+    const root = v_flex()
+      .id("changes")
+      .size_full()
+      .min_h(0)
+      .overflow_hidden()
+      .text_color(t.foreground)
+      .text_size(13)
+      .when(!bare, (el) => el.rounded(10).bg(t.background).border_1().border_color(t.border))
+      // A tracked element takes focus on mouse-down. In the inspector only
+      // the draft should do that, not a row, a scrollbar or the empty space.
+      .when(!inspector, (el) => el.track_focus(this.handle))
+      .when(!!managed(), (el) =>
+        el
+          .key_context("WhistleEditor")
+          .on_action("nix-whistle.mode:whistle", normal)
+          .on_action("nix-whistle.switch-mode", normal),
+      )
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && this.typing) normal(e, cx);
+        else if (active && dialogKey(e) === "i") this.input.focus();
+        else if (active && e.key === "escape" && focused()?.pane) run("pane.focus", { pane: focused().pane });
+        else return;
+        cx.stop_propagation();
+      })
+      .when(!this.expanded, (panel) =>
+        panel
+          .child(
+            h_flex()
+              .id("changes-header")
+              .h(bare ? 32 : 42)
+              .min_h(0)
+              .overflow_hidden()
+              .px(14)
+              .gap(8)
+              .items_center()
+              .when(bare, (el) => el.text_size(12.5))
+              .border_b(1)
+              .border_color(t.border)
+              .when(inspector, (el) => el.cursor_pointer().on_click(() => this.clickPanel(true)))
+              .child(
+                svg("mods/changes/changes.svg")
+                  .size(14)
+                  .flex_none()
+                  .text_color(this.nav.pane ? t.accent : t.muted),
+              )
+              .child(div().font_semibold().child("Changes"))
+              .child(
                 div()
-                  .absolute()
-                  .top(6)
-                  .px(12)
-                  .text_size(11)
-                  .text_color(t.dim)
-                  .child("Select a file to view its changes"),
+                  .px(5)
+                  .py(1)
+                  .rounded(4)
+                  .border_1()
+                  .border_color(t.border)
+                  .text_size(10)
+                  .text_color(t.muted)
+                  .child(`${this.files.length} ${this.files.length === 1 ? "file" : "files"}`),
+              )
+              .child(div().flex_1())
+              .child(div().font_family(mono).text_size(12).text_color(t.ansi2).child(`+${add}`))
+              .child(div().font_family(mono).text_size(12).text_color(t.ansi1).child(`−${del}`))
+              .when(inspector, (el) =>
+                el.child(div().w(1).h(14).bg(t.border)).child(
+                  div()
+                    .id("changes-close")
+                    .size(20)
+                    .flex_none()
+                    .rounded(4)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(t.muted)
+                    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                    .tooltip("Close Changes")
+                    .accessibility_label("Close Changes")
+                    .on_click((_e, cx) => {
+                      cx.stop_propagation();
+                      run("sheet-tabs.utility-changes");
+                    })
+                    .child(svg("mods/pane/close.svg").size(13)),
+                ),
               ),
-            ),
-        )
-        .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
-        .child(
-          h_flex()
-            .flex_none()
-            .p(10)
-            .gap(8)
-            .border_t(1)
-            .border_color(t.border)
-            .when(!!(active || this.typing), (el) => el.child(dialogBadge(this.typing, true)))
-            .child(
-              div()
-                .id("commit-message")
-                .flex_1()
-                .min_w(0)
-                .h(32)
-                .px(10)
-                .flex()
-                .items_center()
-                .rounded(8)
-                .border_1()
-                .border_color(this.typing ? t.accent : t.border)
-                .cursor_text()
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground))
-                .when(!!(active || this.typing), (el) => dialogOutline(el, this.typing)),
-            )
-            .child(
-              div()
-                .id("commit")
-                .h(32)
-                .px(14)
-                .flex()
-                .items_center()
-                .rounded(8)
-                .bg(enabled ? t.solid : t.raised)
-                .text_color(enabled ? t.solid_foreground : t.dim)
-                .text_size(12)
-                .when(enabled, (e) => e.cursor_pointer())
-                .on_click((_e, cx) => this.commit(cx))
-                .child(this.busy ? "Committing…" : "Commit"),
-            ),
-        )
-    );
+          )
+          // overflow_y_scrollbar() wraps the list, so its flex sizing never reached the panel's layout.
+          .child(
+            div()
+              .flex_1()
+              // In a short stacked sheet, let the list yield to the draft instead
+              // of keeping a focused editor below the bottom edge.
+              .min_h(0)
+              .max_h(Math.max(46, this.files.length * fileHeight + 15))
+              .relative()
+              .border_b(1)
+              .border_color(t.border)
+              .child(
+                v_flex()
+                  .id("changes-list")
+                  .absolute()
+                  .inset_0()
+                  .overflow_y_scroll()
+                  .track_scroll(this.listScroll)
+                  .px(8)
+                  .py(7)
+                  .on_size_change((_size, cx) => {
+                    if (this.revealed >= 0) {
+                      this.listScroll.scroll_to_item(this.revealed);
+                      cx.notify();
+                    }
+                  })
+                  .children(this.files.map((f) => this.fileRow(f, t, mono, browsing)))
+                  .when(!this.files.length, (e) =>
+                    e.child(
+                      div()
+                        .p(8)
+                        .text_color(t.dim)
+                        .child(
+                          this.error ||
+                            (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"),
+                        ),
+                    ),
+                  ),
+              )
+              .child(Scrollbar.vertical("changes-list").absolute().inset_0()),
+          )
+          .when(this.limited, (el) =>
+            el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")),
+          ),
+      )
+      .child(this.reader(t, mono, size, inspector))
+      .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
+      .child(
+        h_flex()
+          .flex_none()
+          .p(10)
+          .gap(8)
+          .border_t(1)
+          .border_color(t.border)
+          .when(!!(active || this.typing), (el) => el.child(dialogBadge(this.typing, true)))
+          .child(
+            div()
+              .id("commit-message")
+              .when(inspector, (el) => el.track_focus(this.handle))
+              .flex_1()
+              .min_w(0)
+              .h(32)
+              .px(10)
+              .flex()
+              .items_center()
+              .rounded(8)
+              .border_1()
+              .border_color(this.typing ? t.accent : t.border)
+              .bg(t.input)
+              .cursor_text()
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .child(Input.new(this.input).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground))
+              .when(this.nav.inside && !this.typing, (el) =>
+                el.child(
+                  div().px(4).rounded(4).border_1().border_color(t.border).text_size(11).text_color(t.muted).child("i"),
+                ),
+              )
+              .when(browsing && !this.files.length, (el) => this.nav.mark(el, true))
+              .when(!!(active || this.typing), (el) => dialogOutline(el, this.typing)),
+          )
+          .child(
+            div()
+              .id("commit")
+              .h(32)
+              .px(14)
+              .flex()
+              .items_center()
+              .rounded(8)
+              .bg(enabled ? t.solid : t.raised)
+              .text_color(enabled ? t.solid_foreground : t.dim)
+              .text_size(12)
+              .when(enabled, (e) => e.cursor_pointer())
+              .on_click((_e, cx) => this.commit(cx))
+              .child(this.busy ? "Committing…" : "Commit all"),
+          ),
+      );
+    return this.typing ? root : this.nav.frame(root);
   }
 }

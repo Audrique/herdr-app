@@ -87,6 +87,7 @@ import {
   STOCK,
   STOCK_FIELDS,
   KEYNAV,
+  PANEL,
   KEYNAV_V,
   has,
   showing,
@@ -807,6 +808,7 @@ function listAxis(field) {
     if (field.block === "spaces") return "vertical";
   }
   if (field?.kind === KEYNAV) {
+    if (field.utility) return "vertical";
     if (field.block === "agents" && field.mod === "sheet-side") return "vertical";
     if (field.block === "utilities" && field.mod === "sheet-tabs") return "horizontal";
   }
@@ -817,12 +819,30 @@ function jumpToEdge(model, world, edge) {
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   const target = managedTarget(field, world);
   if (target?.items) return selectListItem(model, world, field.block, target.items.at(edge === "first" ? 0 : -1));
-  if (target?.kind === "agents" || target?.kind === "utilities") return toField(model, world, field, edge);
+  if (field?.utility || target?.kind === "agents" || target?.kind === "utilities")
+    return toField(model, world, field, edge);
   return held(model, world, []);
 }
 
 function managedMove(model, world, field, dir) {
   const cursor = managedTarget(field, world);
+  const panel = world.paneNavigation?.panel;
+  if (cursor?.kind === "pane" && panel?.adjacent && dir === panel.direction) {
+    const target = select(model, world, "panel");
+    if (target?.field === "panel") return held(target, world, []);
+  }
+  if (field?.kind === PANEL) {
+    const stacked = panel?.direction === "down";
+    if (dir === "up" && !stacked) {
+      const strip = fieldAt(world.layout, "utilities", model.recent, world.shared);
+      if (strip) return toField(select(model, world, strip.block), world, strip, "current");
+    }
+    if (dir === "left" || (stacked && dir === "up")) {
+      if ((stacked && dir === "left") || !world.paneNavigation?.pane) return enterList(model, world, "spaces");
+      return enterPane(model, world);
+    }
+    return held(model, world, []);
+  }
   if (cursor?.kind === "pane" && world.paneNavigation?.edges?.[dir]) {
     if (dir !== "left") return enterList(model, world, "tabs");
     // Crossing from a pane follows its session, not a header left behind by
@@ -862,7 +882,12 @@ function managedMove(model, world, field, dir) {
     }
     return selectListItem(model, world, "spaces", id);
   }
-  if (cursor?.kind === "utilities" && dir === "down") return enterPane(model, world, world.paneNavigation?.topRight);
+  if (cursor?.kind === "utilities" && dir === "down") {
+    const target = select(model, world, "panel");
+    return target?.field === "panel"
+      ? held(target, world, [])
+      : enterPane(model, world, world.paneNavigation?.topRight);
+  }
   if (cursor?.kind === "agents" && dir === "right") return enterPane(model, world);
   return null;
 }
@@ -877,6 +902,11 @@ function ownKey(model, world, action) {
     return { ...done, model: (next && select(model, world, next.block)) || model };
   }
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
+  if (world.sticky && field?.kind === PANEL) {
+    if (own.kind === "pick") return held(select(model, world, field.child) ?? model, world, []);
+    if (own.kind === "cancel") return toTerminal(model, world);
+  }
+  if (world.sticky && field?.utility && own.kind === "cancel") return toField(model, world, field, "cancel");
   if (world.sticky && own.kind === "move") {
     const motion = managedMove(model, world, field, own.dir);
     if (motion) return motion;
@@ -949,15 +979,16 @@ function menuAction(model, world, target, binding) {
 function key(model, world, name) {
   const ready = fieldsChecked(model, world);
   if (ready.resizePx) return resizeKey(ready, world, name);
+  const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
   if (
     world.sticky &&
     name === "i" &&
     ready.config.own.i === "type" &&
     !groupAt(ready.config.map, ready.sequence)?.map?.i
   ) {
+    if (field?.utility) return toField(ready, world, field, "type");
     return { ...type(ready, world), handled: true };
   }
-  const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
   const declared = field?.kind === KEYNAV ? declaredKeys(field, ready.config.own, world.platform).keys : null;
   const { sequence, act } = resolve(ready.config, ready.sequence, name, declared);
   // Configured bindings, keynav declarations and group sequences win.
@@ -997,6 +1028,10 @@ function key(model, world, name) {
   if (!act) return { model: m, effects: [], handled: false };
   if (act.declared !== undefined) return toField(m, world, field, `key-${act.declared}`);
   if (act.run?.source === DEFAULTS && ready.menuTarget) return menuAction(m, world, ready.menuTarget, act.run);
+  if (world.sticky && act.run?.source === DEFAULTS && act.run.run === "terminal.scroll") {
+    if (field?.kind === PANEL) return held(m, world, []);
+    if (field?.utility) return toField(m, world, field, name === "ctrl-u" ? "page-up" : "page-down");
+  }
   if (act.run) return runMapping(m, world, act.run);
   if (act.own) return ownKey(m, world, act.own);
   return { model: m, effects: [], handled: true };

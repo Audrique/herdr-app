@@ -5,6 +5,39 @@ const source = await readFile(new URL("../defaults/mods/changes/main.js", import
 const filesSource = await readFile(new URL("../defaults/mods/files/main.js", import.meta.url), "utf8");
 const rowsSource = source.slice(source.indexOf("const untab ="), source.indexOf("\nexport default class"));
 const diffRows = new Function(`${rowsSource}; return diffRows;`)();
+const dialogKeys = await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8");
+const listIndex = new Function(
+  `${dialogKeys.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "")}; return listIndex;`,
+)();
+
+const scroll = {
+  new: () => ({
+    last: -1,
+    offset: () => ({ x: 0, y: 0 }),
+    viewport_size: () => ({ width: 300, height: 124 }),
+    scroll_to_item(index: number) {
+      this.last = index;
+    },
+  }),
+};
+
+class Utility {
+  enabled = false;
+  inside = false;
+  pane = false;
+  move: (key: string) => void;
+  constructor(_name: string, cx: unknown, move: (key: string, cx: unknown) => void) {
+    this.move = (key) => move(key, cx);
+  }
+  select() {
+    this.inside = true;
+    this.pane = false;
+  }
+  back() {
+    this.inside = false;
+    this.pane = true;
+  }
+}
 
 test("Changes keeps tab indentation, to the next 4-column stop", () => {
   const rows = diffRows(["@@ -1,2 +1,2 @@", "-\tif x {", "+\t\tif x {", " a\tb", "+    spaces"]);
@@ -38,7 +71,26 @@ async function panel(
   both = false,
   startDelay = 50,
 ) {
-  const at = { cwd: "/repo-a", active: true };
+  const at = { cwd: "/repo-a", active: true, mode: "whistle", focus: "terminal" };
+  const commands: string[] = [];
+  const handlers = new Map<string, (event: object, cx: unknown) => void>();
+  let draft = "";
+  const input = {
+    on: (name: string, callback: (event: object, cx: unknown) => void) => handlers.set(name, callback),
+    value: () => draft,
+    set_value(value: string) {
+      draft = value;
+      handlers.get("change")?.({}, cx);
+    },
+    focus() {
+      at.focus = "input";
+      handlers.get("focus")?.({}, cx);
+    },
+    blur() {
+      if (at.focus === "input") handlers.get("blur")?.({}, cx);
+      at.focus = "terminal";
+    },
+  };
   const directoryEntries = new Set(["a.txt"]);
   const asked: string[] = [],
     vm = {};
@@ -49,6 +101,13 @@ async function panel(
     new Function(
       "View",
       "InputState",
+      "Utility",
+      "ScrollHandle",
+      "VirtualListScrollHandle",
+      "listIndex",
+      "settings",
+      "shared",
+      "run",
       "spaces",
       "panes",
       "focused",
@@ -61,10 +120,20 @@ async function panel(
       source.replace(/^import [^;]+;/gm, "").replace("export default class", "return class"),
     )(
       class {},
-      { new: () => ({ on() {}, value: () => "", set_value() {} }) },
+      { new: () => input },
+      Utility,
+      scroll,
+      scroll,
+      listIndex,
+      () => ({ font_size: 11 }),
+      () => ({ mode: at.mode }),
+      (command: string) => {
+        commands.push(command);
+        if (command === "pane.focus") input.blur();
+      },
       () => [{ active: true, folder: at.cwd, machine: null }],
       () => [],
-      () => null,
+      () => ({ pane: "p1" }),
       async (command: string, args: string[], { cwd }: { cwd: string }) => {
         if (command === "sh")
           return { code: 0, stdout: [...directoryEntries].map((entry) => `f\0${entry}\0`).join(""), stderr: "" };
@@ -107,7 +176,13 @@ async function panel(
     view = new Changes();
   const ticks: ((cx: unknown) => void)[] = [];
   const cx = {
-    focus_handle: () => ({}),
+    focus_handle: () => ({
+      focus() {
+        input.blur();
+        at.focus = "editor";
+      },
+      is_focused: () => at.focus === "editor",
+    }),
     timer: {
       every(_interval: number, tick: (cx: unknown) => void) {
         ticks.push(tick);
@@ -161,6 +236,7 @@ async function panel(
     view,
     files,
     cx,
+    commands,
     show,
     asked,
     edit,
@@ -175,6 +251,132 @@ async function panel(
     preview: () => view.rows.map((r: { text: string }) => r.text),
   };
 }
+
+test("Changes follows file focus, clamps navigation, and reveals the selected path after a refresh", async () => {
+  const files = ["a", "b", "c", "d", "e"];
+  const h = await panel(
+    { "/repo-a": [{ files }, { files: ["0", ...files] }] },
+    { "/repo-a/d": [{ text: "chosen\n" }] },
+  );
+  const { view } = h,
+    { nav } = view;
+  nav.enabled = true;
+  nav.select();
+  expect(view.syncFocus()).toBe(true);
+  nav.move("up");
+  expect(view.open).toBe("a");
+  nav.move("page-down");
+  await settled();
+  expect(view.open).toBe("d");
+  expect(view.listScroll.last).toBe(3);
+  expect(h.preview()).toEqual(["@@ -0,0 +1,1 @@", "chosen"]);
+  nav.move("last");
+  nav.move("down");
+  expect(view.open).toBe("e");
+  nav.move("first");
+  nav.move("down");
+  view.syncFocus();
+  expect(view.open).toBe("b");
+  await h.edit();
+  await h.wait(50);
+  view.syncFocus();
+  expect(view.open).toBe("b");
+  expect(view.listScroll.last).toBe(2);
+});
+
+test("Diff moves by code lines across hunks, scrolls, and backs out one level at a time", async () => {
+  const { view, cx, commands } = await panel();
+  const { nav } = view;
+  nav.enabled = true;
+  nav.select();
+  view.input.set_value("keep draft");
+  view.setLines(["@@ -1 +1 @@", "-first", "+second", "@@ -9 +9 @@", " same", "+four", "+five", "+six", "+seven"]);
+  nav.move("pick");
+  expect(view.expanded).toBe(true);
+  expect(view.syncFocus()).toBe(false);
+  nav.move("up");
+  expect(view.diffScroll.last).toBe(1);
+  nav.move("down");
+  nav.move("down");
+  expect(view.diffScroll.last).toBe(4);
+  nav.move("last");
+  nav.move("down");
+  expect(view.diffScroll.last).toBe(8);
+  nav.move("page-up");
+  expect(view.diffScroll.last).toBe(2);
+  nav.move("first");
+  expect(view.diffScroll.last).toBe(1);
+  nav.move("right");
+  expect(view.pan).toBeGreaterThan(300);
+  nav.move("left");
+  expect(view.pan).toBe(0);
+  view.showDiff(cx, 6);
+  expect(view.diffScroll.last).toBe(6);
+  nav.move("cancel");
+  expect(view.expanded).toBe(false);
+  expect(view.syncFocus()).toBe(true);
+  nav.move("cancel");
+  expect(nav.pane).toBe(true);
+  expect(view.message).toBe("keep draft");
+  expect(commands).toEqual([]);
+});
+
+test("Changes yields to the draft, resumes the previous focus on Esc and clears expansion on direct exit", async () => {
+  const { view, cx, at, commands } = await panel();
+  const { nav } = view;
+  nav.enabled = true;
+  nav.select();
+  nav.move("pick");
+  view.syncFocus();
+  nav.move("type");
+  expect(at.focus).toBe("input");
+  view.input.set_value("jiGgp");
+  nav.move("cancel");
+  expect(view.expanded).toBe(true);
+  view.leaveEditor(cx);
+  expect(at.focus).toBe("terminal");
+  expect(commands).toEqual(["pane.focus"]);
+  expect(view.expanded).toBe(true);
+  expect(nav.inside).toBe(true);
+  nav.inside = false; // Whistle's p jumps straight to the terminal.
+  view.syncFocus();
+  expect(view.expanded).toBe(false);
+  expect(view.message).toBe("jiGgp");
+  nav.move("type");
+  expect(at.focus).toBe("terminal");
+  at.mode = "type";
+  view.input.focus();
+  view.clickPanel();
+  expect(nav.inside).toBe(false);
+  view.leaveEditor(cx);
+  expect(at.focus).toBe("editor");
+  expect(commands).toEqual(["pane.focus"]);
+});
+
+test("Changes supports click selection, empty lists and opt-out copies without stealing navigation", async () => {
+  const h = await panel({ "/repo-a": [{ files: ["a"] }, { files: [] }] });
+  const { view, cx } = h,
+    { nav } = view;
+  view.clickPanel();
+  expect(nav.inside).toBe(false);
+  view.pick("a", cx);
+  expect(view.open).toBeNull(); // Legacy panels can still collapse the preview.
+  view.pick("a", cx);
+  nav.enabled = true;
+  view.clickPanel();
+  expect(nav.inside).toBe(true);
+  view.pick("a", cx);
+  expect(view.open).toBe("a");
+  nav.move("pick");
+  await h.edit();
+  await h.wait(50);
+  expect(view.expanded).toBe(false);
+  nav.move("last");
+  nav.move("pick");
+  expect(view.open).toBeNull();
+  view.clickPanel(true);
+  expect(nav.pane).toBe(true);
+});
 
 test.each([
   ["Bengali spacing marks", "বাংলা ".repeat(8) + "END", 51],

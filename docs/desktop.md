@@ -329,13 +329,26 @@ tab. If the icons are hidden, **l** stops at the last tab.
 
 **u** outlines a utility in the top bar. Browse Files and Changes
 with **h/l** without opening them. **Enter** does the same thing as clicking
-the outlined icon. **j** moves down to the top-right visible pane without
-opening a utility. **p** returns to the selected pane instead. **Shift+U** opens the
+the outlined icon. **j** selects the open utility frame, or the top-right
+visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
 Utilities menu: **f** for Files or **c** for Changes. The menu also works when
 the window is too narrow for icons. When both columns won't fit, Files or
 Changes moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the palette or picker over a commit draft
 returns typing to that editor while it remains visible.
+
+Opening Files or Changes in Normal outlines the whole utility. From the
+rightmost terminal press **l** to select it; **h** goes back and **k**
+selects its toolbar button. When stacked, **j** enters the frame from the
+bottom terminal, **k** returns, and **h** goes to Spaces. A restored utility
+doesn't take selection just because you switched sessions.
+
+**Enter** moves the outline inside. **j/k** move through files, **gg/G**
+jump to the first/last item, and **Enter** opens a folder, file or expanded
+diff. In Changes, **i** edits the commit draft. Movement stops at the
+edges. **Esc** steps back from preview to list, list to frame, then frame
+to terminal. Use **p** to skip straight to the terminal in Normal. The
+utility stays visible until you toggle it off.
 
 **h/j/k/l** move within a field first and never wrap. At a pane's left or
 upper edge, **h** outlines the current Space and **k** outlines the current
