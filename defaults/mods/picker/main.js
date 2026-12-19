@@ -343,7 +343,9 @@ export default class Picker extends View {
         activate: (_at, cx) => this.go(this.selected(), cx),
         cancel: () => this.close(),
         shortcut: (e) => {
-          if (e.key !== "d" || !e.modifiers.control) return false;
+          const m = e.modifiers;
+          if (e.key !== "d" || !m?.control || m.shift || m.alt || m.platform || m.function) return false;
+          if (e.is_held) return true;
           const target = this.selected();
           if (target?.kind === "ctx") {
             this.close();

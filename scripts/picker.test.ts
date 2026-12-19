@@ -195,6 +195,15 @@ test("picker: Ctrl+D is local to tab results and never closes a creation row", (
   close();
   expect(closed).toBe(0);
   view.render().calls.on_key_down[0]({ key: "up" }, cx);
+  for (const extra of [
+    { is_held: true },
+    { modifiers: { control: true, shift: true } },
+    { modifiers: { control: true, alt: true } },
+  ]) {
+    view.render().calls.on_key_down[0]({ key: "d", modifiers: { control: true }, ...extra }, cx);
+  }
+  expect(commands).toEqual([]);
+  expect(closed).toBe(0);
   close();
   expect(closed).toBe(1);
   expect(commands).toEqual([["tab.close", { id: "t" }]]);

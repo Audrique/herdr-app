@@ -360,10 +360,11 @@ export default class Palette extends View {
     this.input = InputState.new({ placeholder: "Type a command…" });
     this.input.on("change", (_e, cx) => {
       this.query = this.input.value();
+      this.keys.resetList();
       this.at = 0;
       cx.notify();
     });
-    this.input.on("submit", () => this.go(this.rows()[this.at]?.e));
+    this.input.on("submit", () => this.choose(this.at));
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
     this.keys.autofocus(cx);
@@ -382,6 +383,11 @@ export default class Palette extends View {
 
   close() {
     closeOverlay(props().overlay);
+  }
+
+  choose(at) {
+    // Mod entries can arrive after the last paint, including during native submit.
+    this.go(this.keys.chosen(this.rows(), at)?.e);
   }
 
   go(e) {
@@ -465,7 +471,7 @@ export default class Palette extends View {
     const t = theme();
     const rows = this.rows();
     const bound = keys();
-    this.at = Math.min(this.at, Math.max(0, rows.length - 1));
+    this.at = this.keys.reconcile(rows, this.at, (row) => row.e.id);
     // One continuous strip: each row (and the group title before it) at a
     // fixed y. Scrolling moves the strip in pixels, only as far as it takes to
     // keep the selected row (and its group's title, if it opens one) in view.
@@ -520,7 +526,7 @@ export default class Palette extends View {
       const k = keyOf(r.e, bound);
       list.push(
         place(h_flex(), row, row + ROW_H)
-          .id(`pl-${i}`)
+          .id(`pl-${r.e.id}`)
           .mx(6)
           .px(10)
           .gap(10)
@@ -531,7 +537,7 @@ export default class Palette extends View {
           .when(on, (el) => el.bg(t.selected))
           .when(on && !this.keys.typing, dialogOutline)
           .hover((s) => s.bg(t.hover))
-          .on_click(() => this.go(r.e))
+          .on_click(() => this.go(this.rows().find(({ e }) => e.id === r.e.id)?.e))
           .child(
             div()
               .flex_1()
@@ -554,7 +560,7 @@ export default class Palette extends View {
           },
           page: SHOWN,
         },
-        activate: (at) => this.go(rows[at]?.e),
+        activate: (at) => this.choose(at),
         cancel: () => this.close(),
       })
       .w_full()
@@ -594,6 +600,7 @@ export default class Palette extends View {
                 this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, this.maxScroll));
                 // The selection stays on screen, so the next frame doesn't scroll back to it.
                 // A row that opens a group is shown with its title, so the title counts.
+                if (this.at < 0) this.at = 0;
                 while (
                   this.at < rows.length - 1 &&
                   (tops[this.at].head ? tops[this.at].title : tops[this.at].row) < this.scroll

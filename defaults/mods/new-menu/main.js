@@ -18,6 +18,7 @@ import {
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";
+const agentId = (agent) => JSON.stringify([agent.key, agent.run]);
 
 function formatShortcut(keys, mac) {
   const labels = mac
@@ -92,14 +93,16 @@ function shortcut(name) {
 
 export default class NewMenu extends View {
   init(_props, cx) {
-    const machine = spaces().find((s) => s.active)?.machine;
-    const where = machine ?? "";
+    const space = spaces().find((s) => s.active);
+    this.space = space?.id;
+    this.machine = space?.machine;
+    const where = this.machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.keys = new DialogKeys(cx, "terminal");
     this.scroll = ScrollHandle.new();
     cx.spawn(async (cx) => {
       try {
-        this.agents = await knownAgents({ on: machine });
+        this.agents = await knownAgents({ on: this.machine });
         setShared(KNOWN, { ...shared(KNOWN), [where]: this.agents });
       } catch {
         this.failed = true;
@@ -107,15 +110,23 @@ export default class NewMenu extends View {
       cx.notify();
     });
   }
-  row(id, icon, name, action, hint = "", enabled = true) {
+  // Discovery belongs to the machine and session that opened the popup.
+  checkOwner() {
+    const space = spaces().find((s) => s.active);
+    if (space?.id === this.space && space?.machine === this.machine) return true;
+    closeOverlay(props().overlay);
+    return false;
+  }
+  row(id, icon, name, action, hint = "", enabled = true, agent) {
     const t = theme();
+    const field = agent ? agentId(agent) : id;
     const choose = () => {
-      if (enabled) {
-        closeOverlay(props().overlay);
-        action();
-      }
+      if (!enabled || !this.checkOwner()) return;
+      if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) return;
+      closeOverlay(props().overlay);
+      action();
     };
-    if (enabled) this.actions.set(id, choose);
+    if (enabled) this.actions.set(field, choose);
     return h_flex()
       .id(id)
       .h(31)
@@ -126,28 +137,23 @@ export default class NewMenu extends View {
       .flex_none()
       .text_color(enabled ? t.foreground : t.dim)
       .when(enabled, (el) => el.hover((s) => s.bg(t.selected)))
-      .when(this.keys.field === id, (el) => dialogOutline(el.bg(t.selected)))
+      .when(enabled && this.keys.field === field, (el) => dialogOutline(el.bg(t.selected)))
       .on_click(choose)
       .child(icon)
       .child(div().flex_1().child(name))
       .child(div().text_size(11).text_color(t.dim).child(hint));
   }
   render() {
+    if (!this.checkOwner()) return div();
     const t = theme();
-    const space = spaces().find((s) => s.active);
-    const startAgent = (agent) => run("tab.new", { space: space?.id, argv: agent.run });
+    const space = this.space;
+    const startAgent = (agent) => run("tab.new", { space, argv: agent.run });
     const installed = this.agents.filter((a) => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter((a) => !a.installed).slice(0, 2)];
-    if (
-      !installed.some((a) => a.key === this.keys.field) &&
-      !["terminal", "space", "worktree", "worktree-open"].includes(this.keys.field)
-    ) {
-      this.keys.field = "terminal";
-    }
     // row() registers only enabled actions while building this tree.
     const actions = new Map();
     this.actions = actions;
-    return this.keys
+    const root = this.keys
       .popup(v_flex().id("new-menu"), {
         list: {
           get count() {
@@ -164,7 +170,7 @@ export default class NewMenu extends View {
         shortcut: (e) => {
           if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt || !/^[1-9]$/.test(e.key)) return false;
           const agent = installed[Number(e.key) - 1];
-          if (agent && !e.is_held) actions.get(agent.key)?.();
+          if (agent && !e.is_held) actions.get(agentId(agent))?.();
           return true;
         },
       })
@@ -179,7 +185,7 @@ export default class NewMenu extends View {
           "terminal",
           svg("icons/shell.svg").size(14),
           "Terminal",
-          () => run("tab.new", { space: space?.id }),
+          () => run("tab.new", { space }),
           shortcut("tab.new"),
         ),
       )
@@ -210,6 +216,7 @@ export default class NewMenu extends View {
                 () => startAgent(a),
                 a.installed ? (i < 9 ? String(i + 1) : "") : "not installed",
                 a.installed,
+                a,
               ),
             ),
           )
@@ -236,7 +243,7 @@ export default class NewMenu extends View {
               kind: "dialog",
               width: 460,
               height: 280,
-              props: { space: space?.id, folder: panes().find((p) => p.focused)?.cwd, action: "new" },
+              props: { space, folder: panes().find((p) => p.focused)?.cwd, action: "new" },
             }),
           "",
           Boolean(space),
@@ -253,11 +260,15 @@ export default class NewMenu extends View {
               kind: "dialog",
               width: 560,
               height: 480,
-              props: { space: space?.id, folder: panes().find((p) => p.focused)?.cwd, action: "open" },
+              props: { space, folder: panes().find((p) => p.focused)?.cwd, action: "open" },
             }),
           "",
           Boolean(space),
         ),
       );
+    // A cached agent can disappear or get a new launch command. Leave the
+    // cursor empty until the user moves again, as in the other dynamic lists.
+    if (!actions.has(this.keys.field)) this.keys.field = null;
+    return root;
   }
 }

@@ -137,6 +137,7 @@ export class SidebarMenu {
     }
     return [
       ...[...next].map(([name, space]) => ({
+        id: JSON.stringify(["machine", name, space?.id]),
         label: name ?? "This computer",
         icon: name ? "server" : "monitor",
         checked: name === active,
@@ -149,6 +150,7 @@ export class SidebarMenu {
       ...(herdEnabled()
         ? [
             {
+              id: "herd-add",
               label: "Add a machine…",
               icon: "plus",
               separated: true,
@@ -158,6 +160,7 @@ export class SidebarMenu {
               },
             },
             {
+              id: "herd-settings",
               label: "Your herd settings",
               icon: "settings",
               action: () => {
@@ -168,6 +171,7 @@ export class SidebarMenu {
           ]
         : [
             {
+              id: "machine-add",
               label: "Add a machine",
               icon: "plus",
               separated: true,
@@ -177,6 +181,7 @@ export class SidebarMenu {
               },
             },
             {
+              id: "machine-settings",
               label: "Manage machines",
               icon: "settings",
               action: () => {
@@ -191,6 +196,7 @@ export class SidebarMenu {
   spaceItems() {
     const { space: id } = this.options;
     const command = (label, icon, name) => ({
+      id: name,
       label,
       icon,
       hint: formatShortcut(
@@ -203,6 +209,7 @@ export class SidebarMenu {
       },
     });
     const worktree = (label, action) => ({
+      id: `worktree-${action}`,
       label,
       icon: "git-branch",
       action: () => {
@@ -220,6 +227,7 @@ export class SidebarMenu {
       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
       {
+        id: "color",
         label: "Color",
         icon: "circle-check",
         action: () => {
@@ -239,20 +247,30 @@ export class SidebarMenu {
   }
 
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
+    const items = () => (this.options.menu === "space" ? this.spaceItems() : this.machines());
+    const menu = items();
+    const at = this.keys.reconcile(menu, this.at, (item) => item.id);
+    if (at >= 0 && at !== this.at) this.scroll?.scroll_to_item(at);
+    this.at = at;
+    const choose = (i) => this.keys.chosen(items(), i)?.action();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
+    const cancel = (cx) => {
+      if (!this.colors) return closeOverlay(props().overlay);
+      this.colors = false;
+      this.colorAt = -1;
+      this.keys.move("menu", cx);
+    };
+    const root = v_flex()
+      .id("sheet-side-menu")
+      .on_action("overlay.close", (_e, cx) => cancel(cx));
     return this.keys
-      .bind(v_flex().id("sheet-side-menu"), (key, cx) => {
-        if (key === "escape") {
-          if (this.colors) {
-            this.colors = false;
-            this.colorAt = -1;
-          } else closeOverlay(props().overlay);
-        } else if (this.colorAt >= 0 && (key === "row-start" || key === "row-end")) {
+      .bind(root, (key, cx) => {
+        if (key === "escape") cancel(cx);
+        else if (this.colorAt >= 0 && (key === "row-start" || key === "row-end")) {
           this.colorAt = listIndex(this.colorAt, key, PALETTE.length);
         } else if (key === "up" || key === "down") {
           const next = listIndex(this.at, key, menu.length);
-          if (this.colors && this.colorAt < 0 && (key === "down" ? menu[this.at] : menu[next])?.label === "Color") {
+          if (this.colors && this.colorAt < 0 && (key === "down" ? menu[this.at] : menu[next])?.id === "color") {
             if (key === "up") this.at = next;
             this.colorAt = 0;
           } else {
@@ -264,11 +282,11 @@ export class SidebarMenu {
           this.colorAt = -1;
           this.at = listIndex(this.at, key, menu.length);
           this.scroll?.scroll_to_item(this.at);
-        } else if (this.colors && menu[this.at]?.label === "Color" && (key === "left" || key === "right")) {
+        } else if (this.colors && menu[this.at]?.id === "color" && (key === "left" || key === "right")) {
           this.colorAt = Math.max(0, Math.min(PALETTE.length - 1, this.colorAt + (key === "right" ? 1 : -1)));
         } else if (key === "enter") {
           if (this.colors && this.colorAt >= 0) this.chooseColor(PALETTE[this.colorAt][0]);
-          else menu[this.at]?.action();
+          else choose(this.at);
         } else return;
         cx.stop_propagation();
         cx.notify();
@@ -287,9 +305,9 @@ export class SidebarMenu {
           )
           .children(
             menu.flatMap((item, i) => {
-              const color = item.label === "Color";
+              const color = item.id === "color";
               const row = h_flex()
-                .id(`menu-item-${i}`)
+                .id(`menu-item-${item.id}`)
                 .h(31)
                 .px(8)
                 .gap(9)
@@ -302,7 +320,7 @@ export class SidebarMenu {
                 .cursor_pointer()
                 .on_click((_e, cx) => {
                   this.at = i;
-                  item.action();
+                  choose(i);
                   cx.notify();
                 })
                 .child(icon(item.icon, 14).text_color(t.muted))
