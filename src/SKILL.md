@@ -237,6 +237,8 @@ those files or the generated guide. The app rewrites them on start.
   `"focus"` from `nextCommand()` and focuses its own keyboard handle.
 - Whistle Shift menus pin their target when opened. If a target disappears,
   select again rather than relying on a replacement at the same position.
+  Go to tracks a tab by ID across activity changes; a vanished result needs
+  a new selection before activation or close.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to

@@ -1,5 +1,5 @@
 // A text prompt. Enter saves, Esc cancels.
-import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
+import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
@@ -25,22 +25,10 @@ export default class Prompt extends View {
     run(p.command.name, { ...(p.command.args ?? {}), name: this.text });
   }
 
-  key(key, cx) {
-    if (!key || this.keys.typing) return;
-    const field = this.keys.field;
-    if (key === "enter") {
-      if (field === "pm-cancel") closeOverlay(props().overlay);
-      else this.submit();
-    } else {
-      const next = neighbor([["name"], ["pm-cancel", "pm-save"]], field, key);
-      if (next !== field) this.keys.move(next, cx);
-    }
-    cx.stop_propagation();
-  }
-
   render() {
     const t = theme();
     const p = props() ?? {};
+    const cancel = () => closeOverlay(p.overlay);
     const label = (text) => div().pt(16).pb(7).text_size(11.5).text_color(t.dim).child(text);
     const button = (id, text, primary, action) =>
       h_flex()
@@ -61,7 +49,11 @@ export default class Prompt extends View {
         .on_click(action)
         .child(text);
     return this.keys
-      .bind(v_flex().id("prompt"), (key, cx) => this.key(key, cx))
+      .popup(v_flex().id("prompt"), {
+        rows: [["name"], ["pm-cancel", "pm-save"]],
+        activate: (field) => (field === "pm-cancel" ? cancel() : this.submit()),
+        cancel,
+      })
       .w_full()
       .min_h(0)
       .p(18)
@@ -101,7 +93,7 @@ export default class Prompt extends View {
           .pt(20)
           .gap(8)
           .justify_end()
-          .child(button("pm-cancel", "Cancel", false, () => closeOverlay(p.overlay)))
+          .child(button("pm-cancel", "Cancel", false, cancel))
           .child(button("pm-save", "Save", true, () => this.submit())),
       );
   }

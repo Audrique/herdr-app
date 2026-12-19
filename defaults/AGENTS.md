@@ -58,6 +58,9 @@ it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
 `0`/`$` jump to the ends of the current row or list. In TYPE these are text.
+Go to keeps the selected tab when activity reorders results. If a result
+disappears, move again before Enter or Ctrl+D. A context menu keeps its
+selected action when worktree options arrive.
 Ctrl+Z in Whistle undoes an available management change, not work
 or processes. Ctrl+Shift+Z shows history. `content.pane.selection_outline`
 sets mode colors for a positive-width border. Keep `nix-whistle` and

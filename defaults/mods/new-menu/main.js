@@ -1,5 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
-import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   theme,
@@ -144,19 +144,29 @@ export default class NewMenu extends View {
     ) {
       this.keys.field = "terminal";
     }
-    this.actions = new Map();
+    // row() registers only enabled actions while building this tree.
+    const actions = new Map();
+    this.actions = actions;
     return this.keys
-      .bind(v_flex().id("new-menu"), (key, cx, e) => {
-        if (key === "enter") return this.actions.get(this.keys.field)?.();
-        if (listMotion(key)) {
-          const ids = [...this.actions.keys()];
-          const at = listIndex(ids.indexOf(this.keys.field), key, ids.length);
-          if (at > 0 && at <= installed.length) this.scroll.scroll_to_item(at - 1);
-          this.keys.move(ids[at], cx);
-        } else if (e && !e.modifiers.control && !e.modifiers.platform && !e.modifiers.alt && /^[1-9]$/.test(e.key)) {
+      .popup(v_flex().id("new-menu"), {
+        list: {
+          get count() {
+            return actions.size;
+          },
+          index: () => [...actions.keys()].indexOf(this.keys.field),
+          select: (at, cx) => {
+            if (at > 0 && at <= installed.length) this.scroll.scroll_to_item(at - 1);
+            this.keys.move([...actions.keys()][at], cx);
+          },
+        },
+        activate: () => actions.get(this.keys.field)?.(),
+        cancel: () => closeOverlay(props().overlay),
+        shortcut: (e) => {
+          if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt || !/^[1-9]$/.test(e.key)) return false;
           const agent = installed[Number(e.key) - 1];
-          if (agent) this.actions.get(agent.key)?.();
-        }
+          if (agent && !e.is_held) actions.get(agent.key)?.();
+          return true;
+        },
       })
       .min_h(0)
       .w_full()

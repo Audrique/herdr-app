@@ -144,6 +144,72 @@ export class DialogKeys {
       });
   }
 
+  // Remember the *rendered* IDs, not just an index. A list can reorder
+  // between paints (agent status, asynchronous menu items). Losing the row
+  // leaves no selection until the user moves or explicitly resets the list.
+  reconcile(items, at, identify) {
+    const previous = this.listIds?.[at];
+    this.identify = identify;
+    this.listIds = items.map((item) => identify(item));
+    if (previous !== undefined) return this.listIds.indexOf(previous);
+    return Math.min(at, Math.max(0, items.length - 1));
+  }
+
+  resetList() {
+    this.listIds = null;
+  }
+
+  chosen(items, at) {
+    if (!this.listIds) return items[at];
+    const id = this.listIds[at];
+    return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
+  }
+
+  // Describe the controls rendered now. Forms move focus between field IDs;
+  // a result list moves an independent cursor, even while typing in its filter.
+  // Read that cursor at key time: repeats can arrive before another render.
+  // Supply rows OR { count, index(), select(at, cx) } as list. activate gets
+  // the field ID or list index. Only registered inputs can pass editable.
+  popup(root, { rows, list, activate, cancel, editable, shortcut }) {
+    const visible = () => !rows || rows.some((row) => row.includes(this.field));
+    const canEdit = () => visible() && (!editable || editable(this.field));
+    const onKey = (key, cx, event) => {
+      if (key === "escape" && cancel) cancel(cx);
+      else if (key === "enter" && !this.typing) {
+        if (list) {
+          const at = list.index();
+          if (at >= 0 && at < list.count) activate?.(at, cx);
+        } else if (visible()) activate?.(this.field, cx);
+      } else if (list && (listMotion(key) || (list.page && (key === "pageup" || key === "pagedown")))) {
+        const at = list.index();
+        // Wrapping is an explicit exception for physical arrows, never j/k.
+        const wrap = at >= 0 && list.wrapArrows && list.count && event?.key === key && (key === "up" || key === "down");
+        const next =
+          key === "pageup" || key === "pagedown"
+            ? Math.max(0, Math.min(list.count - 1, at + (key === "pageup" ? -list.page : list.page)))
+            : wrap
+              ? (at + (key === "down" ? 1 : -1) + list.count) % list.count
+              : listIndex(at, key, list.count);
+        if (list.count && next !== at) {
+          list.select(next, cx);
+          cx.notify();
+        }
+      } else if (rows && !this.typing && key) {
+        const next = neighbor(rows, this.field, key);
+        if (next !== this.field) this.move(next, cx);
+      } else if (!event || !shortcut?.(event, cx)) return;
+      cx.stop_propagation();
+    };
+    // Keep binding resolution in bind(). The host normally turns Escape into
+    // overlay.close before key-down; a plain key still works in a window.
+    if (cancel)
+      root = root.on_action("overlay.close", (_e, cx) => {
+        this.pendingG = false;
+        cancel(cx);
+      });
+    return this.bind(root, onKey, canEdit);
+  }
+
   hint(fallback = "Esc", editable = true) {
     return dialogBadge(this.typing && editable, editable && !!this.inputs[this.field], fallback);
   }

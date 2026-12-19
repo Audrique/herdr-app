@@ -6,7 +6,7 @@
 // mod.json. Enter runs, ↑/↓ move, Esc closes.
 // The app's own mod: rewritten from the binary on every start.
 
-import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
@@ -545,15 +545,17 @@ export default class Palette extends View {
       );
     });
     return this.keys
-      .bind(v_flex().id("palette"), (k, cx) => {
-        if (k === "escape") return this.close();
-        if (k === "enter" && !this.keys.typing) return this.go(rows[this.at]?.e);
-        if (listMotion(k)) this.at = listIndex(this.at, k, rows.length);
-        else if (k === "pagedown") this.at = Math.max(0, Math.min(this.at + SHOWN, rows.length - 1));
-        else if (k === "pageup") this.at = Math.max(this.at - SHOWN, 0);
-        else return;
-        cx.stop_propagation();
-        cx.notify();
+      .popup(v_flex().id("palette"), {
+        list: {
+          count: rows.length,
+          index: () => this.at,
+          select: (at) => {
+            this.at = at;
+          },
+          page: SHOWN,
+        },
+        activate: (at) => this.go(rows[at]?.e),
+        cancel: () => this.close(),
       })
       .w_full()
       .min_h(0)
