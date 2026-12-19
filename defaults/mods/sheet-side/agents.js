@@ -407,31 +407,44 @@ export class AgentList {
     return shown && (rows.find((row) => row.terminal === shown) ?? rows.find((row) => row.standsFor?.includes(shown)));
   }
 
+  select(row) {
+    this.selected = row?.id ?? null;
+    if (!this.persist || this.props?.selectionField !== "agents") return;
+    // A second key can arrive before paint. Publish the exact row for
+    // activation and folds, and the Core address only for terminal actions.
+    const terminal = row?.terminal ?? null;
+    if (shared("nix-whistle.selected-agent") !== terminal) setShared("nix-whistle.selected-agent", terminal);
+    if (shared("nix-whistle.selected-agent-row") !== this.selected)
+      setShared("nix-whistle.selected-agent-row", this.selected);
+  }
+
   cursor(rows) {
     if (!this.field || !isActive(this.field)) {
-      this.selected = null;
+      this.select(null);
       this.boundaryEntry = null;
       return -1;
     }
     const current = rows.find((row) => row.id === this.selected) ?? this.shownRow(rows) ?? rows[0];
-    this.selected = current?.id ?? null;
+    this.select(current);
     return rows.indexOf(current);
   }
 
   fold(row, cx) {
     this.boundaryEntry = null;
-    this.selected = row.id;
+    this.select(row);
     row.toggle();
     cx.notify();
   }
 
-  // Resolve the concrete row here, not from the focused pane. A working
-  // helper can be visible and actionable without being docked in any pane.
   rowActions(row) {
     const terminal = row?.terminal;
     if (!terminal) return row?.toggle ? { open: { fold: true } } : {};
+    // agents() lists status reporters. A helper without a report can
+    // have been docked or parked since the last paint.
+    if (!terminals().some((t) => t.address === terminal && t.state === "live")) return {};
+    const docked = panes().some((p) => p.terminal === terminal);
     return {
-      open: { run: row.docked ? "pane.focus" : "terminal.peek", args: { terminal } },
+      open: { run: docked ? "pane.focus" : "terminal.peek", args: { terminal }, enter: docked },
       rename: { run: "agent.rename", args: { terminal } },
       close: { run: "terminal.kill", args: { terminal, include_placed: true, confirmed: false } },
     };
@@ -442,15 +455,22 @@ export class AgentList {
     if (!open) return;
     if (open.fold) return this.fold(row, cx);
     this.boundaryEntry = null;
-    this.selected = row.id;
+    this.select(row);
     run(open.run, open.args);
-    if (keyboard && row.docked) toTerminal(this.field);
+    if (keyboard && open.enter) toTerminal(this.field);
     cx.notify();
   }
 
   navigate(command, cx) {
     if (!this.field || !isActive(this.field)) return;
     const rows = this.visibleRows();
+    // Check pinned actions before cursor() can fall back to a different
+    // row. Keep bare keynav commands working for existing drivers.
+    const pinned = /^(keynav-(?:pick|toggle-fold|expand)):(.+)$/.exec(command);
+    if (pinned) {
+      if (pinned[2] !== encodeURIComponent(this.selected) || !rows.some((row) => row.id === this.selected)) return;
+      command = pinned[1];
+    }
     // A personal command can omit the address. Managed actions always pin
     // it so a disappearing helper cannot redirect a close to its parent.
     const request = /^(close|rename)-agent(?::(.+))?$/.exec(command);
@@ -464,7 +484,7 @@ export class AgentList {
     const managed = this.props?.selectionField === "agents" && shared("whistle")?.sticky;
     if (managed && command === "keynav-enter-from-spaces") {
       const first = rows.find((row) => row.terminal) ?? rows[0];
-      this.selected = (this.shownRow(rows) ?? first)?.id ?? null;
+      this.select(this.shownRow(rows) ?? first);
       // Only a landing on the first agent can reverse straight back past its header.
       this.boundaryEntry = this.selected === first?.id ? this.selected : null;
       cx.notify();
@@ -489,8 +509,8 @@ export class AgentList {
       const next = edge ? rows.at(command === "keynav-first" ? 0 : -1) : rows[index + (motion === "up" ? -1 : 1)];
       if (!next) return;
       this.boundaryEntry = null;
-      this.selected = next.id;
-      if (next.docked) run("agent.focus", { terminal: next.terminal });
+      this.select(next);
+      if (this.rowActions(next).open?.enter) run("agent.focus", { terminal: next.terminal });
       cx.notify();
     }
   }
@@ -561,7 +581,6 @@ export class AgentList {
       this.topRows = ordered.map(({ agent: a }, i) => ({
         id: `agent-${a.address}`,
         terminal: a.address,
-        docked: true,
         standsFor: helpers.get(a.address).map((k) => k.terminal.address),
         draw: (outline, activate) =>
           h_flex()
@@ -600,12 +619,10 @@ export class AgentList {
               ),
             ),
       }));
-    else this.topRows = this.sections(t, pinned, rest, helpers, listed, now, byPriority);
+    else this.topRows = this.sections(t, pinned, rest, helpers, now, byPriority);
     const rows = this.visibleRows();
     this.selectedAt = this.cursor(rows);
     if (this.persist && this.props?.selectionField === "agents") {
-      const selected = rows[this.selectedAt]?.terminal ?? null;
-      if (shared("nix-whistle.selected-agent") !== selected) setShared("nix-whistle.selected-agent", selected);
       const hasRows = rows.length > 0;
       if (shared("nix-whistle.agent-rows") !== hasRows) setShared("nix-whistle.agent-rows", hasRows);
     }
@@ -613,7 +630,7 @@ export class AgentList {
     return rows.map((row) => row.draw(outline, (_e, cx) => this.activate(row, cx)));
   }
 
-  sections(t, pinned, rest, helpers, listed, now, byPriority) {
+  sections(t, pinned, rest, helpers, now, byPriority) {
     const titles = labelsFor([...pinned, ...rest].map(({ agent }) => agent));
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : [];
     for (const item of rest) {
@@ -704,7 +721,6 @@ export class AgentList {
           const row = {
             id: key,
             terminal: a.address,
-            docked: true,
             open: () => kids.length > 0 && !folded,
             toggle: canFold && toggle,
             get standsFor() {
@@ -722,7 +738,6 @@ export class AgentList {
               return {
                 id: key,
                 terminal,
-                docked: listed.has(terminal),
                 draw: (outline, activate) => outline(this.subRow(t, a.address, k, shown, byPriority, activate), key, 7),
               };
             }),

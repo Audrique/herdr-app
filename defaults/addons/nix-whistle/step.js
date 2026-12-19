@@ -220,21 +220,23 @@ const held = (model, world, effects) =>
 function paneMove(model, world, direction) {
   const from = model.pane ?? world.focused?.pane;
   return held({ ...model, pane: from ?? null }, world, [
-    ...(from ? [{ run: "pane.focus", args: { pane: from } }] : []),
+    ...(from && !(world.sticky && world.focused?.shown) ? [{ run: "pane.focus", args: { pane: from } }] : []),
     { run: "pane.go", args: { direction } },
   ]);
 }
 
 const RESIZE_DIRECTIONS = { h: "left", j: "down", k: "up", l: "right" };
 
-// The synchronous key path also sees layout geometry. Ticks have only the
-// native pane snapshot, so missing geometry alone must not end Resize.
+// Only synchronous keys get geometry. Ticks and explicit key-* bindings
+// still have the native snapshot of the active tab and selected pane.
 function selectedPane(world) {
   const id = world.focused?.pane;
   const nav = world.paneNavigation;
   if (!id || (nav && (nav.pane !== id || (nav.visible && !nav.visible.includes(id))))) return;
   return world.panes?.find((p) => p.pane === id && p.tab === world.focused.tab);
 }
+
+const entryPane = (world) => world.paneNavigation?.pane ?? selectedPane(world)?.pane;
 
 function requestInput(model, world, field) {
   if (!world.sticky) return { ...type(model, world), handled: true };
@@ -443,9 +445,7 @@ function configured(model, world) {
       keys: composed.keys,
       own: composed.own,
       ...chosen.settings,
-      disabledActions: [...Object.keys(targetKeys), "tab", "shift-tab"].filter(
-        (key) => props.mappings?.[key] === null || userGood?.json?.map?.[key] === null,
-      ),
+      disabledActions: composed.unbound,
     },
     problems: [
       ...fileProblems,
@@ -477,7 +477,7 @@ function runMapping(model, world, e, announce = true) {
     /^(pane|terminal)\./.test(e.run) &&
     pane &&
     (!e.args?.pane || e.args.pane === pane) &&
-    !(world.sticky && world.focused?.shown && e.run === "terminal.scroll")
+    !(world.sticky && world.focused?.shown && (e.args?.pane || e.run === "terminal.scroll"))
   )
     effects.push({ run: "pane.focus", args: { pane } });
   effects.push({ run: e.run, args: e.args });
@@ -779,10 +779,12 @@ function managedTarget(field, world) {
   const target = targetKind(field);
   if (!target) return null;
   if (field.kind === STOCK) return listTarget(world, field.block);
-  if (target.kind === "pane") {
-    const id = world.focused?.pane;
-    return { ...target, id: id === world.paneNavigation?.pane ? id : null };
+  if (target.kind === "agents") return { ...target, id: world.selectedAgent, row: world.selectedAgentRow };
+  if (target.kind === "utilities") {
+    const open = fieldAt(world.layout, "panel", [], world.shared)?.child;
+    return { ...target, id: world.selectedUtility, open, space: world.focused?.space };
   }
+  if (target.kind === "pane") return { ...target, id: selectedPane(world)?.pane };
   return target;
 }
 
@@ -796,18 +798,13 @@ function actionTarget(field, world) {
     if (hover && !world.paneNavigation.visible?.includes(hover)) return { kind: "stale" };
     return { kind: "pane", id: hover ?? cursor.id };
   }
-  if (cursor.kind === "agents") return { ...cursor, id: world.selectedAgent };
-  if (cursor.kind === "utilities") {
-    const open = fieldAt(world.layout, "panel", [], world.shared)?.child;
-    return { ...cursor, id: open === world.selectedUtility ? open : null, space: world.focused?.space };
-  }
   if (cursor.kind === "utility" || cursor.kind === "frame") return { ...cursor, space: world.focused?.space };
   if (!cursor.items) return cursor;
   const tab = cursor.kind === "tab";
   const hover = tab ? world.tabHover : world.spaceHover;
   const id = hover ?? cursor.id;
   if (hover && !cursor.items.includes(id)) return { kind: "stale" };
-  if (tab) return { kind: "tab", id };
+  if (tab) return { kind: "tab", id, space: world.focused?.space };
   const group = world.spaceGroups?.find((g) => headerKey(g) === id || g.sessions.includes(id));
   const kind = group && headerKey(group) === id ? "project" : "session";
   // Remote sessions keep their own machine's native New session behavior.
@@ -845,7 +842,7 @@ function enterList(model, world, block) {
   return held(select(model, world, block) ?? model, world, []);
 }
 
-function enterPane(model, world, pane = world.paneNavigation?.pane) {
+function enterPane(model, world, pane = entryPane(world)) {
   const target = pane && select(model, world, "main");
   const effects = target && pane !== world.focused?.pane ? [{ run: "pane.focus", args: { pane } }] : [];
   return held(target ? { ...target, pane } : model, world, effects);
@@ -888,7 +885,7 @@ function managedMove(model, world, field, dir) {
       if (strip) return toField(select(model, world, strip.block), world, strip, "current");
     }
     if (dir === "left" || (stacked && dir === "up")) {
-      if ((stacked && dir === "left") || !world.paneNavigation?.pane) return enterList(model, world, "spaces");
+      if ((stacked && dir === "left") || !entryPane(world)) return enterList(model, world, "spaces");
       return enterPane(model, world);
     }
     return held(model, world, []);
@@ -998,12 +995,13 @@ function fieldsChecked(model, world) {
 // Global menus can be opened from another field. Pin their own destination,
 // never whatever happens to be focused on the second stroke.
 function menuTarget(prefix, field, world) {
+  const space = world.focused?.space;
+  if (prefix === "U") return { kind: "utilities", space };
   const target = actionTarget(field, world);
-  if (prefix === "S" && field?.block !== "spaces")
-    return { kind: "workspace", space: world.focused?.space, project: world.project };
-  if (prefix === "P" && field?.kind !== TERMINAL) return { kind: "pane", id: world.paneNavigation?.pane };
-  if (prefix === "T" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab };
-  if (prefix === "A") return { kind: "agents", id: target?.kind === "agents" ? target.id : null };
+  if (prefix === "S" && field?.block !== "spaces") return { kind: "workspace", space, project: world.project };
+  if (prefix === "P" && field?.kind !== TERMINAL) return { kind: "pane", id: selectedPane(world)?.pane };
+  if (prefix === "T" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab, space };
+  if (prefix === "A") return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
   return target;
 }
 
@@ -1013,6 +1011,14 @@ function menuAction(model, world, target, binding) {
   const { run, args } = binding;
   const skip = held(model, world, []);
   if (target.kind === "stale") return skip;
+  if (run === "tab.new" || (run === "mod.open" && args?.name === "new-menu")) {
+    if (target.space !== world.focused?.space) return skip;
+    return perform(model, world, null, capabilities(target).create);
+  }
+  if (target.kind === "utilities" && run.startsWith("sheet-tabs.utility-")) {
+    if (target.space !== world.focused?.space) return skip;
+    return runMapping(model, world, { ...binding, run: `${run}:${encodeURIComponent(target.space ?? "")}` });
+  }
   if (target.kind === "workspace" && (target.space !== world.focused?.space || target.project !== world.project))
     return skip;
   if (target.kind === "agents" && (run === "sheet-side.close-agent" || run === "sheet-side.rename-agent")) {
@@ -1025,7 +1031,8 @@ function menuAction(model, world, target, binding) {
     return runMapping(model, world, { ...binding, args: { ...args, id: target.id } });
   }
   if (target.kind === "pane" && ["pane.close", "pane.rename", "pane.split", "pane.zoom", "pane.swap"].includes(run)) {
-    if (!world.paneNavigation?.visible?.includes(target.id)) return skip;
+    const visible = world.paneNavigation?.visible;
+    if (!target.id || (visible ? !visible.includes(target.id) : selectedPane(world)?.pane !== target.id)) return skip;
     if (run === "pane.close") return perform(model, world, null, capabilities(target).close);
     return runMapping(model, world, { ...binding, args: { ...args, pane: target.id } });
   }
@@ -1034,9 +1041,12 @@ function menuAction(model, world, target, binding) {
       if (target.kind !== "session" || !visibleSpaces(world).includes(target.id)) return skip;
       return runMapping(model, world, { ...binding, args: { id: target.id } });
     }
-    if (target.id && run === "mod.open" && ["nix-space-edit", "nix-space-remove"].includes(args?.name)) {
-      if (!target.path || !visibleSpaces(world).includes(target.id)) return skip;
-      const action = args.name === "nix-space-edit" ? "Edit" : "Remove";
+    // Without a command catalog the first argument is still in the string.
+    const { verb, block } = verbAndBlock(run);
+    const mod = args?.name ?? block;
+    if (verb === "mod.open" && ["nix-space-edit", "nix-space-remove"].includes(mod)) {
+      if (!target.id || !target.path || !visibleSpaces(world).includes(target.id)) return skip;
+      const action = mod === "nix-space-edit" ? "Edit" : "Remove";
       return held(model, world, [spaceDialog(action, { initial: target.path })]);
     }
   }
@@ -1068,7 +1078,8 @@ function key(model, world, name) {
     !ready.config.disabledActions.includes(name)
   ) {
     const target = managedTarget(field, world);
-    if (target?.kind === "agents") return toField(ready, world, field, name === "tab" ? "toggle-fold" : "expand");
+    if (target?.kind === "agents")
+      return perform(ready, world, field, capabilities(target)[name === "tab" ? "toggleFold" : "expand"]);
     if (target?.kind === "project" && target.id) {
       const folded = new Set(world.foldedProjects);
       if (name === "shift-tab" || folded.has(target.id)) folded.delete(target.id);
@@ -1088,7 +1099,8 @@ function key(model, world, name) {
   else m = { ...m, sequence };
   if (!ready.sequence?.length && sequence?.length) {
     m = raised(m, sequenceStarted(sequence, groupAt(ready.config.map, sequence)?.name ?? null));
-    if (world.sticky && ["S", "T", "P", "A"].includes(name)) m = { ...m, menuTarget: menuTarget(name, field, world) };
+    if (world.sticky && ["S", "T", "P", "A", "U"].includes(name))
+      m = { ...m, menuTarget: menuTarget(name, field, world) };
   }
   if (!act) return { model: m, effects: [], handled: false };
   if (act.declared !== undefined) return toField(m, world, field, `key-${act.declared}`);

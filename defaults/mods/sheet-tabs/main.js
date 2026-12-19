@@ -17,7 +17,7 @@ import {
   settings,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
-import { availableUtilities } from "./utilities.js";
+import { availableUtilities, stackActive } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import {
   SIDEBAR,
@@ -86,7 +86,7 @@ function mix(background, foreground, weight) {
 }
 
 function shownPanel(panel, body) {
-  return panel && !panel.hidden ? (body?.active ?? null) : null;
+  return panel && !panel.hidden && body && !body.hidden ? (stackActive(body) ?? null) : null;
 }
 
 function savedPanels() {
@@ -179,23 +179,69 @@ export default class Tabs extends View {
     this.showPanel(value, cx);
   }
 
+  selectUtility(id) {
+    this.utility = id;
+    if (props()?.selectionField !== "tabs" || checking()) return;
+    const selected = this.iconsVisible ? id : null;
+    if (shared("nix-whistle.selected-utility") !== selected) setShared("nix-whistle.selected-utility", selected);
+  }
+
+  // Both toggle and close must still belong to the session and stack we drew.
+  panelContext(owner) {
+    const space = spaces().find((s) => s.active);
+    if (owner !== undefined && owner !== encodeURIComponent(space?.id ?? "")) return;
+    if (space && this.space && space.id !== this.space) return;
+    const root = layout(),
+      body = findNode(root, "panel-body");
+    if (this.openUtility !== shownPanel(findNode(root, "panel"), body)) return;
+    return { space, body };
+  }
+
+  activateUtility(id, cx, owner) {
+    const context = this.panelContext(owner);
+    if (!context) return;
+    const { space, body } = context;
+    // The toolbar may still be showing the previous settings.
+    const controls = availableUtilities(window()?.platform, body, shared("workspace.panels"));
+    if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) return;
+    this.selectUtility(id);
+    cx.notify();
+    const opening = this.openUtility !== id;
+    this.choosePanel(space, opening ? id : null, cx);
+    // Only explicit activation takes selection from the terminal.
+    const state = shared("whistle");
+    if (
+      state?.sticky &&
+      state.mode === "whistle" &&
+      props()?.selectionField === "tabs" &&
+      body?.children?.some((child) => child.id === id && child.content?.props?.selectionField === id)
+    ) {
+      run(opening ? "nix-whistle.field:panel" : "nix-whistle.field:main");
+    }
+  }
+
   navigate(command, cx) {
     if (command.startsWith("close-utility:")) {
       const [, id, owner] = command.split(":");
-      const space = spaces().find((s) => s.active);
-      if (owner !== encodeURIComponent(space?.id ?? "") || (space && space.id !== this.space)) return;
-      const root = layout();
-      // Close is not a toggle. A queued command must not open another
-      // tool, or hide the same tool in a newly selected session.
-      if (!id || id !== this.openUtility || id !== shownPanel(findNode(root, "panel"), findNode(root, "panel-body")))
-        return;
-      this.choosePanel(space, null, cx);
+      // Close must work even when its icon has been disabled or hidden.
+      if (!id || id !== this.openUtility || owner === undefined) return;
+      const context = this.panelContext(owner);
+      if (!context) return;
+      this.choosePanel(context.space, null, cx);
       if (shared("whistle")?.mode === "whistle") run("nix-whistle.field:main");
       return;
     }
     if (!this.utilities?.length) return;
-    if (command.startsWith("utility-")) return this.activateUtility(command.slice(8), cx);
+    if (command.startsWith("utility-")) {
+      const [id, owner] = command.slice(8).split(":");
+      return this.activateUtility(id, cx, owner);
+    }
     if (shared("keynav")?.active !== "utilities") return;
+    if (command.startsWith("keynav-pick:")) {
+      const [, id, owner] = command.split(":");
+      if (owner !== undefined && this.iconsVisible && id === this.utility) this.activateUtility(id, cx, owner);
+      return;
+    }
     if (command === "keynav-pick") return this.activateUtility(this.utility, cx);
     const delta = command === "keynav-left" ? -1 : command === "keynav-right" ? 1 : 0;
     const index = this.utilities.indexOf(this.utility);
@@ -210,8 +256,8 @@ export default class Tabs extends View {
             : delta
               ? this.utilities[index + delta]
               : null;
-    if (next) {
-      this.utility = next;
+    if (next && this.utilities.includes(next)) {
+      this.selectUtility(next);
       cx.notify();
     }
   }
@@ -654,36 +700,18 @@ export default class Tabs extends View {
     this.syncPanel(space, panel, body, enabled, cx);
     this.utilities = enabled;
     this.openUtility = shownPanel(panel, body);
-    if (!this.utilities.includes(this.utility)) this.utility = this.utilities[0];
-    const available = panelIcons && controls.length > 0;
-    if (props()?.selectionField === "tabs" && !checking()) {
-      const selected = available ? this.utility : null;
-      if (shared("nix-whistle.selected-utility") !== selected) setShared("nix-whistle.selected-utility", selected);
-    }
-    if (props()?.selectionField === "tabs" && !checking() && Boolean(shared("keynav.field:utilities")) !== available) {
-      setShared("keynav.field:utilities", available ? { v: 3, label: "Utilities" } : null);
+    this.iconsVisible = panelIcons && controls.length > 0;
+    this.selectUtility(enabled.includes(this.utility) ? this.utility : enabled[0]);
+    if (
+      props()?.selectionField === "tabs" &&
+      !checking() &&
+      Boolean(shared("keynav.field:utilities")) !== this.iconsVisible
+    ) {
+      setShared("keynav.field:utilities", this.iconsVisible ? { v: 3, label: "Utilities" } : null);
     }
     const highlight = fieldOutline("utilities", this.utility);
-    this.activateUtility = (id, cx) => {
-      if (!this.utilities.includes(id)) return;
-      this.utility = id;
-      cx.notify();
-      const opening = this.openUtility !== id;
-      this.choosePanel(space, opening ? id : null, cx);
-      // Explicit activation selects the frame. Restoring a saved panel on
-      // space change must not take the keyboard from the terminal.
-      const state = shared("whistle");
-      if (
-        state?.sticky &&
-        state.mode === "whistle" &&
-        props()?.selectionField === "tabs" &&
-        body?.children?.some((child) => child.id === id && child.content?.props?.selectionField === id)
-      ) {
-        run(opening ? "nix-whistle.field:panel" : "nix-whistle.field:main");
-      }
-    };
     const panelButton = (id, label, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
+      const on = this.openUtility === id;
       return highlight(
         h_flex()
           .id(`panel-${id}`)
@@ -700,7 +728,7 @@ export default class Tabs extends View {
           .text_color(on ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover))
           .on_mouse_down("left", stop)
-          .on_click((_e, cx) => this.activateUtility(id, cx))
+          .on_click((_e, cx) => this.activateUtility(id, cx, encodeURIComponent(space?.id ?? "")))
           .child(svg(icon).size(14))
           .when(panelLabels, (el) => el.child(label)),
         id,

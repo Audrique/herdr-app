@@ -239,8 +239,11 @@ export default class Agents extends View {
       );
   }
 
-  peek(addr) {
-    run("terminal.peek", { terminal: addr });
+  openHelper(terminal) {
+    // A docked helper need not have an agent status. Recheck at click time.
+    if (!terminals().some((t) => t.address === terminal && t.state === "live")) return;
+    const docked = panes().some((p) => p.terminal === terminal);
+    run(docked ? "pane.focus" : "terminal.peek", { terminal });
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
@@ -269,7 +272,7 @@ export default class Agents extends View {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => this.openHelper(k.address))
       .children(
         s.lines.map((l) =>
           div()
