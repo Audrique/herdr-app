@@ -368,24 +368,36 @@ to terminal. Use **p** to skip straight to the terminal in Normal. The
 utility stays visible until you toggle it off or press **x** on the active
 icon, frame or inside the utility. In TYPE, **x** is text, not close.
 
-**Pull requests.** Enable PRs in Welcome if the button is missing. Select a
-local terminal in a checkout with a github.com `origin` and sign in with
-`gh auth login`. **Shift+U p** opens the utility. Press **Enter** to select
-**Load pull requests**, then **Enter** again to query GitHub. Choose a PR,
-its changed files and a file to see GitHub's patch. The PR page includes its
-description, Conversation and links to open **Base** and **Next** PRs sharing
-a stack branch. Nothing checks out the PR. On any nested page, use **k**
-above the first row or **gg** to select the back arrow, then **Enter**
-to return. **Esc** returns directly.
+**Pull requests.** Enable PRs in Welcome if the button is missing. In a
+local session, select a terminal in a checkout with a github.com `origin`
+and sign in with `gh auth login`. **Shift+U p** opens the utility. **Enter**
+selects **Load pull requests**. Activate it to read the origin and load
+the session's PRs. Selecting the utility alone runs no helpers.
 
-The first 100 open PRs appear alongside PRs tracked in this session. A
-matching branch in the same repository is remembered as **Branch**, not
-proof of creation. Use **Track in this session** to pin another PR. An
-agent can also report a PR from its own terminal after creating it:
-`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`
-(replace the number and URL). The loaded list imports reports while the
-terminal or its helper is still present. Herdr doesn't read terminal output.
-Use Refresh after pushes or new PRs.
+Use **Link a pull request** to enter a number, `#42` or the full pull URL
+for that origin. Press **Enter** to verify it with GitHub and link it to
+this session. After creating a PR, an agent can report it from its terminal
+or helper with
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+Replace the number and URL. The loaded list remembers reports while the
+terminal or its helper is present. Late reports appear by number until
+opened or refreshed. Refresh fetches details for up to 20 links at a time.
+Branch matches and unrelated repository PRs stay out of the list.
+**Unlink from session** keeps local notes. Under **Link a pull request**,
+relink a PR to recover these notes or drafts from an older branch match.
+
+**Overview** shows the author, branches, description, checks, reviews,
+comments and local drafts. Stack links stay within this session.
+Choose **Changes**, then a file, to read the patch without checking out
+the branch. A thread preview opens the discussion on that revision.
+**Comments** also includes general comments and older threads. GitHub
+returns up to 100 general and 100 inline comments here.
+
+Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
+Overview and Changes, **h/l** selects a tab and **Enter** activates it.
+In the diff **h/l** pans. **G** goes to the last row. On nested pages,
+press **k** above the first row or **gg** to select **Back**, then
+**Enter** to return. **Esc** returns directly.
 
 Press **i** on a PR or click a diff line to draft a comment. **Esc** or
 **Ctrl+Space** leaves the editor; **Done** returns without posting. Drafts

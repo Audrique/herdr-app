@@ -71,18 +71,29 @@ test("stack links and session matching respect the source repository and explici
     { label: "Base", pr: parent },
   ]);
   expect(review.neighbors(child, pulls, repo)).toEqual([{ label: "Base", pr }]);
-  r.associate(pulls, "topic", [10]);
+  r.update(11, (item) => {
+    item.reason = "Branch";
+  });
+  r.save(11, draft);
+  r.save(13, draft);
+  r.update(12, (item) => {
+    item.reason = "Pinned";
+  });
+  r.associate([10, 12]);
   expect(r.rows(pulls).map((e) => [e.number, e.reason])).toEqual([
     [10, "Reported"],
-    [11, "Branch"],
-    [12, null],
-    [13, null],
+    [12, "Linked"],
   ]);
   r.update(10, (item) => {
     item.reason = "Hidden";
   });
-  r.associate(pulls, "child", [10]);
-  expect(new review.Review(db, "session", repo.toLowerCase()).rows([]).map((e) => e.number)).toEqual([11, 12]);
+  r.save(10, draft);
+  r.associate([10, 11]);
+  const reopened = new review.Review(db, "session", repo.toLowerCase());
+  expect(reopened.rows([]).map((e) => e.number)).toEqual([11, 12]);
+  expect(reopened.drafts(10)).toEqual([draft]);
+  expect(reopened.drafts(11)).toEqual([draft]);
+  expect(reopened.drafts(13)).toEqual([draft]);
 });
 
 test("drafts survive reload without crossing sessions, repositories, or PRs; late success cannot erase an edit", () => {
@@ -179,6 +190,7 @@ function view(overrides = {}) {
     listIndex,
     window: () => ({ visible: true }),
     shared: () => "main",
+    settings: () => ({ font_size: 14 }),
     focused: () => ({ space: id, tab: "tab", pane: "p" }),
     panes: () => [{ tab: "tab", pane: "p", terminal: "t", cwd: "/checkout" }],
     spaces: () => [{ active: true, id }],
@@ -319,19 +331,22 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   const { panel } = view();
   panel.review = new review.Review(store(), "s", repo);
   panel.pulls = [pr, parent];
+  panel.review.associate([pr.number]);
   const page = panel.page;
   page.kind = "list";
   const rows = panel.rows(page);
   const id = (r: { id: string }) => r.id;
-  page.at = page.selection.reconcile(rows, 1, id);
+  page.at = page.selection.reconcile(rows, 0, id);
   const opened: number[] = [];
   panel.open = (n: number) => opened.push(n);
-  panel.review.associate([], null, [parent.number]);
+  panel.review.associate([parent.number]);
   panel.navigate("pick", { notify() {} });
   page.at = page.selection.reconcile(panel.rows(page), page.at, id);
-  expect(page.at).toBe(3);
-  panel.pick(page, 1, { notify() {} }, rows[1].id);
-  panel.pulls = [parent];
+  expect(page.at).toBe(1);
+  panel.pick(page, 0, { notify() {} }, rows[0].id);
+  panel.review.update(pr.number, (item) => {
+    item.reason = "Hidden";
+  });
   panel.navigate("pick", { notify() {} });
   expect(opened).toEqual([11, 11]);
 });
@@ -340,7 +355,7 @@ test("Back is reachable from every PR child, including a loading page and a virt
   const { panel } = view();
   const parent = panel.page;
   const cx = { notify() {} };
-  for (const kind of ["detail", "files", "diff", "conversation", "edit", "confirm", "agents"]) {
+  for (const kind of ["link", "detail", "files", "diff", "conversation", "edit", "confirm", "agents"]) {
     const page = { kind, parent, at: 0, rows: [{}, {}], selection: { listIds: ["a", "b"] } };
     panel.page = page;
     for (const key of ["up", "up", "down", "down"]) panel.navigate(key, cx);
@@ -392,4 +407,117 @@ test("a failed publish keeps the draft and never retries on a second activation"
   expect(panel.page.error).toContain("offline");
   expect(panel.rows(page).map((r: { title: string }) => r.title)).toEqual(["Go back"]);
   expect(panel.review.drafts(pr.number)).toEqual([draft]);
+});
+
+test("link only exact same-origin pull URLs or positive safe numbers", () => {
+  for (const value of ["11", " #11 ", pr.url, pr.url.toUpperCase()]) expect(github.linkNumber(value, repo)).toBe(11);
+  for (const value of [
+    "0",
+    "#01",
+    "1.5",
+    "1e2",
+    "9007199254740992",
+    "--repo",
+    pr.url + "?a",
+    "https://github.com/x/y/pull/11",
+    pr.url.replace("pull", "issues"),
+  ])
+    expect(() => github.linkNumber(value, repo)).toThrow();
+});
+
+test("general and inline comments retain their threads, without attaching a different side or revision", () => {
+  const comment = {
+    id: 1,
+    created_at: "2026-01-02",
+    path: anchor.path,
+    line: anchor.line,
+    side: anchor.side,
+    commit_id: anchor.head,
+  };
+  const reply = { ...comment, id: 2, in_reply_to_id: 1 };
+  const general = { id: 1, created_at: "2026-01-01" };
+  const groups = github.threads([general], [comment, reply]);
+  expect(groups).toEqual([[general], [comment, reply]]);
+  expect(github.lineThreads(groups, anchor)).toEqual([[comment, reply]]);
+  for (const change of [{ side: "RIGHT" }, { head: "new" }, { path: "other" }, { line: 90 }])
+    expect(github.lineThreads(groups, { ...anchor, ...change })).toEqual([]);
+  expect(github.lineThreads(github.threads([], [reply]), anchor)).toEqual([]);
+});
+
+test("check runs and status contexts handle pending, neutral, failed and successful results", async () => {
+  expect(
+    [
+      { status: "IN_PROGRESS" },
+      { conclusion: "NEUTRAL" },
+      { state: "ERROR" },
+      { state: "SUCCESS" },
+      { conclusion: "TIMED_OUT" },
+    ].map(github.checkStatus),
+  ).toEqual(["Pending", "Skipped", "Failed", "Passed", "Failed"]);
+  await expect(service({ ...pr, headRefOid: "other" }).api.activity(pr)).rejects.toThrow("diff changed");
+});
+
+function tasks() {
+  const pending: Promise<void>[] = [];
+  const cx = {
+    notify() {},
+    spawn(fn: (c: unknown) => Promise<void>) {
+      pending.push(fn(cx));
+    },
+  };
+  return { cx, done: () => Promise.all(pending) };
+}
+
+test("no repository feed, including on an empty session or a late report", async () => {
+  const db = store();
+  const calls: string[][] = [];
+  let labels = {};
+  const { panel } = view({
+    spaces: () => [{ active: true, id: "s", tabs: [{ id: "tab" }] }],
+    terminals: () => [{ address: "t", labels }],
+    localStorage: db,
+    exec: async (cmd: string, args: string[]) => {
+      calls.push([cmd, ...args]);
+      return cmd === "git" ? { code: 0, stdout: "git@github.com:Owner/Repo.git" } : result(pr);
+    },
+  });
+  const { cx, done } = tasks();
+  panel.refresh(cx);
+  await done();
+  expect(calls).toEqual([["git", "remote", "get-url", "origin"]]);
+  expect(panel.listRows()[0].text).toContain("No pull requests");
+  labels = { "herdr.pr.11": pr.url };
+  panel.importReports(panel.page, panel.visit.space);
+  expect(panel.listRows()[0].id).toBe("pr:11");
+  expect(calls).toHaveLength(1);
+  panel.refresh(cx);
+  await done();
+  expect(calls.map((c) => c.slice(0, 4))).toEqual([
+    ["git", "remote", "get-url", "origin"],
+    ["git", "remote", "get-url", "origin"],
+    ["gh", "pr", "view", "11"],
+  ]);
+  expect(panel.listRows()[0].pr).toEqual(pr);
+});
+
+test("explicit linking verifies the response before restoring hidden drafts, and retires a hidden owner", async () => {
+  for (const mode of ["success", "wrong", "hidden"]) {
+    const { panel, switchSession } = view({ exec: async () => result(mode === "wrong" ? parent : pr) });
+    const reviewStore = new review.Review(store(), "s", repo);
+    panel.review = reviewStore;
+    reviewStore.save(11, draft);
+    reviewStore.update(11, (entry) => {
+      entry.reason = "Hidden";
+    });
+    const { cx, done } = tasks();
+    panel.page.kind = "list";
+    panel.show({ kind: "link", parent: panel.page }, cx);
+    expect(panel.rows(panel.page).at(-1).title).toBe("Relink #11");
+    panel.link(panel.page, cx, "#11");
+    if (mode === "hidden") switchSession();
+    await done();
+    expect(reviewStore.rows([]).map((r) => r.number)).toEqual(mode === "success" ? [11] : []);
+    expect(reviewStore.drafts(11)).toEqual([draft]);
+    if (mode === "success") expect(panel.page.kind).toBe("list");
+  }
 });

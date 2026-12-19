@@ -257,7 +257,10 @@ those files or the generated guide. The app rewrites them on start.
   follows it. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
   Substitute the actual number and URL. The loaded list remembers reports
-  in that session. Branch matches are associations, not proof of creation.
+  in that session. Only reported or explicitly linked PRs appear. To add
+  another PR, use Link a pull request with its number or same-origin URL.
+  Relinking restores local drafts. Use h/l then Enter for Overview or
+  Changes. In the diff h/l pans and i drafts a line comment.
   Sending local drafts starts a new agent tab in the current folder;
   verify the checkout before editing. Sending doesn't publish the drafts.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder

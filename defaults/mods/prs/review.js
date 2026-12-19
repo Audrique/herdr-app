@@ -57,36 +57,29 @@ export class Review {
     this.store.setItem(this.key, JSON.stringify(data));
   }
 
-  // A branch match is a useful association, not proof of authorship. Keep
-  // explicit unpins so a refresh doesn't silently undo the user's choice.
-  associate(pulls, branch, reports) {
+  // Preserve the installed store, including old Branch entries and drafts.
+  // Only an explicit link or an exact report establishes membership.
+  associate(reports) {
     const data = this.read();
-    const before = JSON.stringify(data);
-    for (const pr of pulls) {
-      if (!branch || !sameRepo(pr, this.repo) || pr.headRefName !== branch) continue;
-      data[pr.number] ??= {};
-      data[pr.number].reason ??= "Branch";
-    }
+    let changed = false;
     for (const number of reports) {
-      data[number] ??= {};
-      const item = data[number];
-      if (!item.reason || item.reason === "Branch") item.reason = "Reported";
+      const item = (data[number] ??= {});
+      if (!item.reason || item.reason === "Branch") {
+        item.reason = "Reported";
+        changed = true;
+      }
     }
-    if (JSON.stringify(data) !== before) this.store.setItem(this.key, JSON.stringify(data));
+    if (changed) this.store.setItem(this.key, JSON.stringify(data));
   }
 
   rows(pulls) {
-    const data = this.read();
     const byNumber = new Map(pulls.map((pr) => [pr.number, pr]));
-    const tracked = Object.entries(data)
-      .filter(([, item]) => trackedBy(item))
-      .map(([number]) => Number(number));
-    return [...new Set([...tracked, ...byNumber.keys()])].map((number) => ({
-      number,
-      pr: byNumber.get(number),
-      reason: trackedBy(data[number]),
-      count: data[number]?.drafts?.length ?? 0,
-    }));
+    return Object.entries(this.read()).flatMap(([key, item]) => {
+      const number = Number(key);
+      const reason = trackedBy(item);
+      if (!reason || !Number.isSafeInteger(number) || number < 1 || String(number) !== key) return [];
+      return [{ number, pr: byNumber.get(number), reason, count: item.drafts?.length ?? 0 }];
+    });
   }
 
   drafts(number) {
@@ -111,7 +104,7 @@ export class Review {
 }
 
 export function trackedBy(item) {
-  return (item?.reason !== "Hidden" && item?.reason) || (item?.drafts?.length ? "Drafts" : null);
+  return item?.reason === "Pinned" ? "Linked" : item?.reason === "Reported" ? "Reported" : null;
 }
 
 export function location(anchor) {
