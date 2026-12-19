@@ -212,6 +212,9 @@ stop_desktop() {
 }
 start_core
 trap 'failed "$BASH_COMMAND"' ERR
+if [[ $suite == browser ]]; then
+  jq -cn --arg dir "$HOME" '{userDataDir:$dir, origins:["https://site.test"]}' >"$HERDR_APP_HOME/browser-chrome.json"
+fi
 start_desktop
 if [[ $suite == upgrade ]]; then prepare_upgrade "$3"; fi
 if [[ ! -f $root/original-keys.json ]]; then cp "$keys" "$root/original-keys.json"; fi

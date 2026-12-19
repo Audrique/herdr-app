@@ -272,7 +272,14 @@ Go launches local `node` (22+) and `google-chrome` with a temporary profile.
 Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
 Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
-machines. Hiding Browser discards the session. `sheet-pane` draws pane headers. There is no
+machines. Hiding Browser discards the session.
+Optional Linux `browser-chrome.json` in the app home adds a separate **Chrome**
+action. Set `userDataDir` to the absolute Chrome data root and `origins` to
+exact HTTPS origins such as `["https://github.com"]`. Restart after changes.
+Chrome must already be running with remote debugging enabled in its inspect
+page. Only a person should approve the browser-wide access prompt. The live
+tab uses real profile state; × disconnects. Don't automate approval or sign-in.
+`sheet-pane` draws pane headers. There is no
 status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
 show their folder's git branch.

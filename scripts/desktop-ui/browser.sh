@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Optional Linux integration test. Serve only synthetic content on an ephemeral port.
 test_browser() {
-  require google-chrome node
+  require google-chrome node bun
   local left port
   python3 -u - >"$root/port" <<'PY' &
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -96,6 +96,43 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   await no_preview
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]
+  wait "$fixture_pid"
+  trap cleanup EXIT
+
+  # Only the explicit Chrome control connects. Check real tmpfs asset and
+  # input plumbing against a synthetic peer, never a personal Chrome profile.
+  magick -size 320x480 xc:'#55bb77' live.jpg
+  bun "$helpers/chrome.ts" &
+  fixture_pid=$!
+  trap 'rc=$?; trap - ERR; set +e; stop_child "$fixture_pid"; (exit "$rc"); cleanup' EXIT
+  await test -s DevToolsActivePort
+  key shift+u b Return
+  await normal
+  key i ctrl+a
+  await typing
+  text site.test
+  key Escape l l
+  await normal
+  no_preview
+  key Return
+  live_painted() { jq -e '.frame > 0 and .url == "https://site.test/inbox"' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
+  await live_painted
+  await typing
+  sleep .5
+  shot browser-live
+  magick "$evidence/browser-live.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
+import sys
+pixel = sys.stdin.buffer.read()
+assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("55bb77"))), pixel'
+  key j
+  await test -f tab-input
+  key ctrl+space
+  await normal
+  key x
+  await test -f tab-closed
+  await no_preview
+  await whistle_pane "$left"
+  [[ ! -e unexpected-command && ! -s $HOME/left.input ]]
   wait "$fixture_pid"
   trap cleanup EXIT
 }

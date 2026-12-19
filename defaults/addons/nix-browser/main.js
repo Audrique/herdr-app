@@ -2,13 +2,23 @@
 import { writeFile } from "fs/promises";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
-import { appHome, checking, exec, layout, readTextFile, shared, spaces, theme, window } from "herdr";
+import { appHome, checking, exec, layout, readTextFile, shared, spaces, theme, window, writeTextFile } from "herdr";
 import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
 
 const dependencies = "Preview needs Node.js 22+ and google-chrome on PATH. Nothing is installed automatically.";
 const failed = "Preview stopped. Check that sandboxed headless Chrome can run, then try again.";
+const chromeDenied =
+  "Chrome unavailable. Enable chrome://inspect/#remote-debugging and approve the connection in Chrome.";
+const chromeOrigin = "Chrome requires an approved HTTPS origin in browser-chrome.json.";
+
+// A live mailbox is a link to private tmpfs. Never create missing files:
+// after teardown even a late write must not land under the app home.
+function send(s, file, text) {
+  const path = `${s.dir}/${file}`;
+  return s.live ? writeTextFile(path, text, "") : writeFile(path, text);
+}
 
 function context() {
   if (checking()) return;
@@ -60,6 +70,19 @@ export default class Browser extends View {
     });
     this.input.on("submit", (_e, cx) => this.open(cx));
     this.nav = new Utility("browser", cx, (key, cx) => this.navigate(key, cx));
+    if (!checking() && window()?.platform === "linux")
+      cx.spawn(async (cx) => {
+        try {
+          const text = await readTextFile(`${appHome()}/browser-chrome.json`);
+          if (!text) return;
+          const { origins, userDataDir } = JSON.parse(text);
+          if (!Array.isArray(origins) || !origins.length || !userDataDir) return;
+          this.chromeOrigins = origins;
+          cx.notify();
+        } catch {
+          // Absent or malformed opt-in never changes disposable Go.
+        }
+      });
   }
 
   navigate(key, cx) {
@@ -83,6 +106,7 @@ export default class Browser extends View {
     if (this.session?.url) toolbar.unshift("back", "forward");
     if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
     if (this.session) toolbar.push("stop");
+    else if (this.chromeOrigins) toolbar.push("chrome");
     const index = toolbar.indexOf(this.selected);
     if (key === "first" || (key === "up" && this.selected === "page")) this.selected = "address";
     else if ((key === "down" || key === "last") && this.session?.frame) this.selected = "page";
@@ -93,6 +117,7 @@ export default class Browser extends View {
       else if (this.selected === "address") this.edit();
       else if (key === "type") return;
       else if (this.selected === "go") this.open(cx);
+      else if (this.selected === "chrome" && index >= 0) this.open(cx, true);
       else if (this.selected === "stop") this.stop(cx);
       else if (index >= 0) this.queue(this.selected);
     }
@@ -116,12 +141,18 @@ export default class Browser extends View {
     cx.notify();
   }
 
-  open(cx) {
+  open(cx, live = !!this.session?.live) {
     const owner = context();
-    if (!owner || !this.size) return;
+    if (!owner || !this.size || (this.session && (this.session.owner !== owner || live !== this.session.live))) return;
     const url = address(this.input.value());
     if (!url) {
       this.warning = "Enter a web address or localhost with a port. No credentials.";
+      cx.notify();
+      return;
+    }
+    const httpsOrigin = /^https:\/\/[^/?#]+/.exec(url)?.[0]?.replace(/:443$/, "");
+    if (live && (!httpsOrigin || !this.chromeOrigins?.includes(httpsOrigin))) {
+      this.warning = chromeOrigin;
       cx.notify();
       return;
     }
@@ -140,6 +171,7 @@ export default class Browser extends View {
     const s = {
       owner,
       origin,
+      live,
       id,
       dir: `${appHome()}/.nix-browser-${id}`,
       events: [{ action: "open", data: url }],
@@ -164,11 +196,14 @@ export default class Browser extends View {
             `${appHome()}/mods/nix-browser/preview.mjs`,
             appHome(),
             id,
+            ...(live ? ["chrome"] : []),
           ],
           { cwd: "/", timeout: 600000 },
         );
-        if (result.code === 4) message = "Preview expired. Press Go to start a fresh session.";
-        else if (![2, 126, 127].includes(result.code)) message = failed;
+        if (result.code === 4) message = "Preview expired. Start a fresh session.";
+        else if (live && result.code === 6) message = "Check browser-chrome.json and /dev/shm (tmpfs required).";
+        else if (live && result.code === 7) message = chromeOrigin;
+        else if (![2, 126, 127].includes(result.code)) message = live ? chromeDenied : failed;
       } catch {
         /* Missing runtime. Never echo helper diagnostics into the UI. */
       }
@@ -188,13 +223,16 @@ export default class Browser extends View {
             if (state.seq === s.seq && (s.events.length || Date.now() >= s.renew)) {
               const batch = { seq: ++s.seq, events: s.events.splice(0), size: this.size };
               s.renew = Date.now() + 1000;
-              await writeFile(`${s.dir}/input`, `${JSON.stringify(batch)}\n`);
+              await send(s, "input", `${JSON.stringify(batch)}\n`);
             }
             if (this.session !== s) return;
             if (state.url !== s.url || state.frame !== s.frame || state.error !== s.error) {
               if (state.url && state.url !== s.url && !this.editing) this.input.set_value(state.url);
+              const first = !s.frame && state.frame;
               if (state.frame !== s.frame) s.previous = s.frame;
               s.frame = state.frame;
+              if (live && first && (state.size.width !== this.size.width || state.size.height !== this.size.height))
+                this.queue("resize", this.size);
               s.size = state.size;
               s.url = state.url;
               s.error = state.error;
@@ -204,7 +242,7 @@ export default class Browser extends View {
           await cx.sleep(55);
         }
       } catch {
-        if (this.session === s) this.stop(cx, failed);
+        if (this.session === s) this.stop(cx, live ? chromeDenied : failed);
       }
     });
   }
@@ -215,7 +253,7 @@ export default class Browser extends View {
     this.pressed = false;
     if (s) {
       try {
-        await writeFile(`${s.dir}/stop`, "1");
+        await send(s, "stop", "1");
       } catch {
         /* Not up yet or already gone. Lease is the fallback. */
       }
@@ -224,17 +262,18 @@ export default class Browser extends View {
 
   stop(cx, message) {
     // Invalidate all in-flight callbacks before any asynchronous cleanup.
+    const live = this.session?.live;
     this.close();
     this.selected = "address";
     if (this.page.is_focused()) this.leave(cx);
     this.warning = message;
-    if (!message) this.input.set_value("");
+    if (!message || live) this.input.set_value("");
     cx.notify();
   }
 
   queue(action, data) {
     const s = this.session;
-    if (!s || s.owner !== context()) return;
+    if (!s || s.owner !== context() || (s.live && !s.frame)) return;
     const tail = s.events.at(-1);
     if (
       (action === "resize" && tail?.action === action) ||
@@ -311,8 +350,24 @@ export default class Browser extends View {
           "address",
         ),
       )
-      .child(control("go", "Go", "Open address", available && go))
-      .when(!!s, (el) => el.child(control("stop", "×", "End disposable session", (cx) => this.stop(cx))));
+      .child(control("go", "Go", s?.live ? "Open in connected Chrome" : "Open disposable preview", available && go))
+      .when(!!this.chromeOrigins && !s, (el) =>
+        el.child(
+          control(
+            "chrome",
+            "Chrome",
+            "Request access to your running Chrome profile",
+            available && ((cx) => this.open(cx, true)),
+          ),
+        ),
+      )
+      .when(!!s, (el) =>
+        el.child(
+          control("stop", "×", s?.live ? "Disconnect and close this Chrome tab" : "End disposable session", (cx) =>
+            this.stop(cx),
+          ),
+        ),
+      );
     const page = div()
       .id("browser-page")
       .relative()
@@ -352,7 +407,7 @@ export default class Browser extends View {
               .child(
                 div()
                   .font_semibold()
-                  .child(s ? "Starting Chromium…" : "Browse the web"),
+                  .child(s?.live ? "Approve the connection in Chrome…" : s ? "Starting Chromium…" : "Browse the web"),
               )
               .child(
                 div()
@@ -360,10 +415,21 @@ export default class Browser extends View {
                   .child(
                     !available
                       ? "Open in a local Linux space."
-                      : "Enter a site like github.com or a local address like localhost:3000. Press Enter to open.",
+                      : s?.live
+                        ? "Chrome grants browser-wide debugging access. Herdr uses a new tab in your profile."
+                        : "Enter a site like github.com or a local address like localhost:3000. Press Enter to open.",
                   ),
               )
-              .child(div().text_color(t.dim).child("Temporary profile · 9 min max · Do not sign in")),
+              .when(!s?.live, (el) =>
+                el.child(div().text_color(t.dim).child("Go: temporary profile · 9 min max · Do not sign in")),
+              )
+              .when(!!this.chromeOrigins && !s, (el) =>
+                el.child(
+                  div()
+                    .text_color(t.ansi3)
+                    .child("Chrome: real profile · browser-wide permission · approved sites only"),
+                ),
+              ),
           ),
       );
     const notice = this.warning || s?.error;
@@ -399,9 +465,11 @@ export default class Browser extends View {
             .text_size(11)
             .text_color(t.muted)
             .child(
-              this.nav.typing
-                ? "Temporary · Ctrl+L address · Ctrl+Space navigate"
-                : "Disposable preview · Do not sign in",
+              s.live
+                ? "Live Chrome · real profile · × disconnect · 9 min max"
+                : this.nav.typing
+                  ? "Temporary · Ctrl+L address · Ctrl+Space navigate"
+                  : "Disposable preview · Do not sign in",
             ),
         ),
       );

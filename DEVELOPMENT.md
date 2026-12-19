@@ -81,8 +81,8 @@ From the Linux dev shell, with `hc` on PATH, run:
 
 ```sh
 just test-ui                              # rebuild and run the default suites
-just test-ui --browser                    # optional: Node 22+ and sandboxed google-chrome, synthetic loopback page
-HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional headless helper, no Desktop
+just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
+HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --prs                        # private Git checkout and fake gh; no network
 just test-ui --dialogs --keep-shots       # retain evidence even on success
