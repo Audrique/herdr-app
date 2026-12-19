@@ -99,20 +99,28 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   wait "$fixture_pid"
   trap cleanup EXIT
 
-  # Only the explicit Chrome control connects. Check real tmpfs asset and
+  # Turn on Chrome in Settings, then use ordinary Go. Check tmpfs asset and
   # input plumbing against a synthetic peer, never a personal Chrome profile.
   magick -size 320x480 xc:'#55bb77' live.jpg
   bun "$helpers/chrome.ts" &
   fixture_pid=$!
   trap 'rc=$?; trap - ERR; set +e; stop_child "$fixture_pid"; (exit "$rc"); cleanup' EXIT
   await test -s DevToolsActivePort
+  mkdir -p "$XDG_CONFIG_HOME/google-chrome"
+  mv DevToolsActivePort "$XDG_CONFIG_HOME/google-chrome/"
+  action app.settings --section privacy >/dev/null
+  opened frame-settings
+  sleep .4
+  shot browser-privacy
+  click 1038 185
+  await jq -e '.browser_use_chrome == true and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
+  key Escape
+  closed
   key shift+u b Return
   await normal
   key i ctrl+a
   await typing
   text site.test
-  key Escape l l
-  await normal
   no_preview
   key Return
   live_painted() { jq -e '.frame > 0 and .url == "https://site.test/inbox"' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
@@ -133,6 +141,13 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   await no_preview
   await whistle_pane "$left"
   [[ ! -e unexpected-command && ! -s $HOME/left.input ]]
+  action app.settings --section privacy >/dev/null
+  opened frame-settings
+  sleep .4
+  click 1038 185
+  await jq -e 'has("browser_use_chrome") == false and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
+  key Escape
+  closed
   wait "$fixture_pid"
   trap cleanup EXIT
 }

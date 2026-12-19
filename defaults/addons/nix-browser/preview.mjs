@@ -1,6 +1,6 @@
-// Local Node helper. Disposable Go always uses pipes and a fresh profile.
-// Only the separate Chrome action can request an approved live connection.
-import { chromePolicy, connectChrome, liveMailbox } from "./chrome.mjs";
+// Local previews always use pipes and a fresh profile. Only a web session
+// with Herdr's explicit opt-in can request a live Chrome connection.
+import { connectChrome, liveMailbox, useChrome } from "./chrome.mjs";
 import { spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
@@ -19,15 +19,20 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const [, , home, id, mode] = process.argv;
-const live = mode === "chrome";
 if (process.platform !== "linux" || Number.parseInt(process.versions.node, 10) < 22 || !/^[0-9a-f]{24}$/.test(id))
   process.exit(2);
 process.umask(0o077);
 const mailbox = join(home, `.nix-browser-${id}`);
 const owned = [];
-const state = { seq: 0, frame: 0, url: "", error: "" };
+let live;
+try {
+  live = mode === "web" && useChrome(home);
+} catch {
+  process.exit(6);
+}
+const state = { live, seq: 0, frame: 0, url: "", error: "" };
 let chrome, session, origin, target, main, lastFrame, closing, viewport, recovery;
-let policy, socket, creating, connecting;
+let socket, creating, connecting;
 let heartbeat = Date.now();
 const pending = new Map();
 const acks = [];
@@ -106,7 +111,7 @@ function allowed(value) {
   try {
     const url = new URL(value);
     if (!/^https?:\/\/[^/?#@\\]+(?:[/?#]|$)/i.test(value) || url.username || url.password) return false;
-    if (live) return webHost(url.hostname) && policy.origins.has(url.origin);
+    if (live) return url.protocol === "https:" && webHost(url.hostname) && !url.port;
     if (origin) return url.origin === origin;
     return webHost(url.hostname) && (!url.port || url.port === "80" || url.port === "443");
   } catch {
@@ -328,7 +333,7 @@ async function resize({ width, height }) {
 async function startLive(value, size) {
   if (!allowed(value)) return stop(7);
   const deadline = setTimeout(() => stop(5), 45000);
-  socket = connectChrome(policy.userDataDir, receive, () => stop(5));
+  socket = connectChrome(receive, () => stop(5));
   await once(socket, "open");
   if (closing || readFileSync(join(mailbox, "stop"), "utf8")) return stop(0);
   // Use only the default context of the approved browser, never attach
@@ -460,7 +465,6 @@ async function poll() {
 
 if (live) {
   try {
-    policy = chromePolicy(home);
     liveMailbox(mailbox, owned);
   } catch {
     process.exit(6);

@@ -100,7 +100,7 @@ function harness(chrome = false) {
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
-  const state = { seq: 0, frame: 1, size, url: "http://localhost:3000/" };
+  const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
     exit: (result: { code: number }) => void;
@@ -185,12 +185,7 @@ function harness(chrome = false) {
         exit = resolve;
       });
     },
-    readTextFile: async (path: string) =>
-      path.endsWith("/browser-chrome.json")
-        ? chrome
-          ? JSON.stringify({ userDataDir: "/synthetic/profile", origins: ["https://site.test"] })
-          : null
-        : JSON.stringify(state),
+    readTextFile: async () => JSON.stringify(state),
     writeTextFile: async (path: string, text: string, expected: string) => {
       expect(expected).toBe("");
       writes.push([path, text]);
@@ -312,31 +307,23 @@ test("explicit Go reuses web history but never the same session for localhost", 
   await h.view.close();
 });
 
-test("personal Chrome needs configuration, an explicit action and an exact HTTPS origin", async () => {
-  const off = harness();
-  off.view.input.set_value("site.test");
-  off.view.open(off.cx, true);
-  expect(off.calls).toHaveLength(0);
+test("ordinary Go uses the live session for web navigation but never for local previews", async () => {
   const h = harness(true);
-  await Bun.sleep(0);
   h.move("right");
   h.move("right");
-  expect(h.view.selected).toBe("chrome");
-  for (const address of ["localhost:8000", "http://site.test", "site.test.evil.com", "www.site.test"]) {
-    h.view.input.set_value(address);
-    h.move("pick");
-  }
+  expect(h.view.selected).toBe("go");
   expect(h.calls).toHaveLength(0);
   h.view.input.set_value("site.test/inbox");
   h.state.url = "https://site.test/inbox";
   h.move("pick");
   await Bun.sleep(0);
-  expect(h.calls[0][1].at(-1)).toBe("chrome");
+  expect((h.calls[0][1] as string[]).at(-1)).toBe("web");
+  expect(h.view.session.live).toBe(true);
   expect(JSON.stringify(h.calls)).not.toContain("inbox");
   expect(h.writes[0][1]).toContain("https://site.test/inbox");
-  h.view.input.set_value("unapproved.test");
+  h.view.input.set_value("another.test");
   h.view.open(h.cx);
-  expect(h.view.session.events).toEqual([]);
+  expect(h.view.session.events).toEqual([{ action: "open", data: "https://another.test" }]);
   expect(h.calls).toHaveLength(1);
   h.space.id = "another";
   h.wake();
@@ -344,9 +331,9 @@ test("personal Chrome needs configuration, an explicit action and an exact HTTPS
   expect(h.view.session).toBeNull();
   expect(h.view.input.value()).toBe("");
   expect(h.writes.at(-1)?.[0]).toEndWith("/stop");
-  h.view.input.set_value("site.test");
+  h.view.input.set_value("localhost:3000");
   h.view.open(h.cx);
-  expect(h.calls[1][1]).not.toContain("chrome");
+  expect((h.calls[1][1] as string[]).at(-1)).toBe("local");
   await h.view.close();
 });
 
@@ -425,26 +412,24 @@ test("missing local runtime is actionable and does not retry", async () => {
 
 // Explicit opt-in only: exercise the private CDP pipe using synthetic pages,
 // no app, display, user profile, agent, or inherited browser environment.
-function helper(preload = "", profile?: string) {
+function helper(preload = "", profile?: string, mode = "web") {
   const home = mkdtempSync(join(tmpdir(), "browser-test-"));
   const id = randomBytes(12).toString("hex");
   const box = join(home, `.nix-browser-${id}`);
   mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
   const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`] : [];
-  if (profile)
-    writeFileSync(
-      join(home, "browser-chrome.json"),
-      JSON.stringify({ userDataDir: profile, origins: ["https://site.test"] }),
-    );
-  const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id, ...(profile ? ["chrome"] : [])], {
-    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home },
+  if (profile) writeFileSync(join(home, "settings.json"), JSON.stringify({ browser_use_chrome: true }));
+  const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id, mode], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CHROME_USER_DATA_DIR: profile },
     cwd: home,
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
   });
   let seq = 0;
-  async function wait(ok: (s: { frame: number; url: string; size: typeof size; error: string }) => boolean) {
+  async function wait(
+    ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
+  ) {
     for (let i = 0; i < 160; i++) {
       if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
       if (existsSync(join(box, "state"))) {
@@ -462,7 +447,7 @@ function helper(preload = "", profile?: string) {
     try {
       if (!code && child.exitCode == null) writeFileSync(join(box, "stop"), "1");
       expect(await child.exited).toBe(code);
-      expect(readdirSync(home).sort()).toEqual(profile ? ["browser-chrome.json", "mods"] : ["mods"]);
+      expect(readdirSync(home).sort()).toEqual(profile ? ["mods", "settings.json"] : ["mods"]);
       expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
     } finally {
       if (child.exitCode == null) child.kill();
@@ -474,7 +459,7 @@ function helper(preload = "", profile?: string) {
 }
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
-  "live Chrome refuses unapproved URLs and malformed endpoints without a fallback",
+  "live Chrome skips local previews, rejects unsafe URLs and never retries a denial",
   async () => {
     const profile = mkdtempSync(join(tmpdir(), "chrome-endpoint-"));
     const requests: string[] = [];
@@ -487,9 +472,13 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       },
     });
     try {
+      const local = helper("", profile, "local");
+      expect((await local.wait(() => true)).live).toBe(false);
+      await local.close();
       writeFileSync(join(profile, "DevToolsActivePort"), "9222\n//example.test");
       for (const [url, code] of [
-        ["https://site.test.evil.com", 7],
+        ["https://user@site.test/", 7],
+        ["http://localhost:3000/", 7],
         ["https://site.test", 5],
       ] as const) {
         const h = helper("", profile);
@@ -603,14 +592,12 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
           { action: "key", data: panel.keyEvent(key, false) },
         );
         await h.wait((s) => s.url.endsWith("#j"));
+        h.send({ action: "open", data: "https://site.test/leave" });
+        await h.wait((s) => s.live && s.url.startsWith("https://outside.test/"));
       } finally {
         await h.close();
       }
       expect(existsSync(ram)).toBe(false);
-      const redirected = helper(preload, profile);
-      await redirected.wait(() => true);
-      redirected.send({ action: "open", data: "https://site.test/leave" });
-      await redirected.close(7);
       const pages = async () =>
         (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json())
           .filter((t: { type: string }) => t.type === "page")

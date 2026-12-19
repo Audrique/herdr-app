@@ -399,8 +399,8 @@ include secrets.
 **Browser (Linux).** If missing, enable Browser in Welcome. In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the
 address in Whistle, then **i** or **Enter** to type. Enter `github.com`
-and press **Enter** or click **Go** to open `https://github.com`. Only Go
-starts `google-chrome` through `node` (22 or later); both must be on PATH.
+and press **Enter** or click **Go** to open `https://github.com`. Browser
+needs `node` (22 or later) and `google-chrome` on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
 **h/l** moves between controls, **j** selects the loaded page and **k**
@@ -409,7 +409,8 @@ or **i** on the address or page to enter TYPE. Clicking either also enters
 TYPE. In Normal, **Ctrl+U/D** scrolls the loaded page by half a screen.
 While interacting with the page, **Ctrl+L** edits the address and **Ctrl+R** reloads.
 
-**Disposable Go (default).** Public sites share history in a temporary profile. Use HTTP or HTTPS on
+**Temporary profile (default).** Public sites share history in a temporary
+profile. Use HTTP or HTTPS on
 ports 80 or 443 with a public IPv4 DNS name. For local work, use a trusted
 address like `localhost:3000` with an explicit port. Switching between web
 and local, or changing local origin, starts fresh. A local page can only
@@ -417,38 +418,24 @@ load its own origin. Closing, hiding, switching sessions or reaching nine
 minutes discards the profile. Don't sign in or enter secrets. Downloads,
 pop-ups and some embedded content won't work.
 
-**Optional: use your signed-in Chrome (Linux, Chrome 144+).** This grants
-[browser-wide debugging access](security.md#connecting-your-own-chrome),
-not just permission to view one page. Enable only on a trusted machine.
-Create `browser-chrome.json` in the app home, or use Home Manager:
+**Use your signed-in Chrome (Linux, Chrome 144+).**
 
-```nix
-{ config, ... }: {
-  xdg.configFile."herdr-app/browser-chrome.json".text = builtins.toJSON {
-    userDataDir = "${config.xdg.configHome}/google-chrome";
-    origins = [ "https://mail.google.com" "https://github.com" "https://www.youtube.com" ];
-  };
-}
-```
+1. In Herdr, turn on **Settings → Privacy → Use my Chrome session**.
+2. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
+   Chrome controls the [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
+   This grants [browser-wide access](security.md#connecting-your-own-chrome).
+3. Type `mail.google.com` in Browser, press **Enter** as usual and approve
+   in Chrome. The **Live Chrome** footer means you're using your real profile.
 
-Use the absolute Chrome user data directory (parent of `Default`, not the
-profile subfolder) and exact lowercase HTTPS origins, without paths, trailing
-slashes or wildcards. Include only sites you trust. Restart Herdr after
-changing this file. Remove it and restart to hide the Chrome action.
+HTTPS websites and redirects share a new tab in a separate Chrome window.
+Keep that window open. Chrome chooses the profile. Local previews always
+stay disposable. A denied connection won't fall back to another profile.
+Use **×** to disconnect; hiding Browser, switching sessions or reaching nine
+minutes also ends the connection.
 
-1. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
-   Don't add debugging launch flags. Chrome controls this setting and its
-   [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session);
-   Home Manager only declares Herdr's opt-in and site list.
-2. In Browser, type `mail.google.com` and click **Chrome** instead of pressing
-   Enter. Keyboard: **Esc**, **l l**, **Enter** from the address editor.
-   Approve in Chrome. Herdr opens its own tab in a new Chrome window and
-   displays that page in the panel. Keep that window open. The browser
-   chooses the profile; Herdr cannot select a specific Chrome account.
-3. While the footer says **Live Chrome**, Enter and **Go** use the connected
-   tab. Use **×** to return to disposable browsing. Closing or hiding the
-   panel, switching sessions or reaching nine minutes also disconnects.
-   A denied connection never falls back to another profile.
+The toggle is `"browser_use_chrome": true` in Herdr's existing `settings.json`.
+Changes apply to the next Browser session. No additional file, site list or
+restart is needed.
 
 **Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
 utility handles scrolling. Lists and the frame never scroll a pane behind them.

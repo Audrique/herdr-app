@@ -1,18 +1,17 @@
-// Only for an explicit Chrome action. No profile discovery, browser launch,
+// Only for an opted-in web session. No profile scanning, browser launch,
 // tab enumeration, credential access, or saved debugging authorizations.
 import { lstatSync, mkdtempSync, readFileSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-export function chromePolicy(home) {
-  const { userDataDir, origins } = JSON.parse(readFileSync(join(home, "browser-chrome.json"), "utf8"));
-  if (!isAbsolute(userDataDir) || !Array.isArray(origins) || !origins.length || origins.length > 128)
-    throw new Error("Invalid Chrome configuration");
-  for (const value of origins) {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.port || url.origin !== value || !/\.[a-z]{2,}$/.test(url.hostname))
-      throw new Error("Expected an exact HTTPS origin");
+// Read once per new web session, never while rendering or on each frame.
+// A settings edit must not switch the profile underneath an active page.
+export function useChrome(home) {
+  try {
+    return JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).browser_use_chrome === true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
   }
-  return { userDataDir, origins: new Set(origins) };
 }
 
 // AppAssets follows links, but fs/promises is confined to the app directory.
@@ -27,7 +26,9 @@ export function liveMailbox(path, owned) {
   owned.unshift(path);
 }
 
-export function connectChrome(userDataDir, receive, disconnected) {
+export function connectChrome(receive, disconnected) {
+  const userDataDir = process.env.CHROME_USER_DATA_DIR;
+  if (!isAbsolute(userDataDir)) throw new Error("Invalid Chrome data directory");
   const file = join(userDataDir, "DevToolsActivePort");
   const info = lstatSync(file);
   if (!info.isFile() || info.uid !== process.getuid() || info.size > 256) throw new Error("Invalid Chrome endpoint");

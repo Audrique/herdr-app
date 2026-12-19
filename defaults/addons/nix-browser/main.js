@@ -11,7 +11,7 @@ const dependencies = "Preview needs Node.js 22+ and google-chrome on PATH. Nothi
 const failed = "Preview stopped. Check that sandboxed headless Chrome can run, then try again.";
 const chromeDenied =
   "Chrome unavailable. Enable chrome://inspect/#remote-debugging and approve the connection in Chrome.";
-const chromeOrigin = "Chrome requires an approved HTTPS origin in browser-chrome.json.";
+const chromeAddress = "Your Chrome session requires an HTTPS website. Local previews use a temporary profile.";
 
 // A live mailbox is a link to private tmpfs. Never create missing files:
 // after teardown even a late write must not land under the app home.
@@ -70,19 +70,6 @@ export default class Browser extends View {
     });
     this.input.on("submit", (_e, cx) => this.open(cx));
     this.nav = new Utility("browser", cx, (key, cx) => this.navigate(key, cx));
-    if (!checking() && window()?.platform === "linux")
-      cx.spawn(async (cx) => {
-        try {
-          const text = await readTextFile(`${appHome()}/browser-chrome.json`);
-          if (!text) return;
-          const { origins, userDataDir } = JSON.parse(text);
-          if (!Array.isArray(origins) || !origins.length || !userDataDir) return;
-          this.chromeOrigins = origins;
-          cx.notify();
-        } catch {
-          // Absent or malformed opt-in never changes disposable Go.
-        }
-      });
   }
 
   navigate(key, cx) {
@@ -106,7 +93,6 @@ export default class Browser extends View {
     if (this.session?.url) toolbar.unshift("back", "forward");
     if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
     if (this.session) toolbar.push("stop");
-    else if (this.chromeOrigins) toolbar.push("chrome");
     const index = toolbar.indexOf(this.selected);
     if (key === "first" || (key === "up" && this.selected === "page")) this.selected = "address";
     else if ((key === "down" || key === "last") && this.session?.frame) this.selected = "page";
@@ -117,7 +103,6 @@ export default class Browser extends View {
       else if (this.selected === "address") this.edit();
       else if (key === "type") return;
       else if (this.selected === "go") this.open(cx);
-      else if (this.selected === "chrome" && index >= 0) this.open(cx, true);
       else if (this.selected === "stop") this.stop(cx);
       else if (index >= 0) this.queue(this.selected);
     }
@@ -141,18 +126,12 @@ export default class Browser extends View {
     cx.notify();
   }
 
-  open(cx, live = !!this.session?.live) {
+  open(cx) {
     const owner = context();
-    if (!owner || !this.size || (this.session && (this.session.owner !== owner || live !== this.session.live))) return;
+    if (!owner || !this.size || (this.session && this.session.owner !== owner)) return;
     const url = address(this.input.value());
     if (!url) {
       this.warning = "Enter a web address or localhost with a port. No credentials.";
-      cx.notify();
-      return;
-    }
-    const httpsOrigin = /^https:\/\/[^/?#]+/.exec(url)?.[0]?.replace(/:443$/, "");
-    if (live && (!httpsOrigin || !this.chromeOrigins?.includes(httpsOrigin))) {
-      this.warning = chromeOrigin;
       cx.notify();
       return;
     }
@@ -171,7 +150,6 @@ export default class Browser extends View {
     const s = {
       owner,
       origin,
-      live,
       id,
       dir: `${appHome()}/.nix-browser-${id}`,
       events: [{ action: "open", data: url }],
@@ -185,25 +163,25 @@ export default class Browser extends View {
       if (context() !== owner) return this.stop(cx);
       let message = dependencies;
       try {
-        // Static shell program only to retain PATH without passing through
-        // NODE_OPTIONS, display, app/Core, proxy, auth or agent variables.
+        // Pass only PATH and Chrome's Linux data root. No URL, profile
+        // contents, NODE_OPTIONS, display, proxy, auth or agent variables.
         const result = await exec(
           "/bin/sh",
           [
             "-c",
-            'exec env -i PATH="$PATH" node "$@"',
+            'exec env -i PATH="$PATH" CHROME_USER_DATA_DIR="${CHROME_USER_DATA_DIR:-${CHROME_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}/google-chrome}" node "$@"',
             "nix-browser",
             `${appHome()}/mods/nix-browser/preview.mjs`,
             appHome(),
             id,
-            ...(live ? ["chrome"] : []),
+            origin === "web" ? "web" : "local",
           ],
           { cwd: "/", timeout: 600000 },
         );
         if (result.code === 4) message = "Preview expired. Start a fresh session.";
-        else if (live && result.code === 6) message = "Check browser-chrome.json and /dev/shm (tmpfs required).";
-        else if (live && result.code === 7) message = chromeOrigin;
-        else if (![2, 126, 127].includes(result.code)) message = live ? chromeDenied : failed;
+        else if (result.code === 6) message = "Check Herdr settings.json and /dev/shm (tmpfs required for Chrome).";
+        else if (result.code === 7) message = chromeAddress;
+        else if (![2, 126, 127].includes(result.code)) message = s.live || result.code === 5 ? chromeDenied : failed;
       } catch {
         /* Missing runtime. Never echo helper diagnostics into the UI. */
       }
@@ -220,6 +198,7 @@ export default class Browser extends View {
           if (this.session !== s) return;
           if (text && context() === owner) {
             const state = JSON.parse(text);
+            s.live = state.live === true;
             if (state.seq === s.seq && (s.events.length || Date.now() >= s.renew)) {
               const batch = { seq: ++s.seq, events: s.events.splice(0), size: this.size };
               s.renew = Date.now() + 1000;
@@ -231,7 +210,7 @@ export default class Browser extends View {
               const first = !s.frame && state.frame;
               if (state.frame !== s.frame) s.previous = s.frame;
               s.frame = state.frame;
-              if (live && first && (state.size.width !== this.size.width || state.size.height !== this.size.height))
+              if (s.live && first && (state.size.width !== this.size.width || state.size.height !== this.size.height))
                 this.queue("resize", this.size);
               s.size = state.size;
               s.url = state.url;
@@ -242,7 +221,7 @@ export default class Browser extends View {
           await cx.sleep(55);
         }
       } catch {
-        if (this.session === s) this.stop(cx, live ? chromeDenied : failed);
+        if (this.session === s) this.stop(cx, s.live ? chromeDenied : failed);
       }
     });
   }
@@ -350,17 +329,7 @@ export default class Browser extends View {
           "address",
         ),
       )
-      .child(control("go", "Go", s?.live ? "Open in connected Chrome" : "Open disposable preview", available && go))
-      .when(!!this.chromeOrigins && !s, (el) =>
-        el.child(
-          control(
-            "chrome",
-            "Chrome",
-            "Request access to your running Chrome profile",
-            available && ((cx) => this.open(cx, true)),
-          ),
-        ),
-      )
+      .child(control("go", "Go", "Open address", available && go))
       .when(!!s, (el) =>
         el.child(
           control("stop", "×", s?.live ? "Disconnect and close this Chrome tab" : "End disposable session", (cx) =>
@@ -420,14 +389,13 @@ export default class Browser extends View {
                         : "Enter a site like github.com or a local address like localhost:3000. Press Enter to open.",
                   ),
               )
-              .when(!s?.live, (el) =>
-                el.child(div().text_color(t.dim).child("Go: temporary profile · 9 min max · Do not sign in")),
-              )
-              .when(!!this.chromeOrigins && !s, (el) =>
+              .when(!s, (el) =>
                 el.child(
                   div()
-                    .text_color(t.ansi3)
-                    .child("Chrome: real profile · browser-wide permission · approved sites only"),
+                    .text_color(t.dim)
+                    .child(
+                      "To use your Chrome sign-ins, turn on Use my Chrome session in Settings → Privacy. Local previews stay separate.",
+                    ),
                 ),
               ),
           ),

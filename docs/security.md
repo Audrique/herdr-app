@@ -42,17 +42,17 @@ Remote connections use SSH through the core.
 
 ## Connecting your own Chrome
 
-Browser's default **Go** uses a disposable, isolated profile. The optional
-[Chrome button](desktop.md#main-view) is different: approving a connection
+Browser uses a disposable profile by default. With [Use my Chrome session](desktop.md#main-view)
+enabled in Settings → Privacy, approving a connection
 allows browser-wide debugging. The shipped helper requests a new tab, sends
 page and input commands only there, and asks Chrome to close just that tab
 on disconnect. It doesn't enumerate tabs, import cookies or save permission
 tokens. The permission itself is broader. Only approve a connection you just
 requested. Disable remote debugging in Chrome when not needed.
 
-The site list checks addresses and top-level page commits, not network
-requests. A redirect can reach a site before the helper disconnects. Frames,
-subresources, pop-ups, downloads, history, extensions and sign-ins use your
+The connected tab can navigate between HTTPS websites without a site list.
+It isn't a network sandbox. Frames, subresources, pop-ups, downloads,
+history, extensions and sign-ins use your
 normal Chrome settings. New tabs opened by websites aren't managed by Herdr.
 A lost connection or crash can leave a tab open. Check Chrome if this happens.
 

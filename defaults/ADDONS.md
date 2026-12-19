@@ -103,7 +103,7 @@ They share key normalization and local mode handling, not a blanket submit.
 path there and retain only the last six. GPUI caches images by path; reusing
 filenames under `mods/` can briefly show an older frame before Desktop
 processes file changes. Only the Node helper owns Chrome's debugging pipes.
-For **Go**, keep the watchdog and disposable profile. Each helper handles
+Keep the watchdog and default disposable profile. Each helper handles
 public web **or** one explicit loopback origin.
 Web traffic uses an ephemeral loopback SOCKS listener, not a control port.
 Only approved names and ports can connect; resolve at connection time and
@@ -111,8 +111,9 @@ check every IPv4 answer before dialing a numeric address. Other local clients
 could reach the same approved destinations. This isn't OS network isolation.
 Never inherit a personal profile or credentials in Go.
 
-Only the separate **Chrome** action may use `browser-chrome.json` to request
-an interactive connection. Keep site checks in the helper, not just the View.
+On explicit Go the helper reads `browser_use_chrome` from `settings.json`
+once per web session. Local previews bypass this opt-in. The live transport
+uses Chrome's Linux data root and interactive approval, not a site list.
 Never run discovery or browser-wide cleanup on that transport: the disposable
 helper closes unexpected tabs, which would destroy unrelated user work. Use
 only the new target ID, private tmpfs for live frames and input, and fail

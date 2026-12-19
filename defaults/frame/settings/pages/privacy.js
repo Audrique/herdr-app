@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { telemetry } from "herdr";
+import { telemetry, window } from "herdr";
 
 import { MONO } from "../ui.js";
 
@@ -26,43 +26,108 @@ export const privacyPage = {
           .border_1()
           .border_color(t.subtleBorder)
           .bg(t.rail)
-          .children(lines.map((l) => div().font_family(MONO).text_size(12).line_height("17px").text_color(t.muted).child(l || " "))),
+          .children(
+            lines.map((l) =>
+              div()
+                .font_family(MONO)
+                .text_size(12)
+                .line_height("17px")
+                .text_color(t.muted)
+                .child(l || " "),
+            ),
+          ),
       );
   },
 
   privacy(t) {
+    if (window()?.platform !== "linux") return this.usageData(t);
+    const connected = this.person.browser_use_chrome === true;
+    return v_flex()
+      .w_full()
+      .gap(14)
+      .child(
+        this.group(t, "Browser", [
+          this.row(
+            t,
+            "Use my Chrome session",
+            "Use your sign-ins for the next Browser session. Enable remote debugging at chrome://inspect/#remote-debugging. Chrome asks for browser-wide access. Local previews stay separate.",
+            this.toggle(t, "st-browser-use-chrome", connected, (_e, cx) =>
+              this.change(
+                (p) => {
+                  if (connected) delete p.browser_use_chrome;
+                  else p.browser_use_chrome = true;
+                },
+                cx,
+                "browser_use_chrome",
+              ),
+            ),
+            "browser_use_chrome",
+          ),
+        ]),
+      )
+      .child(this.usageData(t));
+  },
+
+  usageData(t) {
     const s = telemetry();
     const on = s ? s.setting : this.person.telemetry !== false;
     const at = (secs) => new Date(secs * 1000).toLocaleString();
     const why = s?.off_because ? `Off for now: ${s.off_because} is set where Herdr started.` : null;
     const rows = [
       this.row(
-          t,
-          "Share anonymous usage data",
-          why ?? "Once a day: which agents and features you use, how many spaces and tabs, your system and Herdr's version. Never what's in your terminals, never names of files, folders or projects.",
-          this.toggle(t, "st-telemetry", on, (_e, cx) =>
-            this.change((p) => {
+        t,
+        "Share anonymous usage data",
+        why ??
+          "Once a day: which agents and features you use, how many spaces and tabs, your system and Herdr's version. Never what's in your terminals, never names of files, folders or projects.",
+        this.toggle(t, "st-telemetry", on, (_e, cx) =>
+          this.change(
+            (p) => {
               if (on) p.telemetry = false;
               else delete p.telemetry;
-            }, cx, "telemetry"),
+            },
+            cx,
+            "telemetry",
           ),
-          "telemetry",
+        ),
+        "telemetry",
       ),
       this.row(
-          t,
-          "What we send",
-          s && !s.sends ? "This build never sends: it's built from source. You can still see what a release would send." : "Exactly what leaves your computer, word for word.",
-          this.button(t, "st-telemetry-show", this.showData ? "Hide" : "Show", (_e, cx) => {
-            this.showData = !this.showData;
-            cx.notify();
-          }),
+        t,
+        "What we send",
+        s && !s.sends
+          ? "This build never sends: it's built from source. You can still see what a release would send."
+          : "Exactly what leaves your computer, word for word.",
+        this.button(t, "st-telemetry-show", this.showData ? "Hide" : "Show", (_e, cx) => {
+          this.showData = !this.showData;
+          cx.notify();
+        }),
       ),
     ];
     if (!this.showData) return this.group(t, "Usage data", rows);
     if (!s?.enabled) return this.group(t, "Usage data", rows, "Nothing is collected or sent while it's off.");
-    rows.push(...s.queued.map((r, i) => this.report(t, `st-tq-${i}`, `Waiting to send: ${r.day}`, "Sent as is, soon.", r)));
-    if (s.draft) rows.push(this.report(t, "st-td", "Today so far", "A draft: it changes until the day ends (UTC), then goes out once.", s.draft));
-    if (s.last_sent) rows.push(this.report(t, "st-tl", `Last sent: ${s.last_sent.report.day}`, `Sent ${at(s.last_sent.at)}.`, s.last_sent.report));
+    rows.push(
+      ...s.queued.map((r, i) => this.report(t, `st-tq-${i}`, `Waiting to send: ${r.day}`, "Sent as is, soon.", r)),
+    );
+    if (s.draft)
+      rows.push(
+        this.report(
+          t,
+          "st-td",
+          "Today so far",
+          "A draft: it changes until the day ends (UTC), then goes out once.",
+          s.draft,
+        ),
+      );
+    if (s.last_sent)
+      rows.push(
+        this.report(
+          t,
+          "st-tl",
+          `Last sent: ${s.last_sent.report.day}`,
+          `Sent ${at(s.last_sent.at)}.`,
+          s.last_sent.report,
+        ),
+      );
     return this.group(t, "Usage data", rows);
   },
 };

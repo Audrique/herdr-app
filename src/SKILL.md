@@ -250,7 +250,7 @@ those files or the generated guide. The app rewrites them on start.
   for buttons and `i` on the address or page to type.
   Linux Browser supports public sites and isolated loopback previews. It's
   not a browser automation endpoint. Don't use it for credentials. The
-  optional Chrome action uses a real signed-in profile. Leave connection
+  optional Use my Chrome session setting uses a real profile. Leave connection
   requests and browser-wide approval to the person at the keyboard.
 - `U p` opens PRs. Activate Load pull requests for a local github.com
   origin using `gh`. After creating a PR, report its URL from your own
