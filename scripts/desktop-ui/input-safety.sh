@@ -61,7 +61,10 @@ test_input_safety() {
   key Escape Escape
   click 1080 27
   resize 520 520
-  key shift+u c p
+  key shift+u c
+  # Opening is asynchronous and selects the panel when it completes.
+  await shared_state '.whistle.field == "panel"'
+  key p
   await whistle_pane "$left"
   shot narrow-whistle
   key i

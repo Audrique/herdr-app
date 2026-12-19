@@ -34,18 +34,46 @@ GH
   key shift+u p
   field() { await shared_state ".whistle | .mode == \"whistle\" and .field == \"$1\" and (.onTerminal | not)"; }
   typing() { await shared_state '.whistle | .mode == "type" and .utilityInput == "prs" and (.onTerminal | not)'; }
+  # The shell can publish focus before the next GPUI paint. Wait for the
+  # expected outline in the actual frame, including on software Vulkan.
+  # Name, vertical search range, minimum edge length, optional panel
+  # bounds and minimum distance between the top and bottom edges.
+  outlined() {
+    shot "$1"
+    python3 - "$evidence/$1.png" "$root/outline-colors.json" "${@:2}" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
+top, bottom, length, *bounds = map(int, sys.argv[3:])
+left, width, height = bounds or (905, 1280, 0)
+edges = [y for y in range(top, bottom) if color * length in rgb[(width*y+left)*3:width*(y+1)*3]]
+sys.exit(not edges or edges[-1] - edges[0] < height)
+PY
+  }
   field panel
-  shot prs-frame
+  await outlined prs-frame 755 770 200
   key Return
   field prs
   key k k
-  shot prs-ready
+  await outlined prs-ready 80 155 200 905 1280 48
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   key Return
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
   shot empty
-  ! stored Branch
+  if stored Branch; then return 1; fi
+  # The link form owns TYPE. Back via arrows and a click must not run gh.
+  key Return
+  typing
+  text hjklx
+  key Escape
+  field prs
+  key Up
+  await outlined link-back 46 80 20
+  click 933 62
+  await outlined empty-return 145 185 200
+  [[ ! -e $HOME/views && ! -e $HOME/links ]]
   core label "$terminal" herdr.pr.42=https://github.com/example/project/pull/42 >/dev/null
   await stored Reported
   [[ ! -e $HOME/views ]]
@@ -60,32 +88,59 @@ GH
   await test -f "$HOME/views"
   sleep .5
   key g g
-  shot prs
+  await outlined prs 110 150 200
   key Return
   files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
   await files_verified 3
   sleep .5
-  shot detail
+  await outlined detail 230 280 110
+  key Left
+  await outlined overview 235 290 110 905 1280 32
+  key shift+g k k k Return
+  await outlined comments 110 150 200
+  key g g
+  await outlined comments-back 46 80 20
+  key Return
   key Left Right Return
   await files_verified 4
   sleep .4
-  shot changes
-  key Return
+  await outlined changes 270 330 200
+  click 988 261 # Overview
+  await outlined pointer-overview 230 280 110
+  click 1160 261 # Changes
+  await outlined pointer-changes 270 330 200
+  # The same selected file survives stacking the panel and restoring it.
+  resize 520 640
+  await outlined stacked-changes 330 610 200 269 520 48
+  resize 1280 800
+  await outlined changes-restored 270 330 200
+  click 1000 315
   sleep .3
-  shot patch
+  await outlined patch 705 749 200
   key k k
-  shot patch-back
+  await outlined patch-back 46 80 20
   key Return
   sleep .2
   key Return
   sleep .2
   field prs
+  await outlined patch-return 705 749 200
   key Down j j j Return
-  sleep .3
-  shot thread
-  key g g Return
-  sleep .2
-  key l h ctrl+d ctrl+u shift+g j j k k k k i
+  sleep .5
+  await outlined thread 140 155 200
+  key g g
+  await outlined thread-back 46 80 20
+  key Return
+  await outlined patch-thread 705 749 200
+  action layout.resize --id panel --px 584 >/dev/null
+  await outlined wide 705 749 500 685 1280 0
+  action layout.resize --id panel --px 368 >/dev/null
+  await outlined restored 705 749 320
+  # Page up lands on the hunk. One more k reaches Back. From the
+  # first row, page down clamps to the last line even past the edge.
+  key l h ctrl+u k
+  await outlined page-back 46 80 20
+  key Down ctrl+d j j k k k k i
   typing
   text reviewnote
   await stored reviewnote
@@ -104,17 +159,48 @@ GH
   shot draft
   key Escape
   field prs
+  key g g
+  await outlined edit-back 46 80 20
+  key Return
+  await outlined patch-draft 705 749 200
+  key Escape
+  await outlined file-return 270 330 200
+  key g g
+  await outlined changes-back 46 80 20
+  key Return
+  # Open the agent picker, then leave without starting a program.
+  key shift+g k k Return
+  await outlined agents 110 155 200
+  key g g
+  await outlined agents-back 46 80 20
+  key Return
+  key k Return
+  typing
+  key Escape
+  field prs
   key j Return
-  sleep .3
-  shot confirm
+  await outlined confirm 110 155 200
+  key g g
+  await outlined confirm-back 46 80 20
+  [[ ! -f $HOME/posts ]]
+  key Return
+  await outlined edit-return 305 357 200
+  key Return
+  await outlined confirm-again 110 155 200
   [[ ! -f $HOME/posts ]]
   key j Return
   await test -f "$HOME/posts"
   sleep .4
   key p
   await whistle_pane "$left"
-  key l Return
+  key l
+  field panel
+  key Return
   field prs
+  key g g
+  await outlined reentered-back 46 80 20
+  key Return
+  await outlined reentered-list 110 250 200 905 1280 85
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]

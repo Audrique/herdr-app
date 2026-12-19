@@ -400,15 +400,21 @@ press **k** above the first row or **gg** to select **Back**, then
 **Enter** to return. **Esc** returns directly.
 
 Press **i** on a PR or click a diff line to draft a comment. **Esc** or
-**Ctrl+Space** leaves the editor; **Done** returns without posting. Drafts
+**Ctrl+Space** leaves the editor. **Done** returns without posting. Drafts
 are stored as plain text in the mod's local storage by session, repository
 and PR. Reopen a draft on the PR page to edit, discard or post it.
 **Post to GitHub** asks for confirmation and publishes only that comment.
 A changed diff needs a new line selection. **Send to a new agent** lets you
 choose an installed agent and starts a tab in the current folder with the PR
 URL, revision and all nonempty local notes for that PR. It keeps your drafts
-and doesn't publish them. Notes are passed as process arguments; don't
-include secrets.
+and doesn't publish them. Notes are passed as process arguments, so leave
+out secrets.
+
+See the [session list](images/prs/session.png), [Overview](images/prs/overview.png),
+[Changes](images/prs/changes.png), [line diff](images/prs/diff.png) and
+[review thread](images/prs/thread.png) in a sample session. Compare
+[a stacked file list](images/prs/stacked.png) and
+[a wider diff](images/prs/wide.png) when resizing the utility.
 
 **Browser (Linux).** If missing, enable Browser in Welcome. In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the

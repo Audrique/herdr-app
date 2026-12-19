@@ -47,7 +47,10 @@ test_utilities() {
   field panel
   key k
   field utilities
-  key l Return
+  key l
+  # The toolbar rejects a queued Enter for a different selected utility.
+  await shared_state '."nix-whistle.selected-utility" == "changes"'
+  key Return
   field panel
   key Return
   field changes
