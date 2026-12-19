@@ -269,6 +269,7 @@ Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space
 returns to Browser navigation, where Ctrl+U/D scrolls the loaded page.
 Go launches local `node` (22+) and `google-chrome` with a temporary profile.
+Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
 Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
 machines. Hiding Browser discards the session. `sheet-pane` draws pane headers. There is no

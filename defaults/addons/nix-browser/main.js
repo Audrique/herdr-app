@@ -334,12 +334,9 @@ export default class Browser extends View {
           .on_mouse_move((e, cx) => this.mouse("mouseMoved", e, cx))
           .on_scroll_wheel((e, cx) => this.mouse("mouseWheel", e, cx))
           .children(
-            [s.previous, s.frame].filter(Boolean).map((n) =>
-              image(`mods/nix-browser-frames-${s.id}/${n % 6}.jpg`)
-                .absolute()
-                .inset_0()
-                .size_full(),
-            ),
+            [s.previous, s.frame]
+              .filter(Boolean)
+              .map((n) => image(`.nix-browser-${s.id}/${n}.jpg`).absolute().inset_0().size_full()),
           ),
       )
       .when(!s?.frame, (el) =>
