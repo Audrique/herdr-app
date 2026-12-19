@@ -278,6 +278,9 @@ view and mode.
   while filtering; editing the query reveals matching rows again without
   changing the unfiltered fold. In terminal search, **j/k** step through matches and
   **h/l** move between the query, arrows and close button.
+- The palette and context menus keep your choice as new commands arrive.
+  If a selected agent disappears from **New**, move to another row before
+  pressing **Enter**. Switching sessions closes **New**.
 - **r** has no Resize target in these dialogs. A pane or sidebar in Resize
   stays put behind the dialog, then resumes in Resize when it closes.
 

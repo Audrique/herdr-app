@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 
 // Run the actual views and bindings. Track keyboard ownership independently
 // from DialogKeys.typing so a stale native input focus can't pass unnoticed.
-function popup(name: "prompt" | "confirm" | "menu", managed = true, tab = "tab") {
+function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", managed = true, tab = "tab") {
   const calls: unknown[] = [];
+  const space = { id: "s", active: true, machine: null as string | null };
   type Handler = (event: object, context: typeof cx) => void;
   const actions = new Map<string, Handler>();
   function action(name: string, event = {}) {
@@ -17,6 +18,7 @@ function popup(name: "prompt" | "confirm" | "menu", managed = true, tab = "tab")
   let stopped = false;
   const cx = {
     notify() {},
+    spawn() {}, // Supply delayed discoveries explicitly.
     stop_propagation() {
       stopped = true;
     },
@@ -58,13 +60,27 @@ function popup(name: "prompt" | "confirm" | "menu", managed = true, tab = "tab")
     h_flex: element,
     v_flex: element,
     svg: element,
+    image: element,
+    ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
     Input: { new: element },
     InputState: { new: () => input },
     dialogMode: () => ({}),
     renderDialogBadge: element,
     theme: () => ({}),
-    shared: (key: string) => (key === "layout" ? "main" : { sticky: managed, enabled: true }),
-    spaces: () => [],
+    shared: (key: string) =>
+      key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : null,
+    spaces: () => [space],
+    machines: () => [],
+    panes: () => [],
+    place: () => null,
+    DEFAULT_COLOR: "blue",
+    PALETTE: [
+      ["blue", "Blue"],
+      ["red", "Red"],
+    ],
+    markFill: () => "",
+    setShared: (key: string, value: unknown) => calls.push([key, value]),
+    openOverlay: (spec: object) => calls.push(["open", spec]),
     props: () => ({
       overlay: name,
       command: { name: "command", args: { id: 1 } },
@@ -81,17 +97,21 @@ function popup(name: "prompt" | "confirm" | "menu", managed = true, tab = "tab")
   const source =
     read("shared/dialog-keys").replace(/^export /gm, "") +
     "\n" +
-    read(`mods/${name}/main`).replace("export default class", "return class");
+    (name === "sheet-side"
+      ? `${read("mods/sheet-side/menus").replace(/^export /gm, "")}\nreturn SidebarMenu;`
+      : read(`mods/${name}/main`).replace("export default class", "return class"));
   const View = new Function(...Object.keys(host), source)(...Object.values(host));
-  const view = new View();
-  view.init({}, cx);
-  view.render();
+  const view = name === "sheet-side" ? new View({ menu: tab, space: "s" }, cx) : new View();
+  view.init?.({}, cx);
+  view.render({});
   return {
     calls,
     view,
+    space,
     focus: () => focus,
     retry: () => retry(),
     action,
+    hasAction: (name: string) => actions.has(name),
     element,
     key(key: string, extra = {}) {
       stopped = false;
@@ -134,7 +154,11 @@ test("prompt: layout actions and Tab leave native editing; only plain i on Name 
   ]);
 });
 
-test("prompt: native submit owns Enter; Escape, overlay.close and Cancel never submit", () => {
+test("ordinary popups leave overlay.close to the synchronous host action", () => {
+  for (const name of ["prompt", "confirm", "menu"] as const) expect(popup(name).hasAction("overlay.close")).toBe(false);
+});
+
+test("prompt: native submit owns Enter; Escape and Cancel never submit", () => {
   const p = popup("prompt");
   p.action("change");
   p.key("enter");
@@ -143,11 +167,10 @@ test("prompt: native submit owns Enter; Escape, overlay.close and Cancel never s
     ["close", "prompt"],
     ["command", { id: 1, name: "edited" }],
   ]);
-  for (const cancel of ["escape", "overlay.close", "enter"]) {
+  for (const cancel of ["escape", "enter"]) {
     const d = popup("prompt");
     if (cancel === "enter") d.action("dialog.next");
-    if (cancel === "overlay.close") d.action(cancel);
-    else d.key(cancel);
+    d.key(cancel);
     expect(d.calls).toEqual([["close", "prompt"]]);
   }
 });
@@ -236,6 +259,104 @@ test("context menu: discovering a worktree never replaces the selected Close act
       ["close", "menu"],
       ["space.close", { id: 1 }],
     ]);
+  }
+});
+
+test("the main sidebar keeps Close and the nested color row when worktree actions arrive", () => {
+  for (const repaint of [false, true]) {
+    const d = popup("sheet-side", true, "space");
+    d.key("j");
+    d.key("j");
+    d.view.git = "linked";
+    if (repaint) d.view.render({});
+    d.key("enter");
+    expect(d.calls).toEqual([
+      ["close", "sheet-side"],
+      ["space.close", { id: "s" }],
+    ]);
+  }
+  const d = popup("sheet-side", true, "space");
+  d.key("j");
+  d.key("enter");
+  d.key("j");
+  d.view.git = "linked";
+  d.view.render({});
+  d.key("$");
+  d.key("enter");
+  expect(d.calls).toEqual([
+    ["space.colors", { s: "red" }],
+    ["close", "sheet-side"],
+  ]);
+});
+
+test("the machines popup keeps its target or waits for movement when it disappears", () => {
+  for (const removed of [false, true]) {
+    const d = popup("sheet-side", true, "machines");
+    d.view.coreMachines = [{ name: "work" }];
+    d.view.render({});
+    d.key("j");
+    d.view.coreMachines = [{ name: "other" }, ...(removed ? [] : [{ name: "work" }])];
+    d.view.render({});
+    d.key("enter");
+    expect(d.calls).toEqual(
+      removed
+        ? []
+        : [
+            ["close", "sheet-side"],
+            ["space.new", { machine: "work" }],
+          ],
+    );
+  }
+});
+
+test("the sidebar's Escape action backs out of swatches before closing the menu", () => {
+  const d = popup("sheet-side", true, "space");
+  d.key("j");
+  d.key("enter");
+  d.key("j");
+  d.action("overlay.close");
+  expect(d.calls).toEqual([]);
+  expect(d.view.colors).toBe(false);
+  d.action("overlay.close");
+  expect(d.calls).toEqual([["close", "sheet-side"]]);
+});
+
+test("New never launches a cached agent or a substitute shell after discovery removes the choice", () => {
+  for (const repaint of [false, true]) {
+    const d = popup("new-menu");
+    d.view.agents = [{ key: "pi", name: "Pi", installed: true, run: ["pi"] }];
+    d.view.render();
+    d.key("j");
+    d.view.agents[0] = { ...d.view.agents[0], installed: false };
+    if (repaint) d.view.render();
+    d.key("enter");
+    expect(d.calls).toEqual([]);
+    d.view.render();
+    d.key("j");
+    d.key("enter");
+    expect(d.calls).toEqual([
+      ["close", "new-menu"],
+      ["tab.new", { space: "s" }],
+    ]);
+  }
+});
+
+test("New won't run a changed launch command or carry a machine's choices into another session", () => {
+  for (const repaint of [false, true]) {
+    const d = popup("new-menu");
+    const pi = { key: "pi", name: "Pi", installed: true, run: ["pi"] };
+    d.view.agents = [pi];
+    d.view.render();
+    d.key("j");
+    d.view.agents = [{ ...pi, run: ["pi", "--new"] }];
+    if (repaint) d.view.render();
+    d.key("enter");
+    expect(d.calls).toEqual([]);
+    d.space.id = "other";
+    d.space.machine = "remote";
+    if (repaint) d.view.render();
+    else d.key("1");
+    expect(d.calls).toEqual([["close", "new-menu"]]);
   }
 });
 

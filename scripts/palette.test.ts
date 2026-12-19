@@ -23,7 +23,17 @@ class Element {
   }
 }
 const source = await readFile(new URL("../defaults/frame/palette/main.js", import.meta.url), "utf8");
+const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+  .replace(/^import [^;]+;/gm, "")
+  .replace(/^export /gm, "");
 const element = () => new Element();
+const cx = {
+  focus_handle: () => ({ focus() {} }),
+  notify() {},
+  stop_propagation() {},
+  timer: { after() {} },
+  spawn() {},
+};
 let platform = "linux";
 const icons: string[] = [];
 let dark = true;
@@ -39,10 +49,9 @@ const shipped = [
   ["win98", true],
 ];
 const values = {
-  View: class {
-    keys = { typing: true, popup: (root: Element) => root, hint: () => "Esc" };
-  },
-  dialogOutline: (el: Element) => el,
+  View: class {},
+  dialogMode: () => ({}),
+  renderDialogBadge: element,
   div: element,
   svg: (path: string) => {
     icons.push(path);
@@ -51,6 +60,16 @@ const values = {
   v_flex: element,
   h_flex: element,
   Input: { new: element },
+  InputState: {
+    new: () => ({
+      handlers: {} as Record<string, (event: object, context: typeof cx) => void>,
+      on(name: string, handler: (event: object, context: typeof cx) => void) {
+        this.handlers[name] = handler;
+      },
+      focus() {},
+    }),
+  },
+  localStorage: { getItem: () => null },
   theme: () => ({}),
   keys: () => [],
   win: () => ({ platform }),
@@ -77,7 +96,7 @@ const values = {
     { name: "tab.new", args: [{ name: "name", required: false }], about: "New tab." },
   ],
   layouts: () => ["main", "win98"],
-  shared: () => "main",
+  shared: (key: string) => (key === "layout" ? "main" : { sticky: true, enabled: true }),
   themes: () => shipped.map(([name, light]) => ({ name, light })),
   settings: () => ({ dark }),
   appHome: () => home,
@@ -100,8 +119,36 @@ const body = source
   .replace("export async function modPalettes", "async function modPalettes");
 const { Palette, modPalettes, keyOf, formatShortcut } = new Function(
   ...Object.keys(values),
-  `${body}\nreturn { Palette, modPalettes, keyOf, formatShortcut };`,
+  `${dialog}\n${body}\nreturn { Palette, modPalettes, keyOf, formatShortcut };`,
 )(...Object.values(values));
+function palette() {
+  const view = new Palette();
+  view.init({}, cx);
+  return view;
+}
+
+test("palette: late mod results cannot redirect native submit or Normal Enter", () => {
+  for (const repaint of [false, true]) {
+    for (const typing of [false, true]) {
+      const view = palette();
+      const chosen: string[] = [];
+      view.go = (entry: { name: string }) => {
+        if (entry) chosen.push(entry.name);
+      };
+      view.input.value = () => "tab";
+      view.input.handlers.change({}, cx);
+      if (!typing) view.keys.move("filter", cx);
+      const first = view.render();
+      expect(view.rows()[0].e.name).toBe("tab.new");
+      view.mods = [{ mod: "demo", command: "demo.run", title: "Tab" }];
+      expect(view.rows()[0].e.name).toBe("demo.run");
+      const root = repaint ? view.render() : first;
+      if (typing) view.input.handlers.submit({}, cx);
+      else root.calls.on_key_down[0]({ key: "enter" }, cx);
+      expect(chosen).toEqual(["tab.new"]);
+    }
+  }
+});
 function find(root: Element, id: string): Element | undefined {
   if (root?.calls?.id?.[0] === id) return root;
   for (const child of root?.nodes ?? []) {
@@ -109,6 +156,28 @@ function find(root: Element, id: string): Element | undefined {
     if (found) return found;
   }
 }
+
+test("palette: a click on the previous query cannot activate its replacement", () => {
+  const view = palette();
+  const chosen: string[] = [];
+  view.go = (entry?: { name: string }) => {
+    if (entry) chosen.push(entry.name);
+  };
+  const search = (text: string) => {
+    view.input.value = () => text;
+    view.input.handlers.change({}, cx);
+  };
+  search("tab");
+  const root = view.render();
+  const button = find(root, `pl-${view.rows()[0].e.id}`);
+  if (!button) throw new Error("Missing first palette command");
+  search("theme");
+  expect(view.rows()[0].e.name).toBe("app.theme");
+  button.calls.on_click[0]();
+  expect(chosen).toEqual([]);
+  view.input.handlers.submit({}, cx);
+  expect(chosen).toEqual(["app.theme"]);
+});
 
 test("shortcut labels follow the key grammar on both platforms", () => {
   for (const [keys, linux, mac] of [
@@ -137,7 +206,7 @@ test("shortcut labels follow the key grammar on both platforms", () => {
 
 test("palette follows small pixel movements and converted wheel deltas", () => {
   for (const delta of [-1, -3.9, -4, -48]) {
-    const view = new Palette();
+    const view = palette();
     view.query = "command";
     view.at = 0;
     view.scroll = 0;
@@ -159,7 +228,7 @@ test("palette input shows the command key only on macos", () => {
   ]) {
     platform = os;
     icons.length = 0;
-    const view = new Palette();
+    const view = palette();
     view.query = "";
     view.at = 0;
     view.scroll = 0;
@@ -173,7 +242,7 @@ test("palette input shows the command key only on macos", () => {
 
 test("palette scrolls past group titles with small movements", () => {
   for (const delta of [-3, -16, -25]) {
-    const view = new Palette();
+    const view = palette();
     view.query = "";
     view.at = 0;
     view.scroll = 0;

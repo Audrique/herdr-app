@@ -200,13 +200,9 @@ export class DialogKeys {
       } else if (!event || !shortcut?.(event, cx)) return;
       cx.stop_propagation();
     };
-    // Keep binding resolution in bind(). The host normally turns Escape into
-    // overlay.close before key-down; a plain key still works in a window.
-    if (cancel)
-      root = root.on_action("overlay.close", (_e, cx) => {
-        this.pendingG = false;
-        cancel(cx);
-      });
+    // Let the host handle overlay.close synchronously. Deferring it through
+    // JS can swallow a motion dispatched immediately after Escape. The plain
+    // Escape fallback above still works in a non-modal window.
     return this.bind(root, onKey, canEdit);
   }
 

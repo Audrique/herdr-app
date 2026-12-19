@@ -36,7 +36,10 @@ and custom or unbound mappings in [the router tests](../tests/whistle-actions.mj
 
 Use [DialogKeys.popup](shared/dialog-keys.js) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
-`select(at, cx)`. Supply `activate` and `cancel` separately. Native submit
+`select(at, cx)`. Supply `activate` and `cancel` separately. Leave
+`overlay.close` to Desktop unless Escape must unwind a nested control first.
+An asynchronous close can swallow the next motion after Escape (see the
+[rapid palette sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
 owns Enter while typing. Register inputs explicitly; `editable` can further
 restrict them while busy. Don't treat every rendered button as activatable.
 
