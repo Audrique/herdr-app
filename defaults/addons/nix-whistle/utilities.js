@@ -24,6 +24,17 @@ export const utilities = [
     hint: "j/k to move  ·  Enter for diff  ·  i edit",
   },
   {
+    id: "prs",
+    mod: "prs",
+    key: "p",
+    title: "PRs",
+    width: 62,
+    icon: "mods/workspace-chrome/prs.svg",
+    welcomeIcon: "prs",
+    about: "Review GitHub pull requests, post comments or send drafts to a new agent. Requires gh.",
+    hint: "j/k to move  ·  Enter to open  ·  i to comment",
+  },
+  {
     id: "browser",
     mod: "nix-browser",
     key: "b",

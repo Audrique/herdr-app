@@ -345,7 +345,7 @@ tab. If the icons are hidden, **l** stops at the last tab.
 with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
-Utilities menu: **f** for Files, **c** for Changes or **b** for Browser on
+Utilities menu: **f** for Files, **c** for Changes, **p** for PRs or **b** for Browser on
 Linux. The menu also works when the window is too narrow for icons. When
 both columns won't fit, the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the palette or picker over a commit draft
@@ -367,6 +367,34 @@ edges. **Esc** steps back from preview to list, list to frame, then frame
 to terminal. Use **p** to skip straight to the terminal in Normal. The
 utility stays visible until you toggle it off or press **x** on the active
 icon, frame or inside the utility. In TYPE, **x** is text, not close.
+
+**Pull requests.** Enable PRs in Welcome if the button is missing. Select a
+local terminal in a checkout with a github.com `origin` and sign in with
+`gh auth login`. **Shift+U p** opens the utility. Press **Enter** to select
+**Load pull requests**, then **Enter** again to query GitHub. Choose a PR,
+its changed files and a file to see GitHub's patch. The PR page includes its
+description, Conversation and links to open **Base** and **Next** PRs sharing
+a stack branch. Nothing checks out the PR.
+
+The first 100 open PRs appear alongside PRs tracked in this session. A
+matching branch in the same repository is remembered as **Branch**, not
+proof of creation. Use **Track in this session** to pin another PR. An
+agent can also report a PR from its own terminal after creating it:
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`
+(replace the number and URL). The loaded list imports reports while the
+terminal or its helper is still present. Herdr doesn't read terminal output.
+Use Refresh after pushes or new PRs.
+
+Press **i** on a PR or click a diff line to draft a comment. **Esc** or
+**Ctrl+Space** leaves the editor; **Done** returns without posting. Drafts
+are stored as plain text in the mod's local storage by session, repository
+and PR. Reopen a draft on the PR page to edit, discard or post it.
+**Post to GitHub** asks for confirmation and publishes only that comment.
+A changed diff needs a new line selection. **Send to a new agent** lets you
+choose an installed agent and starts a tab in the current folder with the PR
+URL, revision and all nonempty local notes for that PR. It keeps your drafts
+and doesn't publish them. Notes are passed as process arguments; don't
+include secrets.
 
 **Browser (Linux).** If missing, enable Browser in Welcome. In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the

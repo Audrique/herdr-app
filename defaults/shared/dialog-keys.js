@@ -72,10 +72,36 @@ export function neighbor(rows, field, key) {
   return field;
 }
 
+// Utilities need the same selection guarantees as popups, without taking
+// native focus. Keep one cursor per independently changing list.
+export class ListSelection {
+  // Remember the *rendered* IDs, not just an index. A list can reorder
+  // between paints (agent status, asynchronous menu items). Losing the row
+  // leaves no selection until the user moves or explicitly resets the list.
+  reconcile(items, at, identify) {
+    const previous = this.listIds?.[at];
+    this.identify = identify;
+    this.listIds = items.map((item) => identify(item));
+    if (previous !== undefined) return this.listIds.indexOf(previous);
+    return Math.min(at, Math.max(0, items.length - 1));
+  }
+
+  resetList() {
+    this.listIds = null;
+  }
+
+  chosen(items, at) {
+    if (!this.listIds) return items[at];
+    const id = this.listIds[at];
+    return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
+  }
+}
+
 // Keep the anchor's mode, selection and Resize target untouched. The focused
 // dialog handles the actual layout action, not a second copy of keys.json.
-export class DialogKeys {
+export class DialogKeys extends ListSelection {
   constructor(cx, field, inputs = {}, onFocus) {
+    super();
     this.handle = cx.focus_handle();
     this.field = field;
     this.inputs = inputs;
@@ -142,27 +168,6 @@ export class DialogKeys {
           cx.stop_propagation();
         } else onKey(key, cx, e);
       });
-  }
-
-  // Remember the *rendered* IDs, not just an index. A list can reorder
-  // between paints (agent status, asynchronous menu items). Losing the row
-  // leaves no selection until the user moves or explicitly resets the list.
-  reconcile(items, at, identify) {
-    const previous = this.listIds?.[at];
-    this.identify = identify;
-    this.listIds = items.map((item) => identify(item));
-    if (previous !== undefined) return this.listIds.indexOf(previous);
-    return Math.min(at, Math.max(0, items.length - 1));
-  }
-
-  resetList() {
-    this.listIds = null;
-  }
-
-  chosen(items, at) {
-    if (!this.listIds) return items[at];
-    const id = this.listIds[at];
-    return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
   }
 
   // Describe the controls rendered now. Forms move focus between field IDs;

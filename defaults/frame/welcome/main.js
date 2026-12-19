@@ -625,7 +625,7 @@ export default class Welcome extends View {
           .child(
             this.para(
               t,
-              "Ask your agent for a board of your agents, your pull requests, a cost meter, or the sidebar on the right. Not sure what's possible? Ask it that too.",
+              "Ask your agent for a board of your agents, a cost meter, or the sidebar on the right. Not sure what's possible? Ask it that too.",
             ),
           ),
       );
@@ -685,7 +685,7 @@ export default class Welcome extends View {
       .child(
         this.para(
           t,
-          "Then ask for anything: \u201cmove the sidebar to the right\u201d, \u201ca panel with my pull requests\u201d.",
+          "Then ask for anything: \u201cmove the sidebar to the right\u201d, \u201ca panel with my issues\u201d.",
         ),
       )
       .child(

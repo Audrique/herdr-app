@@ -25,6 +25,13 @@ It also holds mod data, shared state, window positions, this screen's focus and 
 Mods may store sensitive data here. Herdr does not encrypt this folder.
 The [installed guide's file map](../defaults/AGENTS.md#the-files) explains the files.
 
+The PR utility stores tracked PR numbers and draft text in `data/prs/`,
+including after the session closes. Choosing Load pull requests or Refresh
+queries GitHub.com via the local `gh` account. Drafts are not sent by those reads.
+Posting passes a comment to `gh`; handing off passes the notes to the chosen
+agent. Both use process arguments, so avoid secrets. Optional PR report
+labels contain URLs visible to other clients of the same Core.
+
 Spaces, tabs and splits are stored in each machine's core document, not in the app home.
 Terminals and their output belong to [herdr-core](https://github.com/herdrdev/herdr-core).
 Removing the app home does not stop the core or erase its data.

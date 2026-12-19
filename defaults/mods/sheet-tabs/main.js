@@ -477,9 +477,12 @@ export default class Tabs extends View {
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
     const panelWidths = controls.reduce((width, control) => width + control.width, 0);
-    const iconWidths = controls.length * 32;
     const headingWidth = 64;
     const panelRoom = tabRoom - 110;
+    // Use square buttons before hiding the strip. Keep the active tab's
+    // space even when all four utilities are enabled.
+    const iconWidth = panelRoom < controls.length * 32 ? 28 : 32;
+    const iconWidths = controls.length * iconWidth;
     const panelIcons = panelRoom >= iconWidths;
     const showHeading = controls.length > 0 && panelRoom >= iconWidths + headingWidth;
     const panelLabels = panelRoom >= panelWidths + headingWidth;
@@ -716,7 +719,7 @@ export default class Tabs extends View {
         h_flex()
           .id(`panel-${id}`)
           .h(28)
-          .px(9)
+          .px(panelLabels ? 9 : (iconWidth - 14) / 2)
           .gap(6)
           .flex_none()
           .items_center()

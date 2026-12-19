@@ -250,6 +250,13 @@ those files or the generated guide. The app rewrites them on start.
   for buttons and `i` on the address or page to type.
   Linux Browser supports public sites and isolated loopback previews. It's
   not a browser automation endpoint. Don't use it for credentials.
+- `U p` opens PRs. Activate Load pull requests for a local github.com
+  origin using `gh`. After creating a PR, report its URL from your own
+  terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+  Substitute the actual number and URL. The loaded list remembers reports
+  in that session. Branch matches are associations, not proof of creation.
+  Sending local drafts starts a new agent tab in the current folder;
+  verify the checkout before editing. Sending doesn't publish the drafts.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
   is no longer shown. It resolves with `[]` and releases only that call.
 - Shipped mods belong to Herdr: duplicate with `mod.clone` before editing.
