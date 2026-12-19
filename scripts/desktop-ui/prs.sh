@@ -8,11 +8,38 @@ test_prs() {
   cat >>"$root/bin/gh" <<'GH'
 set -eu
 pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
+echo "$*" >>"$HOME/requests"
 case "$*" in
-  'pr view 42 --repo github.com/example/project '*) echo "$pr"; echo view >>"$HOME/views" ;;
-  'pr view 57 --repo github.com/example/project '*)
-    echo "$pr" | jq '.number=57 | .url="https://github.com/example/project/pull/57" | .title="Show recent searches in the command menu" | .isDraft=true | .headRefName="feat/history" | .additions=76 | .deletions=14 | .changedFiles=5'
-    echo link >>"$HOME/links" ;;
+  'api --hostname github.com repos/example/project/pulls/'42|'api --hostname github.com repos/example/project/pulls/'57|\
+  'api --hostname github.com repos/example/project/pulls/'68|'api --hostname github.com repos/example/project/pulls/'71)
+    number=${4##*/} ;;
+  'pr view 42 --repo github.com/example/project '*|'pr view 68 --repo github.com/example/project '*)
+    number=$3 ;;
+esac
+if [[ -n ${number:-} ]]; then
+  case $number in
+    42) echo view >>"$HOME/views"; position=1 ;;
+    57)
+      pr=$(jq '.number=57 | .title="Show recent searches in the command menu" | .isDraft=true | .headRefName="feat/history" | .additions=76 | .deletions=14 | .changedFiles=5' <<<"$pr")
+      echo link >>"$HOME/links" ;;
+    68)
+      pr=$(jq '.number=68 | .title="Parse quoted search terms" | .headRefName="search/quotes" | .baseRefName="fix/empty-query" | .baseRefOid="1234567" | .headRefOid="2345678" | .body="Keep quoted phrases together when splitting the query." | .additions=48 | .deletions=6 | .changedFiles=2' <<<"$pr")
+      position=2 ;;
+    71)
+      pr=$(jq '.number=71 | .title="Suggest completions for phrases" | .headRefName="search/suggestions" | .baseRefName="search/quotes" | .baseRefOid="2345678" | .headRefOid="3456789" | .isDraft=true | .additions=62 | .deletions=11 | .changedFiles=4' <<<"$pr")
+      position=3 ;;
+  esac
+  pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
+  if [[ $1 == pr ]]; then echo "$pr"; exit; fi
+  if [[ -f $HOME/stacked && -n ${position:-} ]]; then
+    pr=$(jq --argjson pos "$position" '.stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
+  fi
+  jq '{number,html_url:.url,title,body,user:.author,draft:.isDraft,state:"open",head:{repo:{full_name:.headRepository.nameWithOwner},ref:.headRefName,sha:.headRefOid},base:{ref:.baseRefName,sha:.baseRefOid},changed_files:.changedFiles,additions,deletions,updated_at:.updatedAt,stack}' <<<"$pr"
+  exit
+fi
+case "$*" in
+  'api --hostname github.com repos/example/project/issues/68/comments?per_page=100'|\
+  'api --hostname github.com repos/example/project/pulls/68/comments?per_page=100') echo '[]' ;;
   'api --hostname github.com repos/example/project/issues/42/comments?per_page=100')
     echo '[{"id":10,"user":{"login":"maya"},"created_at":"2026-09-22","body":"Ready for a second look. Added regression tests for tabs and blank lines."}]' ;;
   'api --hostname github.com repos/example/project/pulls/42/comments?per_page=100')
@@ -188,6 +215,7 @@ PY
   shot draft
   key Escape
   field prs
+  await outlined edit-done 244 313 200 905 1280 45
   key g g
   await outlined edit-back 46 80 20
   key Return
@@ -230,6 +258,95 @@ PY
   await outlined reentered-back 46 80 20
   key Return
   await outlined reentered-list 110 250 200 905 1280 85
+
+  # Two late reports build on #42. The unrelated linked PR stays separate.
+  core label "$terminal" herdr.pr.68=https://github.com/example/project/pull/68 >/dev/null
+  core label "$terminal" herdr.pr.71=https://github.com/example/project/pull/71 >/dev/null
+  three_reports() { [[ $(grep -oF Reported "$HERDR_APP_HOME"/data/prs/store-*.json | wc -l) -eq 3 ]]; }
+  await three_reports
+  local views requests
+  # The last request is logged before the response is rendered. Wait until
+  # the Updating label disappears before moving to the stack header.
+  stack_ready() {
+    local changed
+    shot stack-refreshed
+    changed=$(magick "$evidence/prs.png" "$evidence/stack-refreshed.png" -crop 90x25+1150+51 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    (( changed == 0 ))
+  }
+  refresh_stack() {
+    views=$(wc -l <"$HOME/views")
+    key shift+g Return
+    await files_verified "$((views+1))"
+    await stack_ready
+    key g g
+    await outlined "$1" 110 200 200 905 1280 45
+  }
+  refresh_stack stack-list
+  requests=$(wc -l <"$HOME/requests")
+  key Return
+  await outlined preview-stack 140 320 200 905 1280 90
+  key ctrl+d
+  await outlined stack-footer 580 667 200
+  key ctrl+u
+  await outlined stack-heading 110 155 200
+  key Down j
+  await outlined stack-middle 265 473 200 905 1280 90
+  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
+  key Return
+  await outlined layer-overview 230 292 110
+  key j
+  await outlined stack-offer 285 369 200 905 1280 45
+  key Return
+  await outlined stack-current 265 473 200 905 1280 90
+  resize 520 640
+  await outlined narrow-stack 320 613 200 269 520 90
+  resize 1280 800
+  await outlined stack-restored 265 473 200 905 1280 90
+  key g g
+  await outlined stack-back 46 80 20
+  key Return
+  await outlined stack-offer-return 285 369 200 905 1280 45
+  key Escape
+  await outlined stack-middle-return 265 473 200 905 1280 90
+  key k k k
+  await outlined stack-first-back 46 80 20
+  key Return
+  await outlined stack-list-return 110 200 200 905 1280 45
+
+  # On a later refresh GitHub reports real stack membership. Opening
+  # its map is still local and must not query any other PR.
+  touch "$HOME/stacked"
+  refresh_stack confirmed-list
+  requests=$(wc -l <"$HOME/requests")
+  click 981 147
+  await outlined confirmed-stack 140 320 200 905 1280 90
+  key Escape
+  await outlined confirmed-return 110 200 200 905 1280 45
+  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
+
+  # Unlink the middle PR from its Overview inside the map. A new
+  # preview must leave its layer out even while the label is still live.
+  key Return
+  await outlined confirmed-reopen 140 320 200 905 1280 90
+  click 1050 350
+  await outlined confirmed-layer 230 292 110
+  key shift+g k Return
+  await stored Hidden
+  key g g
+  await outlined partial-list 110 200 200 905 1280 45
+  requests=$(wc -l <"$HOME/requests")
+  key Return
+  await outlined partial-stack 140 320 200 905 1280 90
+  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
+  # Sample the rail just below each badge, clear of the card and ring.
+  # Layer 3 loses its connector, but layer 1 still leads to the base.
+  rail_colors() { magick "$evidence/$1.png" -crop "16x28+922+$2" -format '%k' info:; }
+  [[ $(rail_colors confirmed-stack 244) -gt 1 ]]
+  [[ $(rail_colors partial-stack 244) -eq 1 ]]
+  [[ $(rail_colors partial-stack 380) -gt 1 ]]
+  key Escape
+  await outlined partial-return 110 200 200 905 1280 45
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]

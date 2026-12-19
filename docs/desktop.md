@@ -394,6 +394,24 @@ the branch. A thread preview opens the discussion on that revision.
 **Comments** also includes general comments and older threads. GitHub
 returns up to 100 general and 100 inline comments here.
 
+**Preview stack** appears in the [session list](images/prs/stack-list.png)
+and [Overview](images/prs/stack-overview.png) when open PRs from the same
+repository form a chain. Each PR targets the branch below it, and both
+revisions of the shared branch must match. Draft PRs can be part of a
+stack. Refresh after a push. Herdr skips ambiguous chains and fork branches.
+
+The [preview](images/prs/stack-preview.png) shows the top PR first and the
+base branch at the bottom. Layer 1 is closest to the base. Click a layer
+or press **Enter** to review it. **Back** returns to the preview. Your
+selection stays visible in a [narrow window](images/prs/stack-narrow.png).
+
+**View stack** uses GitHub's layer numbers for an
+[existing stack](images/prs/stack-existing.png), including merged PRs.
+Only PRs loaded for this session appear. A [gap in the stack](images/prs/stack-partial.png)
+means a layer is missing here. Previewing uses the loaded details and
+leaves GitHub unchanged. To create the stack, confirm it on GitHub if
+the repository supports stacks.
+
 Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans. **G** goes to the last row. In Overview,

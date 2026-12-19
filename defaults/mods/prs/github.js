@@ -10,8 +10,7 @@ export function origin(url) {
 }
 
 export const urlFor = (repo, number) => `https://github.com/${repo}/pull/${number}`;
-const summary = "number,title,author,isDraft,headRefName,headRepository,baseRefName,url";
-const detail = `${summary},body,state,headRefOid,baseRefOid,changedFiles,additions,deletions,updatedAt`;
+const revision = "number,url,headRefOid,baseRefOid";
 
 export function linkNumber(value, repo) {
   const input = value.trim();
@@ -26,7 +25,8 @@ function check(pr, repo, number) {
   if (
     !Number.isSafeInteger(number) ||
     number < 1 ||
-    pr.number !== number ||
+    pr?.number !== number ||
+    typeof pr.url !== "string" ||
     pr.url.toLowerCase() !== urlFor(repo, number).toLowerCase()
   )
     throw new Error("GitHub returned a different PR. Check origin.");
@@ -48,10 +48,40 @@ export function github(exec, repo) {
     return JSON.parse(result.stdout);
   }
   const api = (path, ...args) => gh(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
-  const pull = async (number) =>
-    check(await gh(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", detail]), repo, number);
+  // REST includes stack membership on the PR itself. Fetch only the
+  // requested session PR, never its other stack members or a repository feed.
+  async function pull(number) {
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
+    const data = await api(`pulls/${number}`);
+    const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
+    return {
+      ...pr,
+      title: data.title,
+      body: data.body,
+      author: data.user,
+      isDraft: data.draft,
+      state: data.merged ? "MERGED" : data.state.toUpperCase(),
+      headRepository: { nameWithOwner: data.head.repo?.full_name },
+      headRefName: data.head.ref,
+      headRefOid: data.head.sha,
+      baseRefName: data.base.ref,
+      baseRefOid: data.base.sha,
+      changedFiles: data.changed_files,
+      additions: data.additions,
+      deletions: data.deletions,
+      updatedAt: data.updated_at,
+      stack: data.stack,
+    };
+  }
+  async function view(number, fields) {
+    return check(
+      await gh(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", fields]),
+      repo,
+      number,
+    );
+  }
   async function verify(pr) {
-    const live = await pull(pr.number);
+    const live = await view(pr.number, revision);
     if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
   }
@@ -60,12 +90,7 @@ export function github(exec, repo) {
     async activity(pr) {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.
-      const fields = "number,url,headRefOid,baseRefOid,reviewDecision,reviews,statusCheckRollup";
-      const result = check(
-        await gh(["pr", "view", String(pr.number), "--repo", `github.com/${repo}`, "--json", fields]),
-        repo,
-        pr.number,
-      );
+      const result = await view(pr.number, `${revision},reviewDecision,reviews,statusCheckRollup`);
       if (result.headRefOid !== pr.headRefOid || result.baseRefOid !== pr.baseRefOid)
         throw new Error("The diff changed. Refresh to see checks.");
       return result;

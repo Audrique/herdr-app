@@ -264,6 +264,9 @@ or URL for the origin. Relinking restores earlier drafts. After creating a PR,
 report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
 Replace the number and URL. The loaded list imports live reports.
+**Preview stack** groups open session PRs whose branches and revisions
+line up. **View stack** shows GitHub's existing layers. In either map,
+select a PR and press Enter to open it. Previewing leaves GitHub unchanged.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Pan a diff with `h/l`.
 On nested pages `k` above the first row or `gg` selects Back. Enter follows it.

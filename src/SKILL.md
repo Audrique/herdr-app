@@ -259,8 +259,11 @@ those files or the generated guide. The app rewrites them on start.
   Substitute the actual number and URL. The loaded list remembers reports
   in that session. Only reported or explicitly linked PRs appear. To add
   another PR, use Link a pull request with its number or same-origin URL.
-  Relinking restores local drafts. Use h/l then Enter for Overview or
-  Changes. In the diff h/l pans and i drafts a line comment.
+  Relinking restores local drafts. Preview stack shows a possible chain of
+  open session PRs. View stack shows GitHub's existing stack positions.
+  Both views are read-only and use already loaded session PRs.
+  Use h/l then Enter for Overview or Changes. In the diff h/l pans and
+  i drafts a line comment.
   Sending local drafts starts a new agent tab in the current folder;
   verify the checkout before editing. Sending doesn't publish the drafts.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder

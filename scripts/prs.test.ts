@@ -17,6 +17,18 @@ function pull(number: number, head: string, base: string, source = repo) {
     baseRefOid: "abcdef012",
   };
 }
+function rest(pr: ReturnType<typeof pull>) {
+  return {
+    number: pr.number,
+    html_url: pr.url,
+    title: pr.title,
+    body: pr.body,
+    state: "open",
+    head: { ref: pr.headRefName, sha: pr.headRefOid, repo: { full_name: pr.headRepository.nameWithOwner } },
+    base: { ref: pr.baseRefName, sha: pr.baseRefOid },
+  };
+}
+
 const parent = pull(10, "parent", "master");
 const pr = pull(11, "topic", "parent");
 const child = pull(12, "child", "topic");
@@ -370,7 +382,7 @@ test("Back is reachable from every PR child, including a loading page and a virt
   const { panel } = view();
   const parent = panel.page;
   const cx = { notify() {} };
-  for (const kind of ["link", "detail", "files", "diff", "conversation", "edit", "confirm", "agents"]) {
+  for (const kind of ["link", "detail", "files", "diff", "conversation", "edit", "confirm", "agents", "stack"]) {
     const page = { kind, parent, at: 0, rows: [{}, {}], selection: { listIds: ["a", "b"] } };
     panel.page = page;
     for (const key of ["up", "up", "down", "down"]) panel.navigate(key, cx);
@@ -493,7 +505,7 @@ test("no repository feed, including on an empty session or a late report", async
     localStorage: db,
     exec: async (cmd: string, args: string[]) => {
       calls.push([cmd, ...args]);
-      return cmd === "git" ? { code: 0, stdout: "git@github.com:Owner/Repo.git" } : result(pr);
+      return cmd === "git" ? { code: 0, stdout: "git@github.com:Owner/Repo.git" } : result(rest(pr));
     },
   });
   const { cx, done } = tasks();
@@ -507,17 +519,17 @@ test("no repository feed, including on an empty session or a late report", async
   expect(calls).toHaveLength(1);
   panel.refresh(cx);
   await done();
-  expect(calls.map((c) => c.slice(0, 4))).toEqual([
+  expect(calls).toEqual([
     ["git", "remote", "get-url", "origin"],
     ["git", "remote", "get-url", "origin"],
-    ["gh", "pr", "view", "11"],
+    ["gh", "api", "--hostname", "github.com", "repos/Owner/Repo/pulls/11"],
   ]);
-  expect(panel.listRows()[0].pr).toEqual(pr);
+  expect(panel.listRows()[0].pr).toMatchObject({ ...pr, state: "OPEN" });
 });
 
 test("explicit linking verifies the response before restoring hidden drafts, and retires a hidden owner", async () => {
   for (const mode of ["success", "wrong", "hidden"]) {
-    const { panel, switchSession } = view({ exec: async () => result(mode === "wrong" ? parent : pr) });
+    const { panel, switchSession } = view({ exec: async () => result(rest(mode === "wrong" ? parent : pr)) });
     const reviewStore = new review.Review(store(), "s", repo);
     panel.review = reviewStore;
     reviewStore.save(11, draft);
@@ -549,7 +561,7 @@ test("links are immediately available and a round trip retires the remaining det
     localStorage: db,
     exec: async (cmd: string, args: string[]) => {
       if (cmd === "git") return { code: 0, stdout: "git@github.com:Owner/Repo.git" };
-      calls.push(args[2]);
+      calls.push(args[3]);
       started.resolve();
       return pending.promise;
     },
@@ -566,9 +578,9 @@ test("links are immediately available and a round trip retires the remaining det
   ).toEqual(["pr:10", "pr:11"]);
   panel.show({ kind: "link", parent: list }, cx);
   panel.back(cx);
-  pending.resolve(result(pr));
+  pending.resolve(result(rest(pr)));
   await done();
-  expect(calls).toEqual(["11"]);
+  expect(calls).toEqual(["repos/Owner/Repo/pulls/11"]);
   expect(panel.pulls).toEqual([]);
 });
 
@@ -645,4 +657,224 @@ test("a large deleted line reserves both line-number gutters without counting pa
   expect(panel.page.digits).toBe(6);
   expect(panel.page.rows[1].oldLine).toBe(100000);
   expect(panel.page.rows[1].newLine).toBeNull();
+});
+
+const foundation = { ...parent, state: "OPEN", headRefOid: "a" };
+const middle = { ...pr, state: "OPEN", baseRefOid: "a", headRefOid: "b" };
+const top = { ...child, state: "OPEN", baseRefOid: "b", isDraft: true };
+const stackMembers = [middle, top, foundation];
+
+test("a suggestion follows branch targets from top to trunk, independent of fetch or PR number order", () => {
+  const chain = [{ ...top, number: 8 }, foundation, middle];
+  const stacks = review.sessionStacks(chain, repo.toLowerCase());
+  expect(stacks.size).toBe(3);
+  const stack = stacks.get(10);
+  expect(stack).toBe(stacks.get(8));
+  expect(stack.number).toBeNull();
+  expect(stack.base).toBe("master");
+  expect(stack.layers.map((l: { pr: typeof pr; position: number }) => [l.pr.number, l.position])).toEqual([
+    [8, 3],
+    [11, 2],
+    [10, 1],
+  ]);
+  expect(stack.layers).toMatchObject([
+    { above: false, below: true },
+    { above: true, below: true },
+    { above: true, below: false },
+  ]);
+  expect(review.sessionStacks(chain.reverse(), repo).get(11).key).toBe(stack.key);
+});
+
+test("no stack suggestion for siblings, forks, cycles, stale refs, competing parents, or closed layers", () => {
+  for (const list of [
+    [foundation, { ...middle, baseRefName: "master" }],
+    [foundation, { ...middle, headRepository: fork.headRepository }],
+    [foundation, { ...middle, headRepository: null }],
+    [foundation, { ...middle, baseRefOid: "stale" }],
+    [foundation, { ...middle, state: "MERGED" }],
+    [foundation, { ...middle, state: "CLOSED" }],
+    [foundation, { ...middle, baseRefName: "PARENT" }],
+    [{ ...foundation, baseRefName: "topic", baseRefOid: "b" }, middle],
+    [foundation, middle, { ...middle, number: 55, headRefName: "sibling" }],
+    [foundation, middle, { ...foundation, number: 55, baseRefName: "release" }],
+  ])
+    expect(review.sessionStacks(list, repo).size).toBe(0);
+});
+
+test("actual stack positions survive partial session visibility and cannot be folded into another suggestion", () => {
+  const stack = { number: 31, size: 4, base: { ref: "release" } };
+  const known = { ...middle, stack: { ...stack, position: 2 } };
+  const fourth = { ...top, stack: { ...stack, position: 4 } };
+  const map = review.sessionStacks([known, foundation, fourth], repo);
+  expect(map.has(10)).toBe(false);
+  expect(map.get(11)).toMatchObject({ number: 31, size: 4, base: "release" });
+  expect(map.get(11).layers.map((l: { position: number }) => l.position)).toEqual([4, 2]);
+  expect(map.get(11).layers).toMatchObject([
+    { above: false, below: false },
+    { above: false, below: false },
+  ]);
+  expect(review.sessionStacks([known, { ...fourth, stack: known.stack }], repo).size).toBe(0);
+  expect(review.sessionStacks([known, { ...fourth, stack: { ...fourth.stack, size: 6 } }], repo).size).toBe(0);
+  expect(review.sessionStacks([{ ...known, stack: { ...known.stack, position: 0 } }, foundation], repo).size).toBe(0);
+});
+
+test("GitHub can retain a merged base layer after its branch disappears", () => {
+  const stack = { number: 7, size: 2, base: { ref: "master" } };
+  const lower = { ...foundation, state: "MERGED", headRepository: null, stack: { ...stack, position: 1 } };
+  const upper = { ...middle, stack: { ...stack, position: 2 } };
+  const map = review.sessionStacks([lower, upper], repo);
+  expect(map.get(10)).toBe(map.get(11));
+  expect(map.get(10).layers).toMatchObject([
+    { position: 2, below: true, pr: { state: "OPEN" } },
+    { position: 1, above: true, pr: { state: "MERGED" } },
+  ]);
+  const remaining = { ...lower, stack: { ...lower.stack, size: 1 } };
+  expect(review.sessionStacks([remaining], repo).get(10).size).toBe(1);
+});
+
+test("individual REST reads preserve draft, merge, origin and revision metadata including native stack position", async () => {
+  const stack = { number: 23, size: 3, base: { ref: "main" }, position: 2 };
+  const data = {
+    ...rest(pr),
+    stack,
+    draft: true,
+    user: { login: "maya" },
+    changed_files: 4,
+    additions: 19,
+    deletions: 5,
+  };
+  const read = (response: object) => github.github(async () => result(response), repo).pull(pr.number);
+  expect(await read(data)).toMatchObject({
+    ...pr,
+    stack,
+    isDraft: true,
+    state: "OPEN",
+    author: data.user,
+    changedFiles: 4,
+    additions: 19,
+    deletions: 5,
+  });
+  expect((await read({ ...data, state: "closed", merged: true })).state).toBe("MERGED");
+  expect((await read({ ...data, state: "closed", merged: false })).state).toBe("CLOSED");
+  await expect(read({ ...data, html_url: parent.url })).rejects.toThrow("different PR");
+  await expect(read({ ...data, html_url: null })).rejects.toThrow("different PR");
+  const calls: string[] = [];
+  const api = github.github(async (cmd: string) => {
+    calls.push(cmd);
+    return result(data);
+  }, repo);
+  for (const n of [0, -1, 1.5, "11/comments"]) await expect(api.pull(n)).rejects.toThrow("Invalid PR number");
+  expect(calls).toEqual([]);
+});
+
+test("preview is local, follows keyboard selection through regrouping and rejects a stale stack click", () => {
+  const { panel, actions } = view();
+  const cx = { notify() {} };
+  const page = panel.page;
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([10, 11]);
+  panel.pulls = stackMembers;
+  page.kind = "list";
+  const id = (r: { id: string }) => r.id;
+  const before = panel.rows(page);
+  expect(before.map(id)).toEqual([
+    expect.stringContaining("stack:"),
+    "pr:11",
+    "pr:10",
+    "action:Link a pull request",
+    "action:Refresh",
+  ]);
+  page.at = page.selection.reconcile(before, 1, id);
+  panel.review.associate([12]);
+  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  expect(page.at).toBe(2);
+  panel.pick(page, 0, cx, before[0].id);
+  expect(panel.page).toBe(page);
+  panel.navigate("first", cx);
+  panel.navigate("pick", cx);
+  expect(panel.page.kind).toBe("stack");
+  const map = panel.page;
+  const layers = panel.rows(map);
+  expect(layers.filter((r: { pr: unknown }) => r.pr).map((r: { pr: typeof pr }) => r.pr.number)).toEqual([12, 11, 10]);
+  map.at = map.selection.reconcile(layers, 1, id);
+  panel.review.update(12, (e) => {
+    e.reason = "Hidden";
+  });
+  panel.navigate("pick", cx);
+  expect(panel.page).toBe(map);
+  expect(panel.rows(map)[0].text).toContain("changed");
+  panel.navigate("cancel", cx);
+  expect(panel.page).toBe(page);
+  expect(actions).toEqual([]);
+});
+
+test("a stack preview from Overview starts on the current layer and Back preserves the original tab", () => {
+  const { panel } = view();
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([10, 11, 12]);
+  panel.pulls = stackMembers;
+  const cx = { notify() {} };
+  const detail = { kind: "detail", pr: middle, parent: panel.page, selection: new ListSelection(), at: 1, tab: 0 };
+  panel.page = detail;
+  const rows = panel.rows(detail);
+  expect(rows[2]).toMatchObject({ title: "Preview stack", tag: "2 of 3" });
+  detail.selection.reconcile(rows, 1, (r: { id: string }) => r.id);
+  panel.navigate("down", cx);
+  panel.navigate("pick", cx);
+  expect(panel.page.kind).toBe("stack");
+  expect(panel.rows(panel.page)[panel.page.at]).toMatchObject({ current: true, position: 2 });
+  panel.navigate("first", cx);
+  panel.navigate("pick", cx);
+  expect(panel.page).toBe(detail);
+  expect(detail.tab).toBe(0);
+});
+
+test("a partial GitHub stack keeps the real layer number and hides unlinked PRs, even at the base", () => {
+  const { panel, actions } = view();
+  const cx = { notify() {} };
+  const page = panel.page;
+  page.kind = "list";
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([11]);
+  panel.pulls = stackMembers.map((pr) => ({
+    ...pr,
+    stack: { number: 31, position: pr.number - 9, size: 3, base: { ref: "master" } },
+  }));
+  const rows = panel.rows(page);
+  expect(rows[0]).toMatchObject({ title: "View stack", tag: "1 of 3 loaded" });
+  expect(rows[1]).toMatchObject({ number: 11, position: 2, above: false, below: false });
+  page.at = page.selection.reconcile(rows, 0, (r: { id: string }) => r.id);
+  panel.navigate("pick", cx);
+  expect(panel.page.title).toBe("Stack #31");
+  const map = panel.rows(panel.page);
+  expect(map[0]).toMatchObject({ heading: "GitHub stack", tag: "1 of 3 loaded" });
+  expect(map[1]).toMatchObject({ position: 2, above: false, below: false, pr: { number: 11 } });
+  expect(map[2]).toMatchObject({ trunk: "master", above: false });
+  expect(map[3].text).toContain("this session");
+  expect(actions).toEqual([]);
+});
+
+test("unlinking from a nested preview retires the old map and preserves the local draft", () => {
+  const { panel } = view();
+  const list = panel.page;
+  list.kind = "list";
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([10, 11, 12]);
+  panel.review.save(11, draft);
+  panel.pulls = stackMembers;
+  const original = { kind: "detail", pr: middle, parent: list };
+  const page = {
+    kind: "detail",
+    pr: middle,
+    parent: { kind: "stack", parent: original },
+    selection: new ListSelection(),
+  };
+  panel.page = page;
+  const rows = panel.rows(page);
+  const index = rows.findIndex((r: { title: string }) => r.title === "Unlink from session");
+  page.selection.reconcile(rows, index, (r: { id: string }) => r.id);
+  panel.pick(page, index, { notify() {} });
+  expect(panel.page).toBe(list);
+  expect(panel.rows(list).filter((r: { banner: unknown; number: number }) => r.banner || r.number === 11)).toEqual([]);
+  expect(panel.review.drafts(11)).toEqual([draft]);
 });

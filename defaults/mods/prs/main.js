@@ -30,7 +30,7 @@ import { listIndex, ListSelection } from "./dialog-keys.js";
 import { paintRow } from "./cards.js";
 import { Utility } from "./utility.js";
 import { checkStatus, discover, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
-import { Review, handoff, location, neighbors, reported, trackedBy } from "./review.js";
+import { Review, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
 
 function visible(node) {
   if (!node || node.hidden) return false;
@@ -74,6 +74,9 @@ function commentRows(id, author, tag, body, reply = false) {
 
 const summary = (pr) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
 const label = (pr) => `#${pr.number}  ${pr.title}`;
+function stackCount({ layers, size }, noun) {
+  return layers.length < size ? `${layers.length} of ${size} loaded` : `${size} ${noun}${size === 1 ? "" : "s"}`;
+}
 
 export default class PullRequests extends View {
   init(_props, cx) {
@@ -274,7 +277,7 @@ export default class PullRequests extends View {
   }
 
   open(number, cx) {
-    const parent = this.page.kind === "list" ? this.page : this.page.parent;
+    const parent = this.page.kind === "detail" ? this.page.parent : this.page;
     const page = { kind: "detail", title: `#${number}`, parent, at: 1 };
     this.load(page, cx, async (api) => {
       const pr = await api.pull(number);
@@ -415,15 +418,105 @@ export default class PullRequests extends View {
     }
   }
 
+  stackBanner(stack, current) {
+    const title = stack.number ? "View stack" : "Preview stack";
+    const index = stack.layers.findIndex(({ pr }) => pr.number === current);
+    const position = stack.layers[index]?.position;
+    const action = (cx) =>
+      this.show(
+        {
+          kind: "stack",
+          title: stack.number ? `Stack #${stack.number}` : title,
+          parent: this.page,
+          key: stack.key,
+          member: current ?? stack.layers[0].pr.number,
+          current,
+          at: 1 + Math.max(0, index),
+        },
+        cx,
+      );
+    return {
+      ...row(
+        title,
+        action,
+        stack.base,
+        position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
+        `stack:${stack.key}`,
+      ),
+      banner: stack,
+    };
+  }
+
   listRows() {
-    const rows = this.review.rows(this.pulls).map(({ number, pr, reason, count }) => ({
-      ...row(pr?.title ?? `#${number}`, (cx) => this.open(number, cx), null, reason, `pr:${number}`),
-      pr,
-      count,
-      number,
-    }));
+    const linked = this.review.rows(this.pulls);
+    const stacks = sessionStacks(
+      linked.flatMap(({ pr }) => (pr ? [pr] : [])),
+      this.review.repo,
+    );
+    const cards = new Map(
+      linked.map(({ number, pr, reason, count }) => [
+        number,
+        {
+          ...row(pr?.title ?? `#${number}`, (cx) => this.open(number, cx), null, reason, `pr:${number}`),
+          pr,
+          count,
+          number,
+        },
+      ]),
+    );
+    const rows = [];
+    const shown = new Set();
+    for (const [number, card] of cards) {
+      const stack = stacks.get(number);
+      if (!stack) rows.push(card);
+      else if (!shown.has(stack)) {
+        shown.add(stack);
+        rows.push(this.stackBanner(stack));
+        for (const layer of stack.layers) rows.push({ ...cards.get(layer.pr.number), ...layer });
+      }
+    }
     if (!rows.length) rows.push({ id: "empty", text: "No pull requests linked to this session." });
     return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), row("Refresh", (cx) => this.refresh(cx))];
+  }
+
+  stackRows(page) {
+    // Re-check membership on activation too. A refresh or unlink can remove
+    // a layer while its preview is in the history.
+    const linked = this.review.rows(this.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
+    const stack = sessionStacks(linked, this.review.repo).get(page.member);
+    if (!stack || stack.key !== page.key)
+      return [
+        prose("This stack changed. Return to the session list to review it again."),
+        row("Go back", (cx) => this.back(cx)),
+      ];
+    const visible = stack.layers.length;
+    return [
+      {
+        id: "stack-info",
+        heading: stack.number ? "GitHub stack" : "Suggested stack",
+        tag: stackCount(stack, "pull request"),
+      },
+      ...stack.layers.map(({ pr, position, above, below }) => ({
+        ...row(
+          pr.title,
+          (cx) => (page.current === pr.number ? this.back(cx) : this.open(pr.number, cx)),
+          null,
+          null,
+          `layer:${pr.number}`,
+        ),
+        pr,
+        position,
+        above,
+        below: below || position === 1,
+        current: page.current === pr.number,
+      })),
+      { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
+      ...(!stack.number
+        ? [prose("Preview only. No changes will be made on GitHub.")]
+        : visible < stack.size
+          ? [prose("Only pull requests loaded in this session are shown.")]
+          : []),
+    ];
   }
 
   tabs(page) {
@@ -449,9 +542,11 @@ export default class PullRequests extends View {
     const passed = checks.filter((c) => checkStatus(c) === "Passed").length;
     const total = groups?.reduce((sum, group) => sum + group.length, 0);
     const linked = this.review.rows(this.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
+    const stack = sessionStacks(linked, this.review.repo).get(pr.number);
     return [
       { id: "summary", pr },
       this.tabs(page),
+      ...(stack ? [this.stackBanner(stack, pr.number)] : []),
       { heading: "Description" },
       ...paragraphs(pr.body || "No description.", "body"),
       { heading: "Checks", tag: checks.length ? `${passed} of ${checks.length} passed` : null },
@@ -493,7 +588,11 @@ export default class PullRequests extends View {
           this.review.update(pr.number, (entry) => {
             entry.reason = "Hidden";
           });
-          this.back(cx);
+          // Removing a layer invalidates all previews in the history.
+          // Returning to a cached Overview could expose the removed PR.
+          let list = page;
+          while (list.parent) list = list.parent;
+          this.show(list, cx);
         },
         drafts.length ? "Relink to restore your local drafts" : null,
       ),
@@ -516,6 +615,8 @@ export default class PullRequests extends View {
         return this.listRows();
       case "detail":
         return this.detailRows(page);
+      case "stack":
+        return this.stackRows(page);
       case "link": {
         const saved = Object.entries(this.review.read()).filter(([, item]) => !trackedBy(item) && item.drafts?.length);
         return [
