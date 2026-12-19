@@ -7,8 +7,8 @@
 // copy can't read.
 export function readState(value) {
   if (!value || typeof value !== "object" || value.v !== 1) return null;
-  const { mode, enabled, sequence, pane, onTerminal, field, inert } = value;
-  return { mode, enabled, sequence, pane, onTerminal, field, inert };
+  const { mode, enabled, sequence, pane, onTerminal, field, inert, utilityInput } = value;
+  return { mode, enabled, sequence, pane, onTerminal, field, inert, ...(utilityInput ? { utilityInput } : {}) };
 }
 
 const v1 = (value) => Boolean(value) && typeof value === "object" && value.v === 1;

@@ -132,6 +132,7 @@ export default class Whistle extends View {
       state: shared(STATE) ?? null,
       subscribers: shared(SUBSCRIBERS) ?? null,
       inputMode,
+      panels: shared("workspace.panels"),
       sticky: inputMode !== null,
       ...(inputMode === "whistle"
         ? {

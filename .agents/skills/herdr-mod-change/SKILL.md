@@ -11,6 +11,9 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
 [repository rules](../../../AGENTS.md) for approvals, manuals and verification.
 
 1. For a view, trace its layout or overlay to `mod.json` and `main.js`.
+   For a shipped utility follow the [acceptance requirements](../../../defaults/ADDONS.md#acceptance-requirements-for-shipped-utilities).
+   Test physical focus as well as the published mode: a native editor can
+   accept text even when the Whistle field is still selected.
    Check the props it receives and whether other copies share its saved state.
    For terminal links, follow `link_handlers` to `link.js` instead.
 2. Trace `herdr` imports to `module()` in [src/mods.rs](../../../src/mods.rs),

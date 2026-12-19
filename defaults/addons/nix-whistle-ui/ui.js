@@ -26,6 +26,7 @@
 
 import { readState, hintsOf, eventsSince, configOf } from "./read.js";
 import { hintsBox } from "./box.js";
+import { utilityFor } from "./utilities.js";
 
 // How long a flash shows (ms), unless the key sequence changes first.
 export const FLASH_MS = 2000;
@@ -98,16 +99,17 @@ const modOfFieldKey = (key) => key.split(" ")[0];
 // WHISTLE, the terminal and its selected pane's title, the selected keynav field's label
 // (docs/contracts/keynav.md), or a stock field's name (the whistle state's field), else nothing.
 function where(state, world) {
+  if (state.utilityInput)
+    return `${utilityFor(state.utilityInput)?.title ?? "Utility"}  ·  Esc or Ctrl+Space to navigate`;
   if (state.mode !== "whistle") return world.focused?.pane ? "Terminal" : "";
   if (state.onTerminal) {
     const p = (world.panes ?? []).find((x) => x.pane === state.pane);
     const name = (p?.title || p?.program?.name || "").slice(0, 40);
     return name ? `Terminal · ${name}` : "Terminal";
   }
-  if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  p to return";
-  if (state.field === "browser") return "Browser  ·  Ctrl+L address  ·  Ctrl+R reload  ·  Ctrl+Space back to frame";
-  if (state.field === "files") return "Files  ·  hjkl to move  ·  Enter to open  ·  Esc back  ·  p to return";
-  if (state.field === "changes") return "Changes  ·  j/k to move  ·  Enter for diff  ·  Esc back  ·  p to return";
+  if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  x close  ·  p to return";
+  const tool = utilityFor(state.field);
+  if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;
   const active = world.shared?.keynav?.active;
   if (typeof active === "string") {
     const label = world.shared?.[`keynav.field:${active}`]?.label;

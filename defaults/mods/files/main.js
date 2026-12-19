@@ -684,6 +684,14 @@ export default class Files extends View {
                   .child(this.fileError || "Loading file…"),
           ),
       );
-    return this.nav.frame(root.child(this.nav.mark(preview, true)));
+    // A native read-only selection in terminal TYPE still needs a route
+    // back to Normal. Keep copy/selection native until the bound action.
+    const reader = this.nav.bindEditor(preview, () => {
+      this.nav.normal();
+      const pane = focused()?.pane;
+      if (pane) run("pane.focus", { pane });
+      else this.code?.blur();
+    });
+    return this.nav.frame(root.child(this.nav.mark(reader, true)));
   }
 }

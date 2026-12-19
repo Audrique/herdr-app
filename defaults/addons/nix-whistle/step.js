@@ -97,6 +97,7 @@ import {
   terminalOutside,
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
+import { availableUtilities } from "./utilities.js";
 import {
   compose,
   readFile,
@@ -160,6 +161,7 @@ function select(model, world, block) {
   return {
     ...model,
     field: f.block,
+    utilityInput: null,
     recent: [f.block, ...model.recent.filter((b) => b !== f.block)].slice(0, 20),
     resizePx: f.block === model.field ? model.resizePx : null,
     // A field's requests count from when it was selected (keynav's request slot).
@@ -269,7 +271,7 @@ const problemId = (p) => JSON.stringify([p.source, p.detail]);
 
 // Only shipped mappings lose their implicit TYPE tails. A person's mapping
 // can still request an explicit mode change.
-function stickyDefaults(defaults, axis, platform) {
+function stickyDefaults(defaults, axis, tools) {
   const map = (entries) =>
     Object.fromEntries(
       Object.entries(entries).map(([key, binding]) => [
@@ -308,14 +310,11 @@ function stickyDefaults(defaults, axis, platform) {
   }
   bindings.r = ["Resize divider", "whistle.resize:24"];
   bindings.u = ["Focus Utilities", "whistle.field:utilities"];
-  bindings.U = {
-    name: "Utilities",
-    map: {
-      f: ["Files", "sheet-tabs.utility-files"],
-      c: ["Changes", "sheet-tabs.utility-changes"],
-      ...(platform === "linux" ? { b: ["Browser", "sheet-tabs.utility-browser"] } : {}),
-    },
-  };
+  if (tools.length)
+    bindings.U = {
+      name: "Utilities",
+      map: Object.fromEntries(tools.map(({ id, key, title }) => [key, [title, `sheet-tabs.utility-${id}`]])),
+    };
   return { ...defaults, map: bindings };
 }
 
@@ -334,7 +333,14 @@ function configured(model, world) {
     .map((name) => ({ name, entry: offered[name] }));
   const axis =
     world.sticky && model.field ? listAxis(fieldAt(world.layout, model.field, model.recent, world.shared)) : null;
+  let body;
+  if (world.sticky)
+    eachNode(world.layout, (node) => {
+      if (node.id === "panel-body") body = node;
+    });
+  const tools = world.sticky ? availableUtilities(world.platform, body, world.panels) : [];
   const sig = JSON.stringify([
+    tools.map(({ id }) => id),
     texts.defaults,
     texts.user,
     props,
@@ -369,7 +375,7 @@ function configured(model, world) {
   const shipped = defaults.good?.json ?? SAFETY;
   const composed = compose(
     [
-      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, world.platform) : shipped) },
+      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, tools) : shipped) },
       { source: MODS, offers },
       { source: LAYOUT, map: props.mappings, keys: props.keys, mods: props.mods },
       { source: USER, ...(userGood?.json ?? {}) },
@@ -632,6 +638,15 @@ function command(model, world, c) {
       return world.sticky && inWhistle && !model.resizePx && model.field === "agents"
         ? enterList(model, world, "spaces")
         : none;
+    case "utility-input": {
+      // A focused editor takes native input, while the terminal guard keeps
+      // its prior mode. Don't run type(): that would focus the PTY.
+      if (!world.sticky || !fieldAt(world.layout, p.arg, model.recent, world.shared)?.utility) return none;
+      const target = select(sequenceEnd(model, ENDED_BY.left), world, p.arg);
+      return { model: { ...target, resizePx: null, utilityInput: p.arg }, effects: [] };
+    }
+    case "utility-blur":
+      return model.utilityInput === p.arg ? { model: { ...model, utilityInput: null }, effects: [] } : none;
     case "utilities-left":
       return world.sticky && inWhistle && !model.resizePx && model.field === "utilities"
         ? selectListItem(model, world, "tabs", openTabs(world).at(-1))
@@ -918,18 +933,32 @@ function managedMove(model, world, field, dir) {
 function ownKey(model, world, action) {
   const own = ACTIONS[action];
   const done = { model, effects: [], handled: true };
-  if (own.kind === "type") return { ...type(model, world), handled: true };
+  const field = fieldAt(world.layout, model.field, model.recent, world.shared);
+  if (own.kind === "type") {
+    if (world.sticky && field?.utility) return toField(model, world, field, "type");
+    return { ...type(model, world), handled: true };
+  }
   if (own.kind === "field") {
     const next = neighbour(world.layout, model.field, own.dir, model.recent, world.shared, model.config?.nav);
+    if (world.sticky && !model.config?.nav?.[model.field]?.[own.dir]) {
+      const panel = world.paneNavigation?.panel;
+      if (field?.kind === TERMINAL && panel?.direction === own.dir) {
+        const frame = select(model, world, "panel");
+        if (frame?.field === "panel") return held(frame, world, []);
+      }
+      if (field?.kind === PANEL || field?.utility) {
+        const frame = fieldAt(world.layout, "panel", model.recent, world.shared);
+        if (frame?.kind === PANEL) return managedMove(model, world, frame, own.dir);
+      }
+      if (next?.utility)
+        return panel?.direction === "down" && own.dir === "right"
+          ? done
+          : held(select(model, world, "panel") ?? model, world, []);
+    }
     return { ...done, model: (next && select(model, world, next.block)) || model };
   }
-  const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   if (world.sticky && field?.kind === PANEL) {
-    if (own.kind === "pick") {
-      const inside = select(model, world, field.child) ?? model;
-      const child = fieldAt(world.layout, field.child, model.recent, world.shared);
-      return child?.mod === "nix-browser" ? toField(inside, world, child, "enter") : held(inside, world, []);
-    }
+    if (own.kind === "pick") return held(select(model, world, field.child) ?? model, world, []);
     if (own.kind === "cancel") return toTerminal(model, world);
   }
   if (world.sticky && field?.utility && own.kind === "cancel") return toField(model, world, field, "cancel");
@@ -1006,13 +1035,15 @@ function key(model, world, name) {
   const ready = fieldsChecked(model, world);
   if (ready.resizePx) return resizeKey(ready, world, name);
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
+  // Don't turn the first key after a utility disappears into a pane command.
+  if (world.sticky && ready.field && !field) return held(stillThere(ready, world), world, []);
   if (
     world.sticky &&
     name === "i" &&
     ready.config.own.i === "type" &&
     !groupAt(ready.config.map, ready.sequence)?.map?.i
   ) {
-    if (field?.utility) return toField(ready, world, field, "type");
+    if (field?.utility) return toField(sequenceEnd(ready, ENDED_BY.left), world, field, "type");
     return { ...type(ready, world), handled: true };
   }
   const declared = field?.kind === KEYNAV ? declaredKeys(field, ready.config.own, world.platform).keys : null;
@@ -1034,6 +1065,12 @@ function key(model, world, name) {
     }
   }
   if (!act && world.sticky && Object.hasOwn(TARGET_KEYS, name) && !ready.config.disabledActions.includes(name)) {
+    if (name === "x" && (field?.kind === PANEL || field?.utility || field?.block === "utilities")) {
+      if (field.block === "utilities" && !fieldAt(world.layout, "panel", ready.recent, world.shared)?.child)
+        return held(ready, world, []);
+      const id = field.child ?? field.block;
+      return held(ready, world, [{ run: `sheet-tabs.close-utility:${id}` }]);
+    }
     const actions = targetActions(actionTarget(field, world));
     const operation = TARGET_KEYS[name];
     if (Object.hasOwn(actions, operation)) {
@@ -1238,7 +1275,8 @@ function told(out, world, why) {
 export const STATE = "whistle";
 
 // The whistle state (ADR 0006): { v: 1, mode, enabled, sequence: null | { keys, group },
-// pane, onTerminal, field, inert }. mode is "type" while WHISTLE is switched off; group is the
+// pane, onTerminal, field, utilityInput?, inert }. A utility editor publishes TYPE
+// without changing the terminal mode. While WHISTLE is switched off mode is also "type"; group is the
 // name of the group the sequence has reached; onTerminal says the terminal is the selected field
 // in WHISTLE (ADR 0015: keynav's active can't say it); field is the selected field's block id in
 // WHISTLE, else null; inert is why whistle stands aside ({ problem, fix }), else null.
@@ -1247,7 +1285,8 @@ export function state(model, world) {
   const keys = model.sequence ?? null;
   const group = keys?.length ? groupAt(model.config?.map, keys) : null;
   const why = inert(world);
-  const mode = !why && enabled && model.mode === "whistle" ? "whistle" : "type";
+  const input = world.sticky && enabled && !why && model.utilityInput;
+  const mode = !input && !why && enabled && model.mode === "whistle" ? "whistle" : "type";
   const f = mode === "whistle" ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
   const resize = mode === "whistle" && model.resizePx ? resizeTarget(model, world)?.kind : null;
   return {
@@ -1255,6 +1294,7 @@ export function state(model, world) {
     mode,
     enabled,
     ...(world.sticky ? { sticky: true } : {}),
+    ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
     sequence: keys && keys.length ? { keys: [...keys], group: group?.name ?? null } : null,
     pane: model.pane ?? null,
@@ -1344,7 +1384,10 @@ function active(model, input, world) {
 function publishKeynav(out, world) {
   const m = out.model;
   // Without keynav state there's no keynav field to name.
-  const f = m.mode === "whistle" && world.shared ? fieldAt(world.layout, m.field, m.recent, world.shared) : null;
+  const f =
+    !m.utilityInput && m.mode === "whistle" && world.shared
+      ? fieldAt(world.layout, m.field, m.recent, world.shared)
+      : null;
   const want = f?.kind === KEYNAV ? f.key : null;
   const known = m.keynavActive !== undefined ? m.keynavActive : (world.shared?.keynav?.active ?? null);
   if (m.keynavActive === want && known === want) return out;
@@ -1355,6 +1398,13 @@ function publishKeynav(out, world) {
 
 function running(model, input, world) {
   model = configured(model, world);
+  if (
+    model.utilityInput &&
+    (!world.sticky ||
+      input.terminalSelected ||
+      !fieldAt(world.layout, model.utilityInput, model.recent, world.shared)?.utility)
+  )
+    model = { ...model, utilityInput: null };
   if (world.sticky && model.mode === "whistle") {
     if (input.terminalSelected) model = onTerminalPane(sequenceEnd(model, ENDED_BY.left), world);
     // Native model selection, not the keyboard owner. Read it on each key so
@@ -1371,7 +1421,8 @@ function running(model, input, world) {
   // Commands that work switched off too (commands.js `when`).
   if (named && parseCommand(c).when) return command(model, world, c);
   if (model.config.enabled === false) return standAside(model, input, world);
-  const pressed = (name) => (model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false });
+  const pressed = (name) =>
+    !model.utilityInput && model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false };
   if (named) return command(model, world, c);
   if (isJump(input.command)) return jump(model, world, input.command);
   if (typeof input.command === "string" && input.command.startsWith("key-"))

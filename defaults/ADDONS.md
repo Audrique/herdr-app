@@ -15,11 +15,46 @@ adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
-`addons/nix-browser` is a Linux-only local preview. The JS view and its
-Node helper communicate through a per-preview mailbox; only the helper
-owns the Chrome debugging pipes. Keep the explicit Go action, origin check,
-watchdog and temporary profile. Don't test with personal pages or profiles.
-See [the private loopback test](../scripts/desktop-ui/browser.sh).
+## Acceptance requirements for shipped utilities
+
+1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and
+   platform limits in [utilities.js](addons/nix-whistle/utilities.js). Welcome,
+   the toolbar, the menu and the mode hint use that registry. Keep disabled or
+   unsupported entries out of the controls. Preserve installed layout IDs.
+2. Add one `place: "none"`, non-focusable view under `panel-body` in
+   [main.json](layouts/main.json), with `bare: true` and `selectionField`
+   matching its block ID. Embed [Utility](shared/utility.js) and its local
+   imports via [build.rs](../build.rs). This is a private convention, not a
+   new Core pane, public mod API or required registration for personal mods.
+3. Use `new Utility(id, cx, move)`, `frame` and `mark`. Enter from the frame
+   **only selects**. Handle `left/right/up/down`, `first/last`, `pick`,
+   `type` and `cancel` locally. Stop at edges. Never send motions to a PTY.
+   Esc backs out one level; `p` returns to the terminal; `x` closes only the
+   selected open tool. Let Whistle and sheet-tabs own those last two actions.
+4. Keep navigation separate from native focus. Editable controls must call
+   `input(true/false)` on focus/blur, including clicks, and use `bindEditor`
+   and `normal()` to restore navigation on Esc or Ctrl+Space. While TYPE is
+   displayed, `hjkl` and `x` are text. Test popup return and hidden views.
+5. Don't launch helpers during checks or just by selecting the tool. Bound
+   background work to its visible owner. Retire it on hide, switch or close.
+6. Pass [the contract suite](../scripts/utility-contract.test.ts) via
+   `bun run test:scripts`. Add view tests and a private Desktop scenario
+   covering pointer and keyboard entry, outlines, edge motions, literal input,
+   close and terminal safety. Run `just test-ui --utilities --input-safety`
+   and the tool's own scenario. Router tests alone can't verify native focus.
+
+## Browser isolation
+
+`addons/nix-browser` uses a per-session mailbox. Only the Node helper owns
+Chrome's debugging pipes. Keep explicit Go, the watchdog and disposable
+profile. Each helper handles public web **or** one explicit loopback origin.
+Web traffic uses an ephemeral loopback SOCKS listener, not a control port.
+Only approved names and ports can connect; resolve at connection time and
+check every IPv4 answer before dialing a numeric address. Other local clients
+could reach the same approved destinations. This isn't OS network isolation.
+Never inherit a personal profile or credentials. Test with synthetic pages:
+`HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts` and
+[the private Desktop scenario](../scripts/desktop-ui/browser.sh).
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select

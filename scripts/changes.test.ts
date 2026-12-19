@@ -29,6 +29,14 @@ class Utility {
   constructor(_name: string, cx: unknown, move: (key: string, cx: unknown) => void) {
     this.move = (key) => move(key, cx);
   }
+  typing = false;
+  input(typing: boolean) {
+    this.typing = typing;
+  }
+  normal() {
+    this.input(false);
+    this.select();
+  }
   select() {
     this.inside = true;
     this.pane = false;
@@ -330,10 +338,12 @@ test("Changes yields to the draft, resumes the previous focus on Esc and clears 
   view.syncFocus();
   nav.move("type");
   expect(at.focus).toBe("input");
+  expect(nav.typing).toBe(true);
   view.input.set_value("jiGgp");
   nav.move("cancel");
   expect(view.expanded).toBe(true);
   view.leaveEditor(cx);
+  expect(nav.typing).toBe(false);
   expect(at.focus).toBe("terminal");
   expect(commands).toEqual(["pane.focus"]);
   expect(view.expanded).toBe(true);
@@ -347,10 +357,9 @@ test("Changes yields to the draft, resumes the previous focus on Esc and clears 
   at.mode = "type";
   view.input.focus();
   view.clickPanel();
-  expect(nav.inside).toBe(false);
-  view.leaveEditor(cx);
-  expect(at.focus).toBe("editor");
-  expect(commands).toEqual(["pane.focus"]);
+  expect(nav.inside).toBe(true);
+  expect(at.focus).toBe("terminal");
+  expect(commands).toEqual(["pane.focus", "pane.focus"]);
 });
 
 test("Changes supports click selection, empty lists and opt-out copies without stealing navigation", async () => {

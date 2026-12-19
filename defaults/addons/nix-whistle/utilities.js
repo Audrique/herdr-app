@@ -1,0 +1,50 @@
+// Private shipped registry. The layout owns placement and stable block IDs;
+// these ID/mod pairs get shipped controls. See defaults/ADDONS.md.
+export const utilities = [
+  {
+    id: "files",
+    mod: "files",
+    key: "f",
+    title: "Files",
+    width: 64,
+    icon: "mods/files/file.svg",
+    welcomeIcon: "files",
+    about: "The folder you're in as a tree. Open a file to read it, highlighted.",
+    hint: "hjkl to move  ·  Enter to open",
+  },
+  {
+    id: "changes",
+    mod: "changes",
+    key: "c",
+    title: "Changes",
+    width: 86,
+    icon: "mods/changes/changes.svg",
+    welcomeIcon: "git-compare",
+    about: "What your agents changed: every file with its diff, and a commit box.",
+    hint: "j/k to move  ·  Enter for diff  ·  i edit",
+  },
+  {
+    id: "browser",
+    mod: "nix-browser",
+    key: "b",
+    title: "Browser",
+    width: 86,
+    platform: "linux",
+    icon: "mods/workspace-chrome/browser.svg",
+    welcomeIcon: "browser",
+    about: "Browse public sites or localhost in a temporary Chrome profile. Requires google-chrome and Node.js 22+.",
+    hint: "hjkl to move  ·  Enter or i to interact",
+  },
+];
+
+export const utilityFor = (id) => utilities.find((tool) => tool.id === id);
+export const offered = (platform) => utilities.filter((tool) => !tool.platform || tool.platform === platform);
+
+export function availableUtilities(platform, body, enabled) {
+  const supported = offered(platform).filter(({ id }) => !Array.isArray(enabled) || enabled.includes(id));
+  // Old custom sheet layouts without a stack retain the two original buttons.
+  if (!body) return supported.filter(({ id }) => id === "files" || id === "changes");
+  return (body.children ?? []).flatMap(({ id, content }) =>
+    supported.filter((tool) => tool.id === id && tool.mod === content?.mod),
+  );
+}

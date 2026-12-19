@@ -9,15 +9,38 @@ export function shown(node) {
   return children.some(shown);
 }
 
-// QuickJS has no browser URL global. Keep the address grammar deliberately
-// narrow here; the helper independently parses and pins the actual origin.
+// QuickJS has no URL global. Accept explicit loopback ports or dotted DNS
+// names (not IP literals or ambiguous numeric host spellings). The helper
+// independently parses Chrome's URLs and checks actual connection addresses.
+const local = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
+
 export function address(value) {
   const text = value.trim();
   if (text.length > 4096 || /[\s\\\p{Cc}]/u.test(text)) return;
-  const match = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]):([1-9]\d{0,4})([/?#].*)?$/i.exec(text);
-  if (!match || Number(match[3]) > 65535) return;
-  const [, scheme = "http://", host, port, path = ""] = match;
-  return `${scheme.toLowerCase()}${host.toLowerCase()}:${port}${path}`;
+  const match = /^(https?:\/\/)?([a-z0-9.-]+|\[::1\])(?::([1-9]\d{0,4}))?([/?#].*)?$/i.exec(text);
+  if (!match) return;
+  const [, scheme, name, port, path = ""] = match;
+  const host = name.toLowerCase();
+  if (local.test(host)) {
+    if (!port || Number(port) > 65535) return;
+    return `${scheme?.toLowerCase() ?? "http://"}${host}:${port}${path}`;
+  }
+  if (
+    host.length > 253 ||
+    !/\.[a-z]{2,}$/.test(host) ||
+    /\.(localhost|local|internal|home\.arpa)$/.test(host) ||
+    !host.split(".").every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+    (port && port !== "80" && port !== "443")
+  )
+    return;
+  return `${scheme?.toLowerCase() ?? "https://"}${host}${port ? `:${port}` : ""}${path}`;
+}
+
+// Only explicit Go can cross this boundary, by starting a new helper. Keep
+// history across ordinary web origins, but never across local origins.
+export function sessionKey(url) {
+  const [origin, host] = /^https?:\/\/(\[::1\]|[^:/?#]+)(?::\d+)?/.exec(url);
+  return local.test(host) ? origin : "web";
 }
 
 export function viewport({ width, height }) {

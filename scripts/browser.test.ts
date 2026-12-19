@@ -10,17 +10,39 @@ const size = { width: 400, height: 500 };
 const click = { local_position: { x: 30, y: 25 }, bounds: size, modifiers: {}, click_count: 1 };
 const key = { key: "j", key_char: "j", keystroke: "j", modifiers: {} };
 
-test("addresses require an explicit loopback port and no credentials", () => {
+test("addresses default to HTTPS for DNS names, HTTP and an explicit port for loopback", () => {
+  expect(panel.address("github.com")).toBe("https://github.com");
+  expect(panel.address(" HTTP://Demo.Test/Case?x=1#y ")).toBe("http://demo.test/Case?x=1#y");
+  expect(panel.address("cdn.example.test:443?q=@")).toBe("https://cdn.example.test:443?q=@");
   expect(panel.address(" LOCALHOST:3000/Case?x=1 ")).toBe("http://localhost:3000/Case?x=1");
   expect(panel.address("https://[::1]:444/#preview")).toBe("https://[::1]:444/#preview");
+  expect(panel.address("127.0.0.1:80")).toBe("http://127.0.0.1:80");
   for (const value of [
     "",
     "localhost",
     "localhost:0",
     "127.0.0.1:65536",
-    "localhost.example:80",
+    "localhost:0001",
     "127.1:3000",
-    "https://example.test/",
+    "https://127.0.0.1/",
+    "[::ffff:7f00:1]:80",
+    "2130706433:80",
+    "0x7f.0.0.1",
+    "http://10.0.0.1/",
+    "printer.local",
+    "a.localhost",
+    "site.home.arpa",
+    "https://a.internal",
+    "a..test",
+    "//example.test/",
+    "example.test:65536",
+    "example.test:22",
+    "example.test/u rl",
+    "https://@example.test",
+    "user:pass@example.test",
+    "https://example.test\\@other.test",
+    "data:text/html,test",
+    "ftp://example.test",
     "file:///x",
     "javascript:alert(1)",
     "http://user@localhost:80",
@@ -30,6 +52,16 @@ test("addresses require an explicit loopback port and no credentials", () => {
     `localhost:80/${"a".repeat(4096)}`,
   ])
     expect(panel.address(value)).toBeUndefined();
+});
+
+test("only web origins share a session key; loopback is pinned by scheme, host and port", () => {
+  expect(panel.sessionKey("https://example.test")).toBe("web");
+  expect(panel.sessionKey("http://other.test:80/path")).toBe("web");
+  expect(panel.sessionKey("https://localhost.example.test/path")).toBe("web");
+  for (const origin of ["http://localhost:3000", "https://localhost:3000", "http://127.0.0.1:80", "http://[::1]:443"]) {
+    expect(panel.sessionKey(`${origin}/path?q=a#b`)).toBe(origin);
+    expect(panel.sessionKey(`${origin}?q=a`)).toBe(origin);
+  }
 });
 
 test("pointer respects letterboxing, scroll direction and maximum viewport; normal keys reach Chromium", () => {
@@ -52,7 +84,8 @@ function harness() {
   const stack = { type: "stack", active: "browser", children: [{ id: "files", type: "block" }, browser] };
   const root = { hidden: false, children: [stack] };
   const space = { active: true, id: "s", machine: null as string | null };
-  const host = { checking: false, visible: true, platform: "linux", focus: "", back: 0 };
+  const host = { checking: false, visible: true, platform: "linux", focus: "", back: 0, typing: false };
+  const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
   let value = "localhost:3000",
@@ -100,7 +133,19 @@ function harness() {
       constructor(_id: string, _cx: unknown, move: typeof enter) {
         enter = move;
       }
-      select() {}
+      enabled = true;
+      get typing() {
+        return host.typing;
+      }
+      input(typing: boolean) {
+        host.typing = typing;
+      }
+      bindEditor(el: unknown) {
+        return el;
+      }
+      normal() {
+        this.input(false);
+      }
       back() {
         host.back++;
       }
@@ -111,9 +156,12 @@ function harness() {
         return el;
       }
     },
+    dialogOutline: (el: unknown) => el,
     InputState: {
       new: () => ({
-        on() {},
+        on(name: string, handler: (event: object, cx: unknown) => void) {
+          listeners.set(name, handler);
+        },
         set_selected_range() {},
         value: () => value,
         set_value: (s: string) => {
@@ -121,6 +169,7 @@ function harness() {
         },
         focus: () => {
           host.focus = "address";
+          listeners.get("focus")?.({}, cx);
         },
       }),
     },
@@ -162,17 +211,25 @@ function harness() {
     calls,
     writes,
     images,
-    enter: () => enter("enter", cx),
+    move: (key: string) => enter(key, cx),
     wake: () => wake(),
     exit: (code: number) => exit({ code }),
   };
 }
 
-test("Whistle entry only focuses the address; checks, hidden copies and remote spaces never launch", () => {
+test("Whistle selects controls without editing; checks, hidden copies and remote spaces never launch", () => {
   const h = harness();
   h.view.render();
-  h.enter();
-  expect(h.host.focus).toBe("address");
+  expect(h.view.selected).toBe("address");
+  h.move("right");
+  h.move("right");
+  h.move("up");
+  h.move("down");
+  expect(h.view.selected).toBe("go");
+  expect(h.host.typing).toBe(false);
+  h.move("left");
+  h.move("pick");
+  expect(h.host).toMatchObject({ focus: "address", typing: true });
   for (const disabled of [
     { checking: true },
     { checking: false, visible: false },
@@ -194,7 +251,25 @@ test("Whistle entry only focuses the address; checks, hidden copies and remote s
   expect(h.writes).toHaveLength(0);
 });
 
-test("only explicit Go launches; switch and close retire only their mailbox; Ctrl+Space restores the panel", async () => {
+test("explicit Go reuses web history but never the same session for localhost", async () => {
+  const h = harness();
+  h.view.input.set_value("github.com");
+  h.view.open(h.cx);
+  await Bun.sleep(0);
+  expect(h.writes[0][1]).toContain("https://github.com");
+  const session = h.view.session;
+  h.view.input.set_value("example.com");
+  h.view.open(h.cx);
+  expect(h.calls).toHaveLength(1);
+  expect(session.events.at(-1)).toEqual({ action: "open", data: "https://example.com" });
+  h.view.input.set_value("localhost:3000");
+  h.view.open(h.cx);
+  expect(h.calls).toHaveLength(2);
+  expect(h.writes).toContainEqual([`${session.dir}/stop`, "1"]);
+  await h.view.close();
+});
+
+test("switch and close retire only their mailbox; Ctrl+Space restores Browser Normal before the frame", async () => {
   const h = harness();
   h.view.open(h.cx);
   await Bun.sleep(0);
@@ -206,7 +281,14 @@ test("only explicit Go launches; switch and close retire only their mailbox; Ctr
   h.view.key({ keystroke: "ctrl-space" }, h.cx, false);
   expect(session.events).toHaveLength(1);
   expect(session.events[0].data.text).toBe("j");
-  expect(h.host).toMatchObject({ back: 1, focus: "pane" });
+  expect(h.host).toMatchObject({ back: 0, focus: "pane", typing: false });
+  expect(h.view.selected).toBe("page");
+  h.move("up");
+  expect(h.view.selected).toBe("address");
+  h.move("down");
+  expect(h.view.selected).toBe("page");
+  h.move("cancel");
+  expect(h.host.back).toBe(1);
   h.view.render();
   expect(h.images).toEqual([`mods/nix-browser-frames-${session.id}/1.jpg`]);
   h.images.length = 0;
@@ -238,6 +320,50 @@ test("missing local runtime is actionable and does not retry", async () => {
 
 // Explicit opt-in only: exercise the private CDP pipe using synthetic pages,
 // no app, display, user profile, agent, or inherited browser environment.
+function helper(preload = "") {
+  const home = mkdtempSync(join(tmpdir(), "browser-test-"));
+  const id = randomBytes(12).toString("hex");
+  const box = join(home, `.nix-browser-${id}`);
+  const frames = join(home, "mods", `nix-browser-frames-${id}`);
+  mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
+  const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`] : [];
+  const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home },
+    cwd: home,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  let seq = 0;
+  async function wait(ok: (s: { frame: number; url: string; size: typeof size; error: string }) => boolean) {
+    for (let i = 0; i < 160; i++) {
+      if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
+      if (existsSync(join(box, "state"))) {
+        const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
+        if (s.seq === seq && ok(s)) return s;
+      }
+      await Bun.sleep(25);
+    }
+    throw new Error(`Timed out at batch ${seq}: ${readFileSync(join(box, "state"), "utf8")}`);
+  }
+  function send(...events: unknown[]) {
+    writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
+  }
+  async function close() {
+    try {
+      if (child.exitCode == null) writeFileSync(join(box, "stop"), "1");
+      expect(await child.exited).toBe(0);
+      expect(readdirSync(home)).toEqual(["mods"]);
+      expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
+    } finally {
+      if (child.exitCode == null) child.kill();
+      await child.exited;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+  return { frames, send, wait, close };
+}
+
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
   "disposable headless helper paints, interacts, navigates and cleans up",
   async () => {
@@ -258,40 +384,14 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         if (new URL(req.url).pathname === "/next") loads++;
         return new Response(
           `<body style="height:2000px"><input style="width:180px;height:60px" oninput="location.hash=this.value">
-      <img src="${other.url}"><script>onscroll=()=>location.hash='scrolled'</script>`,
+      <img src="${other.url}"><img src="http://localhost:${other.port}/"><script>onscroll=()=>location.hash='scrolled'</script>`,
           { headers: { "Content-Type": "text/html" } },
         );
       },
     });
-    const home = mkdtempSync(join(tmpdir(), "browser-test-"));
-    const id = randomBytes(12).toString("hex");
-    const box = join(home, `.nix-browser-${id}`);
-    const frames = join(home, "mods", `nix-browser-frames-${id}`);
-    mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
-    const child = Bun.spawn(["node", join(dir, "preview.mjs"), home, id], {
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: home },
-      cwd: home,
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    let seq = 0;
-    async function wait(ok: (s: { frame: number; url: string; size: typeof size }) => boolean) {
-      for (let i = 0; i < 160; i++) {
-        if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
-        if (existsSync(join(box, "state"))) {
-          const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
-          if (s.seq === seq && ok(s)) return s;
-        }
-        await Bun.sleep(25);
-      }
-      throw new Error(`Timed out at batch ${seq}: ${readFileSync(join(box, "state"), "utf8")}`);
-    }
-    function send(...events: unknown[]) {
-      writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
-    }
+    const { frames, send, wait, close } = helper();
     try {
-      const url = server.url.href;
+      const url = server.url.href.replace("127.0.0.1", "localhost");
       expect((await wait(() => true)).frame).toBe(0);
       send({ action: "open", data: url });
       const first = await wait((s) => s.frame > 0 && s.url === url);
@@ -324,16 +424,89 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       expect(jpeg.readUInt16BE(sof + 7)).toBe(380);
       expect(escaped).toBe(0);
       expect(readdirSync(frames).length).toBeLessThanOrEqual(6);
-      writeFileSync(join(box, "stop"), "1");
-      expect(await child.exited).toBe(0);
-      expect(readdirSync(home)).toEqual(["mods"]);
-      expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
     } finally {
       server.stop(true);
       other.stop(true);
-      if (child.exitCode == null) child.kill();
-      await child.exited;
-      rmSync(home, { recursive: true, force: true });
+      await close();
+    }
+  },
+  20000,
+);
+
+test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
+  "web helper follows links, assets, redirects and history without reaching private destinations",
+  async () => {
+    const requests: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const path = `${req.headers.get("host")}${new URL(req.url).pathname}`;
+        requests.push(path);
+        if (path === "start.test/") return Response.redirect("http://site.test/entry", 302);
+        if (path === "site.test/blocked") return Response.redirect(server.url.href, 302);
+        if (path === "assets.test/app.js")
+          return new Response(`onload = () => location.replace('#ready')`, {
+            headers: { "Content-Type": "text/javascript" },
+          });
+        if (path === "site.test/entry")
+          return new Response(
+            `<a href="http://next.test/page" style="display:block;height:80px">Next</a>
+          <img src="${server.url}private"><img src="http://mixed.test/private">
+          <img src="http://alias.test/private"><img src="http://site.test/blocked">
+          <script src="http://assets.test/app.js"></script>`,
+            { headers: { "Content-Type": "text/html" } },
+          );
+        return new Response("synthetic");
+      },
+    });
+    // Substitute DNS and TCP only inside the Node child. No real DNS,
+    // outbound network, Chrome security override or shipped test bypass.
+    const { send, wait, close } = helper(`
+      import dns from 'node:dns/promises';
+      import net from 'node:net';
+      import { syncBuiltinESMExports } from 'node:module';
+      const publicIP = '93.184.216.34';
+      dns.lookup = async (host) => {
+        if (host === 'mixed.test.') return [{address:publicIP}, {address:'169.254.169.254'}];
+        if (host === 'alias.test.') return [{address:'127.0.0.1'}];
+        return ['start.test.', 'site.test.', 'assets.test.', 'next.test.'].includes(host) ? [{address:publicIP}] : [];
+      };
+      const connect = net.connect;
+      net.connect = ({host,port}) => {
+        if (host !== publicIP || port !== 80) process.exit(6);
+        return connect({host:'127.0.0.1', port:${server.port}});
+      };
+      syncBuiltinESMExports();
+    `);
+    try {
+      await wait(() => true);
+      send({ action: "open", data: "http://start.test" });
+      const entry = "http://site.test/entry#ready";
+      await wait((s) => s.frame > 0 && s.url === entry);
+      expect(requests).toContain("assets.test/app.js");
+      expect(requests).toContain("site.test/blocked");
+      // Even if a caller gets the session switch wrong, open must not
+      // reclassify this helper or forward URL credentials to a web origin.
+      send({ action: "open", data: server.url.href }, { action: "open", data: "http://user@site.test/private" });
+      await wait((s) => s.url === entry);
+      send(
+        ...["mousePressed", "mouseReleased"].map((type) => ({
+          action: "mouse",
+          data: panel.pointer(type, click, size),
+        })),
+      );
+      await wait((s) => s.url === "http://next.test/page");
+      send({ action: "back" });
+      await wait((s) => s.url === entry);
+      send({ action: "forward" });
+      await wait((s) => s.url === "http://next.test/page");
+      send({ action: "open", data: "http://site.test/blocked" });
+      await wait((s) => !!s.error);
+      expect(requests.filter((r) => r.includes("private") || r.startsWith("127."))).toEqual([]);
+    } finally {
+      server.stop(true);
+      await close();
     }
   },
   20000,

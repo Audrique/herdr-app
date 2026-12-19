@@ -17,6 +17,7 @@ import {
   settings,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
+import { availableUtilities } from "./utilities.js";
 import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import {
   SIDEBAR,
@@ -180,6 +181,15 @@ export default class Tabs extends View {
 
   navigate(command, cx) {
     if (!this.utilities?.length) return;
+    if (command.startsWith("close-utility:")) {
+      const requested = command.slice("close-utility:".length);
+      const id = requested === "utilities" ? this.utility : requested;
+      const root = layout();
+      // A stale x must never open a utility or close a replacement.
+      if (id && id === this.openUtility && id === shownPanel(findNode(root, "panel"), findNode(root, "panel-body")))
+        this.activateUtility(id, cx);
+      return;
+    }
     if (command.startsWith("utility-")) return this.activateUtility(command.slice(8), cx);
     if (shared("keynav")?.active !== "utilities") return;
     if (command === "keynav-pick") return this.activateUtility(this.utility, cx);
@@ -404,13 +414,8 @@ export default class Tabs extends View {
     }
     const panel = findNode(root, "panel"),
       body = findNode(root, "panel-body");
-    const browser = w?.platform === "linux" && body?.children?.some((child) => child.content?.mod === "nix-browser");
-    const enabled = shared("workspace.panels") ?? (browser ? ["files", "changes", "browser"] : ["files", "changes"]);
-    const controls = [
-      enabled.includes("files") && ["files", "Files", "mods/files/file.svg", 64],
-      enabled.includes("changes") && ["changes", "Changes", "mods/changes/changes.svg", 86],
-      browser && enabled.includes("browser") && ["browser", "Browser", "mods/workspace-chrome/browser.svg", 86],
-    ].filter(Boolean);
+    const controls = availableUtilities(w?.platform, body, shared("workspace.panels"));
+    const enabled = controls.map(({ id }) => id);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -421,7 +426,7 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = controls.reduce((width, control) => width + control[3], 0);
+    const panelWidths = controls.reduce((width, control) => width + control.width, 0);
     const iconWidths = controls.length * 32;
     const headingWidth = 64;
     const panelRoom = tabRoom - 110;
@@ -643,7 +648,7 @@ export default class Tabs extends View {
             .size_full(),
         );
     this.syncPanel(space, panel, body, enabled, cx);
-    this.utilities = controls.map(([id]) => id);
+    this.utilities = enabled;
     this.openUtility = shownPanel(panel, body);
     if (!this.utilities.includes(this.utility)) this.utility = this.utilities[0];
     const available = panelIcons && controls.length > 0;
@@ -805,7 +810,7 @@ export default class Tabs extends View {
                 .child("Utilities"),
             ),
           )
-          .when(panelIcons, (el) => el.children(controls.map(([id, label, icon]) => panelButton(id, label, icon))))
+          .when(panelIcons, (el) => el.children(controls.map(({ id, title, icon }) => panelButton(id, title, icon))))
           .when(w?.buttons, (el) =>
             el.child(
               h_flex()

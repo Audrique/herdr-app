@@ -11,7 +11,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type','text/html')
         self.end_headers()
-        if self.path == '/?name=hjkl': Path('submitted').touch()
+        if self.path == '/?name=hjklx': Path('submitted').touch()
         self.wfile.write(b'''<body style="background:#bddaff"><form><input name=name style="width:90%;height:80px"></form>Local preview</body>''')
     def log_message(self, *args): pass
 httpd = HTTPServer(('127.0.0.1', 0), Fixture)
@@ -35,12 +35,24 @@ PY
   await whistle_pane "$left"
   key l Return
   await shared_state '.whistle.field == "browser"'
-  sleep .3
+  normal() { shared_state '.whistle | .field == "browser" and .mode == "whistle"'; }
+  typing() { shared_state '.whistle | .field == null and .mode == "type" and .utilityInput == "browser"'; }
+  await normal
+  key l
+  shot browser-go
+  key h Return
+  await typing
+  text github.com
+  shot browser-web-address
+  key Escape
+  await normal
+  click 1050 67
+  await typing
   key ctrl+space
-  await shared_state '.whistle.field == "panel"'
-  key Return
-  await shared_state '.whistle.field == "browser"'
-  sleep .3
+  await normal
+  key i
+  await typing
+  key ctrl+a
   text "127.0.0.1:$port"
   shot browser-address
   no_preview() {
@@ -51,6 +63,7 @@ PY
   key Return
   painted() { jq -e '.frame > 0 and (.url | startswith("http://127.0.0.1:"))' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
   await painted
+  await typing
   sleep .5
   shot browser-page
   # Confirm the captured image was decoded and painted, not just written to disk.
@@ -58,17 +71,27 @@ PY
 import sys
 pixel = sys.stdin.buffer.read()
 assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("bddaff"))), pixel'
+  key ctrl+space
+  await normal
+  key k j Return
+  await typing
+  key Escape
+  await normal
   click 1000 135
-  text hjkl
+  await typing
+  text hjklx
   key Return
   await test -f submitted
   key ctrl+space
+  await normal
+  key Escape
   await shared_state '.whistle.field == "panel"'
   key k
   await shared_state '.whistle.field == "utilities"'
-  key Return
+  key j Return
+  await normal
+  key x
   await no_preview
-  key p
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]
   wait "$fixture_pid"

@@ -115,7 +115,11 @@ for (const child of ["files", "changes"]) {
   assert.equal(move("utilities", "j"), "panel");
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
-  assert.deepEqual(runs(child, ["j", "k", "h", "l", "enter", "escape", "g", "g", "G", "ctrl-u", "ctrl-d", "i", "x"], { layout }).map(e => e.run),
+  for (const field of ["panel", child]) {
+    assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}` }]);
+    assert.deepEqual(runs(field, "x", { layout, configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
+  }
+  assert.deepEqual(runs(child, ["j", "k", "h", "l", "enter", "escape", "g", "g", "G", "ctrl-u", "ctrl-d", "i"], { layout }).map(e => e.run),
     ["down", "up", "left", "right", "pick", "cancel", "first", "last", "page-up", "page-down", "type"].map(key => `${child}.keynav-${key}`));
   panel.hidden = true;
   assert.equal(move("main", "l"), "main");
