@@ -1,0 +1,82 @@
+// Private interaction contract for managed Normal. Resolve an identity first,
+// then ask what it can do. Missing operations never act on the pane behind it.
+// A recipe is data: only the router executes it. Owners of dynamic rows (e.g.
+// agents) revalidate the visible item when they receive a delegated command.
+export const STANDALONE = "@standalone";
+export const targetKeys = { n: "create", x: "close", r: "rename", e: "edit", E: "edit" };
+
+export function spaceDialog(action, selection) {
+  const session = action.endsWith("session");
+  const mod =
+    action === "New session" ? "nix-space-session" : action === "Remove" ? "nix-space-remove" : "nix-space-edit";
+  return {
+    overlay: {
+      kind: "dialog",
+      mod,
+      width: session ? 540 : 560,
+      height: action === "New session" ? 400 : session ? 336 : 540,
+      props: { action, ...selection },
+    },
+  };
+}
+
+const run = (command, args = {}) => ({ run: command, args });
+const pick = { keynav: "pick" };
+const closeTool = (id) => id && run(`sheet-tabs.close-utility:${id}`);
+
+export function capabilities(target) {
+  const id = target?.id;
+  switch (target?.kind) {
+    case "agents":
+      return {
+        move: "vertical",
+        open: pick,
+        create: run("mod.open", { name: "new-menu" }),
+        close: run("sheet-side.close-agent"),
+      };
+    case "project":
+    case "session": {
+      const session = target.kind === "session" && id;
+      return {
+        move: "vertical",
+        open: session ? { focus: "main" } : target.firstSession && { session: target.firstSession },
+        create: target.standalone
+          ? spaceDialog("New session", { target: STANDALONE })
+          : target.hover
+            ? target.path && spaceDialog("New session", { target: target.path })
+            : run("mod.open", { name: "nix-space-session" }),
+        edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
+        close: session && run("space.close", { id }),
+        rename: session && run("space.rename", { id }),
+      };
+    }
+    case "tab":
+      return { move: "horizontal", create: run("tab.new"), close: id && run("tab.close", { id }) };
+    case "pane":
+      return {
+        move: "spatial",
+        create: id && run("pane.split", { pane: id, direction: "right" }),
+        close: id && run("pane.close", { pane: id }),
+      };
+    case "utilities":
+      return { move: "horizontal", open: pick, close: target.open && closeTool("utilities") };
+    case "frame":
+      return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(id) };
+    case "utility":
+      return { move: "vertical", open: pick, cancel: { keynav: "cancel" }, close: closeTool(id) };
+    default:
+      return {};
+  }
+}
+
+// Undefined means perpendicular motion. A missing item is a boundary, not
+// permission to wrap. Only the layout router knows the next adjacent field.
+export function listStep(target, direction) {
+  const axis = capabilities(target).move;
+  const [before, after] = axis === "horizontal" ? ["left", "right"] : ["up", "down"];
+  if (direction !== before && direction !== after) return;
+  const { items, index } = target;
+  const forward = direction === after;
+  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + (forward ? 1 : -1)];
+  return { id, exit: forward && index >= 0 && !id };
+}

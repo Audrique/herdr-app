@@ -425,14 +425,26 @@ export class AgentList {
     cx.notify();
   }
 
+  // Resolve the concrete row here, not from the focused pane. A working
+  // helper can be visible and actionable without being docked in any pane.
+  rowActions(row) {
+    const terminal = row?.terminal;
+    if (!terminal) return row?.toggle ? { open: { fold: true } } : {};
+    return {
+      open: { run: row.docked ? "pane.focus" : "terminal.peek", args: { terminal } },
+      rename: { run: "agent.rename", args: { terminal } },
+      close: { run: "terminal.kill", args: { terminal, include_placed: true, confirmed: false } },
+    };
+  }
+
   activate(row, cx, keyboard = false) {
-    if (!row.terminal) return this.fold(row, cx);
+    const { open } = this.rowActions(row);
+    if (!open) return;
+    if (open.fold) return this.fold(row, cx);
     this.boundaryEntry = null;
     this.selected = row.id;
-    if (row.docked) {
-      run("pane.focus", { terminal: row.terminal });
-      if (keyboard) toTerminal(this.field);
-    } else run("terminal.peek", { terminal: row.terminal });
+    run(open.run, open.args);
+    if (keyboard && row.docked) toTerminal(this.field);
     cx.notify();
   }
 
@@ -440,10 +452,9 @@ export class AgentList {
     if (!this.field || !isActive(this.field)) return;
     const rows = this.visibleRows();
     if (command === "close-agent" || command === "rename-agent") {
-      const terminal = rows.find((row) => row.id === this.selected)?.terminal;
-      if (!terminal) return;
-      if (command === "rename-agent") run("agent.rename", { terminal });
-      else run("terminal.kill", { terminal, include_placed: true, confirmed: false });
+      const row = rows.find((row) => row.id === this.selected);
+      const action = this.rowActions(row)[command === "rename-agent" ? "rename" : "close"];
+      if (action) run(action.run, action.args);
       return;
     }
     const managed = this.props?.selectionField === "agents" && shared("whistle")?.sticky;

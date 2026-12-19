@@ -378,6 +378,9 @@ load its own origin. Closing, hiding, switching sessions or reaching nine
 minutes discards the profile. Don't sign in or enter secrets. Downloads,
 pop-ups and some embedded content won't work.
 
+**Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
+utility handles scrolling. Lists and the frame never scroll a pane behind them.
+
 **h/j/k/l** move within a field first and never wrap. At a pane's left or
 upper edge, **h** outlines the current Space and **k** outlines the current
 Tab. **j** from Tabs and **l** from Spaces or Agents return to the selected

@@ -47,8 +47,9 @@ toggle Files / Changes. On Linux, `U b` toggles Browser when enabled. `j/k` move
 ends, Enter opens the file or diff, and Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
-From the terminal's right
-edge use `l` to reach the open utility, or `j` when the main layout stacks
+Ctrl+U/D scroll the selected terminal or utility, never the terminal behind
+a list. Unbinding `r` disables Resize without enabling a rename fallback.
+From the terminal's right edge use `l` to reach the open utility, or `j` when the main layout stacks
 it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;

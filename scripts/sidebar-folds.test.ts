@@ -183,6 +183,19 @@ test("a leaf helper ignores fold keys and Enter still peeks without focusing its
   expect(run).toEqual([["terminal.peek", { terminal: "kid" }]]);
 });
 
+test("agent actions belong to the visible row, never its header or a focused substitute", () => {
+  const { list, key, cx, run } = agentList();
+  key("j"); // working helper, not the focused parent
+  list.navigate("close-agent", cx);
+  expect(run).toEqual([["terminal.kill", { terminal: "kid", include_placed: true, confirmed: false }]]);
+  key("G"); // folded Idle header
+  list.navigate("close-agent", cx);
+  list.navigate("rename-agent", cx);
+  list.selected = "vanished";
+  list.navigate("close-agent", cx);
+  expect(run).toHaveLength(1);
+});
+
 test("custom and disabled Tab keys override the Agent fold fallback", () => {
   const { shared } = agentList();
   const user = JSON.stringify({ map: { tab: ["Palette", "app.palette"], "shift-tab": null } });
