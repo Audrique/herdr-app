@@ -11,23 +11,37 @@ test_utilities() {
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
   field() { await shared_state ".whistle | .mode == \"whistle\" and .field == \"$1\" and (.onTerminal | not)"; }
+  # Core keeps the terminal selected. Wait for the requested frame, row
+  # or preview to own the only long horizontal edges before sending input.
+  utility_outline() {
+    shot "$1"
+    python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" <<'PY'
+import json, subprocess, sys
+from pathlib import Path
+color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
+lo, hi = map(int, sys.argv[3:])
+width = 1280 * 3
+edges = [y for y in range(46, 770) if color * 200 in rgb[y*width:(y+1)*width]]
+sys.exit(not (len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi and
+              all(color * 200 in rgb[y*width+900*3:(y+1)*width] for y in edges)))
+PY
+  }
   key ctrl+space
   await whistle_pane "$left"
   key u
   field utilities
   key Return
   field panel
-  sleep .5
-  shot files-pane
+  await utility_outline files-pane 700 730
   key Return
   field files
   key l
   sleep .3
   key j
-  shot files-row
+  await utility_outline files-row 25 32
   key Return
-  sleep .3
-  shot files-preview
+  await utility_outline files-preview 680 720
   key p i
   await shared_state '.whistle.mode == "type"'
   click 995 98
@@ -38,7 +52,7 @@ test_utilities() {
   sleep .3
   key Escape
   field files
-  shot files-back
+  await utility_outline files-back 25 32
   key Escape
   field panel
   key h
@@ -54,12 +68,11 @@ test_utilities() {
   field panel
   key Return
   field changes
-  sleep .4
-  shot changes-row
+  await utility_outline changes-row 25 32
   key j k Return
-  sleep .3
+  await utility_outline changes-expanded 620 680
   key shift+g
-  shot changes-diff
+  await utility_outline changes-diff 620 680
   key i
   await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "changes"'
   text utilitydraftx
@@ -112,19 +125,4 @@ test_utilities() {
   await whistle_pane "$left"
   await panel_hidden
   [[ ! -s $HOME/left.input ]]
-  # The same terminal stays selected in Core. Check that the *only* long
-  # horizontal edges belong to the requested frame, row or preview.
-  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
-for name, lo, hi in [("files-pane", 700, 730), ("files-row", 25, 32),
-                     ("files-preview", 680, 720), ("files-back", 25, 32),
-                     ("changes-row", 25, 32), ("changes-diff", 620, 680)]:
-    rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
-    width = 1280 * 3
-    edges = [y for y in range(46, 770) if color * 200 in rgb[y*width:(y+1)*width]]
-    assert len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi, (name, edges)
-    assert all(color * 200 in rgb[y*width+900*3:(y+1)*width] for y in edges), name
-PY
 }
