@@ -376,8 +376,9 @@ starts `google-chrome` through `node` (22 or later); both must be on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
 **h/l** moves between controls, **j** selects the loaded page and **k**
-returns to the address. Press **Enter** on a control to activate it or on
-the page to interact. Clicking the address or page also enters TYPE.
+returns to the address. Press **Enter** to activate a button. Use **Enter**
+or **i** on the address or page to enter TYPE. Clicking either also enters
+TYPE. In Normal, **Ctrl+U/D** scrolls the loaded page by half a screen.
 While interacting with the page, **Ctrl+L** edits the address and **Ctrl+R** reloads.
 
 Public sites share history in a temporary profile. Use HTTP or HTTPS on

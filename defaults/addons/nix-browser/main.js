@@ -2,7 +2,7 @@
 import { writeFile } from "fs/promises";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
-import { appHome, checking, exec, focused, layout, readTextFile, run, shared, spaces, theme, window } from "herdr";
+import { appHome, checking, exec, layout, readTextFile, shared, spaces, theme, window } from "herdr";
 import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
@@ -11,7 +11,9 @@ const dependencies = "Preview needs Node.js 22+ and google-chrome on PATH. Nothi
 const failed = "Preview stopped. Check that sandboxed headless Chrome can run, then try again.";
 
 function context() {
-  if (checking() || !window()?.visible || !shown(layout())) return;
+  if (checking()) return;
+  const host = window();
+  if (!host?.visible || host.platform !== "linux" || !shown(layout())) return;
   const space = spaces().find((s) => s.active);
   if (space && !space.machine) return `${shared("layout")}:${space.id}`;
 }
@@ -62,7 +64,21 @@ export default class Browser extends View {
 
   navigate(key, cx) {
     if (key === "cancel") return this.nav.back();
-    if (!context()) return;
+    const owner = context();
+    // The old session can outlive its visible frame until the next poll.
+    if (!owner || (this.session && this.session.owner !== owner)) return;
+    if (key === "page-up" || key === "page-down") {
+      if (!this.session?.frame || !this.session.size) return;
+      const { width, height } = this.session.size;
+      return this.queue("mouse", {
+        type: "mouseWheel",
+        x: Math.floor(width / 2),
+        y: Math.floor(height / 2),
+        deltaX: 0,
+        deltaY: height * (key === "page-up" ? -0.5 : 0.5),
+        modifiers: 0,
+      });
+    }
     const toolbar = ["address", "go"];
     if (this.session?.url) toolbar.unshift("back", "forward");
     if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
@@ -74,7 +90,8 @@ export default class Browser extends View {
       this.selected = toolbar[index + (key === "left" ? -1 : 1)] ?? this.selected;
     else if (key === "pick" || key === "type") {
       if (this.selected === "page" && this.session?.frame) this.focusPage();
-      else if (key === "type" || this.selected === "address") this.edit();
+      else if (this.selected === "address") this.edit();
+      else if (key === "type") return;
       else if (this.selected === "go") this.open(cx);
       else if (this.selected === "stop") this.stop(cx);
       else if (index >= 0) this.queue(this.selected);
@@ -95,15 +112,13 @@ export default class Browser extends View {
 
   leave(cx) {
     this.nav.normal();
-    const pane = focused()?.pane;
-    if (pane) run("pane.focus", { pane });
-    else this.input.blur();
+    this.nav.restoreFocus(this.input);
     cx.notify();
   }
 
   open(cx) {
     const owner = context();
-    if (!owner || window()?.platform !== "linux" || !this.size) return;
+    if (!owner || !this.size) return;
     const url = address(this.input.value());
     if (!url) {
       this.warning = "Enter a web address or localhost with a port. No credentials.";
@@ -230,6 +245,7 @@ export default class Browser extends View {
   }
 
   mouse(type, e, cx) {
+    if (!this.session?.frame || this.session.owner !== context()) return;
     const data = pointer(type, e, this.session?.size);
     if (!data) return;
     if (type === "mousePressed") {
@@ -258,7 +274,7 @@ export default class Browser extends View {
     const t = theme();
     const owner = context();
     const s = owner && owner === this.session?.owner ? this.session : null;
-    const available = owner && window()?.platform === "linux";
+    const available = !!owner;
     const go = (cx) => this.open(cx);
     const normal = (_e, cx) => this.leave(cx);
     const mark = (el, id) => this.nav.mark(el, this.selected === id);

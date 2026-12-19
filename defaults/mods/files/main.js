@@ -1,20 +1,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, ScrollHandle, Scrollbar } from "gpui-base";
-import {
-  spaces,
-  panes,
-  focused,
-  exec,
-  readTextFile,
-  watchFolder,
-  theme,
-  settings,
-  window,
-  props,
-  run,
-  shared,
-} from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, shared } from "herdr";
 import { listIndex } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
 
@@ -370,9 +357,7 @@ export default class Files extends View {
           this.nav.select();
           // Return native keyboard ownership to a visible pane. Merely
           // blurring the editor can leave the next key without a focus path.
-          const pane = focused()?.pane;
-          if (pane) run("pane.focus", { pane });
-          else code.blur();
+          this.nav.restoreFocus(code);
         });
       } catch {
         if (this.file === path && this.current(context))
@@ -652,7 +637,7 @@ export default class Files extends View {
             .accessibility_label("Close Files")
             .on_click((_e, cx) => {
               cx.stop_propagation();
-              run("sheet-tabs.utility-files");
+              this.nav.close();
             })
             .child(svg("mods/pane/close.svg").size(13)),
         ),
@@ -688,9 +673,7 @@ export default class Files extends View {
     // back to Normal. Keep copy/selection native until the bound action.
     const reader = this.nav.bindEditor(preview, () => {
       this.nav.normal();
-      const pane = focused()?.pane;
-      if (pane) run("pane.focus", { pane });
-      else this.code?.blur();
+      this.nav.restoreFocus(this.code);
     });
     return this.nav.frame(root.child(this.nav.mark(reader, true)));
   }

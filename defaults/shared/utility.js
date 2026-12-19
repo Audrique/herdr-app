@@ -1,6 +1,6 @@
 // The panel is a Whistle target, not a Core pane. Keep the terminal supplying
 // the folder selected; only the outline and navigation commands move here.
-import { checking, nextCommand, props, run, shared } from "herdr";
+import { checking, focused, nextCommand, props, run, shared, spaces } from "herdr";
 import { managed } from "./dialog-keys.js";
 import { fieldOutline } from "./field-outline.js";
 
@@ -11,7 +11,8 @@ export class Utility {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command.startsWith("keynav-") && this.inside && !this.typing) move(command.slice(7), cx);
+        // Focus changes locally before Whistle publishes TYPE.
+        if (command.startsWith("keynav-") && !this.ownsInput && this.inside && !this.typing) move(command.slice(7), cx);
       }
     });
   }
@@ -34,16 +35,30 @@ export class Utility {
 
   // Native editors own input only while focused. Keep the underlying
   // selection so dismissing a popup or leaving TYPE can return to it.
-  input(focused) {
-    if (!this.enabled || this.ownsInput === focused) return;
-    this.ownsInput = focused;
-    run(`nix-whistle.utility-${focused ? "input" : "blur"}:${this.field}`);
+  input(active) {
+    if (!this.enabled) {
+      // A late blur must release the local guard even after a layout change.
+      this.ownsInput = false;
+      return;
+    }
+    if (this.ownsInput === active) return;
+    this.ownsInput = active;
+    run(`nix-whistle.utility-${active ? "input" : "blur"}:${this.field}`);
   }
 
   normal() {
     if (!this.enabled) return;
     this.input(false);
     run(`nix-whistle.field:${this.field}`);
+  }
+
+  // Return native focus without changing which terminal is on screen.
+  // pane.focus clears a temporary terminal.show on that pane.
+  restoreFocus(editor) {
+    const { pane, shown } = focused() ?? {};
+    if (!pane) return editor?.blur();
+    if (shown) run("terminal.show", { pane, terminal: shown });
+    else run("pane.focus", { pane });
   }
 
   bindEditor(root, normal) {
@@ -60,6 +75,12 @@ export class Utility {
 
   back() {
     if (this.enabled && shared("whistle")?.mode === "whistle") run("nix-whistle.field:panel");
+  }
+
+  close() {
+    if (!this.enabled) return;
+    const space = spaces().find((s) => s.active);
+    run(`sheet-tabs.close-utility:${this.field}:${encodeURIComponent(space?.id ?? "")}`);
   }
 
   frame(root) {

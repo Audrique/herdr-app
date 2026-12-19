@@ -11,20 +11,7 @@ import {
 } from "gpui-base";
 import { dialogBadge, dialogKey, dialogOutline, listIndex, managed } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
-import {
-  run,
-  spaces,
-  panes,
-  focused,
-  exec,
-  readTextFile,
-  watchFolder,
-  theme,
-  settings,
-  window,
-  props,
-  shared,
-} from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, shared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = (globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map());
@@ -433,21 +420,15 @@ export default class Changes extends View {
     this.typing = false;
     if (this.nav.inside || this.nav.pane) {
       this.nav.normal();
-      this.restoreFocus();
+      this.nav.restoreFocus(this.input);
       if (this.expanded) this.revealLine();
     } else this.handle.focus();
     cx.notify();
   }
 
-  restoreFocus() {
-    const pane = focused()?.pane;
-    if (pane) run("pane.focus", { pane });
-    else this.input.blur();
-  }
-
   clickPanel(header = false) {
     if (!this.nav.enabled || (shared("whistle")?.mode !== "whistle" && !this.nav.typing)) return;
-    if (this.typing || this.handle.is_focused()) this.restoreFocus();
+    if (this.typing || this.handle.is_focused()) this.nav.restoreFocus(this.input);
     if (header) this.nav.back();
     else if (!this.nav.inside) this.nav.select();
   }
@@ -787,7 +768,7 @@ export default class Changes extends View {
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) normal(e, cx);
         else if (active && dialogKey(e) === "i") this.input.focus();
-        else if (active && e.key === "escape" && focused()?.pane) run("pane.focus", { pane: focused().pane });
+        else if (active && e.key === "escape" && focused()?.pane) this.nav.restoreFocus(this.input);
         else return;
         cx.stop_propagation();
       })
@@ -843,7 +824,7 @@ export default class Changes extends View {
                     .accessibility_label("Close Changes")
                     .on_click((_e, cx) => {
                       cx.stop_propagation();
-                      run("sheet-tabs.utility-changes");
+                      this.nav.close();
                     })
                     .child(svg("mods/pane/close.svg").size(13)),
                 ),

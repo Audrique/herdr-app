@@ -44,6 +44,82 @@ const normal = (field: string) => ({ ...start(), mode: "whistle", field, pane: "
 const actions = (out: { effects: Effect[] }) =>
   out.effects.filter((e) => e.run || e.typeKey).map((e) => e.run ?? e.typeKey);
 
+function utility(host: object) {
+  return new Function(
+    ...Object.keys(host),
+    read("shared/utility.js")
+      .replace(/^import [^;]+;/gm, "")
+      .replace("export class", "return class"),
+  )(...Object.values(host));
+}
+
+test("returning the keyboard from a utility preserves the terminal shown in the pane", () => {
+  const calls: unknown[] = [];
+  let current: { pane: string; shown?: string } | null = { pane: "p", shown: "machine/helper" };
+  const Utility = utility({
+    checking: () => false,
+    props: () => ({ selectionField: "changes" }),
+    focused: () => current,
+    run: (...args: unknown[]) => calls.push(args),
+  });
+  const nav = new Utility("changes", { spawn() {} });
+  const editor = { blur: () => calls.push("blur") };
+  nav.restoreFocus(editor);
+  current = { pane: "q" };
+  nav.restoreFocus(editor);
+  current = null;
+  nav.restoreFocus(editor);
+  expect(calls).toEqual([
+    ["terminal.show", { pane: "p", terminal: "machine/helper" }],
+    ["pane.focus", { pane: "q" }],
+    "blur",
+  ]);
+});
+
+test("the utility owner stops queued moves on focus and closes only its own session", async () => {
+  const commands: string[] = [];
+  const moves: string[] = [];
+  let enabled = true;
+  let pending = Promise.withResolvers<string>();
+  const globals = {
+    checking: () => false,
+    managed: () => enabled,
+    props: () => ({ selectionField: "changes" }),
+    shared: () => ({ field: "changes", mode: "whistle" }),
+    spaces: () => [{ id: "remote:s", active: true }],
+    run: (command: string) => commands.push(command),
+    nextCommand: () => pending.promise,
+  };
+  const Utility = utility(globals);
+  const cx = { spawn: (task: (cx: object) => Promise<void>) => task(cx) };
+  const nav = new Utility("changes", cx, (key: string) => moves.push(key));
+  const deliver = async () => {
+    pending.resolve("keynav-pick");
+    pending = Promise.withResolvers<string>();
+    await Promise.resolve();
+  };
+  await deliver();
+  nav.input(true);
+  await deliver(); // The shared TYPE publication hasn't arrived.
+  nav.input(false);
+  await deliver();
+  expect(moves).toEqual(["pick", "pick"]);
+  nav.close();
+  expect(commands).toEqual([
+    "nix-whistle.utility-input:changes",
+    "nix-whistle.utility-blur:changes",
+    "sheet-tabs.close-utility:changes:remote%3As",
+  ]);
+  // A blur may land after this copy has stopped managing the editor.
+  nav.input(true);
+  enabled = false;
+  nav.input(false);
+  enabled = true;
+  await deliver();
+  expect(moves).toHaveLength(3);
+  expect(commands.at(-1)).toBe("nix-whistle.utility-input:changes");
+});
+
 test("the default stack and the shipped utility shortcuts agree", () => {
   expect(find<Block>(layout, "tabs").content).toMatchObject({ mod: "sheet-tabs", props: { selectionField: "tabs" } });
   expect(body.type).toBe("stack");

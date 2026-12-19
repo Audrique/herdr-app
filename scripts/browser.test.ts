@@ -85,11 +85,12 @@ function harness() {
   const root = { hidden: false, children: [stack] };
   const space = { active: true, id: "s", machine: null as string | null };
   const host = { checking: false, visible: true, platform: "linux", focus: "", back: 0, typing: false };
+  const focused = { pane: "p", shown: null as string | null };
+  const handoffs: unknown[] = [];
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
   let value = "localhost:3000",
-    enter: (key: string, cx: unknown) => void,
     wake: () => void,
     exit: (result: { code: number }) => void;
   const cx = {
@@ -129,33 +130,10 @@ function harness() {
       return el;
     },
     View: class {},
-    Utility: class {
-      constructor(_id: string, _cx: unknown, move: typeof enter) {
-        enter = move;
-      }
-      enabled = true;
-      get typing() {
-        return host.typing;
-      }
-      input(typing: boolean) {
-        host.typing = typing;
-      }
-      bindEditor(el: unknown) {
-        return el;
-      }
-      normal() {
-        this.input(false);
-      }
-      back() {
-        host.back++;
-      }
-      frame(el: unknown) {
-        return el;
-      }
-      mark(el: unknown) {
-        return el;
-      }
-    },
+    props: () => ({ selectionField: "browser" }),
+    managed: () => true,
+    nextCommand: () => new Promise(() => {}),
+    fieldOutline: () => (el: unknown) => el,
     dialogOutline: (el: unknown) => el,
     InputState: {
       new: () => ({
@@ -173,15 +151,22 @@ function harness() {
         },
       }),
     },
-    focused: () => ({ pane: "p" }),
-    run: () => {
-      host.focus = "pane";
+    focused: () => focused,
+    run: (command: string, args: object) => {
+      if (command === "nix-whistle.utility-input:browser") host.typing = true;
+      if (command === "nix-whistle.utility-blur:browser") host.typing = false;
+      if (command === "nix-whistle.field:panel") host.back++;
+      if (command === "pane.focus" || command === "terminal.show") {
+        host.focus = "pane";
+        handoffs.push([command, args]);
+      }
     },
     checking: () => host.checking,
     window: () => host,
     layout: () => root,
     spaces: () => [space],
-    shared: () => "main",
+    shared: (key: string) =>
+      key === "layout" ? "main" : { field: "browser", mode: "whistle", utilityInput: host.typing ? "browser" : null },
     appHome: () => "/synthetic",
     exec: (...args: unknown[]) => {
       calls.push(args);
@@ -194,8 +179,11 @@ function harness() {
       writes.push([path, text]);
     },
   };
-  const source = readFileSync(join(dir, "main.js"), "utf8")
+  const source = ["../../shared/utility.js", "main.js"]
+    .map((file) => readFileSync(join(dir, file), "utf8"))
+    .join("\n")
     .replace(/^import [^;]+;/gm, "")
+    .replace("export class Utility", "class Utility")
     .replace("export default class", "return class");
   const Browser = new Function(...Object.keys(globals), source)(...Object.values(globals));
   const view = new Browser();
@@ -205,13 +193,15 @@ function harness() {
     view,
     cx,
     host,
+    focused,
+    handoffs,
     stack,
     root,
     space,
     calls,
     writes,
     images,
-    move: (key: string) => enter(key, cx),
+    move: (key: string) => view.navigate(key, cx),
     wake: () => wake(),
     exit: (code: number) => exit({ code }),
   };
@@ -225,6 +215,7 @@ test("Whistle selects controls without editing; checks, hidden copies and remote
   h.move("right");
   h.move("up");
   h.move("down");
+  h.move("type");
   expect(h.view.selected).toBe("go");
   expect(h.host.typing).toBe(false);
   h.move("left");
@@ -249,6 +240,37 @@ test("Whistle selects controls without editing; checks, hidden copies and remote
   h.view.open(h.cx);
   expect(h.calls).toHaveLength(0);
   expect(h.writes).toHaveLength(0);
+});
+
+test("Browser Normal scrolls the loaded page and reserves TYPE for the page and address", async () => {
+  const h = harness();
+  h.move("page-down");
+  h.move("right");
+  h.move("pick");
+  await Bun.sleep(0);
+  h.view.leave(h.cx);
+  const session = h.view.session;
+  h.move("page-down");
+  h.move("page-up");
+  expect(session.events).toEqual(
+    [250, -250].map((deltaY) => ({
+      action: "mouse",
+      data: { type: "mouseWheel", x: 200, y: 250, deltaX: 0, deltaY, modifiers: 0 },
+    })),
+  );
+  h.move("up");
+  for (const id of ["reload", "forward", "back"]) {
+    h.move("left");
+    h.move("type");
+    expect(h.view.selected).toBe(id);
+    expect(h.host.typing).toBe(false);
+  }
+  h.move("pick");
+  expect(session.events.at(-1).action).toBe("back");
+  h.move("last");
+  h.move("type");
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  await h.view.close();
 });
 
 test("explicit Go reuses web history but never the same session for localhost", async () => {
@@ -278,7 +300,9 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   expect(h.writes[0][1]).toContain("http://localhost:3000");
   const session = h.view.session;
   h.view.key(key, h.cx, false);
+  h.focused.shown = "machine/helper";
   h.view.key({ keystroke: "ctrl-space" }, h.cx, false);
+  expect(h.handoffs).toEqual([["terminal.show", { pane: "p", terminal: "machine/helper" }]]);
   expect(session.events).toHaveLength(1);
   expect(session.events[0].data.text).toBe("j");
   expect(h.host).toMatchObject({ back: 0, focus: "pane", typing: false });
@@ -295,6 +319,9 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   h.space.id = "another";
   h.view.render();
   expect(h.images).toHaveLength(0);
+  h.move("type");
+  h.view.mouse("mousePressed", click, h.cx);
+  expect(h.host).toMatchObject({ focus: "pane", typing: false });
   h.wake();
   await Bun.sleep(0);
   expect(h.view.session).toBeNull();

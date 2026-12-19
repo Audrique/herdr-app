@@ -245,8 +245,9 @@ those files or the generated guide. The app rewrites them on start.
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
   the terminal and `x` closes the utility in Normal. Use `p i`, not `i` on
   the utility frame, to type in the terminal. Resize doesn't follow a change
-  of selected pane. TYPE sends text to the
-  focused editor or page. Ctrl+Space returns to navigation inside the tool.
+  of selected pane. TYPE sends text to the focused editor or page.
+  Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
+  for buttons and `i` on the address or page to type.
   Linux Browser supports public sites and isolated loopback previews. It's
   not a browser automation endpoint. Don't use it for credentials.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
