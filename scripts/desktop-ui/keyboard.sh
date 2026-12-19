@@ -86,7 +86,13 @@ test_keyboard() {
   await normal
   key l
   await whistle_pane "$right"
-  key h s r
+  key r
+  await with_resize pane
+  action pane.focus --pane "$left" >/dev/null
+  await whistle_pane "$left"
+  await normal # Resize must not silently follow a changed native selection.
+  same_width "$before"
+  key s r
   await with_resize sidebar
   key h
   await wider "$before"

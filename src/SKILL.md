@@ -240,7 +240,9 @@ those files or the generated guide. The app rewrites them on start.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
-  the terminal and `x` closes the utility in Normal. TYPE sends text to the
+  the terminal and `x` closes the utility in Normal. Use `p i`, not `i` on
+  the utility frame, to type in the terminal. Resize doesn't follow a change
+  of selected pane. TYPE sends text to the
   focused editor or page. Ctrl+Space returns to navigation inside the tool.
   Linux Browser supports public sites and isolated loopback previews. It's
   not a browser automation endpoint. Don't use it for credentials.

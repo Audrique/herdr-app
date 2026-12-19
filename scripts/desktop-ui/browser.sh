@@ -31,6 +31,8 @@ PY
   key shift+u b
   await shared_state '.whistle.field == "panel"'
   shot browser-frame
+  key i r
+  await shared_state '.whistle.field == "panel" and .whistle.mode == "whistle" and .whistle.resize == null'
   key h
   await whistle_pane "$left"
   key l Return

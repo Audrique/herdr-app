@@ -132,7 +132,7 @@ const NOTHING_SENT = { hints: null, events: null, config: null };
 
 export const start = () => ({
   mode: "type",
-  resizePx: null,
+  resize: null,
   field: null,
   recent: [],
   pane: null,
@@ -164,7 +164,8 @@ function select(model, world, block) {
     field: f.block,
     utilityInput: null,
     recent: [f.block, ...model.recent.filter((b) => b !== f.block)].slice(0, 20),
-    resizePx: f.block === model.field ? model.resizePx : null,
+    resize: f.block === model.field ? model.resize : null,
+    pane: world.sticky && f.kind === TERMINAL ? (world.focused?.pane ?? null) : model.pane,
     // A field's requests count from when it was selected (keynav's request slot).
     requestAt: f.block === model.field ? model.requestAt : world.now,
   };
@@ -191,8 +192,12 @@ function type(model, world) {
   const pane = (onTerminal(model, world) && model.pane) || world.focused?.pane;
   const m = world.sticky ? sequenceEnd(model, ENDED_BY.left) : model;
   return {
-    model: { ...m, mode: "type", resizePx: null, holdUntil: 0 },
-    effects: pane ? [{ run: "pane.focus", args: { pane } }] : [],
+    model: { ...m, pane: pane ?? null, mode: "type", resize: null, holdUntil: 0 },
+    // Refocusing the underlying pane removes a terminal.show swap.
+    effects:
+      pane && !(world.sticky && world.focused?.shown && pane === world.focused.pane)
+        ? [{ run: "pane.focus", args: { pane } }]
+        : [],
   };
 }
 
@@ -222,12 +227,37 @@ function paneMove(model, world, direction) {
 
 const RESIZE_DIRECTIONS = { h: "left", j: "down", k: "up", l: "right" };
 
+// The synchronous key path also sees layout geometry. Ticks have only the
+// native pane snapshot, so missing geometry alone must not end Resize.
+function selectedPane(world) {
+  const id = world.focused?.pane;
+  const nav = world.paneNavigation;
+  if (!id || (nav && (nav.pane !== id || (nav.visible && !nav.visible.includes(id))))) return;
+  return world.panes?.find((p) => p.pane === id && p.tab === world.focused.tab);
+}
+
+function requestInput(model, world, field) {
+  if (!world.sticky) return { ...type(model, world), handled: true };
+  const target = targetKind(field);
+  const input = capabilities(target).input;
+  const ready = sequenceEnd(model, ENDED_BY.left);
+  if (input === "owner") return toField(ready, world, field, "type");
+  // Preserve the main lists' shortcut back to the current terminal. A
+  // noneditable inspector is not a request to type behind that inspector.
+  const pane = selectedPane(world);
+  if ((target && input !== "terminal") || !pane || (!pane.terminal && !world.focused?.shown))
+    return held(ready, world, []);
+  return { ...type({ ...ready, pane: pane.pane }, world), handled: true };
+}
+
 function resizeTarget(model, world) {
-  if (onTerminal(model, world)) {
-    const pane = world.panes?.find((p) => p.pane === world.focused?.pane);
-    return pane && !pane.zoomed ? { kind: "pane", id: pane.pane } : null;
+  const field = fieldAt(world.layout, model.field, model.recent, world.shared);
+  const kind = capabilities(targetKind(field)).resize;
+  if (kind === "pane") {
+    const pane = selectedPane(world);
+    return pane && !pane.zoomed ? { kind, id: pane.pane, tab: pane.tab } : null;
   }
-  if (model.field !== "spaces" && model.field !== "agents") return null;
+  if (kind !== "sidebar" || !within(world.layout, "sidebar", field.block)) return null;
   const sidebar = world.layout?.children?.find((n) => n.id === "sidebar" && !n.hidden);
   return Number.isFinite(sidebar?.size?.px)
     ? { kind: "sidebar", id: sidebar.id, width: sidebar.size.px, min: sidebar.min, max: sidebar.max }
@@ -235,16 +265,17 @@ function resizeTarget(model, world) {
 }
 
 function resizeKey(model, world, key) {
-  if (key === "i") return { ...type(model, world), handled: true };
+  if (model.config.own[key] === "type")
+    return requestInput(model, world, fieldAt(world.layout, model.field, model.recent, world.shared));
   const done = { model, effects: [], handled: true };
   if (!Object.hasOwn(RESIZE_DIRECTIONS, key)) return done;
   const target = resizeTarget(model, world);
   if (target?.kind === "pane")
     return held(model, world, [
-      { run: "pane.resize", args: { pane: target.id, direction: RESIZE_DIRECTIONS[key], px: model.resizePx } },
+      { run: "pane.resize", args: { pane: target.id, direction: RESIZE_DIRECTIONS[key], px: model.resize.px } },
     ]);
   if (target?.kind !== "sidebar" || (key !== "h" && key !== "l")) return done;
-  const width = target.width + (key === "h" ? -model.resizePx : model.resizePx);
+  const width = target.width + (key === "h" ? -model.resize.px : model.resize.px);
   const px = Math.max(target.min ?? 0, Math.min(target.max ?? Infinity, width));
   return px === target.width ? done : held(model, world, [{ run: "layout.resize", args: { id: target.id, px } }]);
 }
@@ -442,7 +473,12 @@ function runMapping(model, world, e, announce = true) {
   if (announce) model = raised(model, { kind: "command-ran", command: e.run, text: `ran ${e.run}` });
   const effects = [];
   const pane = onTerminal(model, world) && model.pane;
-  if (/^(pane|terminal)\./.test(e.run) && pane && (!e.args?.pane || e.args.pane === pane))
+  if (
+    /^(pane|terminal)\./.test(e.run) &&
+    pane &&
+    (!e.args?.pane || e.args.pane === pane) &&
+    !(world.sticky && world.focused?.shown && e.run === "terminal.scroll")
+  )
     effects.push({ run: "pane.focus", args: { pane } });
   effects.push({ run: e.run, args: e.args });
   if (e.after === "type")
@@ -619,27 +655,30 @@ function command(model, world, c) {
   const p = parseCommand(c);
   const none = { model, effects: [] };
   const inWhistle = model.mode === "whistle";
-  const normal = model.resizePx ? { model: { ...model, resizePx: null }, effects: [] } : none;
+  const normal = model.resize ? { model: { ...model, resize: null }, effects: [] } : none;
+  if (model.utilityInput && ["mode", "switch-mode", "resize", "first", "last"].includes(p?.name)) return none;
   switch (p?.name) {
     case "on":
       return setEnabled(model, world, true);
     case "off":
       return leaving(model, world, (m) => setEnabled(m, world, false));
     case "switch-mode":
-      return model.resizePx ? normal : inWhistle ? type(model, world) : whistle(model, world);
+      return model.resize ? normal : inWhistle ? type(model, world) : whistle(model, world);
     case "mode":
       return p.arg === "type" ? (inWhistle ? type(model, world) : none) : inWhistle ? normal : whistle(model, world);
-    case "resize":
-      return world.sticky && inWhistle && resizeTarget(model, world)
-        ? { model: { ...sequenceEnd(model, ENDED_BY.left), resizePx: p.arg }, effects: [] }
-        : none;
+    case "resize": {
+      const target = world.sticky && inWhistle && resizeTarget(model, world);
+      if (!target) return none;
+      const { kind, id, tab } = target;
+      return { model: { ...sequenceEnd(model, ENDED_BY.left), resize: { kind, id, tab, px: p.arg } }, effects: [] };
+    }
     case "first":
     case "last":
-      return world.sticky && inWhistle && !model.resizePx
+      return world.sticky && inWhistle && !model.resize
         ? jumpToEdge(sequenceEnd(model, ENDED_BY.left), world, p.name)
         : none;
     case "agents-up":
-      return world.sticky && inWhistle && !model.resizePx && model.field === "agents"
+      return world.sticky && inWhistle && !model.resize && model.field === "agents"
         ? enterList(model, world, "spaces")
         : none;
     case "utility-input": {
@@ -647,12 +686,12 @@ function command(model, world, c) {
       // its prior mode. Don't run type(): that would focus the PTY.
       if (!world.sticky || !fieldAt(world.layout, p.arg, model.recent, world.shared)?.utility) return none;
       const target = select(sequenceEnd(model, ENDED_BY.left), world, p.arg);
-      return { model: { ...target, resizePx: null, utilityInput: p.arg }, effects: [] };
+      return { model: { ...target, resize: null, utilityInput: p.arg }, effects: [] };
     }
     case "utility-blur":
       return model.utilityInput === p.arg ? { model: { ...model, utilityInput: null }, effects: [] } : none;
     case "utilities-left":
-      return world.sticky && inWhistle && !model.resizePx && model.field === "utilities"
+      return world.sticky && inWhistle && !model.resize && model.field === "utilities"
         ? selectListItem(model, world, "tabs", openTabs(world).at(-1))
         : none;
     case "mappings-on":
@@ -897,10 +936,7 @@ function ownKey(model, world, action) {
   const own = ACTIONS[action];
   const done = { model, effects: [], handled: true };
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
-  if (own.kind === "type") {
-    if (world.sticky && field?.utility) return toField(model, world, field, "type");
-    return { ...type(model, world), handled: true };
-  }
+  if (own.kind === "type") return requestInput(model, world, field);
   if (own.kind === "field") {
     const next = neighbour(world.layout, model.field, own.dir, model.recent, world.shared, model.config?.nav);
     if (world.sticky && !model.config?.nav?.[model.field]?.[own.dir]) {
@@ -1010,7 +1046,7 @@ function menuAction(model, world, target, binding) {
 // A key pressed in WHISTLE.
 function key(model, world, name) {
   const ready = fieldsChecked(model, world);
-  if (ready.resizePx) return resizeKey(ready, world, name);
+  if (ready.resize) return resizeKey(ready, world, name);
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
   // Don't turn the first key after a utility disappears into a pane command.
   if (world.sticky && ready.field && !field) return held(stillThere(ready, world), world, []);
@@ -1020,8 +1056,7 @@ function key(model, world, name) {
     ready.config.own.i === "type" &&
     !groupAt(ready.config.map, ready.sequence)?.map?.i
   ) {
-    if (field?.utility) return toField(sequenceEnd(ready, ENDED_BY.left), world, field, "type");
-    return { ...type(ready, world), handled: true };
+    return requestInput(ready, world, field);
   }
   const declared = field?.kind === KEYNAV ? declaredKeys(field, ready.config.own, world.platform).keys : null;
   const { sequence, act } = resolve(ready.config, ready.sequence, name, declared);
@@ -1254,7 +1289,7 @@ export function state(model, world) {
   const input = world.sticky && enabled && !why && model.utilityInput;
   const mode = !input && !why && enabled && model.mode === "whistle" ? "whistle" : "type";
   const f = mode === "whistle" ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
-  const resize = mode === "whistle" && model.resizePx ? resizeTarget(model, world)?.kind : null;
+  const resize = mode === "whistle" && model.resize ? model.resize.kind : null;
   return {
     v: 1,
     mode,
@@ -1377,7 +1412,16 @@ function running(model, input, world) {
     // two rapid moves (or a click then i) do not start from a stale pane.
     const pane = world.focused?.pane ?? null;
     if (onTerminal(model, world) && pane !== model.pane) model = { ...model, pane };
-    if (model.resizePx && !resizeTarget(model, world)) model = { ...model, resizePx: null };
+    if (model.resize) {
+      const target = resizeTarget(model, world);
+      const { kind, id, tab } = model.resize;
+      if (target?.kind !== kind || target.id !== id || target.tab !== tab) {
+        model = { ...model, resize: null };
+        // Never reinterpret the stroke that discovered a lost target as
+        // a Normal close, split or movement against its replacement.
+        if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+      }
+    }
   }
   const none = { model, effects: [] };
   const c = input.command;
