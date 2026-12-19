@@ -64,7 +64,7 @@ export class Runner {
     this.pending = new Set();
   }
 
-  async launch(expected, slot, now) {
+  async launch(expected, slot, now, clock = () => now) {
     const manual = slot === null;
     const event = expected.trigger.kind === "pr";
     if (manual && event) throw new Error("PR rules require an open pull request.");
@@ -113,6 +113,8 @@ export class Runner {
       !ready(this.host) ||
       current?.active?.id !== id ||
       current.revision !== claimed.revision ||
+      // Desktop may have slept through another occurrence while saving.
+      (!manual && !event && schedule(current.trigger, current.since, previous, clock()).due !== slot) ||
       (event && !session(this.host, claimed.trigger))
     )
       return release();
@@ -134,6 +136,8 @@ export class Runner {
         "--",
         ...command(claimed, url),
       ]);
+      // The host reports -1 if the helper was killed without an exit code.
+      if (response.code === -1) throw new Error("Core helper interrupted.");
     } catch (e) {
       // A timeout can leave a live terminal. Reconcile by label on the next tick.
       throw new Error("Could not confirm launch. " + e);
@@ -171,7 +175,8 @@ export class Runner {
     const { terminals } = result(await this.host.hc(["ls", "--all", "--json", "--label", "herdr.automation=" + id]));
     const found = terminals.find((t) => t.name === "auto-" + id && /^t[0-9a-z]+$/.test(t.address));
     if (!found) {
-      if (now - started < 60000) return r;
+      // Wait for evidence before marking a due slot as overlapped.
+      if (now - started < 60000) return;
       return this.finish(r, "Run unavailable", undefined, now);
     }
     if (found.state !== "finished") return r;
@@ -201,20 +206,20 @@ export class Runner {
     );
   }
 
-  async tick(rule, now) {
+  async tick(rule, now, clock = () => now) {
     let r = rule;
     if (r.active) r = await this.reconcile(r, now);
     if (!r?.enabled || !ready(this.host)) return;
     if (r.trigger.kind !== "pr") {
       const { due } = schedule(r.trigger, r.since, r.last, now);
-      if (due !== null) await this.launch(r, due, now);
+      if (due !== null) await this.launch(r, due, now, clock);
       return;
     }
     if (r.active || this.poll.get(r.revision) > now || !session(this.host, r.trigger)) return;
     this.poll.set(r.revision, now + 60000);
     try {
       const number = await opened(this.host, r);
-      if (number !== null) return await this.launch(r, number, Date.now());
+      if (number !== null) return await this.launch(r, number, clock());
       if (r.error) await this.store.update(r, (current) => ({ ...current, error: null }));
     } catch (e) {
       if (e instanceof RuleChanged) return;
@@ -223,8 +228,9 @@ export class Runner {
     }
   }
 
-  async check(now) {
+  async check(clock = Date.now) {
     const { rules } = await this.store.read();
+    const now = clock();
     if (!ready(this.host)) return;
     for (const [revision, until] of this.poll) if (until <= now) this.poll.delete(revision);
     for (const rule of rules) {
@@ -232,7 +238,7 @@ export class Runner {
       this.pending.add(rule.id);
       // A slow GitHub query must not stall unrelated clocks. File writes
       // use the host's stale-snapshot check. A lost race retries next tick.
-      this.tick(rule, now)
+      this.tick(rule, now, clock)
         .catch((e) => {
           if (!(e instanceof RuleChanged)) this.report(e);
         })

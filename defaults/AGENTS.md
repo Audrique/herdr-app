@@ -260,7 +260,9 @@ the terminal surface, with utilities beside the panes when open.
 panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`, `tasks`, `automations`).
 `mods/tasks` shows schedules. `mods/automations` shows those same rules and
-PR triggers for a local session's GitHub branch. `mods/automation-runner`
+PR triggers for a local session's GitHub branch. Create a PR rule from
+a terminal pane in that session. Desktop keeps the exact working folder
+and checks the origin and branch again before launch. `mods/automation-runner`
 checks enabled rules while `main` is open, including with panels closed.
 Use Pause to stop future launches. Reopening catches up just the latest
 missed time per task and skips times covered by an earlier run.

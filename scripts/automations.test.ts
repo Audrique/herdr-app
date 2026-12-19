@@ -144,8 +144,7 @@ test("presets pass model, effort, canonical URL and stop instructions as literal
     "model",
     "--thinking",
     "high",
-    "--",
-    task,
+    " " + task,
   ]);
   expect(command({ ...options, agent: "claude" }, url)).toEqual([
     "claude",
@@ -299,7 +298,7 @@ test("edits from either panel preserve a concurrent run and reject stale edits, 
 test("manual runs work while paused, leave the schedule alone and cannot overlap", async () => {
   const { store, runner, read, data } = fixture();
   const paused = await store.toggle(await store.save(null, fields, before), before);
-  await runner.check(later);
+  await runner.check(() => later);
   expect(data.core).toEqual([]);
   await runner.launch(paused, null, later);
   await expect(runner.launch(paused, null, later)).rejects.toThrow("Already running");
@@ -538,13 +537,13 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
   };
   const event = await store.save(null, watch, before);
   await store.save(null, fields, before);
-  await runner.check(due);
+  await runner.check(() => due);
   await new Promise((resolve) => setImmediate(resolve));
   expect(data.core).toHaveLength(1);
   const scheduled = await read(1);
   expect(scheduled.last).toBe(day(daily.start));
   await runner.finish(scheduled, "Finished", "t3");
-  await runner.check(due + 61000);
+  await runner.check(() => due + 61000);
   await store.toggle(event, due + 62000);
   pending.resolve(result([pull(42)]));
   await new Promise((resolve) => setImmediate(resolve));
@@ -622,13 +621,210 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
   }
   const task = await store.save(null, fields, before);
   data.ready = false;
-  await runner.check(due);
+  await runner.check(() => due);
   await runner.launch(task, null, due);
   data.ready = true;
   data.layout = "other";
-  await runner.check(due);
+  await runner.check(() => due);
   await runner.launch(task, null, due);
   expect(data.core).toEqual([]);
   expect(data.helpers).toEqual([]);
   expect(data.writes).toBe(1);
+});
+
+test("Pi receives a message, never a flag or file reference, and Codex never waits for stdin", () => {
+  for (const prompt of ["plain", "--continue", "@private.txt", "-"]) {
+    const argv = command({ ...fields, agent: "pi", prompt });
+    expect(argv).toEqual(["pi", "--print", /^[-@]/.test(prompt) ? " " + prompt : prompt]);
+  }
+  expect(command({ ...fields, prompt: "-" }).at(-1)).toBe(" -");
+});
+
+test("a missing terminal during launch grace does not prove a schedule overlap", async () => {
+  const { store, runner, host, read, data } = fixture();
+  const rule = await store.save(null, fields, before);
+  await runner.launch(rule, null, due - 20000);
+  const { active } = await read();
+  const reopened = new Runner(new Rules(host));
+  await reopened.tick(await read(), due);
+  expect((await read()).last).toBeNull();
+  const name = "auto-" + active.id;
+  data.found = [{ name, state: "finished", address: "t5", exit_code: 0 }];
+  data.info = { name, finished_ms: due - 1000, labels: { "herdr.automation": active.id } };
+  await reopened.tick(await read(), due + 5000);
+  expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(2);
+  expect((await read()).active.reason).toBe("Scheduled");
+});
+
+test("a signalled Core helper leaves an uncertain launch claimed across restart", async () => {
+  const { store, runner, host, read, data } = fixture();
+  const hc = host.hc;
+  host.hc = async (args) => ({ ...(await hc(args)), code: -1 });
+  await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
+  const rule = await read();
+  host.hc = hc;
+  data.live = [{ name: "auto-" + rule.active.id, state: "live", labels: { "herdr.automation": rule.active.id } }];
+  await new Runner(new Rules(host)).tick(rule, later);
+  await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
+  expect(data.core).toHaveLength(1);
+});
+
+function panel(host: object) {
+  const { Panel } = load(
+    "../../shared/automation-panel.js",
+    { View: class {}, ListSelection: class {}, host, ...github, ...rules },
+    "Panel",
+  );
+  const view = new Panel();
+  view.page = {};
+  view.shown = () => true;
+  return view;
+}
+
+test("output reads the verified Core address even if the terminal name changed", async () => {
+  const calls: string[][] = [];
+  const view = panel({
+    hc: async (args: string[]) => {
+      calls.push(args);
+      return result({ name: "renamed", labels: { "herdr.automation": "run" }, text: "fixture" });
+    },
+  });
+  let work: Promise<void> | undefined;
+  view.output(
+    {
+      notify() {},
+      spawn(fn: (cx: object) => Promise<void>) {
+        work = fn(this);
+      },
+    },
+    { address: "t7", id: "run" },
+  );
+  await work;
+  expect(calls).toEqual([
+    ["get", "--json", "t7"],
+    ["read", "--json", "--lines", "320", "t7"],
+  ]);
+  expect(view.page.text).toBe("fixture");
+});
+
+test("a layout terminal outside the session cannot supply the PR checkout", () => {
+  const view = panel({
+    spaces: () => [{ active: true, id: "s1" }],
+    focused: () => ({ space: "s1", pane: null, terminal: "remote/t1", cwd: fields.cwd }),
+  });
+  view.newPR({
+    notify() {},
+    spawn() {
+      throw new Error("unexpected discovery");
+    },
+  });
+  expect(view.page.error).toContain("local terminal");
+});
+
+test("a concurrent panel write cannot strand a cancelled PR claim", async () => {
+  const { host, store, runner, read, data } = fixture();
+  const rule = await store.save(null, watch, before);
+  const other = await store.save(null, fields, before);
+  data.pulls = [pull(42)];
+  const write = host.writeTextFile;
+  host.writeTextFile = async (...args) => {
+    const next = JSON.parse(args[1]).rules[0];
+    if (next.active) data.branch = "elsewhere";
+    else {
+      host.writeTextFile = write;
+      await new Rules(host).toggle(other, due);
+    }
+    await write(...args);
+  };
+  await runner.tick(rule, due);
+  expect(await read()).toMatchObject({ last: null, active: null });
+  expect((await read(1)).enabled).toBe(false);
+  data.branch = pr.branch;
+  await runner.tick(await read(), due + 60000);
+  expect(data.core).toHaveLength(1);
+});
+
+test("discovery stops if the session's fallback folder changes between Git calls", async () => {
+  const { host, data } = fixture();
+  const space = { id: pr.space, active: true, folder: fields.cwd };
+  const view = panel({
+    spaces: () => [space],
+    focused: () => ({ space: pr.space, pane: "p1", terminal: "t1", tab: "tab1", cwd: null }),
+    panes: () => [{ pane: "p1", terminal: "t1", tab: "tab1", cwd: null }],
+    exec: async (...args: Parameters<typeof host.exec>) => {
+      space.folder = "/elsewhere";
+      return host.exec(...args);
+    },
+  });
+  let work: Promise<void> | undefined;
+  view.newPR({
+    notify() {},
+    spawn(fn: (cx: object) => Promise<void>) {
+      work = fn(this);
+    },
+  });
+  await work;
+  expect(data.helpers).toHaveLength(1);
+  expect(view.page.error).toContain("Session changed");
+});
+
+test("sleep during a claim cannot replay an older occurrence on wake", async () => {
+  const { host, store, data, read } = fixture();
+  let now = due;
+  const runner = new Runner(store);
+  await store.save(null, { ...fields, trigger: { ...daily, every: 2 } }, before);
+  const write = host.writeTextFile;
+  host.writeTextFile = async (...args) => {
+    await write(...args);
+    now = later;
+  };
+  for (let i = 0; i < 2; i++) {
+    await runner.check(() => now);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect((await read()).last).toBe(day("2026-01-07"));
+  expect((await read()).active.started).toBe(later);
+  expect(data.core).toHaveLength(1);
+});
+
+test("PR discovery and save use the pane's exact folder even when another agent supplies focus cwd", async () => {
+  const { host, store, read } = fixture();
+  const cwd = fields.cwd + " ";
+  const pane = { pane: "p1", tab: "tab1", terminal: "t1", cwd, branch: pr.branch };
+  const view = panel({
+    spaces: () => [{ id: pr.space, active: true }],
+    focused: () => ({ ...pane, space: pr.space, cwd: "/different" }),
+    panes: () => [pane],
+    exec: (program: string, args: string[], options: { cwd: string }) => {
+      expect(options.cwd).toBe(cwd);
+      return host.exec(program, args, { cwd: fields.cwd });
+    },
+  });
+  view.store = store;
+  view.rules = [];
+  view.inputs = {};
+  for (const key of ["name", "prompt", "model", "effort", "stop", "cwd"]) {
+    let text = "";
+    view.inputs[key] = {
+      value: () => text,
+      set_value: (s: string) => {
+        text = s;
+      },
+    };
+  }
+  let work: Promise<void> | undefined;
+  const cx = {
+    notify() {},
+    spawn(fn: (cx: object) => Promise<void>) {
+      work = fn(this);
+    },
+  };
+  view.newPR(cx);
+  await work;
+  expect(view.page.trigger).toEqual(pr);
+  view.inputs.name.set_value("Review");
+  view.inputs.prompt.set_value("Review changes");
+  view.save(cx, view.page);
+  await work;
+  expect(await read()).toMatchObject({ cwd, trigger: pr });
 });

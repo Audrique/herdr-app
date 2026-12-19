@@ -13,7 +13,7 @@ export default class AutomationRunner extends View {
       for (;;) {
         if (ready(host)) {
           try {
-            await runner.check(Date.now());
+            await runner.check();
           } catch (e) {
             runner.report(e);
           }

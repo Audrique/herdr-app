@@ -89,7 +89,10 @@ export function command(r, url) {
     if (agent === "codex") argv.push("-c", "model_reasoning_effort=" + JSON.stringify(effort));
     else argv.push(agent === "pi" ? "--thinking" : "--effort", effort);
   }
-  return [...argv, "--", task];
+  // Pi parses "--" as an unknown option and @path as a file attachment.
+  // Codex treats a lone dash as a request to read stdin.
+  if (agent === "pi") return [...argv, /^[-@]/.test(task) ? " " + task : task];
+  return [...argv, "--", agent === "codex" && task === "-" ? " -" : task];
 }
 
 export function validate(r) {
@@ -188,7 +191,7 @@ export class Rules {
     return this.queue;
   }
 
-  async commit(expected, change, runId) {
+  async commit(expected, change, runId, retries = 2) {
     const { rules, raw } = await this.read();
     const current = rules.find((r) => r.id === expected?.id);
     // Completing a run belongs to that run even if a concurrent edit or
@@ -201,7 +204,14 @@ export class Rules {
     if (result === undefined) return;
     if (current) rules.splice(rules.indexOf(current), 1, ...(result ? [result] : []));
     else rules.push(result);
-    await this.host.writeTextFile(this.path, JSON.stringify({ version: 1, rules }, null, 2), raw);
+    try {
+      await this.host.writeTextFile(this.path, JSON.stringify({ version: 1, rules }, null, 2), raw);
+    } catch (e) {
+      // Cancellation and completion have no next tick to retry them. Rebase
+      // only these run-scoped writes, checking the active id again each time.
+      if (runId == null || !retries || (await this.host.readTextFile(this.path)) === raw) throw e;
+      return this.commit(expected, change, runId, retries - 1);
+    }
     return result;
   }
 

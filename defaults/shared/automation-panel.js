@@ -33,6 +33,23 @@ function visible(node, id) {
   return children.some((c) => visible(c, id));
 }
 
+// A focused layout block can report the active space but another
+// terminal's cwd. Bind discovery to the session's own terminal pane.
+function localCheckout() {
+  const space = host.spaces().find((s) => s.active);
+  const focus = host.focused();
+  if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) return;
+  const pane = host.panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
+  if (!pane?.terminal || pane.terminal !== focus.terminal) return;
+  const cwd = pane.cwd || space.folder;
+  if (!cwd) return;
+  return {
+    space: space.id,
+    cwd,
+    key: JSON.stringify([space.id, pane.tab, pane.pane, pane.terminal, cwd, pane.branch]),
+  };
+}
+
 function status(r) {
   if (r.active) return "Running";
   if (!r.enabled) return "Paused";
@@ -179,25 +196,16 @@ export class Panel extends View {
   }
 
   newPR(cx) {
-    const space = host.spaces().find((s) => s.active);
-    const focus = host.focused();
-    const cwd = focus?.cwd || space?.folder;
-    if (!space || space.machine || !cwd || !focus?.terminal || focus.shown || focus.space !== space.id) {
+    const checkout = localCheckout();
+    if (!checkout) {
       this.page.error = "Select a local terminal in a GitHub checkout.";
       cx.notify();
       return;
     }
+    const { space, cwd, key } = checkout;
     this.request(cx, async (current, cx) => {
       const checkSession = () => {
-        const live = host.focused();
-        if (
-          !current() ||
-          live?.space !== space.id ||
-          live.terminal !== focus.terminal ||
-          live.cwd !== focus.cwd ||
-          live.shown
-        )
-          throw new Error("Session changed. Select the checkout again.");
+        if (!current() || localCheckout()?.key !== key) throw new Error("Session changed. Select the checkout again.");
       };
       const exec = (...args) => {
         checkSession();
@@ -206,7 +214,7 @@ export class Panel extends View {
       const { repo, branch } = await discover(exec, cwd);
       if (!branch) throw new Error("Check out a branch before creating this rule.");
       checkSession();
-      this.edit(cx, undefined, { kind: "pr", repo, branch, space: space.id });
+      this.edit(cx, undefined, { kind: "pr", repo, branch, space });
       this.inputs.cwd.set_value(cwd);
     });
   }
@@ -225,7 +233,7 @@ export class Panel extends View {
     const fields = {
       name: value("name"),
       prompt: value("prompt"),
-      cwd: value("cwd"),
+      cwd: this.inputs.cwd.value(),
       agent: p.agent,
       model: value("model"),
       effort: value("effort"),
@@ -317,7 +325,7 @@ export class Panel extends View {
       if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id)
         throw new Error("This run is no longer available in Core.");
       if (!current()) return;
-      const result = await host.hc(["read", "--json", "--lines", "200", "auto-" + run.id]);
+      const result = await host.hc(["read", "--json", "--lines", "320", run.address]);
       if (result.code !== 0) throw new Error("Core could not read this run.");
       const text = JSON.parse(result.stdout).text ?? "";
       return { ...page("result", "Run output", this.page), text: text.slice(-16000) || "No output." };

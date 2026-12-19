@@ -388,7 +388,7 @@ command takes a JSON array, for example
 Include `{prompt}` and omit unused flags. Use an agent that exits on completion.
 Rules run with your permissions in the chosen local folder.
 
-For **New PR automation**, start from a local session in a checkout with
+For **New PR automation**, select a local terminal pane in a checkout with
 a github.com origin and authenticated `gh`. Desktop checks once a minute
 while that session exists. It looks for new, still-open PRs from the
 saved branch in the same repository, including drafts. Each matching
