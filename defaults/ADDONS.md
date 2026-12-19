@@ -15,6 +15,20 @@ adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
+## Managed interaction targets
+
+The main router resolves an outline or pointer to a concrete target before
+looking up [capabilities](addons/nix-whistle/capabilities.js). Add the
+operation to the target, not a special key branch. `move` determines spatial
+or list travel. `open` activates the item; `enter` selects a nested body
+without activating it. `cancel` goes back one level. `close` is separate
+from both. A missing operation does nothing; never substitute the active
+terminal. Owners of dynamic items resolve their own rows again on delivery:
+for example, an undocked working agent opens in Peek, a docked one focuses a
+pane and a section header only folds. Closing a terminal must still go
+through native confirmation. Exercise direct keys, menus, invalidated rows
+and custom or unbound mappings in [the router tests](../tests/whistle-actions.mjs).
+
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and

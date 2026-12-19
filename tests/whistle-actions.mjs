@@ -116,7 +116,7 @@ for (const child of ["files", "changes"]) {
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
   for (const field of ["panel", child]) {
-    assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}` }]);
+    assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}`, args: {} }]);
     assert.deepEqual(runs(field, "x", { layout, configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
   }
   assert.deepEqual(runs(child, ["j", "k", "h", "l", "enter", "escape", "g", "g", "G", "ctrl-u", "ctrl-d", "i"], { layout }).map(e => e.run),
@@ -156,6 +156,12 @@ for (const field of ["agents", "spaces", "tabs", "main", "utilities"]) {
   assert.deepEqual(runs(field, ["/", "\\", "?", ",", "+", "-", "b", "L", "ctrl-n"]), []);
 }
 assert.deepEqual(runs("main", "0"), []);
+for (const field of ["spaces", "agents", "tabs", "utilities"]) {
+  assert.deepEqual(runs(field, ["ctrl-u", "ctrl-d"]), []);
+}
+assert.deepEqual(runs("spaces", "r", { configFiles: { defaults, user: '{"map":{"r":null}}' } }), []);
+assert.deepEqual(runs("spaces", "r", { configFiles: { defaults, user: '{"map":{"r":["Custom","app.help"]}}' } }),
+  [{ run: "app.help", args: {} }]);
 assert.deepEqual(runs("tabs", "/", { configFiles: { defaults, user: '{"map":{"/":["Go to","mod.open:picker"]}}' } }),
   [{ run: "mod.open:picker", args: {} }]);
 assert.deepEqual(runs("main", "nx", {}, { resizePx: 24 }), []);
@@ -181,6 +187,9 @@ for (const keys of ["x", "Tx"]) {
 const hover = { paneNavigation: { pane: "p", hover: "other", visible: ["p", "other"] } };
 for (const keys of ["x", "Px"]) {
   assert.deepEqual(runs("main", keys, hover), [{ run: "pane.close", args: { pane: "other" } }]);
+}
+for (const keys of ["x", "Px", "n"]) {
+  assert.deepEqual(runs("main", keys, { paneNavigation: { pane: "p", hover: "gone", visible: ["p"] } }), []);
 }
 assert.deepEqual(runs("main", "Pr", hover), [{ run: "pane.rename", args: { pane: "other" } }]);
 assert.deepEqual(edit("n", { spaceHover: "s" }), { action: "New session", target: "/project" });

@@ -98,6 +98,7 @@ import {
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
 import { availableUtilities } from "./utilities.js";
+import { capabilities, listStep, spaceDialog, STANDALONE, targetKeys } from "./capabilities.js";
 import {
   compose,
   readFile,
@@ -331,8 +332,11 @@ function configured(model, world) {
   const offers = modsShown(world)
     .filter((name) => offered[name] !== undefined)
     .map((name) => ({ name, entry: offered[name] }));
-  const axis =
-    world.sticky && model.field ? listAxis(fieldAt(world.layout, model.field, model.recent, world.shared)) : null;
+  const motion =
+    world.sticky &&
+    model.field &&
+    capabilities(targetKind(fieldAt(world.layout, model.field, model.recent, world.shared))).move;
+  const axis = motion === "horizontal" || motion === "vertical" ? motion : null;
   let body;
   if (world.sticky)
     eachNode(world.layout, (node) => {
@@ -408,7 +412,7 @@ function configured(model, world) {
       keys: composed.keys,
       own: composed.own,
       ...chosen.settings,
-      disabledActions: ["n", "x", "e", "E", "tab", "shift-tab"].filter(
+      disabledActions: [...Object.keys(targetKeys), "tab", "shift-tab"].filter(
         (key) => props.mappings?.[key] === null || userGood?.json?.map?.[key] === null,
       ),
     },
@@ -680,7 +684,6 @@ const toTerminal = (model, world) => ({ model: onTerminalPane(model, world), eff
 
 // Matches the sidebar's selection/fold key. The group itself keeps path: null;
 // never send the key to space.select or a saved Space editor.
-const STANDALONE = "@standalone";
 const headerKey = (group) => group.path ?? STANDALONE;
 
 function visibleSpaces(world) {
@@ -727,18 +730,21 @@ function listTarget(world, block) {
   const selected = tabs ? world.focused?.tab : (world.project ?? world.focused?.space);
   const index = items.indexOf(selected);
   const id = items[index];
-  const kind = tabs ? "tab" : world.project ? "project" : "session";
-  return { kind, id, items, index };
+  if (tabs) return { kind: "tab", id, items, index };
+  const group = id && world.spaceGroups?.find((g) => headerKey(g) === id);
+  const firstSession = group?.sessions.find((s) => world.spaces?.some((space) => space.id === s && space.tabs.length));
+  return { kind: group ? "project" : "session", id, items, index, firstSession };
 }
 
 function managedTarget(field, world) {
-  if (listAxis(field)) return field.kind === STOCK ? listTarget(world, field.block) : { kind: field.block };
-  if (field?.kind === TERMINAL && field.block === "main") {
+  const target = targetKind(field);
+  if (!target) return null;
+  if (field.kind === STOCK) return listTarget(world, field.block);
+  if (target.kind === "pane") {
     const id = world.focused?.pane;
-    return { kind: "pane", id: id === world.paneNavigation?.pane ? id : null };
+    return { ...target, id: id === world.paneNavigation?.pane ? id : null };
   }
-
-  return null;
+  return target;
 }
 
 // Motion always starts at the outline. Actions can use a newer pointer target
@@ -746,7 +752,12 @@ function managedTarget(field, world) {
 function actionTarget(field, world) {
   const cursor = managedTarget(field, world);
   if (!cursor) return null;
-  if (cursor.kind === "pane") return { kind: "pane", id: world.paneNavigation?.hover ?? cursor.id };
+  if (cursor.kind === "pane") {
+    const hover = world.paneNavigation?.hover;
+    if (hover && !world.paneNavigation.visible?.includes(hover)) return { kind: "stale" };
+    return { kind: "pane", id: hover ?? cursor.id };
+  }
+  if (cursor.kind === "utilities") return { ...cursor, open: fieldAt(world.layout, "panel", [], world.shared)?.child };
   if (!cursor.items) return cursor;
   const tab = cursor.kind === "tab";
   const hover = tab ? world.tabHover : world.spaceHover;
@@ -760,60 +771,18 @@ function actionTarget(field, world) {
   return { kind, id, path: group?.path, standalone, hover };
 }
 
-function spaceDialog(action, selection) {
-  const session = action.endsWith("session");
-  const mod =
-    action === "New session" ? "nix-space-session" : action === "Remove" ? "nix-space-remove" : "nix-space-edit";
-  return {
-    overlay: {
-      kind: "dialog",
-      mod,
-      width: session ? 540 : 560,
-      height: action === "New session" ? 400 : session ? 336 : 540,
-      props: { action, ...selection },
-    },
-  };
-}
-
-const TARGET_KEYS = { n: "create", x: "close", r: "rename", e: "edit", E: "edit" };
-
-function targetActions(target) {
-  const id = target?.id;
-  switch (target?.kind) {
-    case "agents":
-      // Only the keynav owner knows the outlined row (including undocked
-      // helpers). It rechecks visibility and rejects headers and empty lists.
-      return {
-        create: { run: "mod.open", args: { name: "new-menu" } },
-        close: { run: "sheet-side.close-agent", args: {} },
-      };
-    case "project":
-    case "session": {
-      const session = target.kind === "session" && id;
-      return {
-        create: target.standalone
-          ? spaceDialog("New session", { target: STANDALONE })
-          : target.hover
-            ? target.path && spaceDialog("New session", { target: target.path })
-            : { run: "mod.open", args: { name: "nix-space-session" } },
-        edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
-        close: session && { run: "space.close", args: { id } },
-        rename: session && { run: "space.rename", args: { id } },
-      };
-    }
-    case "tab":
-      return {
-        create: { run: "tab.new", args: {} },
-        close: id && { run: "tab.close", args: { id } },
-      };
-    case "pane":
-      return {
-        create: id && { run: "pane.split", args: { pane: id, direction: "right" } },
-        close: id && { run: "pane.close", args: { pane: id } },
-      };
-    default:
-      return {};
+function perform(model, world, field, action) {
+  if (!action) return held(model, world, []);
+  if (action.keynav) return toField(model, world, field, action.keynav);
+  if (action.terminal) return toTerminal(model, world);
+  if (action.focus === "main") return enterPane(model, world);
+  if (action.focus) return held(select(model, world, action.focus) ?? model, world, []);
+  if (action.session) {
+    const picked = selectListItem(model, world, "spaces", action.session);
+    return { ...picked, model: onTerminalPane(picked.model, world) };
   }
+  if (action.overlay) return held(model, world, [action]);
+  return runMapping(model, world, action);
 }
 
 function selectListItem(model, world, block, id) {
@@ -838,15 +807,17 @@ function enterPane(model, world, pane = world.paneNavigation?.pane) {
   return held(target ? { ...target, pane } : model, world, effects);
 }
 
-function listAxis(field) {
+function targetKind(field) {
+  if (field?.kind === TERMINAL && field.block === "main") return { kind: "pane" };
+  if (field?.kind === PANEL) return { kind: "frame", id: field.child };
   if (field?.kind === STOCK && field.block === field.stock) {
-    if (field.block === "tabs") return "horizontal";
-    if (field.block === "spaces") return "vertical";
+    if (field.block === "tabs") return { kind: "tab" };
+    if (field.block === "spaces") return { kind: "session" };
   }
   if (field?.kind === KEYNAV) {
-    if (field.utility) return "vertical";
-    if (field.block === "agents" && field.mod === "sheet-side") return "vertical";
-    if (field.block === "utilities" && field.mod === "sheet-tabs") return "horizontal";
+    if (field.utility) return { kind: "utility", id: field.block };
+    if (field.block === "agents" && field.mod === "sheet-side") return { kind: "agents" };
+    if (field.block === "utilities" && field.mod === "sheet-tabs") return { kind: "utilities" };
   }
   return null;
 }
@@ -855,8 +826,7 @@ function jumpToEdge(model, world, edge) {
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   const target = managedTarget(field, world);
   if (target?.items) return selectListItem(model, world, field.block, target.items.at(edge === "first" ? 0 : -1));
-  if (field?.utility || target?.kind === "agents" || target?.kind === "utilities")
-    return toField(model, world, field, edge);
+  if (field?.kind === KEYNAV && capabilities(target).move) return toField(model, world, field, edge);
   return held(model, world, []);
 }
 
@@ -894,30 +864,18 @@ function managedMove(model, world, field, dir) {
     }
     return enterList(model, world, "spaces");
   }
-  if (cursor?.kind === "tab") {
-    if (dir === "down") return enterPane(model, world);
-    if (dir !== "left" && dir !== "right") return null;
-    const { items: tabs, index } = cursor;
-    const id = index < 0 ? (dir === "left" ? tabs.at(-1) : tabs[0]) : tabs[index + (dir === "left" ? -1 : 1)];
-    if (dir === "right" && index >= 0 && !id) {
-      const target = fieldAt(world.layout, "utilities", model.recent, world.shared);
-      if (target?.kind === KEYNAV && target.mod === "sheet-tabs")
-        return toField(select(model, world, target.block), world, target, "enter-from-tabs");
+  if (cursor?.items) {
+    const tabs = cursor.kind === "tab";
+    if (dir === (tabs ? "down" : "right")) return enterPane(model, world);
+    const next = listStep(cursor, dir);
+    if (!next) return null;
+    if (next.exit && (tabs || world.agentRows)) {
+      const block = tabs ? "utilities" : "agents";
+      const target = fieldAt(world.layout, block, model.recent, world.shared);
+      if (targetKind(target)?.kind === block)
+        return toField(select(model, world, block), world, target, `enter-from-${field.block}`);
     }
-    return selectListItem(model, world, "tabs", id);
-  }
-  if (cursor?.kind === "session" || cursor?.kind === "project") {
-    if (dir === "right") return enterPane(model, world);
-    if (dir !== "up" && dir !== "down") return null;
-    const { items: spaces, index } = cursor;
-    const id = index < 0 ? (dir === "up" ? spaces.at(-1) : spaces[0]) : spaces[index + (dir === "up" ? -1 : 1)];
-    if (dir === "down" && index >= 0 && !id && world.agentRows) {
-      const target = fieldAt(world.layout, "agents", model.recent, world.shared);
-      if (target?.kind === KEYNAV && target.mod === "sheet-side") {
-        return toField(select(model, world, target.block), world, target, "enter-from-spaces");
-      }
-    }
-    return selectListItem(model, world, "spaces", id);
+    return selectListItem(model, world, field.block, next.id);
   }
   if (cursor?.kind === "utilities" && dir === "down") {
     const target = select(model, world, "panel");
@@ -957,11 +915,13 @@ function ownKey(model, world, action) {
     }
     return { ...done, model: (next && select(model, world, next.block)) || model };
   }
-  if (world.sticky && field?.kind === PANEL) {
-    if (own.kind === "pick") return held(select(model, world, field.child) ?? model, world, []);
-    if (own.kind === "cancel") return toTerminal(model, world);
+  if (world.sticky && (own.kind === "pick" || own.kind === "cancel")) {
+    const target = managedTarget(field, world);
+    if (target) {
+      const actions = capabilities(target);
+      return perform(model, world, field, own.kind === "pick" ? (actions.enter ?? actions.open) : actions.cancel);
+    }
   }
-  if (world.sticky && field?.utility && own.kind === "cancel") return toField(model, world, field, "cancel");
   if (world.sticky && own.kind === "move") {
     const motion = managedMove(model, world, field, own.dir);
     if (motion) return motion;
@@ -970,14 +930,6 @@ function ownKey(model, world, action) {
     return toField(model, world, field, own.dir ?? "pick");
   if (own.kind === "pick") {
     if (!field || field.kind === TERMINAL) return world.sticky ? done : { ...type(model, world), handled: true };
-    const target = world.sticky && managedTarget(field, world);
-    if (target?.kind === "session") return enterPane(model, world);
-    if (target?.kind === "project") {
-      const id = target.id && world.spaceGroups?.find((g) => headerKey(g) === target.id)?.sessions[0];
-      if (!id) return done;
-      const picked = selectListItem(model, world, "spaces", id);
-      return { ...picked, model: onTerminalPane(picked.model, world) };
-    }
     return field.kind === STOCK && STOCK_FIELDS[field.stock].pick === "terminal" ? toTerminal(model, world) : done;
   }
   if (own.kind !== "move") return done; // cancel: nothing pending
@@ -1010,10 +962,12 @@ function menuAction(model, world, target, binding) {
   if (target.kind === "stale") return skip;
   if (target.kind === "tab" && ["tab.close", "tab.rename"].includes(run)) {
     if (!openTabs(world).includes(target.id)) return skip;
+    if (run === "tab.close") return perform(model, world, null, capabilities(target).close);
     return runMapping(model, world, { ...binding, args: { ...args, id: target.id } });
   }
   if (target.kind === "pane" && ["pane.close", "pane.rename", "pane.split"].includes(run)) {
     if (!world.paneNavigation?.visible?.includes(target.id)) return skip;
+    if (run === "pane.close") return perform(model, world, null, capabilities(target).close);
     return runMapping(model, world, { ...binding, args: { ...args, pane: target.id } });
   }
   if (target.kind === "project" || target.kind === "session") {
@@ -1064,20 +1018,9 @@ function key(model, world, name) {
       return held(ready, world, [{ setShared: "nix-whistle.folded-projects", value: [...folded] }]);
     }
   }
-  if (!act && world.sticky && Object.hasOwn(TARGET_KEYS, name) && !ready.config.disabledActions.includes(name)) {
-    if (name === "x" && (field?.kind === PANEL || field?.utility || field?.block === "utilities")) {
-      if (field.block === "utilities" && !fieldAt(world.layout, "panel", ready.recent, world.shared)?.child)
-        return held(ready, world, []);
-      const id = field.child ?? field.block;
-      return held(ready, world, [{ run: `sheet-tabs.close-utility:${id}` }]);
-    }
-    const actions = targetActions(actionTarget(field, world));
-    const operation = TARGET_KEYS[name];
-    if (Object.hasOwn(actions, operation)) {
-      const action = actions[operation];
-      if (action?.overlay) return held(ready, world, [action]);
-      return action ? runMapping(ready, world, action) : held(ready, world, []);
-    }
+  if (!act && world.sticky && Object.hasOwn(targetKeys, name) && !ready.config.disabledActions.includes(name)) {
+    const target = actionTarget(field, world);
+    if (target) return perform(ready, world, field, capabilities(target)[targetKeys[name]]);
   }
   let m = act?.flash
     ? raised(ready, { kind: "key-unmapped", keys: [...(ready.sequence ?? []), name], text: act.flash })
@@ -1093,8 +1036,8 @@ function key(model, world, name) {
   if (act.declared !== undefined) return toField(m, world, field, `key-${act.declared}`);
   if (act.run?.source === DEFAULTS && ready.menuTarget) return menuAction(m, world, ready.menuTarget, act.run);
   if (world.sticky && act.run?.source === DEFAULTS && act.run.run === "terminal.scroll") {
-    if (field?.kind === PANEL) return held(m, world, []);
     if (field?.utility) return toField(m, world, field, name === "ctrl-u" ? "page-up" : "page-down");
+    if (field?.kind !== TERMINAL) return held(m, world, []);
   }
   if (act.run) return runMapping(m, world, act.run);
   if (act.own) return ownKey(m, world, act.own);
