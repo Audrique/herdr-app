@@ -691,9 +691,8 @@ pub fn note_fonts(names: Vec<String>) {
     *FONTS.lock().unwrap() = Some(names.into_iter().map(|n| n.to_lowercase()).collect());
 }
 
-/// Font files the home brings: `fonts/` and each mod's `fonts/` (a layout's
-/// look travels with its mod, as Herdr 98's does). Loads the ones not loaded
-/// yet; true when any was.
+/// Load new fonts from the app home's `fonts/` directory and each mod's
+/// `fonts/` directory. Return true when at least one font was loaded.
 pub fn load_home_fonts(cx: &mut gpui::App) -> bool {
     static LOADED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let home = crate::mods::app_dir();
