@@ -468,6 +468,30 @@ pub fn listing() -> Value {
 mod tests {
     use super::*;
 
+    #[test]
+    fn retired_desktop_actions_are_absent_from_the_command_catalog() {
+        for name in [
+            "app.palette",
+            "app.feedback",
+            "app.whats_new",
+            "app.check_updates",
+            "app.download_update",
+            "app.update",
+            "app.update_core",
+            "app.theme",
+            "app.zoom_in",
+            "app.zoom_out",
+            "app.zoom_reset",
+            "layout.switch",
+            "layout.clone",
+        ] {
+            assert!(find(name).is_none(), "{name} is still callable");
+        }
+        for name in ["app.settings", "mod.open", "terminal.search", "pane.zoom"] {
+            assert!(find(name).is_some(), "{name} must remain available");
+        }
+    }
+
     /// The guide agents read (written to the home folder) names every command.
     #[test]
     fn the_guide_names_every_command() {

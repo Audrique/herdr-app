@@ -11118,7 +11118,6 @@ export default class Probe extends View {
         if (command === "background") tree.background = "accent";
         if (command === "hide-detail") tree.children[2].children[0].hidden = true;
         if (command === "remove-pane") {
-          run("app.zoom_in");
           delete tree.children[0].content.pane;
           delete tree.options.gap;
         }
@@ -11264,14 +11263,18 @@ export default class Probe extends View {
             }
         }
 
-        // A queued edit can remove a pane and its binding without saving the
-        // selected option's width, even if settings change first.
+        // A file-based preference change before an edit must not persist the
+        // old selected width when removing a pane and its binding.
         seed(cx, "test", true, "4", true);
         std::fs::write(
             crate::settings::path(),
             r#"{"layouts":{"test":{"gap":"off"}}}"#,
         )
         .unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.watched.settings = None;
+            this.reload_config(window, cx);
+        });
         send(cx, "remove-pane");
         let (file, clicks) = persisted("test");
         assert_eq!(file["children"][0]["content"]["pane"], Value::Null);
@@ -11394,6 +11397,7 @@ export default class Probe extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "read") setShared("probe.options", [this.initial, this.latest]);
+        if (command === "keys") setShared("probe.keys", Object.keys(layout().options));
         if (command === "round-trip") {
           const shown = layout();
           setShared("probe.keys", Object.keys(shown.options));
@@ -11427,66 +11431,17 @@ export default class Probe extends View {
             crate::mods::shared("probe.options").unwrap()
         };
         assert_eq!(read(cx), serde_json::json!([false, false]));
-        let frame = crate::mods::app_dir().join("frame/settings");
-        std::fs::rename(frame.join("main.js"), frame.join("settings.js")).unwrap();
-        std::fs::write(
-            frame.join("main.js"),
-            r#"
-import Settings from "./settings.js";
-export default class TestSettings extends Settings {
-  async load() {}
-  loadPreviews(names) { this.previewsOf = names.join("\\n"); }
-}
-"#,
-        )
-        .unwrap();
-        cx.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.run("app.settings", serde_json::json!({}), window, cx);
-            })
-        });
-        let settings_tree = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                view.read(cx).copies["overlay:settings"]
-                    .root
-                    .as_ref()
-                    .unwrap()
-                    .read(cx)
-                    .content()
-                    .clone()
-                    .downcast::<herdr_shell::ScriptView>()
-                    .unwrap()
-                    .read(cx)
-                    .snapshot()
-                    .unwrap()
-                    .debug_tree()
-            })
-        };
-        let selection = |cx: &mut gpui::VisualTestContext| {
-            settings_tree(cx)
-                .lines()
-                .find(|line| line.contains("st-opt-compact"))
-                .unwrap()
-                .contains(".justify_end")
-        };
-        let settings_order = |cx: &mut gpui::VisualTestContext| {
-            let tree = settings_tree(cx);
-            assert!(!tree.contains("Future control"));
-            tree.find("First written").unwrap() < tree.find("Second written").unwrap()
-        };
-        assert!(settings_order(cx));
-        assert!(!selection(cx));
+        // A personal mod can still read its declared options. The workspace
+        // has no Look page or global zoom commands to drive this reload.
         let path = crate::settings::path();
-        let text = r#"{"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
+        let text = r#"{"zoom":1.1,"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
         std::fs::write(&path, text).unwrap();
-        cx.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.run("app.zoom_in", serde_json::json!({}), window, cx);
-            })
+        view.update_in(cx, |this, window, cx| {
+            this.watched.settings = None;
+            this.reload_config(window, cx);
+            assert!((this.person.zoom - 1.1).abs() < 1e-5);
         });
         assert_eq!(read(cx), serde_json::json!([false, true]));
-        assert!(selection(cx));
         assert_eq!(
             view.update(cx, |this, _| serde_json::to_value(this.shown_chrome())
                 .unwrap())["padding"],
@@ -11513,7 +11468,6 @@ export default class TestSettings extends Settings {
                 crate::mods::shared("probe.keys").unwrap(),
                 serde_json::json!(["compact", "zebra", "future", "apple"])
             );
-            assert!(settings_order(cx));
         };
         round_trip(cx);
         let path = super::layout_path("test");
@@ -11537,7 +11491,13 @@ export default class TestSettings extends Settings {
         options.insert("zebra".into(), zebra);
         std::fs::write(&path, written.to_string()).unwrap();
         cx.update(|window, cx| view.update(cx, |this, cx| this.check_layout_file(window, cx)));
-        assert!(!settings_order(cx));
+        cx.run_until_parked();
+        assert!(crate::mods::send_command("probe", "keys"));
+        cx.run_until_parked();
+        assert_eq!(
+            crate::mods::shared("probe.keys").unwrap(),
+            serde_json::json!(["compact", "future", "apple", "zebra"])
+        );
 
         let shipped = super::layout_path("main");
         let shipped_text = source.replace(r#""default":false,"set""#, r#""default":true,"set""#);
