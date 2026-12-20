@@ -81,6 +81,7 @@ export default class Browser extends View {
   declare selected: string;
   declare input: InputState;
   declare editing: boolean;
+  declare returningFocus?: boolean;
   declare nav: Utility;
   declare session?: Session | null;
   declare size?: Size;
@@ -93,13 +94,14 @@ export default class Browser extends View {
     this.input = InputState.new({ placeholder: "github.com or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
       this.selected = "address";
+      this.returningFocus = false;
       this.editing = true;
       this.nav.input(true);
       cx.notify();
     });
     this.input.on("blur", (_e, cx) => {
       this.editing = false;
-      this.nav.input(this.page.is_focused());
+      this.syncInput();
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.open(cx));
@@ -144,6 +146,7 @@ export default class Browser extends View {
   }
 
   focusPage() {
+    this.returningFocus = false;
     this.selected = "page";
     this.page.focus();
     this.nav.input(true);
@@ -154,7 +157,17 @@ export default class Browser extends View {
     this.input.set_selected_range({ start: 0, end: this.input.value().length });
   }
 
+  syncInput() {
+    // A queued pane.focus or terminal.show may still report the old focus.
+    // Re-entering TYPE here would consume the next Whistle key, including Escape.
+    const active = this.editing || this.page.is_focused();
+    if (active && this.returningFocus) return;
+    this.returningFocus = false;
+    this.nav.input(active);
+  }
+
   leave(cx: Context) {
+    this.returningFocus = true;
     this.nav.normal();
     this.nav.restoreFocus(this.input);
     cx.notify();
@@ -227,7 +240,7 @@ export default class Browser extends View {
           if (context() !== owner) return this.stop(cx);
           // FocusHandle has no blur event. Reconcile modal restoration and
           // clicks away from the page without reclaiming keyboard focus.
-          this.nav.input(this.editing || this.page.is_focused());
+          this.syncInput();
           const text = await readTextFile(`${s.dir}/state`);
           if (this.session !== s) return;
           if (text && context() === owner) {
