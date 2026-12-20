@@ -200,9 +200,10 @@ export const herdPage = {
         } catch {}
         if (r.code !== 0)
           throw new Error(payload?.error?.message || (r.stderr || r.stdout || "It didn't work.").trim());
-        this.machineNotice = action === "rename"
-          ? `Renamed ${machine} to ${name!.trim()}.`
-          : `Removed ${machine}. Its terminals keep running there.`;
+        this.machineNotice =
+          action === "rename"
+            ? `Renamed ${machine} to ${name!.trim()}.`
+            : `Removed ${machine}. Its terminals keep running there.`;
       } catch (e) {
         this.machineResults[machine] = { message: String(e), ok: false };
       } finally {
@@ -967,9 +968,18 @@ export const herdPage = {
     const connected = local?.layout === "ready";
     const state = connected ? "Connected" : local?.layout === "loading" ? "Connecting…" : "Unavailable";
     const pendingRestart = hasWsl && selectedWsl !== activeWsl;
-    const localAbout = [activeWsl && `WSL (${activeWsl})`, state,
-      pendingRestart && `Restart to switch to ${selectedWsl ?? "Windows"}`].filter(Boolean).join(" · ");
-    const statusDot = div().w(7).h(7).rounded(4).bg(connected ? t.ansi2 : t.dim);
+    const localAbout = [
+      activeWsl && `WSL (${activeWsl})`,
+      state,
+      pendingRestart && `Restart to switch to ${selectedWsl ?? "Windows"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const statusDot = div()
+      .w(7)
+      .h(7)
+      .rounded(4)
+      .bg(connected ? t.ansi2 : t.dim);
     const localControl = hasWsl
       ? h_flex()
           .gap(8)
@@ -1046,15 +1056,7 @@ export const herdPage = {
               )
               .when(Boolean(this.herd?.own_name), (el) => el.child(this.pill(t, "This computer"))),
           )
-          .child(
-            h_flex()
-              .gap(6)
-              .items_center()
-              .flex_wrap()
-              .text_size(11.5)
-              .text_color(t.muted)
-              .child(localAbout),
-          ),
+          .child(h_flex().gap(6).items_center().flex_wrap().text_size(11.5).text_color(t.muted).child(localAbout)),
       )
       .child(div().flex_none().child(localControl));
     const rows = [

@@ -128,12 +128,19 @@ impl State {
 
     /// Drops the clicks on fields `file` changed since they were saved.
     pub fn forget_since_saved(&mut self, file: &Node) {
-        let then = self.file.take().and_then(|v| serde_json::from_value::<Node>(v).ok());
+        let then = self
+            .file
+            .take()
+            .and_then(|v| serde_json::from_value::<Node>(v).ok());
         // The old utility stack defaulted to Files, so opening Files often
         // saved just panel.hidden = false. Never reinterpret that click as
         // a request to open the first remaining utility.
-        let previous = self.nodes.get("panel-body").and_then(|n| n.active.as_ref())
-            .or_else(|| then.as_ref()?.find("panel-body").and_then(active)).cloned();
+        let previous = self
+            .nodes
+            .get("panel-body")
+            .and_then(|n| n.active.as_ref())
+            .or_else(|| then.as_ref()?.find("panel-body").and_then(active))
+            .cloned();
         if let Some(old) = &then {
             self.forget_edited(old, file);
         }
@@ -146,8 +153,12 @@ impl State {
                 if let Some(stack) = self.nodes.get_mut("panel-body") {
                     stack.active = None;
                 }
-            } else if then.as_ref().and_then(|n| n.find("panel-body")).and_then(active)
-                .is_some_and(|id| !available(id)) && active(body) != previous.as_ref()
+            } else if then
+                .as_ref()
+                .and_then(|n| n.find("panel-body"))
+                .and_then(active)
+                .is_some_and(|id| !available(id))
+                && active(body) != previous.as_ref()
             {
                 // A retained tool should stay selected across a change of default.
                 self.nodes.entry("panel-body".into()).or_default().active = previous;
@@ -393,14 +404,17 @@ mod tests {
 
     #[test]
     fn upgrading_an_open_utility_keeps_existing_tools_and_closes_retired_ones() {
-        let old = node(json!({ "id":"panel", "type":"column", "hidden":true, "children":[
+        let old = node(
+            json!({ "id":"panel", "type":"column", "hidden":true, "children":[
             { "id":"panel-body", "type":"stack", "active":"files", "children":[
                 { "id":"files", "type":"block", "content":{"mod":"files"} },
                 { "id":"changes", "type":"block", "content":{"mod":"changes"} },
                 { "id":"tasks", "type":"block", "content":{"mod":"tasks"} }
             ] }
-        ] }));
-        let new: Node = serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
+        ] }),
+        );
+        let new: Node =
+            serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
         for selection in ["files", "changes", "tasks"] {
             let mut shown = old.clone();
             shown.hidden = false;
@@ -412,7 +426,10 @@ mod tests {
             state.apply(&mut restored);
             assert_eq!(restored.find("panel").unwrap().hidden, selection != "tasks");
             if selection == "tasks" {
-                assert_eq!(active(restored.find("panel-body").unwrap()).unwrap(), selection);
+                assert_eq!(
+                    active(restored.find("panel-body").unwrap()).unwrap(),
+                    selection
+                );
             }
         }
     }

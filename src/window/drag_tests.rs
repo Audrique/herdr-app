@@ -40,7 +40,7 @@ fn divider_interaction(cx: &mut gpui::TestAppContext) {
         view.read_with(cx, |this, _| this.divider_hover.iter().any(|(id, index)| id == "split" && *index == 0))
     };
     let switch = |name, cx: &mut VisualTestContext| {
-        view.update_in(cx, |this, window, cx| this.switch_layout(Some(name), window, cx));
+        view.update_in(cx, |this, window, cx| show_fixture(this, name, window, cx));
     };
 
     draw(cx);

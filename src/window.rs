@@ -269,6 +269,34 @@ fn install_layouts() {
     }
 }
 
+struct Term {
+    view: Entity<TerminalView>,
+    address: String,
+    focus: FocusHandle,
+    _sub: Subscription,
+}
+
+enum TerminalChange {
+    Keep {
+        space: String,
+        tab: String,
+        pane: String,
+        name: String,
+        target: Option<String>,
+        axis: Axis,
+    },
+    Park,
+    Undo {
+        entry: u64,
+        layout: Box<history::Layout>,
+    },
+}
+
+struct PendingTerminalChange {
+    change: TerminalChange,
+    reply: std::sync::mpsc::Receiver<Result<(), String>>,
+}
+
 /// The slot of a terminal shown in a pane in place of its own (`<pane>#swap`).
 const SWAP: &str = "#swap";
 
@@ -334,8 +362,7 @@ struct Overlay {
     /// A window: where its top left is (None: centered) and its name (`key`).
     place: Option<Point<Pixels>>,
     key: Option<String>,
-    /// The app's own screen (a `frame-` mod: What's new, the welcome): only
-    /// its own close ends it, never a layout switch.
+    /// Constrain app windows such as Welcome and Settings to the viewport.
     frame: bool,
 }
 
@@ -1391,7 +1418,7 @@ impl AppWindow {
             return;
         }
         self.note_pane_folders();
-        let mut state = layout_sync::State::between(&self.file_chrome, &self.chrome);
+        let state = layout_sync::State::between(&self.file_chrome, &self.chrome);
         if self.layout_file_ok {
             self.write_state(&state);
         }
@@ -1445,7 +1472,7 @@ impl AppWindow {
     /// What installing layouts kept of the person's own, as toasts.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for clone in mods::take_sync_notes() {
-            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
+            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr saved a copy before restoring the bundled files.", "level": "info", "timeout": 12000 });
             self.open_overlay(
                 mods::new_overlay_id(),
                 json!({ "kind": "toast", "notification": n }),
@@ -5762,7 +5789,7 @@ impl AppWindow {
                 }
                 if self.option_binds(id, "hidden") {
                     return self.fail(format!(
-                        "{id:?} visibility is set by a layout option in Settings → Look"
+                        "{id:?} visibility is controlled by a layout option in settings.json"
                     ));
                 }
                 let Some(n) = self.chrome_mut().find_mut(id) else {
@@ -5778,7 +5805,7 @@ impl AppWindow {
                 let id = Self::arg(a, "id").unwrap_or_default();
                 if self.option_binds(id, "size") {
                     return self.fail(format!(
-                        "{id:?} size is set by a layout option in Settings → Look"
+                        "{id:?} size is controlled by a layout option in settings.json"
                     ));
                 }
                 let Some(n) = self.find_node_mut(id) else {
@@ -10792,8 +10819,9 @@ mod tests {
         cx: &mut gpui::Context<super::AppWindow>,
     ) {
         this.save();
-        this.close_windows(window, cx);
-        this.drop_layout_copies(window, cx);
+        if this.layout_name != name {
+            this.drop_layout_copies(window, cx);
+        }
         this.load_layout(name);
         this.apply_look(window, cx);
         this.focused_pane = None;

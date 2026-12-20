@@ -129,7 +129,6 @@ declare module "herdr" {
   function layout(): LayoutNode;
   function terminals(): Terminal[];
   function shared<K extends keyof Shared>(key: K): Shared[K] | null;
-
 }
 
 export type Click = (event: import("gpui-kit").ClickEvent, cx: import("gpui-kit").Context) => void;

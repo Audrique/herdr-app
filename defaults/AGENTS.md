@@ -799,7 +799,9 @@ The main ones:
 - `app.help` toggles the keys dialog. `app.settings {section?}` opens Settings.
   The sections are `alerts` and `machines`. `app.welcome` replays the introduction.
   `app.restart` saves the workspace and restarts Desktop. Terminals keep running.
-  Add a machine opens Your herd by default. Sign in to start a herd, paste an
+  `app.reset` sets the current layout and keys aside as `*.reset-<time>`,
+  clears saved layout clicks and restores the defaults.
+- Add a machine opens Your herd by default. Sign in to start a herd, paste an
   invite to join one, or create a one-time QR and join command for another
   device. Closing an open invite cancels its code. The Over SSH tab lists all
   named ssh-config hosts in a scrollable list. Machines
@@ -851,6 +853,9 @@ terminal font can be configured independently of the Alerts controls.
 ```
 
 - `zoom` scales the whole app from 0.5 to 3. Write dimensions at zoom 1.
+- `layouts` preserves per-layout choices for edited layouts. The shipped
+  workspace has no appearance options and ignores old choices for pane
+  gaps and space markers.
 - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Herdr plays a sound and (unless they're looking) posts a notification
