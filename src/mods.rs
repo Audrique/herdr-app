@@ -391,8 +391,7 @@ pub fn sync_layouts(home: &Path, layouts: &[(&str, &str)]) -> std::io::Result<()
                         if let Err(error) = crate::settings::copy_layout_options(home, name, &clone)
                         {
                             tracing::warn!(
-                                "cannot copy layout options from {name} to {clone}: {}",
-                                error.error
+                                "cannot copy layout options from {name} to {clone}: {error}"
                             );
                         }
                         edited_note(&clone);

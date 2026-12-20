@@ -529,26 +529,8 @@ pub fn saved_layout_names(home: &std::path::Path) -> Option<std::collections::BT
     )
 }
 
-pub fn layout_options_taken(name: &str) -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        format!("{name:?} already has layout options in settings.json. Choose another name."),
-    )
-}
-
-#[derive(Debug)]
-pub struct CopyLayoutOptionsError {
-    pub error: std::io::Error,
-    // None when settings could not be read or validated.
-    pub has_choices: Option<bool>,
-}
-
-pub fn copy_layout_options(
-    home: &std::path::Path,
-    from: &str,
-    to: &str,
-) -> Result<(), CopyLayoutOptionsError> {
-    let mut has_choices = None;
+// Keep a rescued layout's settings alongside its saved local edits.
+pub fn copy_layout_options(home: &std::path::Path, from: &str, to: &str) -> std::io::Result<()> {
     edit_person_file(&home.join("settings.json"), |previous| {
         let Some(previous) = previous else {
             return Ok(None);
@@ -561,16 +543,17 @@ pub fn copy_layout_options(
             return Ok(None);
         };
         if layouts.contains_key(to) {
-            return Err(layout_options_taken(to));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("{to:?} already has layout options in settings.json"),
+            ));
         }
         let Some(options) = layouts.get(from).and_then(serde_json::Value::as_object) else {
             return Ok(None);
         };
-        has_choices = Some(!options.is_empty());
         layouts.insert(to.into(), serde_json::Value::Object(options.clone()));
         Ok(Some(serde_json::to_string_pretty(&raw)? + "\n"))
     })
-    .map_err(|error| CopyLayoutOptionsError { error, has_choices })
 }
 
 fn edit_person_file(
@@ -592,7 +575,7 @@ fn edit_person_file(
     result
 }
 
-// App look changes keep the latest layout options and mod preferences.
+// Keep layout options and mod preferences when seeding display scale.
 fn person_text(person: &Person, previous: &str) -> std::io::Result<String> {
     let old: Person = serde_json::from_str(previous)?;
     let mut raw: serde_json::Map<String, serde_json::Value> = serde_json::from_str(previous)?;
