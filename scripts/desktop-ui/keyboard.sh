@@ -349,15 +349,26 @@ test_keyboard() {
   action pane.focus --terminal "$working" >/dev/null
   key p a k x
   await status ".agent == \"$working\" and .errors == []"
+  # Pick/fold actions are pinned to the selected row to protect against
+  # disappearing agents. The sidebar publishes that row asynchronously.
+  section() { shared_state ".[\"nix-whistle.selected-agent-row\"] == \"agent-section-status-$1\""; }
+  await section working
   # Idle starts folded. G selects its header, then its last row after expansion.
-  key Return shift+g Return shift+g
+  key Return shift+g
+  await section idle
+  key Return shift+g
   await status ".agent == \"$idle\" and .errors == []"
   key x
   opened confirm
   key Escape
   closed
   live "$idle"
-  key k Return k Return j j
+  key k
+  await section idle
+  key Return k
+  await section working
+  key Return j j
+  await shared_state ".\"nix-whistle.selected-agent\" == \"$helper\""
   key shift+a r
   rename_prompt 'Renamed helper'
   agent_named() { core get --json "$1" | jq -e --arg name "$2" '.labels["herdr.agent_name"] == $name' >/dev/null; }
@@ -375,7 +386,9 @@ test_keyboard() {
   closed
   await ended "$helper"
   live "$working"
-  key g g j shift+a r
+  key g g j
+  await shared_state ".\"nix-whistle.selected-agent\" == \"$working\""
+  key shift+a r
   rename_prompt 'Renamed agent'
   await agent_named "$working" 'Renamed agent'
   key Return
@@ -395,6 +408,7 @@ test_keyboard() {
   key shift+a x a
   await shared_state '.whistle.field == "agents" and (.keynav.active | startswith("sheet-side "))'
   await status ".agent == \"$working\" and .errors == []"
+  await shared_state ".\"nix-whistle.selected-agent\" == \"$working\""
   key x
   opened confirm
   # Don't silently expand an open confirmation to a newly launched helper.

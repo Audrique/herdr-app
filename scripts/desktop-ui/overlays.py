@@ -30,6 +30,6 @@ assert outline("picker-empty-type", "type") == outline("picker-empty-normal", "w
 outline("confirm-cancel", "whistle", 45)
 assert outline("find-type", "type", 200) == outline("find-edit", "type", 200)
 outline("find-arrow", "whistle", 16)
-menu = rows(root / "pane-menu.png", "490x550+790+220")
+menu = rows(root / "pane-menu.png", "490x556+790+220")
 above_footer(menu, bytes.fromhex(colors["whistle"].lstrip("#")), 460, "pane-menu")
 print("Popup mode footers, selection outlines and input isolation passed")

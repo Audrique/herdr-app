@@ -13,16 +13,15 @@ def rows(path, crop):
 
 
 def above_footer(lines, ink, width, name):
-    # A two-pixel outline also has wide horizontal runs. The footer has
-    # a continuous band of background even underneath its contrasting text.
-    consecutive = 0
-    start = None
-    for i, line in enumerate(lines):
-        consecutive = consecutive + 1 if line.count(ink) >= width * 0.6 else 0
-        if consecutive == 15:
-            start = i - 14
-    assert start is not None, (name, "missing mode footer")
-    return lines[:start]
+    # The shipped mode bar is 22px high. Its top and bottom padding are
+    # solid, while the contrasting text can cover half a narrow dialog.
+    # Work up from the bottom so a touching two-pixel outline stays in the body.
+    counts = [line.count(ink) for line in lines]
+    for end in range(len(counts), 21, -1):
+        band = counts[end-22:end]
+        if min(band[:4] + band[-4:]) >= width * 0.9 and min(band) >= width * 0.25:
+            return lines[:end-22]
+    raise AssertionError((name, "missing mode footer"))
 
 
 def selection(path, crop, ink, width, span):

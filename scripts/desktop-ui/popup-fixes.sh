@@ -41,7 +41,28 @@ test_popup_fixes() {
   await status ".tab == \"$active\""
   key ctrl+space t
   await shared_state '.whistle.field == "tabs"'
-  sleep .3 # Let the strip measure and scroll its last tab into view.
+  # Scrolling to the last tab can take several layout passes. A click at
+  # this position before the overflow counter is drawn selects a tab instead.
+  overflow_ready() {
+    shot overflow-button
+    python3 - "$evidence/overflow-button.png" "$root/outline-colors.json" "$helpers" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[3])
+from dialog_pixels import rows
+
+ink = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+strip = rows(sys.argv[1], "220x36+270+10")
+# The counter has solid padding above and below its label, with the
+# selected tab outlined to its right.
+pad = strip[10][16*3:33*3]
+visible = pad == pad[:3] * 17 and strip[24][16*3:33*3] == pad and pad != strip[4][16*3:33*3]
+sys.exit(not (visible and any(ink * 40 in row[42*3:] for row in strip)))
+PYTHON
+  }
+  await overflow_ready
   click 294 28
   opened sheet-tabs
   sleep .25
