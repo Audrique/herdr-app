@@ -409,33 +409,73 @@ on a running or finished entry for a snapshot of the last 320 lines
 (up to 16,000 characters) while Core retains it. Deleting a rule leaves its Core terminals
 alone. See [security and privacy](security.md) before enabling a rule.
 
-**Pull requests.** Enable PRs in Welcome if the button is missing. Select a
-local terminal in a checkout with a github.com `origin` and sign in with
-`gh auth login`. **Shift+U p** opens the utility. Press **Enter** to select
-**Load pull requests**, then **Enter** again to query GitHub. Choose a PR,
-its changed files and a file to see GitHub's patch. The PR page includes its
-description, Conversation and links to open **Base** and **Next** PRs sharing
-a stack branch. Nothing checks out the PR.
+**Pull requests.** Enable PRs in Welcome if the button is missing. In a
+local session, select a terminal in a checkout with a github.com `origin`
+and sign in with `gh auth login`. **Shift+U p** opens the utility. **Enter**
+selects **Load pull requests**. Activate it to read the origin and load
+the session's PRs. Selecting the utility alone runs no helpers.
 
-The first 100 open PRs appear alongside PRs tracked in this session. A
-matching branch in the same repository is remembered as **Branch**, not
-proof of creation. Use **Track in this session** to pin another PR. An
-agent can also report a PR from its own terminal after creating it:
-`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`
-(replace the number and URL). The loaded list imports reports while the
-terminal or its helper is still present. Herdr doesn't read terminal output.
-Use Refresh after pushes or new PRs.
+An [empty session](images/prs/empty.png) offers **Link a pull request**.
+In the [link form](images/prs/link.png), enter a number, `#42` or the full
+pull request URL for that origin. Press **Enter** to verify it with GitHub
+and link it to this session. After creating a PR, an agent can report it
+from its terminal or helper with
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+Replace the number and URL. The loaded list remembers reports while the
+terminal or its helper is present. Late reports appear by number until
+opened or refreshed. Refresh fetches details for up to 20 links at a time.
+Branch matches and unrelated repository PRs stay out of the list.
+**Unlink from session** keeps local notes. Under **Link a pull request**,
+relink a PR to recover these notes or drafts from an older branch match.
+
+**Overview** shows the author, branches, description, checks, reviews,
+comments and local drafts. Stack links stay within this session.
+Choose **Changes**, then a file, to read the patch without checking out
+the branch. A thread preview opens the discussion on that revision.
+**Comments** also includes general comments and older threads. GitHub
+returns up to 100 general and 100 inline comments here.
+
+**Preview stack** appears in the [session list](images/prs/stack-list.png)
+and [Overview](images/prs/stack-overview.png) when open PRs from the same
+repository form a chain. Each PR targets the branch below it, and both
+revisions of the shared branch must match. Draft PRs can be part of a
+stack. Refresh after a push. Herdr skips ambiguous chains and fork branches.
+
+The [preview](images/prs/stack-preview.png) shows the top PR first and the
+base branch at the bottom. Layer 1 is closest to the base. Click a layer
+or press **Enter** to review it. **Back** returns to the preview. Your
+selection stays visible in a [narrow window](images/prs/stack-narrow.png).
+
+**View stack** uses GitHub's layer numbers for an
+[existing stack](images/prs/stack-existing.png), including merged PRs.
+Only PRs loaded for this session appear. A [gap in the stack](images/prs/stack-partial.png)
+means a layer is missing here. Previewing uses the loaded details and
+leaves GitHub unchanged. To create the stack, confirm it on GitHub if
+the repository supports stacks.
+
+Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
+Overview and Changes, **h/l** selects a tab and **Enter** activates it.
+In the diff **h/l** pans. **G** goes to the last row. In Overview,
+**G** then **Enter** refreshes the PR. On nested pages,
+press **k** above the first row or **gg** to select **Back**, then
+**Enter** to return. **Esc** returns directly.
 
 Press **i** on a PR or click a diff line to draft a comment. **Esc** or
-**Ctrl+Space** leaves the editor; **Done** returns without posting. Drafts
+**Ctrl+Space** leaves the editor. **Done** returns without posting. Drafts
 are stored as plain text in the mod's local storage by session, repository
 and PR. Reopen a draft on the PR page to edit, discard or post it.
 **Post to GitHub** asks for confirmation and publishes only that comment.
 A changed diff needs a new line selection. **Send to a new agent** lets you
 choose an installed agent and starts a tab in the current folder with the PR
 URL, revision and all nonempty local notes for that PR. It keeps your drafts
-and doesn't publish them. Notes are passed as process arguments; don't
-include secrets.
+and doesn't publish them. Notes are passed as process arguments, so leave
+out secrets.
+
+See the [session list](images/prs/session.png), [Overview](images/prs/overview.png),
+[Changes](images/prs/changes.png), [line diff](images/prs/diff.png) and
+[review thread](images/prs/thread.png) in a sample session. Compare
+[a stacked file list](images/prs/stacked.png) and
+[a wider diff](images/prs/wide.png) when resizing the utility.
 
 **Browser (Linux).** If missing, enable Browser in Welcome. In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the

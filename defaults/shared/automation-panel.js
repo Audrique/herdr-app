@@ -4,7 +4,7 @@ import * as host from "herdr";
 import { Utility } from "./utility.js";
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
-import { discover } from "./github.js";
+import { discoverCheckout } from "./github.js";
 
 const agents = { codex: "Codex", pi: "Pi", claude: "Claude Code", custom: "Custom command" };
 const schedules = { days: "Every N days", weekly: "Days of the week", once: "Once" };
@@ -211,7 +211,7 @@ export class Panel extends View {
         checkSession();
         return host.exec(...args);
       };
-      const { repo, branch } = await discover(exec, cwd);
+      const { repo, branch } = await discoverCheckout(exec, cwd);
       if (!branch) throw new Error("Check out a branch before creating this rule.");
       checkSession();
       this.edit(cx, undefined, { kind: "pr", repo, branch, space });

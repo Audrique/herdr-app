@@ -1,5 +1,5 @@
 import { RuleChanged, command, localRun, schedule, token } from "./rules.js";
-import { discover, urlFor } from "./github.js";
+import { discoverCheckout, urlFor } from "./github.js";
 
 function result(response) {
   if (response.code !== 0) throw new Error(response.stderr.trim().slice(0, 200) || "Command failed.");
@@ -18,7 +18,7 @@ async function checkout(host, r) {
   const ensureSession = () => {
     if (!ready(host) || !session(host, r.trigger)) throw new Error("Waiting for the original session.");
   };
-  const { repo, branch } = await discover((...args) => {
+  const { repo, branch } = await discoverCheckout((...args) => {
     ensureSession();
     return host.exec(...args);
   }, r.cwd);

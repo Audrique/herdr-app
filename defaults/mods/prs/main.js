@@ -2,6 +2,8 @@ import { View, div, svg } from "gpui-kit";
 import {
   h_flex,
   v_flex,
+  Input,
+  InputState,
   ScrollHandle,
   Scrollbar,
   Textarea,
@@ -25,9 +27,10 @@ import {
   window,
 } from "herdr";
 import { listIndex, ListSelection } from "./dialog-keys.js";
+import { paintRow } from "./cards.js";
 import { Utility } from "./utility.js";
-import { discover, github, matches, patchRows } from "./github.js";
-import { Review, handoff, location, neighbors, reported, trackedBy } from "./review.js";
+import { checkStatus, discover, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
+import { Review, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
 
 function visible(node) {
   if (!node || node.hidden) return false;
@@ -56,9 +59,24 @@ function context() {
 const row = (title, action, subtitle, tag, id = `action:${title}`) => ({ title, action, subtitle, tag, id });
 const rowId = (item) => item.id ?? (item.heading ? `heading:${item.heading}` : `text:${item.text}`);
 const prose = (text) => ({ text });
-const stats = (item) => `+${item.additions}  −${item.deletions}`;
+// Short blocks keep long descriptions and reviews reachable with row motions.
+function paragraphs(body, id) {
+  return body
+    .trim()
+    .split(/\n\s*\n/)
+    .flatMap((p) => p.match(/[\s\S]{1,280}(?:\s|$)|[\s\S]{1,280}/gu) ?? [])
+    .map((text, i) => ({ text: text.trim(), id: `${id}:${i}` }));
+}
+function commentRows(id, author, tag, body, reply = false) {
+  const [first, ...rest] = paragraphs(body || "", id);
+  return [{ id, author: author || "unknown", tag, text: first?.text, reply }, ...rest];
+}
+
 const summary = (pr) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
 const label = (pr) => `#${pr.number}  ${pr.title}`;
+function stackCount({ layers, size }, noun) {
+  return layers.length < size ? `${layers.length} of ${size} loaded` : `${size} ${noun}${size === 1 ? "" : "s"}`;
+}
 
 export default class PullRequests extends View {
   init(_props, cx) {
@@ -69,7 +87,7 @@ export default class PullRequests extends View {
     if (!checking())
       cx.timer.every(200, (cx) => {
         const page = this.page;
-        if ((page?.loading || page?.posting || this.typing) && !this.current(page)) {
+        if ((page?.loading || page?.refreshing || page?.posting || this.typing) && !this.current(page)) {
           this.reset(null);
           cx.notify();
         }
@@ -78,15 +96,26 @@ export default class PullRequests extends View {
     this.lines = VirtualListScrollHandle.new();
     this.horizontal = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
-    this.input.on("focus", (_e, cx) => {
-      this.typing = true;
-      this.nav.input(true);
-      cx.notify();
-    });
-    this.input.on("blur", (_e, cx) => {
-      this.typing = false;
-      this.nav.input(false);
-      cx.notify();
+    this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
+    for (const [editor, kind] of [
+      [this.input, "edit"],
+      [this.linkInput, "link"],
+    ]) {
+      editor.on("focus", (_e, cx) => {
+        if (this.page?.kind !== kind || !this.current(this.page)) return editor.blur();
+        this.typing = true;
+        this.nav.input(true);
+        cx.notify();
+      });
+      editor.on("blur", (_e, cx) => {
+        if (this.page?.kind !== kind) return;
+        this.typing = false;
+        this.nav.input(false);
+        cx.notify();
+      });
+    }
+    this.linkInput.on("submit", (_e, cx) => {
+      if (this.page?.kind === "link") this.link(this.page, cx);
     });
     this.input.on("change", (_e, cx) => {
       const page = this.page;
@@ -121,6 +150,7 @@ export default class PullRequests extends View {
   }
 
   reset(visit) {
+    if (this.typing) (this.page?.kind === "link" ? this.linkInput : this.input).blur();
     this.visit = visit;
     this.review = null;
     this.pulls = [];
@@ -133,6 +163,9 @@ export default class PullRequests extends View {
   }
 
   show(page, cx) {
+    // Leaving even briefly retires a list refresh. Returning from a child
+    // must not resume a chain from the previous visit.
+    if (this.page && this.page !== page) this.page.refreshing = false;
     this.page = page;
     page.at ??= 0;
     page.selection ??= new ListSelection();
@@ -146,7 +179,7 @@ export default class PullRequests extends View {
     this.show(page, cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await request(this.review ? this.client(page) : null);
+        const result = await request(this.review ? this.client(page) : null, cx);
         if (this.current(page)) Object.assign(page, result);
       } catch (error) {
         if (this.current(page))
@@ -161,43 +194,136 @@ export default class PullRequests extends View {
     });
   }
 
+  importReports(page, space) {
+    const numbers = reported(space, panes(), terminals(), this.review.repo);
+    const reports = JSON.stringify([...numbers]);
+    if (numbers.size && reports !== page.reports) this.review.associate(numbers);
+    page.reports = reports;
+  }
+
   refresh(cx) {
     if (!this.current(this.page)) return;
     const visit = this.visit;
-    this.review = null;
-    const page = { kind: "list", title: "Pull requests", at: 1 };
-    this.load(page, cx, async () => {
-      const { repo, branch } = await discover(this.execFor(page), visit.cwd);
+    const previous = this.page;
+    const page = { kind: "list", title: "Session PRs", at: 0 };
+    this.load(page, cx, async (_api, task) => {
+      const repo = await discover(this.execFor(page), visit.cwd);
       if (!this.current(page)) return;
+      if (this.review?.repo === repo && previous.kind === "list") {
+        page.selection = previous.selection;
+        page.at = previous.at;
+      }
       this.review = new Review(localStorage, visit.space.id, repo);
-      const pulls = await this.client(page).list();
-      if (!this.current(page)) return;
-      this.pulls = pulls;
-      this.review.associate(pulls, branch, []);
+      this.importReports(page, context().space);
+      this.pulls = [];
+      const api = this.client(page);
+      // Bound the refresh. Older links are still addressable individually.
+      const linked = this.review.rows([]).reverse().slice(0, 20);
+      if (!linked.length && !page.selection.listIds) page.at = 1;
+      // Show links immediately even when gh is slow or offline. Navigation
+      // cancels the remaining lookups, including after a quick round trip.
+      page.loading = false;
+      page.refreshing = true;
+      task.notify();
+      for (const { number } of linked) {
+        try {
+          const pr = await api.pull(number);
+          if (!page.refreshing || !this.current(page)) return;
+          this.pulls.push(pr);
+        } catch {
+          if (!page.refreshing || !this.current(page)) return;
+          page.note = "Some details unavailable. Open a PR to retry.";
+        }
+        task.notify();
+      }
+      page.refreshing = false;
     });
   }
 
-  open(number, cx) {
-    const parent = this.page.kind === "list" ? this.page : this.page.parent;
-    this.load({ kind: "detail", title: `#${number}`, parent, at: 1 }, cx, async (api) => {
+  linkForm(cx) {
+    this.linkInput.set_value("");
+    this.show({ kind: "link", title: "Link pull request", parent: this.page }, cx);
+    this.linkInput.focus();
+  }
+
+  link(page, cx, value = this.linkInput.value()) {
+    if (!this.current(page) || page.loading) return;
+    let number;
+    try {
+      number = linkNumber(value, this.review.repo);
+    } catch (error) {
+      page.error = String(error);
+      cx.notify();
+      return;
+    }
+    if (this.typing) this.leaveInput(cx);
+    page.error = null;
+    this.load(page, cx, async (api, task) => {
       const pr = await api.pull(number);
-      return { pr, title: `#${number} · ${pr.isDraft ? "DRAFT" : pr.state}` };
+      if (!this.current(page)) return;
+      this.review.update(number, (item) => {
+        item.reason = "Pinned";
+      });
+      this.remember(pr);
+      const list = page.parent;
+      list.selection.resetList();
+      list.at = this.listRows().findIndex((r) => r.id === `pr:${number}`);
+      this.show(list, task);
+    });
+  }
+
+  remember(pr) {
+    this.pulls = [...this.pulls.filter((p) => p.number !== pr.number), pr];
+  }
+
+  open(number, cx) {
+    const parent = this.page.kind === "detail" ? this.page.parent : this.page;
+    const page = { kind: "detail", title: `#${number}`, parent, at: 1 };
+    this.load(page, cx, async (api) => {
+      const pr = await api.pull(number);
+      if (!this.current(page)) return;
+      this.remember(pr);
+      const [activity, groups] = await Promise.all([
+        api.activity(pr).catch(() => null),
+        api.conversation(pr).catch(() => null),
+      ]);
+      return { pr, activity, groups };
     });
   }
 
   files(pr, n, cx) {
     const parent = this.page.kind === "files" ? this.page.parent : this.page;
-    this.load({ kind: "files", title: `#${pr.number} · Files`, parent, pr, n }, cx, async (api) => ({
+    this.load({ kind: "files", title: `#${pr.number}`, parent, pr, n, at: 2 }, cx, async (api) => ({
       files: await api.files(pr, n),
     }));
   }
 
   diff(pr, file, cx) {
-    const rows = patchRows(pr, file);
-    const width = Math.max(
-      300,
-      rows.reduce((w, r) => Math.max(w, r.text.replaceAll("\t", "    ").length), 0) * settings().font_size + 80,
-    );
+    const groups = this.page.parent.groups ?? [];
+    const rows = patchRows(pr, file).flatMap((r) => {
+      if (!r.anchor) return [r];
+      const threads = lineThreads(groups, r.anchor);
+      if (!threads.length) return [r];
+      const first = threads[0][0];
+      const count = threads.reduce((n, group) => n + group.length, 0);
+      return [
+        r,
+        {
+          text: `${count} ${count === 1 ? "comment" : "comments"}  ·  @${first.user?.login ?? "unknown"}`,
+          code: r.text,
+          threads,
+          line: r.anchor,
+        },
+      ];
+    });
+    // Measure both sides once. Deletion-only hunks can have much larger
+    // line numbers on the old side than any line in the new file.
+    let maxLine = 0,
+      columns = 0;
+    for (const r of rows) {
+      maxLine = Math.max(maxLine, r.oldLine ?? 0, r.newLine ?? 0);
+      columns = Math.max(columns, r.text.replaceAll("\t", "    ").length);
+    }
     this.horizontal.scroll_to_item(0);
     this.show(
       {
@@ -206,7 +332,8 @@ export default class PullRequests extends View {
         title: file.filename,
         pr,
         rows,
-        width,
+        digits: String(maxLine).length,
+        columns,
         pan: 0,
         at: Math.max(
           0,
@@ -227,7 +354,7 @@ export default class PullRequests extends View {
   leaveInput(cx) {
     this.typing = false;
     this.nav.normal();
-    this.nav.restoreFocus(this.input);
+    this.nav.restoreFocus(this.page?.kind === "link" ? this.linkInput : this.input);
     cx.notify();
   }
 
@@ -291,69 +418,184 @@ export default class PullRequests extends View {
     }
   }
 
-  listRows() {
-    const rows = [];
-    let group;
-    for (const { number, pr, reason, count } of this.review.rows(this.pulls)) {
-      const section = reason ? "This session" : "Open in repository";
-      if (section !== group) rows.push({ heading: section });
-      group = section;
-      rows.push(
-        row(
-          pr ? label(pr) : `#${number} · Tracked PR`,
-          (cx) => this.open(number, cx),
-          pr ? summary(pr) : "Not in the open list · Enter to view",
-          [reason, pr?.isDraft && "Draft PR", count && `${count} local`].filter(Boolean).join(" · "),
-          `pr:${number}`,
-        ),
+  stackBanner(stack, current) {
+    const title = stack.number ? "View stack" : "Preview stack";
+    const index = stack.layers.findIndex(({ pr }) => pr.number === current);
+    const position = stack.layers[index]?.position;
+    const action = (cx) =>
+      this.show(
+        {
+          kind: "stack",
+          title: stack.number ? `Stack #${stack.number}` : title,
+          parent: this.page,
+          key: stack.key,
+          member: current ?? stack.layers[0].pr.number,
+          current,
+          at: 1 + Math.max(0, index),
+        },
+        cx,
       );
+    return {
+      ...row(
+        title,
+        action,
+        stack.base,
+        position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
+        `stack:${stack.key}`,
+      ),
+      banner: stack,
+    };
+  }
+
+  listRows() {
+    const linked = this.review.rows(this.pulls);
+    const stacks = sessionStacks(
+      linked.flatMap(({ pr }) => (pr ? [pr] : [])),
+      this.review.repo,
+    );
+    const cards = new Map(
+      linked.map(({ number, pr, reason, count }) => [
+        number,
+        {
+          ...row(pr?.title ?? `#${number}`, (cx) => this.open(number, cx), null, reason, `pr:${number}`),
+          pr,
+          count,
+          number,
+        },
+      ]),
+    );
+    const rows = [];
+    const shown = new Set();
+    for (const [number, card] of cards) {
+      const stack = stacks.get(number);
+      if (!stack) rows.push(card);
+      else if (!shown.has(stack)) {
+        shown.add(stack);
+        rows.push(this.stackBanner(stack));
+        for (const layer of stack.layers) rows.push({ ...cards.get(layer.pr.number), ...layer });
+      }
     }
-    if (!rows.length) rows.push(prose("No open pull requests."));
-    if (this.pulls.length === 100) rows.push(prose("Showing the first 100 open PRs and tracked PRs."));
-    return [...rows, row("Refresh", (cx) => this.refresh(cx))];
+    if (!rows.length) rows.push({ id: "empty", text: "No pull requests linked to this session." });
+    return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), row("Refresh", (cx) => this.refresh(cx))];
+  }
+
+  stackRows(page) {
+    // Re-check membership on activation too. A refresh or unlink can remove
+    // a layer while its preview is in the history.
+    const linked = this.review.rows(this.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
+    const stack = sessionStacks(linked, this.review.repo).get(page.member);
+    if (!stack || stack.key !== page.key)
+      return [
+        prose("This stack changed. Return to the session list to review it again."),
+        row("Go back", (cx) => this.back(cx)),
+      ];
+    const visible = stack.layers.length;
+    return [
+      {
+        id: "stack-info",
+        heading: stack.number ? "GitHub stack" : "Suggested stack",
+        tag: stackCount(stack, "pull request"),
+      },
+      ...stack.layers.map(({ pr, position, above, below }) => ({
+        ...row(
+          pr.title,
+          (cx) => (page.current === pr.number ? this.back(cx) : this.open(pr.number, cx)),
+          null,
+          null,
+          `layer:${pr.number}`,
+        ),
+        pr,
+        position,
+        above,
+        below: below || position === 1,
+        current: page.current === pr.number,
+      })),
+      { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
+      ...(!stack.number
+        ? [prose("Preview only. No changes will be made on GitHub.")]
+        : visible < stack.size
+          ? [prose("Only pull requests loaded in this session are shown.")]
+          : []),
+    ];
+  }
+
+  tabs(page) {
+    return {
+      id: "tabs",
+      tabs: true,
+      action: (cx) => this.switchTab(page, page.tab ?? (page.kind === "files" ? 0 : 1), cx),
+    };
+  }
+
+  switchTab(page, tab, cx) {
+    if (!this.current(page)) return;
+    if (tab === 1 && page.kind === "detail") this.files(page.pr, 1, cx);
+    if (tab === 0 && page.kind === "files") this.back(cx);
   }
 
   detailRows(page) {
-    const { pr } = page;
-    const item = this.review.read()[pr.number];
-    const pinned = item?.reason && item.reason !== "Hidden";
-    const drafts = item?.drafts ?? [];
+    const { pr, activity, groups } = page;
+    const drafts = this.review.drafts(pr.number);
     const notes = drafts.filter((d) => d.body.trim());
+    const checks = activity?.statusCheckRollup ?? [];
+    const reviews = activity?.reviews ?? [];
+    const passed = checks.filter((c) => checkStatus(c) === "Passed").length;
+    const total = groups?.reduce((sum, group) => sum + group.length, 0);
+    const linked = this.review.rows(this.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
+    const stack = sessionStacks(linked, this.review.repo).get(pr.number);
     return [
-      prose(pr.title),
+      { id: "summary", pr },
+      this.tabs(page),
+      ...(stack ? [this.stackBanner(stack, pr.number)] : []),
+      { heading: "Description" },
+      ...paragraphs(pr.body || "No description.", "body"),
+      { heading: "Checks", tag: checks.length ? `${passed} of ${checks.length} passed` : null },
+      ...checks.map((check, i) => ({
+        id: `check:${i}`,
+        title: check.name || check.context,
+        status: checkStatus(check),
+      })),
+      ...(!checks.length ? [prose(activity ? "No checks reported." : "Check and review details unavailable.")] : []),
+      { heading: "Review activity", tag: activity?.reviewDecision?.replaceAll("_", " ").toLowerCase() },
+      ...reviews.flatMap((review, i) =>
+        commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
+      ),
       row(
-        `${pr.changedFiles} ${pr.changedFiles === 1 ? "file" : "files"} changed`,
-        (cx) => this.files(pr, 1, cx),
-        summary(pr),
-        stats(pr),
+        "Comments",
+        (cx) => this.show({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr, groups }, cx),
+        groups ? null : "Unavailable · refresh PR to retry",
+        String(total ?? "–"),
+        "comments",
       ),
-      row("Conversation", (cx) =>
-        this.load({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr }, cx, async (api) => ({
-          comments: await api.conversation(pr),
-        })),
-      ),
-      row("Write a comment", (cx) => this.edit(pr, cx), "Local until you choose Post"),
-      ...(drafts.length ? [{ heading: `Local drafts · ${drafts.length}` }] : []),
+      row("Write a comment", (cx) => this.edit(pr, cx), "Saved locally until you post"),
+      ...(drafts.length ? [{ heading: "Local drafts", tag: String(drafts.length) }] : []),
       ...drafts.map((draft) =>
         row(draft.body, (cx) => this.edit(pr, cx, null, draft), location(draft.anchor), "Edit", `draft:${draft.id}`),
       ),
       ...(notes.length ? [row(`Send ${notes.length} to a new agent…`, (cx) => this.agents(pr, notes, cx))] : []),
+      ...neighbors(pr, linked, this.review.repo).map(({ label: direction, pr: other }) =>
+        row(
+          `${direction} · ${label(other)}`,
+          (cx) => this.open(other.number, cx),
+          summary(other),
+          null,
+          `stack:${other.number}`,
+        ),
+      ),
       row(
-        pinned ? "Untrack in this session" : "Track in this session",
+        "Unlink from session",
         (cx) => {
           this.review.update(pr.number, (entry) => {
-            entry.reason = pinned ? "Hidden" : "Pinned";
+            entry.reason = "Hidden";
           });
-          cx.notify();
+          // Removing a layer invalidates all previews in the history.
+          // Returning to a cached Overview could expose the removed PR.
+          let list = page;
+          while (list.parent) list = list.parent;
+          this.show(list, cx);
         },
-        null,
-        trackedBy(item),
+        drafts.length ? "Relink to restore your local drafts" : null,
       ),
-      ...neighbors(pr, this.pulls, this.review.repo).map(({ label: direction, pr: other }) =>
-        row(`${direction} · ${label(other)}`, (cx) => this.open(other.number, cx), summary(other)),
-      ),
-      { heading: "Description" },
-      prose(pr.body || "No description."),
       row("Refresh PR", (cx) => this.open(pr.number, cx)),
     ];
   }
@@ -361,41 +603,64 @@ export default class PullRequests extends View {
   rows(page) {
     if (page.loading || page.posting) return [];
     const { pr, draft, n } = page;
-    if (page.error && page.kind !== "edit")
+    if (page.error && !["edit", "link"].includes(page.kind))
       return [row(page.parent ? "Go back" : "Retry", (cx) => (page.parent ? this.back(cx) : this.refresh(cx)))];
     switch (page.kind) {
       case "ready":
         return [
-          row("Load pull requests", (cx) => this.refresh(cx), this.visit.cwd),
-          prose("Uses gh for this checkout’s GitHub origin."),
+          row("Load pull requests", (cx) => this.refresh(cx), this.visit.space.name ?? this.visit.cwd),
+          prose("Only session reports and linked PRs from this checkout."),
         ];
       case "list":
         return this.listRows();
       case "detail":
         return this.detailRows(page);
+      case "stack":
+        return this.stackRows(page);
+      case "link": {
+        const saved = Object.entries(this.review.read()).filter(([, item]) => !trackedBy(item) && item.drafts?.length);
+        return [
+          row("Link to this session", (cx) => this.link(page, cx), "Enter a number or URL · i to edit"),
+          ...(saved.length ? [{ heading: "Unlinked drafts" }] : []),
+          ...saved.map(([number, item]) =>
+            row(`Relink #${number}`, (cx) => this.link(page, cx, number), null, `${item.drafts.length} local`),
+          ),
+        ];
+      }
       case "conversation":
         return [
-          ...page.comments.flatMap((c) => [
-            {
-              heading: `@${c.user?.login ?? "unknown"} · ${c.path ? `${c.path}:${c.line ?? "outdated"}` : c.created_at.slice(0, 10)}`,
-            },
-            prose(c.body),
+          ...(page.groups ?? []).flatMap((group, i) => [
+            ...(group[0].path
+              ? [{ heading: `${group[0].path}:${group[0].line ?? "outdated"}`, id: `thread:${i}` }]
+              : []),
+            ...(page.code && i === 0
+              ? [{ id: "line", code: page.code, mono: settings().font_family ?? "JetBrains Mono" }]
+              : []),
+            ...group.flatMap((c, j) =>
+              commentRows(`comment:${i}:${j}`, c.user?.login, c.created_at.slice(0, 10), c.body, j > 0),
+            ),
           ]),
-          prose(page.comments.length ? "Up to 100 conversation and 100 inline comments." : "No comments yet."),
-          row("Write a comment", (cx) => this.edit(pr, cx)),
+          ...(!page.groups?.length
+            ? [prose(page.groups ? "No comments yet." : "Comments unavailable. Refresh PR to retry.")]
+            : []),
+          ...(page.groups && !page.anchor ? [prose("Up to 100 general and 100 inline comments.")] : []),
+          row(page.anchor ? "New comment on this line" : "Write a comment", (cx) => this.edit(pr, cx, page.anchor)),
         ];
       case "files":
         return [
+          { id: "summary", pr, compact: this.short },
+          this.tabs(page),
           ...(n > 1 ? [row("Previous files", (cx) => this.files(pr, n - 1, cx))] : []),
-          ...page.files.map((file) =>
-            row(
+          ...page.files.map((file) => ({
+            file,
+            ...row(
               file.filename,
               file.patch ? (cx) => this.diff(pr, file, cx) : null,
               file.patch ? (file.previous_filename ?? file.status) : "No patch provided · binary or too large",
-              stats(file),
+              null,
               `file:${file.filename}`,
             ),
-          ),
+          })),
           ...(n * 100 < Math.min(pr.changedFiles, 3000) ? [row("More files", (cx) => this.files(pr, n + 1, cx))] : []),
           ...(pr.changedFiles > 3000 ? [prose("GitHub returns up to 3,000 files.")] : []),
           ...(!page.files.length ? [prose("No changed files.")] : []),
@@ -460,7 +725,7 @@ export default class PullRequests extends View {
     if (!this.current(page) || page.posting || page.loading) return;
     if (page.kind !== "diff" && !page.selection.listIds) return;
     const rows = this.rows(page);
-    // A report can move a PR between groups; a draft can disappear. Resolve
+    // A report can insert a row and a draft can disappear. Resolve
     // against the row we drew, never whatever happens to occupy its index.
     const item =
       page.kind === "diff"
@@ -471,8 +736,23 @@ export default class PullRequests extends View {
     if (!item) return;
     if (this.typing) this.leaveInput(cx);
     this.nav.select();
+    page.onBack = false;
     page.at = page.kind === "diff" ? index : (page.selection.listIds?.indexOf(rowId(item)) ?? index);
-    if (item.anchor) this.edit(page.pr, cx, item.anchor);
+    this.reveal = true;
+    if (item.threads)
+      this.show(
+        {
+          kind: "conversation",
+          title: "Review thread",
+          parent: page,
+          pr: page.pr,
+          groups: item.threads,
+          anchor: item.line,
+          code: item.code,
+        },
+        cx,
+      );
+    else if (item.anchor) this.edit(page.pr, cx, item.anchor);
     else item.action?.(cx);
     cx.notify();
   }
@@ -481,21 +761,56 @@ export default class PullRequests extends View {
     const page = this.page;
     if (this.typing || page?.posting) return;
     if (key === "cancel") return this.back(cx);
-    if (!page || !this.current(page) || page.loading) return;
+    if (!page || !this.current(page)) return;
+    // The header stays mounted while a child loads. Keep its selection
+    // separate so a response or a reordered list cannot redirect Enter.
+    if (page.parent && (key === "first" || (["up", "page-up"].includes(key) && (page.loading || page.at <= 0)))) {
+      page.onBack = true;
+      cx.notify();
+      return;
+    }
+    if (page.onBack) {
+      if (key === "pick") return this.back(cx);
+      if (page.loading || !["down", "right", "page-down", "last"].includes(key)) return;
+      page.onBack = false;
+      page.at = 0;
+      this.reveal = true;
+      cx.notify();
+      if (key === "down" || key === "right") return;
+    }
+    if (page.loading) return;
     const diff = page.kind === "diff";
     if (key === "type") {
-      if (page.kind === "edit") this.input.focus();
+      if (page.kind === "link") this.linkInput.focus();
+      else if (page.kind === "edit") this.input.focus();
       else if (diff) this.pick(page, page.at, cx);
-      else if (page.pr && ["detail", "conversation", "files"].includes(page.kind)) this.edit(page.pr, cx);
+      else if (page.pr && ["detail", "conversation", "files"].includes(page.kind)) this.edit(page.pr, cx, page.anchor);
       return;
     }
     if (key === "pick") return this.pick(page, page.at, cx);
-    if (diff && (key === "left" || key === "right")) {
+    if (!diff && (key === "left" || key === "right")) {
+      if (page.selection.listIds?.includes("tabs")) {
+        page.at = page.selection.listIds.indexOf("tabs");
+        page.tab = key === "left" ? 0 : 1;
+        this.reveal = true;
+      } else if (key === "left" && page.parent) {
+        page.onBack = true;
+      } else {
+        const count = page.selection.listIds?.length ?? 0;
+        page.at = listIndex(page.at, key === "right" ? "down" : "up", count);
+        this.reveal = true;
+      }
+    } else if (diff && (key === "left" || key === "right")) {
       const x = this.horizontal.offset().x;
       page.pan = key === "left" ? Math.max(0, x - 48) : x + this.horizontal.viewport_size().width + 47;
       this.horizontal.scroll_to_item(1);
     } else {
-      const step = key === "page-up" ? -10 : key === "page-down" ? 10 : 0;
+      const height = (diff ? this.lines : this.scroll)?.viewport_size().height || 400;
+      const jump = Math.max(
+        1,
+        Math.floor(height / (diff ? Math.ceil(Math.max(12, settings().font_size - 1) * 1.8) : 54)),
+      );
+      const step = key === "page-up" ? -jump : key === "page-down" ? jump : 0;
       const count = diff ? page.rows.length : page.selection.listIds?.length;
       if (!count) return;
       page.at = listIndex(page.at + step, key, count);
@@ -534,35 +849,65 @@ export default class PullRequests extends View {
           .gap(3)
           .children(
             rows.map((item, index) => {
-              const selected = this.nav.inside && !this.typing && page.at === index;
-              const line = v_flex()
-                .id(`pr-${index}`)
-                .flex_none()
-                .rounded(6)
-                .px(9)
-                .py(7)
-                .gap(4)
-                .when(selected, (el) => el.bg(t.selected))
-                .when(!!item.action, (el) =>
-                  el
-                    .cursor_pointer()
-                    .hover((s) => s.bg(t.hover))
-                    .on_click((_e, cx) => this.pick(page, index, cx, rowId(item))),
-                );
-              if (item.heading) line.text_size(11).text_color(t.accent).truncate().child(item.heading);
-              else if (item.text !== undefined) line.whitespace_normal().text_color(t.muted).child(item.text);
-              else {
-                line.tooltip(item.title).child(
-                  h_flex()
-                    .gap(6)
-                    .items_center()
-                    .child(div().min_w(0).flex_1().truncate().font_medium().child(item.title))
-                    .when(!!item.tag, (el) =>
-                      el.child(div().flex_none().text_size(11).text_color(t.accent).child(item.tag)),
+              const selected = this.nav.inside && !this.typing && !page.onBack && page.at === index;
+              if (item.tabs) {
+                const active = page.kind === "files" ? 1 : 0;
+                return h_flex()
+                  .flex_none()
+                  .gap(4)
+                  .border_b(1)
+                  .border_color(t.border)
+                  .children(
+                    ["Overview", `Changes  ${page.pr.changedFiles}`].map((name, tab) =>
+                      this.nav.mark(
+                        div()
+                          .id(`pr-tab-${tab}`)
+                          .flex_1()
+                          .min_w(0)
+                          .py(8)
+                          .text_center()
+                          .truncate()
+                          .cursor_pointer()
+                          .font_medium()
+                          .text_color(tab === active ? t.accent : t.muted)
+                          .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
+                          .border_b(2)
+                          .border_color(tab === active ? t.accent : t.border)
+                          .hover((el) => el.bg(t.hover))
+                          .on_click((_e, cx) => {
+                            if (!this.current(page)) return;
+                            this.nav.select();
+                            page.onBack = false;
+                            page.at = index;
+                            page.tab = tab;
+                            this.switchTab(page, tab, cx);
+                            cx.notify();
+                          })
+                          .child(name),
+                        selected && (page.tab ?? 1 - active) === tab,
+                        5,
+                      ),
                     ),
-                );
-                if (item.subtitle) line.child(div().truncate().text_size(11).text_color(t.muted).child(item.subtitle));
+                  );
               }
+              const line = paintRow(
+                v_flex()
+                  .id(`pr-${item.id ?? index}`)
+                  .flex_none()
+                  .rounded(7)
+                  .px(10)
+                  .py(7)
+                  .gap(4)
+                  .when(selected, (el) => el.bg(t.selected))
+                  .when(!!item.action, (el) =>
+                    el
+                      .cursor_pointer()
+                      .hover((s) => s.bg(t.hover))
+                      .on_click((_e, cx) => this.pick(page, index, cx, rowId(item))),
+                  ),
+                item,
+                t,
+              );
               return this.nav.mark(line, selected);
             }),
           ),
@@ -571,39 +916,47 @@ export default class PullRequests extends View {
   }
 
   patch(page, t) {
-    const size = settings().font_size;
+    const size = Math.max(12, settings().font_size - 1);
     const mono = settings().font_family ?? "JetBrains Mono";
-    const selected = this.nav.inside ? page.at : -1;
+    const selected = this.nav.inside && !page.onBack ? page.at : -1;
     const height = Math.ceil(size * 1.8);
+    const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
+    const width = Math.max(300, page.columns * size + 2 * gutterWidth + 30);
+    const gutter = (value, color) =>
+      div()
+        .w(gutterWidth)
+        .flex_none()
+        .text_size(size - 1)
+        .text_right()
+        .text_color(color ?? t.muted)
+        .child(String(value ?? ""));
     const list = v_virtual_list(
       "pr-lines",
       page.rows.length,
       height,
       (i) => String(i),
       (range) =>
-        page.rows.slice(range.start, range.end).map(({ text, anchor }, i) => {
+        page.rows.slice(range.start, range.end).map(({ text, anchor, threads, oldLine, newLine }, i) => {
           const color = text[0] === "+" ? t.ansi2 : text[0] === "-" ? t.ansi1 : null;
+          const current = range.start + i === selected;
           return h_flex()
             .h(height)
-            .px(6)
-            .gap(10)
+            .px(5)
+            .gap(7)
             .items_center()
             .font_family(mono)
             .text_size(size)
-            .when(!!color, (el) => el.bg(`${color}18`))
-            .when(range.start + i === selected, (el) => el.bg(t.selected).border_l(3).border_color(t.accent))
-            .child(
-              div()
-                .w(45)
-                .text_right()
-                .text_color(color ?? t.dim)
-                .child(String(anchor?.line ?? "")),
-            )
+            .bg(color ? `${color}${current ? "45" : "20"}` : threads ? t.raised : anchor ? t.canvas : `${t.accent}14`)
+            .border_l(3)
+            .border_color(current ? t.accent : (color ?? t.canvas))
+            .when(current && !color, (el) => el.bg(`${t.accent}26`))
+            .child(gutter(oldLine, current ? t.accent : color))
+            .child(gutter(threads ? "↳" : newLine, threads || current ? t.accent : color))
             .child(
               div()
                 .flex_1()
                 .truncate()
-                .text_color(anchor ? t.foreground : t.muted)
+                .text_color(anchor ? t.foreground : t.accent)
                 .child(text.replaceAll("\t", "    ")),
             );
         }),
@@ -623,17 +976,17 @@ export default class PullRequests extends View {
             .size_full()
             .overflow_x_scrollbar()
             .track_scroll(this.horizontal)
-            .child(div().w_full().min_w(page.width).h_full().child(list))
+            .child(div().w_full().min_w(width).h_full().child(list))
             .child(
               div()
                 .absolute()
                 .top(0)
-                .left(Math.min(page.pan, page.width - 1))
+                .left(Math.min(page.pan, width - 1))
                 .size(1),
             ),
         )
         .child(Scrollbar.vertical("pr-lines").absolute().inset_0()),
-      true,
+      selected >= 0,
     );
   }
 
@@ -646,20 +999,21 @@ export default class PullRequests extends View {
     // snapshot in render so the open list also imports late reports, without
     // polling GitHub or starting a request for a label-provided URL.
     if (visit && page?.kind === "list" && this.review && !page.loading && !page.error) {
-      const numbers = reported(visit.space, panes(), terminals(), this.review.repo);
-      const reports = JSON.stringify([...numbers]);
-      if (numbers.size && reports !== page.reports) {
-        try {
-          this.review.associate([], null, numbers);
-        } catch (error) {
-          page.error = `Cannot save session PRs: ${error}`;
-        }
+      try {
+        this.importReports(page, visit.space);
+      } catch (error) {
+        page.error = `Cannot save session PRs: ${error}`;
       }
-      page.reports = reports;
     }
     const normal = (_e, cx) => this.leaveInput(cx);
     const root = v_flex()
       .id("prs")
+      .on_size_change(({ height }, cx) => {
+        // A utility can move below the terminal while a row is selected.
+        this.short = height < 410;
+        this.reveal = this.nav.inside;
+        cx.notify();
+      })
       .size_full()
       .overflow_hidden()
       .text_size(13)
@@ -681,7 +1035,12 @@ export default class PullRequests extends View {
           .border_b(1)
           .border_color(t.border)
           .when(!!page?.parent, (el) =>
-            el.child(this.button("pr-back", "←", (cx) => this.current(page) && this.back(cx), t)),
+            el.child(
+              this.nav.mark(
+                this.button("pr-back", "← Back", (cx) => this.current(page) && this.back(cx), t).tooltip("Back"),
+                page.onBack && !this.typing,
+              ),
+            ),
           )
           .child(svg("mods/workspace-chrome/prs.svg").size(14).text_color(t.muted))
           .child(
@@ -692,8 +1051,8 @@ export default class PullRequests extends View {
               .font_semibold()
               .child(page?.title ?? "Pull requests"),
           )
-          .when(page?.kind === "list" && !page.loading, (el) =>
-            el.child(this.button("pr-refresh", "Refresh", (cx) => this.current(page) && this.refresh(cx), t)),
+          .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
+            el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
           )
           .child(
             this.button(
@@ -708,7 +1067,9 @@ export default class PullRequests extends View {
       );
     if (!page)
       return this.nav.frame(
-        root.child(div().p(14).text_color(t.muted).child("Select a local terminal in a GitHub checkout.")),
+        root.child(
+          div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
+        ),
       );
     if (this.review)
       root.child(
@@ -717,9 +1078,9 @@ export default class PullRequests extends View {
           .py(5)
           .flex_none()
           .truncate()
-          .text_color(t.dim)
+          .text_color(t.muted)
           .text_size(11)
-          .child(`${this.review.repo}${page.pr ? ` #${page.pr.number}` : ""} · ${this.visit.space.name}`),
+          .child(`${this.visit.space.name}  /  ${this.review.repo}`),
       );
     if (page.loading || page.posting)
       root.child(
@@ -736,6 +1097,20 @@ export default class PullRequests extends View {
           .text_color(page.error ? t.ansi1 : t.ansi2)
           .child(page.error || page.note),
       );
+    if (page.kind === "link" && !page.loading) {
+      root.child(
+        div()
+          .mx(10)
+          .my(6)
+          .px(8)
+          .h(36)
+          .rounded(7)
+          .border_1()
+          .border_color(this.typing ? t.accent : t.border)
+          .bg(t.input)
+          .child(Input.new(this.linkInput).size_full().text_size(13).text_color(t.foreground)),
+      );
+    }
     if (page.kind === "edit") {
       root.child(div().px(12).py(4).truncate().text_color(t.muted).child(location(page.draft.anchor))).child(
         div()
@@ -760,7 +1135,7 @@ export default class PullRequests extends View {
       this.reveal = false;
       root.child(diff ? this.patch(page, t) : this.list(page, rows, t));
       if (diff)
-        root.child(div().px(12).py(6).text_size(11).text_color(t.muted).child("Click a line or press i to comment"));
+        root.child(div().px(12).py(6).text_size(11).text_color(t.muted).child("i  Comment on line   ·   h / l  Pan"));
     }
     return this.nav.frame(root);
   }

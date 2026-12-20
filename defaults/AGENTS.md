@@ -272,12 +272,20 @@ launch starts a fresh background Core terminal. Open a running or finished
 entry for an output snapshot. The runner identifies local terminals by
 their `herdr.automation` run label, even after a rename. Output stays in Core.
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
-Enter the frame, then activate Load pull requests. Track PRs and draft comments
-locally per session and repo. On a PR or diff line, `i` writes a draft.
-Posting requires confirmation; Send starts a chosen agent in a new tab with
-local notes, not GitHub comments. After creating a PR, an agent can report it
-from its own terminal: `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-Use the actual number in both places. The loaded list imports live reports.
+Enter the frame, then activate Load pull requests. The session list contains
+only reported or explicitly linked PRs. Use Link a pull request with a number
+or URL for the origin. Relinking restores earlier drafts. After creating a PR,
+report it from the agent's terminal or helper with
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+Replace the number and URL. The loaded list imports live reports.
+**Preview stack** groups open session PRs whose branches and revisions
+line up. **View stack** shows GitHub's existing layers. In either map,
+select a PR and press Enter to open it. Previewing leaves GitHub unchanged.
+Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
+refreshes the PR. Pan a diff with `h/l`.
+On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
+Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
+Send starts a chosen agent in a new tab with local notes.
 In `nix-browser`, Enter from the frame selects the address without typing.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space

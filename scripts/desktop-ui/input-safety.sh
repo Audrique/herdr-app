@@ -63,10 +63,19 @@ test_input_safety() {
   resize 1280 800
   # Open Changes in a narrow client, then resize while it remains open. The
   # selected terminal must have a real grid and four visible edges in every mode.
-  key Escape Escape
+  key Escape
+  await shared_state '.whistle.field == "changes" and .whistle.mode == "whistle"'
+  key Escape
+  # The toolbar is hidden while stacked. Wait until it owns the visible
+  # Changes button again and its close has completed before reopening.
+  await shared_state '.whistle.field == "panel" and ."nix-whistle.selected-utility" == "changes"'
   click 835 27
+  await whistle_pane "$left"
   resize 520 520
-  key shift+u c p
+  key shift+u c
+  # Opening is asynchronous and selects the panel when it completes.
+  await shared_state '.whistle.field == "panel"'
+  key p
   await whistle_pane "$left"
   shot narrow-whistle
   key i
