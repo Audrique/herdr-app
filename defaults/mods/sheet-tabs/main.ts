@@ -513,8 +513,8 @@ export default class Tabs extends View {
     const headingWidth = 64;
     const panelRoom = tabRoom - 110;
     // Use square buttons before hiding the strip. Keep the active tab's
-    // space even when all four utilities are enabled.
-    const iconWidth = panelRoom < controls.length * 32 ? 28 : 32;
+    // space even when all utilities are enabled.
+    const iconWidth = Math.max(18, Math.min(32, Math.floor(panelRoom / Math.max(1, controls.length))));
     const iconWidths = controls.length * iconWidth;
     const panelIcons = panelRoom >= iconWidths;
     const showHeading = controls.length > 0 && panelRoom >= iconWidths + headingWidth;

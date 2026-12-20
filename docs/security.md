@@ -25,6 +25,20 @@ It also holds mod data, shared state, window positions, this screen's focus and 
 Mods may store sensitive data here. Herdr does not encrypt this folder.
 The [installed guide's file map](../defaults/AGENTS.md#the-files) explains the files.
 
+Scheduled Tasks and Automations store commands, prompts, folders, trigger
+state and recent run metadata in plain text in `data/automations/rules.json`.
+Treat this file and the working folder as trusted code. Saving an enabled
+rule authorizes unattended launches with your permissions and agent settings.
+Prompts are process arguments and may be visible to other Core clients.
+The result view reads terminal output from Core on demand. Removing the
+rule leaves Core and any agent-managed history intact.
+
+Enabled PR rules use your local `gh` account to poll the saved GitHub.com
+repository and branch. Only the canonical PR URL is added to the prompt.
+A branch match does not establish who opened the PR. Treat the PR, its
+comments and the checkout as untrusted input to the agent. Review the
+agent's permissions and avoid secrets in instructions.
+
 The PR utility stores tracked PR numbers and draft text in `data/prs/`,
 including after the session closes. Choosing Load pull requests or Refresh
 queries GitHub.com via the local `gh` account. Drafts are not sent by those reads.

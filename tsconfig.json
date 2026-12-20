@@ -21,6 +21,7 @@
     },
     "rootDirs": [
       "defaults/shared",
+      "defaults/shared/automations",
       "defaults/addons/nix-whistle",
       "defaults/addons/nix-whistle-ui",
       "defaults/addons/nix-browser",
@@ -30,6 +31,8 @@
       "defaults/frame/settings",
       "defaults/frame/welcome",
       "defaults/mods/agents",
+      "defaults/mods/automation-runner",
+      "defaults/mods/automations",
       "defaults/mods/changes",
       "defaults/mods/confirm",
       "defaults/mods/files",
@@ -42,6 +45,7 @@
       "defaults/mods/prs",
       "defaults/mods/sheet-side",
       "defaults/mods/sheet-tabs",
+      "defaults/mods/tasks",
       "defaults/mods/worktree"
     ]
   },

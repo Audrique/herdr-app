@@ -1,6 +1,5 @@
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 // Exercise the shipped palette's handler with the pixel deltas from GPUI.
 class Element {

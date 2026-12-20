@@ -91,6 +91,10 @@ They share key normalization and local mode handling, not a blanket submit.
    displayed, `hjkl` and `x` are text. Test popup return and hidden views.
 5. Don't launch helpers during checks or just by selecting the tool. Bound
    background work to its visible owner. Retire it on hide, switch or close.
+   The [automation runner](mods/automation-runner/main.js) has a separate
+   layout owner so an enabled rule keeps working after either panel closes.
+   Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)
+   checks that two panels never create two runs.
 6. Pass [the contract suite](../scripts/utility-contract.test.ts) via
    `bun run test:scripts`. Add view tests and a private Desktop scenario
    covering pointer and keyboard entry, outlines, edge motions, literal input,

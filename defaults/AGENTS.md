@@ -46,7 +46,9 @@ Agent close asks first, even when idle, and includes placed descendants.
 In `main`, session, tab and pane closes also ask first.
 In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside. `U f` / `U c`
-toggle Files / Changes; `U p` toggles PRs. On Linux, `U b` toggles Browser when enabled. `j/k` moves through rows, `gg` / `G` jumps to the
+toggle Files / Changes. `U p` toggles PRs. `U t` opens Scheduled Tasks and
+`U a` opens Automations. On Linux, `U b` toggles Browser when enabled.
+`j/k` moves through rows, `gg` / `G` jumps to the
 ends, Enter opens the file or diff, and Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -261,14 +263,34 @@ the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
 panel per space. The welcome sets which panels are available in
-shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`).
+shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`, `tasks`, `automations`).
+`mods/tasks` shows schedules. `mods/automations` shows those same rules and
+PR triggers for a local session's GitHub branch. Create a PR rule from
+a terminal pane in that session. Desktop keeps the exact working folder
+and checks the origin and branch again before launch. `mods/automation-runner`
+checks enabled rules while `main` is open, including with panels closed.
+Use Pause to stop future launches. Reopening catches up just the latest
+missed time per task and skips times covered by an earlier run.
+The local `data/automations/rules.json` contains
+trusted commands, instructions, progress and recent run metadata. Each
+launch starts a fresh background Core terminal. Open a running or finished
+entry for an output snapshot. The runner identifies local terminals by
+their `herdr.automation` run label, even after a rename. Output stays in Core.
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
-Enter the frame, then activate Load pull requests. Track PRs and draft comments
-locally per session and repo. On a PR or diff line, `i` writes a draft.
-Posting requires confirmation; Send starts a chosen agent in a new tab with
-local notes, not GitHub comments. After creating a PR, an agent can report it
-from its own terminal: `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-Use the actual number in both places. The loaded list imports live reports.
+Enter the frame, then activate Load pull requests. The session list contains
+only reported or explicitly linked PRs. Use Link a pull request with a number
+or URL for the origin. Relinking restores earlier drafts. After creating a PR,
+report it from the agent's terminal or helper with
+`hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
+Replace the number and URL. The loaded list imports live reports.
+**Preview stack** groups open session PRs whose branches and revisions
+line up. **View stack** shows GitHub's existing layers. In either map,
+select a PR and press Enter to open it. Previewing leaves GitHub unchanged.
+Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
+refreshes the PR. Pan a diff with `h/l`.
+On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
+Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
+Send starts a chosen agent in a new tab with local notes.
 In `nix-browser`, Enter from the frame selects the address without typing.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space

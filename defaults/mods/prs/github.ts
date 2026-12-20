@@ -1,4 +1,23 @@
-import type { Detail, FileChange, Anchor, Draft, Pull, Comment } from "../../types/pulls.js";
+import type { Detail, FileChange, Comment, Anchor, Draft, Check, GitHubStack, Activity } from "../../types/pulls.js";
+
+interface PullResponse {
+  number: number;
+  html_url: string;
+  title: string;
+  body?: string;
+  user?: { login: string };
+  draft: boolean;
+  merged: boolean;
+  state: string;
+  head: { ref: string; sha: string; repo?: { full_name?: string } };
+  base: { ref: string; sha: string };
+  changed_files: number;
+  additions: number;
+  deletions: number;
+  updated_at: string;
+  stack?: GitHubStack | null;
+}
+
 // Keep repository discovery local. Never run gh against an arbitrary host from
 // a checkout, or let its default repository change a review's destination.
 export function origin(url: string) {
@@ -11,14 +30,23 @@ export function origin(url: string) {
 }
 
 export const urlFor = (repo: string, number: number) => `https://github.com/${repo}/pull/${number}`;
-const summary = "number,title,author,isDraft,headRefName,headRepository,baseRefName,url";
-const detail = `${summary},body,state,headRefOid,baseRefOid,changedFiles,additions,deletions`;
+const revision = "number,url,headRefOid,baseRefOid";
 
-function check<P extends Pull>(pr: P, repo: string, number: number) {
+export function linkNumber(value: string, repo: string) {
+  const input = value.trim();
+  const match = /^(?:#?([1-9]\d*)|https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/([1-9]\d*))$/i.exec(input);
+  const number = Number(match?.[1] ?? match?.[2]);
+  if (!Number.isSafeInteger(number) || (match![2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase()))
+    throw new Error(`Enter a PR number or a pull request URL for ${repo}.`);
+  return number;
+}
+
+function check<P extends { number: number; url: string }>(pr: P, repo: string, number: number) {
   if (
     !Number.isSafeInteger(number) ||
     number < 1 ||
-    pr.number !== number ||
+    pr?.number !== number ||
+    typeof pr.url !== "string" ||
     pr.url.toLowerCase() !== urlFor(repo, number).toLowerCase()
   )
     throw new Error("GitHub returned a different PR. Check origin.");
@@ -28,8 +56,13 @@ function check<P extends Pull>(pr: P, repo: string, number: number) {
 export async function discover(exec: typeof import("herdr").exec, cwd: string) {
   const remote = await exec("git", ["remote", "get-url", "origin"], { cwd });
   if (remote.code) throw new Error("Open a Git checkout with a GitHub origin.");
+  return origin(remote.stdout);
+}
+
+export async function discoverCheckout(exec: typeof import("herdr").exec, cwd: string) {
+  const repo = await discover(exec, cwd);
   const branch = await exec("git", ["branch", "--show-current"], { cwd });
-  return { repo: origin(remote.stdout), branch: branch.code ? null : branch.stdout.trim() };
+  return { repo, branch: branch.code ? null : branch.stdout.trim() };
 }
 
 // gh is run outside the checkout with explicit endpoints. All strings (including
@@ -42,32 +75,53 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   }
   const api = <T>(path: string, ...args: string[]) =>
     gh<T>(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
-  const pull = async (number: number) =>
-    check(
-      await gh<Detail>(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", detail]),
+  // REST includes stack membership on the PR itself. Fetch only the
+  // requested session PR, never its other stack members or a repository feed.
+  async function pull(number: number) {
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
+    const data = await api<PullResponse>(`pulls/${number}`);
+    const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
+    return {
+      ...pr,
+      title: data.title,
+      body: data.body,
+      author: data.user,
+      isDraft: data.draft,
+      state: data.merged ? "MERGED" : data.state.toUpperCase(),
+      headRepository: { nameWithOwner: data.head.repo?.full_name },
+      headRefName: data.head.ref,
+      headRefOid: data.head.sha,
+      baseRefName: data.base.ref,
+      baseRefOid: data.base.sha,
+      changedFiles: data.changed_files,
+      additions: data.additions,
+      deletions: data.deletions,
+      updatedAt: data.updated_at,
+      stack: data.stack,
+    };
+  }
+  async function view(number: number, fields: string) {
+    return check(
+      await gh<Activity>(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", fields]),
       repo,
       number,
     );
+  }
   async function verify(pr: Detail) {
-    const live = await pull(pr.number);
-    if (live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
+    const live = await view(pr.number, revision);
+    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
   }
   return {
-    async list() {
-      const items = await gh<Pull[]>([
-        "pr",
-        "list",
-        "--repo",
-        `github.com/${repo}`,
-        "--limit",
-        "100",
-        "--json",
-        summary,
-      ]);
-      return items.map((item) => check(item, repo, item.number));
-    },
     pull,
+    async activity(pr: Detail) {
+      // Check rollups may require additional permissions. Keep other
+      // review tools usable if this optional request fails.
+      const result = await view(pr.number, `${revision},reviewDecision,reviews,statusCheckRollup`);
+      if (result.headRefOid !== pr.headRefOid || result.baseRefOid !== pr.baseRefOid)
+        throw new Error("The diff changed. Refresh to see checks.");
+      return result;
+    },
     async files(pr: Detail, page: number) {
       const files = await api<FileChange[]>(`pulls/${pr.number}/files?per_page=100&page=${page}`);
       // A file response doesn't identify its revision. Bracket it with the
@@ -78,7 +132,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     async conversation(pr: Detail) {
       const general = await api<Comment[]>(`issues/${pr.number}/comments?per_page=100`);
       const inline = await api<Comment[]>(`pulls/${pr.number}/comments?per_page=100`);
-      return [...general, ...inline].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return threads(general, inline);
     },
     async post(pr: Detail, draft: Draft) {
       const { anchor, body } = draft;
@@ -122,12 +176,46 @@ export function patchRows(pr: Detail, file: FileChange) {
     const anchor: Anchor = {
       path: file.filename,
       side: removed ? "LEFT" : "RIGHT",
-      line: removed ? left : right,
+      line: removed ? left : right!,
       head: pr.headRefOid,
       base: pr.baseRefOid,
     };
-    if (!removed) right++;
-    if (text[0] !== "+") left++;
-    return { text, anchor };
+    const oldLine = text[0] === "+" ? null : left++;
+    const newLine = removed ? null : right!++;
+    return { text, anchor, oldLine, newLine };
   });
+}
+
+// Replies retain the root's location. Orphans on a truncated page are
+// readable but never borrow the coordinates of another thread.
+export function threads(general: Comment[], inline: Comment[]) {
+  const groups = new Map<number, Comment[]>();
+  for (const comment of inline) {
+    const id = comment.in_reply_to_id ?? comment.id;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(comment);
+  }
+  return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
+    a[0].created_at.localeCompare(b[0].created_at),
+  );
+}
+
+export function lineThreads(groups: Comment[][], anchor: Anchor) {
+  return groups.filter(
+    ([c]) =>
+      !c.in_reply_to_id &&
+      c.commit_id === anchor.head &&
+      c.path === anchor.path &&
+      c.side === anchor.side &&
+      c.line === anchor.line,
+  );
+}
+
+export function checkStatus(check: Check) {
+  const state = check.conclusion || check.state || check.status;
+  if (state === "SUCCESS") return "Passed";
+  if (["SKIPPED", "NEUTRAL"].includes(state!)) return "Skipped";
+  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state!))
+    return "Failed";
+  return "Pending";
 }
