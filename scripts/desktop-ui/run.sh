@@ -178,7 +178,8 @@ case $suite in
     printf '%s\n' '{"global":{"ctrl-space":"pane.go:right","ctrl-alt-r":"pane.resize:right","ctrl-alt-t":"tab.rename","alt-l":"pane.go:right"},
       "layout:main":{"ctrl-g":"nix-whistle.mode:whistle"},"terminal":{"ctrl-shift-f":"terminal.search"}}' >"$keys" ;;
   keyboard-only)
-    printf '%s\n' '{"global":{"ctrl-shift-z":"pane.zoom"},"terminal":{"ctrl-right":"send:\u001bf"},"mod:nix-whistle":{"y":"nix-whistle.focus:spaces"}}' >"$keys" ;;
+    # Provide an explicit Undo binding. The app must leave this and Ctrl+Z alone.
+    printf '%s\n' '{"global":{"ctrl-shift-z":"app.undo"},"terminal":{"ctrl-right":"send:\u001bf"},"mod:nix-whistle":{"y":"nix-whistle.focus:spaces"}}' >"$keys" ;;
 esac
 if [[ -f $keys ]]; then cp "$keys" "$root/original-keys.json"; fi
 

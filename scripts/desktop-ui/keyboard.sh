@@ -41,16 +41,25 @@ test_keyboard() {
   key --delay 0 k i u Return
   closed
   app ls | jq -e '[.spaces[].tabs[].name] | index("kiu") != null' >/dev/null
-  action app.undo >/dev/null
+  restored_tab() { app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null; }
+  # No global undo or history binding. The user's Ctrl+Shift+Z works.
+  key ctrl+z
   closed
-  app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null
+  app ls | jq -e 'any(.spaces[].tabs[]; .name == "kiu")' >/dev/null
+  key ctrl+shift+z
+  closed
+  await restored_tab
   key shift+t r
   rename_prompt 'Undo via list'
   action app.history >/dev/null
-  await status '.overlays | index("frame-history") != null'
+  opened frame-history
+  key l
+  shot history-closed
+  key h
+  shot history-actions
   key Return
   closed
-  app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null
+  await restored_tab
   await whistle_pane "$left"
   key --delay 0 l q
   await whistle_pane "$right"
@@ -116,9 +125,9 @@ test_keyboard() {
 
   original_tab=$(app status | jq -er .tab)
   tabs_field='.whistle | .mode == "whistle" and .field == "tabs" and .onTerminal == false'
-  # No global Ctrl+Shift+T in TYPE. The PTY receives the Ctrl+T byte
-  # and the very same tab stays selected through the mode switch.
-  key --delay 0 e shift+e r n x p ctrl+z ctrl+shift+t ctrl+space t
+  # Unbound Ctrl+Shift+T must not change tabs. The ordinary Ctrl+Z
+  # and Ctrl+T still reach the selected PTY in TYPE.
+  key --delay 0 e shift+e r n x p ctrl+z ctrl+shift+t ctrl+t ctrl+space t
   await shared_state "$tabs_field"
   typed_bytes() { cmp -s <(printf 'qeErnxp\x1a\x14') "$HOME/right.input"; }
   await typed_bytes

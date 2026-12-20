@@ -99,6 +99,7 @@ test_utilities() {
   field panel
   key k
   field utilities
+  await shared_state '."nix-whistle.selected-utility" == "tasks"'
   key l # Automations is closed, leave Tasks alone.
   await shared_state '."nix-whistle.selected-utility" == "automations"'
   key x
@@ -107,19 +108,23 @@ test_utilities() {
   field panel
   key k
   field utilities
+  # The strip publishes its current icon after Whistle changes fields.
+  # A close deliberately ignores a stale or different selection.
+  await shared_state '."nix-whistle.selected-utility" == "tasks"'
   key x
   await whistle_pane "$left"
   await panel_hidden
   [[ ! -s $HOME/left.input && ! -e $HERDR_APP_HOME/data/automations/rules.json ]]
 
   # With the shipped keymap, Ctrl+Shift+T has no workspace action in
-  # either mode. Only TYPE can deliver the control byte to the terminal.
+  # either mode. Verify subsequent ordinary typing and Ctrl+T in the PTY.
   key ctrl+shift+t i
   await shared_state '.whistle.mode == "type"'
   [[ ! -s $HOME/left.input ]]
-  key ctrl+shift+t
-  await test -s "$HOME/left.input"
-  cmp <(printf '\024') "$HOME/left.input"
+  key ctrl+shift+t t ctrl+t
+  typed() { cmp -s <(printf 't\024') "$HOME/left.input"; }
+  await typed
+  cmp <(printf 't\024') "$HOME/left.input"
   app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
   closed
 }
