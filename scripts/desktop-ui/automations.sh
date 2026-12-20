@@ -72,36 +72,43 @@ GH
   await utility_outline tasks-save 48 65
   key Return
   await saved '.rules[0].trigger.every == 2 and .rules[0].prompt == "compare prices hjklx"'
-  sleep .4
-  shot tasks-detail
+  # Writing the rule can precede both leaving the form and painting Edit.
+  await utility_outline tasks-detail 48 65 90
   key j Return
   await test -s "$HOME/runs"
   jq -e --arg cwd "$folder" '.cwd==$cwd and .args==["--no-daemon","exec","--model","example","-c","model_reasoning_effort=\"high\"","--","compare prices hjklx"]' "$HOME/runs"
   await saved '.rules[0].history[0].status == "Finished"'
-  sleep .8
-  key shift+g Return
-  sleep .5
-  shot tasks-output
+  # The panel refreshes the history separately from the runner's write.
+  # Only activate the finished run once its row replaces the empty state.
+  latest_run() {
+    key shift+g
+    utility_outline tasks-history 48 65 423
+  }
+  await latest_run
+  key Return
+  await utility_outline tasks-output 30 40 90
   key Escape x
   await whistle_pane "$left"
   key shift+u a
   field panel
+  await utility_outline automations-frame 700 730
   key Return
   field automations
   await utility_outline all-rules 48 65
   [[ ! -e $HOME/polls ]]
   # A schedule edited through Automations is the same record.
   key shift+g Return
-  sleep .3
+  await utility_outline rule-detail 48 65 90
   key j j Return
   await saved '.rules | length == 1 and (.[0].enabled | not)'
-  sleep .3
+  await utility_outline rule-paused 48 65 90
   key j j Return
   await saved '.rules[0].enabled'
-  sleep .3
+  await utility_outline rule-resumed 48 65 90
   key Escape g g Return
-  sleep .6
-  shot pr-form
+  # The branch lookup runs asynchronously. Wait for the Name editor,
+  # which is taller than the launch row, before requesting TYPE.
+  await utility_outline pr-form 62 72 90
   key i
   typing automations
   text reviews
@@ -112,8 +119,11 @@ GH
   text review
   key Escape
   field automations
-  key shift+g Return
+  key shift+g
+  await utility_outline pr-save 48 65
+  key Return
   await saved '.rules[1].trigger.branch == "review"'
+  await utility_outline pr-detail 48 65 90
   key x
   await whistle_pane "$left"
   await saved '.rules[1].history[0].status == "Finished"'

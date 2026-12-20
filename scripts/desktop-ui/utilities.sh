@@ -5,17 +5,18 @@
 # or editor to own the only long horizontal edges before sending input.
 utility_outline() {
   shot "$1"
-  python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" <<'PY'
+  python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" "${4:-}" <<'PY'
 import json, subprocess, sys
 from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
 rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
-lo, hi = map(int, sys.argv[3:])
+lo, hi = map(int, sys.argv[3:5])
 width = 1280 * 3
 edges = [y for y in range(46, 770) if color * 200 in rgb[y*width:(y+1)*width]]
 if lo == hi == 0:  # A native editor in TYPE has no Whistle selection.
     sys.exit(bool(edges))
 sys.exit(not (len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi and
+            (not sys.argv[5] or abs(edges[0] - int(sys.argv[5])) <= 4) and
             all(color * 200 in rgb[y*width+900*3:(y+1)*width] for y in edges)))
 PY
 }
