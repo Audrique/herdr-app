@@ -722,6 +722,13 @@ export default class Files extends View {
       this.nav.normal();
       this.nav.restoreFocus(this.code!);
     });
+    // A click can give the read-only editor focus for one frame before
+    // restoreFocus reaches the pane. Handle Escape on that path as well.
+    reader.on_key_down((e, cx) => {
+      if (e.keystroke !== "escape" || !this.file || !this.nav.inside || shared("whistle")?.mode !== "whistle") return;
+      cx.stop_propagation();
+      this.navigate("cancel", cx);
+    });
     return this.nav.frame(root.child(this.nav.mark(reader, true)));
   }
 }

@@ -40,10 +40,14 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
   const commands: string[] = [],
     outlines: string[] = [],
     clicks = new Map<string, () => void>();
+  let readerKey: ((e: { keystroke: string }, context: typeof cx) => void) | undefined;
+  let stopped = false;
   const pending: Promise<void>[] = [];
   const cx = {
     notify() {},
-    stop_propagation() {},
+    stop_propagation() {
+      stopped = true;
+    },
     timer: { every() {} },
     spawn(task: (cx: unknown) => Promise<void>) {
       pending.push(task(cx));
@@ -62,6 +66,11 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
               return el;
             };
           if (method === "when") return (test: boolean, apply: (node: object) => object) => (test ? apply(el) : el);
+          if (method === "on_key_down" && id === "files-preview")
+            return (handler: typeof readerKey) => {
+              readerKey = handler;
+              return el;
+            };
           if (method === "on_click")
             return (click: (event: object, context: typeof cx) => void) => {
               clicks.set(id, () => click({}, cx));
@@ -182,6 +191,7 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
     await Promise.all(pending.splice(0));
     outlines.length = 0;
     clicks.clear();
+    readerKey = undefined;
     view.render(cx);
     return [...outlines];
   };
@@ -195,6 +205,12 @@ async function inspector(text = "😸\r\n\ntext\nmore\nend\n") {
     editor,
     folders,
     render,
+    previewKey: (keystroke: string) => {
+      stopped = false;
+      if (!readerKey) throw new Error("Missing Files preview handler");
+      readerKey({ keystroke }, cx);
+      return stopped;
+    },
     key: (key: string) => {
       view.nav.move(key, cx);
       return render();
@@ -288,6 +304,15 @@ test("Files clicks select the row or preview; a failed preview stays navigable",
   expect(h.commands).toEqual(["close"]);
 });
 
+test("Escape returns to the tree while a Whistle click still has native preview focus", async () => {
+  const h = await inspector();
+  await h.click("file-top.txt");
+  expect(h.previewKey("ctrl-escape")).toBe(false);
+  expect(h.previewKey("escape")).toBe(true);
+  expect(h.editor.released).toBe(true);
+  expect(await h.render()).toEqual(["file-top.txt"]);
+});
+
 test("Files never captures TYPE or an unmanaged editor", async () => {
   for (const enabled of [true, false]) {
     const h = await inspector();
@@ -296,6 +321,7 @@ test("Files never captures TYPE or an unmanaged editor", async () => {
     expect(await h.click("file-top.txt")).toEqual([]);
     h.editor.focus();
     expect(h.editor.blurred).toBe(false);
+    expect(h.previewKey("escape")).toBe(false);
     await h.key("cancel");
     expect(h.view.file).toBe("top.txt");
     expect(h.commands).toEqual([]);
