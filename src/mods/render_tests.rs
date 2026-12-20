@@ -145,6 +145,18 @@ impl Staged {
         for folder in ["mods", "frame"] {
             for entry in std::fs::read_dir(self.0.join(folder)).unwrap() {
                 let entry = entry.unwrap();
+                // The sheet views still use icons from the retired layouts.
+                if folder == "mods"
+                    && std::fs::read_dir(entry.path()).unwrap().all(|asset| {
+                        asset
+                            .unwrap()
+                            .path()
+                            .extension()
+                            .is_some_and(|ext| ext == "svg")
+                    })
+                {
+                    continue;
+                }
                 assert!(
                     entry.path().join("main.js").is_file(),
                     "missing main.js: {:?}",
@@ -193,6 +205,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("fonts".into(), json!(["Monospace", "Sans"])),
         ("updates".into(), disabled_updates()),
         ("telemetry".into(), Value::Null),
+        ("feedbackPreview".into(), json!({"body":null,"available":false})),
         ("window".into(), json!({"platform":"linux","titlebar":"none","buttons":true,"maximized":false,"fullscreen":false,"active":true,"visible":true})),
         ("placement".into(), Value::Null),
         ("home".into(), json!("/fixture")), ("appHome".into(), json!("/fixture/app")),
