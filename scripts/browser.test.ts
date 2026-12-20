@@ -436,20 +436,26 @@ function helper(preload = "", profile?: string, mode = "web") {
     stderr: "ignore",
   });
   let seq = 0;
+  let renew = 0;
   async function wait(
     ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
   ) {
-    for (let i = 0; i < 160; i++) {
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
       if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
       if (existsSync(join(box, "state"))) {
         const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
         if (s.seq === seq && ok(s)) return s;
+        // Match the visible panel. Renew only an acknowledged batch, so
+        // a slow startup cannot overwrite pending keystrokes or clicks.
+        if (seq && s.seq === seq && Date.now() >= renew) send();
       }
       await Bun.sleep(25);
     }
     throw new Error(`Timed out at batch ${seq}: ${readFileSync(join(box, "state"), "utf8")}`);
   }
   function send(...events: unknown[]) {
+    renew = Date.now() + 1000;
     writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
   }
   async function close(code = 0) {
@@ -506,6 +512,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(profile, { recursive: true, force: true });
     }
   },
+  45000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -576,7 +583,8 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       { env, cwd: home, stdout: "ignore", stderr: "ignore" },
     );
     try {
-      for (let i = 0; i < 200 && !seeded; i++) await Bun.sleep(25);
+      const deadline = Date.now() + 45000;
+      while (Date.now() < deadline && !seeded) await Bun.sleep(25);
       expect(seeded).toBe(true);
       const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
       const preload = `globalThis.WebSocket = class extends WebSocket { constructor(url) {
@@ -620,7 +628,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(home, { recursive: true, force: true, maxRetries: 3 });
     }
   },
-  20000,
+  120000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -703,7 +711,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await close();
     }
   },
-  20000,
+  120000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -781,6 +789,16 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       server.stop(true);
       await close();
     }
+  },
+  120000,
+);
+
+test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
+  "a missing preview owner still expires without a final callback",
+  async () => {
+    const idle = helper();
+    await idle.wait(() => true);
+    await idle.close(4);
   },
   20000,
 );

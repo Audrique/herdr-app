@@ -101,6 +101,7 @@ let chrome: Chrome,
   viewport: Size,
   recovery: NodeJS.Timeout;
 let socket: WebSocket, creating: Promise<Results["Target.createTarget"]> | undefined, connecting: boolean | undefined;
+let opening: Input[] | undefined;
 let heartbeat = Date.now();
 const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 const acks: number[] = [];
@@ -424,6 +425,7 @@ async function start(value: string, size: Size) {
   const temp = mkdtempSync(join(tmpdir(), "herdr-preview-"));
   owned.push(temp);
   const proxy = origin ? null : await webProxy();
+  if (closing) return;
   const args = [
     "--headless=new",
     "--remote-debugging-pipe",
@@ -508,6 +510,18 @@ async function dispatch({ action, data }: Input) {
   else if (action === "resize") await resize(data);
 }
 
+// A cold Chrome launch can outlast the five-second owner lease. Keep polling
+// for renewals and stop requests while opening, with one bounded input queue.
+// Drain in batch order before switching to ordinary synchronous dispatch.
+async function openDisposable(url: string, size: Size, events: Input[]) {
+  const deadline = setTimeout(() => stop(3), 45000);
+  await start(url, size);
+  while (events.length && !closing) await dispatch(events.shift()!);
+  clearTimeout(deadline);
+  opening = undefined;
+  publish();
+}
+
 // One outstanding batch. A partial write has no newline and is retried.
 // Acks keep clicks and keystrokes ordered, without an open control port.
 async function poll() {
@@ -525,8 +539,15 @@ async function poll() {
     if (first?.action !== "open") return stop(7);
     connecting = true;
     startLive(first.data, batch.size).catch(() => stop(5));
+  } else if (opening) {
+    if (opening.length + batch.events.length > 128) return stop(3);
+    opening.push(...batch.events);
+  } else if (!live && !chrome) {
+    const first = batch.events[0];
+    if (first?.action !== "open") return stop(3);
+    opening = batch.events;
+    openDisposable(first.data, batch.size, opening).catch(() => stop(3));
   } else if (!connecting) {
-    if (!live && !chrome) await start(batch.events[0].data as string, batch.size);
     for (const e of batch.events) await dispatch(e);
   }
   state.seq = batch.seq;
