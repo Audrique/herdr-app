@@ -14583,17 +14583,12 @@ export default class Probe extends View {
                 assert!(this.terms[expected].focus.is_focused(window));
             });
         }
-        // Linux users can still bind direct pane navigation in keys.json.
-        #[cfg(target_os = "linux")]
+        // A user can opt into direct pane navigation on any platform.
         cx.update(|_, app| {
             let keys = r#"{"global":{"alt-h":"pane.go:left","alt-l":"pane.go:right"}}"#;
             app.bind_keys(crate::keys::parse(keys, app).unwrap());
         });
-        let (left, right) = if cfg!(target_os = "macos") {
-            ("cmd-alt-left", "cmd-alt-right")
-        } else {
-            ("alt-h", "alt-l")
-        };
+        let (left, right) = ("alt-h", "alt-l");
         cx.simulate_keystrokes(left);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         view.update_in(cx, |this, window, cx| {

@@ -12,7 +12,7 @@
 // Its blocks: bars (any props but `corner`), and the corner block (`corner: true`, 0 px), which
 // draws nothing and shows the hints with no bar shown. Two more copies, known by their "part"
 // prop, draw the overlays: the hints box (part "hints") and the settings dialog (part
-// "settings"). Its one command, whistle-ui.settings, opens the dialog (keys.json: alt-,).
+// "settings"). Its one command, whistle-ui.settings, opens the dialog.
 
 import type { Context, AsyncContext, Size } from "gpui-kit";
 import type { UiEffect, Kept } from "../../types/whistle.js";
