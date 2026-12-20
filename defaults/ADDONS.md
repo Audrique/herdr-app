@@ -35,6 +35,15 @@ and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts
 
 ## Popup interaction contract
 
+Return `keys.frame(body)` around the completed dialog. Its last child draws
+the same Whistle bar as the Space forms. Keep scrolling and padding on
+`body`. Pass `{ fill: true }` for a fixed-height dialog or `{ height }` for
+a window that measures its own height. Short menus grow with their rows.
+Settings registers each enabled control by stable ID on every render so a
+removed control cannot redirect Enter. The [dialog tests](../scripts/popup.test.ts)
+check mode changes and the [desktop suite](../scripts/desktop-ui/dialogs.sh)
+checks that moving between the sidebar and page keeps input in the dialog.
+
 Use [DialogKeys.popup](shared/dialog-keys.ts) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave
@@ -91,7 +100,7 @@ They share key normalization and local mode handling, not a blanket submit.
    displayed, `hjkl` and `x` are text. Test popup return and hidden views.
 5. Don't launch helpers during checks or just by selecting the tool. Bound
    background work to its visible owner. Retire it on hide, switch or close.
-   The [automation runner](mods/automation-runner/main.js) has a separate
+   The [automation runner](mods/automation-runner/main.ts) has a separate
    layout owner so an enabled rule keeps working after either panel closes.
    Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)
    checks that two panels never create two runs.

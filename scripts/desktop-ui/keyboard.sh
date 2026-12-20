@@ -267,6 +267,7 @@ test_keyboard() {
   key u
   await shared_state '.whistle.field == "utilities" and .keynav.active == "utilities"'
   key l # Select Changes without opening it.
+  await shared_state '."nix-whistle.selected-utility" == "changes"'
   selected "$new_pane"
   panel_state '.nodes.panel.hidden != false'
   key Return
@@ -318,7 +319,9 @@ test_keyboard() {
   key k
   await field_is spaces
   status ".space == \"$second_space\""
-  key j Return
+  key j
+  await shared_state ".\"nix-whistle.selected-agent\" == \"$working\""
+  key Return
   await status ".agent == \"$working\" and .tab == \"$new_tab\" and .errors == []"
   await shared_state '.whistle.onTerminal'
   working_pane=$(app status | jq -er .focused_pane)

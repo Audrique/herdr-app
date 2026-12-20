@@ -289,7 +289,7 @@ export class SidebarMenu {
     const root = v_flex()
       .id("sheet-side-menu")
       .on_action("overlay.close", (_e, cx) => cancel(cx));
-    return this.keys
+    const body = this.keys
       .bind(root, (key, cx) => {
         if (key === "escape") cancel(cx);
         else if (this.colorAt >= 0 && (key === "row-start" || key === "row-end")) {
@@ -322,7 +322,6 @@ export class SidebarMenu {
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .child(this.keys.hint(""))
       .child(
         v_flex()
           .min_h(0)
@@ -393,6 +392,7 @@ export class SidebarMenu {
             }),
           ),
       );
+    return this.keys.frame(body);
   }
 }
 

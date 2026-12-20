@@ -51,7 +51,7 @@ const shipped = [
 const values = {
   View: class {},
   dialogMode: () => ({}),
-  renderDialogBadge: element,
+  renderBar: element,
   div: element,
   svg: (path: string) => {
     icons.push(path);
@@ -144,7 +144,7 @@ test("palette: late mod results cannot redirect native submit or Normal Enter", 
       expect(view.rows()[0].e.name).toBe("demo.run");
       const root = repaint ? view.render() : first;
       if (typing) view.input.handlers.submit({}, cx);
-      else root.calls.on_key_down[0]({ key: "enter" }, cx);
+      else find(root, "palette")!.calls.on_key_down[0]({ key: "enter" }, cx);
       expect(chosen).toEqual(["tab.new"]);
     }
   }

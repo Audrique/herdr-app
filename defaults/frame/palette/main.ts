@@ -591,7 +591,7 @@ export default class Palette extends View {
           ),
       );
     });
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("palette"), {
         list: {
           count: rows.length,
@@ -626,7 +626,6 @@ export default class Palette extends View {
               .text_color(t.dim),
           )
           .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
-          .child(this.keys.hint())
           .when(this.keys.typing || !sel, (el) => dialogOutline(el, this.keys.typing)),
       )
       .child(
@@ -658,5 +657,6 @@ export default class Palette extends View {
               .text_color(t.dim)
               .child(`Nothing matches "${this.query}". Places are in the picker.`),
       );
+    return this.keys.frame(body);
   }
 }

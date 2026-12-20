@@ -116,7 +116,7 @@ test_reopen() {
   await status ".agent == \"$agent\""
   await shared_state '."nix-whistle.agent-rows" == true'
   key a
-  await shared_state '.whistle.field == "agents"'
+  await shared_state ".whistle.field == \"agents\" and .\"nix-whistle.selected-agent\" == \"$agent\""
   key x
   opened confirm
   key Return

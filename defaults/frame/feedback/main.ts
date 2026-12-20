@@ -183,126 +183,123 @@ export default class Feedback extends View {
       ? [["feedback-cancel"]]
       : [["message"], ...(this.shots.length < MAX_SHOTS ? [["feedback-add"]] : []), ["email"], ["feedback-cancel"]];
     if (!rows.flat().includes(this.keys.field)) this.keys.field = this.sent ? "feedback-cancel" : "email";
-    return (
-      this.keys
-        .bind(v_flex().id("feedback"), (key, cx) => {
-          if (key === "escape") return this.close();
-          if (this.keys.typing || !key) return;
-          if (key === "enter" && this.keys.field === "feedback-cancel") return this.close();
-          if (key === "enter" && this.keys.field === "feedback-add") return this.pick(cx);
-          this.keys.move(neighbor(rows, this.keys.field, key), cx);
-        })
-        .w_full()
-        .min_h(0)
-        .h(650)
-        .bg(t.popover)
-        .on_drop((e, cx) => {
-          if (this.sending || this.sent) return;
-          if (this.shots.length >= MAX_SHOTS) this.error = "Up to 3 screenshots.";
-          else this.add(feedbackAttachImages(e.paths.slice(0, MAX_SHOTS - this.shots.length)));
-          cx.notify();
-        })
-        // The title drags the window; everything below keeps its presses (selecting text).
-        .child(
-          h_flex()
+    const dialog = this.keys
+      .bind(v_flex().id("feedback"), (key, cx) => {
+        if (key === "escape") return this.close();
+        if (this.keys.typing || !key) return;
+        if (key === "enter" && this.keys.field === "feedback-cancel") return this.close();
+        if (key === "enter" && this.keys.field === "feedback-add") return this.pick(cx);
+        this.keys.move(neighbor(rows, this.keys.field, key), cx);
+      })
+      .w_full()
+      .min_h(0)
+      .bg(t.popover)
+      .on_drop((e, cx) => {
+        if (this.sending || this.sent) return;
+        if (this.shots.length >= MAX_SHOTS) this.error = "Up to 3 screenshots.";
+        else this.add(feedbackAttachImages(e.paths.slice(0, MAX_SHOTS - this.shots.length)));
+        cx.notify();
+      })
+      // The title drags the window; everything below keeps its presses (selecting text).
+      .child(
+        h_flex()
+          .flex_none()
+          .px(24)
+          .py(18)
+          .gap(12)
+          .items_center()
+          .cursor_grab()
+          .text_size(19)
+          .font_semibold()
+          .text_color(t.foreground)
+          .child("Send feedback"),
+      )
+      .when(!preview.available, (el) =>
+        el.child(
+          div()
             .flex_none()
             .px(24)
-            .py(18)
-            .gap(12)
-            .items_center()
-            .cursor_grab()
-            .text_size(19)
-            .font_semibold()
-            .text_color(t.foreground)
-            .child("Send feedback")
-            .child(this.keys.hint("", !this.sent)),
-        )
-        .when(!preview.available, (el) =>
-          el.child(
-            div()
-              .flex_none()
-              .px(24)
-              .pb(12)
-              .text_size(13)
-              .text_color(t.accent)
-              .child("This build was made from source and doesn't send feedback. Use a release build."),
-          ),
-        )
-        .child(
-          v_flex()
-            .id("feedback-body")
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .flex_1()
-            .flex_shrink(1)
-            .min_h(0)
-            .overflow_y_scrollbar()
-            .px(24)
-            .gap(10)
-            .when(props()?.from === "agent", (el) =>
-              el.child(
-                div()
+            .pb(12)
+            .text_size(13)
+            .text_color(t.accent)
+            .child("This build was made from source and doesn't send feedback. Use a release build."),
+        ),
+      )
+      .child(
+        v_flex()
+          .id("feedback-body")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .flex_1()
+          .flex_shrink(1)
+          .min_h(0)
+          .overflow_y_scrollbar()
+          .px(24)
+          .gap(10)
+          .when(props()?.from === "agent", (el) =>
+            el.child(
+              div()
+                .p(10)
+                .rounded(7)
+                .bg(t.raised)
+                .text_color(t.accent)
+                .text_size(14)
+                .child("Drafted by an agent: read it before sending"),
+            ),
+          )
+          .when(this.sent, (el) =>
+            el.child(
+              div().py(20).text_size(16).text_color(t.foreground).child("Sent. Thanks for helping us improve Herdr."),
+            ),
+          )
+          .when(!this.sent, (el) =>
+            el
+              .child(label("Your message (up to 4000 characters). Paste or drop screenshots, up to 3."))
+              .child(field(Textarea.new(this.message), "message").h(130))
+              .child(this.shots_row(t))
+              .child(label("Email: only if you want a reply"))
+              .child(field(Input.new(this.email), "email").h(40))
+              .child(label("What we send: exactly this JSON, plus the screenshots above. No logs or install ID."))
+              .child(
+                v_flex()
+                  .w_full()
                   .p(10)
                   .rounded(7)
-                  .bg(t.raised)
-                  .text_color(t.accent)
-                  .text_size(14)
-                  .child("Drafted by an agent: read it before sending"),
+                  .border_1()
+                  .border_color(t.border)
+                  .bg(t.background)
+                  .children(
+                    JSON.stringify(body, null, 2)
+                      .split("\n")
+                      .map((line) => div().text_size(11).line_height("15px").text_color(t.dim).child(line)),
+                  ),
               ),
-            )
-            .when(this.sent, (el) =>
-              el.child(
-                div().py(20).text_size(16).text_color(t.foreground).child("Sent. Thanks for helping us improve Herdr."),
-              ),
-            )
-            .when(!this.sent, (el) =>
-              el
-                .child(label("Your message (up to 4000 characters). Paste or drop screenshots, up to 3."))
-                .child(field(Textarea.new(this.message), "message").h(130))
-                .child(this.shots_row(t))
-                .child(label("Email: only if you want a reply"))
-                .child(field(Input.new(this.email), "email").h(40))
-                .child(label("What we send: exactly this JSON, plus the screenshots above. No logs or install ID."))
-                .child(
-                  v_flex()
-                    .w_full()
-                    .p(10)
-                    .rounded(7)
-                    .border_1()
-                    .border_color(t.border)
-                    .bg(t.background)
-                    .children(
-                      JSON.stringify(body, null, 2)
-                        .split("\n")
-                        .map((line) => div().text_size(11).line_height("15px").text_color(t.dim).child(line)),
-                    ),
-                ),
-            ),
-        )
-        .when(Boolean(this.error), (el) =>
-          el.child(div().flex_none().px(24).pt(10).text_size(13).text_color(t.accent).child(this.error!)),
-        )
-        .child(
-          h_flex()
-            .flex_none()
-            .px(24)
-            .py(16)
-            .gap(10)
-            .justify_end()
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .child(this.button(t, "feedback-cancel", this.sent ? "Done" : "Cancel", () => this.close()))
-            .when(!this.sent, (el) =>
-              el.child(
-                this.button(
-                  t,
-                  "feedback-send",
-                  this.sending ? "Sending…" : "Send",
-                  (_e, cx) => this.send(body, cx),
-                  true,
-                  disabled,
-                ),
+          ),
+      )
+      .when(Boolean(this.error), (el) =>
+        el.child(div().flex_none().px(24).pt(10).text_size(13).text_color(t.accent).child(this.error!)),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .px(24)
+          .py(16)
+          .gap(10)
+          .justify_end()
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(this.button(t, "feedback-cancel", this.sent ? "Done" : "Cancel", () => this.close()))
+          .when(!this.sent, (el) =>
+            el.child(
+              this.button(
+                t,
+                "feedback-send",
+                this.sending ? "Sending…" : "Send",
+                (_e, cx) => this.send(body, cx),
+                true,
+                disabled,
               ),
             ),
-        )
-    );
+          ),
+      );
+    return this.keys.frame(dialog, { height: 650, editable: !this.sent });
   }
 }

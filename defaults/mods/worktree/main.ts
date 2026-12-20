@@ -458,7 +458,7 @@ export default class Worktree extends View {
         );
     };
     const count = rows.length === all.length ? `${all.length} checkouts` : `${rows.length}/${all.length} checkouts`;
-    return this.dialog()
+    const body = this.dialog()
       .size_full()
       .p(16)
       .gap(10)
@@ -537,7 +537,6 @@ export default class Worktree extends View {
           .gap(6)
           .text_size(11)
           .text_color(t.dim)
-          .child(this.keys.hint("", !!r))
           .child(
             div()
               .px(6)
@@ -546,6 +545,7 @@ export default class Worktree extends View {
               .when(!r, dialogOutline),
           ),
       );
+    return this.keys.frame(body, { fill: true, editable: !!r });
   }
 
   render(cx: Context) {
@@ -566,7 +566,7 @@ export default class Worktree extends View {
               : `Closes the session and deletes ${tilde(r.top, this.userHome!)}. The branch stays.`
             : `A new session on a checkout in ${tilde(this.root, this.userHome!)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
     const blocked = !r || (remove && !r.linked);
-    return this.dialog()
+    const body = this.dialog()
       .size_full()
       .p(16)
       .gap(10)
@@ -609,7 +609,6 @@ export default class Worktree extends View {
           .text_color(t.dim)
           .gap(6)
           .when(this.busy, (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-          .child(this.keys.hint("", !blocked && !remove && (!this.busy || this.keys.typing)))
           .child(
             div()
               .px(6)
@@ -626,5 +625,6 @@ export default class Worktree extends View {
               ),
           ),
       );
+    return this.keys.frame(body, { fill: true, editable: !blocked && !remove && (!this.busy || this.keys.typing) });
   }
 }

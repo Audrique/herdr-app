@@ -30,6 +30,7 @@
       "defaults/frame/palette",
       "defaults/frame/settings",
       "defaults/frame/welcome",
+      "defaults/frame/whatsnew",
       "defaults/mods/agents",
       "defaults/mods/automation-runner",
       "defaults/mods/automations",

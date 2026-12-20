@@ -128,7 +128,7 @@ export default class Help extends View {
       return [name, rows] as const;
     }).filter(([, rows]) => rows.length > 0);
     const lines = groups.flatMap(([name, rows]) => [name, ...rows]);
-    return this.keys
+    const body = this.keys
       .bind(v_flex().id("help"), (key, cx) => {
         if (this.keys.typing || !listMotion(key)) return;
         this.at = listIndex(this.at, key, lines.length);
@@ -158,7 +158,7 @@ export default class Help extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => closeOverlay(props().overlay))
-              .child(this.keys.hint()),
+              .child("Esc"),
           ),
       )
       .child(
@@ -207,5 +207,9 @@ export default class Help extends View {
             ),
           ),
       );
+    return this.keys.frame(body, {
+      fill: true,
+      label: this.keys.typing ? "Esc  Close" : "j/k  Move · i  Filter · Esc  Close",
+    });
   }
 }

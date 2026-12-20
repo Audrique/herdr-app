@@ -1,5 +1,6 @@
 import type { Context } from "gpui-kit";
-import type { Theme, Click } from "../../frontend.js";
+import type { ControlAction as Click } from "./dialog-keys.js";
+import type { Theme } from "../../frontend.js";
 import type { Member, HerdStatus } from "../../types/settings.js";
 import type MachineAdd from "./main.js";
 import { div, PathBuilder, svg } from "gpui-kit";
@@ -45,6 +46,7 @@ function text(t: Theme, content: string) {
 }
 
 function button(
+  owner: MachineAdd,
   t: Theme,
   id: string,
   label: string,
@@ -70,7 +72,7 @@ function button(
       el
         .cursor_pointer()
         .hover((s) => (primary ? s.opacity(0.9) : s.bg(t.controlHover)))
-        .on_click(action),
+        .map(owner.keys.control(id, action)),
     )
     .child(label);
 }
@@ -79,11 +81,13 @@ function card(t: Theme) {
   return v_flex().gap(8).p(12).rounded(9).border_1().border_color(t.border).bg(t.card);
 }
 
-function field(t: Theme, label: string, state: InputState) {
+function field(owner: MachineAdd, t: Theme, label: string, id: string, state: InputState) {
   return v_flex()
     .flex_1()
     .min_w(0)
     .gap(4)
+    .id(id)
+    .map(owner.keys.control(id, () => state.focus()))
     .child(text(t, label))
     .child(
       Input.new(state)
@@ -168,6 +172,7 @@ export class HerdAdd {
     this.startName = InputState.new();
     this.joinName = InputState.new();
     this.code = InputState.new({ placeholder: "herdr-invite/2:…" });
+    owner.keys.registerInputs({ startName: this.startName, joinName: this.joinName, code: this.code });
     this.code.on("submit", (_e, cx) => this.join(cx));
     this.code.on("change", (_e, cx) => cx.notify());
     this.scope = new Set();
@@ -431,9 +436,9 @@ export class HerdAdd {
         h_flex()
           .gap(8)
           .items_end()
-          .child(field(t, "Device name", this.startName))
+          .child(field(this.owner, t, "Device name", "startName", this.startName))
           .child(
-            button(t, "herd-login", "Sign in with Herdr Cloud ↗", (_e, cx) => this.login(cx), {
+            button(this.owner, t, "herd-login", "Sign in with Herdr Cloud ↗", (_e, cx) => this.login(cx), {
               primary: true,
               disabled: this.loginPending || this.busy,
             }),
@@ -450,7 +455,7 @@ export class HerdAdd {
             .child(text(t, this.approval ? "Waiting for browser approval…" : "Opening Herdr Cloud…").flex_1())
             .when(Boolean(this.approval), (row) => row.child(div().font_semibold().child(this.approval!.user_code)))
             .child(
-              button(t, "herd-login-cancel", "Cancel", (_e, cx) => this.cancelApproval(cx), {
+              button(this.owner, t, "herd-login-cancel", "Cancel", (_e, cx) => this.cancelApproval(cx), {
                 disabled: this.cancellingLogin,
               }),
             ),
@@ -480,10 +485,10 @@ export class HerdAdd {
             h_flex()
               .gap(8)
               .items_end()
-              .child(field(t, "Device name", this.joinName))
-              .child(field(t, "Invite code", this.code))
+              .child(field(this.owner, t, "Device name", "joinName", this.joinName))
+              .child(field(this.owner, t, "Invite code", "code", this.code))
               .child(
-                button(t, "herd-join", this.busy ? "Joining…" : "Join herd", (_e, cx) => this.join(cx), {
+                button(this.owner, t, "herd-join", this.busy ? "Joining…" : "Join herd", (_e, cx) => this.join(cx), {
                   disabled: this.busy || this.loginPending || !this.code.value().trim(),
                 }),
               ),
@@ -520,21 +525,21 @@ export class HerdAdd {
             .gap(8)
             .justify_end()
             .child(
-              button(t, "herd-again", "Invite another", (_e, cx) => {
+              button(this.owner, t, "herd-again", "Invite another", (_e, cx) => {
                 this.limited = false;
                 this.expiry = "No end";
                 this.scope = new Set(this.machines().map((m) => m.key));
                 this.invite(cx);
               }),
             )
-            .child(button(t, "herd-done", "Done", (_e, cx) => this.owner.dismiss(cx), { primary: true })),
+            .child(button(this.owner, t, "herd-done", "Done", (_e, cx) => this.owner.dismiss(cx), { primary: true })),
         );
     }
     const ticket = this.ticket;
     if (!ticket)
       return this.busy
         ? text(t, "Creating an invite…")
-        : button(t, "herd-retry", "Create invite", (_e, cx) => this.invite(cx), { primary: true });
+        : button(this.owner, t, "herd-retry", "Create invite", (_e, cx) => this.invite(cx), { primary: true });
     const command = "hc join " + ticket.token + (this.sshFallback ? " --name " + quote(this.sshFallback) : "");
     return v_flex()
       .gap(12)
@@ -580,6 +585,7 @@ export class HerdAdd {
                     )
                     .child(
                       button(
+                        this.owner,
                         t,
                         "herd-copy",
                         this.copied ? "Copied" : "Copy",
@@ -605,7 +611,9 @@ export class HerdAdd {
                     .justify_between()
                     .items_center()
                     .child(text(t, (ticket.admin ? "Full access" : "Limited access") + " · One-time code"))
-                    .child(button(t, "herd-invite-cancel", "Cancel invite", (_e, cx) => this.owner.dismiss(cx))),
+                    .child(
+                      button(this.owner, t, "herd-invite-cancel", "Cancel invite", (_e, cx) => this.owner.dismiss(cx)),
+                    ),
                 ),
             ),
         ),
@@ -617,7 +625,7 @@ export class HerdAdd {
               .items_center()
               .gap(8)
               .child(
-                button(t, "herd-limited", (this.limited ? "⌄" : "›") + "  Limited access", (_e, cx) => {
+                button(this.owner, t, "herd-limited", (this.limited ? "⌄" : "›") + "  Limited access", (_e, cx) => {
                   this.limited = !this.limited;
                   cx.notify();
                 }),
@@ -634,6 +642,7 @@ export class HerdAdd {
                   .children(
                     this.machines().map((m) =>
                       button(
+                        this.owner,
                         t,
                         "herd-scope-" + m.key,
                         (this.scope.has(m.key) ? "✓ " : "") + m.name,
@@ -654,6 +663,7 @@ export class HerdAdd {
                   .children(
                     ["2h", "24h", "7d", "No end"].map((expiry) =>
                       button(
+                        this.owner,
                         t,
                         "herd-expiry-" + expiry,
                         expiry,
@@ -670,7 +680,9 @@ export class HerdAdd {
                 h_flex()
                   .justify_end()
                   .child(
-                    button(t, "herd-update", "Update code", (_e, cx) => this.invite(cx, true), { disabled: this.busy }),
+                    button(this.owner, t, "herd-update", "Update code", (_e, cx) => this.invite(cx, true), {
+                      disabled: this.busy,
+                    }),
                   ),
               ),
           ),

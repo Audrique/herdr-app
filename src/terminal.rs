@@ -4361,6 +4361,7 @@ impl Render for TerminalView {
             self.search_keys = false;
         }
         let search_focused = self.find_field_focused(window, cx);
+        let managed_find = search_focused && crate::mods::whistle_owner().is_some();
         let control = self
             .search_control
             .filter(|_| self.search_nav.is_focused(window));
@@ -4736,7 +4737,9 @@ impl Render for TerminalView {
                 d.child(
                     div()
                         .absolute()
-                        .top(if search_input.is_some() {
+                        .top(if managed_find {
+                            px(52.0) + crate::settings::z(22.)
+                        } else if search_input.is_some() {
                             px(52.0)
                         } else {
                             px(8.0)
@@ -4794,7 +4797,6 @@ impl Render for TerminalView {
                 )
             })
             .when_some(search_input, |d, input| {
-                let managed = search_focused && crate::mods::whistle_owner().is_some();
                 let (stroke, color) = self
                     .search_outline
                     .as_ref()
@@ -4813,6 +4815,7 @@ impl Render for TerminalView {
                 d.child(
                     div()
                         .flex()
+                        .flex_col()
                         .id(SharedString::from(format!("find-bar-{address}")))
                         .debug_selector(|| "find-bar".to_owned())
                         .track_focus(&self.search_nav)
@@ -4823,19 +4826,122 @@ impl Render for TerminalView {
                         .ml_auto()
                         .mr_2()
                         .max_w(px(460.0))
-                        .min_h(px(38.0))
-                        .items_center()
-                        .justify_end()
                         .overflow_hidden()
-                        .px_1()
                         .rounded_md()
                         .border_1()
                         .border_color(crate::settings::color("border"))
                         .bg(crate::settings::color("popover"))
                         .shadow_md()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .when(managed, |bar| {
-                            // Match the filled dialog badge, including custom mode colors.
+                        .child(
+                            div()
+                                .flex()
+                                .min_h(px(36.))
+                                .w_full()
+                                .items_center()
+                                .justify_end()
+                                .px_1()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(48.0))
+                                        .self_stretch()
+                                        .when(managed_find && control.unwrap_or(0) == 0, |d| {
+                                            d.border(stroke).border_color(color)
+                                        })
+                                        .child(Input::new(&input)),
+                                )
+                                .when(!search_label.is_empty(), |bar| {
+                                    bar.child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .flex_initial()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            // Keep the preferred slot and its gap shrinkable together.
+                                            .child(div().ml_1().w(px(58.0)).h_0())
+                                            .child(
+                                                div()
+                                                    .pl_1()
+                                                    .whitespace_nowrap()
+                                                    .text_ellipsis()
+                                                    .text_xs()
+                                                    .text_color(crate::settings::color("muted"))
+                                                    .child(search_label),
+                                            ),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("find-next-{address}")))
+                                        .debug_selector(|| "find-up".to_owned())
+                                        .when(control == Some(1), |d| {
+                                            d.border(stroke).border_color(color)
+                                        })
+                                        .flex_none()
+                                        .ml_1()
+                                        .w(px(26.0))
+                                        .h(px(26.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_sm()
+                                        .hover(|d| d.bg(crate::settings::color("hover")))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.queue_search_navigation(false, cx);
+                                            this.focus_search_input(window, cx);
+                                        }))
+                                        .child("↑"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("find-prev-{address}")))
+                                        .debug_selector(|| "find-down".to_owned())
+                                        .when(control == Some(2), |d| {
+                                            d.border(stroke).border_color(color)
+                                        })
+                                        .flex_none()
+                                        .ml_1()
+                                        .w(px(26.0))
+                                        .h(px(26.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_sm()
+                                        .hover(|d| d.bg(crate::settings::color("hover")))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.queue_search_navigation(true, cx);
+                                            this.focus_search_input(window, cx);
+                                        }))
+                                        .child("↓"),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("find-close-{address}")))
+                                        .when(control == Some(3), |d| {
+                                            d.border(stroke).border_color(color)
+                                        })
+                                        .flex_none()
+                                        .ml_1()
+                                        .w(px(26.0))
+                                        .h(px(26.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_sm()
+                                        .hover(|d| d.bg(crate::settings::color("hover")))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_search(window, cx)
+                                        }))
+                                        .child("×"),
+                                ),
+                        )
+                        .when(managed_find, |bar| {
+                            // Use the same mode colors and contrast as the dialog footer.
                             let fill = Rgba::from(color);
                             let channel = |v: f32| (v * 255.).round() as u8;
                             let fill = Rgb(channel(fill.r), channel(fill.g), channel(fill.b));
@@ -4849,111 +4955,28 @@ impl Render for TerminalView {
                             bar.child(
                                 div()
                                     .flex_none()
-                                    .mr_1()
-                                    .px(crate::settings::z(6.))
-                                    .py(crate::settings::z(2.))
-                                    .rounded(crate::settings::z(4.))
-                                    .text_size(crate::settings::z(11.))
-                                    .font_weight(FontWeight::BOLD)
+                                    .w_full()
+                                    .h(crate::settings::z(22.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(crate::settings::z(10.))
+                                    .px(crate::settings::z(10.))
+                                    .overflow_hidden()
+                                    .text_size(crate::settings::z(11.5))
                                     .bg(color)
                                     .text_color(ink)
-                                    .child(if control.is_some() { "WHISTLE" } else { "TYPE" }),
-                            )
-                        })
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(48.0))
-                                .self_stretch()
-                                .when(managed && control.unwrap_or(0) == 0, |d| {
-                                    d.border(stroke).border_color(color)
-                                })
-                                .child(Input::new(&input)),
-                        )
-                        .when(!search_label.is_empty(), |bar| {
-                            bar.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_initial()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    // Keep the preferred slot and its gap shrinkable together.
-                                    .child(div().ml_1().w(px(58.0)).h_0())
                                     .child(
-                                        div()
-                                            .pl_1()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_xs()
-                                            .text_color(crate::settings::color("muted"))
-                                            .child(search_label),
-                                    ),
+                                        div().flex_none().font_weight(FontWeight::BOLD).child(
+                                            if control.is_some() { "WHISTLE" } else { "TYPE" },
+                                        ),
+                                    )
+                                    .child(div().min_w_0().truncate().child(match control {
+                                        None => "Enter  Next · Esc  Close",
+                                        Some(0) => "i  Edit · h/l  Move · j/k  Match",
+                                        _ => "h/l  Move · j/k  Match · Enter  Select",
+                                    })),
                             )
-                        })
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-next-{address}")))
-                                .debug_selector(|| "find-up".to_owned())
-                                .when(control == Some(1), |d| d.border(stroke).border_color(color))
-                                .flex_none()
-                                .ml_1()
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(false, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↑"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-prev-{address}")))
-                                .debug_selector(|| "find-down".to_owned())
-                                .when(control == Some(2), |d| d.border(stroke).border_color(color))
-                                .flex_none()
-                                .ml_1()
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(true, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↓"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-close-{address}")))
-                                .when(control == Some(3), |d| d.border(stroke).border_color(color))
-                                .flex_none()
-                                .ml_1()
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.close_search(window, cx)
-                                    }),
-                                )
-                                .child("×"),
-                        ),
+                        }),
                 )
             })
             .when_some(ended, |d, why| {

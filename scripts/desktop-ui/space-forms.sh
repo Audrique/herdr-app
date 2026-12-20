@@ -3,8 +3,8 @@
 
 # Verify the title, both horizontal edges of the focused control, and the mode
 # strip in the same frame. A selected index alone doesn't mean it's on screen.
-form_shot() {
-  sleep .2 # scroll_to_item runs after layout, on the next frame.
+form_shot() { await painted_form "$@"; }
+painted_form() {
   shot "$1"
   python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" <<'PY'
 import json, subprocess, sys
@@ -40,12 +40,12 @@ test_space_forms() {
   opened frame-welcome
   resize 780 390
   shot welcome-short
-  click 665 352 # Next
+  click 665 330 # Next, above the mode bar.
   sleep .2
   shot welcome-next
   # Page indicator advances from the first dot to the second.
-  [[ $(magick "$evidence/welcome-short.png" -format '%[pixel:p{87,353}]' info:) != \
-     "$(magick "$evidence/welcome-next.png" -format '%[pixel:p{87,353}]' info:)" ]]
+  [[ $(magick "$evidence/welcome-short.png" -format '%[pixel:p{87,331}]' info:) != \
+     "$(magick "$evidence/welcome-next.png" -format '%[pixel:p{87,331}]' info:)" ]]
   key Escape
   closed
 

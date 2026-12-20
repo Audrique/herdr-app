@@ -1,5 +1,6 @@
 import type { Context, Element } from "gpui-kit";
-import type { Theme, Click } from "../../../frontend.js";
+import type { ControlAction as Click } from "../dialog-keys.js";
+import type { Theme } from "../../../frontend.js";
 import type Settings from "../main.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";

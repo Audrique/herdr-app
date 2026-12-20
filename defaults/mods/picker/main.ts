@@ -358,7 +358,7 @@ export default class Picker extends View {
         );
     };
 
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("picker"), {
         list: {
           count: pickable.length,
@@ -403,7 +403,7 @@ export default class Picker extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => this.close())
-              .child(this.keys.hint()),
+              .child("Esc"),
           ),
       )
       .child(
@@ -451,5 +451,6 @@ export default class Picker extends View {
               .filter((el) => el !== null),
           ),
       );
+    return this.keys.frame(body);
   }
 }

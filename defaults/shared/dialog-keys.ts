@@ -1,9 +1,13 @@
 import type { Context, Element, KeyEvent, FocusHandle } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
+import { v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { renderDialogBadge } from "./bar.js";
+import { renderBar, renderDialogBadge } from "./bar.js";
 import { dialogMode } from "./field-outline.js";
+
+// Pointer and keyboard activation share the same action. Keyboard selection has no click event.
+export type ControlAction = (event: import("gpui-kit").ClickEvent | undefined, cx: Context) => void;
 
 type Inputs = Record<string, InputState | TextareaState>;
 type OnKey = (key: string | undefined, cx: Context, event?: KeyEvent) => void;
@@ -30,6 +34,34 @@ export function managed() {
 
 export function dialogBadge(typing = false, editable = false, fallback = "") {
   return managed() ? renderDialogBadge(dialogMode(typing), !typing && editable, theme()) : fallback;
+}
+
+interface DialogOptions {
+  fill?: boolean;
+  height?: number;
+  editable?: boolean;
+  label?: string;
+}
+
+// Keep the mode outside the body so padding and scrolling never move the bar.
+// Fixed dialogs share their height with it. Menus grow to fit their rows.
+export function withDialogBar(body: Element, { fill, height, editable, label }: DialogOptions = {}, typing = false) {
+  if (!managed()) return height ? body.h(height) : body;
+  const mode = dialogMode(typing);
+  const hint = typing
+    ? "Esc  Close"
+    : editable
+      ? "i  Edit · h j k l  Move · Enter  Select"
+      : "h j k l  Move · Enter  Select";
+  const root = v_flex().w_full().min_h(0);
+  if (height) root.h(height);
+  else if (fill) root.h_full();
+  return root.child(fill || height ? body.flex_1().min_h(0) : body).child(
+    div()
+      .h(mode.height)
+      .flex_none()
+      .child(renderBar({ ...mode, label: label ?? hint }, theme(), () => {})),
+  );
 }
 
 export function dialogBorder(el: Element, typing: boolean, selected = true) {
@@ -136,14 +168,20 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   declare inputs: Inputs;
   declare typing: boolean;
   declare pendingG: boolean;
+  readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
     super();
     this.handle = cx.focus_handle();
     this.field = field;
-    this.inputs = inputs;
+    this.inputs = {};
     this.typing = !!inputs[field!];
     this.handle.focus();
+    this.registerInputs(inputs, onFocus);
+  }
+
+  registerInputs(inputs: Inputs, onFocus?: (field: string) => void) {
+    Object.assign(this.inputs, inputs);
     for (const [name, input] of Object.entries(inputs)) {
       input.on("focus", (_e, cx) => {
         this.field = name;
@@ -153,6 +191,34 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         cx.notify();
       });
     }
+  }
+
+  // Rebuild this list from the enabled controls on every paint. A control
+  // which disappears must never silently pass Enter to its replacement.
+  control(id: string, action: ControlAction) {
+    return (el: Element) => {
+      this.controls.set(id, action);
+      return el.on_click(action).when(this.field === id && !this.typing, dialogOutline);
+    };
+  }
+
+  controlKey(key: string, cx: Context, parent: string) {
+    if (this.typing) return false;
+    const ids = [...this.controls.keys()];
+    const at = ids.indexOf(this.field!);
+    if (key === "enter" && this.field !== parent) {
+      this.controls.get(this.field!)?.(undefined, cx);
+    } else if (this.field === parent) {
+      if (!["right", "next", "previous", "enter"].includes(key)) return false;
+      this.move((key === "previous" ? ids.at(-1) : ids[0]) ?? "content", cx);
+    } else if (key === "left" || (key === "previous" && at <= 0) || (key === "next" && at === ids.length - 1)) {
+      this.move(parent, cx);
+    } else if (listMotion(key) || key === "next" || key === "previous" || key === "right") {
+      const motion = key === "next" || key === "right" ? "down" : key === "previous" ? "up" : key;
+      this.move(ids[listIndex(at, motion, ids.length)] ?? "content", cx);
+    } else return false;
+    cx.stop_propagation();
+    return true;
   }
 
   // Inputs can be mounted after their root. Never let a delayed retry take
@@ -248,7 +314,8 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
     return this.bind(root, onKey, canEdit);
   }
 
-  hint(fallback = "Esc", editable = true) {
-    return dialogBadge(this.typing && editable, editable && !!this.inputs[this.field!], fallback);
+  frame(body: Element, options: DialogOptions = {}) {
+    const editable = options.editable !== false && !!this.inputs[this.field!];
+    return withDialogBar(body, { ...options, editable }, this.typing && editable);
   }
 }

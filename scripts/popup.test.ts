@@ -42,18 +42,22 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
     },
     value: () => "edited",
   };
+  type Node = { items: (Node | string)[]; name?: string; height?: number };
   const element = () =>
-    new Proxy(
-      {},
-      {
-        get: (_, method, el) => (value: unknown, fn: Handler) => {
+    new Proxy({ items: [] } as Node, {
+      get: (node, method, el) => {
+        if (method === "items" || method === "name" || method === "height") return node[method];
+        return (value: unknown, fn: Handler) => {
+          if (method === "id") node.name = String(value);
+          if (method === "h") node.height = Number(value);
+          if (method === "child") node.items.push(value as Node | string);
           if (method === "on_action") actions.set(String(value), fn);
           if (method === "on_key_down") actions.set("key", value as Handler);
           if (method === "when" && value) fn(el, cx);
           return el;
-        },
+        };
       },
-    );
+    });
   const host = {
     View: class {},
     div: element,
@@ -64,8 +68,7 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
     ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
     Input: { new: element },
     InputState: { new: () => input },
-    dialogMode: () => ({}),
-    renderDialogBadge: element,
+    dialogMode: (typing: boolean) => ({ badge: typing ? "TYPE" : "WHISTLE", color: "#49627a", height: 24 }),
     theme: () => ({}),
     shared: (key: string) =>
       key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : null,
@@ -94,6 +97,8 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
   };
   const read = (path: string) => frontend(`${path}.ts`).replace(/^import [^;]+;/gm, "");
   const source =
+    read("addons/nix-whistle-ui/bar").replace(/^export /gm, "") +
+    "\n" +
     read("shared/dialog-keys").replace(/^export /gm, "") +
     "\n" +
     (name === "sheet-side"
@@ -106,6 +111,13 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
   return {
     calls,
     view,
+    footer() {
+      const root = view.render({}) as Node;
+      const bottom = root.items.at(-1) as Node;
+      const bar = bottom.items?.[0] as Node;
+      const badge = bar?.items?.[0] as Node;
+      return [bottom?.height, bar?.name, badge?.name, badge?.items?.[0]];
+    },
     space,
     focus: () => focus,
     retry: () => retry(),
@@ -381,4 +393,18 @@ test("context menu: repeats read the live index, arrows clamp, and Normal jumps 
   expect(plain.view.at).toBe(0);
   plain.key("down");
   expect(plain.view.at).toBe(1);
+});
+
+test("popup mode stays in the last full bar while native focus enters and leaves inputs", () => {
+  const p = popup("prompt");
+  const bar = [24, "whistle-ui", "whistle-ui-mode"];
+  expect(p.footer()).toEqual([...bar, "TYPE"]);
+  p.action("nix-whistle.mode:whistle");
+  expect(p.footer()).toEqual([...bar, "WHISTLE"]);
+  p.key("i");
+  expect(p.footer()).toEqual([...bar, "TYPE"]);
+  for (const name of ["menu", "new-menu", "confirm", "sheet-side"] as const) {
+    expect(popup(name).footer()).toEqual([...bar, "WHISTLE"]);
+  }
+  expect(popup("prompt", false).footer()[1]).not.toBe("whistle-ui");
 });

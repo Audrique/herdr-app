@@ -7,7 +7,7 @@ import type { Theme } from "../../frontend.js";
 import type { HintItem } from "../../types/whistle.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { dialogBadge } from "./dialog-keys.js";
+import { managed, withDialogBar } from "./dialog-keys.js";
 import { HINTS_BOX, hintsColumns, keyWidth, labelWidth, columnWidth } from "./box.js";
 
 const { ROW, PAD, HEAD, GAP, ARROW, INNER } = HINTS_BOX;
@@ -38,14 +38,15 @@ export function renderHints(vm: ReturnType<typeof import("./read.js").hintsOf>, 
         .child(vm.title ?? ""),
     )
     .child(div().flex_1())
-    .child(
-      div()
-        .text_size(11)
-        .text_color(t.dim)
-        .child(vm.exit ?? ""),
-    )
-    .child(dialogBadge());
-  return v_flex()
+    .when(!managed(), (el) =>
+      el.child(
+        div()
+          .text_size(11)
+          .text_color(t.dim)
+          .child(vm.exit ?? ""),
+      ),
+    );
+  const body = v_flex()
     .id("whistle-ui-hints")
     .size_full()
     .bg(t.chrome)
@@ -86,4 +87,5 @@ export function renderHints(vm: ReturnType<typeof import("./read.js").hintsOf>, 
           ),
         ),
     );
+  return withDialogBar(body, { fill: true, label: vm.exit || "Esc  Close" });
 }

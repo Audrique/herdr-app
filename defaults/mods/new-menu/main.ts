@@ -187,7 +187,7 @@ export default class NewMenu extends View {
       })
       .min_h(0)
       .w_full()
-      .h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31))
+      .h(Math.min(488, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31))
       .bg(t.popover)
       .p(5)
       .text_size(12.8)
@@ -209,8 +209,7 @@ export default class NewMenu extends View {
           .justify_between()
           .text_size(11)
           .text_color(t.dim)
-          .child("Start an agent")
-          .child(this.keys.hint("")),
+          .child("Start an agent"),
       )
       .child(
         v_flex()
@@ -280,6 +279,6 @@ export default class NewMenu extends View {
     // A cached agent can disappear or get a new launch command. Leave the
     // cursor empty until the user moves again, as in the other dynamic lists.
     if (!actions.has(this.keys.field!)) this.keys.field = null;
-    return root;
+    return this.keys.frame(root, { label: "j/k  Move · Enter  Select" });
   }
 }

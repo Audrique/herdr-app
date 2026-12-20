@@ -175,10 +175,12 @@ export const lookPage = {
       .role("button")
       .accessibility_label(selected ? `${title}, in use` : title)
       .tooltip(title)
-      .on_click((_e, cx) => {
-        run("layout.switch", { name });
-        cx.notify();
-      });
+      .map(
+        this.keys.control(`st-l-${name}`, (_e, cx) => {
+          run("layout.switch", { name });
+          cx.notify();
+        }),
+      );
   },
 
   layoutPicker(t: Theme, cx: Context) {
@@ -378,7 +380,7 @@ export const lookPage = {
               el
                 .cursor_pointer()
                 .hover((s) => s.bg(t.controlHover).text_color(t.foreground))
-                .on_click((_e, cx) => choose(value, cx)),
+                .map(this.keys.control(`${id}-${index}`, (_e, cx) => choose(value, cx))),
             )
             .child(label);
         }),
@@ -420,10 +422,12 @@ export const lookPage = {
               .aria_selected(on)
               .tooltip(label)
               .w(90)
-              .on_click((_e, cx) => {
-                run("app.theme", { name });
-                cx.notify();
-              })
+              .map(
+                this.keys.control(`st-t-${name}`, (_e, cx) => {
+                  run("app.theme", { name });
+                  cx.notify();
+                }),
+              )
               .child(
                 v_flex()
                   .h(30)
@@ -474,18 +478,20 @@ export const lookPage = {
       .bg(t.control)
       .cursor_pointer()
       .hover((s) => s.bg(t.controlHover))
-      .on_click((_e, cx) => {
-        this.picking = open ? null : which;
-        this.filter = "";
-        this.fontAt = 0;
-        this.fontInput.set_value("");
-        if (this.picking) {
-          this.fontScroll.scroll_to_item(0);
-          this.keys.field = "font";
-          this.fontInput.focus();
-          cx.notify();
-        } else this.keys.move("section", cx);
-      })
+      .map(
+        this.keys.control(`st-f-${which}`, (_e, cx) => {
+          this.picking = open ? null : which;
+          this.filter = "";
+          this.fontAt = 0;
+          this.fontInput.set_value("");
+          if (this.picking) {
+            this.fontScroll.scroll_to_item(0);
+            this.keys.field = "font";
+            this.fontInput.focus();
+            cx.notify();
+          } else this.keys.move("section", cx);
+        }),
+      )
       .child(div().font_family(family).text_size(13.5).text_color(t.foreground).child(family));
     return Popup.new(`st-fp-${which}`, trigger).when(open, (el) => el.content(this.fontList(t, which, def)));
   },
@@ -532,41 +538,39 @@ export const lookPage = {
             .text_color(t.foreground)
             .child(font ?? `Default (${def})`),
         );
-    return (
-      v_flex()
-        .id(`st-font-list-${which}`)
-        .w(360)
-        .on_mouse_down_out((_e, cx) => {
-          this.picking = null;
-          this.keys.move("section", cx);
-        })
-        .rounded(8)
-        .border_1()
-        .border_color(t.border)
-        .bg(t.card)
-        // Let the child's native scroll run before stopping the page's wheel event.
-        .on_scroll_wheel((_e, cx) => cx.stop_propagation())
-        .child(
-          div()
-            .px(12)
-            .py(8)
-            .border_b(1)
-            .border_color(t.border)
-            .text_size(13)
-            .child(this.keys.hint(""))
-            .child(Input.new(this.fontInput).h(28).text_color(t.foreground))
-            .when(this.keys.typing || !options.length, (el) => dialogOutline(el, this.keys.typing)),
-        )
-        .child(
-          div()
-            .id(`st-fl-${which}`)
-            .h(200)
-            .p(4)
-            .overflow_y_scrollbar()
-            .track_scroll(this.fontScroll)
-            .children(options.map(item)),
-        )
-    );
+    const body = v_flex()
+      .id(`st-font-list-${which}`)
+      .w(360)
+      .on_mouse_down_out((_e, cx) => {
+        this.picking = null;
+        this.keys.move("section", cx);
+      })
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.card)
+      // Let the child's native scroll run before stopping the page's wheel event.
+      .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .child(
+        div()
+          .px(12)
+          .py(8)
+          .border_b(1)
+          .border_color(t.border)
+          .text_size(13)
+          .child(Input.new(this.fontInput).h(28).text_color(t.foreground))
+          .when(this.keys.typing || !options.length, (el) => dialogOutline(el, this.keys.typing)),
+      )
+      .child(
+        div()
+          .id(`st-fl-${which}`)
+          .h(200)
+          .p(4)
+          .overflow_y_scrollbar()
+          .track_scroll(this.fontScroll)
+          .children(options.map(item)),
+      );
+    return this.keys.frame(body);
   },
 
   look(t: Theme, cx: Context) {

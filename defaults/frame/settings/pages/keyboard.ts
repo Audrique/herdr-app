@@ -25,13 +25,15 @@ export const keyboardPage = {
         .when(i === choices.length - 1, (el) => el.rounded_b(10))
         .cursor_pointer()
         .hover((s) => s.bg(t.rowHover))
-        .on_click((_e, cx) =>
-          this.change(
-            (p) => {
-              p.option_as_alt = value;
-            },
-            cx,
-            "option",
+        .map(
+          this.keys.control(`st-option-${value}`, (_e, cx) =>
+            this.change(
+              (p) => {
+                p.option_as_alt = value;
+              },
+              cx,
+              "option",
+            ),
           ),
         )
         .child(

@@ -1,5 +1,6 @@
 // One window for this launch's unpresented spotlights. The app supplies the
 // release range; only entries shown in full here count as presented.
+import { withDialogBar } from "./dialog-keys.js";
 import type { AsyncContext, FocusHandle } from "gpui-kit";
 import type { Theme, ReleaseNote } from "../../frontend.js";
 import { View, div, svg, image } from "gpui-kit";
@@ -46,7 +47,7 @@ export default class WhatsNew extends View {
 
   render() {
     const t = theme();
-    return v_flex()
+    const body = v_flex()
       .id("whatsnew")
       .track_focus(this.handle)
       .size_full()
@@ -137,5 +138,6 @@ export default class WhatsNew extends View {
               .child("Got it"),
           ),
       );
+    return withDialogBar(body, { fill: true, label: "Enter  Close · Esc  Close" });
   }
 }

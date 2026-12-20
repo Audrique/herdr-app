@@ -432,10 +432,12 @@ export default class MachineAdd extends View {
     return this.herd?.close().then(() => {});
   }
 
-  selectTab(tab: string, cx: Context) {
+  selectTab(tab: string, cx: Context, type = true) {
     if (this.tab === tab) return;
     this.tab = tab;
-    if (tab === "ssh") {
+    this.keys.controls.clear();
+    if (tab === "ssh" && !type) this.keys.move("target", cx);
+    else if (tab === "ssh") {
       this.keys.field = "target";
       this.keys.typing = true;
       this.input.focus();
@@ -470,6 +472,7 @@ export default class MachineAdd extends View {
             .cursor_pointer()
             .hover((s) => s.bg(t.controlHover))
             .when(this.tab === tab, (el) => el.bg(t.control).text_color(t.foreground))
+            .when(tab === "herd" && this.keys.field === "herd", dialogOutline)
             .when(this.tab !== tab, (el) => el.text_color(t.muted))
             .on_click((_e, cx) => this.selectTab(tab, cx))
             .child(div().text_size(13).font_medium().child(label))
@@ -488,7 +491,21 @@ export default class MachineAdd extends View {
       cx.stop_propagation();
       return;
     }
-    if (!hosts || this.dismissing || this.keys.typing || !key) return;
+    if (this.dismissing || this.keys.typing || !key) return;
+    if (this.herdOn && this.tab === "herd") {
+      if (key === "right") {
+        this.selectTab("ssh", cx, false);
+        cx.stop_propagation();
+      } else if (key === "down" && this.keys.field === "herd") this.keys.controlKey("next", cx, "herd");
+      else this.keys.controlKey(key, cx, "herd");
+      return;
+    }
+    if (!hosts) return;
+    if (this.herdOn && key === "left" && this.keys.field !== "add") {
+      this.selectTab("herd", cx);
+      cx.stop_propagation();
+      return;
+    }
     const ids = hosts.map((h) => `host:${h.alias}`);
     const field = this.keys.field;
     if (key === "enter") {
@@ -708,17 +725,15 @@ export default class MachineAdd extends View {
     const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.isAdded(h.alias)) : [];
     if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field))
       this.keys.field = "target";
-    // Herd has its own inputs and lifecycle; only SSH uses the host/target grid.
-    const root = v_flex().id("machine-add");
-    const dialog =
-      this.tab === "ssh"
-        ? this.keys.bind(
-            root,
-            (key, cx) => this.key({ key }, cx, hosts),
-            () => !this.dismissing,
-          )
-        : root.track_focus(this.keys.handle).on_key_down((e, cx) => this.key(e, cx));
-    return dialog
+    this.keys.controls.clear();
+    const dialog = this.keys.bind(
+      v_flex().id("machine-add"),
+      (key, cx) => this.key({ key }, cx, hosts),
+      () =>
+        !this.dismissing &&
+        (this.tab === "ssh" ? this.keys.field === "target" : this.keys.controls.has(this.keys.field)),
+    );
+    const body = dialog
       .on_action("overlay.close", (_e, cx) => {
         this.dismiss(cx);
         cx.stop_propagation();
@@ -760,7 +775,6 @@ export default class MachineAdd extends View {
               .font_semibold()
               .child(title),
           )
-          .when(this.tab === "ssh", (el) => el.child(this.keys.hint()))
           .child(
             div()
               .id("ma-esc")
@@ -785,5 +799,6 @@ export default class MachineAdd extends View {
           .when(this.herdOn, (row) => row.child(this.tabs(t)))
           .child(this.tab === "ssh" ? this.ssh(t, hosts) : this.herd!.render(t)),
       );
+    return this.keys.frame(body);
   }
 }

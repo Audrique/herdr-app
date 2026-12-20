@@ -101,6 +101,7 @@ export interface SettingsState {
   machineLoad?: Promise<void> | null;
   machinePoll?: Task | null;
   machineEdit?: { machine: string; name: string; action: string } | null;
+  wslAt: number;
   wslDistros: string[];
   wslListError?: string | null;
   renameInput: InputState;

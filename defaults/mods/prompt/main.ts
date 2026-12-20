@@ -54,7 +54,7 @@ export default class Prompt extends View {
         .hover((s) => s.opacity(0.88))
         .on_click(action)
         .child(text);
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("prompt"), {
         rows: [["name"], ["pm-cancel", "pm-save"]],
         activate: (field) => (field === "pm-cancel" ? cancel() : this.submit()),
@@ -74,8 +74,7 @@ export default class Prompt extends View {
               .text_size(15)
               .font_semibold()
               .child((p.title ?? "").replace(/^./, (c: string) => c.toUpperCase())),
-          )
-          .child(div().text_size(11).text_color(t.accent).child(this.keys.hint())),
+          ),
       )
       .child(label("Name"))
       .child(
@@ -102,5 +101,6 @@ export default class Prompt extends View {
           .child(button("pm-cancel", "Cancel", false, cancel))
           .child(button("pm-save", "Save", true, () => this.submit())),
       );
+    return this.keys.frame(body);
   }
 }

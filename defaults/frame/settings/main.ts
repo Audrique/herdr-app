@@ -74,6 +74,7 @@ export default class Settings extends (View as SettingsView) {
     const section = sections().some((option) => option.id === asked) ? (asked as Section) : "look";
     const previous = this.section;
     this.picking = null;
+    this.keys.controls.clear();
     this.stack.length = 0;
     this.cancelHerdEdit();
     if (previous !== section) {
@@ -117,9 +118,10 @@ export default class Settings extends (View as SettingsView) {
       cx.stop_propagation();
       return;
     }
-    if (this.picking === "wsl") return;
+    if (this.picking === "wsl") return this.wslKey(key, cx);
     if (this.picking) return this.fontKey?.(key, cx);
     if (this.machineEdit) return this.machineKey(key, cx);
+    if (this.keys.controlKey(key, cx, "section")) return;
     if (!listMotion(key)) return;
     const options = sections();
     const at = options.findIndex((option) => option.id === this.section);
@@ -242,7 +244,6 @@ export default class Settings extends (View as SettingsView) {
             el.child(div().text_size(10.5).font_family(MONO).text_color(t.dim).child(u.app.version)),
           ),
       )
-      .when(!this.picking, (el) => el.child(this.keys.hint("")))
       .child(
         div()
           .id("st-nav-scroll")
@@ -275,7 +276,10 @@ export default class Settings extends (View as SettingsView) {
                         .font_medium()
                         .child(div().absolute().left(0).top(6).w(2).h(16).rounded(1).bg(t.accent)),
                     )
-                    .when(selected && !this.machineEdit && !this.picking, dialogOutline)
+                    .when(
+                      selected && this.keys.field === "section" && !this.machineEdit && !this.picking,
+                      dialogOutline,
+                    )
                     .when(!selected, (el) => el.hover((s) => s.bg(t.navHover).text_color(t.foreground)))
                     .text_color(selected ? t.foreground : t.muted)
                     .on_click((_e, cx) => this.selectSection(id, cx))
@@ -332,6 +336,8 @@ export default class Settings extends (View as SettingsView) {
     const padding = compact ? 14 : 28;
     const detail = this.stack.at(-1);
     const member = detail && this.herd?.members?.find(({ key }) => key === detail.key);
+    this.keys.controls.clear();
+    const action = !detail && this.section === "machines" ? this.machineHeaderAction(t) : null;
     const page = detail
       ? member
         ? this.deviceDetail(t, member)
@@ -340,9 +346,8 @@ export default class Settings extends (View as SettingsView) {
     const title = detail
       ? (member?.name ?? detail.name)
       : (sections().find(({ id }) => id === this.section)?.title ?? "Look");
-    const action = !detail && this.section === "machines" ? this.machineHeaderAction(t) : null;
     const scrollId = detail ? "st-detail-body" : "st-body";
-    return this.keys
+    const body = this.keys
       .bind(
         h_flex().id("settings"),
         (key, cx) => this.key(key!, cx),
@@ -356,11 +361,17 @@ export default class Settings extends (View as SettingsView) {
       )
       .w_full()
       .bg(t.canvas)
-      .h(Math.max(1, Math.min(740, (height * 0.86) / zoom) - 2))
       .child(this.navigation(t, compact))
       .child(
         v_flex()
           .id("st-content")
+          .when(
+            !this.machineEdit &&
+              !this.picking &&
+              this.keys.field !== "section" &&
+              !this.keys.controls.has(this.keys.field),
+            dialogOutline,
+          )
           .flex_1()
           .min_w(0)
           .h_full()
@@ -414,6 +425,15 @@ export default class Settings extends (View as SettingsView) {
               .child(Scrollbar.vertical(scrollId).mode("always").absolute().inset_0()),
           ),
       );
+    const browsing = !this.picking && !this.machineEdit;
+    const label =
+      this.keys.field === "section"
+        ? "j/k  Section · l  Controls · Esc  Close"
+        : "j/k  Move · Enter  Select · h  Sections";
+    return this.keys.frame(body, {
+      height: Math.max(1, Math.min(740, (height * 0.86) / zoom) - 2),
+      label: browsing ? label : undefined,
+    });
   }
 }
 

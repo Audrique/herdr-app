@@ -146,7 +146,9 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
                 "worktree",
             ]
         }
-        "defaults/frame" => &["feedback", "history", "palette", "settings"],
+        "defaults/frame" => &[
+            "feedback", "history", "palette", "settings", "welcome", "whatsnew",
+        ],
         "defaults/addons" => &[
             "nix-browser",
             "nix-whistle-ui",

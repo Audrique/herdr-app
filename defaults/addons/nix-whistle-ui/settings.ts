@@ -85,7 +85,6 @@ export function renderSettings(
     .pb(6)
     .child(div().text_size(15).font_semibold().child("Whistle"))
     .child(div().flex_1())
-    .child(keys.hint(""))
     .child(div().text_size(11).text_color(t.dim).child("Esc closes"));
   const root = v_flex()
     .id("whistle-ui-settings")
@@ -97,8 +96,9 @@ export function renderSettings(
     .text_color(t.foreground)
     .child(top);
   if (!vm)
-    return root.child(
-      div().text_size(12.5).text_color(t.dim).child("Whistle isn't running, so there is nothing to show."),
+    return keys.frame(
+      root.child(div().text_size(12.5).text_color(t.dim).child("Whistle isn't running, so there is nothing to show.")),
+      { fill: true, label: "Esc  Close" },
     );
   const { problems = [], conflicts = [], overrides = [], mods = [] } = vm;
   const rows = [heading(t, `PROBLEMS · ${problems.length}`)];
@@ -148,7 +148,7 @@ export function renderSettings(
   if (!actions.has(keys.field!)) keys.field = actions.keys().next().value!;
   if (actions.size) dialogOutline(actions.get(keys.field!)!.el);
   else dialogOutline(root);
-  return keys
+  const body = keys
     .bind(root, (key, cx) => {
       if (key === "enter") return actions.get(keys.field!)?.action();
       const next = neighbor(
@@ -170,4 +170,5 @@ export function renderSettings(
         .text_color(t.dim)
         .child("Whistle writes changes to whistle.json in Herdr's home; a change that fails flashes on the bar."),
     );
+  return keys.frame(body, { fill: true });
 }

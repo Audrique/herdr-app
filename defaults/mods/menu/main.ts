@@ -230,7 +230,7 @@ export default class Menu extends View {
     const t = theme();
     const list = items(props(), this.git);
     this.at = this.keys.reconcile(list, this.at, JSON.stringify);
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("menu"), {
         list: {
           count: list.length,
@@ -247,7 +247,6 @@ export default class Menu extends View {
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .child(this.keys.hint(""))
       .children(
         list.map((it, i) =>
           v_flex()
@@ -277,5 +276,6 @@ export default class Menu extends View {
             ),
         ),
       );
+    return this.keys.frame(body, { label: "j/k  Move · Enter  Select" });
   }
 }

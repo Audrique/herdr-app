@@ -72,7 +72,7 @@ function dialog(props: object, managed = false) {
     ScrollHandle: { new: () => ({ scroll_to_item: (index: number) => scrolls.push(index) }) },
     shared: (key: string) => (key === "layout" ? "main" : { sticky: managed, enabled: managed }),
     dialogMode: () => ({}),
-    renderDialogBadge: element,
+    renderBar: element,
     props: () => ({ overlay: "history", ...props }),
     theme: () => ({}),
     closeOverlay: (id: string) => calls.push(["close", id]),
@@ -177,4 +177,13 @@ test("missing closed data still allows switching and closing without dispatch", 
   expect(d.text).toContain("No recently closed layouts.");
   d.key("down", "right", "enter");
   expect(d.calls).toEqual([["close", "history"]]);
+});
+
+test("h and l cross History pages at their shared edge and still move between row actions", () => {
+  const d = dialog({ rows, closed }, true);
+  d.key("l", "l", "h", "h", "l", "enter");
+  expect(d.calls).toEqual([
+    ["close", "history"],
+    ["app.reopen", { entry: 8 }],
+  ]);
 });

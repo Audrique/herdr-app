@@ -61,7 +61,7 @@ export function hintsBox(
   const vp = viewport ?? null;
   if (!bar) {
     const width = vp ? Math.max(0, Math.min(CORNER, vp.width - 2 * EDGE)) : CORNER;
-    const height = HEAD + hintsColumns(items, width).rows * ROW + 10;
+    const height = HEAD + hintsColumns(items, width).rows * ROW + 10 + BAR_HEIGHT;
     if (!vp) return { width, height };
     return {
       width,
@@ -74,7 +74,7 @@ export function hintsBox(
     gap = num(bar.place.hintsGap, 6);
   const inner = bar.size ?? { width: vp ? Math.max(0, vp.width - right - 2 * border) : WIDTH, height: BAR_HEIGHT };
   const width = Math.round(inner.width + 2 * border);
-  const height = HEAD + hintsColumns(items, width).rows * ROW + 10;
+  const height = HEAD + hintsColumns(items, width).rows * ROW + 10 + BAR_HEIGHT;
   if (!vp) return { width, height };
   const at = {
     x: Math.max(0, vp.width - right - width),

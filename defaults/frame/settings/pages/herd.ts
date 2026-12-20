@@ -5,7 +5,7 @@ import type Settings from "../main.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
 import { MONO } from "../ui.js";
-import { dialogBorder, dialogOutline, neighbor } from "../dialog-keys.js";
+import { dialogBorder, dialogOutline, neighbor, listIndex, listMotion } from "../dialog-keys.js";
 import { hc, exec, run, updates, settings, shared, openOverlay, window } from "herdr";
 
 async function herdCommand(args: string[]): Promise<HerdStatus> {
@@ -352,7 +352,7 @@ export const herdPage = {
                 .text_color(t.danger)
                 .cursor_pointer()
                 .tooltip("Agents stop when you disconnect. Click for the fix.")
-                .on_click(() => this.openMachineAdd("ssh"))
+                .map(this.keys.control(`st-m-logout-${m.name}`, () => this.openMachineAdd("ssh")))
                 .child("⚠"),
             ),
           )
@@ -491,15 +491,18 @@ export const herdPage = {
       .hover((s) => s.bg(t.controlHover))
       .child(div().text_size(13).text_color(t.foreground).child(label))
       .child(svg("mods/workspace-chrome/chevron-down.svg").size(12).text_color(t.muted));
-    trigger.on_click((_e, cx) => {
-      this.picking = open ? null : "wsl";
-      if (open) this.handle.focus();
-      cx.notify();
-    });
+    trigger.map(
+      this.keys.control("st-wsl-button", (_e, cx) => {
+        this.picking = open ? null : "wsl";
+        this.wslAt = this.wslChoices().findIndex(([value]) => value === (this.person.wsl ?? null));
+        if (open) this.handle.focus();
+        cx.notify();
+      }),
+    );
     return Popup.new("st-wsl-popover", trigger).when(open, (el) => el.content(this.wslList(t)));
   },
 
-  wslList(t: Theme) {
+  wslChoices() {
     const now = this.person.wsl ?? null;
     const distros = [...this.wslDistros];
     if (now && !distros.includes(now)) distros.unshift(now);
@@ -507,7 +510,23 @@ export const herdPage = {
       [null, "Windows"],
       ...distros.map((d): [string, string] => [d, `${d} (WSL)`]),
     ];
-    return v_flex()
+    return choices;
+  },
+
+  wslKey(key: string, cx: Context) {
+    const choices = this.wslChoices();
+    if (key === "enter" && choices[this.wslAt]) this.selectWsl(choices[this.wslAt][0], cx);
+    else if (listMotion(key)) {
+      this.wslAt = listIndex(this.wslAt, key, choices.length);
+      cx.notify();
+    } else return;
+    cx.stop_propagation();
+  },
+
+  wslList(t: Theme) {
+    const now = this.person.wsl ?? null;
+    const choices = this.wslChoices();
+    const body = v_flex()
       .id("st-wsl-list")
       .on_mouse_down_out((_e, cx) => {
         this.picking = null;
@@ -522,10 +541,11 @@ export const herdPage = {
       .bg(t.card)
       .shadow_md()
       .children(
-        choices.map(([value, label]) => {
+        choices.map(([value, label], index) => {
           const on = now === value;
           return h_flex()
             .id(`st-wsl-${value ?? "windows"}`)
+            .when(index === this.wslAt, dialogOutline)
             .px(10)
             .py(6)
             .gap(12)
@@ -544,6 +564,7 @@ export const herdPage = {
             .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(12).text_color(t.accent)));
         }),
       );
+    return this.keys.frame(body, { label: "j/k  Move · Enter  Select" });
   },
 
   machineHeaderAction(t: Theme) {
@@ -615,7 +636,7 @@ export const herdPage = {
               .text_color(t.accent)
               .cursor_pointer()
               .hover((s) => s.opacity(0.8))
-              .on_click((_e, cx) => cx.open_url("https://cloud.herdr.dev"))
+              .map(this.keys.control("st-herd-cloud", (_e, cx) => cx.open_url("https://cloud.herdr.dev")))
               .child("cloud.herdr.dev ↗"),
           ),
       );
@@ -697,9 +718,11 @@ export const herdPage = {
       .items_center()
       .cursor_pointer()
       .hover((s) => s.bg(t.rowHover))
-      .on_click((_e, cx) => {
-        this.pushDevice(member, cx);
-      })
+      .map(
+        this.keys.control("st-device-" + member.key, (_e, cx) => {
+          this.pushDevice(member, cx);
+        }),
+      )
       .child(this.iconBox(t, device ? "smartphone" : "server"))
       .child(
         v_flex()
@@ -829,13 +852,15 @@ export const herdPage = {
                       row
                         .cursor_pointer()
                         .hover((s) => s.bg(t.rowHover))
-                        .on_click((_e, cx) => {
-                          const keys = machines
-                            .filter((other) => (other.key === machine.key ? !on : selected(other)))
-                            .map((other) => other.key);
-                          const outbound = keys.length === machines.length ? "everyone" : keys.join(",") || "off";
-                          access(scopeKey, ["--outbound", outbound], cx);
-                        }),
+                        .map(
+                          this.keys.control("st-device-scope-" + machine.key, (_e, cx) => {
+                            const keys = machines
+                              .filter((other) => (other.key === machine.key ? !on : selected(other)))
+                              .map((other) => other.key);
+                            const outbound = keys.length === machines.length ? "everyone" : keys.join(",") || "off";
+                            access(scopeKey, ["--outbound", outbound], cx);
+                          }),
+                        ),
                     )
                     .child(
                       div()
@@ -979,14 +1004,13 @@ export const herdPage = {
     const connected = Boolean(version);
     const pendingRestart = hasWsl && selectedWsl !== activeWsl;
     const localAbout = `${activeWsl ? `WSL (${activeWsl}) · ` : ""}${connected || !hasWsl ? "Connected · " : ""}${version ? `hc ${version}` : "hc version unknown"}${pendingRestart ? ` · Restart to switch to ${selectedWsl ?? "Windows"}` : ""}`;
-    const restartBtn = this.button(t, "st-wsl-restart", "Restart", () => run("app.restart"));
     const statusDot = div().w(7).h(7).rounded(4).bg(t.ansi2);
     const localControl = hasWsl
       ? h_flex()
           .gap(8)
           .items_center()
           .child(this.wslButton(t))
-          .when(pendingRestart, (el) => el.child(restartBtn))
+          .when(pendingRestart, (el) => el.child(this.button(t, "st-wsl-restart", "Restart", () => run("app.restart"))))
           .when(connected, (el) => el.child(statusDot))
       : statusDot;
     const allMachines = this.machineList ?? [];

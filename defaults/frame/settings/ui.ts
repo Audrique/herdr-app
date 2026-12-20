@@ -1,5 +1,6 @@
 import type { Context, Element, Color } from "gpui-kit";
-import type { Theme, Click } from "../../frontend.js";
+import type { ControlAction as Click } from "./dialog-keys.js";
+import type { Theme } from "../../frontend.js";
 import type Settings from "./main.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -254,7 +255,7 @@ export const ui = {
           .hover((s) =>
             primary || confirm ? s.opacity(0.88) : s.bg(danger ? (`${t.blocked}16` as Color) : t.controlHover),
           )
-          .on_click(onClick!),
+          .map(this.keys.control(id, onClick!)),
       )
       .when(!onClick, (el) => el.opacity(0.6))
       .child(label);
@@ -277,7 +278,7 @@ export const ui = {
         .text_size(15)
         .text_color(t.dim)
         .hover((s) => s.bg(t.controlHover).text_color(t.foreground))
-        .on_click(action)
+        .map(this.keys.control(`${id}-${key}`, action))
         .child(label);
     return h_flex()
       .items_center()
@@ -315,7 +316,7 @@ export const ui = {
       .when(Boolean(onClick), (el) =>
         el
           .cursor_pointer()
-          .on_click(onClick!)
+          .map(this.keys.control(id, onClick!))
           .when(!on, (track) => track.hover((s) => s.bg(t.switchOffHover))),
       )
       .when(!onClick, (el) => el.opacity(0.55))
@@ -357,7 +358,7 @@ export const ui = {
             .cursor_pointer()
             .when(selected, (el) => el.bg(t.control).border_1().border_color(t.border))
             .hover((s) => s.bg(t.controlHover).text_color(t.foreground))
-            .on_click((_e, cx) => select(value, cx))
+            .map(this.keys.control(`${id}-${label}`, (_e, cx) => select(value, cx)))
             .child(label);
         }),
       );

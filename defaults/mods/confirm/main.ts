@@ -42,7 +42,7 @@ export default class Confirm extends View {
         .hover((s) => s.opacity(0.88))
         .on_click(onClick)
         .child(label);
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("confirm"), {
         rows: [["no", "yes"]],
         activate: (field) => (field === "yes" ? this.yes() : cancel()),
@@ -65,8 +65,7 @@ export default class Confirm extends View {
               .font_semibold()
               .text_color(t.foreground)
               .child(p.title ?? "Are you sure?"),
-          )
-          .child(div().text_size(11).text_color(t.accent).child(this.keys.hint())),
+          ),
       )
       .child(
         div()
@@ -84,5 +83,6 @@ export default class Confirm extends View {
           .child(button("no", "Cancel", t.raised, t.foreground, cancel))
           .child(button("yes", "Confirm", t.solid, t.solid_foreground, () => this.yes())),
       );
+    return this.keys.frame(body, { fill: true, label: "h/l  Move · Enter  Select · Esc  Cancel" });
   }
 }

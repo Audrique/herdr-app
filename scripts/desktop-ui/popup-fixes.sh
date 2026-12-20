@@ -65,26 +65,24 @@ test_popup_fixes() {
   await grep -qx marker "$HOME/popup.input"
 
   # Crop out the underlying tab and pane outlines and the main mode bar.
-  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
+  python3 - "$evidence" "$root/outline-colors.json" "$helpers" <<'PY'
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 root = Path(sys.argv[1])
 colors = json.loads(Path(sys.argv[2]).read_text())
 
 
+sys.path.insert(0, sys.argv[3])
+from dialog_pixels import selection
+
+
 def outline(name, mode="whistle"):
-    crop, span = ("208x310+300+34", 175) if name.startswith("overflow") else ("620x230+90+50", 440)
+    overflow = name.startswith("overflow")
+    crop, span = ("208x355+300+34", 175) if overflow else ("620x438+90+50", 440)
     rgb = bytes.fromhex(colors[mode].lstrip("#"))
-    raw = subprocess.check_output(["magick", str(root / (name + ".png")), "-crop", crop, "-depth", "8", "rgb:-"])
-    stride = int(crop.split("x")[0]) * 3
-    lines = [raw[i:i+stride] for i in range(0, len(raw), stride)]
-    edges = [i for i, line in enumerate(lines) if rgb * span in line]
-    assert len(edges) >= 4 and edges[-1] - edges[0] >= 24, (name, edges)
-    assert sum(line.count(rgb) >= 20 for line in lines[:edges[0]]) >= 12, (name, "missing badge")
-    return edges[0]
+    return selection(root / (name + ".png"), crop, rgb, 208 if overflow else 610, span)
 
 
 earlier = outline("picker-earlier")

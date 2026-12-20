@@ -68,6 +68,10 @@ export default class History extends View {
     const onKey = (key: string | undefined, cx: Context) => {
       if (key === "next" || key === "previous") {
         this.switchTo(showingClosed ? "actions" : "closed", cx);
+      } else if (key === "right" && !showingClosed) {
+        this.switchTo("closed", cx);
+      } else if (key === "left" && showingClosed && !this.choice) {
+        this.switchTo("actions", cx);
       } else if (key === "enter") {
         if (!selected) closeOverlay(overlay);
         else if (showingClosed) options[this.choice].click();
@@ -160,7 +164,7 @@ export default class History extends View {
       hint = selected ? `Enter: ${(selected as Action).action} · ${(selected as Action).title}` : "No undo available";
     }
     // Outside Whistle, reserve Tab here too so ShellRoot doesn't move focus out of the dialog.
-    return this.keys
+    const body = this.keys
       .bind(v_flex().id("history"), onKey)
       .when(!managed(), (el) =>
         el.key_context("WhistleDialog").on_action("dialog.next", switchTab).on_action("dialog.previous", switchTab),
@@ -180,7 +184,6 @@ export default class History extends View {
           .child(tab("actions", "Recent actions"))
           .child(tab("closed", "Recently Closed"))
           .child(div().flex_1().min_w(0).truncate().text_size(12).child("Tab to switch"))
-          .child(this.keys.hint(""))
           .child(
             div()
               .id("dismiss")
@@ -213,5 +216,6 @@ export default class History extends View {
           ),
       )
       .child(div().truncate().text_size(12).child(hint));
+    return this.keys.frame(body, { fill: true });
   }
 }

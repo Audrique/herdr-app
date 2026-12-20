@@ -246,7 +246,8 @@ input still work.
 
 ### Dialog keys
 
-Read the badge **inside** the popup. The main bar shows where you'll return.
+Read the mode bar at the **bottom of the popup**. It stays below the choices
+while they scroll. The main bar shows where you'll return.
 A green **TYPE** outline marks the input. In **WHISTLE**, a blue outline marks
 the selected row or control. If filtering leaves no matches, the outline stays
 on the filter; **i** lets you edit it again. A menu or confirmation with no
@@ -268,6 +269,12 @@ view and mode.
   Save. **l** on a text field does not edit it. Use **Enter** to activate the
   outlined choice. **Esc** closes a rename prompt; in the Space and session
   forms it first leaves text input or backs out of an open list.
+- In Settings, **j/k** choose a section. Press **l** to move into its controls,
+  **j/k** to move between them, **Enter** to activate and **h** to return to the
+  sidebar. In Add a machine, **l** moves to Over SSH and **h** returns to
+  Your herd from the first SSH column. Use **Ctrl+Space** first when typing.
+- In History, **l** moves from Recent actions to Recently Closed. **h/l** move
+  between actions on a closed entry. From Reopen, **h** returns to Recent actions.
 - In confirmations, **Enter** still confirms by default. **h Enter** cancels.
   The Worktrunk approval screen starts on Back; **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,

@@ -412,10 +412,9 @@ export default class Tabs extends View {
           .justify_between()
           .text_size(11)
           .text_color(t.dim)
-          .child("More tabs")
-          .child(menu.keys.hint("")),
+          .child("More tabs"),
       );
-    // Keep the badge fixed and the tab indices relative to the list.
+    // Keep the tab indices relative to the scrollable list.
     const list = v_flex()
       .id("hidden-tab-list")
       .min_h(0)
@@ -460,7 +459,7 @@ export default class Tabs extends View {
             );
         }),
       );
-    return root.child(list);
+    return menu.keys.frame(root.child(list), { label: "j/k  Move · Enter  Select" });
   }
 
   render(cx: Context) {
@@ -705,7 +704,7 @@ export default class Tabs extends View {
                 mod: "sheet-tabs",
                 kind: "popup",
                 width: 220,
-                height: 320,
+                height: 342,
                 props: { hidden },
               }),
             )

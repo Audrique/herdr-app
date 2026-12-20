@@ -250,6 +250,7 @@ function herdSetup(
       {},
       {
         get: (_, method) => {
+          if (method === "map") return (transform: (el: unknown) => unknown) => transform(el);
           if (method === "id")
             return (value: string) => {
               id = value;
@@ -318,6 +319,10 @@ function herdSetup(
     (command: string, args: unknown) => returned.push([command, args]),
   );
   const view = new MachineAdd();
+  view.keys = {
+    registerInputs() {},
+    control: (_id: string, action: unknown) => (el: any) => el.on_click(action),
+  };
   view.herd = new HerdAdd(view, {}, cx);
   async function settled() {
     while (tasks.length) await Promise.all(tasks.splice(0));

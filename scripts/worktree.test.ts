@@ -65,7 +65,7 @@ function harness(
       get typing() {
         return this.field === "name";
       }
-      hint(fallback: string) {
+      frame(fallback: unknown) {
         return fallback;
       }
       bind(root: any, onKey: Function) {

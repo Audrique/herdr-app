@@ -213,7 +213,7 @@ export default class Agents extends View {
       setShared("agents.sort", id);
       closeOverlay(props().overlay);
     };
-    return this.keys
+    const body = this.keys
       .popup(v_flex().id("sort-menu"), {
         list: {
           count: SORTS.length,
@@ -236,8 +236,7 @@ export default class Agents extends View {
           .justify_between()
           .text_size(11)
           .text_color(t.dim)
-          .child("Sort agents")
-          .child(this.keys.hint("")),
+          .child("Sort agents"),
       )
       .children(
         SORTS.map((s) =>
@@ -259,6 +258,7 @@ export default class Agents extends View {
             ),
         ),
       );
+    return this.keys.frame(body, { label: "j/k  Move · Enter  Select" });
   }
 
   openHelper(terminal: string) {

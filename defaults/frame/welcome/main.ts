@@ -1,5 +1,6 @@
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
+import { dialogKey, withDialogBar } from "./dialog-keys.js";
 import type { Context, AsyncContext, FocusHandle } from "gpui-kit";
 import type { Theme, LayoutNode, Click } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
@@ -758,128 +759,127 @@ export default class Welcome extends View {
               .bg(p === this.page ? t.foreground : t.input),
           ),
       );
-    return (
-      v_flex()
-        .id("welcome")
-        .track_focus(this.handle)
-        .size_full()
-        .bg(t.popover)
-        .on_key_down((e, cx) => {
-          const k = e.key;
-          const m = e.modifiers;
-          if (k === "escape") return this.done("skipped");
-          if (m.control || m.alt || m.platform) return;
-          if (k === "enter" || k === "right") {
-            if (this.page === PAGES) return k === "enter" ? this.start() : undefined;
-            go(this.page + 1, cx);
-          } else if (k === "left") go(this.page - 1, cx);
-          else return;
-          cx.stop_propagation();
-        })
-        .child(
-          h_flex()
-            .flex_none()
-            .h(52)
-            // Only the header drags the window, and only it shows the grab hand.
-            .cursor_grab()
-            .pl(20)
-            .pr(12)
-            .gap(10)
-            .items_center()
-            .border_b(1)
-            .border_color(t.border)
-            .child(image("frame/welcome/herdr.png").w(24).h(24).rounded(6).flex_none())
-            .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Welcome to Herdr"))
-            .child(
-              div()
-                .px(6)
-                .py(0.5)
-                .rounded(5)
-                .border_1()
-                .border_color(t.input)
-                .text_color(t.muted)
-                .text_size(10.5)
-                .font_semibold()
-                .child("BETA"),
-            )
-            .child(div().flex_1())
-            .child(div().text_size(11.5).text_color(t.dim).child("Drag to move"))
-            .child(
-              div()
-                .id("w-close")
-                .w(26)
-                .h(26)
-                .rounded(7)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(t.muted)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .on_click(() => this.done("skipped"))
-                .child(svg(W("x")).size(14)),
-            ),
-        )
-        // A bar that always shows: a page taller than the window should look it.
-        .child(
-          div()
-            .relative()
-            .flex_1()
-            .min_h(0)
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .child(
-              div()
-                .id("w-body")
-                .size_full()
-                .overflow_y_scroll()
-                // Padding inside, not on the scroll area: there it counts as
-                // content and a page that fits still shows a bar.
-                .child(
-                  div()
-                    .px(22)
-                    .pt(22)
-                    .pb(20)
-                    .child([this.pageOne, this.pageTwo, this.pageThree, this.pageFour][this.page - 1].call(this, t)),
+    const body = v_flex()
+      .id("welcome")
+      .track_focus(this.handle)
+      .size_full()
+      .bg(t.popover)
+      .on_key_down((e, cx) => {
+        const k = dialogKey(e);
+        const m = e.modifiers;
+        if (k === "escape") return this.done("skipped");
+        if (m.control || m.alt || m.platform) return;
+        if (k === "enter" || k === "right") {
+          if (this.page === PAGES) return k === "enter" ? this.start() : undefined;
+          go(this.page + 1, cx);
+        } else if (k === "left") go(this.page - 1, cx);
+        else return;
+        cx.stop_propagation();
+      })
+      .child(
+        h_flex()
+          .flex_none()
+          .h(52)
+          // Only the header drags the window, and only it shows the grab hand.
+          .cursor_grab()
+          .pl(20)
+          .pr(12)
+          .gap(10)
+          .items_center()
+          .border_b(1)
+          .border_color(t.border)
+          .child(image("frame/welcome/herdr.png").w(24).h(24).rounded(6).flex_none())
+          .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Welcome to Herdr"))
+          .child(
+            div()
+              .px(6)
+              .py(0.5)
+              .rounded(5)
+              .border_1()
+              .border_color(t.input)
+              .text_color(t.muted)
+              .text_size(10.5)
+              .font_semibold()
+              .child("BETA"),
+          )
+          .child(div().flex_1())
+          .child(div().text_size(11.5).text_color(t.dim).child("Drag to move"))
+          .child(
+            div()
+              .id("w-close")
+              .w(26)
+              .h(26)
+              .rounded(7)
+              .flex()
+              .items_center()
+              .justify_center()
+              .text_color(t.muted)
+              .cursor_pointer()
+              .hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .on_click(() => this.done("skipped"))
+              .child(svg(W("x")).size(14)),
+          ),
+      )
+      // A bar that always shows: a page taller than the window should look it.
+      .child(
+        div()
+          .relative()
+          .flex_1()
+          .min_h(0)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .child(
+            div()
+              .id("w-body")
+              .size_full()
+              .overflow_y_scroll()
+              // Padding inside, not on the scroll area: there it counts as
+              // content and a page that fits still shows a bar.
+              .child(
+                div()
+                  .px(22)
+                  .pt(22)
+                  .pb(20)
+                  .child([this.pageOne, this.pageTwo, this.pageThree, this.pageFour][this.page - 1].call(this, t)),
+              ),
+          )
+          .child(Scrollbar.vertical("w-body").mode("always").absolute().inset_0()),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .px(16)
+          .py(12)
+          .gap(6)
+          .items_center()
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .border_t(1)
+          .border_color(t.border)
+          .child(div().pl(6).child(dots))
+          .child(div().flex_1())
+          .when(this.page > 1, (el) =>
+            el.child(this.button(t, "w-back", "Back", false, (_e, cx) => go(this.page - 1, cx))),
+          )
+          .child(
+            this.page < PAGES
+              ? this.button(
+                  t,
+                  "w-next",
+                  this.page === 2 && !this.machines.length ? "Not now" : "Next",
+                  true,
+                  (_e, cx) => go(this.page + 1, cx),
+                  "arrow-right",
+                )
+              : this.button(
+                  t,
+                  "w-start",
+                  spaces().length ? "Done" : "Open a session",
+                  true,
+                  () => this.start(),
+                  "arrow-right",
                 ),
-            )
-            .child(Scrollbar.vertical("w-body").mode("always").absolute().inset_0()),
-        )
-        .child(
-          h_flex()
-            .flex_none()
-            .px(16)
-            .py(12)
-            .gap(6)
-            .items_center()
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .border_t(1)
-            .border_color(t.border)
-            .child(div().pl(6).child(dots))
-            .child(div().flex_1())
-            .when(this.page > 1, (el) =>
-              el.child(this.button(t, "w-back", "Back", false, (_e, cx) => go(this.page - 1, cx))),
-            )
-            .child(
-              this.page < PAGES
-                ? this.button(
-                    t,
-                    "w-next",
-                    this.page === 2 && !this.machines.length ? "Not now" : "Next",
-                    true,
-                    (_e, cx) => go(this.page + 1, cx),
-                    "arrow-right",
-                  )
-                : this.button(
-                    t,
-                    "w-start",
-                    spaces().length ? "Done" : "Open a session",
-                    true,
-                    () => this.start(),
-                    "arrow-right",
-                  ),
-            ),
-        )
-    );
+          ),
+      );
+    return withDialogBar(body, { fill: true, label: "h/l  Page · Enter  Continue · Esc  Skip" });
   }
 }

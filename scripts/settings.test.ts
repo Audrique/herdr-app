@@ -59,6 +59,7 @@ type Rendered = {
   items: (Rendered | string)[];
   id?: string;
   click?: (event: unknown, cx: unknown) => void;
+  key?: (event: unknown, cx: unknown) => void;
 };
 
 function recordElement() {
@@ -83,9 +84,15 @@ function recordElement() {
           node.items.push(...items);
           return proxy;
         };
+      if (method === "map") return (transform: (el: Rendered) => Rendered) => transform(proxy);
       if (method === "when")
         return (yes: boolean, build: (el: Rendered) => void) => {
           if (yes) build(proxy);
+          return proxy;
+        };
+      if (method === "on_key_down")
+        return (action: Rendered["key"]) => {
+          node.key = action;
           return proxy;
         };
       if (method === "on_click")
@@ -116,6 +123,8 @@ function activeLayout(tree: Rendered, name: string) {
 }
 
 let record = false;
+let whistle = false;
+const sounds: string[] = [];
 let platform = "linux";
 let herdEnabled = true;
 const overlayChanges: unknown[][] = [];
@@ -148,7 +157,7 @@ mock.module("herdr", () => ({
   fonts: () => [],
   settings: () => ({ zoom: 1 }),
   telemetry: () => ({}),
-  playSound: () => {},
+  playSound: (name: string) => sounds.push(name),
   props: () => ({ overlay: "settings" }),
   closeOverlay: (id: string) => overlayChanges.push(["close", id]),
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
@@ -168,7 +177,12 @@ mock.module("herdr", () => ({
   },
   layoutOptions: () => ({}),
   unavailableLayoutOptions: () => unavailable,
-  shared: (key: string) => (key === "herd.enabled" ? herdEnabled : shown.name),
+  shared: (key: string) => {
+    if (key === "herd.enabled") return herdEnabled;
+    if (key === "whistle") return { sticky: whistle, enabled: true };
+    if (key === "layout" && whistle) return "main";
+    return shown.name;
+  },
   home: () => "/home",
   appHome: () => "/home",
   setShared: () => {},
@@ -780,6 +794,51 @@ test("Add a machine closes Settings before opening the settings hand-off", () =>
       ],
     ]);
   } finally {
+    Object.assign(globalThis, { window: previous });
+  }
+});
+
+test("Settings keeps the mode below both panes, l enters the controls and h returns to the sections", async () => {
+  const view = new Settings();
+  const previous = globalThis.window;
+  Object.assign(globalThis, { window: { viewport_size: () => ({ width: 1180, height: 820 }) } });
+  view.stack = [];
+  view.section = "alerts";
+  view.handle = view.keys.handle;
+  const cx = { notify() {}, stop_propagation() {} };
+  record = true;
+  whistle = true;
+  sounds.length = 0;
+  try {
+    resetDisk("{}");
+    await view.load();
+    const render = () => {
+      const tree = view.render(cx) as unknown as Rendered;
+      expect((tree.items[0] as Rendered).id).toBe("settings");
+      expect(control(tree.items[0], "whistle-ui-mode")).toBeUndefined();
+      expect(control(tree.items.at(-1)!, "whistle-ui-mode")?.items).toEqual(["WHISTLE"]);
+      return control(tree, "settings")!.key!;
+    };
+    const press = (key: string) => render()({ key, modifiers: {} }, cx);
+    press("l");
+    expect(view.keys.field).toBe("st-sounds");
+    press("j");
+    expect(view.keys.field).toBe("st-play-blocked");
+    press("enter");
+    expect(sounds).toEqual(["blocked"]);
+    press("k");
+    expect(view.keys.field).toBe("st-sounds");
+    press("h");
+    expect(view.keys.field).toBe("section");
+    expect(view.section).toBe("alerts");
+    press("right");
+    expect(view.keys.field).toBe("st-sounds");
+    press("left");
+    expect(view.keys.field).toBe("section");
+    expect(disk.writes).toBe(0);
+  } finally {
+    record = false;
+    whistle = false;
     Object.assign(globalThis, { window: previous });
   }
 });
