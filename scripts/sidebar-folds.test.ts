@@ -61,6 +61,35 @@ function store() {
   return { data, shared, setShared };
 }
 
+test("the sidebar and tab strip restore the same width after an upgrade", () => {
+  const state = store();
+  state.setShared("layout", "win98");
+  state.setShared("sidebar.width", 390);
+  const sidebar = { id: "sidebar", size: { px: 44 } };
+  const controls = () =>
+    load(frontend("shared/sidebar.ts"), "toggleSidebar", {
+      ...state,
+      layout: () => sidebar,
+      window: () => ({ platform: "linux" }),
+      run(command: string, args: { id: string; px: number }) {
+        expect(command).toBe("layout.resize");
+        expect(args.id).toBe("sidebar");
+        sidebar.size.px = args.px;
+      },
+    });
+  const fromTabs = controls();
+  const fromSidebar = controls();
+  fromTabs.toggleSidebar();
+  expect(sidebar.size.px).toBe(390);
+  sidebar.size.px = 312;
+  fromSidebar.toggleSidebar();
+  expect(sidebar.size.px).toBe(44);
+  expect(state.shared('["sidebar.width","main"]')).toBe(312);
+  expect(state.shared('["sidebar.width","win98"]')).toBeUndefined();
+  fromTabs.toggleSidebar();
+  expect(sidebar.size.px).toBe(312);
+});
+
 test("only saved Spaces show a folder beside the disclosure chevron in both sidebar widths", () => {
   const { projectHeader, groupSessions } = load(projects, "projectHeader, groupSessions", {
     ...store(),

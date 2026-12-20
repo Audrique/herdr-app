@@ -443,7 +443,7 @@ export default class Tabs extends View {
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
       w = window();
-    rememberWidth(root, sidebar);
+    rememberWidth(sidebar);
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
     const leftMargin = findNode(root, "sheet-left-margin");
     if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))

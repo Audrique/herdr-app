@@ -378,7 +378,7 @@ export default class SheetSide extends View {
     const node = findNode(root, SIDEBAR.id);
     const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
     const narrow = !expanded(width);
-    if (this.part === "top") rememberWidth(root, node);
+    if (this.part === "top") rememberWidth(node);
     switch (this.part) {
       case "top":
         return this.top(t, narrow, window()?.platform === "macos");

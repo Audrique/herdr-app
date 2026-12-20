@@ -414,13 +414,6 @@ impl Node {
         dependencies
     }
 
-    pub(crate) fn required_option_mods(&self) -> impl Iterator<Item = &str> {
-        self.mod_dependencies()
-            .into_iter()
-            .filter(|dep| !dep.optional)
-            .map(|dep| dep.name)
-    }
-
     pub(crate) fn project_options(
         &self,
         authored: &Node,
@@ -801,7 +794,12 @@ mod tests {
             json!({"content":{"mod":"pane-header"}});
         let authored: Node = serde_json::from_value(source).unwrap();
         assert_eq!(
-            authored.required_option_mods().collect::<Vec<_>>(),
+            authored
+                .mod_dependencies()
+                .into_iter()
+                .filter(|dep| !dep.optional)
+                .map(|dep| dep.name)
+                .collect::<Vec<_>>(),
             vec!["pane-header"]
         );
     }

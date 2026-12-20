@@ -354,12 +354,6 @@ pub enum Titlebar {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ClonedFrom {
-    pub name: String,
-    pub version: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Corners {
     #[serde(deserialize_with = "corner_radii")]
     pub radii: [f32; 4],
@@ -536,8 +530,6 @@ fn read_options<'de, D: serde::Deserializer<'de>>(
 pub struct Node {
     #[serde(default)]
     pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cloned_from: Option<ClonedFrom>,
     #[serde(
         default,
         deserialize_with = "read_options",
@@ -653,7 +645,6 @@ impl Node {
     pub fn new(id: impl Into<String>, kind: Kind) -> Node {
         Node {
             id: id.into(),
-            cloned_from: None,
             options: None,
             kind,
             size: None,

@@ -1,29 +1,26 @@
-import type { LayoutNode } from "../../frontend.js";
+import type { LayoutNode } from "../frontend.js";
 import { layout, run, setShared, shared, window } from "herdr";
 
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = (width: unknown): width is number => typeof width === "number" && width >= 160;
-export const railWidth = () => (window()?.platform === "macos" ? 76 : 44);
-export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
-export const resizeSidebar = (px: number) => run("layout.resize", { ...SIDEBAR, px });
+const railWidth = () => (window()?.platform === "macos" ? 76 : 44);
+// Keep the width stored by the original main layout.
+const widthKey = JSON.stringify(["sidebar.width", "main"]);
+const resizeSidebar = (px: number) => run("layout.resize", { ...SIDEBAR, px });
 // A hidden sidebar leaves the sheet at the window's edge, so a margin takes its place.
 // Both changes go out together: one resize for the terminals, not two.
 const MARGIN = { id: "sheet-left-margin" };
-export const showSidebar = () => {
+const showSidebar = () => {
   run("layout.show", SIDEBAR);
   run("layout.hide", MARGIN);
 };
 
-export function rememberWidth(root: LayoutNode, sidebar: LayoutNode | null) {
+export function rememberWidth(sidebar: LayoutNode | null) {
   if (!sidebar || (!sidebar.hidden && expanded(sidebar.size?.px))) return;
-  const key = sidebarWidthKey();
-  if (expanded(shared(key))) return;
-  const source = root?.cloned_from?.name;
-  const inherited = [sidebar.size?.px, source ? shared(sidebarWidthKey(source)) : null, shared("sidebar.width")].find(
-    expanded,
-  );
-  if (inherited !== undefined) setShared(key, inherited);
+  if (expanded(shared(widthKey))) return;
+  const inherited = [sidebar.size?.px, shared("sidebar.width")].find(expanded);
+  if (inherited !== undefined) setShared(widthKey, inherited);
 }
 
 export function findNode(node: LayoutNode, id: string): LayoutNode | null {
@@ -41,12 +38,12 @@ export function toggleSidebar() {
   if (!sidebar) return;
   const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
   if (sidebar.hidden || !expanded(width)) {
-    rememberWidth(root, sidebar);
-    const remembered = shared(sidebarWidthKey());
+    rememberWidth(sidebar);
+    const remembered = shared(widthKey);
     resizeSidebar(expanded(width) ? width : expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
     if (sidebar.hidden) showSidebar();
     return;
   }
-  setShared(sidebarWidthKey(), width);
+  setShared(widthKey, width);
   resizeSidebar(railWidth());
 }

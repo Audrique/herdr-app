@@ -28,7 +28,6 @@ export interface LayoutNode {
   traffic_lights?: number[];
   font_size?: number;
   background?: Color | { image: string; fit: string };
-  cloned_from?: { name: string };
   children?: LayoutNode[];
   size?: { px?: number; weight?: number };
   content?: {
