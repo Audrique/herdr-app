@@ -43,8 +43,8 @@ GH
   field tasks
   click 1020 222
   typing tasks
-  key ctrl+shift+p
-  opened frame-palette
+  action mod.open --name picker >/dev/null
+  opened picker
   key Escape
   closed
   typing tasks

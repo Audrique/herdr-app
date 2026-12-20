@@ -1,11 +1,12 @@
 // Add a device to your herd or connect a machine over SSH.
-import type { Context, AsyncContext, Color } from "gpui-kit";
+import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
 import { View, div, svg } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { hc, exec, home, readTextFile, shared, theme, props, closeOverlay, run } from "herdr";
+import { surfaces } from "./surfaces.js";
 import { HerdAdd } from "./herd.js";
 
 interface Host {
@@ -77,71 +78,6 @@ async function parseConfig(text: string | null, hosts: Host[] = [], depth = 0): 
     else if (cur && key === "user") cur.user = value;
   }
   return hosts;
-}
-
-function rgb(hex: Color) {
-  const value = hex.slice(1, 7);
-  return [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
-}
-
-function mix(from: Color, to: Color, amount: number) {
-  const end = rgb(to);
-  return ("#" +
-    rgb(from)
-      .map((value, i) =>
-        Math.round(value + (end[i] - value) * amount)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")) as Color;
-}
-
-function luminance(color: Color) {
-  const [r, g, b] = rgb(color).map((value) => {
-    const channel = value / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: number, b: number) {
-  const light = Math.max(a, b);
-  const dark = Math.min(a, b);
-  return (light + 0.05) / (dark + 0.05);
-}
-
-// Keep the surface and text colors in sync with Settings, which loads separately.
-export function surfaces(t: Theme) {
-  // Some layouts use a terminal background that cannot carry chrome text.
-  const foregroundLuminance = luminance(t.foreground);
-  const base =
-    [t.background, t.popover, t.surface].find(
-      (color) => color && contrast(foregroundLuminance, luminance(color)) >= 4.5,
-    ) ?? t.background;
-  const dark = luminance(base) < 0.179;
-  const tintInk = contrast(foregroundLuminance, luminance(base)) >= 4.5 ? t.foreground : dark ? "#ffffff" : "#000000";
-  const tint = (amount: number) => mix(base, tintInk, amount);
-  const canvas = dark ? base : tint(0.033);
-  const card = dark ? tint(0.055) : base;
-  const canvasLuminance = luminance(canvas);
-  const cardLuminance = luminance(card);
-  const ink = cardLuminance < 0.179 ? "#ffffff" : "#000000";
-  const readable = (color: Color) => {
-    if (!color) return ink;
-    for (let step = 0; step < 10; step++) {
-      const candidate = step === 0 ? color : mix(color, ink, step / 10);
-      const light = luminance(candidate);
-      if (contrast(light, canvasLuminance) >= 4.5 && contrast(light, cardLuminance) >= 4.5) return candidate;
-    }
-    return ink;
-  };
-  const foreground = readable(t.foreground);
-  const muted = readable(t.muted);
-  const dim = readable(tint(dark ? 0.55 : 0.61));
-  const danger = readable(t.blocked);
-  const control = tint(dark ? 0.11 : 0.055);
-  const controlHover = tint(dark ? 0.17 : 0.095);
-  return { canvas, card, control, controlHover, foreground, muted, dim, danger };
 }
 
 const herdEnabled = () => Boolean(shared("herd.enabled"));
@@ -720,7 +656,7 @@ export default class MachineAdd extends View {
 
   render() {
     const colors = theme();
-    const t: Theme = { ...colors, ...surfaces(colors) };
+    const t: Theme = { ...colors, ...surfaces };
     const title = this.tab === "ssh" ? "Add a machine" : (this.herd?.title ?? "Add a machine");
     const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.isAdded(h.alias)) : [];
     if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field))

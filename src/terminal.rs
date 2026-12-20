@@ -5840,7 +5840,7 @@ mod tests {
         }
 
         let menu_action = |title: &str| {
-            crate::macos::menus(&[], None)
+            crate::macos::menus()
                 .into_iter()
                 .find(|menu| menu.name == "Edit")
                 .unwrap()

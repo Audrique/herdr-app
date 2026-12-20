@@ -88,13 +88,10 @@ test_outline() {
   shot anchor-hidden
 
   # Without the outline option, a layout retains the ordinary focus ring.
-  action layout.clone --name main --as native-focus >/dev/null
-  await status '.layout == "native-focus" and .errors == []'
-  layout="$HERDR_APP_HOME/layouts/native-focus.json"
+  local layout="$HERDR_APP_HOME/layouts/main.json"
   jq 'del((.. | objects | select(.id? == "main" and .content.tab? == "active").content.pane).selection_outline)' \
     "$layout" > "$TMPDIR/layout.json"
   mv "$TMPDIR/layout.json" "$layout"
-  action layout.switch --name native-focus >/dev/null
   action layout.show --id whistle-anchor >/dev/null
   await shared_state '.whistle.mode == "type" and .whistle.inert == null'
   action pane.focus --pane "$right" >/dev/null

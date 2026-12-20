@@ -64,9 +64,8 @@ fn walk(dir: &Path, base: &Path, root: &Path, out: &mut Vec<String>) {
             if path.ends_with(".d.ts") || path.ends_with(".d.mts") {
                 continue;
             }
-            // Offline Win98 art generators are shipped unchanged as assets.
             let output = match p.extension().and_then(|ext| ext.to_str()) {
-                Some("ts") if !path.starts_with("defaults/mods/win98/art/") => Some("js"),
+                Some("ts") => Some("js"),
                 Some("mts") => Some("mjs"),
                 _ => None,
             };
@@ -124,16 +123,14 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
             for panel in ["tasks", "automations"] {
                 alias(panel, "panel.js", "shared/automations/panel.js");
             }
-            for panel in ["files", "changes", "prs", "tasks", "automations"] {
+            for panel in ["prs", "tasks", "automations"] {
                 alias(panel, "utility.js", "shared/utility.js");
             }
             &[
                 "agents",
                 "automations",
                 "tasks",
-                "changes",
                 "confirm",
-                "files",
                 "help",
                 "machine-add",
                 "menu",
@@ -146,9 +143,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
                 "worktree",
             ]
         }
-        "defaults/frame" => &[
-            "feedback", "history", "palette", "settings", "welcome", "whatsnew",
-        ],
+        "defaults/frame" => &["history", "settings", "welcome"],
         "defaults/addons" => &[
             "nix-browser",
             "nix-whistle-ui",
@@ -162,6 +157,9 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     for &dir in dialogs {
         alias(dir, "field-outline.js", "shared/field-outline.js");
         alias(dir, "dialog-keys.js", "shared/dialog-keys.js");
+        if matches!(dir, "settings" | "machine-add") {
+            alias(dir, "surfaces.js", "shared/surfaces.js");
+        }
         if dir == "nix-browser" {
             alias(dir, "utility.js", "shared/utility.js");
         }

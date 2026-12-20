@@ -39,7 +39,7 @@ Herdr appears in the Start menu. The installer adds `%LOCALAPPDATA%\Programs\her
 
 The shell and PowerShell installers download and run code. Read the [shell installer](distribution/install.sh) or [PowerShell installer](distribution/install.ps1) first if you prefer.
 They also install [herdr-core](https://github.com/herdrdev/herdr-core) if it is missing.
-The app can help install or update a core it cannot use.
+If Core is missing, choose an existing binary or explicitly request installation.
 
 On Windows, uninstall Herdr from **Settings → Apps → Installed apps**.
 Your settings, mods, and herdr-core are kept (to remove herdr-core too, close your terminals and delete `%LOCALAPPDATA%\Programs\herdr-core`).
@@ -77,19 +77,36 @@ Spaces on that machine run their terminals there, not on your computer.
 Each machine keeps its spaces, tabs and splits in its core. Connected screens share that structure and the live terminals, but keep their own focus and zoom.
 Remote work keeps running when your local window closes or your laptop sleeps, as long as the remote machine and core stay up.
 
-## Make it yours
+## Workspace and keys
 
-Open the command palette to find an action by name, or open Settings to change fonts, colors, sounds and other preferences.
-Settings > Look also adjusts terminal line height, cell width and scroll speed. All default to 100%; layouts can override them with `terminal_line_height` (0.8–2), `terminal_cell_width` (0.8–2) and `terminal_scroll_speed` (0.1–5).
-The built-in layouts include Herdr, Terminals and Herdr 98.
-A **layout** arranges the window. **Mods** draw its panels, menus and dialogs.
-[TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for this fork's frontend. Herdr installs compiled JavaScript, so personal mods and hot reload still use `.js` files.
+The fork ships one dark workspace. Open **Settings** for Alerts and machine
+connections. Press **Ctrl+Space** to enter Whistle, then **l** to move from
+the Settings sidebar into its controls and **h** to return. Press **:** in
+Whistle for the tab and space picker. Terminal find uses **Ctrl+Shift+F**
+(**Cmd+F** on macOS).
 
-Duplicate a shipped layout or mod before changing its structure or code. Your copies stay yours; Herdr updates the shipped ones on start.
-Save a personal layout, mod or key file and the window reloads it.
-A broken edit keeps the last good version and reports the error.
+The shipped global key map is empty. The Whistle mode switch, navigation,
+clipboard and terminal editing bindings still work. **Ctrl+Shift+T** no longer
+opens a tab. Existing personal bindings are preserved. See the
+[key file guide](defaults/AGENTS.md#keys-keysjson).
 
-Ctrl+Shift+P shows every command and its key (Cmd+Shift+P on macOS). Change any key in `keys.json`; see [the keys section](defaults/AGENTS.md#keys-keysjson) of the mod guide for the format, including JSON objects for named, typed command arguments.
+Set terminal preferences in `settings.json` in the
+[app home](docs/security.md#what-stays-on-disk). Merge the fields you need
+into your existing file. For example, to use a locally installed terminal font
+at 15 px, set
+
+```json
+{
+  "font": "JetBrains Mono",
+  "font_size": 15,
+  "terminal_line_height": 1.0,
+  "terminal_cell_width": 1.0,
+  "terminal_scroll_speed": 1.0
+}
+```
+
+[TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for this fork's frontend.
+Herdr installs compiled JavaScript. Personal mods and hot reload still use `.js` files.
 
 On macOS, Cmd+A selects the terminal's whole screen and scrollback, ready for Cmd+C.
 In vim and other alternate-screen apps, it selects only that screen.
@@ -97,16 +114,13 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 [Layouts and mods](docs/mods.md) · [Commands](docs/commands.md)
 
-## Updates and privacy
+## Network access
 
-Settings → Updates lets you choose Automatic, Notify only, or Off. Automatic checks hourly, downloads updates, and applies them on quit or restart. Notify only checks hourly and lets you choose when to download and restart. Off checks only when you click Check now. Your terminals keep running through an update.
-Package managers can set `HERDR_APP_NO_UPDATE=1` to disable in-app updates.
-On macOS, Finder and Dock launches don’t inherit shell environment variables. Set `"updates": "off"` in `settings.json` to turn off automatic updates for GUI installs, including Homebrew casks.
-What's New opens after select updates and is available from the command palette.
-Builds from source do not update themselves.
-
-Usage telemetry is on by default in releases. Turn it off in Settings → Privacy.
-Mods are trusted code, not sandboxed extensions. Read [security and privacy](docs/security.md) before installing someone else's mod.
+This fork has no usage reporting, feedback uploads or in-app update checks.
+You manage upgrades through your build or package manager. Work you request,
+such as SSH connections, browser navigation and enabled GitHub automations,
+can still use the network. Read [security and privacy](docs/security.md)
+before installing mods or enabling integrations.
 
 ## For agents
 

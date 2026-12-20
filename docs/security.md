@@ -21,7 +21,8 @@ The default app home is `~/.config/herdr-app`, including on macOS and Windows (u
 `XDG_CONFIG_HOME` changes the config root. `HERDR_APP_HOME` selects an app home directly and takes precedence.
 
 This folder holds your settings, keys, layouts, mods, generated agent guide and API types.
-It also holds mod data, shared state, window positions, this screen's focus and zoom, update notes and cached media, and telemetry while enabled.
+It also holds mod data, shared state, window positions and this screen's focus and zoom.
+Older installations can still have local update notes and telemetry files. Desktop ignores them.
 Mods may store sensitive data here. Herdr does not encrypt this folder.
 The [installed guide's file map](../defaults/AGENTS.md#the-files) explains the files.
 
@@ -56,8 +57,8 @@ Remote connections use SSH through the core.
 
 ## Connecting your own Chrome
 
-Browser uses a disposable profile by default. With [Use my Chrome session](desktop.md#main-view)
-enabled in Settings → Privacy, approving a connection
+Browser uses a disposable profile by default. With `"browser_use_chrome": true` in
+[`settings.json`](desktop.md#main-view), approving a connection
 allows browser-wide debugging. The shipped helper requests a new tab, sends
 page and input commands only there, and asks Chrome to close just that tab
 on disconnect. It doesn't enumerate tabs, import cookies or save permission
@@ -77,43 +78,17 @@ them behind. This isn't secure erasure: tmpfs can swap, decoded images can
 remain in memory and other trusted programs, mods or window captures can see
 the page. Avoid entering secrets in the panel. Use Chrome itself for sign-in.
 
-## Updates and signing
+## Network access and upgrades
 
-Installed releases check the Herdr release service, download an update, and check its SHA-256 checksum against the release manifest before unpacking it.
-In Automatic mode, the app switches to the downloaded version on quit. Notify only fetches release metadata hourly and downloads on request. Off checks only on request. In Notify only and Off, a staged update applies when you choose Restart to update. Set `HERDR_APP_NO_UPDATE=1` to disable in-app checks and updates.
-On macOS, Finder and Dock launches don’t inherit shell environment variables. Set `"updates": "off"` in `settings.json` to turn off automatic updates for GUI installs, including Homebrew casks.
-Source builds do not update themselves. Core updates run through the core's updater. The app only starts a core update automatically in Automatic mode, after an app update.
+Desktop has no telemetry collection, feedback upload or in-app updater.
+Old settings such as `"telemetry": true` and `"updates": "auto"` have no
+effect. There is no reporting endpoint to configure or opt out of.
 
-A checksum from the same service detects a damaged download; it is not an independent signature on the manifest.
-The app does not verify a separate cryptographic signature on update manifests.
+Install new versions through your package manager or from source. When
+Core is missing, choosing **Install it for me** downloads it. You can
+also supply your own local binary.
 
-The release pipeline supports Apple Developer ID signing on macOS and Azure artifact signing on Windows when their credentials are configured.
-Without them, packages can be unsigned or ad hoc signed.
-On macOS the installer and updater verify certificate-signed bundles and preserve their signatures.
-Apple notarization is tested separately; it is not required for publishing a release.
-Do not assume every download is notarized or signed.
-
-## Telemetry
-
-Usage telemetry is **on by default**. Release builds send a small daily report to `https://telemetry.herdr.dev/v1/report` with a random install ID.
-Reports include app and core versions, OS and architecture, bucketed usage time and counts, known agent names, built-in layout names, mod counts, app command names, and fixed event counters.
-Custom layout names become `custom`; custom mod names are not sent.
-Terminal text, prompts, file contents, folder paths and free-text names are not included.
-
-Turn it off in **Settings → Privacy**. That page also lets you inspect the report.
-Or set this field in your existing `settings.json`:
-
-```json
-{
-  "telemetry": false
-}
-```
-
-Turning it off deletes the local install ID and unsent reports. It cannot recall reports already sent.
-For one run, set `DO_NOT_TRACK=1` or `HERDR_TELEMETRY=0`. CI environments disable collection too.
-Ordinary source builds collect locally while enabled but do not send, unless pointed at a test endpoint with `HERDR_TELEMETRY_URL`.
-
-Telemetry being off does not stop update checks, mod network requests or feedback you choose to send.
-Feedback is drafted for you to review and send, not sent silently.
-
-[Back to Herdr](../README.md)
+The terminal, personal mods and enabled integrations still have network
+access. In particular, configured SSH connections, browser sessions and
+GitHub rules may exchange data with the destinations you choose. Review
+those settings when reusing an existing app home.

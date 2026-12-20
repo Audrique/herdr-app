@@ -2,9 +2,8 @@
 //!
 //! ```json
 //! {
-//!   "global":   { "ctrl-shift-t": "tab.new", "ctrl-1": "tab.select:1" },
-//!   "terminal": { "ctrl-left": "send:\u001bb", "ctrl-shift-t": "terminal" },
-//!   "layout:terminals": { "ctrl-]": "space.next" },
+//!   "global": {},
+//!   "terminal": { "ctrl-left": "send:\u001bb" },
 //!   "mod:editor": { "ctrl-s": "editor.save" }
 //! }
 //! ```
@@ -21,17 +20,10 @@ use herdr_shell::action::ShellAction;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-/// The reserved shortcut that restores the default layout and keys.
-pub const ESCAPE_HATCH: &str = "ctrl-alt-shift-escape";
-
-/// The shipped keys: prefix-free; plain ctrl+letter always stays with the
-/// program. Herdr uses ctrl+shift (defaults/keys.json), or cmd on macOS
-/// (defaults/keys.macos.json, with Mac terminal editing keys).
-#[cfg(target_os = "linux")]
+/// Only terminal editing, clipboard and find are installed in keys.json.
+/// The managed Whistle anchor adds its mode switch in the main layout.
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
-// Without Linux's managed anchor, keep the navigation shortcuts it replaces.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub const DEFAULTS: &str = include_str!("keys/shipped/v0.1.20-keys.json");
 #[cfg(target_os = "macos")]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
 
@@ -45,12 +37,15 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.20-keys.json"),
     #[cfg(target_os = "linux")]
     include_str!("keys/shipped/desktop-linux-keys.json"),
+    #[cfg(target_os = "linux")]
+    include_str!("keys/shipped/desktop-whistle-keys.json"),
 ];
 #[cfg(any(target_os = "macos", test))]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.macos.json"),
     include_str!("keys/shipped/v0.1.5-keys.macos.json"),
     include_str!("keys/shipped/v0.1.15-keys.macos.json"),
+    include_str!("keys/shipped/desktop-keys.macos.json"),
 ];
 
 #[derive(serde::Deserialize)]
@@ -122,7 +117,6 @@ pub fn listing() -> Vec<(String, String, String)> {
             }
         }
     }
-    out.push(("global".into(), ESCAPE_HATCH.into(), "app.reset".into()));
     out
 }
 
@@ -277,10 +271,14 @@ fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Resu
 }
 
 // Keep keys.json untouched. Compare parsed first strokes to protect aliases and chords.
-fn with_whistle(mut sections: Sections) -> Sections {
+fn with_whistle(sections: Sections) -> Sections {
     if !cfg!(target_os = "linux") || !crate::mods::mods_dir().join("nix-whistle").is_dir() {
         return sections;
     }
+    with_mode_switch(sections)
+}
+
+fn with_mode_switch(mut sections: Sections) -> Sections {
     let parse = |s: &str| gpui::Keystroke::parse_with_os(s, gpui::OperatingSystem::Linux).ok();
     let free = |key: &str| {
         let key = parse(key).unwrap();
@@ -305,22 +303,11 @@ fn with_whistle(mut sections: Sections) -> Sections {
     let enter_normal = ["ctrl-space", "ctrl-shift-space"]
         .into_iter()
         .find(|k| free(k));
-    let shortcuts: Vec<_> = [("alt-,", "nix-whistle-ui.settings")]
-        .into_iter()
-        .filter(|(key, _)| free(key))
-        .collect();
-    let main = sections.entry("layout:main".into()).or_default();
-    for (key, action) in shortcuts
-        .into_iter()
-        .chain(enter_normal.map(|key| (key, "nix-whistle.mode:whistle")))
-    {
-        main.insert(key.into(), Binding::String(action.into()));
-    }
-    let whistle = sections.entry("mod:nix-whistle".into()).or_default();
-    for (key, action) in [("ctrl-z", "app.undo"), ("ctrl-shift-z", "app.history")] {
-        whistle
-            .entry(key.into())
-            .or_insert_with(|| Binding::String(action.into()));
+    if let Some(key) = enter_normal {
+        sections.entry("layout:main".into()).or_default().insert(
+            key.into(),
+            Binding::String("nix-whistle.mode:whistle".into()),
+        );
     }
     sections
 }
@@ -355,10 +342,6 @@ fn bindings(sections: Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
                     problems.push(format!("{section}.{keys}: unknown action {action:?}"));
                     continue;
                 }
-            }
-            if keys == ESCAPE_HATCH {
-                problems.push(format!("{ESCAPE_HATCH} is reserved for resetting Herdr"));
-                continue;
             }
             let action: Box<dyn gpui::Action> = if let Binding::Object(value) = action {
                 Box::new(CommandBinding {
@@ -404,7 +387,7 @@ fn bindings(sections: Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
 struct KitKeys(Vec<KeyBinding>);
 impl gpui::Global for KitKeys {}
 
-/// Restores kit bindings, installs user bindings, then adds reserved bindings.
+/// Restores kit bindings, installs user bindings, then adds modal controls.
 pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     if !cx.has_global::<KitKeys>() {
         let kit = cx.key_bindings().borrow().bindings().cloned().collect();
@@ -415,7 +398,6 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     cx.bind_keys(kit);
     cx.bind_keys(bindings);
     cx.bind_keys([
-        KeyBinding::new(ESCAPE_HATCH, ShellAction::new("app.reset"), None),
         KeyBinding::new("escape", ShellAction::new("overlay.close"), Some("Overlay")),
         // ShellRoot's Tab actions would walk focus out of a scripted modal.
         KeyBinding::new(
@@ -472,13 +454,6 @@ mod tests {
                 "{keys}"
             );
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_keeps_tab_navigation_without_managed_whistle() {
-        let keys: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
-        assert_eq!(keys["global"]["ctrl-tab"], "tab.next");
     }
 
     #[test]
@@ -542,7 +517,7 @@ mod tests {
     fn mac_shifted_punctuation_matches_existing_keys_files(cx: &mut gpui::TestAppContext) {
         use gpui::{KeybindingKeystroke, Keystroke, OperatingSystem};
         let bindings = cx
-            .read(|cx| super::parse(include_str!("../defaults/keys.macos.json"), cx))
+            .read(|cx| super::parse(include_str!("keys/shipped/desktop-keys.macos.json"), cx))
             .unwrap();
         for (base, shifted) in [("]", "}"), ("[", "{")] {
             let event = Keystroke {
@@ -577,18 +552,44 @@ mod tests {
         assert!(Keystroke::default().unshifted_key.is_none());
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn linux_leaves_number_navigation_and_help_unbound() {
-        let keys: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
-        for (key, action) in keys["global"].as_object().unwrap() {
-            assert!(!key.starts_with("alt-"), "{key}");
-            assert!(!matches!(
-                action.as_str().unwrap().split(':').next(),
-                Some("space.select" | "tab.select" | "app.help" | "layout.switch")
-            ));
+    fn shipped_shortcuts_are_terminal_only_with_one_managed_mode_switch() {
+        for text in [
+            include_str!("../defaults/keys.json"),
+            include_str!("../defaults/keys.macos.json"),
+        ] {
+            let keys: super::Sections = serde_json::from_str(text).unwrap();
+            assert!(keys["global"].is_empty());
+            assert_eq!(keys.len(), 2);
+            for (key, action) in &keys["terminal"] {
+                assert!(
+                    matches!(action, super::Binding::String(action) if action.starts_with("send:") ||
+                    matches!(action.as_str(), "terminal.copy" | "terminal.paste" | "terminal.paste_image" | "terminal.search" | "terminal.select_all")),
+                    "{key}"
+                );
+            }
+            let keys = super::with_mode_switch(keys);
+            assert_eq!(keys.len(), 3);
+            assert_eq!(keys["layout:main"].len(), 1);
+            assert!(
+                matches!(&keys["layout:main"]["ctrl-space"], super::Binding::String(action) if action == "nix-whistle.mode:whistle")
+            );
+            assert!(
+                !keys
+                    .values()
+                    .any(|bindings| bindings.contains_key("ctrl-shift-t"))
+            );
         }
-        assert_eq!(keys["global"]["ctrl-shift-p"], "app.palette");
+    }
+
+    #[test]
+    fn mode_switch_respects_user_chords_and_bindings() {
+        let custom = |text| super::with_mode_switch(serde_json::from_str(text).unwrap());
+        let keys = custom(r#"{"global":{"ctrl-space x":"app.help"}}"#);
+        assert!(keys["layout:main"].contains_key("ctrl-shift-space"));
+        let keys =
+            custom(r#"{"terminal":{"ctrl-space":"terminal","ctrl-shift-space":"terminal"}}"#);
+        assert!(!keys.contains_key("layout:main"));
     }
 
     #[cfg(target_os = "linux")]

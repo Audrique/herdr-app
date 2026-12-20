@@ -3,20 +3,7 @@ import type { Theme, Click, Terminal } from "../../frontend.js";
 import type { Status, AgentInfo, Program, PaneInfo } from "herdr";
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import {
-  agents,
-  terminals,
-  panes,
-  focused,
-  spaces,
-  hc,
-  run,
-  shared,
-  setShared,
-  setAgentOrder,
-  window,
-  layoutOptions,
-} from "herdr";
+import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window } from "herdr";
 import { fieldOutline } from "./field-outline.js";
 import { announce, isActive, move, toTerminal } from "./keynav.js";
 
@@ -725,7 +712,6 @@ export class AgentList {
         });
     }
     const choices = helperChoices();
-    const defaultFolded = layoutOptions().helpers === "folded";
     const shown = focused()?.agent;
     return groups.map(({ id, label, members, state }) => {
       const idle = state === "idle";
@@ -789,7 +775,7 @@ export class AgentList {
           const kids = helpers.get(a.address)!;
           // A helper that needs you always shows, without changing the saved choice.
           const canFold = kids.length > 0 && !kids.some((k) => k.status === "blocked");
-          let folded = canFold && (choices[a.address] ?? defaultFolded);
+          let folded = canFold && (choices[a.address] ?? false);
           const key = `agent-${a.address}`;
           const toggle = () => {
             folded = !folded;

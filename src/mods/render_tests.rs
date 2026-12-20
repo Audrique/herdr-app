@@ -177,23 +177,7 @@ struct Calls {
     shared: BTreeMap<String, Value>,
 }
 
-fn updates(app: &str, core: &str) -> Value {
-    json!({
-        "app": {
-            "version": "0.1.0",
-            "updates": app != "source",
-            "ready": (app == "ready").then_some("0.1.1"),
-            "available": matches!(app, "available" | "downloading" | "failed").then_some("0.1.1"),
-            "downloading": app == "downloading",
-            "error": (app == "failed").then_some("offline"),
-        },
-        "core": {"version":"0.1.5", "ready":(core == "ready").then_some("0.1.6"), "managed":(core == "managed").then_some("homebrew"), "error":(core == "error").then_some("offline"), "updating":core == "updating"},
-        "mode": "auto", "off_because": null, "check_failed": false,
-        "checked":1700000000, "checks":app != "source", "checking":false
-    })
-}
-
-fn fixture(populated: bool, props: Value, update: Value) -> BTreeMap<String, Value> {
+fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
     let program = json!({"key":"pi", "name":"Pi", "icon":null, "tint":true, "tile":"#334455", "color":"#aabbcc", "shell":false, "agent":true});
     let mut values = BTreeMap::from([
         ("props".into(), props),
@@ -206,8 +190,8 @@ fn fixture(populated: bool, props: Value, update: Value) -> BTreeMap<String, Val
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
         ("themes".into(), json!([{"name":"graphite", "colors": &*crate::settings::theme()}])),  ("fonts".into(), json!(["Monospace", "Sans"])),
-        ("updates".into(), update),
-        ("telemetry".into(), json!({"enabled":true,"setting":true,"sends":true,"off_because":null,"endpoint":"https://invalid.example", "draft":{},"queued":[],"last_sent":null})),
+        ("updates".into(), disabled_updates()),
+        ("telemetry".into(), Value::Null),
         ("window".into(), json!({"platform":"linux","titlebar":"none","buttons":true,"maximized":false,"fullscreen":false,"active":true,"visible":true})),
         ("placement".into(), Value::Null),
         ("home".into(), json!("/fixture")), ("appHome".into(), json!("/fixture/app")),
@@ -232,16 +216,10 @@ fn fixture(populated: bool, props: Value, update: Value) -> BTreeMap<String, Val
 }
 
 fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostModule {
-    let settings_frame = values.contains_key("unavailableLayoutOptions");
     let mut module = HostModule::new("herdr");
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
     }
-    module = module.function("feedbackPreview", |a| {
-        Ok(to_host(
-            &json!({"available":true,"body":{"message":a.string(0)?,"email":a.string(1)?}}),
-        ))
-    });
     let shared = calls.clone();
     module = module.function("shared", move |a| {
         Ok(shared
@@ -351,10 +329,6 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "hc" && a.get(1).map(from_host) == Some(json!(["--json", "server", "status"])) => {
                     Some(json!({"code":0,"stdout":"{\"core\":{\"name\":\"desktop\"}}","stderr":""}))
                 }
-                // The files panel lists a folder with sh: kind and name pairs.
-                "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
-                    Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
-                }
                 "exec" if first == "wsl.exe" && a.get(1).map(from_host) == Some(json!(["--list", "--quiet"])) => {
                     Some(json!({"code":0,"stdout":"Ubuntu\nDebian\ndocker-desktop\n","stderr":""}))
                 }
@@ -385,11 +359,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
             Ok(std::future::ready(result))
         });
     }
-    if settings_frame {
-        module.declarations(super::settings_frame_declarations())
-    } else {
-        module.declarations(DECLARATIONS)
-    }
+    module.declarations(DECLARATIONS)
 }
 
 #[gpui::test]
@@ -477,139 +447,6 @@ export default class Panel extends View {
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-}
-
-#[gpui::test]
-fn changes_retries_when_the_files_copy_owning_its_git_scan_closes_or_reloads(
-    cx: &mut TestAppContext,
-) {
-    use std::time::Duration;
-
-    cx.update(herdr_shell::init);
-    for started in [false, true] {
-        for reload in [false, true] {
-            let staged = Staged::new();
-            let runtime = ShellRuntime::new_isolated().unwrap();
-            let files_entry = staged.0.join("mods/files/main.js");
-            let files_source = std::fs::read_to_string(&files_entry).unwrap();
-            // GPUI advances the timers, so use the same clock for scan timestamps.
-            // Files loads first and sets Date.now() for both mods in this VM.
-            std::fs::write(
-                &files_entry,
-                format!("import {{ now }} from 'test-clock'; Date.now = now;\n{files_source}"),
-            )
-            .unwrap();
-            let revision = Rc::new(Cell::new(0));
-            let source_revision = revision.clone();
-            runtime.set_source_revision_provider(move |_| Some(source_revision.get()));
-            let git_calls = Rc::new(Cell::new(0));
-            let calls = git_calls.clone();
-            let preview_reads = Rc::new(Cell::new(0));
-            let reads = preview_reads.clone();
-            let mut values = fixture(true, Value::Null, updates("current", "current"));
-            values.insert("focused".into(), Value::Null);
-            let herdr = module(values, Rc::new(RefCell::new(Calls::default())))
-                .async_function("exec", move |a| {
-                    let args = strings(a.get(1));
-                    let (output, blocked) = if a.string(0)? == "sh" {
-                        ("f\0recovered.txt\0", false)
-                    } else if args.iter().any(|arg| arg == "--show-toplevel") {
-                        ("/fixture/project\n", false)
-                    } else {
-                        assert!(args.iter().any(|arg| arg == "status"), "{args:?}");
-                        calls.set(calls.get() + 1);
-                        ("?? recovered.txt\0", started && calls.get() == 1)
-                    };
-                    Ok(async move {
-                        if blocked {
-                            std::future::pending().await
-                        } else {
-                            Ok(to_host(&json!({"code":0,"stdout":output,"stderr":""})))
-                        }
-                    })
-                })
-                .async_function("readTextFile", move |a| {
-                    assert_eq!(a.string(0)?, "/fixture/project/recovered.txt");
-                    reads.set(reads.get() + 1);
-                    Ok(std::future::ready(Ok("recovered diff".into())))
-                });
-            let executor = cx.executor();
-            let epoch = executor.now();
-            let clock = HostModule::new("test-clock").function("now", move |_| {
-                Ok((executor.now().duration_since(epoch).as_millis() as f64).into())
-            });
-            let policy = Policy::new()
-                .with_host_module(herdr)
-                .unwrap()
-                .with_host_module(clock)
-                .unwrap();
-            herdr_shell::policy::set_default(policy);
-
-            let window = cx.add_window(|_, _| Empty);
-            let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
-            let files = visual.update(|window, cx| {
-                runtime
-                    .try_load(staged.0.join("mods/files"), window, cx)
-                    .unwrap()
-            });
-            visual.run_until_parked();
-            let changes = visual.update(|window, cx| {
-                let root = runtime
-                    .try_load(staged.0.join("mods/changes"), window, cx)
-                    .unwrap();
-                let view: gpui::Entity<herdr_shell::ScriptView> =
-                    root.read(cx).content().clone().downcast().unwrap();
-                window.replace_root(cx, |_, _| RootedView(root));
-                view
-            });
-            visual.run_until_parked();
-            if started {
-                visual.executor().advance_clock(Duration::from_millis(25));
-                visual.run_until_parked();
-            }
-            assert_eq!(git_calls.get(), usize::from(started));
-
-            visual.update(|window, cx| {
-                if reload {
-                    std::fs::write(
-                        &files_entry,
-                        r#"
-                        import { View, div } from "gpui-kit";
-                        export default class extends View { render() { return div(); } }
-                    "#,
-                    )
-                    .unwrap();
-                    revision.set(1);
-                    runtime.reload_now(&files, window, cx).unwrap();
-                } else {
-                    runtime.close_now(
-                        &files,
-                        Instant::now() + Duration::from_millis(250),
-                        window,
-                        cx,
-                    );
-                }
-            });
-            drop(files);
-            visual.run_until_parked();
-            for _ in 0..4 {
-                visual.executor().advance_clock(Duration::from_millis(50));
-                visual.run_until_parked();
-            }
-            assert_eq!(
-                git_calls.get(),
-                1 + usize::from(started),
-                "started={started}, reload={reload}"
-            );
-            let tree = visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                changes.read(cx).snapshot().unwrap().debug_tree()
-            });
-            assert!(tree.contains("recovered.txt"), "{tree}");
-            assert_eq!(preview_reads.get(), 1, "started={started}, reload={reload}");
-            visual.update(|window, _| window.remove_window());
-        }
-    }
 }
 
 #[gpui::test]
@@ -755,22 +592,18 @@ fn describe(
     entry: &str,
     populated: bool,
     props: Value,
-    update: Value,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
-    describe_with_values(cx, staged, entry, fixture(populated, props, update), setup)
+    describe_with_values(cx, staged, entry, fixture(populated, props), setup)
 }
 
 fn describe_with_values(
     cx: &mut TestAppContext,
     staged: &Staged,
     entry: &str,
-    mut values: BTreeMap<String, Value>,
+    values: BTreeMap<String, Value>,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
-    if entry == "frame/settings" {
-        values.insert("unavailableLayoutOptions".into(), json!({}));
-    }
     let calls = Rc::new(RefCell::new(Calls::default()));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
@@ -821,10 +654,23 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
     let start = Instant::now();
     let staged = Staged::new();
     let entries = staged.entries();
+    for removed in [
+        "mods/files",
+        "mods/changes",
+        "frame/palette",
+        "frame/feedback",
+        "frame/whatsnew",
+        "mods/win98",
+    ] {
+        assert!(
+            !entries.iter().any(|entry| entry == removed),
+            "retired module {removed} is still shipped"
+        );
+    }
     let mut count = 0;
     for entry in &entries {
         for populated in [false, true] {
-            let mut values = fixture(populated, props(), updates("current", "current"));
+            let mut values = fixture(populated, props());
             if matches!(entry.as_str(), "mods/sheet-side" | "mods/sheet-tabs") {
                 values.insert("checking".into(), json!(true));
             }
@@ -857,11 +703,7 @@ fn scheduled_tasks_and_automations_filter_the_same_rules(cx: &mut TestAppContext
         ];
     "#;
     for (id, all) in [("tasks", false), ("automations", true)] {
-        let mut values = fixture(
-            true,
-            json!({"bare":true,"selectionField":id}),
-            updates("current", "current"),
-        );
+        let mut values = fixture(true, json!({"bare":true,"selectionField":id}));
         values.insert("checking".into(), json!(true));
         let tree =
             describe_with_values(cx, &staged, &format!("mods/{id}"), values, Some(setup)).unwrap();
@@ -886,12 +728,12 @@ fn herdr_sidebar_renders_its_lists_and_menus(cx: &mut TestAppContext) {
     for (props, expected) in [
         (json!({"part":"spaces"}), "Spaces"),
         (json!({"part":"agents"}), "Agents"),
-        (json!({"part":"top"}), "Search"),
+        (json!({"part":"top"}), "sheet-sidebar-toggle"),
         (json!({"part":"foot"}), "This computer"),
         (json!({"menu":"machines"}), "Manage machines"),
-        (json!({"menu":"space","space":"s1"}), "Color"),
+        (json!({"menu":"space","space":"s1"}), "Close"),
     ] {
-        let mut values = fixture(true, props, updates("current", "current"));
+        let mut values = fixture(true, props);
         values.insert("checking".into(), json!(true));
         let tree = describe_with_values(cx, &staged, "mods/sheet-side", values, None).unwrap();
         assert!(tree.contains(expected), "{tree}");
@@ -905,16 +747,7 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let path = staged.0.clone();
-    describe(
-        cx,
-        &staged,
-        "mods/agents",
-        true,
-        props(),
-        updates("current", "current"),
-        None,
-    )
-    .unwrap();
+    describe(cx, &staged, "mods/agents", true, props(), None).unwrap();
     drop(staged);
     cx.run_until_parked();
     assert!(
@@ -922,65 +755,6 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
         "left behind: {:?}",
         std::fs::read_dir(&path).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
     );
-}
-
-#[gpui::test]
-fn brand_leaves_room_for_macos_traffic_lights_only_outside_full_screen(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for (fullscreen, inset) in [(false, true), (true, false)] {
-        let mut values = fixture(true, props(), updates("current", "current"));
-        values.insert(
-            "window".into(),
-            json!({"platform":"macos","titlebar":"none","fullscreen":fullscreen,"buttons":false}),
-        );
-        let tree =
-            describe_with_values(cx, &staged, "mods/workspace-chrome", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert_eq!(
-            root.contains(".pl[Number(76.0)]"),
-            inset,
-            "fullscreen={fullscreen}: {tree}"
-        );
-    }
-}
-
-#[gpui::test]
-fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for (platform, titlebar, fullscreen, width, lights, zoom, expected) in [
-        ("macos", "none", false, 44, true, 1.0, 32),
-        ("macos", "none", false, 44, true, 0.5, 108),
-        ("macos", "none", false, 44, true, 2.0, 10),
-        ("macos", "none", false, 60, true, 1.0, 16),
-        ("macos", "none", false, 76, true, 1.0, 10),
-        ("macos", "none", false, 268, true, 1.0, 10),
-        ("macos", "none", true, 44, true, 1.0, 10),
-        ("macos", "system", false, 44, true, 1.0, 10),
-        ("macos", "none", false, 44, false, 1.0, 10),
-        ("linux", "none", false, 44, true, 1.0, 10),
-        ("windows", "none", false, 44, true, 1.0, 10),
-    ] {
-        let mut values = fixture(true, props(), updates("current", "current"));
-        values.insert("window".into(), json!({"platform":platform,"titlebar":titlebar,"fullscreen":fullscreen,"buttons":false}));
-        values.get_mut("settings").unwrap()["zoom"] = json!(zoom);
-        let layout = values.get_mut("layout").unwrap();
-        layout["children"][0]["size"]["px"] = json!(width);
-        if !lights {
-            layout.as_object_mut().unwrap().remove("traffic_lights");
-        }
-        let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert!(
-            root.contains(&format!(".pl[Number({expected}.0)]")),
-            "{platform}/{titlebar}/{fullscreen}/{width}/{lights}: {tree}"
-        );
-        assert!(
-            tree.contains("tab-tab1"),
-            "first tab must remain visible: {tree}"
-        );
-    }
 }
 
 #[gpui::test]
@@ -994,7 +768,7 @@ fn herdr_tabs_keep_window_controls_and_the_active_tab_in_narrow_windows(cx: &mut
             (420, 268, false),
             (420, 44, true),
         ] {
-            let mut values = fixture(true, props(), updates("current", "current"));
+            let mut values = fixture(true, props());
             values.insert("checking".into(), json!(true));
             values.insert(
                 "window".into(),
@@ -1017,8 +791,10 @@ fn herdr_tabs_keep_window_controls_and_the_active_tab_in_narrow_windows(cx: &mut
                     "{platform}, {width}, {sidebar}: {tree}"
                 );
             }
-            assert_eq!(tree.contains("mods/files/file.svg"), panels, "{tree}");
-            assert_eq!(tree.contains("mods/changes/changes.svg"), panels, "{tree}");
+            assert!(
+                !tree.contains("panel-files") && !tree.contains("panel-changes"),
+                "{tree}"
+            );
             for icon in ["clock", "automation"] {
                 assert_eq!(
                     tree.contains(&format!("mods/workspace-chrome/{icon}.svg")),
@@ -1040,7 +816,7 @@ fn herdr_tabs_clear_the_native_traffic_lights_on_a_rail(cx: &mut TestAppContext)
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     for (fullscreen, sidebar, inset) in [(false, 44, 32), (false, 268, 11), (true, 44, 11)] {
-        let mut values = fixture(true, props(), updates("current", "current"));
+        let mut values = fixture(true, props());
         values.insert("checking".into(), json!(true));
         values.insert(
             "window".into(),
@@ -1065,63 +841,24 @@ fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
     let staged = Staged::new();
     for platform in ["windows", "linux"] {
         for maximized in [false, true] {
-            let mut values = fixture(true, props(), updates("current", "current"));
+            let mut values = fixture(true, props());
             values.insert(
                 "window".into(),
                 json!({"platform":platform,"buttons":true,"maximized":maximized}),
             );
-            let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-            if platform == "windows" {
-                for icon in [
-                    "win-min.svg",
-                    if maximized {
-                        "win-restore.svg"
-                    } else {
-                        "win-max.svg"
-                    },
-                    "win-close.svg",
-                ] {
-                    assert!(tree.contains(icon), "missing {icon}: {tree}");
-                }
-            } else {
-                assert!(!tree.contains("mods/tabs/win-"), "{tree}");
-                assert!(tree.contains("mods/pane/close.svg"), "{tree}");
+            let tree = describe_with_values(cx, &staged, "mods/sheet-tabs", values, None).unwrap();
+            for icon in [
+                "win-min.svg",
+                if maximized {
+                    "win-restore.svg"
+                } else {
+                    "win-max.svg"
+                },
+                "win-close.svg",
+            ] {
+                assert!(tree.contains(icon), "missing {icon}: {tree}");
             }
         }
-    }
-}
-
-#[gpui::test]
-fn font_pickers_contain_scroll_on_the_wrapper(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for which in ["font", "ui_font"] {
-        let mut p = props();
-        p["section"] = json!("look");
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/settings",
-            true,
-            p,
-            updates("current", "current"),
-            Some(&format!("this.picking = '{which}';")),
-        )
-        .unwrap();
-        let scroll = tree
-            .lines()
-            .find(|line| line.contains(&format!("st-fl-{which}")))
-            .unwrap();
-        assert!(scroll.contains("overflow_y_scrollbar"), "{tree}");
-        assert!(
-            !scroll.contains("on_scroll_wheel"),
-            "the native scroller must receive the event: {tree}"
-        );
-        assert_eq!(
-            tree.matches("on_scroll_wheel").count(),
-            1,
-            "the wrapper must stop scroll chaining: {tree}"
-        );
     }
 }
 
@@ -1557,49 +1294,13 @@ export default class Demo extends View {
 }
 
 #[gpui::test]
-fn theme_tiles_show_the_full_name_on_hover(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let long = "catppuccin-macchiato";
-    let mut p = props();
-    p["section"] = json!("look");
-    let mut values = fixture(true, p, updates("current", "current"));
-    let theme = values["theme"].clone();
-    values.insert(
-        "themes".into(),
-        json!([{ "name": long, "light": false, "colors": theme }]),
-    );
-    let mut settings = values["settings"].clone();
-    settings["theme_dark"] = json!(long);
-    values.insert("settings".into(), settings);
-    let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
-    let tile = tree
-        .lines()
-        .find(|l| l.contains(&format!("st-t-{long}")))
-        .unwrap();
-    assert!(
-        tile.contains(":tooltip[Str(\"Catppuccin Macchiato\")]"),
-        "the tooltip should show the full title-cased theme name: {tile}"
-    );
-}
-
-#[gpui::test]
 fn confirm_dialog_background_follows_the_frame_corners(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let mut p = props();
     p["title"] = json!("Close space?");
     p["command"] = json!({"name": "space.close", "args": {"id": "s1"}});
-    let tree = describe(
-        cx,
-        &staged,
-        "mods/confirm",
-        true,
-        p,
-        updates("current", "current"),
-        None,
-    )
-    .unwrap();
+    let tree = describe(cx, &staged, "mods/confirm", true, p, None).unwrap();
     let root = tree
         .lines()
         .find(|l| l.contains(":id[Str(\"confirm\")]"))
@@ -1608,51 +1309,6 @@ fn confirm_dialog_background_follows_the_frame_corners(cx: &mut TestAppContext) 
         root.contains(".rounded[Number(8.0)]"),
         "the dialog background must follow the frame's corners: {root}"
     );
-}
-
-#[gpui::test]
-fn pane_header_divider_faces_the_terminal(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for (position, reveal) in [
-        ("bottom", "always"),
-        ("top", "always"),
-        ("", "always"),
-        ("bottom", "hover"),
-        ("top", "hover"),
-    ] {
-        let mut values = fixture(true, props(), updates("current", "current"));
-        values.insert("layout".into(), json!({
-            "id": "root", "type": "column", "children": [
-                {"id": "hidden", "type": "block", "hidden": true,
-                 "content": {"tab": "active", "pane": {"header": {"position": "bottom"}}}},
-                {"id": "stack", "type": "stack", "active": "shown", "children": [
-                    {"id": "inactive", "type": "block",
-                     "content": {"tab": "active", "pane": {"header": {"position": "bottom"}}}},
-                    {"id": "shown", "type": "block",
-                     "content": {"tab": "active", "pane": {"header": {"position": position, "reveal": reveal}}}}
-                ]}
-            ]
-        }));
-        if position.is_empty() {
-            values.get_mut("layout").unwrap()["children"][1]["children"][1]["content"]["pane"]["header"].as_object_mut().unwrap().remove("position");
-        }
-        let tree = describe_with_values(cx, &staged, "mods/pane", values, None).unwrap();
-        let head = tree.lines().find(|l| l.contains("pane-head-")).unwrap();
-        let (edge, outside) = if position == "bottom" {
-            ("t", "b")
-        } else {
-            ("b", "t")
-        };
-        assert!(
-            head.contains(&format!(".border_{edge}[Number(1.0)]")),
-            "{position}: {head}"
-        );
-        assert!(
-            !head.contains(&format!(".border_{outside}[")),
-            "{position}: {head}"
-        );
-    }
 }
 
 #[gpui::test]
@@ -1688,16 +1344,11 @@ fn long_space_names_use_the_sidebar_width(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let name = "quarterly infrastructure cost review";
-    let mut values = fixture(true, props(), updates("current", "current"));
+    let mut values = fixture(true, props());
     let spaces = values.get_mut("spaces").unwrap().as_array_mut().unwrap();
     spaces[0]["name"] = json!(name);
-    // A worktree of the first space's repo, drawn nested under it.
-    spaces.insert(1, json!({"id":"s3","index":2,"name":"portal rewrite","folder":"/fixture/portal","machine":null,"branch":null,"active":false,"status":"idle","tabs":[]}));
-    // The remote space is on main in a repo named after it: its tail has nothing to show.
-    let git = "this.git[JSON.stringify([null, '/fixture/project'])] = { name: 'herdr', branch: 'feature/rate-limiting', ahead: 0, behind: 0, repo: JSON.stringify([null, '/fixture/project/.git']), linked: false };
-        this.git[JSON.stringify([null, '/fixture/portal'])] = { name: 'herdr', branch: 'portal-rewrite', ahead: 0, behind: 0, repo: JSON.stringify([null, '/fixture/project/.git']), linked: true };
-        this.git[JSON.stringify(['remote', '/remote/project'])] = { name: 'remote', branch: 'main', ahead: 0, behind: 0, repo: JSON.stringify(['remote', '/remote/project/.git']), linked: false };";
-    let tree = describe_with_values(cx, &staged, "mods/spaces", values, Some(git)).unwrap();
+    values.insert("checking".into(), json!(true));
+    let tree = describe_with_values(cx, &staged, "mods/sheet-side", values, None).unwrap();
     let lines: Vec<&str> = tree.lines().collect();
     let text = lines
         .iter()
@@ -1713,40 +1364,8 @@ fn long_space_names_use_the_sidebar_width(cx: &mut TestAppContext) {
         "the name must give way when the row is full: {label}"
     );
     assert!(
-        label.contains(".min_w[Number(48.0)]"),
-        "the name shrinks, but a short one stays readable: {label}"
-    );
-    let tail = lines[text + 1..]
-        .iter()
-        .find(|l| l.contains(".justify_end"))
-        .unwrap();
-    assert!(
-        tail.contains(".flex_auto") && !tail.contains(".flex_1"),
-        "the git tail must start from its text's width, so both sides give way in proportion: {tail}"
-    );
-    assert!(
-        tail.contains(".min_w[Number(48.0)]"),
-        "the git tail shrinks, but a short one stays readable: {tail}"
-    );
-    let remote = lines
-        .iter()
-        .position(|l| l.contains("text \"Remote\""))
-        .unwrap();
-    let empty = lines[remote + 1..]
-        .iter()
-        .find(|l| l.contains(".justify_end"))
-        .unwrap();
-    assert!(
-        empty.contains(".min_w[Number(0.0)]"),
-        "an empty git tail must not take room from the name: {empty}"
-    );
-    let icon = lines
-        .iter()
-        .find(|l| l.contains("branch.svg"))
-        .expect("the worktree space is nested");
-    assert!(
-        icon.contains(".flex_none"),
-        "a worktree's icon keeps its size while the name gives way: {icon}"
+        label.contains(".min_w[Number(0.0)]") && label.contains(".truncate"),
+        "the name must truncate within the available width: {label}"
     );
 }
 
@@ -1769,20 +1388,14 @@ fn rebuilt_machine_offers_connect_only_for_identity_mismatch(cx: &mut TestAppCon
         ),
     ] {
         let setup = format!(
-            "this.machines = [{{name:'cloud', state:{}, why:{}, target:'host'}}]; this.folded.add('cloud');",
+            "this.spaces.machines = [{{name:'cloud', state:{}, why:{}, target:'host'}}]; this.spaces.folded.add('cloud');",
             json!(state),
             json!(why)
         );
-        let tree = describe(
-            cx,
-            &staged,
-            "mods/spaces",
-            false,
-            props(),
-            updates("current", "current"),
-            Some(&setup),
-        )
-        .unwrap();
+        let mut values = fixture(false, props());
+        values.insert("checking".into(), json!(true));
+        let tree =
+            describe_with_values(cx, &staged, "mods/sheet-side", values, Some(&setup)).unwrap();
         assert_eq!(
             tree.contains("machine-connect-cloud"),
             offered,
@@ -1815,7 +1428,6 @@ fn machine_logout_warning_tracks_current_remote_state(cx: &mut TestAppContext) {
             "mods/machine-add",
             false,
             props(),
-            updates("current", "current"),
             Some(&setup),
         )
         .unwrap();
@@ -1836,18 +1448,12 @@ fn machine_logout_warning_tracks_current_remote_state(cx: &mut TestAppContext) {
             );
         }
         let setup = format!(
-            "this.machines = [{{name:'cloud', target:'host', state:'connected', keeps_running_after_logout:{state}}}];"
+            "this.spaces.machines = [{{name:'cloud', target:'host', state:'connected', keeps_running_after_logout:{state}}}];"
         );
-        let tree = describe(
-            cx,
-            &staged,
-            "mods/spaces",
-            false,
-            props(),
-            updates("current", "current"),
-            Some(&setup),
-        )
-        .unwrap();
+        let mut values = fixture(false, props());
+        values.insert("checking".into(), json!(true));
+        let tree =
+            describe_with_values(cx, &staged, "mods/sheet-side", values, Some(&setup)).unwrap();
         assert_eq!(
             tree.contains("machine-logout-cloud"),
             state == "false",
@@ -1861,7 +1467,7 @@ fn machine_picker_keeps_long_lists_scrollable(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let tree = describe(
-        cx, &staged, "mods/machine-add", false, props(), updates("current", "current"),
+        cx, &staged, "mods/machine-add", false, props(),
         Some("this.tab = 'ssh'; this.hosts = Array.from({length: 30}, (_, i) => ({alias: `host-${i}`, aliases: []}));"),
     ).unwrap();
     let scroll = tree.lines().find(|line| line.contains("ma-hosts")).unwrap();
@@ -1884,10 +1490,7 @@ fn machine_add_needing_input_keeps_the_picker_and_shows_instructions(cx: &mut Te
     let staged = Staged::new();
     let calls = Rc::new(RefCell::new(Calls::default()));
     let policy = Policy::new()
-        .with_host_module(module(
-            fixture(false, props(), updates("current", "current")),
-            calls.clone(),
-        ))
+        .with_host_module(module(fixture(false, props()), calls.clone()))
         .unwrap();
     let root = staged.wrapper(
         "mods/machine-add",
@@ -1928,294 +1531,34 @@ fn machine_add_needing_input_keeps_the_picker_and_shows_instructions(cx: &mut Te
 }
 
 #[gpui::test]
-fn palette_lists_the_entries_mods_declare_in_their_mod_json(cx: &mut TestAppContext) {
+fn settings_only_offer_alerts_and_machines(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let probe = staged.0.join("mods/probe");
-    std::fs::create_dir_all(&probe).unwrap();
-    std::fs::write(probe.join("main.js"), "export default () => null;").unwrap();
-    std::fs::write(probe.join("mod.json"), r#"{"place":"none","palette":[{"title":"Probe entry","command":"mod.open","args":{"name":"probe"},"words":"zebra"}]}"#).unwrap();
-    let mut values = fixture(true, props(), updates("current", "current"));
-    values.insert("appHome".into(), json!(staged.0.to_string_lossy()));
-    let calls = Rc::new(RefCell::new(Calls::default()));
-    let home = staged.0.join("login-home");
-    std::fs::create_dir(&home).unwrap();
-    let policy = Policy::new()
-        .with_storage_path(staged.0.join("store-palette.json"))
-        .with_capabilities(capabilities_at(home, staged.0.clone(), true))
-        .with_host_module(module(values, calls.clone()))
-        .unwrap();
-    let root = staged.wrapper("frame/palette", "this.query = 'zebra';");
-    let window = cx.add_window(|_, _| Empty);
-    let mut session = window
-        .update(cx, |_, window, cx| {
-            DescriptionSession::load(
-                ShellRuntime::new_isolated().unwrap(),
-                root,
-                policy,
-                window,
-                cx,
-            )
-            .unwrap()
-        })
-        .unwrap();
-    cx.run_until_parked();
-    window
-        .update(cx, |_, window, cx| {
-            let tree = session.describe(window, cx).unwrap();
-            assert!(tree.contains("Probe entry"), "{tree}");
-            window.remove_window();
-        })
-        .unwrap();
-    cx.run_until_parked();
-    assert!(
-        calls.borrow().unexpected.is_empty(),
-        "{:?}",
-        calls.borrow().unexpected
-    );
-}
-
-#[gpui::test]
-fn option_key_settings_are_only_shown_on_macos(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for platform in ["linux", "windows", "macos"] {
-        let mut p = props();
-        p["section"] = json!("keyboard");
-        let mut values = fixture(true, p, updates("current", "current"));
-        values.insert("window".into(), json!({"platform":platform}));
-        let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
-        for value in ["auto", "on", "off", "left", "right"] {
-            assert_eq!(
-                tree.contains(&format!("st-option-{value}")),
-                platform == "macos",
-                "{platform}: {tree}"
-            );
-        }
-        assert_eq!(
-            tree.contains("st-s-keyboard"),
-            platform == "macos",
-            "{platform}: {tree}"
-        );
-    }
-}
-
-#[gpui::test]
-fn settings_sections_and_updates(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let start = Instant::now();
-    let staged = Staged::new();
-    for section in ["look", "alerts", "privacy", "updates"] {
+    for section in [
+        "alerts", "machines", "look", "keyboard", "privacy", "updates",
+    ] {
         let mut p = props();
         p["section"] = json!(section);
-        describe(
-            cx,
-            &staged,
-            "frame/settings",
-            true,
-            p,
-            updates("current", "current"),
-            None,
-        )
-        .unwrap();
-    }
-    for app in ["source", "current", "ready"] {
-        for core in ["current", "ready", "error", "managed", "updating"] {
-            let mut p = props();
-            p["section"] = json!("updates");
-            let tree = describe(
-                cx,
-                &staged,
-                "frame/settings",
-                true,
-                p,
-                updates(app, core),
-                None,
-            )
-            .unwrap_or_else(|e| panic!("updates/{app}/{core}: {e:#}"));
-            assert_eq!(
-                tree.matches("st-check-updates").count(),
-                usize::from(app != "source"),
-                "{tree}"
-            );
-        }
-    }
-    for (checking, checked, asked) in [
-        (false, None, false),
-        (false, None, true),
-        (true, None, false),
-        (true, None, true),
-        (true, Some(1700000000u64), false),
-        (true, Some(1700000000), true),
-        (false, Some(1700000000), false),
-        (false, Some(1700000000), true),
-    ] {
-        let mut p = props();
-        p["section"] = json!("updates");
-        let mut u = updates("current", "current");
-        u["checked"] = json!(checked);
-        u["checking"] = json!(checking);
-        u["check_failed"] = json!(!checking && checked.is_none());
-        let setup = asked.then_some("this.asked = Date.now();");
-        let tree = describe(cx, &staged, "frame/settings", true, p, u, setup).unwrap();
-        let succeeded = !checking && checked.is_some();
-        assert_eq!(
-            tree.contains("Up to date"),
-            succeeded,
-            "success requires a completed, successful check: {tree}"
-        );
-        assert_eq!(
-            tree.contains("st-check-updates"),
-            !checking,
-            "checks must be available whenever idle: {tree}"
-        );
+        let tree = describe(cx, &staged, "frame/settings", true, p, None).unwrap();
         assert!(
-            tree.contains(if checking {
-                "Checking"
-            } else if succeeded {
-                "Up to date"
-            } else {
-                "Check your connection"
-            }),
-            "check status missing: {tree}"
+            tree.contains("Alerts") && tree.contains("Machines"),
+            "{tree}"
         );
-    }
-    for (mode, app, disabled, expected) in [
-        ("off", "current", false, "Automatic checks are off."),
-        ("notify", "available", false, "0.1.1 is available."),
-        ("notify", "downloading", false, "Downloading 0.1.1…"),
-        ("notify", "failed", false, "Try again"),
-        ("notify", "ready", false, "Restart to update"),
-        (
-            "off",
-            "source",
-            true,
-            "Updates are turned off by HERDR_APP_NO_UPDATE.",
-        ),
-    ] {
-        let mut p = props();
-        p["section"] = json!("updates");
-        let mut u = updates(app, "current");
-        u["mode"] = json!(mode);
-        u["checked"] = Value::Null;
-        u["off_because"] = json!(disabled.then_some("HERDR_APP_NO_UPDATE"));
-        let tree = describe(cx, &staged, "frame/settings", true, p, u, None).unwrap();
-        assert!(tree.contains(expected), "updates/{mode}/{app}: {tree}");
-        assert_eq!(tree.contains("st-check-updates"), !disabled, "{tree}");
-        assert!(
-            !tree.contains("Check your connection"),
-            "no metadata check failed: {tree}"
-        );
-    }
-    eprintln!("settings cases: {:?}", start.elapsed());
-}
-
-#[gpui::test]
-fn settings_can_check_again_when_both_updates_are_available(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let mut update = updates("available", "ready");
-    update["mode"] = json!("off");
-    let tree = describe(
-        cx,
-        &staged,
-        "frame/settings",
-        true,
-        json!({"section":"updates"}),
-        update,
-        None,
-    )
-    .unwrap();
-    for label in ["Download", "Update herdr-core", "Check now"] {
-        assert!(tree.contains(label), "{label}: {tree}");
-    }
-    assert_eq!(tree.matches("st-check-updates").count(), 1, "{tree}");
-}
-
-#[gpui::test]
-fn settings_keeps_restart_available_while_a_newer_update_is_offered(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for (app, status, download) in [
-        ("available", "0.1.2 is available.", Some("Download")),
-        ("failed", "Download failed. offline", Some("Try again")),
-        ("downloading", "Downloading 0.1.2…", None),
-    ] {
-        let mut u = updates(app, "current");
-        u["mode"] = json!("notify");
-        u["app"]["ready"] = json!("0.1.1");
-        u["app"]["available"] = json!("0.1.2");
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/settings",
-            true,
-            json!({"section":"updates"}),
-            u,
-            None,
-        )
-        .unwrap();
-        assert!(tree.contains(status), "{app}: {tree}");
-        assert!(
-            tree.contains("0.1.1 is ready. Restart to install it."),
-            "{app}: {tree}"
-        );
-        assert!(tree.contains("Restart to update"), "{app}: {tree}");
-        assert_eq!(
-            tree.contains("st-app-download"),
-            download.is_some(),
-            "{app}: {tree}"
-        );
-        if let Some(label) = download {
-            assert!(tree.contains(label), "{app}: {tree}");
-        }
-    }
-}
-
-#[gpui::test]
-fn update_dots_stay_quiet_during_an_automatic_download(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    for (mode, app, ready, dot) in [
-        ("auto", "downloading", false, false),
-        ("notify", "downloading", false, true),
-        ("auto", "downloading", true, true),
-        ("auto", "ready", false, true),
-        ("auto", "failed", false, true),
-    ] {
-        let mut u = updates(app, "current");
-        u["mode"] = json!(mode);
-        if ready {
-            u["app"]["ready"] = json!("0.1.1");
-            u["app"]["available"] = json!("0.1.2");
-        }
-        for (entry, props, marker) in [
-            (
-                "frame/settings",
-                json!({"section":"updates"}),
-                ".w[Number(7.0)] .h[Number(7.0)]",
-            ),
-            (
-                "mods/sheet-side",
-                json!({"part":"foot"}),
-                ".size[Number(5.0)] .rounded_full",
-            ),
-            (
-                "mods/workspace-chrome",
-                json!({"footer":true}),
-                ".size[Number(6.0)] .rounded_full",
-            ),
+        let expected = if section == "machines" {
+            "This computer"
+        } else {
+            "Play sounds"
+        };
+        assert!(tree.contains(expected), "{tree}");
+        for removed in [
+            "Look",
+            "Updates",
+            "Keyboard",
+            "Privacy",
+            "Theme",
+            "Check for updates",
         ] {
-            let tree = describe(cx, &staged, entry, true, props, u.clone(), None).unwrap();
-            assert_eq!(
-                tree.contains(marker),
-                dot,
-                "{entry}/{mode}/{app}/{ready}: {tree}"
-            );
-            if entry == "frame/settings" && app == "downloading" {
-                let version = u["app"]["available"].as_str().unwrap();
-                assert!(tree.contains(&format!("Downloading {version}…")), "{tree}");
-            }
+            assert!(!tree.contains(&format!("text {removed:?}")), "{tree}");
         }
     }
 }
@@ -2351,33 +1694,6 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn settings_keep_notes_in_the_whats_new_window(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let notes = json!([
-        {"version":"1.8.0","date":"2026-10-26","items":[{"headline":"Newest headline","detail":"Newest details","fixed":false,"media":[]},{"headline":"","detail":"Newest fix","fixed":true,"media":[]}],"spotlight":true},
-        {"version":"1.7.0","date":"2026-10-25","items":[{"headline":"Older headline","detail":"Older details","fixed":false,"media":[]},{"headline":"Another older headline","detail":"Hidden detail","fixed":false,"media":[]}],"spotlight":true}
-    ]);
-    let mut update = updates("ready", "current");
-    update["notes"] = notes.clone();
-    let mut p = props();
-    p["section"] = json!("updates");
-    let tree = describe(cx, &staged, "frame/settings", true, p, update.clone(), None).unwrap();
-    assert!(
-        tree.contains("st-whats-new")
-            && tree.contains("st-app-update")
-            && tree.contains("st-check-updates")
-    );
-    assert!(!tree.contains("Newest details") && !tree.contains("Older headline"));
-    let mut p = props();
-    p["notes"] = notes;
-    let tree = describe(cx, &staged, "frame/whatsnew", true, p, update, None).unwrap();
-    assert!(tree.contains("Newest details") && tree.contains("Older details"));
-    assert!(tree.contains("Also fixed") && tree.contains("Newest fix"));
-    assert!(tree.contains("Oct 26") && !tree.contains("2026-10-26"));
-}
-
-#[gpui::test]
 fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let start = Instant::now();
@@ -2389,66 +1705,16 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
             "frame/welcome",
             true,
             props(),
-            updates("current", "current"),
             Some(&format!("this.page = {page};")),
         )
         .unwrap();
         let expected = [
             "Herdr runs your terminals in the background",
             "Add your other machines",
-            "Choose your panels",
-            "Make it yours",
+            "Utilities",
+            "Whistle",
         ][page - 1];
         assert!(tree.contains(expected), "welcome page {page}: {tree}");
-    }
-    for setup in ["", "this.sent = true;", "this.error = 'Fixture error';"] {
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/feedback",
-            true,
-            props(),
-            updates("current", "current"),
-            Some(setup),
-        )
-        .unwrap();
-        assert!(tree.contains("feedback"), "{tree}");
-        if setup.is_empty() {
-            assert!(
-                tree.contains("Input #")
-                    && tree.contains("Textarea #")
-                    && tree.contains("A prefilled message"),
-                "{tree}"
-            );
-        } else {
-            assert!(
-                tree.contains(if setup.contains("sent") {
-                    "Sent. Thanks"
-                } else {
-                    "Fixture error"
-                }),
-                "{tree}"
-            );
-        }
-    }
-    for query in ["settings", "no-such-command"] {
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/palette",
-            true,
-            props(),
-            updates("current", "current"),
-            Some(&format!("this.query = {query:?};")),
-        )
-        .unwrap();
-        // The query sits in a native text field; what the list shows tells it apart.
-        let expected = if query == "settings" {
-            "Settings"
-        } else {
-            "Nothing matches"
-        };
-        assert!(tree.contains(expected), "palette query {query}: {tree}");
     }
     // Reviewed overlay contract table, not extracted from arbitrary JS call sites.
     let scenarios = [
@@ -2485,16 +1751,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         p.as_object_mut()
             .unwrap()
             .extend(patch.as_object().unwrap().clone());
-        let tree = describe(
-            cx,
-            &staged,
-            entry,
-            true,
-            p,
-            updates("current", "current"),
-            None,
-        )
-        .unwrap();
+        let tree = describe(cx, &staged, entry, true, p, None).unwrap();
         if patch["tab"] == "pane" {
             let at = |label: &str| {
                 tree.find(label)
@@ -2519,16 +1776,7 @@ fn duplicate_element_negative_control(cx: &mut TestAppContext) {
     let dir = staged.0.join("negative");
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("main.js"), "import { View, div } from 'gpui-kit'; export default class Bad extends View { render() { const child = div().child('reused'); return div().child(div().child(child)).child(div().child(child)); } }").unwrap();
-    let error = describe(
-        cx,
-        &staged,
-        "negative",
-        false,
-        props(),
-        updates("current", "current"),
-        None,
-    )
-    .unwrap_err();
+    let error = describe(cx, &staged, "negative", false, props(), None).unwrap_err();
     assert!(
         format!("{error:#}").contains("already added to a parent"),
         "{error:#}"
@@ -2580,7 +1828,6 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
             .map(str::to_owned)
             .collect()
     );
-    let mod_commands = ["ribbon.next"];
     for text in [
         include_str!("../../defaults/keys.json"),
         include_str!("../../defaults/keys.macos.json"),
@@ -2611,9 +1858,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
                 assert!(
                     action == "terminal"
                         || action.starts_with("send:")
-                        || crate::commands::COMMANDS.iter().any(|c| c.name == name)
-                        || (mod_commands.contains(&name)
-                            && mods.contains(name.split('.').next().unwrap())),
+                        || crate::commands::COMMANDS.iter().any(|c| c.name == name),
                     "unknown shipped key action {action}"
                 );
             }
@@ -2625,7 +1870,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
 fn picker_scrolls_the_selection_into_view(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let mut values = fixture(true, props(), updates("current", "current"));
+    let mut values = fixture(true, props());
     let tabs: Vec<Value> = (1..=12)
         .map(|i| json!({"id":format!("tab{i}"),"index":i,"name":format!("Task {i}"),"active":i==1,"status":"done","panes":1,"zoomed":false,"settled":false,"settled_at":null,"changed_at":null,"working_since":null}))
         .collect();
@@ -2661,41 +1906,12 @@ fn picker_scrolls_the_selection_into_view(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn status_bar_shows_the_real_palette_key(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let mut bound = fixture(true, props(), updates("current", "current"));
-    bound.insert(
-        "keys".into(),
-        json!([{"section":"global","keys":"ctrl-p","action":"app.palette"}]),
-    );
-    let tree = describe_with_values(cx, &staged, "mods/workspace-status", bound, None).unwrap();
-    assert!(
-        tree.contains("Ctrl P  commands"),
-        "hint must show the real binding: {tree}"
-    );
-    assert!(!tree.contains("⇧ P"), "stale hardcoded hint: {tree}");
-
-    let mut unbound = fixture(true, props(), updates("current", "current"));
-    unbound.insert(
-        "keys".into(),
-        json!([{"section":"global","keys":"ctrl-k","action":"app.help"}]),
-    );
-    let tree = describe_with_values(cx, &staged, "mods/workspace-status", unbound, None).unwrap();
-    assert!(
-        tree.contains("text \"commands\""),
-        "unbound hint still offers commands without inventing a key: {tree}"
-    );
-}
-
-#[gpui::test]
 fn settings_machines_shows_wsl_distros_on_windows(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let mut p = props();
     p["section"] = json!("machines");
-    let mut values = fixture(true, p, updates("current", "current"));
-    values.insert("unavailableLayoutOptions".into(), json!({}));
+    let mut values = fixture(true, p);
     values.get_mut("window").unwrap()["platform"] = json!("windows");
     let calls = Rc::new(RefCell::new(Calls::default()));
     let policy = Policy::new()
@@ -2749,8 +1965,7 @@ fn settings_machines_shows_wsl_distros_on_windows(cx: &mut TestAppContext) {
     // Opening the dropdown lists Windows, Ubuntu, and Debian (excluding docker-desktop).
     let mut p3 = props();
     p3["section"] = json!("machines");
-    let mut values3 = fixture(true, p3, updates("current", "current"));
-    values3.insert("unavailableLayoutOptions".into(), json!({}));
+    let mut values3 = fixture(true, p3);
     values3.get_mut("window").unwrap()["platform"] = json!("windows");
     let calls3 = Rc::new(RefCell::new(Calls::default()));
     let policy3 = Policy::new()
@@ -2818,7 +2033,7 @@ fn settings_machines_shows_wsl_distros_on_windows(cx: &mut TestAppContext) {
     // A saved but not yet applied choice keeps the picker and the active connection visible.
     let mut p4 = props();
     p4["section"] = json!("machines");
-    let mut values4 = fixture(true, p4, updates("current", "current"));
+    let mut values4 = fixture(true, p4);
     values4.get_mut("window").unwrap()["platform"] = json!("windows");
     let tree4 = describe_with_values(
         cx,
@@ -2837,7 +2052,7 @@ fn settings_machines_shows_wsl_distros_on_windows(cx: &mut TestAppContext) {
         "selector must show the saved choice: {tree4}"
     );
     assert!(
-        tree4.contains("Connected · hc"),
+        tree4.contains("Connected · Restart to switch to Ubuntu"),
         "active connection must remain visible: {tree4}"
     );
     let mut local_lines = tree4
@@ -2862,7 +2077,7 @@ fn settings_wsl_list_error_keeps_selected_or_active_picker(cx: &mut TestAppConte
     for active in [false, true] {
         let mut p = props();
         p["section"] = json!("machines");
-        let mut values = fixture(true, p, updates("current", "current"));
+        let mut values = fixture(true, p);
         values.get_mut("window").unwrap()["platform"] = json!("windows");
         values.get_mut("settings").unwrap()["wsl"] =
             if active { json!("Ubuntu") } else { Value::Null };
@@ -2889,10 +2104,9 @@ fn settings_wsl_distinguishes_active_and_pending_distros(cx: &mut TestAppContext
     let staged = Staged::new();
     let mut p = props();
     p["section"] = json!("machines");
-    let mut values = fixture(true, p, updates("current", "current"));
+    let mut values = fixture(true, p);
     values.get_mut("window").unwrap()["platform"] = json!("windows");
     values.get_mut("settings").unwrap()["wsl"] = json!("Ubuntu");
-    values.get_mut("updates").unwrap()["core"]["version"] = Value::Null;
     let tree = describe_with_values(
         cx,
         &staged,
@@ -2912,33 +2126,5 @@ fn settings_wsl_distinguishes_active_and_pending_distros(cx: &mut TestAppContext
     assert!(
         tree.contains("st-wsl-restart"),
         "restart must not depend on the core version check: {tree}"
-    );
-}
-
-#[gpui::test]
-fn status_bar_counts_agents_in_the_singular_and_the_plural(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let agent = |n: u32| json!({"address":format!("t{n}"),"pane":format!("p{n}"),"space":"s1","space_name":"Local","tab":"tab1","tab_index":1,"tab_name":"Build","status":"blocked","app":"pi","program":null,"title":"Build","seq":n,"focused":n==1});
-
-    let mut one = fixture(true, props(), updates("current", "current"));
-    one.insert("agents".into(), json!([agent(1)]));
-    let tree = describe_with_values(cx, &staged, "mods/workspace-status", one, None).unwrap();
-    assert!(
-        tree.contains("1 agent") && !tree.contains("1 agents"),
-        "one agent is singular: {tree}"
-    );
-    assert!(
-        tree.contains("1 needs you"),
-        "one blocked agent needs you: {tree}"
-    );
-
-    let mut two = fixture(true, props(), updates("current", "current"));
-    two.insert("agents".into(), json!([agent(1), agent(2)]));
-    let tree = describe_with_values(cx, &staged, "mods/workspace-status", two, None).unwrap();
-    assert!(tree.contains("2 agents"), "two agents are plural: {tree}");
-    assert!(
-        tree.contains("2 need you") && !tree.contains("2 needs you"),
-        "two blocked agents need you: {tree}"
     );
 }

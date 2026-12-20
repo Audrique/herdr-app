@@ -3,49 +3,18 @@
 
 test_overlay_feedback() {
   local left=$1 keys=$2
-  jq -e '.global["ctrl-shift-p"] == "app.palette" and .global["ctrl-shift-k"] == "mod.open:picker"
-    and .terminal["ctrl-shift-v"] == "terminal.paste" and .terminal["ctrl-v"] == "terminal.paste_image"' "$keys"
+  jq -e '.global == {} and .terminal["ctrl-shift-v"] == "terminal.paste"
+    and .terminal["ctrl-v"] == "terminal.paste_image" and .terminal["ctrl-shift-f"] == "terminal.search"' "$keys"
   capture() { sleep .25; shot "$1"; }
   check_closed() {
     closed
     selected "$left"
     [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
   }
-  key ctrl+shift+p
-  opened frame-palette
-  capture palette-type
-  key ctrl+space
-  sleep .65 # The deferred focus retry must not steal Normal.
-  capture palette-first
-  key j
-  capture palette-next
-  key shift+g
-  capture palette-last
-  key g g
-  capture palette-top
-  key '$'
-  capture palette-end
-  key 0
-  capture palette-start
-  key i
-  text zzzzzzzzzzzzzz
-  key ctrl+space j Return ctrl+shift+v ctrl+v
-  opened frame-palette
-  capture palette-empty
-  key i
-  capture palette-edit
-  key Escape
-  check_closed
-  shared_state '.whistle.mode == "type"'
-
-  # In a local terminal Paste Image falls back to Ctrl+V. A palette opened
-  # over Help must not send that byte to the pane under both overlays.
+  # Keep the terminal isolated when invoking clipboard actions over Help.
   action app.help >/dev/null
   opened help
-  key ctrl+shift+p
-  await status '.overlays == ["help", "frame-palette"]'
-  text terminal.paste_image
-  key Return
+  key ctrl+shift+v ctrl+v
   opened help
   key ctrl+space shift+g
   capture help-last
@@ -61,18 +30,11 @@ test_overlay_feedback() {
 
   key ctrl+space
   await whistle_pane "$left"
-  # The colon opens Commands (not Keys) and leaves its filter ready to type.
-  key alt+9 ctrl+9 slash backslash question
+  # No global launcher chords. In Whistle, colon opens the tab and space picker.
+  key alt+9 ctrl+9 ctrl+shift+p ctrl+shift+k ctrl+shift+t alt+comma
   check_closed
+  app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
   key colon
-  opened frame-palette
-  text 'Rename tab'
-  key Return
-  opened prompt
-  key Escape
-  check_closed
-  await whistle_pane "$left"
-  key ctrl+shift+k
   opened picker
   capture picker-type
   key ctrl+space j

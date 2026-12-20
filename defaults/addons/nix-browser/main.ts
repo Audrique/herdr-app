@@ -430,7 +430,7 @@ export default class Browser extends View {
                   div()
                     .text_color(t.dim)
                     .child(
-                      "To use your Chrome sign-ins, turn on Use my Chrome session in Settings → Privacy. Local previews stay separate.",
+                      "For Chrome sign-ins, set browser_use_chrome to true in settings.json. Local previews stay separate.",
                     ),
                 ),
               ),

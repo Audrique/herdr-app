@@ -36,3 +36,49 @@ pub fn detached_command(program: impl AsRef<OsStr>) -> Command {
     }
     cmd
 }
+
+/// Reopen the current app after this process releases its window and Core connection.
+pub fn relaunch() -> bool {
+    use std::process::Stdio;
+
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let mut child;
+    #[cfg(windows)]
+    {
+        let path = exe.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Process '{path}'",
+            std::process::id()
+        );
+        child = command("powershell");
+        child.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let bundle = exe.ancestors().nth(3).filter(|path| {
+            cfg!(target_os = "macos") && path.extension().is_some_and(|ext| ext == "app")
+        });
+        let start = if bundle.is_some() {
+            r#"open "$1""#
+        } else {
+            r#"exec "$1""#
+        };
+        let script = format!(r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; {start}"#);
+        child = command("sh");
+        child
+            .arg("-c")
+            .arg(script)
+            .arg(std::process::id().to_string())
+            .arg(bundle.unwrap_or(&exe))
+            .process_group(0);
+    }
+    child
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+}

@@ -100,8 +100,11 @@ test_close() {
     dismiss Escape
     live "$home_terminal"
   done
-  prompt ctrl+shift+w
-  dismiss ctrl+shift+w # The dialog, not the terminal behind it.
+  # A former global binding cannot dismiss the review or close the pane.
+  prompt p x
+  key ctrl+shift+w
+  opened confirm
+  dismiss Escape
   live "$home_terminal"
 
   # Non-last tabs used to close without asking, regardless of their contents.

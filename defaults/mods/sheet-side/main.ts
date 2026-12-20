@@ -1,12 +1,11 @@
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click } from "../../frontend.js";
-import { View, div, image } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   agents,
   checking,
   hc,
-  keys,
   layout,
   nextCommand,
   openOverlay,
@@ -16,21 +15,12 @@ import {
   shared,
   spaces,
   theme,
-  updates,
   window,
 } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
-import { SidebarMenu, formatShortcut, icon } from "./menus.js";
+import { SidebarMenu, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
-import {
-  SIDEBAR,
-  DEFAULT_SIDEBAR_WIDTH,
-  expanded,
-  findNode,
-  sidebarMode,
-  rememberWidth,
-  toggleSidebar,
-} from "./sidebar.js";
+import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
   declare menu?: SidebarMenu;
@@ -117,30 +107,8 @@ export default class SheetSide extends View {
       .child(icon(glyph, 15));
   }
 
-  search(t: Theme, mac: boolean, width: number) {
-    const hint = formatShortcut(keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, mac);
-    return h_flex()
-      .id("sheet-search")
-      .h(28)
-      .flex_1()
-      .min_w(0)
-      .items_center()
-      .px(9)
-      .gap(8)
-      .rounded(7)
-      .bg(t.hover)
-      .text_color(t.dim)
-      .hover((s) => s.bg(t.selected).text_color(t.foreground))
-      .cursor_pointer()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(() => run("app.palette"))
-      .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
-      .when(Boolean(hint) && width >= 210, (el) => el.child(div().flex_none().text_size(11).child(hint)));
-  }
-
-  top(t: Theme, narrow: boolean, mac: boolean, width: number) {
-    const label = narrow ? "Expand sidebar" : sidebarMode() === "hide" ? "Hide sidebar" : "Fold sidebar";
+  top(t: Theme, narrow: boolean, mac: boolean) {
+    const label = narrow ? "Expand sidebar" : "Fold sidebar";
     const toggle = this.button(t, "sheet-sidebar-toggle", "sidebar", label, toggleSidebar);
     const hasLights = mac && !window()?.fullscreen;
     if (narrow) {
@@ -149,18 +117,7 @@ export default class SheetSide extends View {
       return hasLights && window()?.titlebar === "none" ? rail : rail.pt(11).items_center().child(toggle);
     }
 
-    // The window buttons take this row's left side, so the search field sits under them.
-    // pt(11): the row's middle meets the tab labels' (46 - 35/2), one line across the top.
-    if (hasLights) return h_flex().size_full().pt(11).pr(8).items_center().justify_end().child(toggle);
-    return h_flex()
-      .size_full()
-      .pt(11)
-      .pl(10)
-      .pr(8)
-      .gap(3)
-      .items_center()
-      .child(this.search(t, mac, width))
-      .child(toggle);
+    return h_flex().size_full().pt(11).pr(8).items_center().justify_end().child(toggle);
   }
 
   // "Agents 12": the window has no status row to count them. Grouped by space, no
@@ -200,12 +157,7 @@ export default class SheetSide extends View {
     const label = machine ?? "This computer";
     const openMachines = () =>
       openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
-    const { app, mode } = updates();
-    const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"))
-      .relative()
-      .when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), (el) =>
-        el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)),
-      );
+    const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"));
     if (narrow)
       return h_flex()
         .size_full()
@@ -253,8 +205,7 @@ export default class SheetSide extends View {
     cx.notify();
   }
 
-  spaceList(t: Theme, narrow: boolean, mac: boolean, width: number) {
-    const searchRow = mac && !narrow && !window()?.fullscreen;
+  spaceList(t: Theme, narrow: boolean) {
     const allSpaces = spaces();
     const spaceRows = this.spaces.rows(t, narrow, allSpaces);
     const active = allSpaces.find((s) => s.active)?.id;
@@ -271,14 +222,6 @@ export default class SheetSide extends View {
       .on_window_mouse_move((e, cx) => {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
-      .when(searchRow, (el) =>
-        el.child(
-          h_flex()
-            .flex_none()
-            .px(8)
-            .child(this.search(t, mac, width)),
-        ),
-      )
       .child(
         this.heading(t, narrow ? "" : "Spaces")
           .mt(1)
@@ -438,13 +381,13 @@ export default class SheetSide extends View {
     if (this.part === "top") rememberWidth(root, node);
     switch (this.part) {
       case "top":
-        return this.top(t, narrow, window()?.platform === "macos", width);
+        return this.top(t, narrow, window()?.platform === "macos");
       case "foot":
         return this.footer(t, narrow);
       case "agents":
         return this.agents ? this.agentList(t, narrow) : div().size_full();
       default:
-        return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
+        return this.spaces ? this.spaceList(t, narrow) : div().size_full();
     }
   }
 }

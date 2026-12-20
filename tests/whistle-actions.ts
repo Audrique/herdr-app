@@ -160,7 +160,7 @@ assert.deepEqual(runs("utilities", "nx"), []);
 
 // The frame owns movement between panes. Only Enter sends movement into
 // the open view, and it must never scroll or close the terminal behind it.
-for (const child of ["files", "changes", "prs"]) {
+for (const child of ["prs", "tasks", "automations", "browser"]) {
   const layout = structuredClone(world.layout);
   const panel = layout.children
     .find((n) => n.id === "work")
@@ -193,7 +193,7 @@ for (const child of ["files", "changes", "prs"]) {
       (e) => e.run,
     ),
     ["down", "up", "left", "right", "pick", "cancel", "first", "last", "page-up", "page-down", "type"].map(
-      (key) => `${child}.keynav-${key}`,
+      (key) => `${child === "browser" ? "nix-browser" : child}.keynav-${key}`,
     ),
   );
   panel.hidden = true;
@@ -239,7 +239,7 @@ assert.deepEqual(
   ["terminal.scroll", "terminal.scroll"],
 );
 for (const field of ["agents", "spaces", "tabs", "main", "utilities"]) {
-  assert.deepEqual(runs(field, ":"), [{ run: "app.palette", args: {} }]);
+  assert.deepEqual(runs(field, ":"), [{ run: "mod.open:picker", args: {} }]);
   assert.deepEqual(runs(field, ["/", "\\", "?", ",", "+", "-", "b", "L", "ctrl-n"]), []);
 }
 assert.deepEqual(runs("main", "0"), []);

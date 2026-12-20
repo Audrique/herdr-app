@@ -22,7 +22,7 @@ test_popup_fixes() {
 
   # Only Synthetic split matches. While folded, j must stay on Earlier;
   # reopening it exposes a selectable tab, not a creation action.
-  key ctrl+shift+k
+  action mod.open --name picker >/dev/null
   opened picker
   text Synthetic
   sleep .25

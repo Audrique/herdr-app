@@ -381,7 +381,7 @@ test("picker preserves small pixel touchpad deltas", () => {
   }
 });
 
-test("picker heads use the complete emoji in the colored avatar and keep the space label", () => {
+test("picker heads use the complete emoji without a color marker and keep the space label", () => {
   const view = picker(0);
   testSpaces = [
     { id: "gear", name: "⚙️ ops", status: "working", tabs: [{ id: "gear-tab", name: "notes" }] },
@@ -399,11 +399,11 @@ test("picker heads use the complete emoji in the colored avatar and keep the spa
   const gear = head("⚙️ ops")!;
   expect(gear).toBeDefined();
   expect(gear.nodes[0].nodes).toEqual(["⚙️"]);
-  expect(gear.nodes[0].calls.bg).toBeDefined();
+  expect(gear.nodes[0].calls.bg).toBeUndefined();
   const peace = head("✌🏻 peace")!;
   expect(peace.nodes[0].nodes).toEqual(["✌🏻"]);
-  expect(peace.nodes[0].calls.bg).toBeDefined();
+  expect(peace.nodes[0].calls.bg).toBeUndefined();
   const plain = head("plain")!;
   expect(plain.nodes[0].nodes).toEqual(["P"]);
-  expect(plain.nodes[0].calls.bg).toBeDefined();
+  expect(plain.nodes[0].calls.bg).toBeUndefined();
 });

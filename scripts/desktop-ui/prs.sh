@@ -79,7 +79,7 @@ PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
   # Entering the panel and backing out must not run a GitHub command.
-  click 895 27 # PRs, between Changes and Browser
+  click 895 27 # PRs, before Browser
   field panel
   key Return
   field prs
@@ -205,8 +205,8 @@ PY
   click 1010 180 # Native draft editor
   typing
   key End
-  key ctrl+shift+p
-  opened frame-palette
+  action mod.open --name picker >/dev/null
+  opened picker
   key Escape
   closed
   typing

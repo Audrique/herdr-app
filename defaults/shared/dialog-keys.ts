@@ -3,7 +3,7 @@ import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { renderBar, renderDialogBadge } from "./bar.js";
+import { renderBar } from "./bar.js";
 import { dialogMode } from "./field-outline.js";
 
 // Pointer and keyboard activation share the same action. Keyboard selection has no click event.
@@ -30,10 +30,6 @@ type Popup<Field extends string | null> = (
 export function managed() {
   const state = shared("whistle");
   return shared("layout") === "main" && state?.sticky && state.enabled && !state.inert;
-}
-
-export function dialogBadge(typing = false, editable = false, fallback = "") {
-  return managed() ? renderDialogBadge(dialogMode(typing), !typing && editable, theme()) : fallback;
 }
 
 interface DialogOptions {
@@ -71,7 +67,7 @@ export function dialogBorder(el: Element, typing: boolean, selected = true) {
 }
 
 // Paint inside the row without changing its size or overriding the absolute
-// positioning used by the palette and picker for scrolled results.
+// positioning used by the picker for scrolled results.
 export function dialogOutline(el: Element, typing = false) {
   if (!managed()) return el;
   return el.child(dialogBorder(div().absolute().inset_0().rounded(6), typing));

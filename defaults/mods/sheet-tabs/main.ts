@@ -22,20 +22,7 @@ import {
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { availableUtilities, stackActive } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
-import {
-  SIDEBAR,
-  DEFAULT_SIDEBAR_WIDTH,
-  expanded,
-  findNode,
-  railWidth,
-  sidebarMode,
-  sidebarWidthKey,
-  resizeSidebar,
-  rememberWidth,
-  toggleSidebar,
-  hideSidebar,
-  showSidebar,
-} from "./sidebar.js";
+import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 interface Edges {
   left: string[];
@@ -119,7 +106,6 @@ export default class Tabs extends View {
   declare space: string;
   declare openUtility?: string | null;
   declare utilities: string[];
-  declare sidebarMode?: string;
   declare selected?: string;
   declare selectedIndex: number;
   declare rowWidth?: number;
@@ -229,7 +215,7 @@ export default class Tabs extends View {
     if (!context) return;
     const { space, body } = context;
     // The toolbar may still be showing the previous settings.
-    const controls = availableUtilities(window()?.platform, body, shared("workspace.panels"));
+    const controls = availableUtilities(window()?.platform, body);
     if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) return;
     this.selectUtility(id);
     cx.notify();
@@ -286,24 +272,6 @@ export default class Tabs extends View {
     if (next && this.utilities.includes(next)) {
       this.selectUtility(next);
       cx.notify();
-    }
-  }
-
-  syncSidebar(sidebar: LayoutNode | null) {
-    const previous = this.sidebarMode;
-    const mode = (this.sidebarMode = sidebarMode());
-    if (!sidebar) return;
-
-    const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-    // Only on a switch from rail, or while hidden: a visible sidebar being dragged narrow is the user's.
-    if (mode === "hide" && !expanded(width) && (previous === "rail" || sidebar.hidden)) {
-      if (previous === "rail" && !sidebar.hidden) hideSidebar();
-      const remembered = shared(sidebarWidthKey());
-      resizeSidebar(expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
-    } else if (mode === "rail" && previous === "hide" && sidebar.hidden) {
-      if (expanded(width)) setShared(sidebarWidthKey(), width);
-      resizeSidebar(railWidth());
-      showSidebar();
     }
   }
 
@@ -476,7 +444,6 @@ export default class Tabs extends View {
       sidebar = findNode(root, SIDEBAR.id),
       w = window();
     rememberWidth(root, sidebar);
-    this.syncSidebar(sidebar);
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
     const leftMargin = findNode(root, "sheet-left-margin");
     if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
@@ -496,7 +463,7 @@ export default class Tabs extends View {
     }
     const panel = findNode(root, "panel"),
       body = findNode(root, "panel-body");
-    const controls = availableUtilities(w?.platform, body, shared("workspace.panels"));
+    const controls = availableUtilities(w?.platform, body);
     const enabled = controls.map(({ id }) => id);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;

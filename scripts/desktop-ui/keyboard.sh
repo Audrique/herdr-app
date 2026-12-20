@@ -9,10 +9,9 @@ test_keyboard() {
   await whistle_pane "$right"
   key y
   await shared_state '.whistle.mode == "whistle" and .whistle.field == "spaces"'
-  key alt+comma
-  await status '.overlays | index("nix-whistle-ui") != null'
-  key Escape
+  key alt+comma ctrl+shift+t
   closed
+  app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
   shared_state '.whistle.mode == "whistle" and .whistle.field == "spaces"'
   click 400 400 q
   await whistle_pane "$left"
@@ -42,12 +41,12 @@ test_keyboard() {
   key --delay 0 k i u Return
   closed
   app ls | jq -e '[.spaces[].tabs[].name] | index("kiu") != null' >/dev/null
-  key ctrl+z
+  action app.undo >/dev/null
   closed
   app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null
   key shift+t r
   rename_prompt 'Undo via list'
-  key ctrl+shift+z
+  action app.history >/dev/null
   await status '.overlays | index("frame-history") != null'
   key Return
   closed
@@ -117,10 +116,13 @@ test_keyboard() {
 
   original_tab=$(app status | jq -er .tab)
   tabs_field='.whistle | .mode == "whistle" and .field == "tabs" and .onTerminal == false'
-  key --delay 0 e shift+e r n x p ctrl+z ctrl+space t
+  # No global Ctrl+Shift+T in TYPE. The PTY receives the Ctrl+T byte
+  # and the very same tab stays selected through the mode switch.
+  key --delay 0 e shift+e r n x p ctrl+z ctrl+shift+t ctrl+space t
   await shared_state "$tabs_field"
-  typed_bytes() { cmp -s <(printf 'qeErnxp\x1a') "$HOME/right.input"; }
+  typed_bytes() { cmp -s <(printf 'qeErnxp\x1a\x14') "$HOME/right.input"; }
   await typed_bytes
+  status ".tab == \"$original_tab\""
   key n
   await status ".tab != null and .tab != \"$original_tab\" and .focused_pane != null and .errors == []"
   new_tab=$(app status | jq -er .tab)
@@ -151,7 +153,7 @@ test_keyboard() {
     field_is tabs
   done
 
-  # The last tab borders the first utility, even after browsing to Changes.
+  # The last tab borders the first utility, even after browsing to Browser.
   key l
   await field_is utilities
   key l 0 h
@@ -252,7 +254,7 @@ test_keyboard() {
   closed
   await whistle_pane "$new_pane"
   key colon
-  opened frame-palette
+  opened picker
   key Escape
   closed
   key shift+p
@@ -266,17 +268,17 @@ test_keyboard() {
   }
   key u
   await shared_state '.whistle.field == "utilities" and .keynav.active == "utilities"'
-  key l # Select Changes without opening it.
-  await shared_state '."nix-whistle.selected-utility" == "changes"'
+  key l # Select Browser without opening it.
+  await shared_state '."nix-whistle.selected-utility" == "browser"'
   selected "$new_pane"
   panel_state '.nodes.panel.hidden != false'
   key Return
-  await panel_state '.nodes.panel.hidden == false and .nodes["panel-body"].active == "changes"'
+  await panel_state '.nodes.panel.hidden == false and .nodes["panel-body"].active == "browser"'
   # Opening a utility saves the panel before Whistle receives the focus command.
   await shared_state '.whistle.field == "panel"'
   key shift+u
   await shared_state '.whistle.sequence.group == "Utilities"'
-  key c
+  key b
   await panel_state '.nodes.panel.hidden != false'
   await whistle_pane "$new_pane"
   key p
@@ -301,8 +303,8 @@ test_keyboard() {
       any(.sub_agents[]; . == $helper or .terminal? == $helper))' >/dev/null; }
   await agent_status
   await whistle_pane "$lower_right"
-  # From Changes, leave the lower-right pane for the upper-right pane.
-  # From Files, also target that corner rather than the selected left pane.
+  # From Browser, leave the lower-right pane for the upper-right pane.
+  # From PRs, also target that corner rather than the selected left pane.
   key u j
   await whistle_pane "$upper_right"
   key h

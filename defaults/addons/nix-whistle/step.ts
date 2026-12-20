@@ -358,7 +358,7 @@ function stickyDefaults(defaults: UserConfig, axis: string | null, tools: Return
   // still compose above these defaults, including overrides for punctuation.
   const shipped = map(defaults.map);
   const bindings: Record<string, unknown> = {
-    ":": ["Command palette", "app.palette"],
+    ":": ["Go to tab or space", "mod.open:picker"],
     t: ["Focus Tabs", "whistle.focus:tabs"],
     p: ["Focus Panes", "whistle.focus:main"],
   };
@@ -410,7 +410,7 @@ function configured(model: Model, world: World) {
     eachNode(world.layout, (node) => {
       if (node.id === "panel-body") body = node;
     });
-  const tools = world.sticky ? availableUtilities(world.platform, body, world.panels) : [];
+  const tools = world.sticky ? availableUtilities(world.platform, body) : [];
   const sig = JSON.stringify([
     tools.map(({ id }) => id),
     texts.defaults,

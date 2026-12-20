@@ -11,8 +11,9 @@ or replaces it; put lasting notes about this machine's setup there.
 On the main layout a **Space** is a saved local folder and its **sessions**
 are native spaces (`space.*` commands and `herdr.space` labels). `spaces.json`
 is an optional array, e.g. `[{"name":"Web","folder":"~/web","sessionPrefix":"web"}]`.
-Use Create/Edit Space in the palette. Choose an existing folder; no launcher
-is required for Shell. In `just dev`, `~` is the disposable home. The list stores no live terminals. Review
+Use Shift+S then n or e in Whistle to create or edit a Space. Choose an
+existing folder. Shell needs no launcher. In `just dev`, `~` is the
+disposable home. The list stores no live terminals. Review
 `startup`, `agent`, `model`, `worktree`, `base`, `beforeSession` and explicit
 `tabs` before starting a session: these can run commands and Worktrunk hooks.
 **Before session** is an optional shell script string. New session from the
@@ -31,10 +32,10 @@ dev shell. Review the target checkout too. `direnv` trust is checkout-specific;
 splits don't rerun Worktrunk. Once setup is verified, **Open worktree** reuses
 an existing checkout without rerunning saved startup.
 
-On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied); `i` returns
-to typing. `:` opens the command palette. `/`, `\` and `?` are unbound in
-Normal. Use Ctrl+Shift+K for Go to. The Linux defaults leave Alt and Ctrl
-number jumps unbound. `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
+On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied). `i` returns
+to typing. `:` opens the tab and space picker. Ctrl+Shift+F opens terminal find.
+There are no other global shortcuts by default.
+`s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
 Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move. Click a left chevron or use `Tab` to toggle a Space,
 Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
@@ -45,11 +46,10 @@ Enter on a helper focuses its pane or opens Peek if it has no pane.
 Agent close asks first, even when idle, and includes placed descendants.
 In `main`, session, tab and pane closes also ask first.
 In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
-Enter to toggle it. Enter on its open frame navigates inside. `U f` / `U c`
-toggle Files / Changes. `U p` toggles PRs. `U t` opens Scheduled Tasks and
-`U a` opens Automations. On Linux, `U b` toggles Browser when enabled.
-`j/k` moves through rows, `gg` / `G` jumps to the
-ends, Enter opens the file or diff, and Esc steps back one level without
+Enter to toggle it. Enter on its open frame navigates inside.
+`U p` toggles PRs, `U t` opens Scheduled Tasks and `U a` opens Automations.
+On Linux, `U b` toggles Browser. Use `j/k` to move through rows and
+`gg` / `G` to jump to the ends. Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
 `i` on a utility icon or frame does not type into the terminal behind it.
@@ -62,34 +62,30 @@ it below the terminal in narrow windows without saving new widths.
 A popup owns its own mode and outline; dismissing it restores the visible
 editor underneath. In popup Whistle, `gg`/`G` jump to the first/last choice;
 `0`/`$` jump to the ends of the current row or list. In TYPE these are text.
-Go to, the palette and context menus keep the selected action when results
+Use `l` to move from Settings sections into the controls and `h` to return.
+The mode bar stays below the popup content.
+Go to and context menus keep the selected action when results
 reorder. If the choice disappears, move again before Enter or Ctrl+D.
 New closes if you switch sessions while it checks for installed agents.
-Ctrl+Z in Whistle undoes an available management change, not work
-or processes. Ctrl+Shift+Z shows history. `content.pane.selection_outline`
+Use `app.history` for recent management actions and
+`app.recently_closed` for reopened shells. `content.pane.selection_outline`
 sets mode colors for a positive-width border. Keep `nix-whistle` and
 `nix-whistle-ui` separate from user-installed copies. Managed add-ons update
 only when unedited. The two internal Whistle host calls are for the main anchor.
 
 ## Files and customization
 
-This folder is **the Herdr app's whole interface, as files**. The Herdr app
-is a desktop app for terminals and coding agents, and it redraws itself from
-these files while it runs: change a layout, a key or a panel here and the
-window follows within a second. Shipped layouts and mods are Herdr's:
-change settings for look, or clone before editing structure/code (see Layouts).
-When someone asks for something ("a sidebar
-of my PRs", "give ctrl+1 back to the shell", "make it warmer", "move the
-agents list to the right"), you do it by editing these files or writing a
-mod. Nothing in the default interface is special: the spaces sidebar, the
-agents list, the tab bar, menus, dialogs and notifications are built
-from the same parts you have.
+The app home contains settings, personal bindings, mods and installed
+copies of the interface. Use `settings.json` for terminal preferences,
+`keys.json` for explicit shortcuts and `whistle.json` for Whistle.
+The fork uses the main layout and one dark palette. To change the shipped
+interface, edit the TypeScript sources in the fork and rebuild.
 
 ## Two programs
 
 - **`herdr-app`**, the window: spaces, tabs, layouts, panels.
 - **herdr-core (`hc`)**, which runs every terminal and agent. They keep
-  running when the window closes or updates. You can use `hc` yourself:
+  running when the window closes. You can use `hc` yourself to
   start a terminal, read its screen, send it text, wait for an agent
   (`hc --help`). The Herdr app is one client of it.
 
@@ -97,7 +93,7 @@ from the same parts you have.
 
 ## What you can and can't do
 
-You can: rearrange and restyle the whole window (layouts), rebind any key,
+You can rebind keys and
 write panels (mods) that list, filter and act on spaces, tabs, agents
 and terminals, open dialogs, popups and floating blocks, show a live
 terminal inside a block, run any app command, run programs (`exec`) and
@@ -132,9 +128,7 @@ commands. They're rewritten on every start to match this version.
   It does not lay out the mod or run deferred rows, nested renders, or later
   async states. Never call a mod done without a passing check; also try it
   in the app.
-- **Escape hatch:** `ctrl-alt-shift-escape` always works: it sets the shown
-  layout and `keys.json` aside (`*.reset-<time>`) and goes back to the
-  default `main` layout. Nothing can rebind it.
+- To reset a layout, use `herdr-app do layout.reset` with the person’s approval.
 
 ## Seeing the window
 
@@ -151,12 +145,12 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 
 | File | What it decides | Applied |
 |---|---|---|
-| `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `terminals`, `win98`, any you add) | live |
+| `layouts/main.json` | shipped workspace blocks and pane frames | refreshed on startup |
 | `keys.json` | what every key does | live |
 | `spaces.json` | saved local project folders and session startup, not the live layout | on reopen or dialog save |
 | `whistle.json` | personal Whistle mappings and settings | on load or settings save |
 | `installed-addons.json` | fingerprints of managed `nix-*` add-ons; do not edit | startup |
-| `settings.json` | the person: zoom, sounds, fonts, layout options, worktree directory | live |
+| `settings.json` | terminal preferences, alerts, zoom and worktree directory | live |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `AGENTS.local.md` | the person's notes on their setup, for agents | never written by Herdr |
 | `programs.json` | how programs show (name, icon, tile), on top of the built-in table | live |
@@ -254,16 +248,14 @@ the highlighted line shows where it will land.
   keeps the last published order until the next call or app restart,
   skips agents that are gone, and appends unlisted agents in model order.
 
-## Layouts: `layouts/<name>.json`
+## Main layout
 
-Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
-through them, `layout.switch {name}` picks one; `shared("layout")` is the
-shown one's name. The default is `main` ("Herdr"). Its active tab joins
+The only workspace layout is `layouts/main.json`. Its active tab joins
 the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
-panel per space. The welcome sets which panels are available in
-shared `"workspace.panels"` (`files`, `changes`, `prs`, Linux `browser`, `tasks`, `automations`).
+panel per space. Available utilities are PRs, Browser on Linux, Scheduled
+Tasks and Automations. Old `workspace.panels` values are ignored.
 `mods/tasks` shows schedules. `mods/automations` shows those same rules and
 PR triggers for a local session's GitHub branch. Create a PR rule from
 a terminal pane in that session. Desktop keeps the exact working folder
@@ -300,7 +292,7 @@ Preview images live in the disposable `.nix-browser-*` session folder, not `mods
 Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
 machines. Hiding Browser discards the session.
-Settings → Privacy → **Use my Chrome session** uses your running Chrome for
+Set `"browser_use_chrome": true` in `settings.json` to use your running Chrome for
 HTTPS websites. Enter or Go requests access. In Chrome 144+ enable remote
 debugging at `chrome://inspect/#remote-debugging`. Only a person should
 approve the browser-wide access prompt. The live tab uses real profile
@@ -310,57 +302,14 @@ status row; the agent count sits in the Agents heading (with how many need
 you when agents are grouped by space), and pane headers
 show their folder's git branch.
 
-Under Settings > Look, Pane gaps sets the space between split panes
-(off, 4, 8 or 12), and Sidebar button chooses whether the button folds
-the sidebar to a rail or hides it. Space marks shows each space as a
-color dot or as a colored square with its first letter or leading emoji,
-also on the rail. Helpers sets whether an agent's helpers start shown or
-folded; a person's own fold per agent is kept across restarts, and a
-helper that needs you always shows. These choices are saved under
-`settings.json`'s `layouts.main` as `pane_gaps`, `sidebar_button`,
-`space_marks` and `helpers`. The sidebar remembers its size, and machine
-groups remember their folds. The Idle section remembers whether it is
-open. Other agent groups fold for the current session.
+The sidebar remembers its size. Machine groups and the Idle section
+remember folds. Other agent groups fold for the current session.
 
-Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
-a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
-Add a layout by writing a new file. The Files panel supports Windows folder paths with spaces,
-parentheses and apostrophes, and preserves Unicode file and folder names
-(including Chinese). Directory links expand as folders; their contents load
-only when expanded. For either panel, put `bare` in the layout block's
-`content.props`. For example,
-`"content": { "mod": "files", "props": { "bare": true } }` drops the
-panel's border, rounded corners and background so the layout's surface
-shows through. It uses a 32 pt header without a line beneath it.
-
-Personal layouts can also use the shipped `spaces`, `agents`, `tabs`,
-`pane`, `workspace-chrome`, and `workspace-status` mods.
-
-**Herdr's own layouts and mods are read-only.** They are replaced whole
-on every start. Use settings.json for look (fonts, sizes, theme, colors,
-sounds), where the layout leaves them unset. Herdr (main) has no look of
-its own, so your settings decide it; Herdr 98 and Terminals bring their own
-look. The theme picker overrides any layout. To change a shipped layout's
-look beyond that, or its structure/code, clone it and edit the clone:
-
-```sh
-herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
-herdr-app do mod.clone '{"name":"files","as":"my-files"}'
-```
-
-`layout.clone` (Duplicate layout in the palette) copies the layout, its
-clicks and its saved options, then switches to the clone. Without `as`,
-Herdr picks the next free name starting at `<name>-copy`. An explicit name
-must be free of both an existing layout and saved choices. If Herdr
-finds saved choices but cannot copy them, the duplicate starts at defaults
-and Herdr shows a notice. Automatic rescue copies also carry saved options.
-A cloned layout records `cloned_from: {name, version}` and keeps its mod
-references. Clones are yours and never updated.
-
-`mod.clone` (Duplicate mod in the palette) defaults to `<name>-copy` and
-refuses an existing destination. It rewrites its own `mods/<name>/` asset
-paths and self-opening overlay names to the new name. Point your layout's
-`content.mod` to the clone to change its code.
+**The shipped main layout and bundled mods are refreshed on startup.**
+Keep terminal preferences in `settings.json`. To edit a bundled mod, make
+a personal copy with `mod.clone`. It defaults to `<name>-copy`, refuses an
+existing destination and rewrites references to its own assets and overlays.
+Personal layouts on disk are preserved. Desktop opens `main`.
 
 If you edit a shipped file anyway, the next start moves it to
 `<name>-edited` (a mod folder or layout JSON; a number is added if taken),
@@ -368,7 +317,7 @@ copies its layout clicks, restores Herdr's version and shows a toast.
 No-longer-shipped things go if
 untouched, otherwise they stay.
 
-Clicks (sizes, shown/hidden, stack child, floating spots, theme picks,
+Clicks (sizes, shown/hidden, stack child, floating spots,
 background, text size, pane header height and border/focus look) live
 in `layouts/.state/` and survive restarts. Don't edit those files.
 A deliberate layout-file edit beats a click on that field.
@@ -445,18 +394,11 @@ Properties any node can have:
   then show the desktop through frosted glass: make `background` and
   `canvas` transparent and give the sidebar a translucent `chrome`
   (`"#0b102466"`). Nodes with solid colors stay solid.
-- Root only: `"title"` is the name Settings shows for this layout (else its file name).
-- Root only: `"preview": "layouts/<name>.svg"` (or png): the picture the
-  settings screen shows for this layout. Draw one when you make a layout;
-  without it the person sees a plain frame. New layouts and `themes/*.json`
-  show up in settings by themselves.
 - Root only: `"terminal_menu": "my-menu"` chooses the mod for terminal
   right-clicks (including Shift+right-click). Omit it for the shipped `menu`;
-  an unknown mod logs a warning and falls back to `menu`. Clone a shipped
-  layout before changing this field. Other menus are unchanged.
+  an unknown mod logs a warning and falls back to `menu`.
 - Root only: `"link_handlers": ["my-browser", "my-viewer"]` chooses which mods
-  handle Ctrl-clicks (Cmd-clicks on macOS) in terminals, in order. Clone a
-  shipped layout before adding link handlers.
+  handle Ctrl-clicks (Cmd-clicks on macOS) in terminals, in order.
 - Root only: `"toast": "my-toast"` chooses the mod that shows notifications
   in In-app mode, including Herdr's own alerts and every `notify()` call.
   An unknown mod logs a warning and falls back to the shipped `toast`.
@@ -490,119 +432,13 @@ export default class MyMenu extends View {
 }
 ```
 
-### Layout options
+### Terminal preferences and colors
 
-Add an `options` object at the root of the layout. While the layout is active,
-its options appear in file order in the layout's card at the top of Settings > Look.
+The workspace uses the fixed Graphite palette. Use `theme()` to get its
+color tokens from a mod. Other named themes and OS appearance changes
+are ignored. The main layout has no selectable variants. Configure
+terminal settings in `settings.json`.
 
-```json
-{
-  "options": {
-    "compact": { "kind": "switch", "label": "Compact labels", "default": false },
-    "detail": {
-      "kind": "choice",
-      "label": "Details",
-      "description": "How much detail the panel shows.",
-      "default": "short",
-      "choices": [
-        { "value": "short", "label": "Short" },
-        { "value": "full", "label": "Full" }
-      ]
-    }
-  }
-}
-```
-
-Keys match `^[a-z_][a-z0-9_]*$`. The key `__proto__` is reserved. Labels
-must be nonempty. Switch defaults are booleans. Choices need
-two to six distinct, nonempty string values, each with a label, and a
-default matching one value. Each option can have a description.
-A malformed declaration of a supported kind is a layout error. Unknown
-fields are ignored. An unknown kind is skipped and reported in
-`layout.error` while the rest of the layout loads.
-
-Mods can read `layoutOptions()` in `render` to get the active layout’s
-values. For example, `layoutOptions().compact === true` checks the switch
-above. Mods that read the values re-render when they change and keep their
-instance state. Only supported declared keys are returned. `layout().options`
-keeps the declarations in file order. A layout with no options
-returns an empty object.
-
-An option can apply `set` to existing nodes by id. A switch uses `"on"`
-and may also give `"off"` an entry. A choice uses its declared values.
-Values with no entry use the layout and its saved clicks.
-
-```json
-"set": {
-  "4": {
-    "main": { "content": { "pane": { "gap": 4 } } },
-    "meter": { "hidden": true }
-  }
-}
-```
-
-A patch can change visibility, size and limits, gap, padding, divider,
-background, border, focus, shadow, radius, corners, and font and terminal
-metrics. A tab block can set look fields of its existing `content.pane`,
-including `corners`, and look fields of its existing pane header. Each
-field replaces its old value. Use `null` to clear an optional field. The
-layout reader rejects unknown or ambiguous node ids,
-undeclared values, invalid field values, theme changes, and changes to
-structure or block content.
-
-The selected value takes effect at once. Its fields win over saved clicks
-while it is selected. Show, hide, toggle, and resize commands reject
-changes to fields currently set by an option. Affected dividers cannot
-be dragged.
-Choose a value that leaves a field alone to use the saved click again.
-If several selected options set the same field, the last one in file order
-wins. Changing options writes their values to settings.json. The layout file
-and click state stay separate. `layout()` shows the layout as written
-with your clicks. Options that change the layout are not applied in it.
-Pass that tree to `layout.set` to edit it as usual. On a personal layout,
-`layout.set` writes saved clicks into the file, so a saved Show can make
-a missing mod required. Read `layoutOptions()` for the selected choices.
-
-Settings shows which positions need a missing mod. Unavailable positions
-cannot be selected. The app uses an available default or another available
-position. An optional block can stay hidden until its mod is installed,
-even if a Show click was saved. Commands to show, hide or toggle a block
-whose mod is missing report the missing mod. The saved click and option
-preference return when the mod returns. `layoutOptions()` still reports
-the preference.
-Older versions that support options but ignore `set` keep the original
-controls and show the authored fields. They still count hidden blocks
-with absent mods as missing and may fall back to the default layout.
-
-### The look: on the layout, cascading
-
-A layout's own look wins; settings.json fills what it leaves unset.
-The theme picker overrides both. These go
-on any node, and the nearest node up the tree wins, so the root sets the
-layout's look and a block can differ:
-
-```json
-{ "id": "root", "type": "row", "theme": "graphite", "colors": { "accent": "#a7b4c6" },
-  "font": "Geist Mono", "font_size": 15, "ui_font": "Geist",
-  "terminal_padding": [10, 6], "terminal_opacity": 1, ... }
-```
-
-- `theme`: `graphite`, `ink`, `moss` (dark), `paper` (light), or the name
-  of a file in `themes/`; or one for each appearance:
-  `"theme": { "light": "paper", "dark": "graphite" }` follows the system's
-  light or dark mode (or the person's `appearance`). `app.theme {name}`
-  sets the half of the name's lightness. A layout without a theme shows
-  settings.json's theme, else graphite or paper. `colors` overrides any theme color by name (see
-  `theme()` below), for terminals and panels alike: overrides apply in
-  both appearances, so name theme colors (`chrome`, `canvas`) rather than
-  writing hex when a layout should work light and dark.
-- `themes/<name>.json`: `{ "background", "foreground", "selection",
-  "cursor"?, "ansi": [16 colors], "colors"?: {...} }`, all `#rrggbb`; panel
-  colors are derived from these, `colors` overrides them. Herdr ships
-  `atom-one-dark`. The original unedited Atom One Dark and Win98 theme files
-  are upgraded to readable terminal colors; edited theme files are kept.
-  A theme named like a layout (`themes/win98.json`) is
-  that layout's own: Settings offers it only there.
 - `terminal_line_height`: row height multiplier (default 1, clamped to 0.8..2).
   Text stays centred; joining characters, cursors and images follow the rows.
 - `terminal_cell_width`: column width multiplier (default 1, clamped to 0.8..2),
@@ -619,18 +455,13 @@ layout's look and a block can differ:
   A terminal also displayed in an agent block keeps its existing padding colors.
 - `terminal_scroll_speed`: wheel and trackpad multiplier (default 1, clamped
   to 0.1..5), including mouse reports to programs. Small moves accumulate.
-- `font` / `font_size`: the terminals', the Files preview's and the Changes
-  diff's (px at zoom 1); `ui_font`: the mods' (their text sizes are their own,
-  in px, and follow zoom). Optional: without them a layout uses settings.json's,
-  else Herdr's (JetBrains Mono 14, Geist).
-  Herdr (main) leaves these unset; Terminals sets text size 15, and Herdr 98
-  brings its own fonts.
+- `font` and `font_size` set the terminal family and size in pixels at
+  zoom 1. `ui_font` sets the panel family. Defaults are JetBrains Mono 14
+  and Geist.
   JetBrains Mono, Geist Mono and Geist ship with Herdr; any installed font
   works (a terminal font the machine lacks falls back to JetBrains Mono).
-  A layout brings its own fonts: `.ttf`/`.otf` files in a mod's `fonts/`
-  folder (or the home's `fonts/`) load at start and on the next look change,
-  so a layout and its mod folder travel together (Herdr 98's do: its pixel
-  fonts are in `mods/win98/fonts/`).
+  Additional `.ttf` and `.otf` fonts can live in the app home's `fonts/`
+  folder or the mod's `fonts/` folder.
 - `font_weight` (100..900): the terminals' text weight. Default 500
   (Medium); 400 is Regular, 300 Light, using the family's nearest face.
 - `font_weight_bold` (100..900): bold terminal weight (default 700), using the nearest face.
@@ -640,9 +471,6 @@ layout's look and a block can differ:
   terminal columns do not change. Hidden in alternate-screen programs.
 - `terminal_opacity` (0..1): below 1, the background behind a terminal
   (a pane frame's, the layout's gradient) shows through its text.
-- Switching layouts switches the look. The theme menu changes the shown
-  layout's root `theme`.
-- Today only the root's look applies; a block's own look is coming.
 
 ### Pane frames
 
@@ -708,9 +536,8 @@ The tab block says how each pane of the shown tab is wrapped:
   Keep an opted-in header mod's content inside its header row.
   The mod's own background still draws over the app's fill. `position`: `top` or
   `bottom`; `reveal: "hover"` shows it only while the pointer is on the pane,
-  drawn over the terminal so the terminal never resizes. The shipped `pane`
-  mod keeps its divider on the terminal-facing edge and reads the frame
-  position from `layout()`.
+  drawn over the terminal so the terminal never resizes. The default frame
+  uses the `sheet-pane` header.
 - `lone: true` frames a tab's only pane too (default: only when split).
   Set `"focus_lone": false` in the pane frame to keep the regular border
   when the tab has one pane or a pane is zoomed. The header and the rest
@@ -769,79 +596,34 @@ Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
 `sidebar` to 44 (76 on macOS, room for the traffic lights). On macOS,
 the tabs also leave room for the window buttons when the sidebar is narrower.
 
-### Layouts and mods other people made
+### Personal mods
 
-People share layouts at herdr.dev/layouts and mods at herdr.dev/mods. Each
-is a folder laid out like this home: a layout has `layouts/<name>.json` and
-the `mods/<name>/` it needs; a mod is a piece for the person's own window,
-so it has only `mods/<name>/` and maybe a `keys.json` with the keys it
-expects. Both have a `RECIPE.md` (the brief to build it from scratch) and a
-`preview.png`. The files are one build of the recipe. Asked to add one
-(`herdr.dev/layouts/<owner>/<name>`, `herdr.dev/mods/<owner>/<name>`, or a
-folder on GitHub):
-
-1. Read the recipe and every file before writing anything. Before adding,
-   tell the person if a mod reaches the network, runs programs (`exec`,
-   `hc`) or reads files outside its own folder.
-2. Copy the layout file to `layouts/` and each mod folder to `mods/`. Leave
-   the recipe and preview out. Never overwrite: if a name is taken (yours
-   or Herdr's), rename the new one: its file or folder, the `mod` names in
-   the layout, and the mod's own `mods/<name>/` paths.
-3. Fit it to this setup only where its assumptions don't hold (a missing
-   program, a name clash) or the person asks. If the files don't work on
-   this version, or the person wants it different, build it from the
-   recipe instead.
-4. A mod's `keys.json`: merge it into the person's. Add its sections and
-   keys, and ask before replacing a key they already use.
-5. `herdr-app check` each mod; for a layout, then `layout.switch {name}`.
-   The person's own layout stays as it was; `ctrl-shift-l` switches back,
-   and deleting the files removes it.
-
-To share one: put that folder in a public GitHub repo (one folder each if
-there are several), write its `RECIPE.md`, save a screenshot of it as
-`preview.png` and add the repo topic `herdr-layout` for a layout or
-`herdr-mod` for a mod. It shows up at herdr.dev/layouts or herdr.dev/mods
-within the hour.
-
-A `RECIPE.md` is a brief: another agent with an empty folder builds the
-layout or mod from it. Write it from the real files, in this order:
-
-1. `# Name`, one paragraph of what the person sees, `![Name](preview.png)`.
-2. **What you see:** the regions top to bottom or left to right, their
-   sizes, colors and type; what each one shows.
-3. **How it behaves:** every agent status (working, blocked, done, idle)
-   and how it looks; what clicks, keys and hovers do; what moves.
-4. **Built from:** the layout's node tree and blocks, each mod and its
-   `props` roles, the shipped mods it uses, the `herdr` functions and
-   commands it calls, any programs it runs, its art.
-5. **Watch out:** what tripped the build up and what a fresh build would
-   get wrong; limits (sizes, counts); controls that do nothing yet; what
-   it assumes about the setup.
-6. **Done when:** checks that prove a build works, each one something the
-   build really does.
-
-The person and what they see come first; code only in Built from and
-Watch out. Exact over vague (`#ab7748`, 29px, `agent.focus`), and nothing
-the build doesn't do.
-
+Review every file before installing a mod. Point out network access,
+program execution and reads outside the mod directory. Copy it under
+`mods/<name>/` without overwriting existing code. Rename references if
+there is a conflict. Ask before changing an existing personal binding.
+Use `herdr-app check` on each mod and verify it in the window.
 ## Keys: `keys.json`
 
 On upgrade, an untouched keys file from an earlier release gets the current
 shortcuts. Any edit, even whitespace, keeps the entire file as yours; new default
 shortcuts must then be added by hand.
 
+The shipped global map is empty. Add personal bindings explicitly.
+For example, this file keeps terminal copy and word movement and adds
+a shortcut that only runs inside an editor mod.
+
 ```json
 {
-  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right" },
-  "terminal": { "ctrl-shift-c": "terminal.copy", "ctrl-left": "send:\u001bb", "ctrl-1": "terminal" },
-  "layout:terminals": { "ctrl-shift-pagedown": "space.next", "ctrl-shift-pageup": "space.prev" },
+  "global": {},
+  "terminal": { "ctrl-shift-c": "terminal.copy", "ctrl-left": "send:\u001bb" },
   "mod:editor": { "ctrl-s": "editor.save" }
 }
 ```
 
 - Sections: `global`, `layout:<name>` (while `layouts/<name>.json` shows),
   `terminal` (a terminal has focus), `mod:<name>`. The more specific section
-  wins: `layout:terminals` over `global`, `terminal` over both.
+  wins. For example, `layout:main` overrides `global` and `terminal` overrides both.
 - An action is a command (`name`, or `name:value`: the value fills the
   command's first argument), `send:<text>` (types into the terminal),
   `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`
@@ -1001,11 +783,10 @@ The main ones:
   Terminals display Kitty graphics, including Unicode placeholder images used by
   programs such as yazi; partial images and scrolling follow the placeholder cells.
 - Agents: `agent.next`, `agent.prev`, `agent.select {index}`, `agent.focus {terminal}`, `agent.rename {terminal, name?}`.
-- Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
-  `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
-  (personal tree edits; on shipped layouts only click/look fields change),
-  `layout.reset {name?}` (reset a shipped layout and its clicks),
-  `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
+- Use `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
+  `layout.resize {id, px | weight}` and `layout.select {stack, child}`
+  to change the current workspace. `layout.set {layout}` applies supported
+  click state. `layout.reset` restores the main layout and clears its clicks.
 - App: `app.history` (recent management actions), `app.undo {entry?, confirmed?}` (latest available by default, interactive only; never restores a killed process).
   `app.recently_closed` opens Recently Closed (also Tab in Recent actions).
   Reviewed local terminal closes only, up to 20 in this window until reconnect.
@@ -1013,21 +794,18 @@ The main ones:
   interactive only. Reopen starts **fresh shells**, not saved commands, worktree
   setup or old processes. Single terminals can instead open the `pi` or `codex`
   conversation picker. The person chooses the conversation; never guess an ID.
-- App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}` (open or raise the movable Settings window and optionally select a section)
-  (sections: `look`, `machines`, `alerts`, `updates`, `privacy`, and `keyboard` on macOS; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
-  `app.check_updates` (check on demand, including when automatic checks are off), `app.download_update` (stage a release reported by `updates().app.available`), `app.update_core` (a newer herdr-core of this generation, terminals kept;
-  never one a package manager owns), `app.welcome`, `app.whats_new`, `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window, where the person can paste up to 3 screenshots; never sends until the person clicks Send), `app.reset`,
-  `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
-  `app.update` (restart into a downloaded update),
-  `app.restart` (save layout documents and restart without requiring an update;
-  terminals keep running).
+- `mod.clone {name, as?}` creates a personal copy. `mod.open {name}` opens or closes
+  an overlay. `overlay.close {id?}` dismisses it.
+- `app.help` toggles the keys dialog. `app.settings {section?}` opens Settings.
+  The sections are `alerts` and `machines`. `app.welcome` replays the introduction.
+  `app.restart` saves the workspace and restarts Desktop. Terminals keep running.
   Add a machine opens Your herd by default. Sign in to start a herd, paste an
   invite to join one, or create a one-time QR and join command for another
   device. Closing an open invite cancels its code. The Over SSH tab lists all
   named ssh-config hosts in a scrollable list. Machines
   that need a password, a new host key or herdr-core installed show what to run
   in your own terminal; the picker updates once it is added. Other machines are
-  added quietly. Update remote cores older than 0.1.13 from Settings → Your herd so children started there end with their parent by default.
+  added quietly. Manage remote Core upgrades on each machine.
   If a Linux server reports that programs stop at logout, its
   added card warns that agents stop when you disconnect and offers the administrator's
   `sudo loginctl enable-linger -- <user>` command with Copy. A warning mark in
@@ -1065,19 +843,14 @@ herdr-app commands    # every command and its arguments
 
 ## The person: `settings.json`
 
-What's about the user, never a look:
+Merge terminal preferences into the existing file. For example, a local
+terminal font can be configured independently of the Alerts controls.
 
 ```json
-{ "zoom": 1, "sounds": { "enabled": true } }
+{ "font": "JetBrains Mono", "font_size": 14, "sounds": { "enabled": true } }
 ```
 
-- `layouts` holds choices made in Settings > Look, under
-  `layouts.<layout name>.<option key>`. A chosen value is saved even if it
-  equals the declared default. Unknown keys and outdated values stay in
-  the file. Missing or invalid choices use the layout’s declared defaults.
-  Updating, resetting or re-syncing the layout keeps these settings.
-- `zoom` scales the whole app: terminals, mods, the layout's px sizes
-  (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
+- `zoom` scales the whole app from 0.5 to 3. Write dimensions at zoom 1.
 - `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Herdr plays a sound and (unless they're looking) posts a notification
@@ -1115,48 +888,7 @@ What's about the user, never a look:
   Programs that already reorder RTL text, such as terminal Emacs, will show it
   reversed. RTL columns separated by spaces can swap, and some Arabic letters
   may stay disconnected.
-- `theme`: a theme name or `{light, dark}`; used where the layout sets none.
-  The theme picker overrides any layout and stays on that layout.
-- `colors`: theme color overrides (`{"accent":"#ff8800"}`), with the same
-  precedence as fonts.
-- `appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
-  with a light and a dark theme shows the matching one.
-- `updates`: `"auto"` (default) checks hourly, downloads and stages app updates,
-  and installs them on quit, on Restart to update, or on the next launch after
-  a crash. The first launch after the swap updates herdr-core within the same
-  generation and keeps its terminals running. `"notify"` checks hourly and
-  offers Download when an app update is available. `"off"` checks only on
-  Check now or `app.check_updates`. In both modes, choose Download and then Restart
-  to update. Core updates are manual. A nonempty `HERDR_APP_NO_UPDATE` value
-  other than `0` or `false` overrides the setting and disables in-app updates.
-  On macOS, Finder and Dock launches don’t inherit shell environment variables.
-  Set `"updates": "off"` in `settings.json` for GUI installs, including Homebrew casks.
-  Package-managed cores stay with their package manager; Settings shows available releases.
-  A core update error can be dismissed with its × or `overlay.close {id:"core-update-error"}`
-  until the error changes or the update recovers.
-  Settings → Updates keeps app and core actions together;
-  its What's new button opens the waiting update's release range, or this
-  version's notes, in the What's new window. Reading never clears the waiting-update dot.
-  Rare spotlight releases open What’s new after restart, once; otherwise a
-  quiet Updated pill lasts for that launch. A build from source never updates.
-  Curated notes come from the bundled root `CHANGELOG.md`; remote notes and
-  media are optional. `update-notes.json` records the last successful app
-  version and presented spotlights; `update-notes-cache.md` caches remote
-  notes; `update-notes-media/` caches HTTPS images (including animated WebP clips),
-  referenced below its item in the changelog as `![label](https://...)`.
-  Each version uses `### New` with `- **Headline.** detail` highlights and
-  `### Fixed` with short bullet items. Unsectioned bullets are plain items.
-  Notes expose `items` with `headline`, `detail`, `fixed`, and cached `media`
-  objects (`path`, pixel `width`, pixel `height`). Highlights use matching cards:
-  edge-to-edge media at its original aspect ratio, then headline and detail.
-  For local release-media previews only, launch with
-  `HERDR_NOTES_MEDIA_DIR=/var/tmp/herdr-notes-media`: URLs under
-  `https://media.herdr.dev/<version>/<scene>.webp` use that directory's
-  `<version>/<scene>.webp` instead of downloading. Without the variable,
-  media uses the normal HTTPS cache.
-  Mods use `updates().notes` and `presentUpdateNotes([version])` only
-  for spotlight entries actually shown expanded, not collapsed headlines.
-  macOS releases require Apple Silicon; Intel Macs must build from source.
+- macOS releases require Apple Silicon. Intel Macs must build from source.
   Keep signed macOS bundles unchanged: don't edit their Info.plist or
   re-sign them. On launch, an installed macOS bundle creates or repairs its
   own `~/.local/bin/herdr-app` symlink, leaving personal files and other
@@ -1198,14 +930,10 @@ What's about the user, never a look:
   drags to move through it.
 - `browser_use_chrome`: `true` uses running Chrome for the next Linux Browser
   web session. Off by default. Local previews always use a temporary profile.
-- `telemetry`: `false` stops anonymous usage data and deletes what wasn't
-  sent (on when absent; Settings → Privacy shows each report word for
-  word, and `telemetry()` in mods). Once a day the app sends counts:
-  version, OS, which known agents ran, how many spaces, tabs and
-  terminals, which layouts, shipped mods and commands were used. Never
-  terminal content, names of files, folders, spaces or the person's own
-  mods; nothing from herdr-core. `DO_NOT_TRACK=1` or `HERDR_TELEMETRY=0`
-  turns it off for one run. A build from source never sends.
+- This fork has no usage reporting, feedback uploads or update checks.
+  Old `telemetry`, `updates`, `theme`, `appearance` and `colors` entries
+  are ignored. Personal mods, configured automations, the browser, SSH
+  and programs run by the user can still make network requests.
 
 ## Programs: `programs.json`
 
@@ -1268,15 +996,6 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   again after a popup over it closes. Leave with `run("pane.go", {direction})`.
   Without this opt-in, navigation and clicks stay unchanged.
 
-- `"palette"` in `mod.json` adds entries each time the command palette opens.
-  For example, `"palette": [{ "title": "TUI sessions", "command": "mod.open", "args": { "name": "tui-sessions" }, "words": "agents" }]`.
-  Use an app command with its required arguments in `args`, or this mod's own
-  `<mod>.<command>` with no arguments. A mod command needs a shown copy listening
-  with `nextCommand()`. Use `mod.open {name}` to open a mod as an overlay, or
-  `tab.new {mod, props}` to open one with props. `group` defaults to "Mod"
-  ("Recent" is reserved). `words` is an optional string of search terms.
-  Malformed entries and duplicate command and argument pairs are skipped.
-
 - The first time Herdr sees a folder, it docks one copy per `mod.json` into
   the shown layout (`"none"`: only where a layout or another mod puts it).
   After that, the layouts decide. Saving any file reloads every copy in place
@@ -1297,9 +1016,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   mod showing it, including images that were missing or invalid on first load.
 - Read the default layout's `sheet-side`, `sheet-tabs` and `sheet-pane`
   as examples of sidebar, tab and pane header mods.
-  The shipped `spaces`, `agents`, `tabs`, `pane`, `workspace-chrome`,
-  and `workspace-status` are available for personal layouts. Other examples
-  include `menu`, `prompt`, `confirm`, `help`, `toast`, Terminals'
+  Other examples include `agents`, `menu`, `prompt`, `confirm`, `help`, `toast`,
   `picker`, `peek`, and `worktree` (git worktrees as spaces: the space menu's and the + menu's New worktree,
   Open worktree (the repo's checkouts, filtered; one already shown is gone
   to) and Remove worktree open it as a dialog with props `{space, folder?,
@@ -1309,8 +1026,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   `<worktrees.directory>/<repo>/<branch>` on the space's machine (default
   `~/.herdr/worktrees`; see settings.json above); the
   default sidebar nests worktree spaces under their repo's and shows each
-  space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
-  are Herdr's; duplicate with `mod.clone` before editing.
+  space's repo, branch, ahead/behind and uncommitted changes). Use
+  `mod.clone` to make a personal copy before editing shipped code.
 
 ### Terminal link handlers
 
@@ -1431,7 +1148,7 @@ Rules:
   loop stops; other commands may not run. An `exec` already started keeps
   running; don't start new long-lived work in `close`. This is best-effort,
   not a guarantee after a crash or forced termination.
-- Use `theme()` colors so the mod follows the user's theme.
+- Use `theme()` colors so the mod matches the fixed dark palette.
 - **Animate natively, never with a timer.** Every redraw of a mod redraws
   the whole window, so `cx.timer.every(90, () => cx.notify())` for a
   spinner costs real battery. Use `.frames(["⠋", "⠙", …], 90)` (shows
@@ -1482,8 +1199,7 @@ definite height from their container: a `flex_1()` chain with no explicit
 plain scroll area and the virtual-list pair; `list` and `uniform_list` keep
 their own position, so pair a `Scrollbar` of the same id instead.
 `.on_drop((event, cx) => …)` on a plain layout element receives external files as
-`event.paths` (absolute paths). The feedback form accepts dropped images with
-the same limits, previews and removal as picked images.
+`event.paths` (absolute paths).
 `.id("file-row").drag_paths([absolutePath], { on: machine })` makes a plain layout
 element a file/folder drag source for terminals. Omit `on` (or use null)
 for local paths; remote paths retain their source machine. Ordinary clicks
@@ -1525,8 +1241,7 @@ keyword: theme().ansi5, ... } })` + `Editor.new(state)` is a code view (readonly
 or editor with syntax highlighting, line numbers and folding. For Markdown
 source, set `language: "markdown"` or `"md"`. The `syntax` keys are `heading`,
 `strong`, `emphasis`, `code`, `quote`, `list`, and `link` (the URL). Use
-`theme()` colors for light and dark layouts. Built-in syntax colors use a
-dark-editor palette. Call
+`theme()` colors from the fixed dark palette. Call
 `state.set_soft_wrap(wrap)` from a view callback to switch between wrapping
 long lines and scrolling sideways while keeping the editor's text and selection.
 Tab indents by 2 spaces. Set `tab_size` (1 to 16) for the number of spaces per
@@ -1552,9 +1267,8 @@ All of it is in `herdr.d.ts`. In short:
   (sidebars, bars), surface, popover, raised, hover, selected, border,
   input (a stronger border), foreground, muted, dim, accent,
   accent_foreground, solid and solid_foreground (a primary button),
-  selection, working, blocked, done, idle, unknown, ansi0..15; light and
-  dark themes name the same ones), `settings()` (with `dark`: the
-  appearance now), `keys()`, `commands()` (every app
+  selection, working, blocked, done, idle, unknown, ansi0..15), `settings()`
+  (the compatibility field `dark` is always true), `keys()`, `commands()` (every app
   command, its arguments and what it does), `layouts()` (the layout names).
   `focused().agent` is the agent an agent block shows.
   `focused().space`/`tab` describe the current window context. With a layout terminal
@@ -1617,8 +1331,6 @@ All of it is in `herdr.d.ts`. In short:
   without stopping other callers: `const watch = watchFolder(dir); watch.cancel();`.
   Closing a mod copy cancels its pending calls.
   `cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } })`.
-  Files and Changes coalesce watch events and poll while the window is focused.
-  Polling starts at 10 seconds, and both kinds of refresh wait longer after slow Git scans.
 - Window title: `setWindowTitle(title)` sets the OS window's title, which window switchers,
   taskbars and time trackers read. The last call wins; `null` restores `Herdr`. Call it when the
   title changes, not on every render.

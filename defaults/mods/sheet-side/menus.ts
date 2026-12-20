@@ -4,22 +4,8 @@ import type { SpaceInfo } from "herdr";
 import { div, svg } from "gpui-kit";
 import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import {
-  closeOverlay,
-  exec,
-  hc,
-  keys,
-  machines,
-  openOverlay,
-  panes,
-  props,
-  run,
-  setShared,
-  shared,
-  spaces,
-  window,
-} from "herdr";
-import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, shared, spaces, window } from "herdr";
+import { coreMachines, place } from "./spaces.js";
 
 interface Options {
   menu: string;
@@ -110,8 +96,6 @@ const herdEnabled = () => Boolean(shared("herd.enabled"));
 export class SidebarMenu {
   declare options: Options;
   declare at: number;
-  declare colorAt: number;
-  declare colors: boolean;
   declare keys: DialogKeys<string, MenuItem>;
   declare scroll: ScrollHandle;
   declare coreMachines?: { name: string }[];
@@ -120,8 +104,6 @@ export class SidebarMenu {
   constructor(options: Options, cx: Context) {
     this.options = options;
     this.at = 0;
-    this.colorAt = -1;
-    this.colors = false;
     this.keys = new DialogKeys(cx, "menu");
     if (options.menu !== "space") {
       this.scroll = ScrollHandle.new();
@@ -252,24 +234,8 @@ export class SidebarMenu {
       command("Rename", "square-pen", "space.rename"),
       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
-      {
-        id: "color",
-        label: "Color",
-        icon: "circle-check",
-        action: () => {
-          this.colors = !this.colors;
-          this.colorAt = -1;
-        },
-      },
       { ...command("Close", "x", "space.close"), separated: true },
     ];
-  }
-
-  chooseColor(token: string) {
-    const id = this.options.space;
-    if (spaces().some((s) => s.id === id))
-      setShared("space.colors", { ...(shared("space.colors") ?? {}), [id]: token });
-    closeOverlay(props().overlay);
   }
 
   render(t: Theme) {
@@ -279,41 +245,16 @@ export class SidebarMenu {
     if (at >= 0 && at !== this.at) this.scroll?.scroll_to_item(at);
     this.at = at;
     const choose = (i: number) => this.keys.chosen(items(), i)?.action();
-    const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
-    const cancel = (cx: Context) => {
-      if (!this.colors) return closeOverlay(props().overlay);
-      this.colors = false;
-      this.colorAt = -1;
-      this.keys.move("menu", cx);
-    };
-    const root = v_flex()
-      .id("sheet-side-menu")
-      .on_action("overlay.close", (_e, cx) => cancel(cx));
+    const cancel = () => closeOverlay(props().overlay);
+    const root = v_flex().id("sheet-side-menu").on_action("overlay.close", cancel);
     const body = this.keys
       .bind(root, (key, cx) => {
-        if (key === "escape") cancel(cx);
-        else if (this.colorAt >= 0 && (key === "row-start" || key === "row-end")) {
-          this.colorAt = listIndex(this.colorAt, key, PALETTE.length);
-        } else if (key === "up" || key === "down") {
-          const next = listIndex(this.at, key, menu.length);
-          if (this.colors && this.colorAt < 0 && (key === "down" ? menu[this.at] : menu[next])?.id === "color") {
-            if (key === "up") this.at = next;
-            this.colorAt = 0;
-          } else {
-            if (this.colorAt < 0 || key === "down") this.at = next;
-            this.colorAt = -1;
-          }
-          this.scroll?.scroll_to_item(this.at);
-        } else if (listMotion(key)) {
-          this.colorAt = -1;
+        if (key === "escape") cancel();
+        else if (listMotion(key)) {
           this.at = listIndex(this.at, key, menu.length);
           this.scroll?.scroll_to_item(this.at);
-        } else if (this.colors && menu[this.at]?.id === "color" && (key === "left" || key === "right")) {
-          this.colorAt = Math.max(0, Math.min(PALETTE.length - 1, this.colorAt + (key === "right" ? 1 : -1)));
-        } else if (key === "enter") {
-          if (this.colors && this.colorAt >= 0) this.chooseColor(PALETTE[this.colorAt][0]);
-          else choose(this.at);
-        } else return;
+        } else if (key === "enter") choose(this.at);
+        else return;
         cx.stop_propagation();
         cx.notify();
       })
@@ -330,7 +271,6 @@ export class SidebarMenu {
           )
           .children(
             menu.flatMap((item, i) => {
-              const color = item.id === "color";
               const row = h_flex()
                 .id(`menu-item-${item.id}`)
                 .h(31)
@@ -340,7 +280,7 @@ export class SidebarMenu {
                 .items_center()
                 .flex_none()
                 .text_color(t.foreground)
-                .when(i === this.at && this.colorAt < 0, (el) => dialogOutline(el.bg(t.selected)))
+                .when(i === this.at, (el) => dialogOutline(el.bg(t.selected)))
                 .hover((s) => s.bg(t.hover))
                 .cursor_pointer()
                 .on_click((_e, cx) => {
@@ -353,42 +293,9 @@ export class SidebarMenu {
                 .when(Boolean(item.hint), (el) =>
                   el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint!)),
                 )
-                .when(!!item.checked, (el) => el.child(icon("check", 14)))
-                .when(color, (el) => el.child(icon(`chevron-${this.colors ? "down" : "right"}`, 11).text_color(t.dim)));
+                .when(!!item.checked, (el) => el.child(icon("check", 14)));
               if (item.separated) return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
-              if (!color || !this.colors) return [row];
-              return [
-                row,
-                h_flex()
-                  .h(33)
-                  .px(6)
-                  .gap(3)
-                  .items_center()
-                  .children(
-                    PALETTE.map(([token, name], j) =>
-                      h_flex()
-                        .id(`swatch-${token}`)
-                        .size(28)
-                        .items_center()
-                        .justify_center()
-                        .rounded(5)
-                        .tooltip(name)
-                        .cursor_pointer()
-                        .hover((s) => s.bg(t.hover))
-                        .when(j === this.colorAt, (el) => dialogOutline(el.bg(t.selected)))
-                        .on_click(() => this.chooseColor(token))
-                        .child(
-                          h_flex()
-                            .size(16)
-                            .items_center()
-                            .justify_center()
-                            .rounded(4)
-                            .bg(markFill(t, token))
-                            .when(token === selected, (el) => el.child(icon("check", 11).text_color(t.chrome))),
-                        ),
-                    ),
-                  ),
-              ];
+              return [row];
             }),
           ),
       );

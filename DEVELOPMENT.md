@@ -75,8 +75,7 @@ stays under build output directories. Do not edit or commit it.
   public compatibility against the released declarations.
 - Browser helpers use `.mts` and a [separate Node project](tsconfig.browser.json).
   Desktop launches the emitted `preview.mjs` with Node 22+, and it imports
-  `chrome.mjs`. The existing `win98/art` scripts are offline asset generators.
-  They are copied unchanged and never executed as views.
+  `chrome.mjs`.
 
 ### JavaScript at runtime
 

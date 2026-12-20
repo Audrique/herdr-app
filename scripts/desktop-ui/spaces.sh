@@ -15,7 +15,7 @@ test_first_session() {
   await shared_state '.whistle.mode == "whistle"'
   shot empty-whistle
   # With nothing to undo the outline is on Close; Enter must dismiss it.
-  key ctrl+shift+z
+  action app.history >/dev/null
   opened frame-history
   shot empty-history
   key Return
@@ -53,7 +53,7 @@ test_first_session() {
   sleep .3
   key Escape Escape
   closed
-  key ctrl+shift+n
+  action space.new >/dev/null
   await status '.focused_pane != null'
   other=$(app status | jq -er .space)
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [1,0,0]'
@@ -137,7 +137,7 @@ test_spaces() {
   # The first header fills the empty state, but it isn't the target after a
   # native session opens outside every saved Space. Edit must rename the row.
   await shared_state '(."nix-whistle.project" // "") | endswith("/dotfiles")'
-  key ctrl+shift+n
+  action space.new >/dev/null
   await status '.focused_pane != null'
   native=$(app status | jq -er .space)
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,0,1]'

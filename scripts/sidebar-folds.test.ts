@@ -280,13 +280,13 @@ test("agent actions belong to the visible row, never its header or a focused sub
 
 test("custom and disabled Tab keys override the Agent fold fallback", () => {
   const { shared } = agentList();
-  const user = JSON.stringify({ map: { tab: ["Palette", "app.palette"], "Shift-Tab": null } });
+  const user = JSON.stringify({ map: { tab: ["Help", "app.help"], "Shift-Tab": null } });
   const runs = (key: string) =>
     press("agents", key, {
       shared,
       selectedAgentRow: shared["nix-whistle.selected-agent-row"],
       configFiles: { defaults, user },
     }).filter((e: { run?: string }) => e.run);
-  expect(runs("tab")).toEqual([{ run: "app.palette", args: {} }]);
+  expect(runs("tab")).toEqual([{ run: "app.help", args: {} }]);
   expect(runs("shift-tab")).toEqual([]);
 });

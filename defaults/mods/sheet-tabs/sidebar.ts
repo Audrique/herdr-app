@@ -1,20 +1,15 @@
 import type { LayoutNode } from "../../frontend.js";
-import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
+import { layout, run, setShared, shared, window } from "herdr";
 
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = (width: unknown): width is number => typeof width === "number" && width >= 160;
 export const railWidth = () => (window()?.platform === "macos" ? 76 : 44);
-export const sidebarMode = () => (layoutOptions().sidebar_button === "hide" ? "hide" : "rail");
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
 export const resizeSidebar = (px: number) => run("layout.resize", { ...SIDEBAR, px });
 // A hidden sidebar leaves the sheet at the window's edge, so a margin takes its place.
 // Both changes go out together: one resize for the terminals, not two.
 const MARGIN = { id: "sheet-left-margin" };
-export const hideSidebar = () => {
-  run("layout.hide", SIDEBAR);
-  run("layout.show", MARGIN);
-};
 export const showSidebar = () => {
   run("layout.show", SIDEBAR);
   run("layout.hide", MARGIN);
@@ -53,6 +48,5 @@ export function toggleSidebar() {
     return;
   }
   setShared(sidebarWidthKey(), width);
-  if (sidebarMode() === "hide") hideSidebar();
-  else resizeSidebar(railWidth());
+  resizeSidebar(railWidth());
 }

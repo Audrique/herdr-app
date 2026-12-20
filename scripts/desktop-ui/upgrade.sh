@@ -12,7 +12,7 @@ prepare_upgrade() {
   app check "$mods/sheet-tabs"
   action space.new --name Upgrade --argv "$(argv left 'Upgrade fixture')" >/dev/null
   await test -f "$HOME/left.input"
-  action layout.select --stack panel-body --child changes >/dev/null
+  action layout.select --stack panel-body --child tasks >/dev/null
   action layout.show --id panel >/dev/null
   action layout.resize --id sidebar --px 302 >/dev/null
   stop_desktop
@@ -45,10 +45,6 @@ prepare_upgrade() {
   if [[ -n $legacy ]]; then
     cp -RL "$legacy"/whistle{,-ui} "$mods/"
     chmod -R u+w "$mods"/whistle{,-ui}
-    jq '(.children[] | select(.id=="work").children) += [
-      {id:"whistle-anchor", type:"block", size:{px:0}, content:{mod:"whistle"}},
-      {id:"whistle-bar", type:"block", size:{px:22}, content:{mod:"whistle-ui"}}
-    ]' "$root/personal.json" >"$home/layouts/legacy-whistle.json"
   fi
   start_desktop
   for mod in nix-space-{create,edit,remove,session}; do
@@ -61,7 +57,7 @@ prepare_upgrade() {
   [[ $(<"$mods/nix-whistle/.local") == hidden && -d $mods/nix-whistle-ui/.empty ]]
   cmp "$home/settings.json" "$root/settings.json"
   cmp "$home/layouts/personal.json" "$root/personal.json"
-  jq -e '.nodes.sidebar.size.px == 302 and .nodes.panel.hidden == false and .nodes["panel-body"].active == "changes"' \
+  jq -e '.nodes.sidebar.size.px == 302 and .nodes.panel.hidden == false and .nodes["panel-body"].active == "tasks"' \
     "$home/layouts/.state/main.json" >/dev/null
 }
 
@@ -86,16 +82,10 @@ test_upgrade() {
     jq -e ". == {enabled:$enabled, mods:{personal:false}}" "$HERDR_APP_HOME/whistle.json" >/dev/null
     cmp "$keys" "$root/original-keys.json"
   done
-  action layout.switch --name personal >/dev/null
-  await status '.layout == "personal"'
+  # Preserve personal files but never activate alternate layouts.
+  status '.layout == "main"'
   cmp "$keys" "$root/original-keys.json"
   if [[ -n $legacy ]]; then
     for mod in whistle whistle-ui; do diff -qr "$legacy/$mod" "$HERDR_APP_HOME/mods/$mod"; done
-    action layout.switch --name legacy-whistle >/dev/null
-    await shared_state '."whistle.copies".whistle != null'
-    key alt+shift+w
-    await shared_state '.whistle.mode == "whistle"'
-    key alt+shift+w
-    await shared_state '.whistle.mode == "type"'
   fi
 }

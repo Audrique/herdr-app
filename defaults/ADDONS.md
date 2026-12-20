@@ -10,7 +10,7 @@ The `nix-` names are existing installation identities. Changing them would
 strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
 pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
-adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
+adds the mode switch in memory. The bundled anchor reads `keys.json` for
 [diagnostics](addons/nix-whistle/config.ts), never to claim or rewrite keys.
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
@@ -49,7 +49,7 @@ visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave
 `overlay.close` to Desktop unless Escape must unwind a nested control first.
 An asynchronous close can swallow the next motion after Escape (see the
-[rapid palette sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
+[rapid picker sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
 owns Enter while typing. Register inputs explicitly; `editable` can further
 restrict them while busy. Don't treat every rendered button as activatable.
 
@@ -57,7 +57,6 @@ restrict them while busy. Don't treat every rendered button as activatable.
 | --- | --- |
 | Rename, confirmation | Field rows; Tab traverses, Vim motion stops at the edge. Only Name is editable. |
 | Context menu, agent sort, New | List of enabled actions. New also supports explicit numbered shortcuts. |
-| Palette | List cursor independent of the input, with page-size jumps. |
 | Go to, More tabs | Vim motions clamp; only physical arrow keys wrap. |
 
 Use `reconcile` and `chosen` for a changing list whose index could redirect
@@ -67,9 +66,9 @@ Test focus, key repeats, edge movement and invalidated choices in the
 [popup](../scripts/popup.test.ts) and [picker](../scripts/picker.test.ts) suites.
 
 The lower-level `bind` remains appropriate for nested forms, multi-page
-settings and history, busy worktree approval, scroll-only help or controls
-with deliberately restricted activation (Feedback Send is click-only).
-They share key normalization and local mode handling, not a blanket submit.
+settings and history, worktree approval and scroll-only help.
+They share key normalization and local mode handling. Each control
+decides when Enter can activate it.
 
 ## Acceptance requirements for shipped utilities
 

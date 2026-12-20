@@ -193,7 +193,6 @@ export interface World {
   state: WhistleState | null;
   subscribers: Subscriptions | null;
   inputMode: ReturnType<typeof host.whistleInputMode>;
-  panels: string[] | null;
   sticky: boolean;
   paneNavigation?: ReturnType<typeof host.whistlePaneNavigation>;
   spaces?: host.SpaceInfo[];

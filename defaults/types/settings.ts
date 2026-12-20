@@ -1,27 +1,14 @@
 // State that the settings pages share through the Settings view.
-import type { Context, Task } from "gpui-kit";
-import type { InputState, ScrollHandle } from "gpui-base";
+import type { Task } from "gpui-kit";
+import type { InputState } from "gpui-base";
 
-export type Section = "look" | "keyboard" | "machines" | "alerts" | "updates" | "privacy";
-export type Font = "font" | "ui_font";
+export type Section = "alerts" | "machines";
 
+// The editor changes only these fields and preserves other declarative settings.
 export interface PersonalSettings {
-  appearance?: string;
-  option_as_alt?: string;
   notifications?: string;
   sounds?: { blocked?: string; done?: string; enabled?: boolean };
-  browser_use_chrome?: boolean;
-  telemetry?: boolean;
-  updates?: string;
   wsl?: string;
-  layouts?: Record<string, Record<string, boolean | string>>;
-  font?: string;
-  ui_font?: string;
-  font_size?: number;
-  font_weight?: number;
-  terminal_line_height?: number;
-  terminal_cell_width?: number;
-  terminal_scroll_speed?: number;
 }
 
 export type Edit = (settings: PersonalSettings) => void;
@@ -77,22 +64,13 @@ export interface SettingsState {
   person: PersonalSettings;
   stack: Pick<Member, "key" | "name">[];
   section: Section | null;
-  picking: Font | "wsl" | null;
+  picking: "wsl" | null;
   active?: boolean;
-  showData?: boolean;
   settingsRevision?: number;
   settingsErrors?: Record<string, string>;
   readError?: string | null;
   broken?: boolean;
   pendingSave?: Promise<SaveError | null> | null;
-  filter: string;
-  previews: Record<string, string>;
-  previewsOf: string;
-  layoutTitles: Record<string, string>;
-  fontInput: InputState;
-  fontAt: number;
-  fontScroll: ScrollHandle;
-  fontKey?: (key: string, cx: Context) => void;
   machineList: Machine[] | null;
   machineBusy: Record<string, string>;
   machineResults: Record<string, { message: string; ok: boolean }>;
@@ -111,6 +89,4 @@ export interface SettingsState {
   herdBusy?: boolean;
   herdErrors?: Record<string, string>;
   herdConfirm?: string | null;
-  updateCheck?: Task | null;
-  asked?: number | null;
 }

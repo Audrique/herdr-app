@@ -1,0 +1,20 @@
+// Graphite dialog surfaces shared by Settings and Add a machine.
+export const surfaces = {
+  rail: "#131518",
+  canvas: "#17191d",
+  card: "#212327",
+  control: "#2c2e32",
+  controlHover: "#37393d",
+  foreground: "#d2d4d9",
+  muted: "#a2a5ab",
+  dim: "#8f9298",
+  danger: "#f0705f",
+  border: "#2f3135",
+  subtleBorder: "#26282c",
+  navActive: "#2c2e32",
+  rowHover: "#27292d",
+  navHover: "#232529",
+  switchOff: "#3c3e43",
+  switchOffHover: "#46484c",
+  dangerFill: "#95453b",
+} as const;

@@ -22,7 +22,7 @@ test_reopen() {
   await ended "$split"
   await ended "$(jq -er .terminal <<<"$second")"
   await status '.space == null'
-  key ctrl+shift+z
+  action app.history >/dev/null
   opened frame-history
   key Tab
   shot closed-session
