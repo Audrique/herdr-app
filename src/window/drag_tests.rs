@@ -5,23 +5,36 @@ fn dividers_follow_the_current_layout() {
 
 #[gpui::test]
 fn divider_interaction(cx: &mut gpui::TestAppContext) {
-    use gpui::{point, px, size, Background, Modifiers, MouseButton, VisualTestContext};
+    use gpui::{Background, Modifiers, MouseButton, VisualTestContext, point, px, size};
     use serde_json::json;
-    if !running_alone("divider_interaction") { return; }
+    if !running_alone("divider_interaction") {
+        return;
+    }
 
-    let layout = |left: f32| json!({
-        "id": "split", "type": "row", "titlebar": "none",
-        "divider": { "color": "#00000000", "hover": "#2266aa", "active": "#cc3399" },
-        "children": [
-            { "id": "left", "type": "block", "size": { "px": left }, "content": { "mod": "divider-probe" } },
-            { "id": "right", "type": "column", "divider": { "color": "#00000000", "hover": "#22aa66" }, "children": [
-                { "id": "top", "type": "block", "size": { "px": 100 }, "content": { "mod": "divider-probe" } },
-                { "id": "bottom", "type": "block", "content": { "mod": "divider-probe" } }
-            ] }
-        ]
-    });
-    let (view, cx) = open_window(cx, "divider-probe", "export default () => null;", layout(120.0));
-    std::fs::write(crate::mods::app_dir().join("layouts/other.json"), layout(160.0).to_string()).unwrap();
+    let layout = |left: f32| {
+        json!({
+            "id": "split", "type": "row", "titlebar": "none",
+            "divider": { "color": "#00000000", "hover": "#2266aa", "active": "#cc3399" },
+            "children": [
+                { "id": "left", "type": "block", "size": { "px": left }, "content": { "mod": "divider-probe" } },
+                { "id": "right", "type": "column", "divider": { "color": "#00000000", "hover": "#22aa66" }, "children": [
+                    { "id": "top", "type": "block", "size": { "px": 100 }, "content": { "mod": "divider-probe" } },
+                    { "id": "bottom", "type": "block", "content": { "mod": "divider-probe" } }
+                ] }
+            ]
+        })
+    };
+    let (view, cx) = open_window(
+        cx,
+        "divider-probe",
+        "export default () => null;",
+        layout(120.0),
+    );
+    std::fs::write(
+        crate::mods::app_dir().join("layouts/other.json"),
+        layout(160.0).to_string(),
+    )
+    .unwrap();
     cx.simulate_resize(size(px(400.0), px(240.0)));
 
     let draw = |cx: &mut VisualTestContext| {
@@ -32,12 +45,19 @@ fn divider_interaction(cx: &mut gpui::TestAppContext) {
         draw(cx);
         cx.update(|window, _| {
             let color: Background = gpui::rgb(0xcc3399).into();
-            window.painted_quads().iter().any(|quad| quad.background == color)
+            window
+                .painted_quads()
+                .iter()
+                .any(|quad| quad.background == color)
         })
     };
     let hovered = |cx: &mut VisualTestContext| {
         draw(cx);
-        view.read_with(cx, |this, _| this.divider_hover.iter().any(|(id, index)| id == "split" && *index == 0))
+        view.read_with(cx, |this, _| {
+            this.divider_hover
+                .iter()
+                .any(|(id, index)| id == "split" && *index == 0)
+        })
     };
     let switch = |name, cx: &mut VisualTestContext| {
         view.update_in(cx, |this, window, cx| show_fixture(this, name, window, cx));
@@ -49,24 +69,44 @@ fn divider_interaction(cx: &mut gpui::TestAppContext) {
     assert!(hovered(cx));
     cx.simulate_mouse_move(point(px(122.0), px(100.0)), None, Modifiers::default());
     draw(cx);
-    assert_eq!(view.read_with(cx, |this, _| this.divider_hover.len()), 2, "both handles cover the junction");
+    assert_eq!(
+        view.read_with(cx, |this, _| this.divider_hover.len()),
+        2,
+        "both handles cover the junction"
+    );
     cx.simulate_mouse_move(edge, None, Modifiers::default());
     switch("test", cx);
-    assert!(hovered(cx), "reselecting the layout must keep hover under the stationary pointer");
+    assert!(
+        hovered(cx),
+        "reselecting the layout must keep hover under the stationary pointer"
+    );
 
-    view.update_in(cx, |this, window, cx| this.run("layout.hide", json!({ "id": "right" }), window, cx));
+    view.update_in(cx, |this, window, cx| {
+        this.run("layout.hide", json!({ "id": "right" }), window, cx)
+    });
     draw(cx);
     let elsewhere = point(px(200.0), px(90.0));
     cx.simulate_mouse_move(elsewhere, None, Modifiers::default());
-    view.update_in(cx, |this, window, cx| this.run("layout.show", json!({ "id": "right" }), window, cx));
-    assert!(!hovered(cx), "showing the divider again away from the pointer must clear its highlight");
+    view.update_in(cx, |this, window, cx| {
+        this.run("layout.show", json!({ "id": "right" }), window, cx)
+    });
+    assert!(
+        !hovered(cx),
+        "showing the divider again away from the pointer must clear its highlight"
+    );
     cx.simulate_mouse_move(edge, None, Modifiers::default());
     assert!(hovered(cx), "the shown divider still responds to hover");
 
     cx.simulate_mouse_down(edge, MouseButton::Left, Modifiers::default());
-    assert!(active_line(cx), "the active color appears before the first drag motion");
+    assert!(
+        active_line(cx),
+        "the active color appears before the first drag motion"
+    );
     switch("other", cx);
-    assert!(!active_line(cx), "the new layout's divider cannot inherit the old drag");
+    assert!(
+        !active_line(cx),
+        "the new layout's divider cannot inherit the old drag"
+    );
     cx.simulate_mouse_move(elsewhere, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_up(elsewhere, MouseButton::Left, Modifiers::default());
     assert_eq!(
@@ -85,10 +125,14 @@ fn dragging_squeezed_layout_blocks_never_crashes() {
 fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
     use gpui::{point, px, size};
     use serde_json::json;
-    if !running_alone("squeezed_layout_drag") { return; }
-    let block = |id: &str, height: f32| json!({
-        "id": id, "type": "block", "size": {"px": height}, "content": {"mod": "drag-probe"}
-    });
+    if !running_alone("squeezed_layout_drag") {
+        return;
+    }
+    let block = |id: &str, height: f32| {
+        json!({
+            "id": id, "type": "block", "size": {"px": height}, "content": {"mod": "drag-probe"}
+        })
+    };
     let layout = json!({"id": "root", "type": "row", "children": [
         {"id": "sidebar", "type": "column", "size": {"px": 268}, "resizable": false, "children": [
             block("brand", 46.0), block("button", 52.0),
@@ -102,7 +146,12 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
             block("pendientes", 200.0), block("vistas", 46.0)
         ]}
     ]});
-    let (view, cx) = open_window(cx, "drag-probe", "export default () => null;", layout.clone());
+    let (view, cx) = open_window(
+        cx,
+        "drag-probe",
+        "export default () => null;",
+        layout.clone(),
+    );
     for height in [800.0, 380.0, 344.0, 300.0] {
         cx.simulate_resize(size(px(900.0), px(height)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -115,18 +164,32 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
                         let a = &parent.children()[index];
                         let b = &parent.children()[index + 1];
                         let bounds = this.bounds.borrow();
-                        let total = f32::from(bounds[&a.id].size.height + bounds[&b.id].size.height) / super::settings::zoom();
+                        let total =
+                            f32::from(bounds[&a.id].size.height + bounds[&b.id].size.height)
+                                / super::settings::zoom();
                         drop(bounds);
                         let before = serde_json::to_value(parent).unwrap();
-                        this.drag = Some(super::Drag { container: container.into(), index, axis: super::Axis::Column });
+                        this.drag = Some(super::Drag {
+                            container: container.into(),
+                            index,
+                            axis: super::Axis::Column,
+                        });
                         this.drag_to(point(px(100.0), px(y)));
                         let after = this.chrome.find(container).unwrap();
                         if container == "sidebar" || total <= 48.0 {
-                            assert_eq!(serde_json::to_value(after).unwrap(), before, "{container}[{index}], height {height}");
+                            assert_eq!(
+                                serde_json::to_value(after).unwrap(),
+                                before,
+                                "{container}[{index}], height {height}"
+                            );
                         } else {
                             for child in &after.children()[index..=index + 1] {
                                 if let Some(super::Span::Px { px }) = child.size {
-                                    assert!(px >= 0.0 && px <= total, "{}: {px} out of {total}", child.id);
+                                    assert!(
+                                        px >= 0.0 && px <= total,
+                                        "{}: {px} out of {total}",
+                                        child.id
+                                    );
                                 }
                             }
                         }
@@ -147,7 +210,9 @@ fn divider_drags_respect_only_the_sizes_they_write() {
 fn divider_option_sizes(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px, size};
     use serde_json::json;
-    if !running_alone("divider_option_sizes") { return; }
+    if !running_alone("divider_option_sizes") {
+        return;
+    }
 
     let layout = json!({
         "id":"split", "type":"row", "titlebar":"none",
@@ -174,11 +239,20 @@ fn divider_option_sizes(cx: &mut gpui::TestAppContext) {
     // Both sides are fixed widths. The divider writes the earlier one.
     drag(cx, "sidebar");
     let changed = super::read_state("test");
-    assert_eq!(changed.nodes["sidebar"].size, Some(super::Span::Px { px: 160.0 }));
+    assert_eq!(
+        changed.nodes["sidebar"].size,
+        Some(super::Span::Px { px: 160.0 })
+    );
     assert!(!changed.nodes.contains_key("panel"));
     view.read_with(cx, |this, _| {
-        assert_eq!(this.shown_chrome().find("panel").unwrap().size, Some(super::Span::Px { px: 100.0 }));
-        assert_eq!(this.chrome.find("panel").unwrap().size, Some(super::Span::Px { px: 80.0 }));
+        assert_eq!(
+            this.shown_chrome().find("panel").unwrap().size,
+            Some(super::Span::Px { px: 100.0 })
+        );
+        assert_eq!(
+            this.chrome.find("panel").unwrap().size,
+            Some(super::Span::Px { px: 80.0 })
+        );
     });
 
     // The next divider would write the bound panel's width.

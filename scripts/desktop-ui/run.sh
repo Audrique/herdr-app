@@ -165,6 +165,11 @@ printf '%s\n' '{"zoom":1}' >"$HERDR_APP_HOME/settings.json"
 keys=$HERDR_APP_HOME/keys.json
 case $suite in
   spaces) prepare_spaces ;;
+  upgrade)
+    # An untouched previous keymap should upgrade before the personal
+    # binding checks. A retired layout selection must never open its mods.
+    cp "$helpers/../../src/keys/shipped/desktop-whistle-keys.json" "$keys"
+    printf '%s\n' '{"frame.welcomed":"skipped","layout":"win98"}' >"$HERDR_APP_HOME/shared.json" ;;
   targets)
     # Exercise optional native navigation without relying on removed Linux defaults.
     printf '%s\n' '{"global":{"alt-l":"pane.go:right","ctrl-1":"tab.select:1","alt-1":"space.select:1","alt-2":"space.select:2","alt-9":"space.select:9"}}' >"$keys" ;;

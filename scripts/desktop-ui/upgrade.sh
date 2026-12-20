@@ -4,7 +4,10 @@ prepare_upgrade() {
   local legacy=$1 home=$HERDR_APP_HOME mods=$HERDR_APP_HOME/mods mod
   local stale=00000000000000000000000000000000-field-outline.js
   local record=$home/installed-addons.json
-  for mod in ci-dash recap herdr-md whistle whistle-ui; do [[ ! -e $mods/$mod ]]; done
+  cmp "$keys" "$helpers/../../defaults/keys.json"
+  status '.layout == "main"'
+  for mod in ci-dash recap herdr-md whistle whistle-ui files changes win98; do [[ ! -e $mods/$mod ]]; done
+  for mod in feedback palette whatsnew; do [[ ! -e $home/frame/$mod ]]; done
   for mod in nix-whistle nix-whistle-ui; do
     test -s "$mods/$mod/LICENSE"
     app check "$mods/$mod"

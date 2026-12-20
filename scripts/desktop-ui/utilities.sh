@@ -111,4 +111,15 @@ test_utilities() {
   await whistle_pane "$left"
   await panel_hidden
   [[ ! -s $HOME/left.input && ! -e $HERDR_APP_HOME/data/automations/rules.json ]]
+
+  # With the shipped keymap, Ctrl+Shift+T has no workspace action in
+  # either mode. Only TYPE can deliver the control byte to the terminal.
+  key ctrl+shift+t i
+  await shared_state '.whistle.mode == "type"'
+  [[ ! -s $HOME/left.input ]]
+  key ctrl+shift+t
+  await test -s "$HOME/left.input"
+  cmp <(printf '\024') "$HOME/left.input"
+  app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
+  closed
 }
