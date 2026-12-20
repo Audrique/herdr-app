@@ -107,7 +107,12 @@ draws text; read or change other mods' code at run time.
 
 ## What mods are written in
 
-Mods use **gpui-kit** (its gpui-shell): JavaScript that describes **GPUI**
+TypeScript is the default for this fork's bundled frontend. The build compiles
+it to JavaScript. In this app home, keep using `main.js`, `link.js` and local
+`.js` imports. If you write a personal mod in TypeScript, compile it before
+installing or reloading it.
+
+Mods use **gpui-kit** (its gpui-shell) to describe **GPUI**
 elements, a native GPU UI (`div()`, flex, children,
 `.on_click`). There's no DOM: the script describes, Rust draws. Background:
 https://gpui-kit.com. The Herdr app carries its own copy with additions

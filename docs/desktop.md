@@ -512,7 +512,7 @@ bounds, so switching fields or modes doesn't resize the layout or terminal grid.
 Other layouts keep their native look unless they opt in with
 `content.pane.selection_outline` and a positive `content.pane.border.width`.
 
-To opt in a view, bundle [the field-outline helper](../defaults/shared/field-outline.js)
+To opt in a view, bundle [the field-outline helper](../defaults/shared/field-outline.ts)
 with the mod and call `fieldOutline(fieldId, selectedItemKey)` once per render.
 Pass the layout block ID Whistle publishes as its `field`, and get the selected
 key from the view's own model. Decorate each candidate item using

@@ -15,6 +15,7 @@ Show what you built in [Discord](https://discord.gg/PsgRfzmUDg) or share it as a
 ## Code contributions
 
 For the fork's Linux development environment, see [DEVELOPMENT.md](DEVELOPMENT.md).
+[TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for shipped views and helpers. Run `just setup` before the first build and `just typecheck` when changing frontend code.
 
 Discuss bigger changes in an issue first. Keep PRs small and focused.
 

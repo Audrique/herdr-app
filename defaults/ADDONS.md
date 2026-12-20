@@ -3,7 +3,7 @@
 `addons/nix-whistle` and `addons/nix-whistle-ui` are maintained here, based on
 [Tuuxic/herdr-whistle at 00ca233b](https://github.com/Tuuxic/herdr-whistle/tree/00ca233b8c3cfab8f580bd1ddad0cfb5888a163f).
 Both retain the upstream MIT license. Keep it with reused code, including
-`bar.js` and `keynav.js`, and in the [notice inventory](../licenses/inventory.json).
+`bar.ts` and `keynav.ts`, and in the [notice inventory](../licenses/inventory.json).
 These are modified sources, not a submodule or a patch application step.
 
 The `nix-` names are existing installation identities. Changing them would
@@ -11,14 +11,14 @@ strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
 pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
 adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
-[diagnostics](addons/nix-whistle/config.js), never to claim or rewrite keys.
+[diagnostics](addons/nix-whistle/config.ts), never to claim or rewrite keys.
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
 ## Managed interaction targets
 
 The main router resolves an outline or pointer to a concrete target before
-looking up [capabilities](addons/nix-whistle/capabilities.js). Add the
+looking up [capabilities](addons/nix-whistle/capabilities.ts). Add the
 operation to the target, not a special key branch. `move` determines spatial
 or list travel. `open` activates the item; `enter` selects a nested body
 without activating it. `cancel` goes back one level. `close` is separate
@@ -31,11 +31,11 @@ because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/whistle-actions.mjs).
+and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
 
 ## Popup interaction contract
 
-Use [DialogKeys.popup](shared/dialog-keys.js) for ordinary controls. Supply
+Use [DialogKeys.popup](shared/dialog-keys.ts) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave
 `overlay.close` to Desktop unless Escape must unwind a nested control first.
@@ -65,12 +65,12 @@ They share key normalization and local mode handling, not a blanket submit.
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and
-   platform limits in [utilities.js](addons/nix-whistle/utilities.js). Welcome,
+   platform limits in [utilities.ts](addons/nix-whistle/utilities.ts). Welcome,
    the toolbar, the menu and the mode hint use that registry. Keep disabled or
    unsupported entries out of the controls. Preserve installed layout IDs.
 2. Add one `place: "none"`, non-focusable view under `panel-body` in
    [main.json](layouts/main.json), with `bare: true` and `selectionField`
-   matching its block ID. Embed [Utility](shared/utility.js) and its local
+   matching its block ID. Embed [Utility](shared/utility.ts) and its local
    imports via [build.rs](../build.rs). This is a private convention, not a
    new Core pane, public mod API or required registration for personal mods.
 3. Use `new Utility(id, cx, move)`, `frame` and `mark`. Enter from the frame
@@ -79,7 +79,7 @@ They share key normalization and local mode handling, not a blanket submit.
    motions to a PTY. Esc backs out one level. Whistle routes `p` back to the
    terminal and `x` to the selected open tool. Use `Utility.close()` for a
    close button so a delayed click cannot toggle a replacement panel.
-   For changing lists, use `ListSelection` from [dialog-keys.js](shared/dialog-keys.js)
+   For changing lists, use `ListSelection` from [dialog-keys.ts](shared/dialog-keys.ts)
    without creating a focus-owning dialog. Reconcile IDs on paint and check
    the chosen ID before activating it. A [late PR report](../scripts/prs.test.ts)
    can reorder rows between a keypress and delivery.
@@ -124,6 +124,6 @@ Test with synthetic pages:
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
-different actions on one `project-dialog.js`. The embedded copies need local
+different actions on one `project-dialog.ts`. The embedded copies need local
 imports: a mod cannot import from a sibling directory. Edit the source here,
 not the files in an installed app home.

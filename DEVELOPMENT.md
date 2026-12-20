@@ -12,8 +12,9 @@ and `flake.lock` before entering the shell. From the repository root:
 ```sh
 nix develop
 just setup        # initialize pinned Ghostty and install frozen Bun dependencies
+just typecheck    # strict TypeScript check without writing JavaScript
 just build        # target/debug/herdr-app; does not launch or install it
-just test         # Bun scripts, Rust app + shell, and Linux gpui-base tests
+just test         # typecheck, Bun scripts, Rust app + shell, and Linux gpui-base tests
 ```
 
 For one command use `nix develop -c just build`. With direnv and its shell
@@ -39,6 +40,51 @@ to the system. This is path compatibility, **not** a security sandbox.
 Do **not** run the binary without arguments against your usual home or use
 `just install` for testing. Herdr Core is an external program, not built or
 updated by these recipes.
+
+## TypeScript frontend
+
+**TypeScript is the default language for bundled frontend code.** Edit the
+`.ts` sources in [mods](defaults/mods/), [frame](defaults/frame/),
+[add-ons](defaults/addons/) and [shared](defaults/shared/). Run `just setup`
+once per checkout and again after lockfile changes. Cargo also needs Bun and
+the project-local compiler when invoked directly.
+
+| Command | What it checks or produces |
+| --- | --- |
+| `just typecheck` | Runs `bun run typecheck` with locked TypeScript and `--noEmit` for both runtimes. |
+| `just build-frontend` | Runs `bun run build:frontend` to type-check and emit the production modules in `target/frontend/`. |
+| `bun run test:scripts` | Tests routing, views and API compatibility. Focused runs such as `bun test scripts/picker.test.ts` compile their inputs on demand. |
+| `just build` | Cargo runs the same frontend build in its own `OUT_DIR` and embeds the modules and assets in the app. |
+
+`just test` and `just check` include the type check. CI and release builds
+install the frozen dependencies before compiling Rust. Generated JavaScript
+stays under build output directories. Do not edit or commit it.
+
+### Writing a view
+
+- Name the view `main.ts` and a link handler `link.ts`. Keep runtime imports
+  local and use the emitted extension, for example `import { DialogKeys } from "./dialog-keys.js"`.
+  [build.rs](build.rs) copies shared helpers into the installed mod directory.
+  When adding a shared import, check both its destination there and the
+  `rootDirs` lookup in [tsconfig.json](tsconfig.json).
+- Use `import type` for shared interfaces in [defaults/types](defaults/types/)
+  and [the frontend types](defaults/frontend.ts). The strict QuickJS project
+  uses the shipped [Herdr](defaults/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
+  declarations without DOM or Node globals. It skips checking declaration
+  internals. The [API lock tests](scripts/api-lock.test.ts) separately check
+  public compatibility against the released declarations.
+- Browser helpers use `.mts` and a [separate Node project](tsconfig.browser.json).
+  Desktop launches the emitted `preview.mjs` with Node 22+, and it imports
+  `chrome.mjs`. The existing `win98/art` scripts are offline asset generators.
+  They are copied unchanged and never executed as views.
+
+### JavaScript at runtime
+
+The host loads ordinary JavaScript ES modules, including `main.js` and
+`link.js` in personal mods. Existing mods keep working without a compiler.
+The [kitchen-sink fixture](tests/fixtures/kitchen-sink/main.js) stays plain
+JavaScript because the shell loads it directly and the API coverage check
+parses its source. Vendored examples follow their own toolchains.
 
 ## Run the candidate
 

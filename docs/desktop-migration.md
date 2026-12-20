@@ -14,14 +14,14 @@ The rows follow the former `herdr-app.nix` order. Patch names omit
 | Former input | Source in this checkout |
 | --- | --- |
 | `defaults` | `build.rs`, `defaults/layouts/main.json`, `src/mods.rs` and `src/keys.rs`: separate managed add-on records and layout-scoped shortcuts. |
-| `pane-outline`, `field-outline` | `src/layout.rs`, `src/window.rs`, `src/window/{corners,pane_size}.rs`, `defaults/shared/field-outline.js`, `sheet-side` and `sheet-tabs`. The former `pane-frame.json` values are part of the layout, not a second config file. |
-| `agent-navigation`, `sticky-normal` | `sheet-side/agents.js`, the shell view and Desktop input path (`src/{terminal,window,mods}.rs`). Only the managed Linux main anchor gates terminal typing; a popup can take its own input. |
+| `pane-outline`, `field-outline` | `src/layout.rs`, `src/window.rs`, `src/window/{corners,pane_size}.rs`, `defaults/shared/field-outline.ts`, `sheet-side` and `sheet-tabs`. The former `pane-frame.json` values are part of the layout, not a second config file. |
+| `agent-navigation`, `sticky-normal` | `sheet-side/agents.ts`, the shell view and Desktop input path (`src/{terminal,window,mods}.rs`). Only the managed Linux main anchor gates terminal typing; a popup can take its own input. |
 | `close-agent`, `management-shortcuts`, `boundary-navigation` | Window target resolution, terminal tree traversal, `src/commands.rs`, `src/keys.rs`, sidebar rows and the Whistle host calls. The staged key original is in `src/keys/shipped/`. |
-| `actions`, `history` | New-menu manifest, `tests/whistle-actions.mjs`, `src/history.rs`, `src/window/actions.rs` and `defaults/frame/{history,palette}`. Launch history is recorded when the async launch commits. |
+| `actions`, `history` | New-menu manifest, `tests/whistle-actions.ts`, `src/history.rs`, `src/window/actions.rs` and `defaults/frame/{history,palette}`. Launch history is recorded when the async launch commits. |
 | `herdr-mods.nix` Whistle payload + `herdr-whistle.patch`, then `whistle`, `whistle-resize`, `whistle-boundary-navigation` | [Owned add-ons and MIT provenance](../defaults/ADDONS.md). The pair retains the installed `nix-` identities and does not ship standalone keys. |
-| `utilities`, `spaces` | `sheet-tabs` utility navigation alongside 0.1.21's tab overflow; `sheet-side`, `defaults/shared/{projects,project-dialog,worktree}.js`, the four `nix-space-*` manifests, and `src/window/project.rs`. Session startup sequences existing async terminal launches and stores the project root on the native space. |
+| `utilities`, `spaces` | `sheet-tabs` utility navigation alongside 0.1.21's tab overflow; `sheet-side`, `defaults/shared/{projects,project-dialog,worktree}.ts`, the four `nix-space-*` manifests, and `src/window/project.rs`. Session startup sequences existing async terminal launches and stores the project root on the native space. |
 | `whistle-actions`, `whistle-motions`, `close-targets` | Whistle mapping composition, step and field logic, hover versus keyboard targeting and window confirmation checks. |
-| `dialog-keys`, `dialog-feedback` | `defaults/shared/dialog-keys.js`, `nix-whistle-ui/bar.js`, frame and mod popups and terminal search. Retain the split Settings pages, Herd, SSH prompts and picker wraparound. |
+| `dialog-keys`, `dialog-feedback` | `defaults/shared/dialog-keys.ts`, `nix-whistle-ui/bar.ts`, frame and mod popups and terminal search. Retain the split Settings pages, Herd, SSH prompts and picker wraparound. |
 | Post-patch file copies and generated manifests | Checked-in manifests; `build.rs` embeds each shared helper at the local import path. No Nix store basenames or patch step. |
 
 ## Boundaries and verification

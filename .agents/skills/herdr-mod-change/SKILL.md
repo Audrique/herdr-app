@@ -1,6 +1,6 @@
 ---
 name: herdr-mod-change
-description: Use when changing shipped JavaScript mods, frame screens, the Rust mod bridge, or Herdr and gpui-kit declarations.
+description: Use when changing shipped TypeScript mods, frame screens, the Rust mod bridge, or Herdr and gpui-kit declarations.
 metadata:
   scope: repository
 ---
@@ -10,7 +10,7 @@ metadata:
 Read the [mod conventions](../../mod-conventions.md) and apply the
 [repository rules](../../../AGENTS.md) for approvals, manuals and verification.
 
-1. For a view, trace its layout or overlay to `mod.json` and `main.js`.
+1. For a view, trace its layout or overlay to `mod.json` and `main.ts`.
    For navigation, resolve [target capabilities](../../../defaults/ADDONS.md#managed-interaction-targets)
    before dispatch. For overlays use the [popup contract](../../../defaults/ADDONS.md#popup-interaction-contract)
    and test reordering before a queued action reaches its owner.
@@ -18,12 +18,13 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    Test physical focus as well as the published mode: a native editor can
    accept text even when the Whistle field is still selected.
    Check the props it receives and whether other copies share its saved state.
-   For terminal links, follow `link_handlers` to `link.js` instead.
+   For terminal links, follow `link_handlers` to `link.ts`.
 2. Trace `herdr` imports to `module()` in [src/mods.rs](../../../src/mods.rs),
    or `gpui-kit` imports to [herdr-shell](../../../crates/herdr-shell/src/).
    Match argument validation, return values and sync versus Promise behavior
    to the declaration. Preserve frame-only guards.
-3. Test the changed behavior where it runs: a focused Bun test for JS logic
+3. Run [the TypeScript checks](../../../DEVELOPMENT.md#typescript-frontend)
+   and test the changed behavior with a focused Bun test for view logic
    (see [palette](../../../scripts/palette.test.ts) or [storage](../../../scripts/mod-storage.test.ts)),
    [render tests](../../../src/mods/render_tests.rs) for shipped views, or
    [lifecycle tests](../../../src/mods/lifecycle_tests.rs) for host calls and cleanup.

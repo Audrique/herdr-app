@@ -9,6 +9,9 @@ For live folder updates, `watchFolder(path)` returns an awaitable promise with
 `cancel()`. Keep the promise and cancel it when the folder is no longer shown;
 it resolves with `[]` and releases that call without stopping other mods' watches.
 
+The fork's [bundled frontend](../DEVELOPMENT.md#typescript-frontend) uses TypeScript by default.
+Personal mods still load JavaScript. Compile TypeScript to local `.js` modules before copying it into your app home.
+
 The generated `herdr.d.ts` and `gpui-kit.d.ts` beside your installed guide describe the full API for your version.
 
 Start with Settings for fonts, colors and sounds.

@@ -82,7 +82,8 @@ Remote work keeps running when your local window closes or your laptop sleeps, a
 Open the command palette to find an action by name, or open Settings to change fonts, colors, sounds and other preferences.
 Settings > Look also adjusts terminal line height, cell width and scroll speed. All default to 100%; layouts can override them with `terminal_line_height` (0.8–2), `terminal_cell_width` (0.8–2) and `terminal_scroll_speed` (0.1–5).
 The built-in layouts include Herdr, Terminals and Herdr 98.
-A **layout** arranges the window. **Mods** are small JavaScript programs that draw its panels, menus and dialogs.
+A **layout** arranges the window. **Mods** draw its panels, menus and dialogs.
+[TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for this fork's frontend. Herdr installs compiled JavaScript, so personal mods and hot reload still use `.js` files.
 
 Duplicate a shipped layout or mod before changing its structure or code. Your copies stay yours; Herdr updates the shipped ones on start.
 Save a personal layout, mod or key file and the window reloads it.
@@ -129,23 +130,26 @@ See the [command reference](docs/commands.md) for arguments.
 
 For bugs, mod API requests and code contributions, see [Contributing](CONTRIBUTING.md).
 
-Clone this repo with its submodules. Use Rust 1.95.0 and Zig 0.16.0, the versions used in [CI](.github/workflows/ci.yml).
-Linux needs the development packages listed in that workflow.
+Use Rust 1.95.0, Zig 0.16.0, [Bun](https://bun.sh) 1.4.4 and [just](https://github.com/casey/just).
+On Linux, use the [pinned Nix shell](DEVELOPMENT.md#first-checkout) or install the development packages listed in [CI](.github/workflows/ci.yml).
 
 ```sh
-git clone --recurse-submodules https://github.com/herdrdev/herdr-app.git
+git clone https://github.com/Audrique/herdr-app.git
 cd herdr-app
+just setup
+just typecheck
 just build
 just test
-just install
 ```
 
-Install [just](https://github.com/casey/just) to use these recipes.
-The platform installer builds a release and adds the app to your desktop.
+`just setup` fetches the pinned Ghostty submodule and installs the locked TypeScript compiler.
+Cargo compiles the frontend during debug and release builds. Use `just build-frontend` for the frontend alone.
+
+To install the app, `just install` builds a release and adds it to your desktop.
 On Linux it links to this checkout, so keep the checkout in place.
 Quit and reopen Herdr to use the new build.
 
-Documentation checks also need [Bun](https://bun.sh): `just docs-check` checks generated pages and CLI examples; `just docs-generate` refreshes the reference pages.
+`just docs-check` checks generated pages and CLI examples. `just docs-generate` refreshes the reference pages.
 
 To compare drawing changes on Windows, Linux or macOS, run the same fixed workloads against each build:
 
