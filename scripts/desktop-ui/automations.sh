@@ -28,15 +28,14 @@ GH
   await whistle_pane "$left"
   key shift+u t
   field panel
-  shot tasks-frame
+  await utility_outline tasks-frame 700 730
   key Return
   field tasks
   key k k
-  shot tasks-list
+  await utility_outline tasks-list 48 65
   [[ ! -e $file && ! -e $HOME/runs && ! -e $HOME/polls ]]
   key Return
-  sleep .3
-  shot tasks-form
+  await utility_outline tasks-form 62 72
   key i
   typing tasks
   text prices
@@ -50,7 +49,7 @@ GH
   closed
   typing tasks
   text 'compare prices hjklx'
-  shot tasks-typing
+  await utility_outline tasks-typing 0 0
   key Escape
   field tasks
   key j j i
@@ -70,7 +69,7 @@ GH
   key Escape
   field tasks
   key shift+g j
-  shot tasks-save
+  await utility_outline tasks-save 48 65
   key Return
   await saved '.rules[0].trigger.every == 2 and .rules[0].prompt == "compare prices hjklx"'
   sleep .4
@@ -89,8 +88,7 @@ GH
   field panel
   key Return
   field automations
-  sleep .7
-  shot all-rules
+  await utility_outline all-rules 48 65
   [[ ! -e $HOME/polls ]]
   # A schedule edited through Automations is the same record.
   key shift+g Return
@@ -133,18 +131,4 @@ GH
   sleep 6
   [[ $(wc -l < "$HOME/runs") == 3 && ! -s $HOME/left.input ]]
   saved '.rules[0].history | length == 2'
-  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
-for name, lo, hi in [("tasks-frame", 700, 730), ("tasks-list", 48, 65),
-                     ("tasks-form", 62, 72), ("tasks-typing", 0, 0),
-                     ("tasks-save", 48, 65), ("all-rules", 48, 65)]:
-    rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
-    edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
-    if name == "tasks-typing":
-        assert not edges, (name, edges)
-    else:
-        assert len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi, (name, edges)
-PY
 }

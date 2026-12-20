@@ -272,10 +272,13 @@ test_keyboard() {
   panel_state '.nodes.panel.hidden != false'
   key Return
   await panel_state '.nodes.panel.hidden == false and .nodes["panel-body"].active == "changes"'
+  # Opening a utility saves the panel before Whistle receives the focus command.
+  await shared_state '.whistle.field == "panel"'
   key shift+u
   await shared_state '.whistle.sequence.group == "Utilities"'
   key c
   await panel_state '.nodes.panel.hidden != false'
+  await whistle_pane "$new_pane"
   key p
   await whistle_pane "$new_pane"
 

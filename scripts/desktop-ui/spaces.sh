@@ -332,9 +332,8 @@ test_spaces() {
   await shared_state '(."nix-whistle.project" // "") | endswith("/website")'
   key n
   opened nix-space-session
-  sleep .3
-  # Accept the suggested name; page-1 already exists outside Desktop.
-  shot new-worktree
+  # page-1 already exists. Confirm only after the actual plan is visible.
+  await session_plan_visible new-worktree
   key Return
   closed
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,1,0,0]'
