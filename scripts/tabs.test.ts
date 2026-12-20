@@ -460,6 +460,45 @@ test("closing and moving tabs keeps overflow counts and popup targets tied to ea
   expect(sheet.overlays.at(-1)).toEqual(["d", "c"]);
 });
 
+test("overflow follows the selected tab when its scroll lands after the first measurement", () => {
+  const tabs = ["a", "b", "c"].map((id) => ({ id, named: true, name: id, active: id === "a" }));
+  const sheet = sheetTabs([], undefined, { spaces: () => [{ active: true, tabs }] });
+  const root = sheet.render();
+  for (const { id } of tabs) {
+    const resize = root.findById(`tab-slot-${id}`)!.calls.on_size_change[0] as (
+      size: { width: number },
+      cx: unknown,
+    ) => void;
+    resize({ width: 100 }, sheet.cx);
+  }
+  sheet.viewport.width = 150;
+  sheet.measureOnce();
+  expect(sheet.view.edges).toEqual({ left: [], right: ["b", "c"] });
+  expect(sheet.pending.size).toBe(0);
+
+  tabs[0].active = false;
+  tabs[2].active = true;
+  sheet.render();
+  expect(sheet.scrolledTo.at(-1)).toBe(2);
+  sheet.measureOnce();
+  expect(sheet.pending.size).toBe(1);
+  // A scroll alone does not fire a resize event.
+  sheet.viewport.x = 150;
+  sheet.measureOnce();
+  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
+  expect(sheet.pending.size).toBe(0);
+
+  // If the request never lands, stop checking and keep reporting the actual viewport.
+  tabs[0].active = true;
+  tabs[2].active = false;
+  sheet.render();
+  const requests = sheet.scrolledTo.length;
+  for (let i = 0; i < 10; i++) sheet.measureOnce();
+  expect(sheet.pending.size).toBe(0);
+  expect(sheet.scrolledTo).toHaveLength(requests);
+  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
+});
+
 test("an empty or collapsed strip leaves no retry timer and measures again when laid out", () => {
   const sheet = sheetTabs([]);
   const resize = (root: Element, width: number) => {

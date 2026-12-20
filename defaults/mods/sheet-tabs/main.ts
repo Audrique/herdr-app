@@ -131,14 +131,26 @@ export default class Tabs extends View {
     this.edges = { left: [], right: [] };
   }
 
-  // The scroll position only settles after layout: look once things have moved.
-  measure(cx: Context) {
+  // scroll_to_item runs after layout. A timer can still see the previous
+  // offset, and a scroll without a resize won't trigger a size observer.
+  measure(cx: Context, attempt = 0) {
     if (!this.shown.length || this.measuring) return;
-    this.measuring = cx.timer.after(30, (cx) => {
+    this.measuring = cx.timer.after(30 * 2 ** attempt, (cx) => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
       const next = this.hidden(),
         key = (e: Edges) => `${e.left}|${e.right}`;
+      const id = this.selected;
+      if (
+        attempt < 4 &&
+        id &&
+        (next.left.includes(id) || next.right.includes(id)) &&
+        (this.widths.get(id) ?? Infinity) <= this.scroll.viewport_size().width
+      ) {
+        // Only re-read the position. Never issue another scroll over user input.
+        this.measure(cx, attempt + 1);
+        return;
+      }
       if (key(next) !== key(this.edges)) {
         this.edges = next;
         cx.notify();
@@ -637,6 +649,8 @@ export default class Tabs extends View {
     const shape = `${[...ids]}|${selected}|${this.rowWidth}`;
     if (shape !== this.shape) {
       this.shape = shape;
+      this.measuring?.cancel();
+      this.measuring = null;
       this.measure(cx);
     }
     const hiddenLeft = this.edges.left.filter((id) => ids.has(id)),
