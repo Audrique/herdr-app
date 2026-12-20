@@ -80,10 +80,10 @@ Remote work keeps running when your local window closes or your laptop sleeps, a
 ## Workspace and keys
 
 The fork ships one dark workspace. Open **Settings** for Alerts and machine
-connections. Press **Ctrl+Space** to enter Whistle, then **l** to move from
-the Settings sidebar into its controls and **h** to return. Press **:** in
-Whistle for the tab and space picker. Terminal find uses **Ctrl+Shift+F**
-(**Cmd+F** on macOS).
+connections. On Linux, press **Ctrl+Space** to enter Whistle. In Settings,
+press **l** to move from the sidebar into the controls and **h** to return.
+Press `:` in Whistle for the tab and space picker. Terminal find uses
+**Ctrl+Shift+F** on Linux and Windows or **Cmd+F** on macOS.
 
 The shipped global key map is empty. The Whistle mode switch, navigation,
 clipboard and terminal editing bindings still work. **Ctrl+Shift+T** no longer
@@ -92,8 +92,7 @@ opens a tab. Existing personal bindings are preserved. See the
 
 Set terminal preferences in `settings.json` in the
 [app home](docs/security.md#what-stays-on-disk). Merge the fields you need
-into your existing file. For example, to use a locally installed terminal font
-at 15 px, set
+into your existing file. This example uses a locally installed terminal font at 15 px.
 
 ```json
 {
@@ -110,7 +109,7 @@ Herdr installs compiled JavaScript. Personal mods and hot reload still use `.js`
 
 On macOS, Cmd+A selects the terminal's whole screen and scrollback, ready for Cmd+C.
 In vim and other alternate-screen apps, it selects only that screen.
-Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys.json` if desired.
+Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` in `keys.json`.
 
 [Layouts and mods](docs/mods.md) · [Commands](docs/commands.md)
 
