@@ -23,6 +23,9 @@ state, user action and observable result, then choose the smallest check:
   the expected edit and the absence of terminal bytes (see [input safety](../../../scripts/desktop-ui/input-safety.sh)).
   For scrolling and clamping, use the driver's `resize` and check the visible
   outline **before** activation (see [Space forms](../../../scripts/desktop-ui/space-forms.sh)).
+  The selection in shared state can precede the next paint. For clicks or
+  screenshots that depend on the new geometry, [wait for the drawn row](../../../scripts/desktop-ui/prs.sh)
+  so slow renderers don't capture or activate the previous one.
 - **Other appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
   Adapt this Bash block from the repository root. Keep all steps in one subshell;
   reserve a fresh name and private window home before arming cleanup.

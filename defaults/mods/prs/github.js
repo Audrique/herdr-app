@@ -10,14 +10,23 @@ export function origin(url) {
 }
 
 export const urlFor = (repo, number) => `https://github.com/${repo}/pull/${number}`;
-const summary = "number,title,author,isDraft,headRefName,headRepository,baseRefName,url";
-const detail = `${summary},body,state,headRefOid,baseRefOid,changedFiles,additions,deletions`;
+const revision = "number,url,headRefOid,baseRefOid";
+
+export function linkNumber(value, repo) {
+  const input = value.trim();
+  const match = /^(?:#?([1-9]\d*)|https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/([1-9]\d*))$/i.exec(input);
+  const number = Number(match?.[1] ?? match?.[2]);
+  if (!Number.isSafeInteger(number) || (match[2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase()))
+    throw new Error(`Enter a PR number or a pull request URL for ${repo}.`);
+  return number;
+}
 
 function check(pr, repo, number) {
   if (
     !Number.isSafeInteger(number) ||
     number < 1 ||
-    pr.number !== number ||
+    pr?.number !== number ||
+    typeof pr.url !== "string" ||
     pr.url.toLowerCase() !== urlFor(repo, number).toLowerCase()
   )
     throw new Error("GitHub returned a different PR. Check origin.");
@@ -27,8 +36,7 @@ function check(pr, repo, number) {
 export async function discover(exec, cwd) {
   const remote = await exec("git", ["remote", "get-url", "origin"], { cwd });
   if (remote.code) throw new Error("Open a Git checkout with a GitHub origin.");
-  const branch = await exec("git", ["branch", "--show-current"], { cwd });
-  return { repo: origin(remote.stdout), branch: branch.code ? null : branch.stdout.trim() };
+  return origin(remote.stdout);
 }
 
 // gh is run outside the checkout with explicit endpoints. All strings (including
@@ -40,19 +48,53 @@ export function github(exec, repo) {
     return JSON.parse(result.stdout);
   }
   const api = (path, ...args) => gh(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
-  const pull = async (number) =>
-    check(await gh(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", detail]), repo, number);
+  // REST includes stack membership on the PR itself. Fetch only the
+  // requested session PR, never its other stack members or a repository feed.
+  async function pull(number) {
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
+    const data = await api(`pulls/${number}`);
+    const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
+    return {
+      ...pr,
+      title: data.title,
+      body: data.body,
+      author: data.user,
+      isDraft: data.draft,
+      state: data.merged ? "MERGED" : data.state.toUpperCase(),
+      headRepository: { nameWithOwner: data.head.repo?.full_name },
+      headRefName: data.head.ref,
+      headRefOid: data.head.sha,
+      baseRefName: data.base.ref,
+      baseRefOid: data.base.sha,
+      changedFiles: data.changed_files,
+      additions: data.additions,
+      deletions: data.deletions,
+      updatedAt: data.updated_at,
+      stack: data.stack,
+    };
+  }
+  async function view(number, fields) {
+    return check(
+      await gh(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", fields]),
+      repo,
+      number,
+    );
+  }
   async function verify(pr) {
-    const live = await pull(pr.number);
-    if (live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
+    const live = await view(pr.number, revision);
+    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
   }
   return {
-    async list() {
-      const items = await gh(["pr", "list", "--repo", `github.com/${repo}`, "--limit", "100", "--json", summary]);
-      return items.map((item) => check(item, repo, item.number));
-    },
     pull,
+    async activity(pr) {
+      // Check rollups may require additional permissions. Keep other
+      // review tools usable if this optional request fails.
+      const result = await view(pr.number, `${revision},reviewDecision,reviews,statusCheckRollup`);
+      if (result.headRefOid !== pr.headRefOid || result.baseRefOid !== pr.baseRefOid)
+        throw new Error("The diff changed. Refresh to see checks.");
+      return result;
+    },
     async files(pr, page) {
       const files = await api(`pulls/${pr.number}/files?per_page=100&page=${page}`);
       // A file response doesn't identify its revision. Bracket it with the
@@ -63,7 +105,7 @@ export function github(exec, repo) {
     async conversation(pr) {
       const general = await api(`issues/${pr.number}/comments?per_page=100`);
       const inline = await api(`pulls/${pr.number}/comments?per_page=100`);
-      return [...general, ...inline].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return threads(general, inline);
     },
     async post(pr, draft) {
       const { anchor, body } = draft;
@@ -111,8 +153,42 @@ export function patchRows(pr, file) {
       head: pr.headRefOid,
       base: pr.baseRefOid,
     };
-    if (!removed) right++;
-    if (text[0] !== "+") left++;
-    return { text, anchor };
+    const oldLine = text[0] === "+" ? null : left++;
+    const newLine = removed ? null : right++;
+    return { text, anchor, oldLine, newLine };
   });
+}
+
+// Replies retain the root's location. Orphans on a truncated page are
+// readable but never borrow the coordinates of another thread.
+export function threads(general, inline) {
+  const groups = new Map();
+  for (const comment of inline) {
+    const id = comment.in_reply_to_id ?? comment.id;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(comment);
+  }
+  return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
+    a[0].created_at.localeCompare(b[0].created_at),
+  );
+}
+
+export function lineThreads(groups, anchor) {
+  return groups.filter(
+    ([c]) =>
+      !c.in_reply_to_id &&
+      c.commit_id === anchor.head &&
+      c.path === anchor.path &&
+      c.side === anchor.side &&
+      c.line === anchor.line,
+  );
+}
+
+export function checkStatus(check) {
+  const state = check.conclusion || check.state || check.status;
+  if (state === "SUCCESS") return "Passed";
+  if (["SKIPPED", "NEUTRAL"].includes(state)) return "Skipped";
+  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state))
+    return "Failed";
+  return "Pending";
 }
