@@ -103,6 +103,7 @@ function harness(chrome = false) {
   const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
+    command: (name: string) => void,
     exit: (result: { code: number }) => void;
   const cx = {
     focus_handle: () => ({
@@ -143,7 +144,10 @@ function harness(chrome = false) {
     View: class {},
     props: () => ({ selectionField: "browser" }),
     managed: () => true,
-    nextCommand: () => new Promise(() => {}),
+    nextCommand: () =>
+      new Promise<string>((resolve) => {
+        command = resolve;
+      }),
     fieldOutline: () => (el: unknown) => el,
     dialogOutline: (el: unknown) => el,
     InputState: {
@@ -218,6 +222,10 @@ function harness(chrome = false) {
     state,
     images,
     move: (key: string) => view.navigate(key, cx),
+    command: async (name: string) => {
+      command(`keynav-${name}`);
+      await Bun.sleep(0);
+    },
     wake: () => wake(),
     exit: (code: number) => exit({ code }),
   };
@@ -286,6 +294,40 @@ test("Browser Normal scrolls the loaded page and reserves TYPE for the page and 
   h.move("last");
   h.move("type");
   expect(h.host).toMatchObject({ focus: "page", typing: true });
+  await h.view.close();
+});
+
+test("a pending native focus transfer cannot capture Escape after leaving Browser TYPE", async () => {
+  const h = harness();
+  h.view.open(h.cx);
+  await Bun.sleep(0);
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  h.view.leave(h.cx);
+  expect(h.handoffs).toEqual([["pane.focus", { pane: "p" }]]);
+
+  // The host queues pane.focus. The next poll can still see the old page focus.
+  h.host.focus = "page";
+  h.wake();
+  await Bun.sleep(0);
+  await h.command("cancel");
+  expect(h.host).toMatchObject({ back: 1, typing: false });
+
+  // Once focus has transferred, a dialog restoring page focus must work normally.
+  h.host.focus = "pane";
+  h.wake();
+  await Bun.sleep(0);
+  h.host.focus = "page";
+  h.wake();
+  await Bun.sleep(0);
+  expect(h.host.typing).toBe(true);
+
+  // Re-entering explicitly also works before the next poll.
+  h.view.leave(h.cx);
+  h.move("type");
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  h.wake();
+  await Bun.sleep(0);
+  expect(h.host.typing).toBe(true);
   await h.view.close();
 });
 
