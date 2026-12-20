@@ -321,7 +321,7 @@ Clicks (sizes, shown/hidden, stack child, floating spots,
 background, text size, pane header height and border/focus look) live
 in `layouts/.state/` and survive restarts. Don't edit those files.
 A deliberate layout-file edit beats a click on that field.
-`layout.reset {name}` resets a shipped layout and its clicks, keeping its
+`layout.reset {name: "main"}` resets the workspace and its clicks, keeping its
 previous file aside as `<name>.json.old-<time>`.
 
 A layout is a tree of nodes. Four types:
@@ -572,29 +572,10 @@ side, rows can run edge to edge. It reads `placement()`:
 `vertical` (left/right edges), horizontally otherwise; on the right edge,
 mirror rows so their edge side is on the right.
 
-A small layout using the retained sidebar and tab mods:
-
-```json
-{ "id": "root", "type": "row", "divider": { "width": 1, "color": "border" },
-  "children": [
-    { "id": "sidebar", "type": "column", "size": { "px": 240 }, "min": 40, "max": 480,
-      "divider": { "width": 1, "color": "border" },
-      "children": [
-        { "id": "spaces", "type": "block", "content": { "mod": "spaces" } },
-        { "id": "agents", "type": "block", "content": { "mod": "agents" } } ] },
-    { "id": "work", "type": "column",
-      "children": [
-        { "id": "tabs", "type": "block", "size": { "px": 30 }, "content": { "mod": "tabs" } },
-        { "id": "main", "type": "block", "content": { "tab": "active",
-          "pane": { "gap": 6, "radius": 6, "border": { "width": 1, "color": "border" },
-                    "focus": { "width": 1, "color": "accent" } } } } ] } ] }
-```
-
-Sidebar on the right: swap the two children of `root`. No sidebar: set
-`"hidden": true` on `sidebar` (the user can toggle it: `ctrl-shift-b`).
-Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
-`sidebar` to 44 (76 on macOS, room for the traffic lights). On macOS,
-the tabs also leave room for the window buttons when the sidebar is narrower.
+The shipped sidebar uses `sheet-side` for its header, spaces, agents and
+footer. The tab strip uses `sheet-tabs`. Use the sidebar button to fold or
+expand it. Below 160 px it uses a compact rail. Folding sets the width to
+44 px, or 76 px on macOS to leave room for the window buttons.
 
 ### Personal mods
 
@@ -603,6 +584,7 @@ program execution and reads outside the mod directory. Copy it under
 `mods/<name>/` without overwriting existing code. Rename references if
 there is a conflict. Ask before changing an existing personal binding.
 Use `herdr-app check` on each mod and verify it in the window.
+
 ## Keys: `keys.json`
 
 On upgrade, an untouched keys file from an earlier release gets the current
@@ -1002,7 +984,7 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 
 - The first time Herdr sees a folder, it docks one copy per `mod.json` into
   the shown layout (`"none"`: only where a layout or another mod puts it).
-  After that, the layouts decide. Saving any file reloads every copy in place
+  After that, the main layout controls placement. Saving a file reloads every copy in place
   (not files the app writes: `jsconfig.json`, `.d.ts`, hidden ones,
   `node_modules`). The old build's tasks and timers stop: a loop ends at its
   next `cx` use. A broken save keeps the old version running and shows in
@@ -1011,9 +993,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 - A copy starts the first time it shows, then stays alive while its block is in
   the layout, shown or not (a hidden column, the other child of a stack, a pane
   in another tab or behind a zoom): switching back finds it as it was. Its
-  timers keep running while hidden, so poll gently. Another layout starts its
-  mods fresh (pane mods belong to their tab and stay); a block removed or given
-  another mod or props starts over. `<mod>.<command>` reaches shown copies only.
+  timers keep running while hidden, so poll gently. A block removed or
+  given another mod or props starts over. `<mod>.<command>` reaches shown copies only.
 - Images and SVGs are referenced from `~/.config/herdr-app`:
   `image("mods/<name>/logo.svg")` (full color), `svg("mods/<name>/icon.svg")`
   (tinted with the text color). Saving an asset under `mods/` updates every
