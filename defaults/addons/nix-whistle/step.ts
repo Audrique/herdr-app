@@ -98,6 +98,7 @@ import type {
 import {
   fieldAt,
   fields,
+  forInput,
   terminal,
   neighbour,
   eachNode,
@@ -1263,7 +1264,8 @@ function copiesTick(out: Step, world: World): Step {
   return copies ? { ...out, effects: [...out.effects, { setShared: COPIES, value: copies }] } : out;
 }
 
-export function step(model: Model, input: Input, world: World): Step {
+export function step(model: Model, input: Input, source: World): Step {
+  const world = { ...source, layout: forInput(source.layout) };
   // A copy that is left out (an extra whistle block's, or in a layout with no whistle block,
   // block.js leftOut): Herdr hands it every command the running copy gets, so
   // it acts on none of them.

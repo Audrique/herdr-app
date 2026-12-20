@@ -193,6 +193,20 @@ test("a hidden stack choice is absent from the menu and the frame targets the vi
   expect(actions(step(normal("panel"), { key: "x" }, w))).toEqual(["sheet-tabs.close-utility:files:s"]);
 });
 
+test("consecutive keys see changes to a reused layout and its active utility", () => {
+  const w = world();
+  const panel = find(w.layout, "panel");
+  const stack = find(w.layout, "panel-body");
+  const enter = () => step(normal("panel"), { key: "enter" }, w).model.field;
+  panel.hidden = false;
+  stack.active = "prs";
+  expect(enter()).toBe("prs");
+  stack.active = "tasks";
+  expect(enter()).toBe("tasks");
+  panel.hidden = true;
+  expect(enter()).not.toBe("tasks");
+});
+
 for (const { id, content } of body.children) {
   const { mod, props } = content;
   test(`${id}: one shipped view, opted in only at its active stack slot`, () => {

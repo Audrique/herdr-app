@@ -66,12 +66,26 @@ export function entryOf(shared: Keynav | null, key: string) {
   return e && typeof e === "object" && e.v === KEYNAV_V ? e : null;
 }
 
-// Every node of a layout tree, depth first in layout order: visit(node, parent | null, hidden:
-// whether the node or a group around it is hidden). The one walk of the layout whistle has.
-export function eachNode(
-  layout: LayoutNode,
-  visit: (node: LayoutNode, parent: LayoutNode | null, hidden: boolean) => void,
-) {
+type Visit = (node: LayoutNode, parent: LayoutNode | null, hidden: boolean) => void;
+const lookup = Symbol("Whistle input");
+type Snapshot = LayoutNode & { [lookup]?: ReturnType<typeof buildIndex> };
+
+// A single key can resolve the same fields for navigation, bindings, hints
+// and publication. Keep the index only on this input's copy of the root.
+// The host can reuse or edit its layout and shared state between inputs.
+export function forInput(layout: LayoutNode): LayoutNode {
+  if (!layout) return layout;
+  const snapshot: Snapshot = { ...layout, [lookup]: buildIndex(layout) };
+  return snapshot;
+}
+
+// Visit every node in layout order, including hidden nodes and their children.
+export function eachNode(layout: Snapshot, visit: Visit) {
+  const cached = layout?.[lookup];
+  if (cached) {
+    for (const [node, parent, hidden] of cached.order) visit(node, parent, hidden);
+    return;
+  }
   const walk = (n: LayoutNode, p: LayoutNode | null, hidden: boolean) => {
     if (!n) return;
     const h = hidden || Boolean(n.hidden);
@@ -81,16 +95,19 @@ export function eachNode(
   walk(layout, null, false);
 }
 
-// One look at the layout: each node by id and each node's parent.
-function index(layout: LayoutNode) {
+function buildIndex(layout: LayoutNode) {
   const nodes = new Map<string, LayoutNode>(),
-    parent = new Map<LayoutNode | undefined, LayoutNode | null>();
-  eachNode(layout, (n, p) => {
+    parent = new Map<LayoutNode | undefined, LayoutNode | null>(),
+    order: Parameters<Visit>[] = [];
+  eachNode(layout, (n, p, hidden) => {
     if (n.id) nodes.set(n.id, n);
     parent.set(n, p);
+    order.push([n, p, hidden]);
   });
-  return { nodes, parent };
+  return { nodes, parent, order, lists: new Map<Keynav | null, Field[]>() };
 }
+
+const index = (layout: Snapshot) => layout?.[lookup] ?? buildIndex(layout);
 
 // The children that show: not hidden, and only the selected one of a stack.
 const kids = (n: LayoutNode) =>
@@ -111,6 +128,9 @@ function inside(idx: ReturnType<typeof index>, node: LayoutNode | undefined, id:
 
 // Every field that shows, in layout order.
 function list(idx: ReturnType<typeof index>, shared: Keynav | null) {
+  // A null shared state means stock fields only, even within the same input.
+  const cached = idx.lists.get(shared);
+  if (cached) return cached;
   const out: Field[] = [];
   for (const [id, n] of idx.nodes) {
     const c = n.content;
@@ -140,6 +160,7 @@ function list(idx: ReturnType<typeof index>, shared: Keynav | null) {
     else if (Object.hasOwn(STOCK_FIELDS, stock ?? ""))
       out.push({ block: id, kind: STOCK, stock: stock!, label: STOCK_FIELDS[stock!].label });
   }
+  idx.lists.set(shared, out);
   return out;
 }
 
