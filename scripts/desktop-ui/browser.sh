@@ -63,16 +63,20 @@ PY
   }
   no_preview
   key Return
+  # A published frame still has to be decoded and drawn by the app. Keep
+  # the screenshot that actually shows the synthetic page in the panel.
+  browser_pixel() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
+import sys
+pixel = sys.stdin.buffer.read()
+expected = bytes.fromhex(sys.argv[1])
+sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expected))))' "$2"
+  }
   painted() { jq -e '.frame > 0 and (.url | startswith("http://127.0.0.1:"))' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
   await painted
   await typing
-  sleep .5
-  shot browser-page
-  # Confirm the captured image was decoded and painted, not just written to disk.
-  magick "$evidence/browser-page.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
-import sys
-pixel = sys.stdin.buffer.read()
-assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("bddaff"))), pixel'
+  await browser_pixel browser-page bddaff
   key ctrl+space
   await normal
   key k j Return
@@ -126,12 +130,7 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   live_painted() { jq -e '.frame > 0 and .url == "https://site.test/inbox"' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
   await live_painted
   await typing
-  sleep .5
-  shot browser-live
-  magick "$evidence/browser-live.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
-import sys
-pixel = sys.stdin.buffer.read()
-assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("55bb77"))), pixel'
+  await browser_pixel browser-live 55bb77
   key j
   await test -f tab-input
   key ctrl+space
