@@ -1,9 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
-// A full comparison rechecks both declaration bundles. On constrained
-// builders even one comparison can take over a minute alongside Rust or Zig.
-// Give each regression its own budget, including the rest-parameter cases.
-setDefaultTimeout(300_000);
 import { readFileSync } from "node:fs";
 import {
   checkApiCompatibility,
@@ -11,6 +7,11 @@ import {
   checkKitchenSinkCoverageSource,
   loadRepoApi,
 } from "./api-lock";
+
+// Full declaration comparisons run the compiler on both bundles and the
+// generated assignability probes. A single comparison can take several
+// minutes on a constrained builder. Keep each mutation independently timed.
+setDefaultTimeout(600_000);
 
 const { releasedKit, releasedHerdr, currentKit, currentHerdr } = loadRepoApi();
 
@@ -402,14 +403,16 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(report.ok, JSON.stringify(report.failures)).toBe(true);
   });
 
-  test("fails when a function drops a parameter (exec options, process.exit code)", () => {
+  test("fails when exec drops its options parameter", () => {
     const execDropped = releasedHerdr.replace(
       "export function exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null; timeout?: number }): Promise<ExecResult>;",
       "export function exec(command: string, args?: string[]): Promise<ExecResult>;",
     );
     expect(execDropped).not.toBe(releasedHerdr);
     expect(checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, execDropped).ok).toBe(false);
+  });
 
+  test("fails when process.exit drops its code parameter", () => {
     const exitDropped = releasedKit.replace(
       "export function exit(code?: number): void;",
       "export function exit(): void;",
@@ -494,11 +497,13 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(report.ok).toBe(false);
   });
 
-  test("fails when an optional field is removed from a union member (LinkClick.link.line) and allows adding one", () => {
+  test("fails when an optional field is removed from a union member (LinkClick.link.line)", () => {
     const removedLine = releasedHerdr.replace("        line?: number;", "");
     expect(removedLine).not.toBe(releasedHerdr);
     expect(checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, removedLine).ok).toBe(false);
+  });
 
+  test("allows an optional field on a union member (LinkClick.link.end_line)", () => {
     const addedField = releasedHerdr.replace(
       "        line?: number;",
       "        line?: number;\n        end_line?: number;",
