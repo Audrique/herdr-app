@@ -52,7 +52,7 @@ async function launchSession(
   const checkPlan = async () => {
     if ((await readProjects()).raw !== raw) throw new Error("spaces.json changed; reopen New session");
   };
-  if (script) await checkPlan();
+  if (project) await checkPlan();
   const folder = project?.worktree ? await createWorktree(root!, name, project.base, review) : root;
   if (script) {
     onSetup();
@@ -106,6 +106,7 @@ export default class ProjectDialog extends View {
   declare settingUp: boolean;
   declare revealed: string | null;
   readonly pendingMotion: string[] = [];
+  declare submittedName?: string;
 
   init(_props: unknown, cx: AsyncContext) {
     this.action = props()?.action ?? "Create";
@@ -125,6 +126,7 @@ export default class ProjectDialog extends View {
       this.inputs[key] = input;
       input.on("submit", (_e, cx) => {
         if (this.projects) this.activate(key, cx);
+        else if (this.session && key === "name") this.submittedName = input.value();
       });
     }
     this.inputs.beforeSession = TextareaState.new({
@@ -178,6 +180,21 @@ export default class ProjectDialog extends View {
         cx.spawn(async (cx) => {
           try {
             await this.loadProjects(seed);
+            // Fast Enter is safe only for the same plain shell and the same
+            // name. Wait for fresh confirmation of any setup, tabs or checkout.
+            const current = this.projects[this.index];
+            if (
+              this.submittedName !== undefined &&
+              this.typing &&
+              this.inputs.name.value() === this.submittedName &&
+              project &&
+              current?.folder === project.folder &&
+              !current.beforeSession &&
+              !current.worktree &&
+              !startupTabs(current)
+            ) {
+              this.save(cx);
+            }
             // The input can run ahead of the live file read. Resolve motions
             // against the actual fields, never against stale sidebar data.
             for (const key of this.pendingMotion.splice(0)) {
@@ -356,7 +373,10 @@ export default class ProjectDialog extends View {
 
   escape(cx: Context) {
     if (this.busy) return;
-    if (!this.projects) return closeOverlay(props().overlay);
+    if (!this.projects) {
+      this.submittedName = undefined;
+      return closeOverlay(props().overlay);
+    }
     if (this.menu || this.typing) this.move(this.field, cx);
     else if (this.review) this.activate("back", cx);
     else closeOverlay(props().overlay);
@@ -367,7 +387,7 @@ export default class ProjectDialog extends View {
     if (this.busy || this.typing || !key) return;
     if (!this.projects) {
       if (
-        this.action === "Edit" &&
+        (this.action === "Edit" || this.remove) &&
         !this.error &&
         this.pendingMotion.length < 64 &&
         [

@@ -28,6 +28,7 @@ function dialog(
   const retries: (() => void)[] = [];
   const prepared: string[] = [];
   const saved: (typeof project)[] = [];
+  const writes: string[] = [];
   let focused: unknown;
   const root = {
     focus: () => (focused = root),
@@ -100,7 +101,10 @@ function dialog(
       return { code: 0 };
     },
     run: (command: string, args: unknown) => calls.push([command, args]),
-    writeTextFile: async (_path: string, text: string) => saved.push(...JSON.parse(text)),
+    writeTextFile: async (path: string, text: string) => {
+      writes.push(path);
+      saved.push(...JSON.parse(text));
+    },
     localBranches: async () => ["Alpha-1"],
     prepareWorktree: async (path: string) => prepared.push(path),
   };
@@ -119,9 +123,12 @@ function dialog(
       stale = true;
     },
     error: () => view.error,
+    menuOpen: () => !!view.menu,
+    field: () => view.field,
     focused: () => focused,
     ready: () => Promise.all(tasks),
     normal: () => view.move("name", cx),
+    cancel: () => view.escape(cx),
     retry() {
       for (const fn of retries) fn();
     },
@@ -130,6 +137,7 @@ function dialog(
     },
     prepared,
     saved,
+    writes,
   };
 }
 
@@ -293,5 +301,49 @@ test("Edit never replays an early submit or edits a missing project", async () =
       await form.ready();
       expect(form.saved).toHaveLength(1);
     }
+  }
+});
+
+test("Remove opens and navigates its chooser during loading but never confirms a deletion", async () => {
+  const form = dialog("Remove");
+  form.key("enter", "row-end");
+  await form.ready();
+  expect(form.menuOpen()).toBe(true);
+  form.key("enter", "last");
+  expect(form.menuOpen()).toBe(false);
+  expect(form.field()).toBe("save");
+  expect(form.writes).toEqual([]);
+
+  const targeted = dialog({ action: "Remove", target: "/home/test/alpha" });
+  targeted.key("enter");
+  await targeted.ready();
+  expect(targeted.field()).toBe("save");
+  expect(targeted.writes).toEqual([]);
+});
+
+test("New session keeps a quick Enter for the same plain shell only", async () => {
+  const form = dialog("New session");
+  form.name.set_value("Alpha-1draft");
+  form.name.submit();
+  form.name.submit();
+  expect(form.calls).toEqual([]);
+  await form.ready();
+  await form.ready();
+  expect(form.calls).toEqual([
+    ["space.new", { name: "Alpha-1draft", project: "/home/test/alpha", folder: "/home/test/alpha", machine: "" }],
+  ]);
+});
+
+test("queued Enter never runs setup, creates a branch or submits a changed or cancelled draft", async () => {
+  for (const kind of ["setup", "checkout", "changed", "cancelled", "blurred", "missing"]) {
+    const form = dialog("New session", kind === "checkout", kind === "setup" ? "make" : undefined);
+    form.name.submit();
+    if (kind === "changed") form.name.set_value("other");
+    if (kind === "cancelled") form.cancel();
+    if (kind === "blurred") form.normal();
+    if (kind === "missing") form.invalidate();
+    await form.ready();
+    await form.ready();
+    expect(form.calls, kind).toEqual([]);
   }
 });
