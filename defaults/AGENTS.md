@@ -895,8 +895,7 @@ terminal font can be configured independently of the Alerts controls.
   apps' links alone. Disk-image and translocated launches don't create it.
   Finder launches load the login shell's PATH, with the usual install
   folders as a fallback.
-- `option_as_alt`: macOS only, `"auto"` (default), `"on"`, `"off"`, `"left"`, or `"right"`.
-  Available in Settings → Keyboard.
+- Set `option_as_alt` in `settings.json` on macOS. Values are `"auto"` (default), `"on"`, `"off"`, `"left"`, or `"right"`.
   `"auto"` sends Option as Alt on US, US International, ABC and ABC-India;
   other layouts keep native Option text and dead keys. `"on"` enables terminal
   Alt shortcuts (including Option+E without composition); `"off"` keeps native
