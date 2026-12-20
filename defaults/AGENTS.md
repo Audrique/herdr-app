@@ -621,7 +621,7 @@ a shortcut that only runs inside an editor mod.
 }
 ```
 
-- Sections: `global`, `layout:<name>` (while `layouts/<name>.json` shows),
+- Sections: `global`, `layout:main` (the workspace),
   `terminal` (a terminal has focus), `mod:<name>`. The more specific section
   wins. For example, `layout:main` overrides `global` and `terminal` overrides both.
 - An action is a command (`name`, or `name:value`: the value fills the
@@ -1299,8 +1299,7 @@ All of it is in `herdr.d.ts`. In short:
   controls, like a title bar's buttons), it stays where dropped, and the one
   pressed last is on top. Sized by content unless `width`/`height`; at `at`
   or centered. `key: "name"` remembers its spot (opening that key again
-  replaces it); `keep: true` with a key reopens it on the next start. A
-  layout switch closes windows; kept ones come back with their layout.
+  replaces it). With a key, `keep: true` reopens it on the next start.
   A window can hold a layout, terminals too: a terminal keeps its presses
   (selecting text), so give it a mod block to drag by, a title bar:
   `openOverlay({ kind: "window", key: "t7", width: 600, height: 400, layout: { type: "column", children: [{ type: "block", size: { px: 28 }, content: { mod: "my-titlebar" } }, { type: "block", content: { terminal: "t7" } }] } })`.
