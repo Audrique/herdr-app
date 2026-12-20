@@ -136,7 +136,7 @@ test_spaces() {
   local name checkout native
   # The first header fills the empty state, but it isn't the target after a
   # native session opens outside every saved Space. Edit must rename the row.
-  await shared_state '."nix-whistle.project" | endswith("/dotfiles")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/dotfiles")'
   key ctrl+shift+n
   await status '.focused_pane != null'
   native=$(app status | jq -er .space)
@@ -173,9 +173,9 @@ test_spaces() {
   jq -e '.[2].name == "Notes" and .[2].folder == "~/notes"' "$HOME/spaces.json"
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0,0]'
   key s k
-  await shared_state '."nix-whistle.project" | endswith("/website")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/website")'
   key x j
-  await shared_state '."nix-whistle.project" | endswith("/notes")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/notes")'
   status '.overlays == []'
   shot project-spaces
   key n
@@ -329,7 +329,7 @@ test_spaces() {
   key Return
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0,0]'
   key s j
-  await shared_state '."nix-whistle.project" | endswith("/website")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/website")'
   key n
   opened nix-space-session
   sleep .3
@@ -366,7 +366,7 @@ test_spaces() {
   test "$(git -C "$checkout" branch --show-current)" = page-2
   cmp "$TMPDIR/before-rename.json" "$HOME/spaces.json"
   key s k k k k
-  await shared_state '."nix-whistle.project" | endswith("/dotfiles")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/dotfiles")'
   key shift+s e
   opened nix-space-edit
   sleep .3
@@ -390,7 +390,7 @@ test_spaces() {
   key s k
   await shared_state '."nix-whistle.project" == "@standalone"'
   key k
-  await shared_state '."nix-whistle.project" | endswith("/notes")'
+  await shared_state '(."nix-whistle.project" // "") | endswith("/notes")'
   key j j
   await shared_state '."nix-whistle.project" == null and .whistle.mode == "whistle" and .whistle.field == "spaces"'
   status ".space == \"$scratch_id\" and .errors == []"

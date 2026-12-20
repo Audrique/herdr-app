@@ -24,7 +24,6 @@ source scripts/desktop-ui/upgrade.sh
 suite=$1
 helpers=$PWD/scripts/desktop-ui
 require Xvfb xauth python3 magick git
-if [[ $suite == spaces ]]; then require wt nvim; fi
 python3 -c 'from Xlib.ext import xtest'
 umask 077
 isolate
@@ -35,6 +34,11 @@ python=$(command -v python3)
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 export HERDR_APP_ID=herdr-ui-$name
 cd "$HOME"
+if [[ $suite == spaces ]]; then
+  require wt nvim
+  wt config approvals list --help >/dev/null 2>&1 ||
+    fail 'The Spaces suite needs wt config approvals list --format json (tested with Worktrunk 0.85.1).'
+fi
 mkdir "$root/bin"
 export PATH="$root/bin:$PATH"
 for cmd in gh curl claude codex pi herdr-recap xdg-open open; do

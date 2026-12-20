@@ -60,11 +60,16 @@ GH
   key j j j j i
   typing tasks
   text example
-  key Escape j i
+  # The editor releases native focus asynchronously. Check the transition
+  # out of TYPE so typing() cannot match the previous input.
+  key Escape
+  field tasks
+  key j i
   typing tasks
   text high
-  key Escape shift+g j
+  key Escape
   field tasks
+  key shift+g j
   shot tasks-save
   key Return
   await saved '.rules[0].trigger.every == 2 and .rules[0].prompt == "compare prices hjklx"'
@@ -102,10 +107,14 @@ GH
   key i
   typing automations
   text reviews
-  key Escape j i
+  key Escape
+  field automations
+  key j i
   typing automations
   text review
-  key Escape shift+g Return
+  key Escape
+  field automations
+  key shift+g Return
   await saved '.rules[1].trigger.branch == "review"'
   key x
   await whistle_pane "$left"

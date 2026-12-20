@@ -145,8 +145,10 @@ the driver prints the scenario's file and line, saves the last screenshots,
 window status and Whistle state under `/var/tmp` and prints the path. Delete
 that directory when done. For a test-script-only change, `scripts/test-desktop-ui`
 accepts the same options and skips the rebuild. The
-Spaces suite also requires a recent external `wt` with JSON approvals and hook
-inspection. It uses a temporary Git repository, not your project's hooks.
+Spaces suite also needs a recent external Worktrunk (tested with 0.85.1).
+Run `wt config approvals list --help` to check for JSON approval support.
+If the shell supplies an older `wt`, put the newer binary first on `PATH`
+inside the shell. The suite inspects hooks in a temporary Git repository.
 The [session setup checks](scripts/desktop-ui/session-setup.sh) use real
 `/bin/sh`; the [worktree check](scripts/desktop-ui/spaces.sh) uses a private
 stand-in for `direnv`, never a real `.envrc` approval.
