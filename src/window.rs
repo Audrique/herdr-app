@@ -10902,7 +10902,7 @@ mod tests {
         std::fs::create_dir_all(crate::mods::app_dir()).unwrap();
         std::fs::write(
             crate::settings::path(),
-            r#"{"layouts":{"test":{"compact":true}}}"#,
+            r#"{"layouts":{"test":{"compact":true}},"telemetry":true,"updates":"auto","appearance":"light","theme":"paper"}"#,
         )
         .unwrap();
         std::fs::write(
@@ -10917,13 +10917,18 @@ mod tests {
         });
         let probe = r#"
 import { View } from "gpui-kit";
-import { keys, layoutOptions, machines, setShared } from "herdr";
+import { keys, layoutOptions, machines, setShared, themes, telemetry, feedbackPreview, updates } from "herdr";
 export default class Probe extends View {
   init() {
+    const status = updates();
     setShared("init.inputs", {
       compact: layoutOptions().compact,
       shortcut: keys().find(binding => binding.keys === "ctrl-shift-f8")?.action,
       local: machines().some(machine => machine.name === null),
+      themes: themes().map(({name, light}) => [name, light]),
+      telemetry: telemetry(),
+      feedback: feedbackPreview("fixture", "", 0),
+      updates: [status.app.version, status.mode, status.checks, status.checking],
     });
   }
   render() { return null; }
@@ -10934,7 +10939,11 @@ export default class Probe extends View {
         assert_eq!(
             crate::mods::shared("init.inputs"),
             Some(json!({
-                "compact": true, "shortcut": "app.settings", "local": true
+                "compact": true, "shortcut": "app.settings", "local": true,
+                "themes": [["graphite", false]],
+                "telemetry": null,
+                "feedback": {"available": false, "body": null},
+                "updates": [env!("CARGO_PKG_VERSION"), "off", false, false]
             }))
         );
     }
