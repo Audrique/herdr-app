@@ -315,7 +315,7 @@ export default class PullRequests extends View {
 
   link(page: Page, cx: Context, value = this.linkInput.value()) {
     if (!this.current(page) || page.loading) return;
-    let number;
+    let number: number;
     try {
       number = linkNumber(value, this.review!.repo);
     } catch (error) {

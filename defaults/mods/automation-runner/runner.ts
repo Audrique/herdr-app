@@ -120,7 +120,7 @@ export class Runner {
         }),
         id,
       );
-    let current;
+    let current: Rule | undefined;
     try {
       if (event) await checkout(this.host, claimed as Watch);
       current = (await this.store.read()).rules.find((r) => r.id === claimed.id);
@@ -138,7 +138,7 @@ export class Runner {
     )
       return release();
 
-    let response;
+    let response: ExecResult;
     try {
       response = await this.host.hc([
         "run",
