@@ -120,10 +120,15 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   await jq -e '.browser_use_chrome == true and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
   key Escape
   closed
-  key shift+u b Return
+  # Opening the panel through the tab strip transfers focus asynchronously,
+  # just as it does for the local preview above.
+  key shift+u b
+  await shared_state '.whistle.field == "panel"'
+  key Return
   await normal
-  key i ctrl+a
+  key i
   await typing
+  key ctrl+a
   text site.test
   no_preview
   key Return
