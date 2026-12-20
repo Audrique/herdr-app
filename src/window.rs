@@ -11115,7 +11115,7 @@ export default class Probe extends View {
         const command = await nextCommand();
         const tree = layout();
         setShared("roundtrip.input", tree);
-        if (command === "background") tree.background = "accent";
+        if (command === "resize") tree.children[2].size = {px: 300};
         if (command === "hide-detail") tree.children[2].children[0].hidden = true;
         if (command === "remove-pane") {
           delete tree.children[0].content.pane;
@@ -11216,7 +11216,7 @@ export default class Probe extends View {
         for name in ["test", "main"] {
             for gap in ["off", "4", "6"] {
                 for meter in [false, true] {
-                    for command in ["unchanged", "background", "hide-detail"] {
+                    for command in ["unchanged", "resize", "hide-detail"] {
                         seed(cx, name, false, gap, meter);
                         send(cx, command);
                         let expected = persisted(name);
@@ -11250,13 +11250,13 @@ export default class Probe extends View {
                             };
                             assert_eq!(hidden, true);
                         }
-                        if command == "background" {
-                            let background = if name == "test" {
-                                &file["background"]
+                        if command == "resize" {
+                            let width = if name == "test" {
+                                &file["children"][2]["size"]["px"]
                             } else {
-                                &clicks["nodes"]["root"]["background"]
+                                &clicks["nodes"]["panel"]["size"]["px"]
                             };
-                            assert_eq!(background, "accent");
+                            assert_eq!(width.as_f64(), Some(300.0));
                         }
                     }
                 }
@@ -11401,7 +11401,7 @@ export default class Probe extends View {
         if (command === "round-trip") {
           const shown = layout();
           setShared("probe.keys", Object.keys(shown.options));
-          shown.background = "accent";
+          shown.size = {px: 300};
           run("layout.set", {layout: shown});
         }
       }
@@ -11473,7 +11473,7 @@ export default class Probe extends View {
         let path = super::layout_path("test");
         let mut written: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(written["background"], "accent");
+        assert_eq!(written["size"]["px"], 300);
         assert!(written.get("padding").is_none());
         assert_eq!(
             view.update(cx, |this, _| serde_json::to_value(this.shown_chrome())
@@ -11513,8 +11513,9 @@ export default class Probe extends View {
         });
         round_trip(cx);
         assert_eq!(
-            view.update(cx, |this, _| serde_json::to_value(&this.chrome).unwrap())["background"],
-            "accent"
+            view.update(cx, |this, _| serde_json::to_value(&this.chrome).unwrap())["size"]["px"]
+                .as_f64(),
+            Some(300.0)
         );
         assert_eq!(std::fs::read_to_string(shipped).unwrap(), shipped_text);
 

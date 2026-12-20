@@ -314,12 +314,12 @@ Personal layouts on disk are preserved. Desktop opens `main`.
 If you edit a shipped file anyway, the next start moves it to
 `<name>-edited` (a mod folder or layout JSON; a number is added if taken),
 copies its layout clicks, restores Herdr's version and shows a toast.
-No-longer-shipped things go if
-untouched, otherwise they stay.
+Desktop removes retired defaults only when the installed copies are unchanged.
 
-Clicks (sizes, shown/hidden, stack child, floating spots,
-background, text size, pane header height and border/focus look) live
-in `layouts/.state/` and survive restarts. Don't edit those files.
+Desktop remembers sizes, visibility, the active child of a stack and floating
+positions in `layouts/.state/` across restarts. Don't edit these files.
+Older wallpaper, font size and pane style clicks have no effect. Set your
+terminal font and size in `settings.json`.
 A deliberate layout-file edit beats a click on that field.
 `layout.reset {name: "main"}` resets the workspace and its clicks, keeping its
 previous file aside as `<name>.json.old-<time>`.
