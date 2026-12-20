@@ -75,7 +75,7 @@ interface Events {
 type BrowserEvent = {
   [M in keyof Events]: { method: M; params: Events[M]; sessionId?: string; id?: never };
 }[keyof Events];
-type Reply = { id: number; error?: unknown; result?: unknown };
+type Reply = { id: number; error?: { code: number; message: string }; result?: unknown };
 type Chrome = ChildProcess & { stdio: [null, null, null, Writable, Readable] };
 
 const [, , home, id, mode] = process.argv;
@@ -104,6 +104,7 @@ let socket: WebSocket, creating: Promise<Results["Target.createTarget"]> | undef
 let opening: Input[] | undefined;
 let heartbeat = Date.now();
 const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+const inactivePage = new Error("Page is changing");
 const acks: number[] = [];
 let nextId = 0;
 
@@ -364,8 +365,12 @@ function recoverFrame() {
   recovery = setTimeout(async () => {
     if (closing) return;
     const frame = state.frame;
-    const { data } = await call("Page.captureScreenshot", { format: "jpeg", quality: 78 });
-    if (size === viewport && frame === state.frame) paint(data);
+    const image = await call("Page.captureScreenshot", { format: "jpeg", quality: 78 }).catch((error) => {
+      // A renderer swap can invalidate this still. The next screencast
+      // frame or loadEventFired will paint the new page.
+      if (error !== inactivePage) stop(3);
+    });
+    if (image && size === viewport && frame === state.frame) paint(image.data);
   }, 250);
 }
 
@@ -376,7 +381,9 @@ function receive(message: BrowserEvent | Reply) {
   }
   const request = pending.get(message.id)!;
   pending.delete(message.id);
-  if (message.error) request.reject(new Error("Chromium refused the request"));
+  if (message.error?.code === -32000 && message.error.message === "Not attached to an active page")
+    request.reject(inactivePage);
+  else if (message.error) request.reject(new Error("Chromium refused the request"));
   else request.resolve(message.result);
 }
 
@@ -494,6 +501,19 @@ async function attach(size: Size) {
   await call("Page.startScreencast", { format: "jpeg", quality: 78 });
 }
 
+// Chrome can publish frameNavigated before the new renderer can answer a
+// history query. Retry only that read, never the navigation or a connection.
+async function navigationHistory() {
+  for (let delay = 25; ; delay *= 2) {
+    try {
+      return await call("Page.getNavigationHistory");
+    } catch (error) {
+      if (closing || error !== inactivePage || delay > 400) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
 async function dispatch({ action, data }: Input) {
   if (action === "open") {
     if (!allowed(data)) return live ? stop(7) : undefined;
@@ -501,7 +521,7 @@ async function dispatch({ action, data }: Input) {
     // A slow origin must not block lease renewals or the next navigation.
     call("Page.navigate", { url: data }).catch(() => stop(3));
   } else if (action === "back" || action === "forward") {
-    const { entries, currentIndex } = await call("Page.getNavigationHistory");
+    const { entries, currentIndex } = await navigationHistory();
     const entry = entries[currentIndex + (action === "back" ? -1 : 1)];
     if (entry && allowed(entry.url)) await call("Page.navigateToHistoryEntry", { entryId: entry.id });
   } else if (action === "reload") await call("Page.reload");

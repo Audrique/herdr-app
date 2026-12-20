@@ -67,7 +67,7 @@ PY
   # the screenshot that actually shows the synthetic page in the panel.
   browser_pixel() {
     shot "$1"
-    magick "$evidence/$1.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
+    magick "$evidence/$1.png" -crop "1x1${3:-+1000+360}" +repage -depth 8 rgb:- | python3 -c '
 import sys
 pixel = sys.stdin.buffer.read()
 expected = bytes.fromhex(sys.argv[1])
@@ -114,8 +114,8 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   mv DevToolsActivePort "$XDG_CONFIG_HOME/google-chrome/"
   action app.settings --section privacy >/dev/null
   opened frame-settings
-  sleep .4
-  shot browser-privacy
+  # Opening settings can precede both the settings read and first paint.
+  await browser_pixel browser-privacy ffffff +1030+185
   click 1038 185
   await jq -e '.browser_use_chrome == true and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
   key Escape
@@ -140,6 +140,10 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   await test -f tab-input
   key ctrl+space
   await normal
+  # Chrome briefly rejects a history read while swapping renderers. Back
+  # should still navigate once, without restarting the preview.
+  key k h h h Return
+  await test -f went-back
   key x
   await test -f tab-closed
   await no_preview
@@ -147,7 +151,7 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   [[ ! -e unexpected-command && ! -s $HOME/left.input ]]
   action app.settings --section privacy >/dev/null
   opened frame-settings
-  sleep .4
+  await browser_pixel browser-privacy-on 96b2d7 +1030+185
   click 1038 185
   await jq -e 'has("browser_use_chrome") == false and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
   key Escape
