@@ -116,6 +116,7 @@ function harness(
   return { view, calls, tasks, cx, storage, moves, handlers, snapshot, availability, env, tracked, labels };
 }
 
+// This case creates two bare clones and three worktrees with real Git processes.
 test("git grouping reads refs for normal, detached, unborn and bare worktrees", async () => {
   // Git answers with real paths, and the temp folder is behind a link on macOS (/var -> /private/var).
   const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-spaces-")));
@@ -200,7 +201,7 @@ test("git grouping reads refs for normal, detached, unborn and bare worktrees", 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test.each([
   "--show-toplevel",
