@@ -7,11 +7,15 @@ test_popup_fixes() {
   [[ -n ${left:-} ]] || split_fixture
   original=$(app status | jq -er .tab)
   tabs=("$original")
+  # Append in order without moving focus while earlier shells are starting.
+  # The overflow menu under test is the one to the left of the last tab.
   for i in {2..11}; do
-    id=$(action tab.new --name "Tab number $i" --argv '["sleep","300"]' | jq -er .tab)
+    id=$(action tab.new --focus false --name "Tab number $i" --argv '["sleep","300"]' | jq -er .tab)
     tabs+=("$id")
   done
-  active=$(action tab.new --name 'Tab number 12' --argv "$(argv popup 'Popup dismissal target')" | jq -er .tab)
+  active=$(action tab.new --focus false --name 'Tab number 12' --argv "$(argv popup 'Popup dismissal target')" | jq -er .tab)
+  action tab.select --id "$active" >/dev/null
+  app ls | jq -e --arg id "$active" 'any(.spaces[]; (.tabs | length) == 12 and .tabs[-1].id == $id)' >/dev/null
   await test -f "$HOME/popup.input"
   await status ".tab == \"$active\""
   resize 800 520
