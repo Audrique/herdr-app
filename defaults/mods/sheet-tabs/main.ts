@@ -214,7 +214,7 @@ export default class Tabs extends View {
     const context = this.panelContext(owner);
     if (!context) return;
     const { space, body } = context;
-    // The toolbar may still be showing the previous settings.
+    // Recheck the panel stack in case it changed after the last paint.
     const controls = availableUtilities(window()?.platform, body);
     if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) return;
     this.selectUtility(id);
@@ -324,7 +324,7 @@ export default class Tabs extends View {
     }
     if (this.pending && this.pending.want !== now) return;
     this.pending = null;
-    // Keep choices for panels available in a different composition.
+    // Preserve an unavailable personal panel choice across upgrades.
     if (now !== null || typeof stored !== "string" || enabled.includes(stored)) {
       this.savePanel(space.id, now);
     }

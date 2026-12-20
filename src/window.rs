@@ -621,7 +621,6 @@ pub struct AppWindow {
     /// The OS tells us when files change (`files.rs`); else the disk is polled.
     file_events: Option<crate::files::FileEvents>,
     polls: u64,
-    /// The downloaded update the frame's pill offers, and the one closed for now.
     focus: FocusHandle,
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
@@ -6729,7 +6728,7 @@ impl AppWindow {
         }
     }
 
-    /// The escape hatch: set the files aside and go back to the default screen.
+    /// An explicit app.reset preserves a backup of the workspace and key file.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
@@ -6738,7 +6737,7 @@ impl AppWindow {
             }
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
-        tracing::warn!("escape hatch: {layout} and keys.json set aside as *.reset-<time>");
+        tracing::warn!("app.reset saved {layout} and keys.json as *.reset-<time>");
         self.watched.keys = None;
         install_layouts();
         self.drop_layout_copies(window, cx);

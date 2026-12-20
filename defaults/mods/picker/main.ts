@@ -1,8 +1,6 @@
-// Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
-// something that needs you come first, quiet spaces (no agent running)
-// fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close
-// a tab, Esc to leave. Last rows: new work (a tab here, a space on this
-// computer or on each connected machine).
+// Whistle opens the tab and space picker with `:`. Work that needs
+// attention comes first. Quiet spaces fold into Earlier. Type to filter,
+// press Enter to select a result or Ctrl+D to close the selected tab.
 
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
