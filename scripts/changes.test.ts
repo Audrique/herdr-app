@@ -1,11 +1,11 @@
+import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
-import { readFile } from "node:fs/promises";
 
-const source = await readFile(new URL("../defaults/mods/changes/main.js", import.meta.url), "utf8");
-const filesSource = await readFile(new URL("../defaults/mods/files/main.js", import.meta.url), "utf8");
+const source = frontend("mods/changes/main.ts");
+const filesSource = frontend("mods/files/main.ts");
 const rowsSource = source.slice(source.indexOf("const untab ="), source.indexOf("\nexport default class"));
 const diffRows = new Function(`${rowsSource}; return diffRows;`)();
-const dialogKeys = await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8");
+const dialogKeys = frontend("shared/dialog-keys.ts");
 const listIndex = new Function(
   `${dialogKeys.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "")}; return listIndex;`,
 )();

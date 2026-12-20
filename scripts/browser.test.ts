@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { frontend } from "./frontend";
+import { afterAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -13,9 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as panel from "../defaults/addons/nix-browser/panel.js";
+import * as panel from "../defaults/addons/nix-browser/panel.ts";
 
-const dir = join(import.meta.dir, "../defaults/addons/nix-browser");
 const size = { width: 400, height: 500 };
 const click = { local_position: { x: 30, y: 25 }, bounds: size, modifiers: {}, click_count: 1 };
 const key = { key: "j", key_char: "j", keystroke: "j", modifiers: {} };
@@ -194,8 +194,8 @@ function harness(chrome = false) {
       writes.push([path, text]);
     },
   };
-  const source = ["../../shared/utility.js", "main.js"]
-    .map((file) => readFileSync(join(dir, file), "utf8"))
+  const source = ["shared/utility.ts", "addons/nix-browser/main.ts"]
+    .map(frontend)
     .join("\n")
     .replace(/^import [^;]+;/gm, "")
     .replace("export class Utility", "class Utility")
@@ -412,6 +412,15 @@ test("missing local runtime is actionable and does not retry", async () => {
 
 // Explicit opt-in only: exercise the private CDP pipe using synthetic pages,
 // no app, display, user profile, agent, or inherited browser environment.
+let dir: string;
+if (process.env.HERDR_BROWSER_SMOKE === "1") {
+  dir = mkdtempSync(join(tmpdir(), "browser-mod-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ["chrome", "preview"]) {
+    writeFileSync(join(dir, `${name}.mjs`), frontend(`addons/nix-browser/${name}.mts`));
+  }
+}
+
 function helper(preload = "", profile?: string, mode = "web") {
   const home = mkdtempSync(join(tmpdir(), "browser-test-"));
   const id = randomBytes(12).toString("hex");

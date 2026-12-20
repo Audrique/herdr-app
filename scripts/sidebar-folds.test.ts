@@ -1,12 +1,12 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { start, step } from "../defaults/addons/nix-whistle/step.js";
+import { start, step } from "../defaults/addons/nix-whistle/step.ts";
 import layout from "../defaults/layouts/main.json";
 
-const source = (path: string) => Bun.file(new URL(`../defaults/${path}`, import.meta.url)).text();
-const defaults = await source("addons/nix-whistle/mappings.json");
-const agents = await source("mods/sheet-side/agents.js");
-const projects = await source("shared/projects.js");
-const keynav = await source("addons/nix-whistle/keynav.js");
+const defaults = await Bun.file(new URL("../defaults/addons/nix-whistle/mappings.json", import.meta.url)).text();
+const agents = frontend("mods/sheet-side/agents.ts");
+const projects = frontend("shared/projects.ts");
+const keynav = frontend("addons/nix-whistle/keynav.ts");
 
 // Exercise the shipped key resolver and field dispatch, not just the commands in isolation.
 function press(field: string, key: string, world: Record<string, unknown>) {

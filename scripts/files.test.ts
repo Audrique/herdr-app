@@ -1,9 +1,10 @@
+import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 import { readFile, mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const source = await readFile(new URL("../defaults/mods/files/main.js", import.meta.url), "utf8");
+const source = frontend("mods/files/main.ts");
 const directorySource = source.slice(
   source.indexOf("async function directory("),
   source.indexOf("\nexport default class"),
@@ -28,7 +29,7 @@ const directory = loadDirectory(
   process.platform === "win32" ? "windows" : process.platform,
 );
 
-const dialogKeys = await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8");
+const dialogKeys = frontend("shared/dialog-keys.ts");
 const listIndex = new Function(
   `${dialogKeys.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "")}; return listIndex;`,
 )();

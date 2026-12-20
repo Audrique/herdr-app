@@ -1,7 +1,7 @@
+import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
-import { readFile } from "node:fs/promises";
 
-const source = (await readFile(new URL("../defaults/mods/agents/main.js", import.meta.url), "utf8"))
+const source = frontend("mods/agents/main.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace("export default class Agents", "class Agents");
 
@@ -159,7 +159,7 @@ function textOf(node: any): string {
 }
 
 test("a failed agent check keeps cached launchable agents and shows an error instead of missing agents", async () => {
-  const menuSource = (await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8"))
+  const menuSource = frontend("mods/new-menu/main.ts")
     .replace(/^import [^;]+;/gm, "")
     .replace("export default class NewMenu", "class NewMenu");
   const cached = [

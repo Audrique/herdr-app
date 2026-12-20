@@ -1,10 +1,11 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
-import { stackActive } from "../defaults/addons/nix-whistle/utilities.js";
+import { stackActive } from "../defaults/addons/nix-whistle/utilities.ts";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
-  const url = new URL("../defaults/mods/" + mod + "/" + file, import.meta.url);
-  const source = (await readFile(url, "utf8")).replace(/^import [^;]+;/gm, "").replace(/^export (default )?/gm, "");
+  const source = frontend(`mods/${mod}/${file}`)
+    .replace(/^import [^;]+;/gm, "")
+    .replace(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), source + "\nreturn " + name)(...Object.values(bindings));
 }
 
@@ -43,8 +44,8 @@ async function harness() {
       },
     },
   };
-  const AgentList = await load("sheet-side", "agents.js", "AgentList", globals);
-  const Tabs = await load("sheet-tabs", "main.js", "Tabs", { ...globals, stackActive });
+  const AgentList = await load("sheet-side", "agents.ts", "AgentList", globals);
+  const Tabs = await load("sheet-tabs", "main.ts", "Tabs", { ...globals, stackActive });
   return {
     data,
     labels,
@@ -69,7 +70,7 @@ async function harness() {
 }
 
 test("the sidebar formats shortcut chords and secondary modifiers like the key guide", async () => {
-  const formatShortcut = await load("sheet-side", "menus.js", "formatShortcut");
+  const formatShortcut = await load("sheet-side", "menus.ts", "formatShortcut");
   const chord = "secondary-shift-PageDown ctrl--";
   expect(formatShortcut(chord, false)).toBe("Ctrl ⇧ Page Down, Ctrl -");
   expect(formatShortcut(chord, true)).toBe("⇧⌘Page Down, ⌃-");

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDirs": [],
+    "paths": {},
+    "skipLibCheck": false
+  },
+  "include": ["defaults/addons/nix-browser/*.mts"]
+}

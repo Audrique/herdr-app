@@ -1,13 +1,9 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
 // Run the shipped view and DialogKeys together; only the GPUI builder and host are stubbed.
-const source = (
-  await Promise.all(
-    ["shared/dialog-keys", "frame/history/main"].map((path) =>
-      Bun.file(new URL(`../defaults/${path}.js`, import.meta.url)).text(),
-    ),
-  )
-)
+const source = ["shared/dialog-keys.ts", "frame/history/main.ts"]
+  .map(frontend)
   .join("\n")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export (default )?/gm, "");

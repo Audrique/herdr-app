@@ -1,9 +1,9 @@
+import { frontend } from "./frontend";
 import { test, expect, spyOn } from "bun:test";
-import { readFile } from "node:fs/promises";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const source = (await readFile(new URL("../defaults/mods/spaces/main.js", import.meta.url), "utf8"))
+const source = frontend("mods/spaces/main.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace("export default class Spaces", "class Spaces")
   .replace(/^export /gm, "");

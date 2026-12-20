@@ -1,5 +1,5 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 // Exercise the shipped view and its event handlers without a window or a core.
 // Size callbacks use physical pixels, while element dimensions use zoomed units.
@@ -25,7 +25,7 @@ class Element {
     return proxy;
   }
 }
-const source = await readFile(new URL("../defaults/mods/picker/main.js", import.meta.url), "utf8");
+const source = frontend("mods/picker/main.ts");
 const element = () => new Element();
 const commands: unknown[][] = [];
 let testSpaces: any[] = [];
@@ -67,7 +67,7 @@ const values: Record<string, any> = {
   hc() {},
 };
 // Use the shipped navigation logic, including selection at list boundaries.
-const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+const dialog = frontend("shared/dialog-keys.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export /gm, "");
 const Picker = new Function(

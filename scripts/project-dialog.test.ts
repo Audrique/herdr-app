@@ -1,14 +1,10 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
 // Exercise the shared dialog with real key handling and spaces.json serialization.
 // File reads and branch discovery resolve after the first synchronous input events.
-const source = (
-  await Promise.all(
-    ["projects", "dialog-keys", "project-dialog"].map((name) =>
-      Bun.file(new URL(`../defaults/shared/${name}.js`, import.meta.url)).text(),
-    ),
-  )
-)
+const source = ["shared/projects.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
+  .map(frontend)
   .join("\n")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export (default )?/gm, "");

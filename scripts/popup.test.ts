@@ -1,5 +1,5 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 // Run the actual views and bindings. Track keyboard ownership independently
 // from DialogKeys.typing so a stale native input focus can't pass unnoticed.
@@ -92,8 +92,7 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
     closeOverlay: (id: string) => calls.push(["close", id]),
     run: (id: string, args: object) => calls.push([id, args]),
   };
-  const read = (path: string) =>
-    readFileSync(new URL(`../defaults/${path}.js`, import.meta.url), "utf8").replace(/^import [^;]+;/gm, "");
+  const read = (path: string) => frontend(`${path}.ts`).replace(/^import [^;]+;/gm, "");
   const source =
     read("shared/dialog-keys").replace(/^export /gm, "") +
     "\n" +

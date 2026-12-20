@@ -1,12 +1,13 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const defaults = join(import.meta.dir, "../defaults");
-const { utilities } = await import(join(defaults, "addons/nix-whistle/utilities.js"));
+const { utilities } = await import(join(defaults, "addons/nix-whistle/utilities.ts"));
 const read = (file: string) => readFileSync(join(defaults, file), "utf8");
-const { eachNode, entryKey, fieldAt, fieldKey } = await import(join(defaults, "addons/nix-whistle/fields.js"));
-const { start, state, step } = await import(join(defaults, "addons/nix-whistle/step.js"));
+const { eachNode, entryKey, fieldAt, fieldKey } = await import(join(defaults, "addons/nix-whistle/fields.ts"));
+const { start, state, step } = await import(join(defaults, "addons/nix-whistle/step.ts"));
 const layout = JSON.parse(read("layouts/main.json"));
 const mappings = read("addons/nix-whistle/mappings.json");
 
@@ -47,7 +48,7 @@ const actions = (out: { effects: Effect[] }) =>
 function utility(host: object) {
   return new Function(
     ...Object.keys(host),
-    read("shared/utility.js")
+    frontend("shared/utility.ts")
       .replace(/^import [^;]+;/gm, "")
       .replace("export class", "return class"),
   )(...Object.values(host));
@@ -200,7 +201,7 @@ for (const { id, content } of body.children) {
     const manifest = JSON.parse(read(`${dir}/mod.json`));
     expect(manifest.place).toBe("none");
     expect(manifest.focusable).not.toBe(true);
-    expect(read(`${dir}/main.js`).trim()).not.toBeEmpty();
+    expect(frontend(`${dir}/main.ts`).trim()).not.toBeEmpty();
 
     const w = world();
     const panel = find(w.layout, "panel");

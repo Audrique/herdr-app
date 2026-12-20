@@ -1,5 +1,5 @@
+import { frontend } from "./frontend";
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 // Exercise the shipped tab bars without a window or a core.
 type Handler = (event: unknown) => void;
@@ -30,8 +30,8 @@ class Element {
     return proxy;
   }
 }
-const source = await readFile(new URL("../defaults/mods/tabs/main.js", import.meta.url), "utf8");
-const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+const source = frontend("mods/tabs/main.ts");
+const dialog = frontend("shared/dialog-keys.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export /gm, "");
 const element = () => new Element();
@@ -155,7 +155,7 @@ const label = new Function(
 const claude = { program: { name: "Claude Code", key: "claude", agent: true }, title: "my-task" };
 
 test("opening an agent from the + menu leaves the tab label free to follow the shell and the next agent", async () => {
-  const menuSource = await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8");
+  const menuSource = frontend("mods/new-menu/main.ts");
   const launches: { name?: string; space: string; argv: string[] }[] = [];
   const globals = {
     ...values,
@@ -232,8 +232,8 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
 });
 
-const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.js");
-const sheetSource = await readFile(new URL("../defaults/mods/sheet-tabs/main.js", import.meta.url), "utf8");
+const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
+const sheetSource = frontend("mods/sheet-tabs/main.ts");
 
 test("a delayed utility close cannot cross sessions, toggle a replacement or require an enabled icon", () => {
   const space = { id: "s", active: true };

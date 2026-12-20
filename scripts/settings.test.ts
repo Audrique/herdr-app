@@ -198,21 +198,21 @@ Bun.plugin({
     const defaults = (file: string) => Bun.fileURLToPath(new URL(`../defaults/${file}`, import.meta.url));
     build.onResolve({ filter: /^\.\.?\/dialog-keys\.js$/ }, ({ importer }) => {
       if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
-        return { path: defaults("shared/dialog-keys.js") };
+        return { path: defaults("shared/dialog-keys.ts") };
       }
     });
     build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.js")) return { path: defaults("addons/nix-whistle-ui/bar.js") };
+      if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle-ui/bar.ts") };
     });
   },
 });
-const { DialogKeys } = await import("../defaults/shared/dialog-keys.js");
-const { default: SettingsView } = await import("../defaults/frame/settings/main.js");
+const { DialogKeys } = await import("../defaults/shared/dialog-keys.ts");
+const { default: SettingsView } = await import("../defaults/frame/settings/main.ts");
 class Settings extends SettingsView {
   keys = new DialogKeys({ focus_handle: () => ({ focus() {} }) }, "section");
 }
-const { palette } = await import("../defaults/frame/settings/ui.js");
-const { surfaces } = await import("../defaults/mods/machine-add/main.js");
+const { palette } = await import("../defaults/frame/settings/ui.ts");
+const { surfaces } = await import("../defaults/mods/machine-add/main.ts");
 
 function contrastRatio(a: string, b: string) {
   const luminance = (hex: string) =>

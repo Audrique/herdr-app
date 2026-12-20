@@ -1,7 +1,7 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import * as github from "../defaults/mods/prs/github.js";
-import * as review from "../defaults/mods/prs/review.js";
+import * as github from "../defaults/mods/prs/github.ts";
+import * as review from "../defaults/mods/prs/review.ts";
 
 const repo = "Owner/Repo";
 function pull(number: number, head: string, base: string, source = repo) {
@@ -163,7 +163,7 @@ test("never publish, or offer a mixed-revision patch, if the PR moved", async ()
 });
 
 // Exercise the shared cursor and real visit guard without running any helpers.
-const dialog = readFileSync(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8")
+const dialog = frontend("shared/dialog-keys.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export /gm, "");
 const { ListSelection, listIndex } = new Function(`${dialog}\nreturn {ListSelection, listIndex};`)();
@@ -188,7 +188,7 @@ function view(overrides = {}) {
     },
     ...overrides,
   };
-  const source = readFileSync(new URL("../defaults/mods/prs/main.js", import.meta.url), "utf8")
+  const source = frontend("mods/prs/main.ts")
     .replace(/^import [^;]+;/gm, "")
     .replace("export default class", "class");
   const create = new Function(

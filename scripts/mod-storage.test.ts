@@ -1,8 +1,8 @@
+import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 async function harness(mod: string, values: Record<string, string>) {
-  const source = (await readFile(new URL(`../defaults/mods/${mod}/main.js`, import.meta.url), "utf8"))
+  const source = frontend(`mods/${mod}/main.ts`)
     .replace(/^import [^;]+;/gm, "")
     .replace(/export default class (\w+)/, "class $1")
     .replace(/^export /gm, "");

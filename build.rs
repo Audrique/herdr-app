@@ -5,9 +5,37 @@
 //! Worktrees may share one target dir, and with it this script and its output.
 //! So nothing here names this checkout: paths are relative to the package and
 //! the generated code includes files through the compiling crate's
-//! `CARGO_MANIFEST_DIR`.
+//! `CARGO_MANIFEST_DIR` (assets) or `OUT_DIR` (compiled frontend).
 
 use std::path::Path;
+use std::process::Command;
+
+fn build_frontend() {
+    for input in [
+        "package.json",
+        "bun.lock",
+        "tsconfig.json",
+        "tsconfig.browser.json",
+        "scripts/build-frontend.ts",
+        "api/gpui-kit.d.ts",
+        "defaults/herdr.d.ts",
+        "defaults/frontend.ts",
+        "defaults/shared",
+        "defaults/types",
+    ] {
+        println!("cargo:rerun-if-changed={input}");
+    }
+    let out = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("frontend");
+    let status = Command::new("bun")
+        .args(["run", "build:frontend", "--outDir"])
+        .arg(out)
+        .status()
+        .expect("Bun is required to build the frontend (see DEVELOPMENT.md)");
+    assert!(
+        status.success(),
+        "frontend build failed (run `bun install --frozen-lockfile` after checkout)"
+    );
+}
 
 fn walk(dir: &Path, base: &Path, root: &Path, out: &mut Vec<String>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -31,9 +59,29 @@ fn walk(dir: &Path, base: &Path, root: &Path, out: &mut Vec<String>) {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            out.push(format!(
-                "    ({rel:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\"))),"
-            ));
+            // Walk the source tree, never the persistent OUT_DIR. Deleting a
+            // module must remove it from the bundle even after a cached build.
+            if path.ends_with(".d.ts") || path.ends_with(".d.mts") {
+                continue;
+            }
+            // Offline Win98 art generators are shipped unchanged as assets.
+            let output = match p.extension().and_then(|ext| ext.to_str()) {
+                Some("ts") if !path.starts_with("defaults/mods/win98/art/") => Some("js"),
+                Some("mts") => Some("mjs"),
+                _ => None,
+            };
+            if let Some(ext) = output {
+                let dest = format!("{}.{ext}", rel.rsplit_once('.').unwrap().0);
+                let source = path.strip_prefix("defaults/").unwrap();
+                let source = format!("{}.{ext}", source.rsplit_once('.').unwrap().0);
+                out.push(format!(
+                    "    ({dest:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/frontend/{source}\"))),"
+                ));
+            } else {
+                out.push(format!(
+                    "    ({rel:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\"))),"
+                ));
+            }
         }
     }
 }
@@ -47,9 +95,16 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     // single source for the helpers shared by shipped views and owned add-ons.
     let mut alias = |dir: &str, dest: &str, source: &str| {
         let rel = format!("{dir}/{dest}");
-        assert!(!root.join(&rel).exists(), "duplicate bundled file {rel}");
-        println!("cargo:rerun-if-changed=defaults/{source}");
-        lines.push(format!("    ({rel:?}, include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/defaults/{source}\"))),"));
+        let dest = root.join(&rel);
+        assert!(
+            !dest.exists() && !dest.with_extension("ts").exists(),
+            "duplicate bundled file {rel}"
+        );
+        let input = base.join("defaults").join(source).with_extension("ts");
+        assert!(input.is_file(), "missing bundled helper {source}");
+        lines.push(format!(
+            "    ({rel:?}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/frontend/{source}\"))),"
+        ));
     };
     let registry = "addons/nix-whistle/utilities.js";
     match folder {
@@ -120,6 +175,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
 }
 
 fn main() {
+    build_frontend();
     let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
     embed(

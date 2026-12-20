@@ -1,12 +1,10 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const source = (await readFile(new URL("../defaults/mods/machine-add/main.js", import.meta.url), "utf8")).replace(
-  "export function surfaces",
-  "function surfaces",
-);
+const source = frontend("mods/machine-add/main.ts").replace("export function surfaces", "function surfaces");
 
 function setup(result: any) {
   const calls: string[][] = [];
@@ -217,7 +215,7 @@ test("a wildcard Include is listed under a home with a space", async () => {
   ]);
 });
 
-const herdSource = await readFile(new URL("../defaults/mods/machine-add/herd.js", import.meta.url), "utf8");
+const herdSource = frontend("mods/machine-add/herd.ts");
 
 function herdSetup(
   respond: (args: string[], options: { on?: string }) => unknown,
