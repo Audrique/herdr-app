@@ -1413,11 +1413,10 @@ pub fn snapshot_changed(copy: u64) -> bool {
     })
 }
 
-type WhistleRuns = Vec<(String, Value)>;
 struct WhistleInput {
     copy: u64,
     navigation: Value,
-    runs: WhistleRuns,
+    requests: Vec<Request>,
 }
 thread_local! {
     static WHISTLE_OWNER: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
@@ -1440,23 +1439,36 @@ pub fn whistle_normal() -> bool {
     WHISTLE_OWNER.with(|owner| owner.get().is_some_and(|(_, normal)| normal))
 }
 
-// Collect only this mod's run() effects during physical dispatch. Apply them once
-// the view callback returns, before the next key can read the pane selection.
+// Keep the anchor's commands and overlay changes in physical key order. An
+// editor opened by one keystroke must own the next one, even before a paint.
+// Other copies and asynchronous calls still use the ordinary request queue.
+fn input_request(copy: u64, effect: Request) {
+    WHISTLE_INPUT.with_borrow_mut(|input| {
+        if let Some(input) = input
+            && input.copy == copy
+        {
+            input.requests.push(effect);
+        } else {
+            request(effect);
+        }
+    });
+}
+
 pub fn whistle_input<R>(
     copy: u64,
     navigation: Value,
     dispatch: impl FnOnce() -> R,
-) -> (R, WhistleRuns) {
+) -> (R, Vec<Request>) {
     WHISTLE_INPUT.with_borrow_mut(|input| {
         *input = Some(WhistleInput {
             copy,
             navigation,
-            runs: Vec::new(),
+            requests: Vec::new(),
         })
     });
     let result = dispatch();
     let input = WHISTLE_INPUT.with_borrow_mut(Option::take).unwrap();
-    (result, input.runs)
+    (result, input.requests)
 }
 
 /// Delivers `command` to every shown copy of `mod`. Returns whether any listens.
@@ -2156,15 +2168,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
-                let mut run = Some((name, args));
-                WHISTLE_INPUT.with_borrow_mut(|input| {
-                    if let Some(input) = input && input.copy == copy {
-                        input.runs.push(run.take().unwrap());
-                    }
-                });
-                if let Some((name, args)) = run {
-                    request(Request::Run { name, args });
-                }
+                input_request(copy, Request::Run { name, args });
             }
             Ok(HostValue::Null)
         })
@@ -2229,7 +2233,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let list: Vec<Value> = crate::keys::listing().into_iter().map(|(s, k, a)| json!({ "section": s, "keys": k, "action": a })).collect();
             Ok(to_host(&Value::Array(list)))
         })
-        .function("openOverlay", |a| {
+        .function("openOverlay", move |a| {
             let mut spec = from_host(a.value(0)?);
             if spec.get("mod").is_none()
                 && let Some(old) = spec.get("piece").cloned()
@@ -2240,11 +2244,11 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 return Err(HostError::new("openOverlay needs { mod: \"<folder>\" } or { layout: {...} }"));
             }
             let id = new_overlay_id();
-            request(Request::OpenOverlay { id: id.clone(), spec });
+            input_request(copy, Request::OpenOverlay { id: id.clone(), spec });
             Ok(id.into())
         })
-        .function("closeOverlay", |a| {
-            request(Request::CloseOverlay { id: a.string(0)?.to_owned() });
+        .function("closeOverlay", move |a| {
+            input_request(copy, Request::CloseOverlay { id: a.string(0)?.to_owned() });
             Ok(HostValue::Null)
         })
         .function("notify", |a| {
@@ -2529,6 +2533,33 @@ fn picked_files(paths: Option<Vec<PathBuf>>) -> herdr_shell::HostResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whistle_dispatch_keeps_overlay_focus_changes_in_command_order() {
+        let (_, effects) = whistle_input(7, Value::Null, || {
+            input_request(
+                7,
+                Request::Run {
+                    name: "pane.focus".into(),
+                    args: Value::Null,
+                },
+            );
+            input_request(
+                7,
+                Request::OpenOverlay {
+                    id: "edit".into(),
+                    spec: json!({"mod": "nix-space-edit"}),
+                },
+            );
+            input_request(7, Request::CloseOverlay { id: "edit".into() });
+        });
+        assert!(matches!(effects.as_slice(), [
+            Request::Run { name, .. },
+            Request::OpenOverlay { id, .. },
+            Request::CloseOverlay { id: closed },
+        ] if name == "pane.focus" && id == "edit" && closed == id));
+        assert!(WHISTLE_INPUT.with_borrow(|input| input.is_none()));
+    }
 
     #[test]
     fn wsl_host_exec_preserves_explicit_cwd_and_guest_output_bytes() {

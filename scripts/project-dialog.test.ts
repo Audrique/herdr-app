@@ -43,9 +43,16 @@ function dialog(
   class Input {
     text = "";
     range = { start: 0, end: 0 };
-    on() {}
+    handlers: Record<string, (event: unknown, context: typeof cx) => void> = {};
+    on(event: string, handler: (event: unknown, context: typeof cx) => void) {
+      this.handlers[event] = handler;
+    }
+    submit() {
+      this.handlers.submit({}, cx);
+    }
     focus() {
       focused = this;
+      this.handlers.focus?.({}, cx);
     }
     value() {
       return this.text;
@@ -102,6 +109,7 @@ function dialog(
   view.init({}, cx);
   return {
     name: view.inputs.name as Input,
+    folder: view.inputs.folder as Input,
     script: view.inputs.beforeSession as Input,
     calls,
     reads,
@@ -240,4 +248,23 @@ test("branch lookup updates untouched suggestions without dropping Ctrl+A", asyn
   await form.ready();
   expect(form.name.value()).toBe("Alpha-2");
   expect(form.name.selected_range()).toEqual({ start: 0, end: form.name.value().length });
+});
+
+test("Create accepts Enter and Folder before disk responds, without replacing existing Spaces", async () => {
+  const form = dialog("Create");
+  form.name.set_value("Beta");
+  form.name.submit();
+  expect(form.focused()).toBe(form.folder);
+  form.folder.set_value("~/beta");
+  form.normal();
+  form.key("last", "enter");
+  expect(form.saved).toEqual([]);
+  await form.ready();
+  expect(form.folder.value()).toBe("~/beta");
+  form.key("last", "enter");
+  await form.ready();
+  expect(form.saved.map(({ name, folder }) => [name, folder])).toEqual([
+    ["Alpha", "~/alpha"],
+    ["Beta", "~/beta"],
+  ]);
 });

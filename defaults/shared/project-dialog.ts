@@ -123,7 +123,7 @@ export default class ProjectDialog extends View {
       const input = InputState.new({ placeholder });
       this.inputs[key] = input;
       input.on("submit", (_e, cx) => {
-        if (this.projects) this.activate(key, cx);
+        if (this.readyForInput()) this.activate(key, cx);
       });
     }
     this.inputs.beforeSession = TextareaState.new({
@@ -165,6 +165,9 @@ export default class ProjectDialog extends View {
       } else {
         // Mount the native editor on the first frame, before disk or git can
         // answer. Only seed Name from the sidebar; never save from its cache.
+        // Create has no saved values to preload. Mount its fields together
+        // so an immediate Enter can focus Folder while the file is in flight.
+        if (this.action === "Create") this.choose(-1);
         const cached = shared("nix-whistle.projects") ?? [];
         const project = !this.remove && cached[this.projectIndex(cached)];
         const seed = project ? (this.session ? suggestName(project) : project.name) : "";
@@ -221,12 +224,12 @@ export default class ProjectDialog extends View {
     const branches = this.session && project?.worktree ? await localBranches(directory(project.folder)!) : [];
     const suggestion = this.session && project ? suggestName(project, branches) : "";
     this.projects = projects;
-    this.choose(index, suggestion, seed);
+    if (this.action !== "Create") this.choose(index, suggestion, seed);
   }
 
   choose(index: number, suggestion = "", seed?: string) {
     this.index = index;
-    const project = this.projects[index];
+    const project = this.projects?.[index];
     this.worktree = project?.worktree ?? false;
     this.startup = project?.startup ?? "shell";
     this.agent = project?.agent ?? "pi";
@@ -254,12 +257,17 @@ export default class ProjectDialog extends View {
     return this.keys.typing;
   }
 
+  readyForInput() {
+    // Saving still requires the live file and its compare-and-write token.
+    return !!this.projects || (this.action === "Create" && !this.error);
+  }
+
   fields() {
-    if (!this.projects || this.session) return ["name"];
+    if (!this.readyForInput() || this.session) return ["name"];
     const keys = this.index >= 0 && !this.target ? ["space"] : [];
     if (!this.remove) {
       keys.push("name", "folder", "prefix", "worktree");
-      if (!this.projects[this.index]?.tabs) {
+      if (!this.projects?.[this.index]?.tabs) {
         keys.push("startup");
         if (this.startup !== "shell") keys.push("agent", "model");
       }
@@ -343,7 +351,7 @@ export default class ProjectDialog extends View {
 
   key(key: string | undefined, cx: Context) {
     if (!this.projects && this.error && key === "enter") return closeOverlay(props().overlay);
-    if (!this.projects || this.busy || this.typing || !key) return;
+    if (!this.readyForInput() || this.busy || this.typing || !key) return;
     if (this.menu) {
       const { choices, at } = this.menu;
       if (key === "enter") this.select(this.field, choices[at][0], cx);
@@ -453,7 +461,7 @@ export default class ProjectDialog extends View {
         .hover((s) => s.bg(t.hover))
         .on_click(click(fn))
         .child(label);
-    const editable = () => !!this.projects && !this.busy && !this.menu && !this.options(this.field);
+    const editable = () => this.readyForInput() && !this.busy && !this.menu && !this.options(this.field);
     const dialog = this.keys
       .bind(v_flex().id("project-dialog"), (key, cx) => this.key(key, cx), editable)
       .on_action("overlay.close", (_e, cx) => this.escape(cx))
