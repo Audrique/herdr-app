@@ -6515,18 +6515,31 @@ impl AppWindow {
 
     fn peek_terminal(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_overlay("terminal-peek", window, cx);
-        self.open_overlay("terminal-peek".into(), json!({
-            "kind": "dialog",
-            "width": 0.8,
-            "height": 0.8,
-            "layout": {
-                "type": "column",
-                "children": [
-                    { "type": "block", "size": { "px": 34 }, "content": { "mod": "peek", "props": { "terminal": address } } },
-                    { "type": "block", "content": { "terminal": address } }
-                ]
-            }
-        }), window, cx);
+        let mut children = vec![
+            json!({ "type": "block", "size": { "px": 34 }, "content": { "mod": "peek", "props": { "terminal": address } } }),
+            json!({ "type": "block", "content": { "terminal": address } }),
+        ];
+        // The middle block is a live terminal. Mount the mode bar below it
+        // without creating a second key handler or covering terminal rows.
+        if mods::whistle_owner().is_some()
+            && let Some(bar) = self.chrome.find("whistle-bar").filter(|bar| !bar.hidden)
+            && let Some(Content::Mod { name, .. }) = bar.content()
+            && name == "nix-whistle-ui"
+        {
+            children.push(json!({
+                "type": "block", "size": bar.size, "resizable": false,
+                "content": { "mod": name, "props": { "part": "peek" } }
+            }));
+        }
+        self.open_overlay(
+            "terminal-peek".into(),
+            json!({
+                "kind": "dialog", "width": 0.8, "height": 0.8,
+                "layout": { "type": "column", "children": children }
+            }),
+            window,
+            cx,
+        );
     }
 
     /// The managed anchor is the only copy that can gate the window's terminals.
@@ -8316,10 +8329,12 @@ impl AppWindow {
             let body = div()
                 .id(SharedString::from(format!("ov-{}", o.id)))
                 .track_focus(&o.focus)
-                // Esc stays with terminals (agents use it to interrupt) and windows.
-                .when(o.layout.is_none() && o.kind.modal_keys(), |d| {
-                    d.key_context("Overlay")
-                })
+                // In TYPE, Esc must reach the program inside a terminal peek.
+                .when(
+                    (o.layout.is_none() && o.kind.modal_keys())
+                        || (o.id == "terminal-peek" && mods::whistle_normal()),
+                    |d| d.key_context("Overlay"),
+                )
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| {
                     if o.fit { d.max_h(h) } else { d.h(h) }

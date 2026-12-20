@@ -224,7 +224,8 @@ those files or the generated guide. The app rewrites them on start.
   its target disappears. In Go to, New and context menus,
   move again if the selected result disappears. A helper can be docked
   even without an agent status. Enter focuses its pane or opens Peek if
-  it has no pane.
+  it has no pane. In Peek, Escape closes the preview in Whistle mode and
+  reaches the terminal program in TYPE.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to

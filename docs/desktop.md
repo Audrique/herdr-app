@@ -533,6 +533,8 @@ headers and visible sub-agents. Folded rows are skipped; if only headers are
 visible, entering from Spaces selects the first header. Press **Enter** on a
 header to open or close its section.
 On an agent, **Enter** takes you to its pane or peeks at an undocked helper.
+The preview shows the mode below the terminal. **Escape** closes the preview
+in Whistle mode. In TYPE it goes to the program, so use the close button instead.
 **Shift+A** then **r** gives the outlined agent a sidebar name, without changing
 its pane, tab or Pi session name. A blank name restores the automatic label.
 **x** (or **Shift+A** then **x**) asks before closing the outlined agent, even

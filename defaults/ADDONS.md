@@ -44,6 +44,11 @@ removed control cannot redirect Enter. The [dialog tests](../scripts/popup.test.
 check mode changes and the [desktop suite](../scripts/desktop-ui/dialogs.sh)
 checks that moving between the sidebar and page keeps input in the dialog.
 
+A [terminal peek](../src/window.rs) contains a live terminal between two
+blocks. The last block uses the Whistle UI's `peek` part to show the mode
+without another key handler. The [input safety test](../scripts/desktop-ui/input-safety.sh)
+checks the footer and where Escape goes in each mode.
+
 Use [DialogKeys.popup](shared/dialog-keys.ts) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave

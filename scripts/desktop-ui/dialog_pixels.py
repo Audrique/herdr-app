@@ -33,7 +33,12 @@ def selection(path, crop, ink, width, span):
 
 if __name__ == "__main__":
     path, colors, side = sys.argv[1:]
-    ink = bytes.fromhex(json.loads(Path(colors).read_text())["whistle"].removeprefix("#"))
+    mode = side.removeprefix("peek-") if side.startswith("peek-") else "whistle"
+    ink = bytes.fromhex(json.loads(Path(colors).read_text())[mode].removeprefix("#"))
+    if side.startswith("peek-"):
+        # A centered 80% peek on a 1280x800 client ends at y=720.
+        body = above_footer(rows(path, "1000x32+140+688"), ink, 1000, path)
+        sys.exit(len(body) < 8)
     body = above_footer(rows(path, "920x710+180+45"), ink, 916, path)
     # The sidebar's selected row and the first switch on Alerts are different
     # widths. Exactly one of the two panes should own the selection outline.

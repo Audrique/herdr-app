@@ -10,9 +10,9 @@
 // changed.
 //
 // Its blocks: bars (any props but `corner`), and the corner block (`corner: true`, 0 px), which
-// draws nothing and shows the hints with no bar shown. Two more copies, known by their "part"
-// prop, draw the overlays: the hints box (part "hints") and the settings dialog (part
-// "settings"). Its one command, whistle-ui.settings, opens the dialog.
+// draws nothing and shows the hints with no bar shown. Copies with a "part" prop draw
+// the hints box ("hints"), settings dialog ("settings") or terminal preview footer ("peek").
+// Its one command, whistle-ui.settings, opens the dialog.
 
 import type { Context, AsyncContext, Size } from "gpui-kit";
 import type { UiEffect, Kept } from "../../types/whistle.js";
@@ -37,6 +37,7 @@ import { renderBar } from "./bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
 import { DialogKeys } from "./dialog-keys.js";
+import { dialogMode } from "./field-outline.js";
 import { ScrollHandle } from "gpui-base";
 
 const FOLDER = "nix-whistle-ui";
@@ -135,6 +136,10 @@ export default class WhistleUi extends View {
   }
 
   render(_cx: Context) {
+    if (this.part === "peek") {
+      const typing = shared("whistle")?.mode === "type";
+      return renderBar({ ...dialogMode(typing), label: typing ? "Terminal preview" : "Esc  Close" }, theme(), () => {});
+    }
     if (this.part === "hints")
       return renderHints(hintsOf(shared("whistle.hints")), Number(props()?.width ?? 480), theme());
     if (this.part === "settings")

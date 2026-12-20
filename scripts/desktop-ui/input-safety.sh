@@ -110,4 +110,33 @@ assert narrow == check("resize-520", 520, "resize")
 for width in (680, 800, 1280):
     check(f"resize-{width}", width, "resize")
 PY
+
+  # A terminal peek has a native layout. Esc closes it in WHISTLE but
+  # must still reach a program running in TYPE.
+  local terminal
+  terminal=$(app ls | jq -er --arg p "$left" '.spaces[].tabs[].terminals[] | select(.pane==$p).terminal')
+  peek_bar() {
+    shot "peek-$1"
+    python3 "$helpers/dialog_pixels.py" "$evidence/peek-$1.png" "$root/outline-colors.json" "peek-$1"
+  }
+  resize 1280 800
+  key ctrl+space
+  await whistle_pane "$left"
+  action terminal.peek --terminal "$terminal" >/dev/null
+  opened layout
+  await peek_bar whistle
+  key Escape
+  closed
+  cmp "$root/typed" "$HOME/left.input"
+  key i
+  await shared_state '.whistle.mode == "type"'
+  action terminal.peek --terminal "$terminal" >/dev/null
+  opened layout
+  await peek_bar type
+  key Escape
+  printf '\033' >>"$root/typed"
+  await cmp -s "$root/typed" "$HOME/left.input"
+  opened layout
+  action overlay.close --id terminal-peek >/dev/null
+  closed
 }
