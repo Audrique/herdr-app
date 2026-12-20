@@ -252,6 +252,12 @@ those files or the generated guide. The app rewrites them on start.
   not a browser automation endpoint. Don't use it for credentials. The
   optional Use my Chrome session setting uses a real profile. Leave connection
   requests and browser-wide approval to the person at the keyboard.
+- `U t` opens Scheduled Tasks. `U a` opens the same schedules and PR
+  automations. Enabled rules launch local agents while `main` is open,
+  even with the panel closed. Pause a rule to stop future launches. Runs
+  use fresh background Core terminals and leave the selected pane alone.
+  Only a verified GitHub branch match can trigger a PR rule. A terminal
+  label alone cannot start a run.
 - `U p` opens PRs. Activate Load pull requests for a local github.com
   origin using `gh`. In a nested PR view, `gg` selects Back and Enter
   follows it. After creating a PR, report its URL from your own

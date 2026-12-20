@@ -46,6 +46,28 @@ export const utilities = [
     about: "Browse public sites or localhost in a temporary Chrome profile. Requires google-chrome and Node.js 22+.",
     hint: "hjkl to move  ·  Enter or i to interact",
   },
+  {
+    id: "tasks",
+    mod: "tasks",
+    key: "t",
+    title: "Scheduled Tasks",
+    width: 144,
+    icon: "mods/workspace-chrome/clock.svg",
+    welcomeIcon: "clock",
+    about: "Run an agent on a local schedule. Catch up once when you reopen Desktop.",
+    hint: "j/k to move  ·  Enter to choose  ·  i to edit",
+  },
+  {
+    id: "automations",
+    mod: "automations",
+    key: "a",
+    title: "Automations",
+    width: 122,
+    icon: "mods/workspace-chrome/automation.svg",
+    welcomeIcon: "automation",
+    about: "Start agents on a schedule or when a pull request opens on a session branch.",
+    hint: "j/k to move  ·  Enter to choose  ·  i to edit",
+  },
 ];
 
 export const utilityFor = (id) => utilities.find((tool) => tool.id === id);

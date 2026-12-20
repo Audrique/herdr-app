@@ -39,6 +39,12 @@ export async function discover(exec, cwd) {
   return origin(remote.stdout);
 }
 
+export async function discoverCheckout(exec, cwd) {
+  const repo = await discover(exec, cwd);
+  const branch = await exec("git", ["branch", "--show-current"], { cwd });
+  return { repo, branch: branch.code ? null : branch.stdout.trim() };
+}
+
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
 export function github(exec, repo) {

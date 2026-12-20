@@ -345,7 +345,8 @@ tab. If the icons are hidden, **l** stops at the last tab.
 with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
-Utilities menu: **f** for Files, **c** for Changes, **p** for PRs or **b** for Browser on
+Utilities menu: **f** for Files, **c** for Changes, **p** for PRs, **t** for Scheduled Tasks,
+**a** for Automations or **b** for Browser on
 Linux. The menu also works when the window is too narrow for icons. When
 both columns won't fit, the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the palette or picker over a commit draft
@@ -367,6 +368,46 @@ edges. **Esc** steps back from preview to list, list to frame, then frame
 to terminal. Use **p** to skip straight to the terminal in Normal. The
 utility stays visible until you toggle it off or press **x** on the active
 icon, frame or inside the utility. In TYPE, **x** is text, not close.
+
+**Scheduled Tasks and Automations.** Enable the panels in Welcome if the
+buttons are missing. **Shift+U t** lists schedules. **Shift+U a** lists
+those same schedules plus event rules. Edits and pauses apply in both views.
+
+Choose **New scheduled task**, enter a name and instructions, then choose
+a local start date and time. For a price check every two days, choose
+**Every N days** and set **Repeat every (days)** to `2`. You can also run
+once or choose weekdays. Use **Enter** for choices, **i** to edit a field,
+**Esc** to leave typing and **G** to jump to **Save and enable**.
+
+Choose Codex, Pi, Claude Code or a custom command. Install and sign in to
+the agent first. Leave model and reasoning blank to use its defaults.
+**Stop when** adds an instruction for the agent. Each preset runs one
+non-interactive prompt and finishes when the program exits. A custom
+command takes a JSON array, for example
+`["my-agent", "--model", "{model}", "--effort", "{effort}", "{prompt}"]`.
+Include `{prompt}` and omit unused flags. Use an agent that exits on completion.
+Rules run with your permissions in the chosen local folder.
+
+For **New PR automation**, select a local terminal pane in a checkout with
+a github.com origin and authenticated `gh`. Desktop checks once a minute
+while that session exists. It looks for new, still-open PRs from the
+saved branch in the same repository, including drafts. Each matching
+number triggers once. A changed checkout waits for the original branch
+and origin. The agent gets the PR URL. A PR opened and closed between
+checks can be missed. Recreate the rule to target a different session.
+
+The main layout checks the clock every five seconds, even with both panels
+closed. On reopening, each enabled schedule runs only its latest missed
+occurrence. A busy task skips a due slot. If a run ended while Desktop
+was closed, Desktop checks its finish time in Core to avoid repeating work.
+If Core cannot confirm when it ended, Desktop skips the missed slot.
+**Run now** leaves the calendar unchanged. **Pause** prevents future runs
+and **Resume** skips paused time.
+A run already in Core can finish after you quit Desktop. Every run starts
+fresh. Open a rule to see its ten most recent results. Choose **Output**
+on a running or finished entry for a snapshot of the last 320 lines
+(up to 16,000 characters) while Core retains it. Deleting a rule leaves its Core terminals
+alone. See [security and privacy](security.md) before enabling a rule.
 
 **Pull requests.** Enable PRs in Welcome if the button is missing. In a
 local session, select a terminal in a checkout with a github.com `origin`

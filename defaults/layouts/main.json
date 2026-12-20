@@ -436,6 +436,28 @@
                               "bare": true
                             }
                           }
+                        },
+                        {
+                          "id": "tasks",
+                          "type": "block",
+                          "content": {
+                            "mod": "tasks",
+                            "props": {
+                              "selectionField": "tasks",
+                              "bare": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "automations",
+                          "type": "block",
+                          "content": {
+                            "mod": "automations",
+                            "props": {
+                              "selectionField": "automations",
+                              "bare": true
+                            }
+                          }
                         }
                       ]
                     }
@@ -468,6 +490,13 @@
             "px": 8
           },
           "children": []
+        },
+        {
+          "id": "automation-runner",
+          "type": "block",
+          "size": { "px": 0 },
+          "resizable": false,
+          "content": { "mod": "automation-runner", "props": { "background": true } }
         },
         {
           "id": "whistle-anchor",

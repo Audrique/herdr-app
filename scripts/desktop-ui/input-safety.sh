@@ -10,7 +10,12 @@ test_input_safety() {
   action space.new --name Draft --folder "$HOME" --argv "$(argv left 'First pane / start here')" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
-  click 1080 27 # Changes, between Files and PRs
+  click 835 27 # Changes, between Files and PRs
+  changes_open() {
+    local state=$HERDR_APP_HOME/layouts/.state/main.json
+    [[ -s $state ]] && jq -e '.nodes["panel-body"].active == "changes" and .nodes.panel.hidden == false' "$state" >/dev/null
+  }
+  await changes_open
   sleep .5
   click 1030 742 # Commit message
   text draftmarker
@@ -64,7 +69,7 @@ test_input_safety() {
   # The toolbar is hidden while stacked. Wait until it owns the visible
   # Changes button again and its close has completed before reopening.
   await shared_state '.whistle.field == "panel" and ."nix-whistle.selected-utility" == "changes"'
-  click 1080 27
+  click 835 27
   await whistle_pane "$left"
   resize 520 520
   key shift+u c

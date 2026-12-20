@@ -79,7 +79,7 @@ PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
   # Entering the panel and backing out must not run a GitHub command.
-  click 1150 27
+  click 895 27 # PRs, between Changes and Browser
   field panel
   key Return
   field prs
