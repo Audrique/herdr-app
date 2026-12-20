@@ -110,6 +110,7 @@ function dialog(
   return {
     name: view.inputs.name as Input,
     folder: view.inputs.folder as Input,
+    model: view.inputs.model as Input,
     script: view.inputs.beforeSession as Input,
     calls,
     reads,
@@ -257,14 +258,40 @@ test("Create accepts Enter and Folder before disk responds, without replacing ex
   expect(form.focused()).toBe(form.folder);
   form.folder.set_value("~/beta");
   form.normal();
-  form.key("last", "enter");
+  expect(form.reads).not.toContain("/app/spaces.json");
+  form.key("last", "enter", "enter");
   expect(form.saved).toEqual([]);
   await form.ready();
   expect(form.folder.value()).toBe("~/beta");
-  form.key("last", "enter");
-  await form.ready();
+  expect(form.reads.filter((file) => file === "/app/spaces.json")).toHaveLength(1);
   expect(form.saved.map(({ name, folder }) => [name, folder])).toEqual([
     ["Alpha", "~/alpha"],
     ["Beta", "~/beta"],
   ]);
+});
+
+test("Edit resolves early Whistle motions and selection against the loaded form", async () => {
+  const form = dialog({ action: "Edit", target: "/home/test/alpha" });
+  form.normal();
+  form.key("down", "down", "down", "down", "enter", "down", "enter", "down", "down", "i");
+  await form.ready();
+  form.retry();
+  expect(form.focused()).toBe(form.model);
+  expect(form.saved).toEqual([]);
+});
+
+test("Edit never replays an early submit or edits a missing project", async () => {
+  for (const missing of [false, true]) {
+    const form = dialog({ action: "Edit", target: missing ? "/missing" : "/home/test/alpha" });
+    form.normal();
+    form.key("last", "enter");
+    await form.ready();
+    expect(form.saved).toEqual([]);
+    if (missing) expect(form.error()).toContain("no longer exists");
+    else {
+      form.key("enter");
+      await form.ready();
+      expect(form.saved).toHaveLength(1);
+    }
+  }
 });

@@ -105,6 +105,7 @@ export default class ProjectDialog extends View {
   declare busy: boolean;
   declare settingUp: boolean;
   declare revealed: string | null;
+  readonly pendingMotion: string[] = [];
 
   init(_props: unknown, cx: AsyncContext) {
     this.action = props()?.action ?? "Create";
@@ -123,7 +124,7 @@ export default class ProjectDialog extends View {
       const input = InputState.new({ placeholder });
       this.inputs[key] = input;
       input.on("submit", (_e, cx) => {
-        if (this.readyForInput()) this.activate(key, cx);
+        if (this.projects) this.activate(key, cx);
       });
     }
     this.inputs.beforeSession = TextareaState.new({
@@ -162,12 +163,14 @@ export default class ProjectDialog extends View {
         this.original = this.targetSession();
         this.projects = [];
         this.choose(-1, this.original.name);
+      } else if (this.action === "Create") {
+        // A new space needs no saved values. Mount every editor immediately
+        // and read the live file only when appending the completed draft.
+        this.projects = [];
+        this.choose(-1);
       } else {
         // Mount the native editor on the first frame, before disk or git can
         // answer. Only seed Name from the sidebar; never save from its cache.
-        // Create has no saved values to preload. Mount its fields together
-        // so an immediate Enter can focus Folder while the file is in flight.
-        if (this.action === "Create") this.choose(-1);
         const cached = shared("nix-whistle.projects") ?? [];
         const project = !this.remove && cached[this.projectIndex(cached)];
         const seed = project ? (this.session ? suggestName(project) : project.name) : "";
@@ -175,6 +178,22 @@ export default class ProjectDialog extends View {
         cx.spawn(async (cx) => {
           try {
             await this.loadProjects(seed);
+            // The input can run ahead of the live file read. Resolve motions
+            // against the actual fields, never against stale sidebar data.
+            for (const key of this.pendingMotion.splice(0)) {
+              if (this.typing) break;
+              if (key === "i") {
+                if (!this.menu && !this.options(this.field) && this.inputs[this.field]) {
+                  this.keys.typing = true;
+                  this.inputs[this.field].focus();
+                  this.keys.autofocus(cx, 100);
+                }
+                break;
+              }
+              // Never replay a submit, close or approval on a freshly loaded form.
+              if (key === "enter" && ["save", "cancel", "approve", "back"].includes(this.field)) break;
+              this.navigate(key, cx);
+            }
           } catch (error) {
             this.error = String(error);
             this.move("close", cx);
@@ -198,7 +217,6 @@ export default class ProjectDialog extends View {
   }
 
   projectIndex(projects: Project[], fresh = false) {
-    if (this.action === "Create") return -1;
     const active = spaces().find((s) => s.active)?.id;
     const initial = this.target ?? props()?.initial;
     const selected =
@@ -218,13 +236,13 @@ export default class ProjectDialog extends View {
   async loadProjects(seed?: string) {
     const { projects, raw } = await readProjects();
     this.raw = raw;
-    if (!this.session && this.action !== "Create" && !projects.length) throw new Error("No spaces to manage");
+    if (!this.session && !projects.length) throw new Error("No spaces to manage");
     const index = this.projectIndex(projects, true);
     const project = projects[index];
     const branches = this.session && project?.worktree ? await localBranches(directory(project.folder)!) : [];
     const suggestion = this.session && project ? suggestName(project, branches) : "";
     this.projects = projects;
-    if (this.action !== "Create") this.choose(index, suggestion, seed);
+    this.choose(index, suggestion, seed);
   }
 
   choose(index: number, suggestion = "", seed?: string) {
@@ -257,13 +275,8 @@ export default class ProjectDialog extends View {
     return this.keys.typing;
   }
 
-  readyForInput() {
-    // Saving still requires the live file and its compare-and-write token.
-    return !!this.projects || (this.action === "Create" && !this.error);
-  }
-
   fields() {
-    if (!this.readyForInput() || this.session) return ["name"];
+    if (!this.projects || this.session) return ["name"];
     const keys = this.index >= 0 && !this.target ? ["space"] : [];
     if (!this.remove) {
       keys.push("name", "folder", "prefix", "worktree");
@@ -351,7 +364,38 @@ export default class ProjectDialog extends View {
 
   key(key: string | undefined, cx: Context) {
     if (!this.projects && this.error && key === "enter") return closeOverlay(props().overlay);
-    if (!this.readyForInput() || this.busy || this.typing || !key) return;
+    if (this.busy || this.typing || !key) return;
+    if (!this.projects) {
+      if (
+        this.action === "Edit" &&
+        !this.error &&
+        this.pendingMotion.length < 64 &&
+        [
+          "left",
+          "right",
+          "up",
+          "down",
+          "first",
+          "last",
+          "next",
+          "previous",
+          "row-start",
+          "row-end",
+          "enter",
+          "i",
+        ].includes(key)
+      ) {
+        this.pendingMotion.push(key);
+        cx.stop_propagation();
+      }
+      return;
+    }
+    this.navigate(key, cx);
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  navigate(key: string, cx: Context) {
     if (this.menu) {
       const { choices, at } = this.menu;
       if (key === "enter") this.select(this.field, choices[at][0], cx);
@@ -368,8 +412,6 @@ export default class ProjectDialog extends View {
       const next = neighbor(rows, this.field, key);
       if (next !== this.field) this.move(next, cx);
     }
-    cx.stop_propagation();
-    cx.notify();
   }
 
   save(cx: Context, review?: ApprovalRequired | null) {
@@ -405,7 +447,8 @@ export default class ProjectDialog extends View {
             });
           }
         } else {
-          const next = [...this.projects];
+          const { projects, raw } = this.action === "Create" ? await readProjects() : this;
+          const next = [...projects];
           const project = { ...next[this.index], name, folder: this.inputs.folder.value().trim() };
           project.sessionPrefix = this.inputs.prefix.value().trim() || undefined;
           project.worktree = this.worktree || undefined;
@@ -421,7 +464,7 @@ export default class ProjectDialog extends View {
           else next[this.index] = project;
           validate(next);
           if (!this.remove && project.worktree) await prepareWorktree(directory(project.folder)!, review);
-          await saveProjects(next, this.raw);
+          await saveProjects(next, raw);
           if (!this.target || this.target === shared("nix-whistle.project")) {
             setShared("nix-whistle.project", this.remove ? null : directory(project.folder));
           }
@@ -461,7 +504,7 @@ export default class ProjectDialog extends View {
         .hover((s) => s.bg(t.hover))
         .on_click(click(fn))
         .child(label);
-    const editable = () => this.readyForInput() && !this.busy && !this.menu && !this.options(this.field);
+    const editable = () => !!this.projects && !this.busy && !this.menu && !this.options(this.field);
     const dialog = this.keys
       .bind(v_flex().id("project-dialog"), (key, cx) => this.key(key, cx), editable)
       .on_action("overlay.close", (_e, cx) => this.escape(cx))
