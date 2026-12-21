@@ -168,8 +168,13 @@ export default class WhistleUi extends View {
         for (const e of out.effects) this.carry(e);
       });
     if (isCorner(call(() => props()))) return div().id("whistle-ui-corner").size_full();
-    return renderBar({ ...out.model.bar!, shortcuts: published.whistle?.shortcuts }, theme(), (size) => {
-      this.size = { width: size.width, height: size.height };
-    });
+    return renderBar(
+      { ...out.model.bar!, shortcuts: published.whistle?.shortcuts },
+      theme(),
+      (size) => {
+        this.size = { width: size.width, height: size.height };
+      },
+      !!this.size && this.size.width < 420,
+    );
   }
 }

@@ -240,6 +240,7 @@ export default class PullRequests extends View {
   declare collapsed: boolean;
   declare reveal: boolean;
   declare short?: boolean;
+  declare narrow?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
     this.nav = new Utility("prs", cx, (key, cx) => this.navigate(key, cx));
@@ -1789,7 +1790,7 @@ export default class PullRequests extends View {
   button(id: string, title: string, action: Action, t: Theme) {
     return div()
       .id(id)
-      .px(6)
+      .px(this.narrow ? 4 : 6)
       .py(4)
       .rounded(5)
       .flex_none()
@@ -2050,8 +2051,8 @@ export default class PullRequests extends View {
           .text_color(page.browsing !== undefined ? t.accent : t.foreground)
           .tooltip("Browse changed files · f"),
       )
-      .child(step(-1, "[  Prev", position > 1))
-      .child(step(1, "Next  ]", position < total))
+      .child(step(-1, this.narrow ? "[  ←" : "[  Prev", position > 1))
+      .child(step(1, this.narrow ? "→  ]" : "Next  ]", position < total))
       .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
       .when(page.hunks.length > 1, (el) =>
         el
@@ -2261,6 +2262,9 @@ export default class PullRequests extends View {
       !page.error &&
       !page.loading &&
       ["detail", "conversation", "diff", "files", "edit"].includes(page.kind);
+    const reviewCount = reviewable ? this.review!.drafts(page!.pr!.number).filter((d) => d.body.trim()).length : 0;
+    const title = page?.title ?? "Pull requests";
+    const caption = this.narrow && page?.kind === "diff" ? title.split("/").at(-1)! : title;
     const previous = page?.at;
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
@@ -2270,9 +2274,11 @@ export default class PullRequests extends View {
     const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
     const root = v_flex()
       .id("prs")
-      .on_size_change(({ height }, cx) => {
+      .on_size_change(({ width, height }, cx) => {
         // A utility can move below the terminal while a row is selected.
+        // Width and height change independently on a stacked layout.
         this.short = height < 410;
+        this.narrow = width < 330;
         this.reveal = this.nav.inside;
         cx.notify();
       })
@@ -2291,8 +2297,8 @@ export default class PullRequests extends View {
         h_flex()
           .h(34)
           .flex_none()
-          .px(7)
-          .gap(6)
+          .px(this.narrow ? 4 : 7)
+          .gap(this.narrow ? 3 : 6)
           .items_center()
           .border_b(1)
           .border_color(t.border)
@@ -2301,23 +2307,24 @@ export default class PullRequests extends View {
               this.nav.mark(
                 this.button(
                   "pr-back",
-                  `← ${backLabel(previousPage(page!)!)}`,
+                  this.narrow ? "←" : `← ${backLabel(previousPage(page!)!)}`,
                   (cx) => this.current(page) && this.back(cx),
                   t,
-                ).tooltip("Back · Esc or Backspace"),
+                ).tooltip(`Back to ${backLabel(previousPage(page!)!)} · Esc or Backspace`),
                 !!page!.onBack && !this.typing,
               ),
             ),
           )
-          .child(svg("mods/workspace-chrome/prs.svg").size(14).text_color(t.muted))
+          .when(!this.narrow, (el) => el.child(svg("mods/workspace-chrome/prs.svg").size(14).text_color(t.muted)))
           .child(
             div()
               .flex_1()
               .min_w(0)
               .truncate()
               .font_semibold()
-              .when(page?.kind === "diff", (el) => el.text_ellipsis_middle().tooltip(page!.title!))
-              .child(page?.title ?? "Pull requests"),
+              .tooltip(title)
+              .when(page?.kind === "diff", (el) => el.text_ellipsis_middle())
+              .child(caption),
           )
           .when(stackAction === "create-stack" || stackAction === "extend-stack", (el) =>
             el.child(
@@ -2342,7 +2349,7 @@ export default class PullRequests extends View {
             el.child(
               this.button(
                 "pr-review",
-                `Review (${this.review!.drafts(page!.pr!.number).filter((d) => d.body.trim()).length})`,
+                this.narrow && !reviewCount ? "Review" : `Review (${reviewCount})`,
                 (cx) => this.reviewPage(page!, cx),
                 t,
               )
@@ -2508,9 +2515,13 @@ export default class PullRequests extends View {
                   page.browsing !== undefined
                     ? this.typing
                       ? "Enter  Open  ·  Esc  Navigate"
-                      : "j/k  Move  ·  i  Filter  ·  Enter  Open  ·  Esc  Cancel"
+                      : this.narrow
+                        ? "i  Filter · Enter  Open · Esc  Back"
+                        : "j/k  Move  ·  i  Filter  ·  Enter  Open  ·  Esc  Cancel"
                     : visual
-                      ? "j / k  Extend  ·  Esc  Cancel"
+                      ? this.narrow
+                        ? "j/k  Extend"
+                        : "j / k  Extend  ·  Esc  Cancel"
                       : "v  Select  ·  h / l  Pan",
                 ),
             )

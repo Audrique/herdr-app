@@ -124,6 +124,15 @@ function where(state: State, world: UiWorld) {
   if (state.field === "spaces") return "Spaces  ·  v select sessions  ·  Tab fold  ·  x close";
   if (state.field === "prs") {
     const view = world.shared["nix-whistle.pr-view"];
+    if (world.size && world.size.width < 420) {
+      if (view?.page === "diff") return "[ ] Files  ·  f Browse";
+      if (view?.page === "browse") return "j/k Move  ·  i Filter";
+      if (view?.page === "detail") return view.action === "merge" ? "f Changes  ·  m Merge" : "f Changes  ·  r Review";
+      if (view?.page === "files") return "f Browse  ·  Enter Open";
+      if (view?.page === "stack" && view.action)
+        return view.action === "extend" ? "G Enter  Add to stack" : "G Enter  Create stack";
+      return "j/k Move  ·  Enter Select";
+    }
     if (view?.page === "diff") return "PR diff  ·  [ / ] files  ·  f browse  ·  { / } hunks  ·  v select  ·  r review";
     if (view?.page === "browse")
       return `Changed files  ·  j/k move  ·  i filter${view.action === "batches" ? "  ·  h/l batch" : ""}  ·  Enter open  ·  Esc cancel`;

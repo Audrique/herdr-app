@@ -335,7 +335,8 @@ browse files above the code, move with `j/k` and press Enter. Use `i` to
 filter paths and Esc to navigate matches. Use `h/l` to browse batches of
 100 files. Esc cancels browsing. Use `{` and `}` to jump between
 hunks. Pan code with `h/l`. Line numbers stay in place.
-On nested pages the arrow names the previous screen. Press Backspace or
+In a narrow panel the header shows the filename. Hover for the full path.
+The left arrow returns to the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
 Press `i` on a PR or diff line to draft locally. For a line range, press
 `v` or `Shift+V`, extend with `j/k` and press `C`. Stay on one side of one hunk.

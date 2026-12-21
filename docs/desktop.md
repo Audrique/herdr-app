@@ -574,7 +574,9 @@ or click **↑** or **↓** to jump between them. Herdr remembers
 your place in each file while you review that revision. The **← Files**
 button returns to the current file in Changes. **G** goes to the last row. In Overview,
 **G** then **Enter** refreshes the PR. On nested pages,
-the back arrow names the previous screen. Press **Esc** or **Backspace**
+the back arrow takes you to the previous screen. In a narrow panel the
+header shows the filename. Hover for the full path. **←** and **→** in the
+file strip replace the Prev and Next labels. Press **Esc** or **Backspace**
 to return directly, or **k** above the first row or **gg** to select the
 arrow, then **Enter** to return.
 
