@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as panel from "../defaults/addons/nix-browser/panel.ts";
+import { keyLabel, keyName } from "../defaults/addons/nix-whistle/keynames.ts";
 
 const size = { width: 400, height: 500 };
 const click = { local_position: { x: 30, y: 25 }, bounds: size, modifiers: {}, click_count: 1 };
@@ -94,7 +95,15 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
   const stack = { type: "stack", active: "browser", children: [{ id: "files", type: "block" }, browser] };
   const root = { hidden: false, children: [stack] };
   const space = { active: true, id: "s", machine: null as string | null };
-  const host = { checking: false, visible: true, platform, focus: "", back: 0, typing: false };
+  const host = {
+    checking: false,
+    visible: true,
+    platform,
+    focus: "",
+    back: 0,
+    typing: false,
+    browser: undefined as Record<string, string[]> | undefined,
+  };
   const focused = { pane: "p", shown: null as string | null };
   const handoffs: unknown[] = [];
   const native: unknown[][] = [];
@@ -133,6 +142,8 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
   );
   const globals = {
     ...panel,
+    keyName,
+    keyLabel,
     localStorage: {
       getItem: (key: string) => storage.get(key),
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -188,7 +199,14 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     layout: () => root,
     spaces: () => [space],
     shared: (key: string) =>
-      key === "layout" ? "main" : { field: "browser", mode: "whistle", utilityInput: host.typing ? "browser" : null },
+      key === "layout"
+        ? "main"
+        : {
+            field: "browser",
+            mode: "whistle",
+            desktop: { browser: host.browser },
+            utilityInput: host.typing ? "browser" : null,
+          },
     appHome: () => "/synthetic",
     exec: (...args: unknown[]) => {
       calls.push(args);
@@ -478,7 +496,7 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   const session = h.view.session;
   h.view.key(key, h.cx, false);
   h.focused.shown = "machine/helper";
-  h.view.key({ keystroke: "ctrl-space" }, h.cx, false);
+  h.view.key({ key: "space", modifiers: { control: true }, keystroke: "ctrl-space" }, h.cx, false);
   expect(h.handoffs).toEqual([["terminal.show", { pane: "p", terminal: "machine/helper" }]]);
   expect(session.events).toHaveLength(1);
   expect(session.events[0].data.text).toBe("j");
@@ -509,6 +527,36 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   expect(second.dir).not.toBe(session.dir);
   await h.view.close();
   expect(h.writes.at(-1)).toEqual([`${second.dir}/stop`, "1"]);
+});
+
+test("Preview follows the live browser map without eating page keys or repeating actions", async () => {
+  const h = harness();
+  h.view.open(h.cx);
+  await Bun.sleep(0);
+  const session = h.view.session;
+  const press = (key: string, up = false, held = false) => h.view.key({ key, modifiers: {}, is_held: held }, h.cx, up);
+  h.host.browser = { address: ["f6"], leave: ["f7"], reload: ["f8", "f9"], back: ["f10"], forward: ["f11"] };
+  press("f8");
+  press("f8", true);
+  press("f8", false, true);
+  press("f9");
+  press("f10");
+  press("f11");
+  expect(session.events.map((event) => event.action)).toEqual(["reload", "reload", "back", "forward"]);
+  press("escape"); // disabled by the user
+  press("enter");
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  expect(session.events.slice(-2).map((event) => event.data.key)).toEqual(["Escape", "Enter"]);
+  press("f6");
+  expect(h.host.focus).toBe("address");
+  h.view.focusPage();
+  press("f7");
+  expect(h.host).toMatchObject({ focus: "pane", typing: false });
+  h.host.browser = { cancel: ["f5"] };
+  h.view.focusPage();
+  press("f5");
+  expect(h.host).toMatchObject({ focus: "pane", typing: false });
+  await h.view.close();
 });
 
 test("missing local runtime is actionable and does not retry", async () => {

@@ -357,7 +357,9 @@ Review. On a divider the same default starts Resize.
 The Linux [browser toolbar](browser.md#controls) reads `browser` keys
 live. It also follows `desktop.whistle`, `dialog.cancel` and the submit
 keys for `widgets.input`. Use a function key or a modified shortcut to keep
-ordinary typing available to the page.
+ordinary typing available to the page. In a Linux Preview, use the same
+shortcuts for address, reload, back, forward and returning to Whistle.
+Find and close apply to the persistent browser.
 
 The [complete Linux JSON file](keybindings.json) is a copyable
 reference. It includes the native controls under `widgets`. To select all

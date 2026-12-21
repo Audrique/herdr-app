@@ -11,7 +11,8 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type','text/html')
         self.end_headers()
-        if self.path == '/?name=hjklx': Path('submitted').touch()
+        if self.path == '/remapped?name=hjklx': Path('submitted').touch()
+        if self.path == '/remapped': Path('edited').touch()
         self.wfile.write(b'''<body style="background:#bddaff"><form><input name=name style="width:90%;height:80px"></form>Local preview</body>''')
     def log_message(self, *args): pass
 httpd = HTTPServer(('127.0.0.1', 0), Fixture)
@@ -77,12 +78,31 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   await painted
   await typing
   await browser_pixel browser-page bddaff
-  key ctrl+space
+  # The preview is already interactive. Remap its keys in place, then
+  # navigate via the address bar and submit a form on the synthetic page.
+  cat >"$HERDR_APP_HOME/keybindings.toml" <<'TOML'
+[browser]
+address = ["f6"]
+[desktop]
+whistle = ["ctrl-g"]
+[dialog]
+cancel = ["f5"]
+TOML
+  await shared_state '.whistle.desktop.browser | .address == ["f6"] and .leave == ["ctrl-g"] and .cancel == ["f5"]'
+  key F6 ctrl+a
+  text "127.0.0.1:$port/remapped"
+  shot browser-edited
+  key Return
+  await test -f edited
+  await typing
+  key ctrl+g
   await normal
   key k j Return
   await typing
-  key Escape
+  key F5
   await normal
+  unlink "$HERDR_APP_HOME/keybindings.toml"
+  await shared_state '.whistle.desktop.browser | .address == ["ctrl-l"] and .leave == ["ctrl-space"]'
   click 1000 135
   await typing
   text hjklx

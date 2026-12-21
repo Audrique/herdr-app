@@ -273,6 +273,7 @@ those files or the generated guide. The app rewrites them on start.
   no arguments. Control requests cannot invoke it directly. The native page, address
   and form contents aren't in `shot`, `ls` or `status`. Never inspect a
   profile, automate login or try to capture its contents by another route.
+  Preview on Linux shares the browser address, reload and history keys.
   Linux also supports public sites and isolated loopback previews. Don't
   enter credentials in previews. The optional `browser_use_chrome` field in
   `settings.json` uses a real profile. Leave connection requests and browser-wide
