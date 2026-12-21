@@ -79,7 +79,7 @@ PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
   # Entering the panel and backing out must not run a GitHub command.
-  click 895 27 # PRs, before Browser
+  click 818 27 # PRs, first of five utilities at the fixture's 1280px width
   field panel
   key Return
   field prs
