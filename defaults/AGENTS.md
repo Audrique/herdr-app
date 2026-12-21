@@ -310,7 +310,9 @@ merge queue. Check the target branch and every listed PR before confirming.
 A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
-Pan code with `h/l`. Line numbers stay in place.
+In a diff, click a file in the list above the code or press `f`, move with
+`j/k` and press Enter. Esc cancels browsing. Use `{` and `}` to jump between
+hunks. Pan code with `h/l`. Line numbers stay in place.
 On nested pages the arrow names the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
 Press `i` on a PR or diff line to draft locally. For a line range, press

@@ -185,13 +185,22 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   assert.equal(move("utilities", "j"), "panel");
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
-  const review = ["V", "C", "c", "[", "]", "r", "backspace"];
+  const review = ["V", "C", "c", "[", "]", "{", "}", "f", "r", "backspace"];
   assert.deepEqual(
     runs(child, review, { layout }).map((e) => e.run),
     child === "prs"
-      ? ["visual", "comment", "comment", "previous-file", "next-file", "review", "back"].map(
-          (key) => `prs.keynav-${key}`,
-        )
+      ? [
+          "visual",
+          "comment",
+          "comment",
+          "previous-file",
+          "next-file",
+          "previous-hunk",
+          "next-hunk",
+          "browse-files",
+          "review",
+          "back",
+        ].map((key) => `prs.keynav-${key}`)
       : [],
   );
   assert.deepEqual(runs("panel", review, { layout }), []);

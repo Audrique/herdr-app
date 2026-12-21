@@ -194,6 +194,26 @@ PY
   click 1000 315
   sleep .3
   await outlined patch 705 749 200
+  # The file chooser lives above the patch. Test real punctuation routing,
+  # keyboard and pointer selection, then return to the original code line.
+  file_changed() {
+    local changed
+    shot "$1"
+    changed=$(magick "$evidence/patch.png" "$evidence/$1.png" -crop 135x24+1000+51 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == first-file || $1 == clicked-file ]]; then (( changed == 0 )); else (( changed > 100 )); fi
+  }
+  key bracketright
+  await file_changed next-file
+  key bracketleft
+  await file_changed first-file
+  key f shift+g
+  await outlined file-picker 145 200 200
+  key Return
+  await file_changed picked-file
+  click 1000 123
+  await file_changed clicked-file
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
   key k k
   await outlined patch-back 46 80 20
   key Return
@@ -442,7 +462,7 @@ color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].remov
 back = subprocess.check_output(["magick", str(Path(sys.argv[1]) / "patch-back.png"), "-depth", "8", "rgb:-"])
 assert any(color * 10 in back[(1280*y+905)*3:(1280*y+940)*3] for y in range(46, 80)), "Back isn't outlined"
 for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 85, 155), ("prs", 85, 155),
-                     ("patch", 590, 650), ("draft", 0, 0)]:
+                     ("patch", 525, 565), ("draft", 0, 0)]:
     rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
     edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
     if name == "draft":

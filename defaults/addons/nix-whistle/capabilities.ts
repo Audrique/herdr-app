@@ -39,6 +39,9 @@ const reviewKeys: Record<string, string> = {
   c: "comment",
   "[": "previous-file",
   "]": "next-file",
+  "{": "previous-hunk",
+  "}": "next-hunk",
+  f: "browse-files",
   r: "review",
   backspace: "back",
 };
