@@ -1165,6 +1165,13 @@ function key(model: Model, world: World, name: string): Step {
       return held(sequenceEnd(ready, ENDED_BY.left), world, []);
   }
   // Configured bindings, keynav declarations and group sequences win.
+  // An active utility can use a shipped default such as r (no divider
+  // inside the panel). Keep personal mappings and explicit unbinds intact.
+  if (world.sticky && field?.utility && !ready.sequence && (!act || act.run?.source === DEFAULTS)) {
+    const shortcuts = capabilities(targetKind(field)).shortcuts;
+    if (shortcuts && Object.hasOwn(shortcuts, name) && !ready.config.disabledActions.includes(name))
+      return toField(ready, world, field, shortcuts[name]);
+  }
   if (
     !act &&
     world.sticky &&

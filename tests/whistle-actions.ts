@@ -185,6 +185,23 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   assert.equal(move("utilities", "j"), "panel");
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
+  const review = ["[", "]", "backspace"];
+  assert.deepEqual(
+    runs(child, review, { layout }).map((e) => e.run),
+    child === "prs" ? ["previous-file", "next-file", "back"].map((key) => `prs.keynav-${key}`) : [],
+  );
+  assert.deepEqual(runs("panel", review, { layout }), []);
+  if (child === "prs") {
+    for (const key of review) {
+      const bindings = (action: unknown) => ({
+        layout,
+        configFiles: { defaults, user: JSON.stringify({ map: { [key]: action } }) },
+      });
+      assert.deepEqual(runs(child, [key], bindings(null)), []);
+      assert.deepEqual(runs(child, [key], bindings(["Help", "app.help"])), [{ run: "app.help", args: {} }]);
+      assert.deepEqual(runs(child, [key], { layout }, { utilityInput: child }), []);
+    }
+  }
   for (const field of ["panel", child]) {
     assert.deepEqual(runs(field, "x", { layout }), [{ run: `sheet-tabs.close-utility:${child}:s`, args: {} }]);
     assert.deepEqual(runs(field, "x", { layout, configFiles: { defaults, user: '{"map":{"x":null}}' } }), []);
