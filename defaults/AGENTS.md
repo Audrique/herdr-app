@@ -48,6 +48,10 @@ for `search`, clipboard and word movement. Desktop preserves personal
 The `dialog` section covers popups, including `edit`, `pick`, `cancel`,
 `next`, `previous`, Help's `filter`, the picker's `close-tab` and
 `agent-1` through `agent-9` in the New menu.
+Native controls have their own `widgets` section. For example,
+`widgets.input.submit` acts on a focused text field and `dialog.pick`
+activates the highlighted Whistle control. Keep plain text available
+when editing shortcuts in `widgets.input`.
 Look up both strokes of a menu. For example, `normal.menu-utilities`
 and `utilities.prs` give the shortcut for PRs. In a diff,
 `{"review":{"next-file":["."]}}` replaces `]` with `.`.

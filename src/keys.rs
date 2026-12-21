@@ -17,6 +17,7 @@
 
 mod client;
 mod dialog;
+mod widgets;
 
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use herdr_shell::action::ShellAction;
@@ -285,6 +286,9 @@ pub fn load(cx: &mut App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, 
         .map_err(|error| format!("keybindings.json: {error}"))?;
     let mut listing = describe(sections);
     dialog.describe(&mut listing);
+    widgets::KitKeys::get(cx)
+        .apply(&client.widgets, os, &mut listing)
+        .map_err(|error| format!("keybindings.json: {error}"))?;
     cx.set_global(dialog);
     *ACTIVE.write().unwrap() = Some(listing);
     Ok(loaded)
@@ -381,18 +385,9 @@ fn bindings(sections: &Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
     }
 }
 
-/// The UI kit's own keys (text editing in inputs, lists): bound at its init,
-/// kept across every reload of keys.json.
-struct KitKeys(Vec<KeyBinding>);
-impl gpui::Global for KitKeys {}
-
 /// Restores kit bindings, installs user bindings, then adds modal controls.
 pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
-    if !cx.has_global::<KitKeys>() {
-        let kit = cx.key_bindings().borrow().bindings().cloned().collect();
-        cx.set_global(KitKeys(kit));
-    }
-    let kit = cx.global::<KitKeys>().0.clone();
+    let kit = widgets::KitKeys::get(cx).active();
     cx.clear_key_bindings();
     cx.bind_keys(kit);
     cx.bind_keys(bindings);

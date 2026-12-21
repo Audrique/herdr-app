@@ -220,6 +220,9 @@ those files or the generated guide. The app rewrites them on start.
   before using native shortcuts. The `dialog` section covers popup
   navigation, Help filtering, the picker’s close-tab chord and the
   New menu’s numbered agents. Check `keys.error` for rejected edits.
+  Look under `widgets.input` for editing shortcuts, including `select-all`,
+  `submit` and `shift-submit`. Each native control has a separate scope.
+  The guide groups these by control and labels text editing as TYPE.
 - In the main Whistle view, press `?` or click **? Shortcuts** in the
   bottom bar for the current view's shortcuts. A PR diff shows hunk
   navigation when there are several hunks and comment keys on code lines.

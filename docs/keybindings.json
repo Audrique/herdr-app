@@ -1,0 +1,266 @@
+{
+  "desktop": {
+    "whistle": ["ctrl-space"],
+    "undo": ["ctrl-z"],
+    "history": ["ctrl-shift-z"]
+  },
+  "terminal": {
+    "copy": ["ctrl-shift-c", "ctrl-insert"],
+    "paste": ["ctrl-shift-v", "shift-insert"],
+    "paste-image": ["ctrl-v"],
+    "search": ["ctrl-shift-f"],
+    "word-left": ["ctrl-left"],
+    "word-right": ["ctrl-right"],
+    "delete-word": ["ctrl-backspace"],
+    "select-all": [],
+    "line-start": [],
+    "line-end": [],
+    "delete-to-start": []
+  },
+  "movement": {
+    "field-left": ["ctrl-h"],
+    "field-down": ["ctrl-j"],
+    "field-up": ["ctrl-k"],
+    "field-right": ["ctrl-l"],
+    "left": ["h", "left"],
+    "down": ["j", "down"],
+    "up": ["k", "up"],
+    "right": ["l", "right"],
+    "pick": ["enter"],
+    "type": ["i"],
+    "cancel": ["escape", "ctrl-["]
+  },
+  "normal": {
+    "picker": [":"],
+    "focus-spaces": ["s"],
+    "focus-tabs": ["t"],
+    "focus-panes": ["p"],
+    "focus-agents": ["a"],
+    "focus-utilities": ["u"],
+    "menu-spaces": ["S"],
+    "menu-tabs": ["T"],
+    "menu-panes": ["P"],
+    "menu-agents": ["A"],
+    "menu-utilities": ["U"],
+    "page-up": ["ctrl-u"],
+    "page-down": ["ctrl-d"],
+    "first": ["g"],
+    "last": ["G"],
+    "row-start": ["0", "^"],
+    "row-end": ["$"],
+    "resize": ["r"]
+  },
+  "resize": {
+    "left": ["h"],
+    "down": ["j"],
+    "up": ["k"],
+    "right": ["l"]
+  },
+  "spaces": {
+    "create": ["n"],
+    "edit": ["e"],
+    "rename-session": ["r"],
+    "remove": ["x"]
+  },
+  "tabs": {
+    "create": ["n"],
+    "close": ["x"],
+    "rename": ["r"]
+  },
+  "panes": {
+    "split-right": ["v"],
+    "split-down": ["s"],
+    "close": ["x"],
+    "rename": ["r"],
+    "zoom": ["z"],
+    "swap-left": ["H"],
+    "swap-down": ["J"],
+    "swap-up": ["K"],
+    "swap-right": ["L"]
+  },
+  "agents": {
+    "create": ["n"],
+    "close": ["x"],
+    "rename": ["r"]
+  },
+  "utilities": {
+    "prs": ["p"],
+    "browser": ["b"],
+    "tasks": ["t"],
+    "automations": ["a"],
+    "artifacts": ["r"]
+  },
+  "actions": {
+    "guide": ["?"],
+    "create": ["n"],
+    "close": ["x"],
+    "rename": [],
+    "edit": ["e", "E"],
+    "visual": ["v", "V"],
+    "skip": ["space"],
+    "fold": ["tab"],
+    "expand": ["shift-tab"]
+  },
+  "review": {
+    "comment": ["c", "C"],
+    "previous-file": ["["],
+    "next-file": ["]"],
+    "previous-hunk": ["{"],
+    "next-hunk": ["}"],
+    "browse-files": ["f"],
+    "merge-options": ["m"],
+    "review": ["r"],
+    "back": ["backspace"]
+  },
+  "dialog": {
+    "left": ["h", "left"],
+    "down": ["j", "down"],
+    "up": ["k", "up"],
+    "right": ["l", "right"],
+    "first": ["g"],
+    "last": ["G"],
+    "row-start": ["0", "^"],
+    "row-end": ["$"],
+    "page-up": ["pageup"],
+    "page-down": ["pagedown"],
+    "edit": ["i"],
+    "pick": ["enter"],
+    "cancel": ["escape"],
+    "next": ["tab"],
+    "previous": ["shift-tab"],
+    "filter": ["/"],
+    "close-tab": ["ctrl-d"],
+    "agent-1": ["1"],
+    "agent-2": ["2"],
+    "agent-3": ["3"],
+    "agent-4": ["4"],
+    "agent-5": ["5"],
+    "agent-6": ["6"],
+    "agent-7": ["7"],
+    "agent-8": ["8"],
+    "agent-9": ["9"]
+  },
+  "widgets": {
+    "input": {
+      "backspace": ["backspace", "shift-backspace"],
+      "delete": ["delete", "shift-delete"],
+      "delete-to-previous-word-start": ["ctrl-backspace"],
+      "delete-to-next-word-end": ["ctrl-delete"],
+      "submit": ["enter"],
+      "shift-submit": ["shift-enter"],
+      "secondary-submit": ["ctrl-enter"],
+      "escape": ["escape"],
+      "move-up": ["up"],
+      "move-down": ["down"],
+      "move-left": ["left"],
+      "move-right": ["right"],
+      "move-page-up": ["pageup"],
+      "move-page-down": ["pagedown"],
+      "indent-inline": ["tab"],
+      "outdent-inline": ["shift-tab"],
+      "indent": ["ctrl-]"],
+      "outdent": ["ctrl-["],
+      "select-left": ["shift-left"],
+      "select-right": ["shift-right"],
+      "select-up": ["shift-up"],
+      "select-down": ["shift-down"],
+      "add-cursor-above": ["alt-shift-up"],
+      "add-cursor-below": ["alt-shift-down"],
+      "move-home": ["home"],
+      "move-end": ["end"],
+      "move-to-start": ["ctrl-home"],
+      "move-to-end": ["ctrl-end"],
+      "select-to-start": ["ctrl-shift-home"],
+      "select-to-end": ["ctrl-shift-end"],
+      "select-to-start-of-line": ["shift-home"],
+      "select-to-end-of-line": ["shift-end"],
+      "select-to-previous-word-start": ["alt-shift-left", "ctrl-shift-left"],
+      "select-to-next-word-end": ["alt-shift-right", "ctrl-shift-right"],
+      "select-all": ["ctrl-a"],
+      "copy": ["ctrl-c"],
+      "cut": ["ctrl-x"],
+      "paste": ["ctrl-v"],
+      "move-to-previous-word": ["ctrl-left"],
+      "move-to-next-word": ["ctrl-right"],
+      "undo": ["ctrl-z"],
+      "redo": ["ctrl-y"],
+      "toggle-code-actions": ["ctrl-."],
+      "search": ["ctrl-f"],
+      "replace": ["ctrl-h"]
+    },
+    "color-picker": {
+      "confirm": ["enter"],
+      "cancel": ["escape"]
+    },
+    "combobox": {
+      "select-up": ["up"],
+      "select-down": ["down"],
+      "confirm": ["enter"],
+      "secondary-confirm": ["ctrl-enter"],
+      "cancel": ["escape"]
+    },
+    "dialog": {
+      "cancel": ["escape"],
+      "confirm": ["enter"]
+    },
+    "grid-layout": {
+      "move-left": ["left"],
+      "move-right": ["right"],
+      "move-up": ["up"],
+      "move-down": ["down"],
+      "shrink-width": ["shift-left"],
+      "grow-width": ["shift-right"],
+      "shrink-height": ["shift-up"],
+      "grow-height": ["shift-down"],
+      "select-next-item": ["tab"],
+      "select-previous-item": ["shift-tab"],
+      "cancel": ["escape"]
+    },
+    "number-input": {
+      "increment": ["up"],
+      "decrement": ["down"]
+    },
+    "popover": {
+      "cancel": ["escape"],
+      "confirm": ["enter", "space"]
+    },
+    "popover-content": {
+      "cancel": ["escape"]
+    },
+    "root": {
+      "tab": ["tab"],
+      "tab-prev": ["shift-tab"],
+      "copy": ["ctrl-c"]
+    },
+    "select": {
+      "open": ["space"],
+      "select-up": ["up"],
+      "select-down": ["down"],
+      "confirm": ["enter"],
+      "secondary-confirm": ["ctrl-enter"],
+      "cancel": ["escape"]
+    },
+    "sheet": {
+      "cancel": ["escape"]
+    },
+    "text-view": {
+      "copy": ["ctrl-c"],
+      "select-all": ["ctrl-a"]
+    },
+    "time-field": {
+      "increment": ["up"],
+      "decrement": ["down"],
+      "select-left": ["left"],
+      "select-right": ["right"],
+      "select-next-column": ["tab"],
+      "select-prev-column": ["shift-tab"],
+      "delete": ["backspace", "delete"]
+    },
+    "tree": {
+      "select-up": ["up"],
+      "select-down": ["down"],
+      "select-left": ["left"],
+      "select-right": ["right"]
+    }
+  }
+}
