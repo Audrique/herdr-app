@@ -75,10 +75,16 @@ impl Session {
                     .text_color(c("muted"))
                     .border_t_1()
                     .border_color(c("border"))
-                    .child("Herdr profile · Ctrl+Space to leave")
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child("Herdr profile · Ctrl+Space to leave"),
+                    )
                     .child(
                         div()
                             .id("browser-done")
+                            .flex_none()
                             .cursor_pointer()
                             .px(settings::z(8.))
                             .py(settings::z(3.))

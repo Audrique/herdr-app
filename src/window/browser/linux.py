@@ -142,6 +142,10 @@ class Browser:
         self.bar = Gtk.Box(spacing=2)
         self.bar.set_name("bar")
         self.body.pack_start(self.bar, False, False, 0)
+        self.compact_controls = Gtk.Box(spacing=2)
+        self.compact_controls.set_name("bar")
+        self.compact_controls.set_homogeneous(True)
+        self.body.pack_start(self.compact_controls, False, False, 0)
         self.back = self.button(self.bar, "←", "Back · Alt+Left", lambda: self.web.go_back())
         self.forward = self.button(self.bar, "→", "Forward · Alt+Right", lambda: self.web.go_forward())
         self.reload = self.button(self.bar, "↻", "Reload · Ctrl+R", self.reload_or_stop)
@@ -156,7 +160,7 @@ class Browser:
         self.open = self.button(self.bar, "", "Open in " + self.external[0], self.handoff)
         self.open.set_image(Gtk.Image.new_from_icon_name("window-new-symbolic", Gtk.IconSize.MENU))
         self.open.set_always_show_image(True)
-        self.button(self.bar, "⋯", "Clear browsing data", self.confirm_clear)
+        self.more = self.button(self.bar, "⋯", "Clear browsing data", self.confirm_clear)
         self.notice = Gtk.Box(spacing=4)
         self.notice.set_name("notice")
         self.body.pack_start(self.notice, False, False, 0)
@@ -190,6 +194,7 @@ class Browser:
         self.stack.add_named(start, "start")
         self.new_page()
         self.body.show_all()
+        self.compact_controls.hide()
         self.notice.hide()
         self.find.hide()
         self.stack.set_visible_child_name("start")
@@ -279,6 +284,20 @@ class Browser:
             self.display.sync()
             self.focused()
 
+    def layout_toolbar(self, width):
+        # Move the controls, never the active editor. A narrow pane still
+        # needs enough room to check the host before entering credentials.
+        compact = width < 310
+        if compact == self.compact_controls.get_visible():
+            return
+        target = self.compact_controls if compact else self.bar
+        for button in (self.back, self.forward, self.reload, self.open, self.more):
+            button.get_parent().remove(button)
+            target.pack_start(button, compact, True, 0)
+        if not compact:
+            self.bar.reorder_child(self.address, 3)
+        self.compact_controls.set_visible(compact)
+
     def control(self, fd, condition, *_):
         chunk = os.read(fd, 4096)
         if not chunk:
@@ -298,6 +317,13 @@ class Browser:
                 self.window.hide()
             else:
                 x, y, width, height = map(int, line.split())
+                # GTK may ask for more space than the slot (e.g. a wrapped
+                # notice under a large system font). Clip the child itself.
+                if self.display.has_extension("SHAPE"):
+                    self.child.shape_rectangles(
+                        shape.SO.Set, shape.SK.Bounding, X.Unsorted, 0, 0, [(0, 0, width, height)]
+                    )
+                self.layout_toolbar(width)
                 self.window.resize(width, height)
                 self.window.show()
                 self.window.get_display().sync()
@@ -551,6 +577,7 @@ if __name__ == "__main__":
         os.dup2(null.fileno(), 1)
     try:
         from Xlib import X, display
+        from Xlib.ext import shape
         import gi
         gi.require_version("Gtk", "3.0")
         gi.require_version("Gdk", "3.0")

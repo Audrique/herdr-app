@@ -30,8 +30,8 @@ start Desktop with `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET herdr-app`
 to select X11. A native Wayland parent cannot host the X11 child.
 
 On **NixOS**, build the optional runtime from this checkout and make
-`herdr-webkit-python` visible on the PATH that launches Desktop. For
-example, with Desktop already installed:
+`herdr-webkit-python` visible on the PATH that launches Desktop. With
+Desktop already installed, you can try the runtime from the checkout.
 
 ```sh
 nix build .#browser-runtime
@@ -54,7 +54,7 @@ and the WebKit sandbox available. Resolve sandbox startup errors before
 using the browser. Do not disable sandboxing.
 
 On other Linux distributions, install the equivalent packages for the
-`python3` on Desktop's PATH. For example, on Debian:
+`python3` on Desktop's PATH. On Debian, use the system packages.
 
 ```sh
 sudo apt install python3-gi python3-xlib gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
@@ -87,6 +87,8 @@ verified on a Mac. Windows has no persistent browser in this version.
 Click the page or press **i** or **Enter** in Browser navigation to focus
 it again. If the OS reserves Ctrl+Space, click outside the browser.
 Hiding the panel or switching spaces closes the page.
+On narrow panels, the toolbar moves under the address. Enlarge the
+panel if it is too small to display the browser.
 
 Use **⋯** then **Clear** to remove site data from this Herdr profile,
 including cookies, cache and local storage. Wait for confirmation. This

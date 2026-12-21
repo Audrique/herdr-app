@@ -129,23 +129,33 @@ API_AVAILABLE(macos(14.0))
 - (void)layout {
     [super layout];
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
-    self.back.frame = NSMakeRect(4, 6, 26, 28);
-    self.forward.frame = NSMakeRect(30, 6, 26, 28);
-    self.reload.frame = NSMakeRect(56, 6, 26, 28);
-    self.address.frame = NSMakeRect(84, 8, MAX(1, width - 146), 24);
-    self.external.frame = NSMakeRect(width - 58, 6, 26, 28);
-    self.more.frame = NSMakeRect(width - 32, 6, 26, 28);
-    CGFloat top = 42;
+    BOOL compact = width < 310;
+    if (compact) {
+        self.address.frame = NSMakeRect(8, 8, MAX(1, width - 16), 24);
+        CGFloat step = width / 5;
+        NSUInteger index = 0;
+        for (NSButton *button in @[self.back, self.forward, self.reload, self.external, self.more])
+            button.frame = NSMakeRect(step * index++, 38, step, 28);
+    } else {
+        self.back.frame = NSMakeRect(4, 6, 26, 28);
+        self.forward.frame = NSMakeRect(30, 6, 26, 28);
+        self.reload.frame = NSMakeRect(56, 6, 26, 28);
+        self.address.frame = NSMakeRect(84, 8, width - 146, 24);
+        self.external.frame = NSMakeRect(width - 58, 6, 26, 28);
+        self.more.frame = NSMakeRect(width - 32, 6, 26, 28);
+    }
+    CGFloat top = compact ? 72 : 42;
+    self.dismiss.frame = NSMakeRect(width - 32, top, 26, 28);
     if (!self.notice.hidden) {
-        self.notice.frame = NSMakeRect(10, top, MAX(1, width - (self.confirm.hidden ? 44 : 104)), 44);
+        CGFloat lines = compact ? 64 : 44;
+        self.notice.frame = NSMakeRect(10, top, MAX(1, width - (self.confirm.hidden ? 44 : 104)), lines);
         self.confirm.frame = NSMakeRect(width - 88, top, 54, 28);
-        top += 46;
+        top += lines + 2;
     }
     if (!self.search.hidden) {
         self.search.frame = NSMakeRect(8, top, MAX(1, width - 44), 24);
         top += 30;
     }
-    self.dismiss.frame = NSMakeRect(width - 32, 42, 26, 28);
     self.welcome.frame = NSMakeRect(24, MAX(top, (height - 110) / 2), MAX(1, width - 48), 144);
     self.web.frame = NSMakeRect(0, top, width, MAX(1, height - top));
 }

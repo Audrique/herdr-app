@@ -16,12 +16,23 @@ class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         session = "fixture=alive" in self.headers.get("Cookie", "")
         if self.path == "/":
-            self.page("""<body style="background:#bddaff">
+            self.page("""<body>
                 <form method=post><input type=password name=field autofocus style="width:90%;height:100px"></form>
-                <script>localStorage.setItem('test','saved')</script></body>""", cookie=True)
+                <script>
+                  localStorage.setItem('test', 'saved')
+                  function markFocus() {
+                    const ready = document.hasFocus() && document.activeElement === document.querySelector('input')
+                    document.body.style.background = ready ? '#bddaff' : '#dbd8ee'
+                  }
+                  for (const event of ['focus', 'blur', 'focusin', 'focusout'])
+                    addEventListener(event, markFocus)
+                  markFocus()
+                </script></body>""", cookie=True)
         elif self.path == "/next" and session:
             self.page("""<body style="background:#bddac0">Welcome back
                 <script>if(localStorage.getItem('test')==='saved') fetch('/restored')</script></body>""")
+        elif self.path == "/navigation":
+            self.page('<body style="background:#d9d4f5">Navigate back</body>')
         elif self.path == "/after" and not session:
             self.page("""<script>if(localStorage.getItem('test')===null) fetch('/cleared')</script>""")
         else:

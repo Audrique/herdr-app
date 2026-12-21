@@ -28,11 +28,12 @@ test_native_browser() {
   # Moving focus while WebKit is processing the modifier event can
   # swallow the first character after leaving Find.
   input native-key ctrl+f
-  input native-pixel 180 75 292b30
+  input native-pixel 180 360 dbd8ee
   input native-text test
   input native-key Escape
   input native-pixel 180 75 ffffff
   input native-click 120 90
+  input native-pixel 180 360 bddaff
   input native-text syntheticzebralemon
   input native-key Return
   await test -f submitted
@@ -66,6 +67,20 @@ test_native_browser() {
   input native-key Return
   await test -f restored
   input native-pixel 180 360 bddac0
+  input native-key ctrl+l
+  input native-text "$url/navigation"
+  input native-key Return
+  input native-pixel 180 360 d9d4f5
+  input native-key alt+Left
+  input native-pixel 180 360 bddac0
+  input native-key alt+Right
+  input native-pixel 180 360 d9d4f5
+  input native-key alt+Left
+  input native-pixel 180 360 bddac0
+  # A cancelled address edit cannot redirect the external handoff.
+  input native-key ctrl+l
+  input native-text "$url/edit"
+  input native-key Escape
   input native-click -50 20
   await test -s "$root/external"
   [[ $(<"$root/external") == "$url/next" ]]
@@ -73,6 +88,9 @@ test_native_browser() {
   input native-click -20 20
   input native-click -65 65
   input native-pixel 180 360 17191d
+  # The page disappears before WebKit finishes the asynchronous removal.
+  # Wait for the focused address outline after controls are enabled again.
+  input native-pixel 125 6 96b2d7
   input native-key ctrl+l
   input native-text "$url/after"
   input native-key Return

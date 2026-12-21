@@ -240,9 +240,9 @@ those files or the generated guide. The app rewrites them on start.
   and form contents aren't in `shot`, `ls` or `status`. Never inspect a
   profile, automate login or try to capture its contents by another route.
   Linux also supports public sites and isolated loopback previews. Don't
-  enter credentials in previews. The
-  optional `browser_use_chrome` field in `settings.json` uses a real profile. Leave connection
-  requests and browser-wide approval to the person at the keyboard.
+  enter credentials in previews. The optional `browser_use_chrome` field in
+  `settings.json` uses a real profile. Leave connection requests and browser-wide
+  approval to the person at the keyboard.
 - `U t` opens Scheduled Tasks. `U a` opens the same schedules and PR
   automations. Enabled rules launch local agents while `main` is open,
   even with the panel closed. Pause a rule to stop future launches. Runs

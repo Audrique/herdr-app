@@ -24,7 +24,7 @@ impl Rect {
         let y = (f32::from(b.top()) * scale).ceil() as i32;
         let width = (f32::from(b.right()) * scale).floor() as i32 - x;
         let height = (f32::from(b.bottom()) * scale).floor() as i32 - y;
-        (width >= 200 && height >= 100).then_some(Self(x, y, width, height))
+        (width >= 200 && height >= 160).then_some(Self(x, y, width, height))
     }
 }
 
@@ -167,6 +167,8 @@ impl Host {
         let host = self.clone();
         let placeholder = if covered {
             "Browser hidden while a dialog is open"
+        } else if self.last.borrow().is_none() {
+            "Enlarge the panel if the browser doesn’t appear"
         } else {
             "Page hidden from Herdr snapshots"
         };
@@ -211,5 +213,9 @@ mod tests {
         let mask = Bounds::new(point(px(0.), px(30.)), size(px(400.3), px(260.)));
         assert_eq!(Rect::clipped(b, mask, 1.5), Some(Rect(16, 45, 584, 390)));
         assert_eq!(Rect::clipped(b, Bounds::default(), 1.), None);
+        for (width, height) in [(199., 300.), (250., 159.)] {
+            let small = Bounds::new(point(px(0.), px(0.)), size(px(width), px(height)));
+            assert_eq!(Rect::clipped(small, small, 1.), None);
+        }
     }
 }
