@@ -16,6 +16,7 @@ interface PageState {
   note?: string;
   loading?: boolean;
   refreshing?: boolean;
+  recent?: boolean;
   posting?: boolean;
   reports?: string;
   nextRefresh?: number;
@@ -97,7 +98,7 @@ import {
 } from "herdr";
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
-import { ReviewCache } from "./cache.js";
+import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
@@ -198,6 +199,7 @@ function stackCount({ layers, size }: Stack, noun: string) {
 
 export default class PullRequests extends View {
   cache = new ReviewCache();
+  lists = new ListCache();
   declare nav: Utility;
   declare sending: Set<string>;
   declare page: Page | null;
@@ -350,7 +352,7 @@ export default class PullRequests extends View {
   }
 
   // A hidden utility can stay mounted without another render. Retire even
-  // idle visits so reopening the same checkout always starts a fresh read.
+  // idle visits so reopening always starts with checkout discovery.
   tick(cx: Context) {
     const page = this.page;
     if (!page) return;
@@ -409,20 +411,41 @@ export default class PullRequests extends View {
       const reports = reported(context()!.space, panes(), terminals(), repo);
       review.associate(reports);
       page.reports = JSON.stringify([...reports]);
+      const signature = () =>
+        JSON.stringify([
+          visit.key,
+          repo,
+          branch,
+          visit.space.status,
+          page.reports,
+          review.rows([]).map(({ number }) => number),
+        ]);
+      const recent = previous.kind === "ready" && this.lists.resume(signature());
+      if (recent) {
+        this.pulls = recent.pulls;
+        if (Date.now() < recent.expires) {
+          page.nextRefresh = recent.expires;
+          page.recent = true;
+          return;
+        }
+      }
+      this.lists.clear();
       page.loading = false;
       page.refreshing = true;
       task.notify();
 
       const api = github(run, repo);
       const cached = new Map(this.pulls.map((pr) => [pr.number, pr]));
+      let updated = false;
       try {
         const open = await api.openPulls();
         if (!active()) return;
         review.associate(checkoutPulls(branch, open, repo), "Checkout");
         this.pulls = open;
+        updated = true;
       } catch (error) {
         if (!active()) return;
-        page.note = `Cannot update open PRs. Check gh auth status. ${error}`;
+        page.note = `${this.pulls.length ? "Showing previous results. " : ""}Cannot update open PRs. Check gh auth status. ${error}`;
       }
       const linked = review.rows(this.pulls);
       const pending: number[] = [];
@@ -430,14 +453,10 @@ export default class PullRequests extends View {
         const old = cached.get(number);
         // Keep native stack metadata and avoid fetching every historical
         // PR on each poll. An open PR disappearing needs its final state.
-        if (
-          automatic &&
-          old &&
-          (pr ? pr.updatedAt && old.updatedAt === pr.updatedAt && old.state === "OPEN" : old.state !== "OPEN")
-        ) {
-          this.remember(old);
+        if ((automatic || recent) && updated && old && this.lists.reusable(old, pr)) {
+          this.remember(old, false);
         } else {
-          if (!pr && old) this.remember(old);
+          if (!pr && old) this.remember(old, false);
           pending.push(number);
         }
       }
@@ -450,11 +469,14 @@ export default class PullRequests extends View {
           this.remember(pr);
         } catch {
           if (!active()) return;
+          updated = false;
           page.note ??= "Some session details unavailable. Open a PR to retry.";
         }
         task.notify();
       }
-      page.nextRefresh = Date.now() + 30_000;
+      const completed = Date.now();
+      page.nextRefresh = completed + POLL_INTERVAL;
+      if (updated && active()) this.lists.save(signature(), this.pulls, completed);
     });
   }
 
@@ -492,12 +514,18 @@ export default class PullRequests extends View {
     });
   }
 
-  remember(pr: Detail) {
+  remember(pr: Detail, verified = true) {
+    if (verified) this.lists.mark(pr);
     this.pulls = [...this.pulls.filter((p) => p.number !== pr.number), pr];
   }
 
+  invalidateReads() {
+    this.cache = new ReviewCache();
+    this.lists = new ListCache();
+  }
+
   open(number: number, cx: Context, refresh = false) {
-    if (refresh) this.cache = new ReviewCache();
+    if (refresh) this.invalidateReads();
     const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
     this.load(page, cx, async (api) => {
@@ -701,7 +729,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check GitHub before retrying.`;
       } finally {
-        this.cache = new ReviewCache();
+        this.invalidateReads();
         this.sending.delete(draft.id);
         page.posting = false;
         cx.notify();
@@ -849,7 +877,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check ${target ? "the agent" : "GitHub"} before retrying.`;
       } finally {
-        if (!target) this.cache = new ReviewCache();
+        if (!target) this.invalidateReads();
         for (const draft of drafts) this.sending.delete(draft.id);
         page.posting = false;
         cx.notify();
@@ -941,7 +969,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check GitHub before retrying.`;
       } finally {
-        this.cache = new ReviewCache();
+        this.invalidateReads();
         for (const key of keys) this.sending.delete(key);
         page.posting = false;
         cx.notify();
@@ -1983,6 +2011,15 @@ export default class PullRequests extends View {
           )
           .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
             el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
+          )
+          .when(!!page?.recent, (el) =>
+            el.child(
+              div()
+                .text_size(11)
+                .text_color(t.muted)
+                .child("Recent")
+                .tooltip("Loaded within 30 seconds · G then Enter to refresh"),
+            ),
           )
           .when(refresh, (el) =>
             el.child(

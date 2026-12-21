@@ -2,7 +2,7 @@ import { frontend } from "./frontend";
 import * as visual from "../defaults/shared/visual-lines.ts";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
-import { ReviewCache } from "../defaults/mods/prs/cache.ts";
+import { ListCache, POLL_INTERVAL, ReviewCache } from "../defaults/mods/prs/cache.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
 import * as github from "../defaults/mods/prs/github.ts";
 import * as review from "../defaults/mods/prs/review.ts";
@@ -213,6 +213,8 @@ function view(overrides = {}) {
   let id = "s";
   const actions: unknown[] = [];
   const bindings = {
+    ListCache,
+    POLL_INTERVAL,
     ReviewCache,
     ...github,
     ...operations,
@@ -676,6 +678,7 @@ test("all open pages include drafts and fork PRs, deduplicate numbers and verify
 function listing() {
   const calls: string[] = [];
   const host = {
+    origin: "git@github.com:Owner/Repo.git",
     branch: "unrelated",
     labels: {},
     active: true,
@@ -693,8 +696,7 @@ function listing() {
     terminals: () => [{ address: "t", labels: host.labels }],
     localStorage: store(),
     exec: async (cmd: string, args: string[]) => {
-      if (cmd === "git")
-        return { code: 0, stdout: args[0] === "branch" ? host.branch : "git@github.com:Owner/Repo.git" };
+      if (cmd === "git") return { code: 0, stdout: args[0] === "branch" ? host.branch : host.origin };
       calls.push(args[3]);
       if (args[3] === "graphql") return host.offline ? { code: 1, stderr: "offline" } : feed(host.open);
       return result(host.details.get(Number(args[3].split("/").at(-1))));
@@ -738,6 +740,113 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   await tick();
   expect(panel.page).toBeNull();
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
+});
+
+test("returning to one checkout reuses the list until its original deadline and always rediscovers origin", async () => {
+  const { host, panel, tick, ids, calls, cx } = listing();
+  await tick();
+  const visit = panel.visit;
+  const deadline = panel.page.nextRefresh;
+  const reopen = async () => {
+    panel.reset(null);
+    panel.reset(visit);
+    await tick();
+  };
+  await reopen();
+  expect(panel.page.recent).toBeTrue();
+  expect(panel.page.nextRefresh).toBe(deadline);
+  expect(calls).toEqual(["graphql"]);
+  panel.refresh(cx);
+  await tick();
+  expect(calls).toEqual(["graphql", "graphql"]);
+  host.branch = "changed";
+  await reopen();
+  expect(calls).toHaveLength(3);
+  host.status = "working";
+  await reopen();
+  expect(calls).toHaveLength(4);
+  host.labels = { "herdr.pr.11": pr.url };
+  await reopen();
+  expect(calls.at(-1)).toBe("repos/Owner/Repo/pulls/11");
+  expect(ids()).toContain("session");
+  host.origin = "https://github.com/New/Checkout.git";
+  host.open = [];
+  await reopen();
+  expect(calls.at(-1)).toBe("graphql");
+  expect(panel.review.repo).toBe("New/Checkout");
+  expect(ids()).not.toContain("session");
+  expect(ids()).not.toContain("pr:11");
+});
+
+test("a stale list is labeled when offline and a failed update is never cached as fresh", async () => {
+  const real = Date.now;
+  let now = 0;
+  Date.now = () => now;
+  try {
+    const { host, panel, tick, ids, calls } = listing();
+    await tick();
+    const visit = panel.visit;
+    host.offline = true;
+    now += 30_000;
+    panel.reset(visit);
+    await tick();
+    expect(panel.page.note).toContain("previous results");
+    expect(ids()).toContain("pr:11");
+    expect(panel.page.recent).toBeUndefined();
+    host.offline = false;
+    host.open = [];
+    panel.reset(visit);
+    await tick();
+    expect(calls).toHaveLength(3);
+    expect(ids()).not.toContain("pr:11");
+    expect(panel.page.note).toBeUndefined();
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("automatic refresh compares both SHAs and limits the lifetime of stack and closed metadata", async () => {
+  const real = Date.now;
+  let now = 10;
+  Date.now = () => now;
+  try {
+    const { host, panel, tick, calls } = listing();
+    const card = { ...pr, updatedAt: "same", state: "OPEN", isDraft: false };
+    const setCard = () => {
+      host.open = [{ ...card }];
+      host.details.set(11, { ...rest(card), draft: false, updated_at: card.updatedAt });
+    };
+    const detailCount = () => calls.filter((name) => name.endsWith("/pulls/11")).length;
+    const poll = async (delta = 30_000) => {
+      now += delta;
+      await tick();
+    };
+    host.labels = { "herdr.pr.11": pr.url };
+    setCard();
+    await tick();
+    await poll();
+    expect(detailCount()).toBe(1);
+    card.baseRefOid = "moved-base";
+    setCard();
+    await poll();
+    expect(detailCount()).toBe(2);
+    card.headRefOid = "moved-head";
+    setCard();
+    await poll();
+    expect(detailCount()).toBe(3);
+    expect(panel.pulls[0].headRefOid).toBe("moved-head");
+    await poll(90_000);
+    expect(detailCount()).toBe(4);
+    host.open = [];
+    host.details.set(11, { ...rest(card), state: "closed" });
+    await poll();
+    await poll();
+    expect(detailCount()).toBe(5);
+    await poll(300_000);
+    expect(detailCount()).toBe(6);
+  } finally {
+    Date.now = real;
+  }
 });
 
 test("plain gh branch chains survive closing and merging, while explicit unlinks and forks stay out", async () => {

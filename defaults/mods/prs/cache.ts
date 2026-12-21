@@ -100,3 +100,67 @@ export class ReviewCache {
     };
   }
 }
+
+export const POLL_INTERVAL = 30_000;
+
+// Keep just the last fully loaded list for a brief return to the panel.
+// The scope includes the active terminal, cwd, discovered origin and branch,
+// current session links, reports and work status. Recheck all of them first.
+export class ListCache {
+  private last?: { key: string; at: number; length: number; pulls: Detail[] };
+  private verified = new WeakMap<Detail, number>();
+
+  save(key: string, pulls: Detail[], at: number) {
+    const length = pulls.length <= 1_000 ? JSON.stringify(pulls).length : Infinity;
+    this.last = length <= 2_000_000 ? { key, at, length, pulls } : undefined;
+  }
+
+  resume(key: string) {
+    if (!this.last || this.last.key !== key) return;
+    const age = Date.now() - this.last.at;
+    if (age < 0 || age >= 120_000) return;
+    return { pulls: this.last.pulls, expires: this.last.at + POLL_INTERVAL };
+  }
+
+  clear() {
+    this.last = undefined;
+  }
+
+  mark(pr: Detail) {
+    if (!this.verified.has(pr)) this.verified.set(pr, Date.now());
+    // An Overview can discover a new revision or stack between list polls.
+    // Keep the newer card without extending the list's deadline.
+    if (this.last) {
+      const index = this.last.pulls.findIndex((row) => row.number === pr.number);
+      if (index < 0) return this.clear();
+      this.last.length += JSON.stringify(pr).length - JSON.stringify(this.last.pulls[index]).length;
+      if (this.last.length > 2_000_000) return this.clear();
+      this.last.pulls[index] = pr;
+    }
+  }
+
+  // A list card doesn't have REST stack membership. Only reuse verified
+  // snapshots, and periodically fetch that metadata even if updatedAt
+  // hasn't moved. Closed PRs can reopen and merged PRs can change stacks.
+  reusable(previous: Detail, card: Detail | undefined) {
+    const at = this.verified.get(previous);
+    if (at === undefined) return false;
+    const age = Date.now() - at;
+    if (age < 0) return false;
+    if (!card) return previous.state !== "OPEN" && age < 300_000;
+    return (
+      age < 90_000 &&
+      !!card.updatedAt &&
+      previous.updatedAt === card.updatedAt &&
+      previous.state === "OPEN" &&
+      card.state === "OPEN" &&
+      previous.url === card.url &&
+      previous.isDraft === card.isDraft &&
+      previous.headRefOid === card.headRefOid &&
+      previous.baseRefOid === card.baseRefOid &&
+      previous.headRefName === card.headRefName &&
+      previous.baseRefName === card.baseRefName &&
+      previous.headRepository?.nameWithOwner === card.headRepository?.nameWithOwner
+    );
+  }
+}

@@ -305,7 +305,9 @@ After creating a PR, report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
 Replace the number and URL. The visible list refreshes on reports, when
 work finishes and every 30 seconds. Use the header icon or `G` then Enter
-to refresh immediately. Reopening Overview and Changes reuses recent reads
+to refresh immediately. **Recent** means the same checkout and session
+reused a list loaded less than 30 seconds ago. Reopening Overview and
+Changes reuses recent reads
 in memory. A manual refresh bypasses them and writing to GitHub always
 checks the current revision.
 **Preview stack** groups open session PRs whose branches and revisions
