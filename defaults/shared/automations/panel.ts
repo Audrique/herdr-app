@@ -57,7 +57,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
 import * as host from "herdr";
 import { Utility } from "./utility.js";
-import { listIndex, ListSelection } from "./dialog-keys.js";
+import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
 import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
 import { discoverCheckout } from "./github.js";
 import { listBriefs, readBrief } from "./archive.js";
@@ -806,7 +806,7 @@ export class Panel extends View {
       .text_color(t.foreground)
       .when(this.nav.enabled, (el) => this.nav.bindEditor(el, (_e, cx) => this.normal(cx)))
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) {
+        if (this.typing && dialogShortcut(e, "cancel", "escape")) {
           this.normal(cx);
           cx.stop_propagation();
         }

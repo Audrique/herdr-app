@@ -374,10 +374,16 @@ PY
   await file_changed clicked-file
   # Filtering stays local. A shortcut letter in the query must be typed,
   # never sent to the terminal or used to close the panel.
+  local editor_keys="$HERDR_APP_HOME/keybindings.toml"
+  printf '%s\n' '[dialog]' 'cancel = ["f5"]' '[widgets.input]' 'submit = ["f9"]' >"$editor_keys"
+  await shared_state '.whistle.desktop | .cancel == "F5" and .submit == "F9"'
   key f i
   typing
   text index
   key Escape
+  typing
+  shot client-filter-keys
+  key F5
   field prs
   await outlined filtered-file 136 210 200
   key Return
@@ -385,8 +391,10 @@ PY
   key f i
   typing
   text parser.js
-  key Return
+  key F9
   field prs
+  unlink "$editor_keys"
+  await shared_state '.whistle.desktop | .cancel == "Esc" and .submit == "Enter"'
   await file_changed clicked-file
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]

@@ -399,6 +399,11 @@ and `widgets.input.shift-submit` for the next and previous matches.
 The Find bar shows the first active aliases. `dialog.cancel` also stops
 a drag in progress.
 
+The PR file filter uses `widgets.input.submit` to open the selected
+file. Use `dialog.cancel` to return to navigation from a filter, a
+draft or a task editor. These shortcuts work in TYPE. After leaving
+the field, `movement.cancel` takes you back in Whistle.
+
 Read the mode bar at the **bottom of the popup**. It stays below the choices
 while they scroll. The main bar shows where you'll return.
 A green **TYPE** outline marks the input. In **WHISTLE**, a blue outline marks

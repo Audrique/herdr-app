@@ -116,6 +116,8 @@ const desktop = desktopKeys(
   [
     { section: "layout:main", keys: "secondary-g", action: "nix-whistle.mode:whistle" },
     { section: "terminal", keys: "f4", action: "terminal.search" },
+    { section: "dialog", keys: "f5", action: "dialog.cancel" },
+    { section: "widgets.input", keys: "f6", action: "submit" },
     { section: "mod:nix-whistle", keys: "ctrl-Y", action: "app.history" },
     { section: "global", keys: "f1", action: "send:private" },
     { section: "layout:unrelated", keys: "f9", action: "terminal.search" },
@@ -123,6 +125,8 @@ const desktop = desktopKeys(
   "linux",
 );
 assert.deepEqual(desktop.entryKeys, ["ctrl-g"]);
+assert.equal(desktop.submit, "F6");
+assert.equal(desktop.cancel, "F5");
 const installed = JSON.stringify(shortcutGuide("main", { desktop }));
 for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4"]) assert.ok(installed.includes(label));
 for (const hidden of ["private", "F9", "Ctrl+Space"]) assert.ok(!installed.includes(hidden));
@@ -189,6 +193,11 @@ const remapped = step(primary, { key: "Q" }, { ...world, ...managed });
 assert.deepEqual(remapped.effects.find((e) => e.overlay)?.overlay.props.guideKeys, ["Q", "f1"]);
 assert.equal(remapped.effects.find((e) => e.setShared === "whistle").value.shortcutLabel, "Q");
 assert.equal(shortcutGuide("main", managed), undefined);
+const hintState = step(primary, { tick: true }, { ...world, ...managed, desktop }).effects.find(
+  (e) => e.setShared === "whistle",
+).value;
+assert.equal(hintState.welcome.fold, "o");
+assert.equal(hintState.welcome.expand, "Shift+Tab");
 assert.deepEqual(runs("tabs", "nx", managed), []);
 assert.deepEqual(runs("tabs", "bd", managed), runs("tabs", "nx"));
 assert.deepEqual(runs("tabs", "d", { configFiles: { ...client, user: '{"map":{"d":null}}' } }), []);
