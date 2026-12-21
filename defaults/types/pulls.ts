@@ -10,6 +10,8 @@ export interface Pull {
 }
 
 export interface Detail extends Pull {
+  mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  mergeStateStatus?: string;
   updatedAt?: string;
   stack?: GitHubStack | null;
   state: string;
@@ -85,6 +87,8 @@ export interface Check {
   status?: string;
 }
 export interface Activity {
+  mergeable?: Detail["mergeable"];
+  mergeStateStatus?: string;
   number: number;
   url: string;
   headRefOid: string;
@@ -94,6 +98,7 @@ export interface Activity {
   statusCheckRollup?: Check[];
 }
 export interface PullRow {
+  activity?: Activity | null;
   proposed?: boolean;
   count?: number;
   id?: string;

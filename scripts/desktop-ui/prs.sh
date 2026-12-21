@@ -11,6 +11,10 @@ pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Han
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
 case "$*" in
+  'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
+    [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98
+    echo '{"status":"merged","details":{}}'
+    echo merge >>"$HOME/merged"; exit ;;
   'api --hostname github.com repos/example/project/stacks/7/add'"$version"' --method POST -F pull_requests[]=68 -F pull_requests[]=71')
     [[ -f $HOME/extend && ! -f $HOME/appended ]] || exit 98
     echo '{"number":7,"pull_requests":[{"number":57},{"number":42},{"number":68},{"number":71}]}'
@@ -53,12 +57,21 @@ if [[ -n ${number:-} ]]; then
       68) position=3 ;;
       71) position=4 ;;
     esac
-    if [[ -f $HOME/appended ]]; then size=4; else size=2; fi
+    if [[ -f $HOME/appended ]]; then
+      size=4
+      echo "$number" >>"$HOME/append-read-back"
+    else
+      size=2
+    fi
     if ((position <= size)); then
       pr=$(jq --argjson pos "$position" --argjson size "$size" '.stack={number:7,position:$pos,size:$size,base:{ref:"main"}}' <<<"$pr")
     fi
   fi
-  jq '{number,html_url:.url,title,body,user:.author,draft:.isDraft,state:"open",head:{repo:{full_name:.headRepository.nameWithOwner},ref:.headRefName,sha:.headRefOid},base:{ref:.baseRefName,sha:.baseRefOid},changed_files:.changedFiles,additions,deletions,updated_at:.updatedAt,stack}' <<<"$pr"
+  if [[ $number == 42 && -f $HOME/merged ]]; then
+    pr=$(jq '.merged=true' <<<"$pr")
+    touch "$HOME/merge-read-back"
+  fi
+  jq '{number,html_url:.url,title,body,user:.author,draft:.isDraft,merged,state:(if .merged then "closed" else "open" end),mergeable:true,mergeable_state:"clean",head:{repo:{full_name:.headRepository.nameWithOwner},ref:.headRefName,sha:.headRefOid},base:{ref:.baseRefName,sha:.baseRefOid},changed_files:.changedFiles,additions,deletions,updated_at:.updatedAt,stack}' <<<"$pr"
   exit
 fi
 case "$*" in
@@ -460,6 +473,10 @@ PY
   await outlined addition-recheck 110 155 200
   key shift+g Return
   await test -f "$HOME/appended"
+  # A list is visible before the first refreshed response. Finish reading
+  # all four members before changing the fixture for the next scenario.
+  read_back() { [[ -s $HOME/append-read-back && $(sort -u "$HOME/append-read-back" | wc -l) == 4 ]]; }
+  await read_back
   await shared_state '."nix-whistle.pr-view".page == "list"'
   await stack_ready
   cmp <(printf 'append\n') "$HOME/appended"
@@ -496,6 +513,30 @@ PY
   [[ $(rail_colors partial-stack 380) -gt 1 ]]
   key Escape
   await outlined partial-return 130 225 200 905 1280 45
+
+  # Review the bottom PR through the native stack. Confirming once
+  # must issue one SHA-pinned squash to the fake GitHub CLI.
+  key Return
+  await outlined merge-stack 140 320 200 905 1280 90
+  key j Return
+  await outlined merge-overview 230 292 110
+  key j j Return
+  await shared_state '."nix-whistle.pr-view".page == "merge"'
+  await outlined merge-methods 110 155 200
+  key shift+g k k k Return
+  await outlined merge-confirm 110 155 200
+  key Return
+  await shared_state '."nix-whistle.pr-view".page == "merge"'
+  [[ ! -f $HOME/merged ]]
+  key shift+g k k k Return
+  await outlined merge-recheck 110 155 200
+  key shift+g Return
+  await test -f "$HOME/merged"
+  await shared_state '."nix-whistle.pr-view".page == "list"'
+  await test -f "$HOME/merge-read-back"
+  await stack_ready
+  cmp <(printf 'merge\n') "$HOME/merged"
+  shot merged
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]

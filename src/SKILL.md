@@ -288,6 +288,9 @@ those files or the generated guide. The app rewrites them on start.
   in the preview and Merge pull request in Overview require confirmation.
   A matching chain above the current tip appears in the same preview.
   Use Add to stack to confirm just the new layers from bottom to top.
+  Cards show merge status. Refresh if GitHub is still checking or reports
+  conflicts. The Overview header has Merge when a route is available.
+  GitHub enforces checks, reviews and branch rules.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move

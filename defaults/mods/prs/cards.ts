@@ -3,6 +3,7 @@ import type { Theme } from "../../frontend.js";
 import type { PullRow } from "../../types/pulls.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { mergeStatus } from "./github.js";
 
 const icon = (name: string, color: Color) =>
   svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(color);
@@ -21,16 +22,9 @@ function stats(item: { additions: number; deletions: number }, t: Theme) {
 function summary(line: Element, item: PullRow, t: Theme, grouped = false) {
   const { pr, number, tag, count } = item;
   if (item.compact) return line.tooltip(pr!.title).child(div().truncate().font_semibold().child(pr!.title));
-  const state = !pr
-    ? "View"
-    : pr.state === "MERGED"
-      ? "Merged"
-      : pr.state === "CLOSED"
-        ? "Closed"
-        : pr.isDraft
-          ? "Draft"
-          : "Open";
-  const color = { Open: t.ansi2, Closed: t.ansi1, Merged: t.ansi5, Draft: t.muted, View: t.accent }[state];
+  const readiness = pr && mergeStatus(pr, item.activity);
+  const state = readiness?.label ?? "View";
+  const color = readiness ? t[readiness.color] : t.accent;
   line
     .gap(grouped ? 4 : 7)
     .py(grouped ? 7 : 10)
@@ -48,6 +42,7 @@ function summary(line: Element, item: PullRow, t: Theme, grouped = false) {
             .py(2)
             .rounded(10)
             .bg(`${color}1c`)
+            .tooltip(readiness?.reason ?? "Open to load details")
             .child(icon("prs", color))
             .child(div().font_semibold().text_color(color).text_size(12).child(state)),
         )
@@ -250,7 +245,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme) {
   if (item.heading) line.pt(10).pb(3).text_size(13).font_semibold();
   if (item.status) line.py(4).text_size(12);
   if (item.file?.patch) line.border_1().border_color(t.border);
-  line.tooltip(title).child(
+  line.tooltip(item.subtitle ? `${title} · ${item.subtitle}` : title).child(
     h_flex()
       .gap(7)
       .items_center()

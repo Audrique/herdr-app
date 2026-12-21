@@ -513,7 +513,15 @@ stack** or press **G** then **Enter**. Review the current tip and the new
 layers in order, then confirm. Only the additions go to GitHub. If a
 branch or membership changed, refresh and check the new preview.
 
-To merge an open, ready PR, choose **Merge pull request** in Overview.
+The list and Overview show GitHub's merge status. **Mergeable** means
+GitHub reports a clean merge. **No conflicts** leaves other requirements
+unconfirmed. **Checking** and **Conflicts** let you refresh after GitHub
+finishes computing or you resolve a conflict. **Blocked** or **Behind**
+can require a branch update, review or merge queue. Overview also calls
+out pending or failed checks, including optional ones.
+
+To merge an open PR, click **Merge** in the header or choose **Merge
+pull request** in Overview.
 Choose a merge commit, squash, rebase or the merge queue. Check the
 destination branch and revisions, then confirm. GitHub enforces permissions,
 allowed methods, required checks and reviews. A queued or pending request

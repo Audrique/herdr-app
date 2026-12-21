@@ -1,5 +1,6 @@
 import type { Detail, Stack } from "../../types/pulls.js";
 import type { github } from "./github.js";
+import { mergeStatus } from "./github.js";
 
 type Client = ReturnType<typeof github>;
 export const mergeMethods = {
@@ -82,6 +83,13 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
       live.isDraft !== pr.isDraft
     )
       throw new Error(`#${pr.number} changed. Refresh and review it again.`);
+    if (action.kind === "merge" && live.state === "OPEN") {
+      const status = mergeStatus(live);
+      if (status.methods === "none" || (status.methods === "queue" && action.method !== "queue"))
+        throw new Error(`#${pr.number} · ${status.label}. ${status.reason}`);
+      if (live.mergeStateStatus !== pr.mergeStateStatus || live.mergeable !== pr.mergeable)
+        throw new Error(`#${pr.number} merge status changed. Refresh and review it again.`);
+    }
   }
   if (action.kind !== "merge") {
     // For an append, the first layer pins the *existing* tip. It must

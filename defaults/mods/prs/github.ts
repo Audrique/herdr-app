@@ -6,7 +6,7 @@ const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: [OPEN], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
       nodes {
-        number url title author { login } isDraft state updatedAt
+        number url title author { login } isDraft state updatedAt mergeable mergeStateStatus
         headRepository { nameWithOwner } headRefName headRefOid baseRefName baseRefOid
         changedFiles additions deletions
       }
@@ -33,6 +33,8 @@ interface PullResponse {
   user?: { login: string };
   draft: boolean;
   merged: boolean;
+  mergeable?: boolean | null;
+  mergeable_state?: string;
   state: string;
   head: { ref: string; sha: string; repo?: { full_name?: string } };
   base: { ref: string; sha: string };
@@ -136,6 +138,8 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
     const data = await pullApi<PullResponse>(`pulls/${number}`);
     const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
+    const mergeable: Detail["mergeable"] =
+      data.mergeable === true ? "MERGEABLE" : data.mergeable === false ? "CONFLICTING" : "UNKNOWN";
     return {
       ...pr,
       title: data.title,
@@ -143,6 +147,8 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       author: data.user,
       isDraft: data.draft,
       state: data.merged ? "MERGED" : data.state.toUpperCase(),
+      mergeable,
+      mergeStateStatus: data.mergeable_state?.toUpperCase(),
       headRepository: { nameWithOwner: data.head.repo?.full_name },
       headRefName: data.head.ref,
       headRefOid: data.head.sha,
@@ -184,7 +190,10 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     async activity(pr: Detail) {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.
-      const result = await view(pr.number, `${revision},reviewDecision,reviews,statusCheckRollup`);
+      const result = await view(
+        pr.number,
+        `${revision},reviewDecision,reviews,statusCheckRollup,mergeable,mergeStateStatus`,
+      );
       if (result.headRefOid !== pr.headRefOid || result.baseRefOid !== pr.baseRefOid)
         throw new Error("The diff changed. Refresh to see checks.");
       return result;
@@ -357,4 +366,45 @@ export function checkStatus(check: Check) {
   if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state!))
     return "Failed";
   return "Pending";
+}
+
+// Conflict detection, branch rules and checks are independent. In
+// particular, mergeable=true can still mean a blocked or failing PR.
+export function mergeStatus(pr: Detail, activity?: Activity | null) {
+  const status = (
+    label: string,
+    reason: string,
+    color: "muted" | "ansi1" | "ansi2" | "ansi3" | "ansi5",
+    methods: "all" | "queue" | "none" = "none",
+  ) => ({ label, reason, color, methods });
+  if (pr.state === "MERGED") return status("Merged", "Already merged", "ansi5");
+  if (pr.state === "CLOSED") return status("Closed", "Closed without merging", "ansi1");
+  const state = pr.mergeStateStatus;
+  if (pr.isDraft || state === "DRAFT") return status("Draft", "Mark this PR ready for review on GitHub.", "muted");
+  if (pr.mergeable === "CONFLICTING" || state === "DIRTY")
+    return status("Conflicts", "Resolve merge conflicts and refresh.", "ansi1");
+  if (pr.mergeable !== "MERGEABLE")
+    return status("Checking", "GitHub has not confirmed mergeability. Refresh to check again.", "muted");
+  if (state === "BEHIND")
+    return status("Behind", "Update the branch or use the merge queue if available.", "ansi3", "queue");
+  if (state === "BLOCKED")
+    return status(
+      "Blocked",
+      "Branch rules block direct merging. Check reviews, checks and queue requirements.",
+      "ansi3",
+      "queue",
+    );
+  if (activity?.reviewDecision === "CHANGES_REQUESTED")
+    return status("Changes requested", "A reviewer requested changes.", "ansi3", "all");
+  if (activity?.reviewDecision === "REVIEW_REQUIRED")
+    return status("Review required", "GitHub requires a review.", "ansi3", "queue");
+  const checks = activity?.statusCheckRollup?.map(checkStatus);
+  if (checks?.includes("Failed"))
+    return status("Checks failed", "Review failed checks before merging.", "ansi1", "all");
+  if (checks?.includes("Pending")) return status("Checks pending", "Some checks are still running.", "ansi3", "all");
+  if (state === "UNSTABLE") return status("Check status", "Some checks are pending or failing.", "ansi3", "all");
+  if (state === "HAS_HOOKS") return status("Hooks", "Server hooks can still prevent merging.", "ansi3", "all");
+  if (state === "CLEAN")
+    return status("Mergeable", "No conflicts or reported blockers. GitHub enforces permissions.", "ansi2", "all");
+  return status("No conflicts", "GitHub has not confirmed all merge requirements.", "muted", "all");
 }

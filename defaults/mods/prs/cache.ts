@@ -154,6 +154,8 @@ export class ListCache {
       previous.updatedAt === card.updatedAt &&
       previous.state === "OPEN" &&
       card.state === "OPEN" &&
+      previous.mergeable === card.mergeable &&
+      previous.mergeStateStatus === card.mergeStateStatus &&
       previous.url === card.url &&
       previous.isDraft === card.isDraft &&
       previous.headRefOid === card.headRefOid &&
