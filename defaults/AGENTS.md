@@ -49,6 +49,9 @@ for `search`, clipboard and word movement. Desktop preserves personal
 The `dialog` section covers popups, including `edit`, `pick`, `cancel`,
 `next`, `previous`, Help's `filter`, the picker's `close-tab` and
 `agent-1` through `agent-9` in the New menu.
+Terminal Find uses the same dialog shortcuts in Whistle. Its text field
+uses `widgets.input.submit` and `widgets.input.shift-submit` for matches.
+Use `dialog.cancel` to close Find or cancel a drag.
 Native controls have their own `widgets` section. For example,
 `widgets.input.submit` acts on a focused text field and `dialog.pick`
 activates the highlighted Whistle control. Keep plain text available

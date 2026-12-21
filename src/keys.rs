@@ -16,7 +16,7 @@
 //! applies).
 
 mod client;
-mod dialog;
+pub(crate) mod dialog;
 pub mod source;
 mod widgets;
 
@@ -281,8 +281,8 @@ pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<Key
     let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
     let sections = client.apply(sections, whistle, os);
     let loaded = bindings(&sections, cx)?;
-    let dialog =
-        dialog::Dialog::compile(&client.dialog, os).map_err(|error| format!("{file}: {error}"))?;
+    let dialog = dialog::Dialog::compile(&client.dialog, os, client.widgets.get("input"))
+        .map_err(|error| format!("{file}: {error}"))?;
     let mut listing = describe(sections);
     dialog.describe(&mut listing);
     widgets::KitKeys::get(cx)
@@ -390,7 +390,8 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(kit);
     cx.bind_keys(bindings);
-    cx.bind_keys(dialog::Dialog::bindings(cx));
+    let dialog = dialog::Dialog::get(cx).bindings();
+    cx.bind_keys(dialog);
     // The menu bar shows the keys it finds when it's built.
     #[cfg(target_os = "macos")]
     crate::macos::refresh_menus(cx);
