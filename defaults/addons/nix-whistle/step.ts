@@ -145,7 +145,7 @@ import {
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
 import { actionFor, type ClientKeys, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
-import { guide, guideKeys, navigationKeys, spaceHeader, utilityShortcuts } from "./guide.js";
+import { guide, guideKeys, navigationKeys, spaceHeader, utilityShortcuts, welcomeKeys } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -1507,6 +1507,9 @@ export function state(model: Model, world: World): WhistleState {
     mode,
     enabled,
     ...(world.sticky ? { sticky: true, utilityShortcuts: enabled && !why ? model.config?.utilityShortcuts : {} } : {}),
+    ...(world.sticky && model.config && world.desktop
+      ? { desktop: world.desktop, welcome: enabled && !why ? welcomeKeys(model.config, world) : undefined }
+      : {}),
     ...(shortcut ? { shortcuts: true, shortcutLabel: keyLabel(shortcut) } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),

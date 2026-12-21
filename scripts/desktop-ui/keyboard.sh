@@ -141,7 +141,26 @@ JSON
   await shared_state '.whistle.mode == "type"'
   key ctrl+space
   await whistle_pane "$left"
+  # Desktop bindings are installed before mod dispatch. Trigger a native
+  # action from the managed file, then reject a conflicting edit in place.
+  printf '%s\n' '{"desktop":{"whistle":["ctrl-g"],"history":["ctrl-shift-y"]},"terminal":{"search":["f4"]}}' >"$bindings"
+  await shared_state '.whistle.desktop | .entry == "Ctrl+G" and .history == "Ctrl+Shift+Y" and .search == "F4"'
+  key ctrl+shift+y
+  opened frame-history
+  key Escape
+  closed
+  printf '%s\n' '{"desktop":{"whistle":["ctrl-z"]}}' >"$bindings"
+  await test -s "$HERDR_APP_HOME/keys.error"
+  grep -q 'desktop.whistle' "$HERDR_APP_HOME/keys.error"
+  key i
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  # The expected config error is still present in app status until repaired.
+  await shared_state ".whistle | .mode == \"whistle\" and .onTerminal and .pane == \"$left\""
   printf '%s\n' '{}' >"$bindings"
+  await shared_state '.whistle.desktop.entry == "Ctrl+Space"'
+  await whistle_pane "$left"
+  [[ ! -s $HERDR_APP_HOME/keys.error ]]
   await shared_state '.whistle.utilityShortcuts.prs == "U p"'
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 

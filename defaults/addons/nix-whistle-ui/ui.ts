@@ -117,7 +117,10 @@ const hints = (...items: string[]) => items.filter(Boolean).join("  ·  ");
 // (docs/contracts/keynav.md), or a stock field's name (the whistle state's field), else nothing.
 function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation) {
   if (state.utilityInput)
-    return `${utilityFor(state.utilityInput)?.title ?? "Utility"}  ·  Esc or Ctrl+Space to navigate`;
+    return hints(
+      utilityFor(state.utilityInput)?.title ?? "Utility",
+      hint(["Esc", state.entry ?? "Ctrl+Space"].filter(Boolean).join(" or "), "to navigate"),
+    );
   if (state.mode !== "whistle") return world.focused?.pane ? "Terminal" : "";
   if (state.onTerminal) {
     const p = (world.panes ?? []).find((x) => x.pane === state.pane);

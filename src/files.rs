@@ -166,7 +166,9 @@ fn watched(rel: &Path) -> bool {
     match first {
         "mods" => mod_file_counts(parts),
         "layouts" | "themes" => true,
-        "settings.json" | "keys.json" | "programs.json" => parts.next().is_none(),
+        "settings.json" | "keys.json" | "keybindings.json" | "programs.json" => {
+            parts.next().is_none()
+        }
         _ => false,
     }
 }
@@ -838,6 +840,8 @@ mod tests {
     #[test]
     fn only_what_people_edit_counts() {
         assert!(watched(Path::new("settings.json")));
+        assert!(watched(Path::new("keybindings.json")));
+        assert!(!watched(Path::new("keybindings.json/extra")));
         assert!(watched(Path::new("mods/agents/main.js")));
         assert!(watched(Path::new("layouts/main.json")));
         assert!(!watched(Path::new("view.json")));

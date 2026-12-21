@@ -87,3 +87,25 @@ export function keyLabel(k: string) {
   const key = named ?? (last.length === 1 ? (parts.length ? last.toUpperCase() : last) : cap(last));
   return [...parts.map(cap), key].join("+");
 }
+
+// These commands have their own contextual rows in the Whistle guide.
+// Help still lists extra bindings for other layouts and personal actions.
+export const desktopActions = {
+  entry: "nix-whistle.mode:whistle",
+  undo: "app.undo",
+  history: "app.history",
+  search: "terminal.search",
+  copy: "terminal.copy",
+  paste: "terminal.paste",
+  image: "terminal.paste_image",
+  all: "terminal.select_all",
+  wordLeft: "send:\x1bb",
+  wordRight: "send:\x1bf",
+  deleteWord: "send:\x17",
+  start: "send:\x01",
+  end: "send:\x05",
+  deleteToStart: "send:\x15",
+};
+const guided = new Set(Object.values(desktopActions));
+export const desktopBinding = ({ action, section }: { action: string; section: string }) =>
+  guided.has(action) && ["global", "layout:main", "mod:nix-whistle", "terminal"].includes(section);

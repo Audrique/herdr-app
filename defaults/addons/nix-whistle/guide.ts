@@ -4,7 +4,49 @@ import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } fro
 import { hasSelectedSessions, STANDALONE } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
-import { keyLabel } from "./keynames.js";
+import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynames.js";
+
+// Only publish labels for a fixed set of actions. A personal keys.json
+// can contain arbitrary commands, arguments and text sent to the terminal.
+export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
+  const visible = (keys ?? []).filter(desktopBinding);
+  const bindings = (action: string) =>
+    visible
+      .filter((k) => k.action === action)
+      .map((k) => k.keys.split(/\s+/).map((s) => canonicalKey(s, platform) ?? s));
+  const labels = Object.fromEntries(
+    Object.entries(desktopActions).map(([name, action]) => [
+      name,
+      bindings(action)
+        .map((chord) => chord.map(keyLabel).join(" "))
+        .join(" / "),
+    ]),
+  ) as Record<keyof typeof desktopActions, string>;
+  return {
+    ...labels,
+    entryKeys: bindings(desktopActions.entry).flatMap((keys) => (keys.length === 1 ? keys : [])),
+  };
+}
+
+export function welcomeKeys(config: Config, world: World) {
+  const { bound } = shortcuts(config, null, world);
+  const primary = (name: string) => bound(name).slice(0, 1).map(keyLabel).join("");
+  const picker = config.bindings.normal.picker.find((key) => {
+    const binding = config.map[key];
+    return (
+      binding &&
+      !isGroup(binding) &&
+      (binding.run === "mod.open:picker" ||
+        (binding.run === "mod.open" && Object.values(binding.args ?? {}).includes("picker")))
+    );
+  });
+  return {
+    move: ["left", "down", "up", "right"].map(primary).filter(Boolean).join(" "),
+    pick: primary("pick"),
+    type: primary("type"),
+    picker: picker ? keyLabel(picker) : "",
+  };
+}
 
 export function guideKeys(model: Model, field: Field | null, world: World) {
   const config = model.config;
@@ -171,6 +213,24 @@ export function guide(
 
   const movement = group("Movement and modes");
   movement(action("guide"), "Show or hide this guide");
+  if (world.desktop) {
+    const d = world.desktop;
+    movement(d.entry, "Enter Whistle from TYPE");
+    movement(d.undo, "Undo a management action in Whistle");
+    movement(d.history, "Open history in Whistle");
+    const typing = group("Terminal · TYPE");
+    typing(d.search, "Find text");
+    typing(d.copy, "Copy a selection");
+    typing(d.paste, "Paste text");
+    typing(d.image, "Paste an image");
+    typing(d.all, "Select all");
+    typing(d.wordLeft, "Previous word");
+    typing(d.wordRight, "Next word");
+    typing(d.deleteWord, "Delete the previous word");
+    typing(d.start, "Start of line");
+    typing(d.end, "End of line");
+    typing(d.deleteToStart, "Delete to the start of the line");
+  }
   for (const [name, { label, kind }] of Object.entries(ACTIONS)) {
     if (kind === "field" || kind === "move") movement(own(name), label);
   }

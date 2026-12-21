@@ -1,0 +1,347 @@
+//! Native shortcuts run before a mod sees the keystroke. Keep their named
+//! aliases beside the Whistle bindings without modifying a personal keys.json.
+use super::{Binding, Sections};
+use gpui::{Keystroke, OperatingSystem};
+use std::collections::BTreeMap;
+
+type Aliases = BTreeMap<String, Vec<String>>;
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Client {
+    desktop: Aliases,
+    terminal: Aliases,
+}
+
+const TERMINAL: &[(&str, &str)] = &[
+    ("copy", "terminal.copy"),
+    ("paste", "terminal.paste"),
+    ("paste-image", "terminal.paste_image"),
+    ("search", "terminal.search"),
+    ("select-all", "terminal.select_all"),
+    ("word-left", "send:\x1bb"),
+    ("word-right", "send:\x1bf"),
+    ("delete-word", "send:\x17"),
+    ("line-start", "send:\x01"),
+    ("line-end", "send:\x05"),
+    ("delete-to-start", "send:\x15"),
+];
+
+const DESKTOP: &[(&str, &str, &str, &str)] = &[
+    ("undo", "mod:nix-whistle", "app.undo", "ctrl-z"),
+    ("history", "mod:nix-whistle", "app.history", "ctrl-shift-z"),
+    // Choose the optional entry fallback after applying explicit aliases.
+    (
+        "whistle",
+        "layout:main",
+        "nix-whistle.mode:whistle",
+        "ctrl-space",
+    ),
+];
+
+fn same(a: &Keystroke, b: &Keystroke) -> bool {
+    a.key == b.key && a.modifiers == b.modifiers
+}
+
+fn stroke(key: &str, os: OperatingSystem) -> Result<Keystroke, String> {
+    let stroke = Keystroke::parse_with_os(key, os).map_err(|e| e.to_string())?;
+    let name = stroke.key.as_str();
+    let function_key = name
+        .strip_prefix('f')
+        .and_then(|n| n.parse::<u8>().ok())
+        .is_some_and(|n| (1..=24).contains(&n));
+    if key.contains(char::is_whitespace)
+        || key.ends_with('-') && key != "-" && !key.ends_with("--")
+        || stroke.key_char.is_some()
+        || !(name.chars().count() == 1
+            || function_key
+            || matches!(
+                name,
+                "space"
+                    | "tab"
+                    | "escape"
+                    | "enter"
+                    | "backspace"
+                    | "delete"
+                    | "insert"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+                    | "up"
+                    | "down"
+                    | "left"
+                    | "right"
+            ))
+    {
+        return Err(format!("invalid single keystroke {key:?}"));
+    }
+    Ok(stroke)
+}
+
+fn shipped_terminal(shipped: &Sections, action: &str) -> Vec<String> {
+    shipped["terminal"]
+        .iter()
+        .filter(|(_, value)| matches!(value, Binding::String(a) if a == action))
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+// A chord's first stroke is occupied too. Respect explicit keys.json
+// choices, including aliases like secondary and actions set to terminal.
+fn free(sections: &Sections, stroke: &Keystroke, os: OperatingSystem) -> bool {
+    ["global", "layout:main", "terminal", "mod:nix-whistle"]
+        .iter()
+        .filter_map(|s| sections.get(*s))
+        .flat_map(|keys| keys.keys())
+        .filter_map(|key| Keystroke::parse_with_os(key.split_whitespace().next()?, os).ok())
+        .all(|other| !same(stroke, &other))
+}
+
+impl Client {
+    pub(super) fn parse(text: Option<&str>, os: OperatingSystem) -> Result<Self, String> {
+        let Some(text) = text else {
+            return Ok(Self::default());
+        };
+        let json: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if !json.is_object() {
+            return Err("expected an object".into());
+        }
+        let client: Self = serde_json::from_value(json).map_err(|e| e.to_string())?;
+        let mut desktop = client.desktop.clone();
+        let mut terminal = client.terminal.clone();
+        for &(name, _, _, key) in DESKTOP {
+            desktop
+                .entry(name.into())
+                .or_insert_with(|| vec![key.into()]);
+        }
+        let shipped = super::defaults();
+        for &(name, action) in TERMINAL {
+            terminal
+                .entry(name.into())
+                .or_insert_with(|| shipped_terminal(&shipped, action));
+        }
+        let mut assigned = Vec::<(Keystroke, String)>::new();
+        for (section, actions) in [("desktop", &desktop), ("terminal", &terminal)] {
+            for (name, keys) in actions {
+                let known = if section == "desktop" {
+                    DESKTOP.iter().any(|entry| entry.0 == name)
+                } else {
+                    TERMINAL.iter().any(|entry| entry.0 == name)
+                };
+                if !known {
+                    return Err(format!("unknown action {section}.{name}"));
+                }
+                for key in keys {
+                    let path = format!("{section}.{name}");
+                    let stroke = stroke(key, os).map_err(|e| format!("{path}: {e}"))?;
+                    if let Some((_, other)) = assigned.iter().find(|(k, _)| same(k, &stroke)) {
+                        return Err(format!("{key} is assigned to both {other} and {path}"));
+                    }
+                    assigned.push((stroke, path));
+                }
+            }
+        }
+        Ok(client)
+    }
+
+    pub(super) fn apply(
+        &self,
+        mut sections: Sections,
+        whistle: bool,
+        os: OperatingSystem,
+    ) -> Sections {
+        if !self.terminal.is_empty() {
+            self.terminal_keys(&mut sections, os);
+        }
+        if whistle {
+            for &(name, section, action, default) in DESKTOP {
+                let keys = self.desktop.get(name);
+                let use_default = keys.is_none_or(|keys| keys.len() == 1 && keys[0] == default);
+                let aliases = if use_default && name == "whistle" {
+                    vec![default, "ctrl-shift-space"]
+                } else if let Some(keys) = keys {
+                    keys.iter().map(String::as_str).collect()
+                } else {
+                    vec![default]
+                };
+                for key in aliases {
+                    let stroke = Keystroke::parse_with_os(key, os).expect("validated native key");
+                    if free(&sections, &stroke, os) {
+                        sections
+                            .entry(section.into())
+                            .or_default()
+                            .insert(key.into(), Binding::String(action.into()));
+                        if use_default {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        sections
+    }
+
+    fn terminal_keys(&self, sections: &mut Sections, os: OperatingSystem) {
+        let shipped = super::defaults();
+        let mut add = Vec::new();
+        for &(name, action) in TERMINAL {
+            let Some(keys) = self.terminal.get(name) else {
+                continue;
+            };
+            let original = shipped_terminal(&shipped, action);
+            // A complete reference file with unchanged values must not
+            // reinstate shortcuts someone removed from their keys.json.
+            if original.len() == keys.len() && original.iter().all(|key| keys.contains(key)) {
+                continue;
+            }
+            if let Some(existing) = sections.get_mut("terminal") {
+                for key in original {
+                    if matches!(existing.get(&key), Some(Binding::String(a)) if a == action) {
+                        existing.remove(&key);
+                    }
+                }
+            }
+            add.extend(keys.iter().map(|key| (key, action)));
+        }
+        // Remove all displaced defaults before adding any alias so a swap
+        // does not depend on the order of the file.
+        for (key, action) in add {
+            let stroke = Keystroke::parse_with_os(key, os).expect("validated native key");
+            if free(sections, &stroke, os) {
+                sections
+                    .entry("terminal".into())
+                    .or_default()
+                    .insert(key.clone(), Binding::String(action.into()));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const LINUX: OperatingSystem = OperatingSystem::Linux;
+
+    #[test]
+    fn native_overrides_replace_instead_of_extending_implicit_defaults() {
+        let client = Client::parse(
+            Some(
+                r#"{
+            "desktop":{"whistle":["ctrl-g","f6"],"undo":[],"history":["ctrl-shift-y"]},
+            "terminal":{"search":["f4"],"paste-image":[]},
+            "review":{"previous-file":[","]}
+        }"#,
+            ),
+            LINUX,
+        )
+        .unwrap();
+        let keys = client.apply(super::super::defaults(), true, LINUX);
+        let main = &keys["layout:main"];
+        assert_eq!(main.len(), 2);
+        for key in ["ctrl-g", "f6"] {
+            assert!(matches!(&main[key], Binding::String(a) if a == "nix-whistle.mode:whistle"));
+        }
+        let whistle = &keys["mod:nix-whistle"];
+        assert_eq!(whistle.len(), 1);
+        assert!(matches!(&whistle["ctrl-shift-y"], Binding::String(a) if a == "app.history"));
+        assert!(matches!(&keys["terminal"]["f4"], Binding::String(a) if a == "terminal.search"));
+        assert!(
+            !keys["terminal"]
+                .values()
+                .any(|b| matches!(b, Binding::String(a) if a == "terminal.paste_image"))
+        );
+        assert!(
+            !client
+                .apply(super::super::defaults(), false, LINUX)
+                .contains_key("layout:main")
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn swaps_are_order_independent_and_personal_keys_and_chords_win() {
+        let client = Client::parse(
+            Some(
+                r#"{
+            "desktop":{"whistle":["ctrl-g","ctrl-b"]},
+            "terminal":{"copy":["ctrl-shift-v"],"paste":["ctrl-shift-c"],"search":["f4","f6"]}
+        }"#,
+            ),
+            LINUX,
+        )
+        .unwrap();
+        let mut keys = super::super::defaults();
+        keys.get_mut("global")
+            .unwrap()
+            .insert("secondary-g z".into(), Binding::String("app.help".into()));
+        let terminal = keys.get_mut("terminal").unwrap();
+        terminal.insert("ctrl-insert".into(), Binding::String("app.help".into()));
+        terminal.insert("f4".into(), Binding::String("terminal".into()));
+        let keys = client.apply(keys, true, LINUX);
+        assert!(!keys["layout:main"].contains_key("ctrl-g"));
+        assert!(keys["layout:main"].contains_key("ctrl-b"));
+        let keys = &keys["terminal"];
+        assert!(!keys.contains_key("shift-insert"));
+        assert!(!keys.contains_key("ctrl-shift-f"));
+        for (key, action) in [
+            ("ctrl-shift-c", "terminal.paste"),
+            ("ctrl-shift-v", "terminal.copy"),
+            ("ctrl-insert", "app.help"),
+            ("f4", "terminal"),
+            ("f6", "terminal.search"),
+        ] {
+            assert!(matches!(&keys[key], Binding::String(a) if a == action));
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn full_reference_does_not_restore_deliberately_unbound_terminal_actions() {
+        let client = Client::parse(
+            Some(r#"{"terminal":{"copy":["ctrl-insert","ctrl-shift-c"]}}"#),
+            LINUX,
+        )
+        .unwrap();
+        let keys = client.apply(
+            serde_json::from_str(r#"{"terminal":{}}"#).unwrap(),
+            false,
+            LINUX,
+        );
+        assert!(keys["terminal"].is_empty());
+    }
+
+    #[test]
+    fn fallback_does_not_take_an_explicit_alias() {
+        let client = Client::parse(
+            Some(r#"{"desktop":{"history":["ctrl-shift-space"]}}"#),
+            LINUX,
+        )
+        .unwrap();
+        let keys = client.apply(
+            serde_json::from_str(r#"{"global":{"ctrl-space":"app.help"}}"#).unwrap(),
+            true,
+            LINUX,
+        );
+        assert!(keys["mod:nix-whistle"].contains_key("ctrl-shift-space"));
+        assert!(!keys.contains_key("layout:main"));
+    }
+
+    #[test]
+    fn reject_unknown_keys_bad_shapes_and_conflicts_with_unmodified_actions() {
+        for text in [
+            "[]",
+            "{",
+            r#"{"desktop":{"unknown":[]}}"#,
+            r#"{"terminal":{"copy":"f1"}}"#,
+            r#"{"desktop":{"undo":[""]}}"#,
+            r#"{"desktop":{"undo":["ctrl-g g"]}}"#,
+            r#"{"desktop":{"undo":["ctrl-whatever"]}}"#,
+            r#"{"desktop":{"undo":["ctrl-"]}}"#,
+            r#"{"desktop":{"undo":["ctrl-shift-z"]}}"#,
+            r#"{"desktop":{"undo":["ctrl-G"]},"terminal":{"copy":["secondary-shift-g"]}}"#,
+        ] {
+            assert!(Client::parse(Some(text), LINUX).is_err(), "{text}");
+        }
+    }
+}
