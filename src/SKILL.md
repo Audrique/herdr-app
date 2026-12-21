@@ -234,7 +234,8 @@ those files or the generated guide. The app rewrites them on start.
   reaches the terminal program in TYPE.
 - In Spaces, v or Shift+V starts Visual Line. Use `j/k` or `gg` / `G` to
   extend the selection without changing the active terminal. From an
-  expanded header, selection stays in that Space. Press Space to skip or
+  expanded header, selection stays in that Space. Press ? on the header
+  for its available actions and session count. Press Space to skip or
   restore a session. `x` reviews all selected sessions together. Scroll a
   batch with `j/k` or Page Up/Down. `h/l` moves between Cancel and Close
   sessions, Enter activates the selected button and Esc cancels.

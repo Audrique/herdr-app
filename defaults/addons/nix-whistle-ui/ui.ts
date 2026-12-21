@@ -111,7 +111,7 @@ const modOfFieldKey = (key: string) => key.split(" ")[0];
 // Where the keyboard is, as the bar says it: in TYPE, the terminal if a pane is focused; in
 // WHISTLE, the terminal and its selected pane's title, the selected keynav field's label
 // (docs/contracts/keynav.md), or a stock field's name (the whistle state's field), else nothing.
-function where(state: State, world: UiWorld) {
+function where(state: State, world: UiWorld, spaceHint?: string) {
   if (state.utilityInput)
     return `${utilityFor(state.utilityInput)?.title ?? "Utility"}  ·  Esc or Ctrl+Space to navigate`;
   if (state.mode !== "whistle") return world.focused?.pane ? "Terminal" : "";
@@ -121,7 +121,7 @@ function where(state: State, world: UiWorld) {
     return name ? `Terminal · ${name}` : "Terminal";
   }
   if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  x close  ·  p to return";
-  if (state.field === "spaces") return "Spaces  ·  v select sessions  ·  Tab fold  ·  x close";
+  if (state.field === "spaces") return spaceHint ?? "Session  ·  v select sessions  ·  x close  ·  e edit";
   if (state.field === "prs") {
     const view = world.shared["nix-whistle.pr-view"];
     if (world.size && world.size.width < 420) {
@@ -171,6 +171,7 @@ function bar(
   world: UiWorld,
   resize: string | null | undefined,
   visual: NonNullable<Published["whistle"]>["visual"],
+  spaceHint?: string,
 ): Bar {
   if (!state) return { badge: null, label: "Whistle isn't running", marker: null };
   if (state.inert) return { badge: null, label: "", marker: null, problem: state.inert.problem };
@@ -193,7 +194,12 @@ function bar(
     const label = `${count} session${count === 1 ? "" : "s"}${visual.project ? " in this Space" : ""}  ·  j/k extend  ·  G to end  ·  Space skip/restore  ·  x close  ·  Esc cancel`;
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
-  return { badge: mode.toUpperCase(), color: outline?.[mode], label: flash?.text ?? where(state, world), marker };
+  return {
+    badge: mode.toUpperCase(),
+    color: outline?.[mode],
+    label: flash?.text ?? where(state, world, spaceHint),
+    marker,
+  };
 }
 
 const sequenceOf = (state: State | null) => JSON.stringify(state?.sequence?.keys ?? null);
@@ -258,7 +264,15 @@ export function ui(published: Published, world: UiWorld) {
     model: {
       bar: isCorner(world.props)
         ? null
-        : bar(state, configOf(published.config), flash, world, published.whistle?.resize, published.whistle?.visual),
+        : bar(
+            state,
+            configOf(published.config),
+            flash,
+            world,
+            published.whistle?.resize,
+            published.whistle?.visual,
+            published.whistle?.spaceHint,
+          ),
       last,
       flash,
       box: sent,

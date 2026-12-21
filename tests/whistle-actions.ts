@@ -359,6 +359,38 @@ assert.ok(visualGuide[0].rows.some((row) => row.shortcut === "Space"));
 // Selecting from a header does not change the active terminal or include
 // sessions from another group, even when extending to the last row.
 const header = { ...sessions, project: "/project", focused: { ...world.focused, space: "b" } };
+const headerShortcuts = (project: string, user?: string, patch = {}) =>
+  shortcutGuide("spaces", {
+    ...header,
+    project,
+    configFiles: { defaults, user },
+    ...patch,
+  })[0];
+const expanded = headerShortcuts("/project");
+assert.equal(expanded.title, "Spaces · Expanded Space");
+assert.ok(expanded.rows.some((row) => row.shortcut === "v G x" && /all 2 visible sessions/.test(row.label)));
+assert.ok(!expanded.rows.some((row) => row.shortcut === "x"));
+const oneSession = headerShortcuts("/project", '{"map":{"G":null}}', { spaceRows: ["s"] });
+assert.ok(oneSession.rows.some((row) => row.shortcut === "v x"));
+const folded = headerShortcuts("/folded");
+assert.equal(folded.title, "Spaces · Folded Space");
+assert.ok(folded.rows.some((row) => row.shortcut === "Tab" && /Expand/.test(row.label)));
+assert.ok(!folded.rows.some((row) => /[vV]/.test(row.shortcut)));
+const emptyHeader = headerShortcuts("/empty", undefined, {
+  spaceGroups: [{ path: "/empty", sessions: [] }, ...sessions.spaceGroups],
+});
+assert.equal(emptyHeader.title, "Spaces · Empty Space");
+assert.ok(!emptyHeader.rows.some((row) => /^v|^V|^Enter|^x/.test(row.shortcut)));
+assert.ok(!headerShortcuts("@standalone").rows.some((row) => /Edit/.test(row.label)));
+assert.ok(headerShortcuts("/project", '{"map":{"v":null}}').rows.some((row) => row.shortcut === "V G x"));
+for (const mapping of [{ x: null }, { G: null }, { v: null, V: null }, { x: ["My action", "app.help"] }]) {
+  const section = headerShortcuts("/project", JSON.stringify({ map: mapping }));
+  assert.ok(!section.rows.some((row) => row.shortcut.endsWith("G x")));
+}
+const sessionHelp = shortcutGuide("spaces", sessions)[0];
+assert.equal(sessionHelp.title, "Spaces · Session rows");
+assert.ok(sessionHelp.rows.some((row) => row.shortcut === "x"));
+assert.ok(!sessionHelp.rows.some((row) => row.shortcut.endsWith("G x")));
 let group = step(normal, { key: "v" }, header).model;
 assert.deepEqual(selectedRows(group.visual), ["a"]);
 for (const key of ["G", "j"]) group = step(group, { key }, header).model;
