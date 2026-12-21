@@ -107,7 +107,12 @@ into your existing file. This example uses a locally installed terminal font at 
 [TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for this fork's frontend.
 Herdr installs compiled JavaScript. Personal mods and hot reload still use `.js` files.
 
-In Whistle, open **Shift+U t** and choose a task’s **Artifacts** to read its
+In Whistle, **?** shows [shortcuts for the current view](docs/desktop.md#finding-shortcuts).
+Press **Shift+U p** then **Enter** to [review pull requests](docs/desktop.md#pull-requests).
+From an expanded Space header, press **v G x** to
+[review and close several sessions](docs/desktop.md#close-several-sessions).
+
+Press **Shift+U t** and choose a task’s **Artifacts** to read its
 Briefs. **Shift+U r** opens the archive for all scheduled tasks. Before the
 first run, set up a [private local checkout](docs/desktop.md#scheduled-briefs).
 Herdr leaves new reports untracked. You decide what to commit and push.
