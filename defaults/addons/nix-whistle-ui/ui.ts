@@ -125,7 +125,20 @@ function where(state: State, world: UiWorld) {
   if (state.field === "prs") {
     const view = world.shared["nix-whistle.pr-view"];
     if (view?.page === "diff") return "PR diff  ·  [ / ] files  ·  f browse  ·  { / } hunks  ·  v select  ·  r review";
-    if (view?.page === "browse") return "Changed files  ·  j/k move  ·  i filter  ·  Enter open  ·  Esc cancel";
+    if (view?.page === "browse")
+      return `Changed files  ·  j/k move  ·  i filter${view.action === "batches" ? "  ·  h/l batch" : ""}  ·  Enter open  ·  Esc cancel`;
+    if (view?.page === "detail")
+      return `Overview  ·  f Changes${view.action === "merge" ? "  ·  m Merge" : ""}  ·  r review  ·  G Enter refresh`;
+    if (view?.page === "files") return "Changes  ·  f browse files  ·  Enter open  ·  Esc Overview";
+    if (view?.page === "stack") {
+      const action = view.action === "extend" ? "add to stack" : "create stack";
+      return `Stack  ·  j/k move  ·  Enter open${view.action ? `  ·  G Enter ${action}` : ""}  ·  Esc back`;
+    }
+    if (view?.page === "list") return "Pull requests  ·  j/k move  ·  Enter open  ·  G Enter refresh";
+    if (view?.page === "merge") return "Merge options  ·  j/k move  ·  Enter review  ·  Esc back";
+    if (view?.page === "cleanup") return "Repository setting  ·  j/k move  ·  Enter choose  ·  Esc cancel";
+    if (view?.page === "confirm-action" || view?.page === "confirm" || view?.page === "deliver")
+      return "Confirmation  ·  j/k move  ·  Enter choose  ·  Esc cancel";
   }
   const tool = utilityFor(state.field);
   if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;

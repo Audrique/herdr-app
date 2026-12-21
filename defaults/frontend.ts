@@ -73,7 +73,7 @@ export interface Shared {
   "whistle.copies": Record<string, string>;
   "whistle.mappings": import("./types/whistle.js").World["modMappings"];
   "nix-whistle.spaces": string[];
-  "nix-whistle.pr-view": { page: string; lines: number };
+  "nix-whistle.pr-view": { page: string; lines: number; action?: "merge" | "extend" | "create" | "batches" };
   keynav: { v: number; active: string | null };
   "nix-whistle.projects": Project[];
   "nix-whistle.project": string;

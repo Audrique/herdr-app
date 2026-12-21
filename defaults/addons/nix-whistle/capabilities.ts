@@ -43,6 +43,7 @@ export const reviewKeys: Record<string, string> = {
   "{": "previous-hunk",
   "}": "next-hunk",
   f: "browse-files",
+  m: "merge-options",
   r: "review",
   backspace: "back",
 };
