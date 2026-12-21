@@ -87,16 +87,15 @@ test_outline() {
   sleep 1.2
   shot anchor-hidden
 
-  # Without the outline option, a layout retains the ordinary focus ring.
-  action layout.clone --name main --as native-focus >/dev/null
-  await status '.layout == "native-focus" and .errors == []'
-  layout="$HERDR_APP_HOME/layouts/native-focus.json"
-  jq 'del((.. | objects | select(.id? == "main" and .content.tab? == "active").content.pane).selection_outline)' \
+  # Give this fixture the ordinary focus behavior of an unmanaged anchor.
+  # Only the named whistle-anchor in main intercepts keys without taking
+  # focus. Renaming its block also leaves behind the saved hidden flag.
+  local layout="$HERDR_APP_HOME/layouts/main.json"
+  jq 'del((.. | objects | select(.id? == "main" and .content.tab? == "active").content.pane).selection_outline)
+    | (.. | objects | select(.id? == "whistle-anchor").id) = "native-focus"' \
     "$layout" > "$TMPDIR/layout.json"
   mv "$TMPDIR/layout.json" "$layout"
-  action layout.switch --name native-focus >/dev/null
-  action layout.show --id whistle-anchor >/dev/null
-  await shared_state '.whistle.mode == "type" and .whistle.inert == null'
+  await shared_state '.whistle | .mode == "type" and (.sticky | not) and .inert == null'
   action pane.focus --pane "$right" >/dev/null
   shot native-type
   action nix-whistle.switch-mode >/dev/null

@@ -25,7 +25,7 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    to the declaration. Preserve frame-only guards.
 3. Run [the TypeScript checks](../../../DEVELOPMENT.md#typescript-frontend)
    and test the changed behavior with a focused Bun test for view logic
-   (see [palette](../../../scripts/palette.test.ts) or [storage](../../../scripts/mod-storage.test.ts)),
+   (see [settings](../../../scripts/settings.test.ts) or [storage](../../../scripts/mod-storage.test.ts)),
    [render tests](../../../src/mods/render_tests.rs) for shipped views, or
    [lifecycle tests](../../../src/mods/lifecycle_tests.rs) for host calls and cleanup.
 4. For public API changes, follow the [lock steps](../../mod-conventions.md#mod-api-lock).

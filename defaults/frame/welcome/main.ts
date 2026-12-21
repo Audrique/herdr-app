@@ -2,144 +2,36 @@
 
 import { dialogKey, withDialogBar } from "./dialog-keys.js";
 import type { Context, AsyncContext, FocusHandle } from "gpui-kit";
-import type { Theme, LayoutNode, Click } from "../../frontend.js";
+import type { Theme, Click } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
 import { View, div, svg, image } from "gpui-kit";
 import { offered } from "./utilities.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import {
-  spaces,
-  run,
-  theme,
-  props,
-  closeOverlay,
-  setShared,
-  shared,
-  hc,
-  appHome,
-  readTextFile,
-  writeTextFile,
-  settings,
-  layout,
-  keys,
-  window,
-} from "herdr";
+import { spaces, run, theme, props, closeOverlay, setShared, shared, hc, window } from "herdr";
 
 const I = (name: string) => `frame/welcome/${name}.svg`;
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const PAGES = 4;
-const ASK = "Read ~/.config/herdr-app/AGENTS.md, then tell me what you can change in Herdr.";
 const MIGRATE = "Read `herdr-app --skill`, then migrate my keybinds and settings from ~/.config/herdr/config.toml";
-const APPEARANCES: [string | null, string][] = [
-  [null, "System"],
-  ["light", "Light"],
-  ["dark", "Dark"],
-];
 // The panels the layout offers (its "panel-body" stack), as the tab bar's buttons.
 const panels = () => offered(window()?.platform);
-
-function formatShortcut(keys: string | null | undefined, mac: boolean) {
-  const labels: Record<string, string> = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
-  const modifier = new Map([
-    ["ctrl", "control"],
-    ["alt", "alt"],
-    ["shift", "shift"],
-    ["fn", "function"],
-    ["cmd", "platform"],
-    ["super", "platform"],
-    ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
-  ]);
-  const keyLabels = new Map([
-    ...Object.entries(labels),
-    ["escape", "Esc"],
-    ["pageup", "Page Up"],
-    ["pagedown", "Page Down"],
-  ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-
-  return (keys ?? "")
-    .split(/\p{White_Space}+/u)
-    .filter(Boolean)
-    .map((stroke) => {
-      const parts = stroke.split("-");
-      const held = new Set<string>();
-      let key: string | undefined;
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        const lower = lowerAscii(part);
-        const mod = modifier.get(lower);
-        if (mod) {
-          held.add(mod);
-        } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
-          key = lower;
-        } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-          key = "-";
-          break;
-        } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-          key = part;
-          i++;
-        } else {
-          return stroke;
-        }
-      }
-      // A modifier-only stroke presses the first held key in GPUI's priority order.
-      if (key === undefined) {
-        key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
-        held.delete(key);
-      }
-      const first = [...key][0] ?? "";
-      const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-      return [
-        ...Object.keys(labels)
-          .filter((mod) => held.has(mod))
-          .map((mod) => labels[mod]),
-        label,
-      ].join(mac ? "" : " ");
-    })
-    .join(", ");
-}
-
-function bound(action: string) {
-  const k = keys().find((b) => b.section === "global" && b.action === action);
-  return formatShortcut(k?.keys, window()?.platform === "macos");
-}
-
-function find(node: LayoutNode, id: string): LayoutNode | null {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const c of node.children ?? []) {
-    const f = find(c, id);
-    if (f) return f;
-  }
-  return null;
-}
 
 export default class Welcome extends View {
   declare page: number;
   declare machines: Machine[];
   declare copied: string | null;
-  declare appearance: string | null;
   declare handle: FocusHandle;
 
   init(_props: unknown, cx: AsyncContext) {
     this.page = 1;
     this.machines = [];
     this.copied = null;
-    this.appearance = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     // It opens while the window is still starting, which takes the keyboard
     // back for its first pane: take it again once that's done.
     cx.timer.after(600, () => this.handle.focus());
     cx.spawn(async (cx) => {
-      try {
-        this.appearance = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}").appearance ?? null;
-      } catch {}
       await this.loadMachines();
       cx.notify();
     });
@@ -171,51 +63,6 @@ export default class Welcome extends View {
     this.done("finished");
     if (spaces().length === 0) run("space.new");
   }
-
-  setAppearance(value: string | null, cx: Context) {
-    this.appearance = value;
-    cx.spawn(async (cx) => {
-      const file = `${appHome()}/settings.json`;
-      for (let i = 0; i < 3; i++) {
-        const raw = await readTextFile(file);
-        let p: { appearance?: string } = {};
-        try {
-          p = raw ? JSON.parse(raw) : {};
-        } catch {
-          return;
-        }
-        if (value === null) delete p.appearance;
-        else p.appearance = value;
-        try {
-          await writeTextFile(file, JSON.stringify(p, null, 2) + "\n", raw);
-          break;
-        } catch {}
-      }
-      cx.notify();
-    });
-    cx.notify();
-  }
-
-  // The panels picked: the tab bar shows a button for each.
-  panels() {
-    return shared("workspace.panels") ?? panels().map((p) => p.id);
-  }
-
-  togglePanel(id: string) {
-    const on = this.panels().includes(id);
-    const next = on ? this.panels().filter((x) => x !== id) : [...this.panels(), id];
-    setShared("workspace.panels", next);
-    const L = layout();
-    if (!find(L, "panel")) return;
-    if (on) {
-      if (find(L, "panel-body")?.active === id || next.length === 0) run("layout.hide", { id: "panel" });
-    } else {
-      run("layout.select", { stack: "panel-body", child: id });
-      run("layout.show", { id: "panel" });
-    }
-  }
-
-  // Pieces -------------------------------------------------------------
 
   para(t: Theme, text: string) {
     return div().w_full().text_size(13).line_height("20px").text_color(t.muted).child(text);
@@ -250,77 +97,6 @@ export default class Welcome extends View {
       .on_click(onClick)
       .child(label)
       .when(Boolean(icon), (el) => el.child(svg(I(icon!)).size(14)));
-  }
-
-  segment(
-    t: Theme,
-    items: [string | null, string][],
-    now: string | null,
-    onPick: (value: string | null, cx: Context) => void,
-  ) {
-    return h_flex()
-      .p(2)
-      .gap(2)
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.chrome)
-      .children(
-        items.map(([value, label]) =>
-          div()
-            .id(`w-seg-${label}`)
-            .px(11)
-            .py(4)
-            .rounded(6)
-            .text_size(12.5)
-            .cursor_pointer()
-            .when(now === value, (el) =>
-              el.bg(t.popover).text_color(t.foreground).border_1().border_color(t.border).shadow_sm(),
-            )
-            .when(now !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .on_click((_e, cx) => onPick(value, cx))
-            .child(label),
-        ),
-      );
-  }
-
-  sizeControl(t: Theme) {
-    const step = (id: string, label: string, cmd: string) =>
-      div()
-        .id(id)
-        .w(28)
-        .h(26)
-        .rounded(6)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(14)
-        .text_color(t.muted)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(() => run(cmd))
-        .child(label);
-    return h_flex()
-      .p(2)
-      .gap(2)
-      .items_center()
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.chrome)
-      .child(step("w-zoom-out", "\u2212", "app.zoom_out"))
-      .child(
-        div()
-          .w(44)
-          .text_size(12.5)
-          .text_color(t.foreground)
-          .flex()
-          .justify_center()
-          .child(`${Math.round((settings().zoom ?? 1) * 100)}%`),
-      )
-      .child(step("w-zoom-in", "+", "app.zoom_in"));
   }
 
   feature(t: Theme, icon: string, title: string, body: string) {
@@ -446,21 +222,6 @@ export default class Welcome extends View {
           "A server or a Mac mini runs its own herdr-core, so its agents keep going even while this laptop sleeps.",
         ),
       )
-      .child(div().h(1).bg(t.border))
-      .child(
-        h_flex()
-          .gap(10)
-          .items_center()
-          .child(div().w(84).text_size(13).text_color(t.muted).child("Appearance"))
-          .child(this.segment(t, APPEARANCES, this.appearance, (v, cx) => this.setAppearance(v, cx))),
-      )
-      .child(
-        h_flex()
-          .gap(10)
-          .items_center()
-          .child(div().w(84).text_size(13).text_color(t.muted).child("Size"))
-          .child(this.sizeControl(t)),
-      )
       .child(this.comingFromHerdr(t));
   }
 
@@ -548,196 +309,63 @@ export default class Welcome extends View {
       .child(this.para(t, "Not now? Add machine is in the machine menu at the bottom of the sidebar."));
   }
 
-  panelCard(t: Theme, p: ReturnType<typeof panels>[number]) {
-    const on = this.panels().includes(p.id);
-    return h_flex()
-      .id(`w-panel-${p.id}`)
-      .p(12)
-      .gap(12)
-      .items_start()
-      .rounded(12)
-      .border_1()
-      .border_color(on ? t.accent : t.input)
-      .when(on, (el) => el.bg(`${t.accent}10`))
-      .cursor_pointer()
-      .hover((s) => s.border_color(on ? t.accent : t.ring))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => {
-        this.togglePanel(p.id);
-        cx.notify();
-      })
-      .child(
-        div()
-          .flex_none()
-          .w(32)
-          .h(32)
-          .rounded(9)
-          .bg(t.raised)
-          .border_1()
-          .border_color(t.border)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(svg(W(p.welcomeIcon)).size(16).text_color(t.foreground)),
-      )
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(4)
-          .child(
-            h_flex()
-              .gap(8)
-              .items_center()
-              .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(p.title))
-              .child(div().px(6).py(0.5).rounded(5).bg(t.hover).text_size(11).text_color(t.dim).child(`mods/${p.mod}`)),
-          )
-          .child(this.para(t, p.about)),
-      )
-      .child(
-        div()
-          .flex_none()
-          .mt(4)
-          .w(34)
-          .h(20)
-          .rounded(10)
-          .p(2)
-          .bg(on ? t.accent : t.input)
-          .flex()
-          .when(on, (el) => el.justify_end())
-          .child(
-            div()
-              .w(16)
-              .h(16)
-              .rounded(8)
-              .bg(on ? t.accent_foreground : t.muted),
-          ),
-      );
-  }
-
   pageThree(t: Theme) {
-    // The first look at this page asks: nothing is picked yet (skipping the
-    // welcome leaves all panels on).
-    if (shared("workspace.panels") === undefined || shared("workspace.panels") === null)
-      setShared("workspace.panels", []);
     return v_flex()
       .gap(14)
-      .child(
-        this.title(
-          t,
-          "Choose your panels",
-          "Turn a panel on and it appears beside your terminals. Drag this window aside to see it. Later, the buttons in the tab bar open and close them.",
-        ),
-      )
-      .children(panels().map((p) => this.panelCard(t, p)))
-      .child(
-        h_flex()
-          .gap(10)
-          .items_start()
-          .p(12)
-          .rounded(10)
-          .bg(t.raised)
-          .child(
-            this.para(
-              t,
-              "Ask your agent for a board of your agents, a cost meter, or the sidebar on the right. Not sure what's possible? Ask it that too.",
-            ),
-          ),
-      );
-  }
-
-  pageFour(t: Theme) {
-    const pal = bound("app.palette");
-    return v_flex()
-      .gap(16)
-      .when(Boolean(pal), (el) =>
-        el.child(
+      .child(this.title(t, "Utilities", "Use the buttons beside your tabs to open or close a panel."))
+      .children(
+        panels().map((p) =>
           h_flex()
             .gap(12)
-            .items_center()
-            .p(12)
-            .rounded(10)
-            .border_1()
-            .border_color(t.accent)
-            .bg(`${t.accent}10`)
-            .child(
-              div()
-                .flex_none()
-                .px(8)
-                .py(3)
-                .rounded(6)
-                .border_1()
-                .border_color(t.border)
-                .bg(t.raised)
-                .text_size(13)
-                .font_semibold()
-                .text_color(t.foreground)
-                .child(pal),
-            )
+            .p(10)
+            .items_start()
+            .child(svg(p.icon).size(16).flex_none().text_color(t.foreground))
             .child(
               v_flex()
                 .flex_1()
                 .min_w(0)
-                .gap(2)
-                .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("One key opens everything"))
+                .gap(4)
                 .child(
-                  this.para(
-                    t,
-                    "It opens the command palette, with every action by name and its key. It works the same in every layout.",
-                  ),
-                ),
+                  div()
+                    .text_size(13.5)
+                    .font_semibold()
+                    .text_color(t.foreground)
+                    .child(window()?.platform === "linux" ? p.title + "  ·  U " + p.key : p.title),
+                )
+                .child(this.para(t, p.about)),
             ),
         ),
-      )
-      .child(
-        this.title(
-          t,
-          "Make it yours",
-          "Every part of this window is a layout or a mod: plain files your agent can change or add to. Give it this line to start:",
+      );
+  }
+
+  pageFour(t: Theme) {
+    const linux = window()?.platform === "linux";
+    return v_flex()
+      .gap(16)
+      .when(linux, (el) =>
+        el.child(
+          this.title(
+            t,
+            "Whistle",
+            "Press Ctrl+Space to navigate. Use h, j, k and l to move, Enter to select and i to type.",
+          ),
         ),
       )
-      .child(this.copyLine(t, ASK))
+      .when(linux, (el) => el.child(this.para(t, "Press : in Whistle to find a tab, space or agent.")))
+      .child(
+        this.feature(
+          t,
+          "terminal",
+          "Find text in a terminal",
+          window()?.platform === "macos" ? "Press ⌘F." : "Press Ctrl+Shift+F.",
+        ),
+      )
       .child(
         this.para(
           t,
-          "Then ask for anything: \u201cmove the sidebar to the right\u201d, \u201ca panel with my issues\u201d.",
+          "Open Settings at the bottom of the sidebar for alerts and machines. Set your terminal font and size in settings.json.",
         ),
-      )
-      .child(
-        v_flex()
-          .gap(6)
-          .p(12)
-          .rounded(10)
-          .bg(t.raised)
-          .child(
-            div()
-              .text_size(13.5)
-              .font_semibold()
-              .text_color(t.foreground)
-              .child("Your terminals, outside this window too"),
-          )
-          .child(
-            this.para(
-              t,
-              "hc is herdr-core's command line. In any terminal, hc ls lists everything running and hc attach t3 jumps into one. Your agents can use it to start and watch other agents for you. Tell them to read hc's help, or make it a skill.",
-            ),
-          ),
-      )
-      .child(
-        v_flex()
-          .gap(10)
-          .p(12)
-          .rounded(10)
-          .bg(t.raised)
-          .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child("More examples in Settings"))
-          .child(
-            this.para(
-              t,
-              "Settings \u203a Look has more layouts to try or start from, Herdr 98 among them. Your agent can copy any of them and change anything.",
-            ),
-          ),
-      )
-      .child(this.para(t, "Something off or missing? Settings \u203a Send feedback. We read every one."));
+      );
   }
 
   render() {

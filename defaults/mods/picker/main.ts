@@ -1,30 +1,15 @@
-// Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
-// something that needs you come first, quiet spaces (no agent running)
-// fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close
-// a tab, Esc to leave. Last rows: new work (a tab here, a space on this
-// computer or on each connected machine).
+// Whistle opens the tab and space picker with `:`. Work that needs
+// attention comes first. Quiet spaces fold into Earlier. Type to filter,
+// press Enter to select a result or Ctrl+D to close the selected tab.
 
-import type { Context, AsyncContext, Element, Color } from "gpui-kit";
+import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
 import type { Machine } from "../../types/settings.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import {
-  agents,
-  spaces,
-  terminals,
-  run,
-  hc,
-  theme,
-  settings,
-  props,
-  closeOverlay,
-  openOverlay,
-  shared,
-  setShared,
-} from "herdr";
+import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay } from "herdr";
 
 interface TabRow {
   kind: "ctx";
@@ -39,39 +24,6 @@ type Row =
   | { kind: "earlier"; count: number; expanded: boolean }
   | { kind: "new" }
   | { kind: "space"; machine: string | null };
-
-const MARK: Record<string, Color> = {
-  ansi6: "#22a99a",
-  ansi3: "#e3814f",
-  ansi4: "#5b8def",
-  ansi5: "#8b7cf6",
-  ansi2: "#3fae6a",
-  ansi1: "#d9649a",
-};
-
-// Space colors, kept by space id in shared "space.colors": a theme
-// color name ("ansi6") or a picked #rrggbb. A space seen without one gets
-// the theme color fewest spaces use, once; every mod does the same in the
-// same order, so they agree, and adding or renaming spaces moves nothing.
-const PROJECT_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-function spaceColors() {
-  const ids = new Set(spaces().map((p) => p.id));
-  const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-  let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-  for (const p of spaces()) {
-    if (kept[p.id] || p.name === "~") continue;
-    const uses = (c: string) => Object.values(kept).filter((v) => v === c).length;
-    kept[p.id] = PROJECT_COLORS.reduce((best, c) => (uses(c) < uses(best) ? c : best));
-    changed = true;
-  }
-  if (changed) setShared("space.colors", kept);
-  return kept;
-}
-function spaceColor(t: Theme, p: SpaceInfo) {
-  if (p.name === "~") return t.dim;
-  const c = spaceColors()[p.id] ?? PROJECT_COLORS[0];
-  return c.startsWith("#") ? (c as Color) : (MARK[c] ?? t[c]);
-}
 
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
@@ -273,18 +225,7 @@ export default class Picker extends View {
           .text_size(11)
           .font_semibold()
           .text_color(t.dim)
-          .child(
-            h_flex()
-              .size(18)
-              .rounded(5)
-              .bg(spaceColor(t, r.w))
-              .items_center()
-              .justify_center()
-              .text_size(10.5)
-              .font_bold()
-              .text_color("#ffffff")
-              .child(spaceAvatar(r.w.name)),
-          )
+          .child(div().text_size(12).child(spaceAvatar(r.w.name)))
           .child(r.w.name);
       }
       if (r.kind === "earlier") {

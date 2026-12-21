@@ -2,15 +2,18 @@ import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 
 async function harness(mod: string, values: Record<string, string>) {
-  const source = frontend(`mods/${mod}/main.ts`)
+  const source = frontend(
+    mod === "spaces" ? "mods/sheet-side/spaces.ts" : mod === "tabs" ? "mods/sheet-tabs/main.ts" : "mods/agents/main.ts",
+  )
     .replace(/^import [^;]+;/gm, "")
     .replace(/export default class (\w+)/, "class $1")
     .replace(/^export /gm, "");
-  const name = { agents: "Agents", spaces: "Spaces", tabs: "Tabs" }[mod]!;
+  const name = { agents: "Agents", spaces: "SpaceList", tabs: "Tabs" }[mod]!;
   const data = new Map(Object.entries(values));
   const globals = {
     View: class {},
     props: () => ({}),
+    checking: () => mod === "spaces",
     spaces: () => [],
     ScrollHandle: { new: () => ({}) },
     localStorage: {
@@ -20,6 +23,7 @@ async function harness(mod: string, values: Record<string, string>) {
     },
   };
   const Mod = new Function(...Object.keys(globals), `${source}; return ${name};`)(...Object.values(globals));
+  if (mod === "spaces") return { view: new Mod({}, true), data };
   const view = new Mod();
   view.refreshMachines = () => {};
   view.init({}, { timer: { every() {} } });
@@ -34,7 +38,7 @@ for (const raw of ["{{{not json", "null", "42", '"old shape"', "[]"]) {
   });
   test(`tabs recover invalid panel map: ${raw}`, async () => {
     const { view, data } = await harness("tabs", { panels: raw });
-    view.syncPanel({ id: "s1" }, { hidden: true }, {}, []);
+    view.savePanel("s1", null);
     expect(JSON.parse(data.get("panels")!)).toEqual({ s1: null });
   });
 }
@@ -69,6 +73,7 @@ test("valid saved state is retained and reconnects are ready to retry", async ()
   });
   expect(spaces.reconnecting).toEqual({ cloud: { busy: false, removed: true } });
   expect([...spaces.folded]).toEqual(["cloud"]);
-  const { view: tabs } = await harness("tabs", { panels: '{"s1":"files"}' });
-  expect(tabs.panels).toEqual({ s1: "files" });
+  const { view: tabs, data } = await harness("tabs", { panels: '{"s1":"tasks"}' });
+  tabs.savePanel("s2", "prs");
+  expect(JSON.parse(data.get("panels")!)).toEqual({ s1: "tasks", s2: "prs" });
 });

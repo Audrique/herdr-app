@@ -3,35 +3,20 @@ import type { Theme } from "../../frontend.js";
 import type { Section, Member, SettingsState } from "../../types/settings.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { theme, settings, updates, props, run, closeOverlay, nextCommand, window } from "herdr";
+import { theme, settings, props, closeOverlay, nextCommand, window } from "herdr";
 import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
-import { MONO, palette, ui } from "./ui.js";
+import { ui } from "./ui.js";
+import { surfaces } from "./surfaces.js";
 import { store } from "./store.js";
-import { lookPage } from "./pages/look.js";
-import { keyboardPage } from "./pages/keyboard.js";
 import { herdEnabled, herdPage } from "./pages/herd.js";
 import { alertsPage } from "./pages/alerts.js";
-import { updatesPage } from "./pages/updates.js";
-import { privacyPage } from "./pages/privacy.js";
 
 const sections = (): { id: Section; title: string; icon: string }[] => [
-  { id: "look", title: "Look", icon: "palette" },
-  ...(window()?.platform === "macos" ? [{ id: "keyboard" as const, title: "Keyboard", icon: "keyboard" }] : []),
-  { id: "machines", title: herdEnabled() ? "Your herd" : "Machines", icon: "server" },
   { id: "alerts", title: "Alerts", icon: "bell" },
-  { id: "updates", title: "Updates", icon: "refresh" },
-  { id: "privacy", title: "Privacy", icon: "shield" },
+  { id: "machines", title: herdEnabled() ? "Your herd" : "Machines", icon: "server" },
 ];
 
-// Object.assign installs the page methods on the prototype below.
-type Pages = typeof ui &
-  typeof store &
-  typeof lookPage &
-  typeof keyboardPage &
-  typeof herdPage &
-  typeof alertsPage &
-  typeof updatesPage &
-  typeof privacyPage;
+type Pages = typeof ui & typeof store & typeof herdPage & typeof alertsPage;
 type SettingsView = abstract new (...args: ConstructorParameters<typeof View>) => View & SettingsState & Pages;
 export default class Settings extends (View as SettingsView) {
   declare keys: DialogKeys;
@@ -44,11 +29,10 @@ export default class Settings extends (View as SettingsView) {
     this.stack = [];
     this.section = null;
     this.picking = null;
-    this.initLook();
     this.initHerd();
-    this.keys = new DialogKeys(cx, "section", { name: this.renameInput, font: this.fontInput });
+    this.keys = new DialogKeys(cx, "section", { name: this.renameInput });
     this.handle = this.keys.handle;
-    this.selectSection(props()?.section ?? "look", cx);
+    this.selectSection(props()?.section ?? "alerts", cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -71,7 +55,7 @@ export default class Settings extends (View as SettingsView) {
   }
 
   selectSection(asked: string, cx: Context) {
-    const section = sections().some((option) => option.id === asked) ? (asked as Section) : "look";
+    const section = sections().some((option) => option.id === asked) ? (asked as Section) : "alerts";
     const previous = this.section;
     this.picking = null;
     this.keys.controls.clear();
@@ -79,7 +63,6 @@ export default class Settings extends (View as SettingsView) {
     this.cancelHerdEdit();
     if (previous !== section) {
       if (previous === "machines") this.leaveHerd();
-      if (previous === "updates") this.stopUpdateCheck();
       this.section = section;
       this.rootScroll?.release();
       this.rootScroll = ScrollHandle.new();
@@ -119,7 +102,6 @@ export default class Settings extends (View as SettingsView) {
       return;
     }
     if (this.picking === "wsl") return this.wslKey(key, cx);
-    if (this.picking) return this.fontKey?.(key, cx);
     if (this.machineEdit) return this.machineKey(key, cx);
     if (this.keys.controlKey(key, cx, "section")) return;
     if (!listMotion(key)) return;
@@ -208,12 +190,6 @@ export default class Settings extends (View as SettingsView) {
   }
 
   navigation(t: Theme, compact: boolean) {
-    const u = updates();
-    const waiting = Boolean(
-      u.app.ready ||
-        (u.app.available && !(u.mode === "auto" && u.app.downloading)) ||
-        (u.core.ready && !u.core.managed),
-    );
     return v_flex()
       .id("st-nav")
       .flex_none()
@@ -239,9 +215,6 @@ export default class Settings extends (View as SettingsView) {
               .items_center()
               .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
               .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Settings")),
-          )
-          .when(Boolean(u.app.version), (el) =>
-            el.child(div().text_size(10.5).font_family(MONO).text_color(t.dim).child(u.app.version)),
           ),
       )
       .child(
@@ -289,36 +262,8 @@ export default class Settings extends (View as SettingsView) {
                         .flex_none()
                         .text_color(selected ? t.foreground : t.dim),
                     )
-                    .child(div().flex_1().min_w(0).truncate().text_size(13).child(title))
-                    .when(id === "updates" && waiting, (el) =>
-                      el.child(div().w(7).h(7).flex_none().rounded_full().bg(t.accent)),
-                    );
+                    .child(div().flex_1().min_w(0).truncate().text_size(13).child(title));
                 }),
-              )
-              .child(div().flex_1())
-              .child(
-                div()
-                  .mt(8)
-                  .pt(6)
-                  .border_t(1)
-                  .border_color(t.subtleBorder)
-                  .child(
-                    h_flex()
-                      .id("st-feedback")
-                      .h(28)
-                      .px(9)
-                      .gap(8)
-                      .items_center()
-                      .rounded(6)
-                      .text_size(12)
-                      .text_color(t.dim)
-                      .cursor_pointer()
-                      .role("button")
-                      .hover((s) => s.bg(t.navHover).text_color(t.foreground))
-                      .on_click(() => run("app.feedback"))
-                      .child(svg("frame/welcome/messages.svg").size(13))
-                      .child("Send feedback"),
-                  ),
               ),
           ),
       );
@@ -326,7 +271,7 @@ export default class Settings extends (View as SettingsView) {
 
   render(cx: Context) {
     const colors = theme();
-    const t: Theme = { ...colors, ...palette(colors) };
+    const t: Theme = { ...colors, ...surfaces };
     const active = Boolean(window()?.active && this.handle.is_focused());
     if (active && !this.active) this.reload(cx);
     this.active = active;
@@ -342,16 +287,16 @@ export default class Settings extends (View as SettingsView) {
       ? member
         ? this.deviceDetail(t, member)
         : this.notice(t, "This device is no longer available.")
-      : this[this.section ?? "look"](t, cx);
+      : this[this.section ?? "alerts"](t);
     const title = detail
       ? (member?.name ?? detail.name)
-      : (sections().find(({ id }) => id === this.section)?.title ?? "Look");
+      : (sections().find(({ id }) => id === this.section)?.title ?? "Alerts");
     const scrollId = detail ? "st-detail-body" : "st-body";
     const body = this.keys
       .bind(
         h_flex().id("settings"),
         (key, cx) => this.key(key!, cx),
-        () => this.picking === "font" || this.picking === "ui_font" || this.machineEdit?.action === "rename",
+        () => this.machineEdit?.action === "rename",
       )
       .when(Boolean(this.picking || this.machineEdit || this.herdConfirm || detail), (el) =>
         el.on_action("overlay.close", (_e, cx) => {
@@ -437,4 +382,4 @@ export default class Settings extends (View as SettingsView) {
   }
 }
 
-Object.assign(Settings.prototype, ui, store, lookPage, keyboardPage, herdPage, alertsPage, updatesPage, privacyPage);
+Object.assign(Settings.prototype, ui, store, herdPage, alertsPage);

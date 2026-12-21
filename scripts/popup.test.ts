@@ -273,10 +273,9 @@ test("context menu: discovering a worktree never replaces the selected Close act
   }
 });
 
-test("the main sidebar keeps Close and the nested color row when worktree actions arrive", () => {
+test("the main sidebar keeps Close selected when worktree actions arrive", () => {
   for (const repaint of [false, true]) {
     const d = popup("sheet-side", true, "space");
-    d.key("j");
     d.key("j");
     d.view.git = "linked";
     if (repaint) d.view.render({});
@@ -286,18 +285,6 @@ test("the main sidebar keeps Close and the nested color row when worktree action
       ["space.close", { id: "s" }],
     ]);
   }
-  const d = popup("sheet-side", true, "space");
-  d.key("j");
-  d.key("enter");
-  d.key("j");
-  d.view.git = "linked";
-  d.view.render({});
-  d.key("$");
-  d.key("enter");
-  expect(d.calls).toEqual([
-    ["space.colors", { s: "red" }],
-    ["close", "sheet-side"],
-  ]);
 });
 
 test("the machines popup keeps its target or waits for movement when it disappears", () => {
@@ -320,14 +307,9 @@ test("the machines popup keeps its target or waits for movement when it disappea
   }
 });
 
-test("the sidebar's Escape action backs out of swatches before closing the menu", () => {
+test("Escape dismisses the sidebar menu without changing the session", () => {
   const d = popup("sheet-side", true, "space");
   d.key("j");
-  d.key("enter");
-  d.key("j");
-  d.action("overlay.close");
-  expect(d.calls).toEqual([]);
-  expect(d.view.colors).toBe(false);
   d.action("overlay.close");
   expect(d.calls).toEqual([["close", "sheet-side"]]);
 });

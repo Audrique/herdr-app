@@ -1,5 +1,5 @@
 use super::{LayoutOption, Node};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -13,7 +13,6 @@ struct Patch {
 
 pub(crate) struct Projection {
     pub(crate) tree: Node,
-    pub(crate) unavailable: Value,
     applied: Vec<Patch>,
     suppressed: Vec<Suppression>,
     missing_blocks: BTreeMap<String, String>,
@@ -415,13 +414,6 @@ impl Node {
         dependencies
     }
 
-    pub(crate) fn required_option_mods(&self) -> impl Iterator<Item = &str> {
-        self.mod_dependencies()
-            .into_iter()
-            .filter(|dep| !dep.optional)
-            .map(|dep| dep.name)
-    }
-
     pub(crate) fn project_options(
         &self,
         authored: &Node,
@@ -459,7 +451,6 @@ impl Node {
                 .get(value)
                 .map_or(&[][..], Vec::as_slice)
         };
-        let mut availability = Map::new();
         let mut active: Vec<_> = options
             .iter()
             .map(|(_, _, _, selected)| Some(*selected))
@@ -525,35 +516,28 @@ impl Node {
                     .iter()
                     .map(|value| visibility(Some((index, value)), &requested))
                     .collect();
-                let mut blocked = Map::new();
+                let mut blocked = BTreeSet::new();
                 for (value, trial) in choices.iter().zip(&trials) {
-                    let missing: BTreeSet<_> = dependencies
-                        .iter()
-                        .filter(|dep| visible(dep, trial))
-                        .filter(|dep| {
-                            trials.iter().any(|other| !visible(dep, other))
-                                || patches_for(index, value).iter().any(|patch| {
-                                    patch.hidden() == Some(false)
-                                        && dep.path.contains(&patch.id.as_str())
-                                })
-                        })
-                        .map(|dep| dep.name)
-                        .collect();
-                    if !missing.is_empty() {
-                        blocked.insert((*value).into(), serde_json::json!(missing));
+                    let missing =
+                        dependencies
+                            .iter()
+                            .filter(|dep| visible(dep, trial))
+                            .any(|dep| {
+                                trials.iter().any(|other| !visible(dep, other))
+                                    || patches_for(index, value).iter().any(|patch| {
+                                        patch.hidden() == Some(false)
+                                            && dep.path.contains(&patch.id.as_str())
+                                    })
+                            });
+                    if missing {
+                        blocked.insert(*value);
                     }
                 }
-                if blocked.contains_key(*selected) {
+                if blocked.contains(*selected) {
                     active[index] = std::iter::once(default)
                         .chain(choices)
                         .copied()
-                        .find(|value| !blocked.contains_key(*value));
-                }
-                if !blocked.is_empty() {
-                    availability.insert(
-                        entry.key.clone(),
-                        serde_json::json!({"blocked": blocked, "active": active[index]}),
-                    );
+                        .find(|value| !blocked.contains(*value));
                 }
             }
             let final_visibility = visibility(None, &active);
@@ -593,7 +577,6 @@ impl Node {
         }
         Some(Projection {
             tree,
-            unavailable: Value::Object(availability),
             applied,
             suppressed,
             missing_blocks,
@@ -700,10 +683,6 @@ mod tests {
             .project_options(&authored, &values, |name| name != "meter")
             .unwrap();
         assert!(blocked.tree.find("side").unwrap().hidden);
-        assert_eq!(
-            blocked.unavailable,
-            json!({"meter":{"blocked":{"on":["meter"]},"active":"off"}})
-        );
         assert!(!clicks.find("side").unwrap().hidden);
         assert_eq!(
             serde_json::to_value(&blocked.tree).unwrap()["children"][0]["content"]["pane"]["gap"],
@@ -741,10 +720,6 @@ mod tests {
             .project_options(&authored, &values, |_| false)
             .unwrap();
         assert!(shown.tree.find("side").unwrap().hidden);
-        assert_eq!(
-            shown.unavailable,
-            json!({"meter":{"blocked":{"off":["meter"]},"active":"on"}})
-        );
     }
 
     #[test]
@@ -765,10 +740,6 @@ mod tests {
             .project_options(&authored, &values, |_| false)
             .unwrap();
         assert!(shown.tree.find("side").unwrap().hidden);
-        assert_eq!(
-            shown.unavailable["meter"]["blocked"]["on"],
-            json!(["meter"])
-        );
         assert!(!clicked.find("row").unwrap().hidden);
 
         let mut reversed = serde_json::to_value(&authored).unwrap();
@@ -781,7 +752,7 @@ mod tests {
         let again = reversed_clicks
             .project_options(&reversed, &values, |_| false)
             .unwrap();
-        assert_eq!(again.unavailable, shown.unavailable);
+        assert_eq!(again.tree.find("side"), shown.tree.find("side"));
         assert!(again.tree.find("side").unwrap().hidden);
     }
 
@@ -823,7 +794,12 @@ mod tests {
             json!({"content":{"mod":"pane-header"}});
         let authored: Node = serde_json::from_value(source).unwrap();
         assert_eq!(
-            authored.required_option_mods().collect::<Vec<_>>(),
+            authored
+                .mod_dependencies()
+                .into_iter()
+                .filter(|dep| !dep.optional)
+                .map(|dep| dep.name)
+                .collect::<Vec<_>>(),
             vec!["pane-header"]
         );
     }

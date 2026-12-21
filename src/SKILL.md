@@ -20,12 +20,9 @@ prints the built-in command list even without an open window. Do not launch bare
 signal or restart the person's app or core. A window closing does not kill
 its terminals.
 
-`app.check_updates` checks for newer releases on demand, even when automatic
-checks are off. When Settings → Updates finds a version available, use
-`app.download_update` to stage it and `app.update` to restart into it.
-Package-managed cores are checked but updated through their package manager.
-Dismiss a core update error with its × or `overlay.close {id:"core-update-error"}`;
-it stays dismissed until the error changes or the update recovers.
+This fork does not collect usage reports, send feedback or check for
+updates. Upgrades are handled outside Desktop. Networked mods, SSH,
+browser navigation and enabled automations still use their configured services.
 
 ## Show something when asked
 
@@ -142,10 +139,9 @@ distribution. Choose Restart or run `app.restart` to apply a selection; until
 then the current environment stays active. If the selected distribution lacks
 herdr-core, Setup offers to install it there. Herdr keeps WSL running after
 closing the window. Switching environments lets the old distro stop.
-`app.restart` saves layout
-documents before relaunching and keeps terminals running; `app.update` requires
-a downloaded update. Local folders, shells, and commands use that distribution,
-while the app home stays on Windows.
+`app.restart` saves layout documents before relaunching and keeps terminals
+running. Local folders, shells and commands use that distribution, while the
+app home stays on Windows.
 
 A terminal started with hc opts into the window with `herdr.space=<id>`.
 `herdr.tab=<id>` chooses its tab; without it, Herdr creates a tab in that space.
@@ -197,8 +193,7 @@ those files or the generated guide. The app rewrites them on start.
 - `terminal_line_height` (default 1, 0.8..2) adjusts terminal rows;
   `terminal_cell_width` (default 1, 0.8..2) adjusts terminal columns;
   `terminal_scroll_speed` (default 1, 0.1..5) adjusts wheel and trackpad
-  scrolling, including mouse reports. Set them in settings.json or the
-  layout's look; the layout wins.
+  scrolling, including mouse reports. Set them in settings.json.
 - Layout containers can round their corners with `corners` and square pane
   frames follow the curve. See the installed guide for the four radii,
   outside color and when the corners stay square.
@@ -206,21 +201,13 @@ those files or the generated guide. The app rewrites them on start.
   that same color to round each pane. The focus line and program fill follow
   the curve. A lone pane still rounds when its frame is hidden.
   An enclosing container cover takes precedence.
-- Herdr (`main`) offers Pane gaps, Sidebar button, Space marks and Helpers
-  in Settings > Look.
-  Pane gaps can be off or 4, 8 or 12 pixels. The sidebar button can fold
-  the sidebar to a narrow rail or hide it. Space marks use colors or letters.
-  Helpers start shown or folded in the agents list, and Herdr remembers your
-  own folds.
-- A layout can declare switches and short choices with root `options`.
-  Settings > Look shows them for the active layout. Choices live in
-  `settings.json` under `layouts.<layout name>`. Mods read the resolved
-  values with `layoutOptions()` and re-render when they change. A value's
-  `set` can change look, visibility and size fields of existing nodes before
-  they render. Set fields win over saved clicks while selected. Values
-  that would reveal missing mods are unavailable in Settings. `layout()`
-  returns the layout as written with saved clicks. Option sets affect
-  the window only.
+- Desktop opens one dark workspace, `main`. There is no layout or theme switch.
+  Use `settings.json` for terminal preferences including `font` and `font_size`.
+  Settings has Alerts and machine connections. Use `l` in Whistle to enter
+  the controls and `h` to return to the sidebar. The mode bar stays below popup content.
+- The shipped global shortcut map is empty. Press Ctrl+Space for Whistle,
+  `:` for its tab and space picker, or Ctrl+Shift+F for terminal find
+  (Cmd+F on macOS). Preserve personal bindings in `keys.json`.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:
@@ -230,16 +217,15 @@ those files or the generated guide. The app rewrites them on start.
   needed, and the app does not read the TUI's config.toml.
 - Mods live in `mods/<name>/` with `main.js` for a view or `link.js` for
   Ctrl/Cmd-clicked terminal links. They are trusted JavaScript with command
-  and network access. `mod.json` declares link rules. A personal layout's
-  root `link_handlers` array selects the mods and their order. An optional
-  `palette` list in `mod.json` adds named actions to the command palette.
+  and network access. `mod.json` declares link rules.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives
   `"focus"` from `nextCommand()` and focuses its own keyboard handle.
 - Whistle Shift menus pin their target when opened. Reopen the menu if
-  its target disappears. In Go to, New, the palette and context menus,
+  its target disappears. In Go to, New and context menus,
   move again if the selected result disappears. A helper can be docked
   even without an agent status. Enter focuses its pane or opens Peek if
-  it has no pane.
+  it has no pane. In Peek, Escape closes the preview in Whistle mode and
+  reaches the terminal program in TYPE.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
@@ -250,7 +236,7 @@ those files or the generated guide. The app rewrites them on start.
   for buttons and `i` on the address or page to type.
   Linux Browser supports public sites and isolated loopback previews. It's
   not a browser automation endpoint. Don't use it for credentials. The
-  optional Use my Chrome session setting uses a real profile. Leave connection
+  optional `browser_use_chrome` field in `settings.json` uses a real profile. Leave connection
   requests and browser-wide approval to the person at the keyboard.
 - `U t` opens Scheduled Tasks. `U a` opens the same schedules and PR
   automations. Enabled rules launch local agents while `main` is open,
@@ -275,7 +261,6 @@ those files or the generated guide. The app rewrites them on start.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder
   is no longer shown. It resolves with `[]` and releases only that call.
 - Shipped mods belong to Herdr: duplicate with `mod.clone` before editing.
-  Shipped layouts likewise use `layout.clone` for a personal copy.
   Discover required arguments with `herdr-app commands`.
 - `InputState`, `TextareaState` and `EditorState` use `focus()` to take the
   keyboard and `blur()` to hand it back to Herdr. `release()` frees the state.
@@ -326,9 +311,7 @@ capture or permissions. It needs a running window that has drawn a frame;
 
 ## Problems and safety
 
-If Herdr misbehaves, `herdr-app feedback "<what happened>"` drafts a report.
-The person reviews and sends it; it does not silently send feedback.
-
+Inspect `herdr-app status` for local diagnostics. Do not upload logs, screenshots or terminal output without permission.
 Never experiment with pointer/key automation on the person's real display.
 When developing the app on Linux, its `scripts/sandbox` provides an isolated
 home, core and display: `up`, `do`, `status`, `shot`, then `down` when done.

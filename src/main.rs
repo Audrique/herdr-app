@@ -7,7 +7,6 @@ mod bench;
 mod commands;
 mod control;
 mod core_bin;
-mod feedback;
 mod files;
 mod hc;
 mod history;
@@ -35,10 +34,7 @@ mod setup;
 mod sound;
 mod spawn;
 mod sprites;
-mod telemetry;
 mod terminal;
-mod update;
-mod update_notes;
 mod vt;
 mod win32_keys;
 mod window;
@@ -53,7 +49,6 @@ Usage:
   herdr-app                        open the window
   herdr-app ls                     spaces, their tabs and terminals, in the open window
   herdr-app do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
-  herdr-app feedback <text>        draft feedback for the person to review and send
   herdr-app commands               every command, its arguments, what it does
   herdr-app status                 what the window shows, and any errors
   herdr-app shot [file.png]        save the current window frame (default: herdr-shot.png)
@@ -155,7 +150,7 @@ fn main() {
     }
     if matches!(
         args.get(1).map(String::as_str),
-        Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")
+        Some("do" | "status" | "ls" | "commands" | "shot")
     ) {
         std::process::exit(control::client(&args[1..]));
     }
@@ -185,16 +180,8 @@ fn main() {
         )
         .init();
 
-    update::leave_install_folder();
     // A first start sizes the app to the screen and the system's text size.
     let fresh = !settings::path().exists();
-    let person = settings::load_person();
-    update::set_mode(settings::updates_setting(&person).unwrap_or_default());
-    if update::apply_on_startup() {
-        return;
-    }
-
-    telemetry::clock();
     // The core people installed; without one, the setup screen installs it.
     let choices = settings::load_connection_choices().unwrap_or_default();
     wsl::init(choices.wsl);
@@ -218,11 +205,6 @@ fn main() {
         };
     #[cfg(target_os = "macos")]
     core_bin::install_cli_link();
-    if let Ok(core) = &core {
-        update::after_update(core.clone());
-    }
-    update::start();
-    telemetry::start(settings::telemetry_setting(&person));
     bench::start();
     if let Err(e) = mods::write_workspace() {
         eprintln!("herdr-app: cannot write {}: {e}", mods::app_dir().display());
@@ -243,7 +225,6 @@ fn main() {
             settings::note_fonts(cx.text_system().all_font_names());
             settings::load_home_fonts(cx);
             mods::init(cx);
-            // Not restarted for it: the update goes in when the app quits.
             cx.on_app_quit(|cx| {
                 if let Some(active) = wsl::active()
                     && settings::load_connection_choices()
@@ -263,8 +244,6 @@ fn main() {
                     }
                 }
                 mods::finish_shared();
-                telemetry::quit();
-                let _ = update::apply(update::Apply::Automatic);
                 async {}
             })
             .detach();

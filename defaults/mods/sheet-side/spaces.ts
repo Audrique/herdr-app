@@ -3,7 +3,7 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import type { Context, Element, Color } from "gpui-kit";
+import type { Context, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { SpaceInfo, PaneInfo, Status, ExecResult, FolderWatch } from "herdr";
 import type { Machine } from "../../types/settings.js";
@@ -23,7 +23,6 @@ import {
   watchFolder,
   window,
   checking,
-  layoutOptions,
   props,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
@@ -83,58 +82,6 @@ async function both(a: Promise<ExecResult>, b: Promise<ExecResult>) {
   if (failed) throw failed.reason;
   return done.map((d) => (d as PromiseFulfilledResult<ExecResult>).value);
 }
-
-export const PALETTE = [
-  ["ansi6", "Cyan"],
-  ["ansi3", "Yellow"],
-  ["ansi4", "Blue"],
-  ["ansi5", "Magenta"],
-  ["ansi2", "Green"],
-  ["ansi1", "Red"],
-];
-export const DEFAULT_COLOR = PALETTE[0][0];
-// A colored square with the space's first letter, or its leading emoji. Theme colors can be
-// too pale under a letter, so color names map to one strong color per hue, light and dark alike.
-const STRONG: Record<string, Color> = {
-  ansi6: "#1b8a7e",
-  ansi3: "#c8653a",
-  ansi4: "#3f74d9",
-  ansi5: "#7461e0",
-  ansi2: "#2f8f55",
-  ansi1: "#c24f84",
-};
-const lettersOn = () => layoutOptions().space_marks === "letter";
-// The color a space shows: the swatches in its menu use the same one.
-export const markFill = (t: Theme, color: string | undefined) =>
-  (lettersOn() && STRONG[color ?? DEFAULT_COLOR]) || colorFill(t, color);
-const luminance = (hex: string) => {
-  const [r, g, b] = [1, 3, 5]
-    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const letterMark = (name: string, fill: Color, size: number, text: number) =>
-  h_flex()
-    .size(size)
-    .flex_none()
-    .rounded(5)
-    .bg(fill)
-    .items_center()
-    .justify_center()
-    .text_size(text)
-    .font_bold()
-    // White on the strong colors; on a custom color, whichever of white or near-black reads better.
-    .text_color(
-      /^#[0-9a-f]{6}$/i.test(fill) && !Object.values(STRONG).includes(fill) && luminance(fill) > 0.18
-        ? "#1b1b1b"
-        : "#ffffff",
-    )
-    .child(EMOJI.exec(name)?.[0] ?? [...name][0]?.toUpperCase() ?? "?");
-
-const colorFill = (t: Theme, color: string | undefined) =>
-  typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)
-    ? (color as Color)
-    : (t[color ?? DEFAULT_COLOR] ?? t[DEFAULT_COLOR]);
 
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
@@ -529,14 +476,7 @@ export class SpaceList {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(
-    t: Theme,
-    collapsed: boolean,
-    sp: SpaceInfo[],
-    ms: ReturnType<typeof machines>,
-    colors: Record<string, string>,
-    visibleSpaces: string[],
-  ) {
+  grouped(t: Theme, collapsed: boolean, sp: SpaceInfo[], ms: ReturnType<typeof machines>, visibleSpaces: string[]) {
     const groups = groupSessions(shared("nix-whistle.projects") ?? [], this.ordered(sp, ms));
     const active = sp.find((s) => s.active);
     const selectedProject = shared("nix-whistle.project");
@@ -560,7 +500,7 @@ export class SpaceList {
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
     const draw = (r: Row, branch?: string | null) => {
       visibleSpaces.push(r.w.id);
-      if (collapsed) return this.compact(r, t, markFill(t, colors[r.w.id]), outline);
+      if (collapsed) return this.compact(r, t, outline);
       return outline(this.row(r, t, fromIndex, sp, branch), r.w.id, 7);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -965,7 +905,7 @@ export class SpaceList {
       );
   }
 
-  compact({ w }: Row, t: Theme, fill: Color, outline: ReturnType<typeof fieldOutline>) {
+  compact({ w }: Row, t: Theme, outline: ReturnType<typeof fieldOutline>) {
     const emoji = EMOJI.exec(w.name)?.[0];
     const cell = h_flex()
       .when(!!this.hover, (row) => this.hover!.track(row, w.id))
@@ -982,15 +922,10 @@ export class SpaceList {
       .on_mouse_down("right", () => this.menu(w))
       .tooltip(w.name)
       .child(
-        lettersOn()
-          ? letterMark(w.name, fill, 18, 10.5)
-          : emoji
-            ? div().text_size(14).child(emoji)
-            : div()
-                .size(12)
-                .rounded(4)
-                .bg(fill)
-                .opacity(w.active ? 1 : 0.75),
+        div()
+          .text_size(14)
+          .text_color(t.foreground)
+          .child(emoji ?? [...w.name][0]?.toUpperCase() ?? "?"),
       )
       .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status)));
     return railCell(outline(cell, w.id, 6));
@@ -1003,36 +938,8 @@ export class SpaceList {
 
   rows(t: Theme, collapsed: boolean, sp: SpaceInfo[]) {
     const ms = machines();
-    const colors = { ...(shared("space.colors") ?? {}) };
-    let changed = false;
-    // Absent spaces can be on a machine whose layout has not loaded yet.
-    if (
-      sp.length &&
-      this.machinesLoaded &&
-      ms.length &&
-      ms.every((m) => m.layout === "ready") &&
-      this.machines.every((m) => m.state === "connected" && ms.some((slot) => slot.name === m.name))
-    ) {
-      const ids = new Set(sp.map((p) => p.id));
-      for (const id of Object.keys(colors)) {
-        if (ids.has(id)) continue;
-        delete colors[id];
-        changed = true;
-      }
-    }
-    const counts = new Map(PALETTE.map(([token]) => [token, 0]));
-    for (const color of Object.values(colors)) if (counts.has(color)) counts.set(color, counts.get(color)! + 1);
-    for (const p of sp) {
-      if (colors[p.id] || p.name === "~") continue;
-      let color = DEFAULT_COLOR;
-      for (const [token, count] of counts) if (count < counts.get(color)!) color = token;
-      colors[p.id] = color;
-      counts.set(color, counts.get(color)! + 1);
-      changed = true;
-    }
-    if (changed) setShared("space.colors", colors);
     const visibleSpaces: string[] = [];
-    const rows = this.grouped(t, collapsed, sp, ms, colors, visibleSpaces);
+    const rows = this.grouped(t, collapsed, sp, ms, visibleSpaces);
     if (this.managed) {
       this.hover!.retain(
         (id) => visibleSpaces.includes(id) || !!shared("nix-whistle.space-groups")?.some((g) => headerKey(g) === id),

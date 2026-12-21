@@ -24,7 +24,16 @@ export const alertsPage = {
               "Play sounds",
               "When an agent needs you, and when one finishes while you're not looking.",
               this.toggle(t, "st-sounds", on, (_e, cx) =>
-                this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx, "sounds"),
+                this.change(
+                  (p) => {
+                    if (p.sounds != null && (typeof p.sounds !== "object" || Array.isArray(p.sounds))) {
+                      throw new Error("sounds must be an object");
+                    }
+                    p.sounds = { ...p.sounds, enabled: p.sounds?.enabled === false };
+                  },
+                  cx,
+                  "sounds",
+                ),
               ),
               "sounds",
             ),

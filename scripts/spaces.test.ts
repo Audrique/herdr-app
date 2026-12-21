@@ -3,9 +3,11 @@ import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const source = frontend("mods/spaces/main.ts")
+const source = ["shared/projects.ts", "mods/sheet-side/spaces.ts", "mods/sheet-side/main.ts"]
+  .map((file) => frontend(file))
+  .join("\n")
   .replace(/^import [^;]+;/gm, "")
-  .replace("export default class Spaces", "class Spaces")
+  .replace("export default class SheetSide", "class SheetSide")
   .replace(/^export /gm, "");
 
 type Space = { id: string; name: string; folder: string; machine?: string | null; active?: boolean };
@@ -48,7 +50,7 @@ function harness(
         },
     },
   );
-  const Spaces = new Function(
+  const { SpaceList, SheetSide } = new Function(
     "View",
     "hc",
     "localStorage",
@@ -68,7 +70,11 @@ function harness(
     "theme",
     "layout",
     "setShared",
-    `${source}; return Spaces;`,
+    "checking",
+    "home",
+    "fieldOutline",
+    "props",
+    `${source}; return { SpaceList, SheetSide };`,
   )(
     class {},
     async (args: string[]) => {
@@ -101,11 +107,11 @@ function harness(
     theme,
     () => env.layout,
     () => {},
+    () => true,
+    () => "/home",
+    () => (el: unknown) => el,
+    () => ({}),
   );
-  const view = new Spaces();
-  view.reconnecting = {};
-  view.folded = new Set(["cloud"]);
-  view.refreshMachines = () => {};
   const cx = {
     timer: { every() {} },
     notify() {},
@@ -113,7 +119,29 @@ function harness(
       tasks.push(fn(cx));
     },
   };
-  return { view, calls, tasks, cx, storage, moves, handlers, snapshot, availability, env, tracked, labels };
+  const view = new SpaceList(cx, true);
+  view.folded.add("cloud");
+  view.refreshMachines = () => {};
+  const sidebar = new SheetSide();
+  sidebar.spaces = view;
+  sidebar.heading = sidebar.button = () => element;
+  const render = () => sidebar.spaceList(theme(), Boolean(env.layout));
+  return {
+    view,
+    sidebar,
+    render,
+    calls,
+    tasks,
+    cx,
+    storage,
+    moves,
+    handlers,
+    snapshot,
+    availability,
+    env,
+    tracked,
+    labels,
+  };
 }
 
 // This case creates two bare clones and three worktrees with real Git processes.
@@ -223,35 +251,34 @@ test.each([
           : "0 0\n";
     return { code: 0, stdout, stderr: "" };
   });
-  h.view.init({}, h.cx);
   h.view.watch = () => {};
   const main = JSON.stringify([null, "/repo"]);
   const tree = JSON.stringify([null, "/tree"]);
   await h.view.check(main, h.cx);
   await h.view.check(tree, h.cx);
-  const nesting = () => h.view.ordered().map((r: any) => [r.w.id, r.tree]);
+  const nesting = () => h.view.ordered(h.snapshot, h.availability).map((r: any) => [r.w.id, r.tree]);
   expect(nesting()).toEqual([
-    ["main", null],
-    ["tree", "└─"],
+    ["main", false],
+    ["tree", true],
   ]);
   const cached = h.view.git[main];
 
   failure = "fatal: unable to create thread: Too many open files";
   await h.view.check(main, h.cx);
   expect(nesting()).toEqual([
-    ["main", null],
-    ["tree", "└─"],
+    ["main", false],
+    ["tree", true],
   ]);
   expect(h.view.git[main]).toBe(cached);
   expect(h.view.unsure.has(main)).toBe(true);
-  expect(h.view.due(Date.now() + 60001, snapshot, []).has(main)).toBe(true);
+  expect(h.view.due(Date.now() + 60001, snapshot, [], h.availability).has(main)).toBe(true);
 
   failure = null;
   await h.view.check(main, h.cx);
   expect(h.view.unsure.has(main)).toBe(false);
   expect(nesting()).toEqual([
-    ["main", null],
-    ["tree", "└─"],
+    ["main", false],
+    ["tree", true],
   ]);
 
   failure = "fatal: not a git repository (or any of the parent directories): .git";
@@ -259,8 +286,8 @@ test.each([
   expect(h.view.git[main]).toBeNull();
   expect(h.view.unsure.has(main)).toBe(false);
   expect(nesting()).toEqual([
-    ["main", null],
-    ["tree", null],
+    ["main", false],
+    ["tree", false],
   ]);
 });
 
@@ -274,15 +301,15 @@ test("closing spaces forgets old git state but keeps a shown worktree", () => {
     h.view.git[key(folder)] = { repo: key(repo) };
     h.view.checked[key(folder)] = 1;
     h.view.unsure.add(key(folder));
-    h.view.due(100, [{ id: "current", folder }], []);
+    h.view.due(100, [{ id: "current", folder }], [], h.availability);
     expect(Object.keys(h.view.git)).toEqual([key(folder)]);
     expect([...h.view.unsure]).toEqual([key(folder)]);
     expect(Object.keys(h.view.checked)).toEqual([key(folder)]);
   }
   const repo = "/repo-74/.git";
   h.view.git[key("/worktree")] = { repo: key(repo) };
-  h.view.due(100, [{ id: "tree", folder: "/worktree" }], []);
-  h.view.due(100, [], []);
+  h.view.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
+  h.view.due(100, [], [], h.availability);
   expect(h.view.git).toEqual({});
   expect(h.view.checked).toEqual({});
   expect(h.view.unsure.size).toBe(0);
@@ -322,9 +349,9 @@ test("closing 75 quiet repos cancels each watch, preserving a shown worktree and
     h.view.watch(repo, h.cx);
     h.view.watch(repo, h.cx);
     expect(pending.size).toBe(1);
-    h.view.due(100, [{ id: "tree", folder: "/worktree" }], []);
+    h.view.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
     expect(pending.size).toBe(1);
-    h.view.due(100, [], []);
+    h.view.due(100, [], [], h.availability);
     expect(pending.size).toBe(0);
   }
   // Reopen before the old cancelled continuation runs.
@@ -334,7 +361,7 @@ test("closing 75 quiet repos cancels each watch, preserving a shown worktree and
   await Promise.resolve();
   expect(h.view.watching.has(repo)).toBe(true);
   expect(pending.size).toBe(1);
-  h.view.due(100, [], []);
+  h.view.due(100, [], [], h.availability);
   await Promise.all(h.tasks);
   expect(cancelled).toBe(76);
   expect(refreshes).toBe(0);
@@ -405,7 +432,6 @@ test("failed pairing survives a sidebar restart and retries without removal", as
   failed.view.reconnect(machine, failed.cx);
   await Promise.all(failed.tasks);
   const restarted = harness([], failed.storage);
-  restarted.view.init({}, restarted.cx);
   expect(restarted.view.reconnecting.cloud.machine).toEqual(machine);
   expect(restarted.view.reconnecting.cloud.error).toBe("core too old");
   expect(restarted.view.reconnecting.cloud.busy).toBe(false);
@@ -413,7 +439,6 @@ test("failed pairing survives a sidebar restart and retries without removal", as
   await Promise.all(restarted.tasks);
   expect(restarted.calls.map((c) => c[1])).toEqual(["add"]);
   const completed = harness([], failed.storage);
-  completed.view.init({}, completed.cx);
   expect(completed.view.reconnecting).toEqual({});
 });
 
@@ -446,7 +471,7 @@ function orderedHarness(ids: string[]) {
       h.snapshot.splice(index - 1, 0, h.snapshot.splice(from, 1)[0]);
     }
   };
-  const rows = () => h.view.ordered();
+  const rows = () => h.view.ordered(h.snapshot, h.availability);
   const order = () => h.snapshot.map((s) => s.id);
   return { ...h, git, flush, rows, order };
 }
@@ -514,6 +539,8 @@ test("dragging a main checkout moves the right id and its children follow", () =
   h.view.row(
     first.find((r: any) => r.w.id === "last"),
     {},
+    0,
+    h.snapshot,
   );
   h.handlers.on_mouse_up({}, h.cx);
   expect(h.moves).toEqual([{ id: "main", index: 4 }]);
@@ -589,7 +616,7 @@ test("settled retries wait for the affected machine to be ready", () => {
     h.rows();
     h.moves.splice(0);
     now.mockReturnValue(12000);
-    expect(h.view.orderingDue(Date.now())).toBe(false);
+    expect(h.view.orderingDue(Date.now(), h.availability)).toBe(false);
     h.rows();
     expect(h.moves).toEqual([]);
     h.availability[0].layout = "ready";
@@ -647,7 +674,7 @@ function scrollHarness(spaces: Space[]) {
   return h;
 }
 const withHandle = (h: ReturnType<typeof harness>) => {
-  h.view.scroll = {
+  h.sidebar.scroll = {
     calls: [] as number[],
     scroll_to_item(i: number) {
       this.calls.push(i);
@@ -666,39 +693,39 @@ const spaceList = (ids: string[], active: string, remote: string[] = []): Space[
 
 test("the active space is brought into view once, and left alone while it stays put", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "b", "c", "d"], "c")));
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([2]);
-  expect(h.tracked).toEqual([h.view.scroll]); // the list is the area that handle scrolls
-  h.view.render();
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([2]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([3]);
+  expect(h.tracked).toEqual([h.sidebar.scroll]); // the list is the area that handle scrolls
+  h.render();
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([3]);
   h.snapshot.forEach((s) => {
     s.active = s.id === "a";
   });
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([2, 0]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([3, 1]);
 });
 
 test("the active space's place counts a remote machine's header and rows", () => {
   const ids = ["a", "b", "r1", "r2"];
   const h = withHandle(scrollHarness(spaceList(ids, "r2", ["r1", "r2"])));
-  h.view.render();
-  // children: this computer's header, a, b, cloud's header, r1, r2
-  expect(h.view.scroll.calls).toEqual([5]);
+  h.render();
+  // children: Standalone, this computer's header, a, b, cloud's header, r1, r2
+  expect(h.sidebar.scroll.calls).toEqual([6]);
 });
 
 test("a folded machine's active space has no row to reveal", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "r1"], "r1", ["r1"])));
   h.view.folded = new Set(["cloud"]);
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([]);
 });
 
 test("the narrow rail reveals the same child", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "b", "c"], "c")));
   h.env.layout = { id: "sidebar", size: { px: 100 } };
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([2]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([3]);
 });
 
 test("the list reveals the active space again when its own size changes, and only then", () => {
@@ -707,39 +734,44 @@ test("the list reveals the active space again when its own size changes, and onl
   h.cx.notify = () => {
     notified++;
   };
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([3]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([4]);
   h.handlers.on_size_change({ width: 200, height: 60 }, h.cx);
-  expect(h.view.scroll.calls).toEqual([3, 3]);
+  expect(h.sidebar.scroll.calls).toEqual([4, 4]);
   expect(notified).toBe(1);
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([3, 3]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([4, 4]);
 });
 
 test("a size change with no active row drawn asks for nothing", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "r1"], "r1", ["r1"])));
   h.view.folded = new Set(["cloud"]);
-  h.view.render();
+  h.render();
   h.handlers.on_size_change({ width: 200, height: 60 }, h.cx);
-  expect(h.view.scroll.calls).toEqual([]);
+  expect(h.sidebar.scroll.calls).toEqual([]);
 });
 
 test("the list reveals the active space again when a machine header shifts its place", () => {
   const h = withHandle(scrollHarness(spaceList(["a", "b", "c", "d"], "b")));
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([1]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([2]);
   // A machine joins: its header and rows come after this computer's, and now this computer gets a header too,
   // so the same active space sits one child further down.
   h.snapshot.push({ id: "r1", name: "r1", folder: "/r1", machine: "cloud", active: false });
   h.view.shown.add("r1");
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([1, 2]);
-  h.view.render();
-  expect(h.view.scroll.calls).toEqual([1, 2]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([2, 3]);
+  h.render();
+  expect(h.sidebar.scroll.calls).toEqual([2, 3]);
 });
 
 test("space avatars keep complete emoji sequences", () => {
-  const spaceAvatar = new Function("View", `${source}; return spaceAvatar;`)(class {});
+  const h = harness();
+  const spaceAvatar = (name: string) => {
+    h.labels.length = 0;
+    h.view.compact({ w: { id: "s", name } }, {}, (el: unknown) => el);
+    return h.labels[0];
+  };
   const england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
   const cases = [
     ["🐼 notes", "🐼"],
@@ -764,16 +796,16 @@ test("space avatars keep complete emoji sequences", () => {
   for (const [name, avatar] of cases) expect(spaceAvatar(name)).toBe(avatar);
 });
 
-test("space rows keep the full label and omit matching git details after an emoji", () => {
+test("session rows keep names and Git counts without an extra marker", () => {
   const h = harness();
   const t = new Proxy({}, { get: () => "#000000" });
   const g = { name: "herdr-app", branch: "topic", ahead: 2, behind: 0 };
   const rowLabels = (name: string, tree: string | null = null) => {
     h.labels.length = 0;
-    h.view.row({ w: { id: "s1", name }, i: 0, g, tree }, t);
+    h.view.row({ w: { id: "s1", name }, i: 0, g }, t, -1, [], tree);
     return h.labels;
   };
-  expect(rowLabels("🐼 Herdr-App")).toEqual(["🐼", "🐼 Herdr-App", "topic", "↑2"]);
-  expect(rowLabels("✌🏻 topic")).toEqual(["✌🏻", "✌🏻 topic", "herdr-app", "↑2"]);
+  expect(rowLabels("🐼 Herdr-App")).toEqual(["🐼 Herdr-App", "↑2"]);
+  expect(rowLabels("✌🏻 topic")).toEqual(["✌🏻 topic", "↑2"]);
   expect(rowLabels("🐼 topic", "└─")).toEqual(["🐼 topic", "↑2"]);
 });

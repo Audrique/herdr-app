@@ -67,7 +67,7 @@ PY
   # the screenshot that actually shows the synthetic page in the panel.
   browser_pixel() {
     shot "$1"
-    magick "$evidence/$1.png" -crop "1x1${3:-+1000+360}" +repage -depth 8 rgb:- | python3 -c '
+    magick "$evidence/$1.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
 import sys
 pixel = sys.stdin.buffer.read()
 expected = bytes.fromhex(sys.argv[1])
@@ -103,7 +103,7 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   wait "$fixture_pid"
   trap cleanup EXIT
 
-  # Turn on Chrome in Settings, then use ordinary Go. Check tmpfs asset and
+  # Opt in through settings.json, then use ordinary Go. Check tmpfs asset and
   # input plumbing against a synthetic peer, never a personal Chrome profile.
   magick -size 320x480 xc:'#55bb77' live.jpg
   bun "$helpers/chrome.ts" &
@@ -112,14 +112,8 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   await test -s DevToolsActivePort
   mkdir -p "$XDG_CONFIG_HOME/google-chrome"
   mv DevToolsActivePort "$XDG_CONFIG_HOME/google-chrome/"
-  action app.settings --section privacy >/dev/null
-  opened frame-settings
-  # Opening settings can precede both the settings read and first paint.
-  await browser_pixel browser-privacy ffffff +1030+185
-  click 1038 185
-  await jq -e '.browser_use_chrome == true and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
-  key Escape
-  closed
+  jq '.browser_use_chrome = true' "$HERDR_APP_HOME/settings.json" >"$root/live.json"
+  mv "$root/live.json" "$HERDR_APP_HOME/settings.json"
   # Opening the panel through the tab strip transfers focus asynchronously,
   # just as it does for the local preview above.
   key shift+u b
@@ -149,13 +143,8 @@ sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expecte
   await no_preview
   await whistle_pane "$left"
   [[ ! -e unexpected-command && ! -s $HOME/left.input ]]
-  action app.settings --section privacy >/dev/null
-  opened frame-settings
-  await browser_pixel browser-privacy-on 96b2d7 +1030+185
-  click 1038 185
-  await jq -e 'has("browser_use_chrome") == false and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
-  key Escape
-  closed
+  jq 'del(.browser_use_chrome)' "$HERDR_APP_HOME/settings.json" >"$root/private.json"
+  mv "$root/private.json" "$HERDR_APP_HOME/settings.json"
   wait "$fixture_pid"
   trap cleanup EXIT
 }

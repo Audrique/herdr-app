@@ -28,7 +28,6 @@ export interface LayoutNode {
   traffic_lights?: number[];
   font_size?: number;
   background?: Color | { image: string; fit: string };
-  cloned_from?: { name: string };
   children?: LayoutNode[];
   size?: { px?: number; weight?: number };
   content?: {
@@ -83,29 +82,11 @@ export interface Shared {
   "nix-whistle.agent-rows": boolean;
   "nix-whistle.space-hover": string;
   "nix-whistle.tab-hover": string;
-  "workspace.panels": string[];
   "agents.sort": string;
   "new-menu.agents": Record<string, Awaited<ReturnType<typeof import("herdr").knownAgents>>>;
-  "space.colors": Record<string, string>;
   "sidebar.width": number;
   "herd.enabled": boolean;
   "herd.discoveryDismissed": boolean;
-  "win98.start": string;
-  "win98.menus": { id: string; parents: string[] }[];
-  "win98.menu.owner": string;
-  "win98.clippy": "on" | "off";
-  "win98.welcome": "on" | "off";
-  "win98.run": string[];
-  "win98.desktop": Color | "clouds";
-  "win98.apps": Record<string, "open" | "min">;
-  "win98.mines": Partial<import("./mods/win98/mines.js").Options>;
-  "win98.mines.req": { cmd: string; t: number };
-  "win98.sol.req": { cmd: string; t: number };
-  "win98.mute": boolean;
-  "win98.scale": number;
-  "win98.sol.draw": number;
-  "win98.sol.scoring": boolean;
-  "win98.sol.deck": number;
 }
 
 export interface Terminal extends TerminalSelectionState {
@@ -127,9 +108,6 @@ export interface Preferences {
   font_weight: number;
   font_weight_bold: number;
   ui_font_family: string;
-  theme_dark: string;
-  theme_light: string;
-  dark: boolean;
   wsl?: string | null;
   terminal_line_height: number;
   terminal_cell_width: number;
@@ -146,15 +124,10 @@ declare module "herdr" {
   // Top-aligned popups also accept a vertical offset (src/window.rs).
   function openOverlay(spec: Omit<OverlaySpec, "at"> & { at: "top"; offset: number }): string;
   function theme(): Theme;
-  function themes(): { name: string; light: boolean; colors: Theme }[];
   function settings(): Preferences;
   function layout(): LayoutNode;
   function terminals(): Terminal[];
   function shared<K extends keyof Shared>(key: K): Shared[K] | null;
-
-  // Registered in the frame module only (src/mods.rs).
-  function unavailableLayoutOptions(): Record<string, { active: string; blocked?: Record<string, string[]> }>;
 }
 
 export type Click = (event: import("gpui-kit").ClickEvent, cx: import("gpui-kit").Context) => void;
-export type ReleaseNote = NonNullable<ReturnType<typeof import("herdr").updates>["notes"]>[number];

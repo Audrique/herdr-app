@@ -17,8 +17,8 @@ startup plan. You can start an agent there just as in any other shell.
 
 Use **+** or **Shift+S n** in Normal to create a Space. Enter a name and an
 absolute folder or `~/…`. Select a header and use **Shift+S e** to edit or
-**Shift+S x** to remove the entry, not its sessions or files. The command
-palette also offers these actions. **Shift+S r** renames a session.
+**Shift+S x** to remove the entry. Sessions and files stay in place.
+**Shift+S r** renames a session.
 
 Press **s** in Normal, then **j/k** to move between Space headers and visible
 sessions. **gg** and **G** jump to the first and last visible rows. Click a
@@ -56,8 +56,7 @@ New session, the outline follows that session, not the previous empty Space.
 The saved list lives in `spaces.json` under the app home. It can be a writable
 symlink. No personal list ships in this repo. Reopen Desktop after editing it
 by hand. `space.new` without project arguments opens a native session directly,
-without running a saved startup plan. The default **Ctrl+Shift+N** shortcut
-opens a session this way; it does not save a new Space.
+without running a saved startup plan or saving a new Space.
 
 ### Session names
 
@@ -121,9 +120,8 @@ Use **s**, select a saved Space, then **n**. Review the script in New session.
 **Run & start** (or Enter from Name/Branch) runs it **once**, not once per pane.
 For **New worktree**, Desktop first waits for Worktrunk and verifies the checkout,
 then runs the script there. For **Same folder**, it runs in the saved folder.
-Only after success does Desktop start the shell, agent or custom tabs. Native
-**Ctrl+Shift+N**, Go to → New session, `space.new` and adding tabs or splits
-bypass these saved settings.
+Only after success does Desktop start the shell, agent or custom tabs.
+Go to → New session, `space.new` and adding tabs or splits bypass these saved settings.
 
 - Desktop uses non-interactive `/bin/sh -e` with its environment, no stdin and
   a ten-minute timeout. Use newlines for multiple commands (`\n` in JSON).
@@ -191,9 +189,8 @@ automatic trust for unreviewed checkouts.
 
 ## Recent actions and undo
 
-In Whistle, press **Ctrl+Z** to undo the latest available action. Press
-**Ctrl+Shift+Z** to browse the history. In TYPE these shortcuts retain their
-normal behavior. The command palette also offers **Recent actions and undo**.
+Run `herdr-app do app.history` to browse the history.
+There is no global undo shortcut.
 The list shows the last 32 management actions in this window, newest
 first. Click an available undo action, or use **j/k** to select one and press
 **Enter** for the action named at the bottom. **Esc** dismisses the list.
@@ -207,9 +204,9 @@ for reference only.
 
 ## Recently Closed
 
-In Whistle, press **Ctrl+Shift+Z**, then **Tab** to switch from Recent actions.
-Or choose **Recently Closed** in the palette. Use **↑/↓** to pick an item,
-**←/→** to choose an action and **Enter** to review it. **Esc** cancels.
+Run `herdr-app do app.recently_closed`, or press **l** in Recent actions.
+Use **↑/↓** to pick an item, **←/→** to choose an action and **Enter** to
+review it. **Esc** cancels.
 
 - **Reopen** creates fresh shells in the last known folders. Sessions regain
   their tabs and split directions, not exact sizes, zoom or focus. A pane
@@ -277,24 +274,23 @@ view and mode.
   between actions on a closed entry. From Reopen, **h** returns to Recent actions.
 - In confirmations, **Enter** still confirms by default. **h Enter** cancels.
   The Worktrunk approval screen starts on Back; **l** selects Approve.
-- Use **Ctrl+Space** then **j/k** to browse the command palette, Go to picker,
-  or shortcut help. In Go to, clear the search to see New tab and New session;
+- Use **Ctrl+Space** then **j/k** to browse the Go to picker. Clear the
+  search to see New tab and New session. For safety,
   pressing **Enter** on an unmatched search does nothing. If activity reorders
   results, the same tab stays selected. If it disappears, move to a new result
   before pressing **Enter** or **Ctrl+D**. You can fold Earlier
   while filtering; editing the query reveals matching rows again without
   changing the unfiltered fold. In terminal search, **j/k** step through matches and
   **h/l** move between the query, arrows and close button.
-- The palette and context menus keep your choice as new commands arrive.
+- Context menus keep your choice as new commands arrive.
   If a selected agent disappears from **New**, move to another row before
   pressing **Enter**. Switching sessions closes **New**.
 - **r** has no Resize target in these dialogs. A pane or sidebar in Resize
   stays put behind the dialog, then resumes in Resize when it closes.
 
-On Linux, **Ctrl+Shift+P** opens the command palette and **Ctrl+Shift+K**
-opens the picker. **Ctrl+Shift+V** and **Shift+Insert** paste in the terminal;
-they don't open a popup. Use **Ctrl+V** to paste text in a focused dialog
-input. Terminal Find also accepts the terminal paste shortcuts while editing.
+On Linux, **Ctrl+Shift+V** and **Shift+Insert** paste in the terminal.
+Use **Ctrl+V** to paste text in a focused dialog input. Terminal Find
+also accepts the terminal paste shortcuts while editing.
 
 ### Main view
 
@@ -327,37 +323,36 @@ commands keep their existing confirmation requirements.
 In Tabs, **h/l** select the previous/next tab. Hold Shift with a jump key to
 open its action menu instead: **Shift+P** then **v** splits right and **Shift+P** then **s**
 splits down. Press **r** in the Panes, Tabs or Spaces menu to rename the
-selection, or **x** to close it. **:** opens the command palette, ready to
-search and run a command. **Ctrl+Shift+P** still works. Search for **Keys**
-in the palette for shortcut help. **/**, **\\** and **?** are unbound in
-Normal. Use **Ctrl+Shift+K** for Go to and **Ctrl+Shift+F** for terminal Find.
+selection, or **x** to close it. **:** opens the Go to picker, ready to
+find a tab, space or agent. Use **Ctrl+Shift+F** for terminal Find on Linux
+and Windows, or **Cmd+F** on macOS.
 
-Linux defaults no longer bind **Alt+1…9**, **Ctrl+1…9**, Alt pane shortcuts,
-Ctrl+Shift+L or the Ctrl+? help chords. Whistle keeps field movement and
-menus instead of duplicate launcher, sidebar, zoom and layout keys. Use
-`whistle.json` to add Normal mappings or `keys.json` for native shortcuts;
-only byte-identical old defaults upgrade automatically.
+The default global key map is empty. **Ctrl+Shift+T** no longer creates a
+tab, and **Ctrl+Z** in TYPE goes to the terminal. Whistle keeps its mode
+switch and navigation. Use `whistle.json` for Normal mappings or `keys.json`
+for your own native shortcuts. Only byte-identical old defaults upgrade
+automatically. Existing personal bindings take precedence.
 
 In Agents, Spaces, Tabs and Utilities, **gg** jumps to the first visible item
 and **G** to the last. In Tabs and Utilities, **0** or **^** also goes to the
 start and **$** to the end. These jumps stay within the current section and
 skip folded rows and settled tabs. In Panes, **g** and **G** still scroll the
-terminal. Use **Ctrl+0** to reset zoom.
+terminal.
 
 Tabs and Utilities form one row. Press **l** on the last tab to outline the
 first visible utility, or **h** on the first utility to select the last open
-tab. If the icons are hidden, **l** stops at the last tab.
+tab.
 
-**u** outlines a utility in the top bar. Browse enabled utilities
+**u** outlines a utility in the top bar. Browse the utilities
 with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
-Utilities menu: **f** for Files, **c** for Changes, **p** for PRs, **t** for Scheduled Tasks,
-**a** for Automations or **b** for Browser on
-Linux. The menu also works when the window is too narrow for icons. When
-both columns won't fit, the utility moves below the terminal. Making the window wider restores the
-side-by-side layout. Dismissing the palette or picker over a commit draft
-returns typing to that editor while it remains visible.
+Utilities menu. Choose **p** for PRs, **t** for Scheduled Tasks,
+**a** for Automations or **b** for Browser on Linux. The menu also works
+when the window is too narrow for icons. When both columns won't fit,
+the utility moves below the terminal. Making the window wider restores the
+side-by-side layout. Dismissing the picker over a draft returns typing
+to that editor while it remains visible.
 
 Opening a utility in Normal outlines the whole utility. From the
 rightmost terminal press **l** to select it; **h** goes back and **k**
@@ -368,17 +363,13 @@ doesn't take selection just because you switched sessions.
 **Enter** moves the outline inside. On an icon or frame, **i** never starts
 typing into a terminal behind it. Use **p i** to type in the current terminal.
 From Spaces, Agents or Tabs, **i** still returns to the current terminal.
-**j/k** move through files, **gg/G**
-jump to the first/last item, and **Enter** opens a folder, file or expanded
-diff. In Changes, **i** edits the commit draft. Movement stops at the
-edges. **Esc** steps back from preview to list, list to frame, then frame
-to terminal. Use **p** to skip straight to the terminal in Normal. The
-utility stays visible until you toggle it off or press **x** on the active
-icon, frame or inside the utility. In TYPE, **x** is text, not close.
+Use **Esc** to back out one level at a time, or **p** to skip straight to
+the terminal in Normal. The utility stays visible until you toggle it off or
+press **x** on the active icon, frame or inside the utility. In TYPE, **x**
+enters text.
 
-**Scheduled Tasks and Automations.** Enable the panels in Welcome if the
-buttons are missing. **Shift+U t** lists schedules. **Shift+U a** lists
-those same schedules plus event rules. Edits and pauses apply in both views.
+**Scheduled Tasks and Automations.** **Shift+U t** lists schedules.
+**Shift+U a** lists those same schedules plus event rules. Edits and pauses apply in both views.
 
 Choose **New scheduled task**, enter a name and instructions, then choose
 a local start date and time. For a price check every two days, choose
@@ -416,7 +407,7 @@ on a running or finished entry for a snapshot of the last 320 lines
 (up to 16,000 characters) while Core retains it. Deleting a rule leaves its Core terminals
 alone. See [security and privacy](security.md) before enabling a rule.
 
-**Pull requests.** Enable PRs in Welcome if the button is missing. In a
+**Pull requests.** In a
 local session, select a terminal in a checkout with a github.com `origin`
 and sign in with `gh auth login`. **Shift+U p** opens the utility. **Enter**
 selects **Load pull requests**. Activate it to read the origin and load
@@ -484,7 +475,7 @@ See the [session list](images/prs/session.png), [Overview](images/prs/overview.p
 [a stacked file list](images/prs/stacked.png) and
 [a wider diff](images/prs/wide.png) when resizing the utility.
 
-**Browser (Linux).** If missing, enable Browser in Welcome. In a local
+**Browser (Linux).** In a local
 session, press **Shift+U b** to open its frame, **Enter** to select the
 address in Whistle, then **i** or **Enter** to type. Enter `github.com`
 and press **Enter** or click **Go** to open `https://github.com`. Browser
@@ -508,7 +499,8 @@ pop-ups and some embedded content won't work.
 
 **Use your signed-in Chrome (Linux, Chrome 144+).**
 
-1. In Herdr, turn on **Settings → Privacy → Use my Chrome session**.
+1. Set `"browser_use_chrome": true` in your existing `settings.json` in the
+   [app home](security.md#what-stays-on-disk).
 2. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
    Chrome controls the [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
    This grants [browser-wide access](security.md#connecting-your-own-chrome).
@@ -521,9 +513,8 @@ stay disposable. A denied connection won't fall back to another profile.
 Use **×** to disconnect; hiding Browser, switching sessions or reaching nine
 minutes also ends the connection.
 
-The toggle is `"browser_use_chrome": true` in Herdr's existing `settings.json`.
-Changes apply to the next Browser session. No additional file, site list or
-restart is needed.
+Remove `browser_use_chrome` or set it to `false` to return to disposable
+profiles. Changes apply to the next Browser session.
 
 **Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
 utility handles scrolling. Lists and the frame never scroll a pane behind them.
@@ -542,6 +533,8 @@ headers and visible sub-agents. Folded rows are skipped; if only headers are
 visible, entering from Spaces selects the first header. Press **Enter** on a
 header to open or close its section.
 On an agent, **Enter** takes you to its pane or peeks at an undocked helper.
+The preview shows the mode below the terminal. **Escape** closes the preview
+in Whistle mode. In TYPE it goes to the program, so use the close button instead.
 **Shift+A** then **r** gives the outlined agent a sidebar name, without changing
 its pane, tab or Pi session name. A blank name restores the automatic label.
 **x** (or **Shift+A** then **x**) asks before closing the outlined agent, even
@@ -560,9 +553,9 @@ TYPE. **Esc** stays in Resize. In TYPE, **r** types normally; enter Normal
 first to resize. The default step is 24 px; an `r` mapping to
 `whistle.resize:16` in `whistle.json` would use 16 px instead.
 
-The app supplies **Ctrl+Space** and **Alt+,** (Whistle settings) on `main`
-without modifying `keys.json`. If Ctrl+Space is already assigned, it tries
-**Ctrl+Shift+Space**; conflicting defaults are skipped. To set your own entry
+The app supplies **Ctrl+Space** on `main` without rewriting `keys.json`.
+When that key is already assigned, **Ctrl+Shift+Space** is the fallback.
+Existing personal assignments take precedence. To set your own entry
 shortcut, bind `nix-whistle.mode:whistle` under `layout:main` in `keys.json`.
 Explicit mode commands, disabling Whistle, and the behavior of opt-in Whistle
 copies are unchanged.
@@ -597,8 +590,6 @@ width and the shared mode colors. Changes apply after rebuilding and reopening
 Herdr Desktop. The pane
 outline recolors the existing border and the item outlines paint inside their
 bounds, so switching fields or modes doesn't resize the layout or terminal grid.
-Other layouts keep their native look unless they opt in with
-`content.pane.selection_outline` and a positive `content.pane.border.width`.
 
 To opt in a view, bundle [the field-outline helper](../defaults/shared/field-outline.ts)
 with the mod and call `fieldOutline(fieldId, selectedItemKey)` once per render.

@@ -22,20 +22,7 @@ import {
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { availableUtilities, stackActive } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
-import {
-  SIDEBAR,
-  DEFAULT_SIDEBAR_WIDTH,
-  expanded,
-  findNode,
-  railWidth,
-  sidebarMode,
-  sidebarWidthKey,
-  resizeSidebar,
-  rememberWidth,
-  toggleSidebar,
-  hideSidebar,
-  showSidebar,
-} from "./sidebar.js";
+import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 interface Edges {
   left: string[];
@@ -119,7 +106,6 @@ export default class Tabs extends View {
   declare space: string;
   declare openUtility?: string | null;
   declare utilities: string[];
-  declare sidebarMode?: string;
   declare selected?: string;
   declare selectedIndex: number;
   declare rowWidth?: number;
@@ -145,14 +131,26 @@ export default class Tabs extends View {
     this.edges = { left: [], right: [] };
   }
 
-  // The scroll position only settles after layout: look once things have moved.
-  measure(cx: Context) {
+  // scroll_to_item runs after layout. A timer can still see the previous
+  // offset, and a scroll without a resize won't trigger a size observer.
+  measure(cx: Context, attempt = 0) {
     if (!this.shown.length || this.measuring) return;
-    this.measuring = cx.timer.after(30, (cx) => {
+    this.measuring = cx.timer.after(30 * 2 ** attempt, (cx) => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
       const next = this.hidden(),
         key = (e: Edges) => `${e.left}|${e.right}`;
+      const id = this.selected;
+      if (
+        attempt < 4 &&
+        id &&
+        (next.left.includes(id) || next.right.includes(id)) &&
+        (this.widths.get(id) ?? Infinity) <= this.scroll.viewport_size().width
+      ) {
+        // Only re-read the position. Never issue another scroll over user input.
+        this.measure(cx, attempt + 1);
+        return;
+      }
       if (key(next) !== key(this.edges)) {
         this.edges = next;
         cx.notify();
@@ -228,8 +226,8 @@ export default class Tabs extends View {
     const context = this.panelContext(owner);
     if (!context) return;
     const { space, body } = context;
-    // The toolbar may still be showing the previous settings.
-    const controls = availableUtilities(window()?.platform, body, shared("workspace.panels"));
+    // Recheck the panel stack in case it changed after the last paint.
+    const controls = availableUtilities(window()?.platform, body);
     if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) return;
     this.selectUtility(id);
     cx.notify();
@@ -292,24 +290,6 @@ export default class Tabs extends View {
     }
   }
 
-  syncSidebar(sidebar: LayoutNode | null) {
-    const previous = this.sidebarMode;
-    const mode = (this.sidebarMode = sidebarMode());
-    if (!sidebar) return;
-
-    const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
-    // Only on a switch from rail, or while hidden: a visible sidebar being dragged narrow is the user's.
-    if (mode === "hide" && !expanded(width) && (previous === "rail" || sidebar.hidden)) {
-      if (previous === "rail" && !sidebar.hidden) hideSidebar();
-      const remembered = shared(sidebarWidthKey());
-      resizeSidebar(expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
-    } else if (mode === "rail" && previous === "hide" && sidebar.hidden) {
-      if (expanded(width)) setShared(sidebarWidthKey(), width);
-      resizeSidebar(railWidth());
-      showSidebar();
-    }
-  }
-
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
   // small events per gesture: a short swipe or one smoothed notch (about
   // 25 px) switches one tab, a longer swipe keeps going a tab per 60 px, at
@@ -359,7 +339,7 @@ export default class Tabs extends View {
     }
     if (this.pending && this.pending.want !== now) return;
     this.pending = null;
-    // Keep choices for panels available in a different composition.
+    // Preserve an unavailable personal panel choice across upgrades.
     if (now !== null || typeof stored !== "string" || enabled.includes(stored)) {
       this.savePanel(space.id, now);
     }
@@ -478,8 +458,7 @@ export default class Tabs extends View {
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
       w = window();
-    rememberWidth(root, sidebar);
-    this.syncSidebar(sidebar);
+    rememberWidth(sidebar);
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
     const leftMargin = findNode(root, "sheet-left-margin");
     if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
@@ -499,7 +478,7 @@ export default class Tabs extends View {
     }
     const panel = findNode(root, "panel"),
       body = findNode(root, "panel-body");
-    const controls = availableUtilities(w?.platform, body, shared("workspace.panels"));
+    const controls = availableUtilities(w?.platform, body);
     const enabled = controls.map(({ id }) => id);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
@@ -673,6 +652,8 @@ export default class Tabs extends View {
     const shape = `${[...ids]}|${selected}|${this.rowWidth}`;
     if (shape !== this.shape) {
       this.shape = shape;
+      this.measuring?.cancel();
+      this.measuring = null;
       this.measure(cx);
     }
     const hiddenLeft = this.edges.left.filter((id) => ids.has(id)),

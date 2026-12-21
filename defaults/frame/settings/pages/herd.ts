@@ -6,7 +6,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
 import { MONO } from "../ui.js";
 import { dialogBorder, dialogOutline, neighbor, listIndex, listMotion } from "../dialog-keys.js";
-import { hc, exec, run, updates, settings, shared, openOverlay, window } from "herdr";
+import { hc, exec, run, machines, settings, shared, openOverlay, window } from "herdr";
 
 async function herdCommand(args: string[]): Promise<HerdStatus> {
   const r = await hc(["--json", ...args]);
@@ -200,14 +200,10 @@ export const herdPage = {
         } catch {}
         if (r.code !== 0)
           throw new Error(payload?.error?.message || (r.stderr || r.stdout || "It didn't work.").trim());
-        const message =
-          action === "update"
-            ? `Updated ${machine}${payload?.version ? ` to hc ${payload.version}` : ""}; its terminals kept running.`
-            : action === "rename"
-              ? `Renamed ${machine} to ${name!.trim()}.`
-              : `Removed ${machine}; its terminals keep running there.`;
-        if (action === "update") this.machineResults[machine] = { message, ok: true };
-        else this.machineNotice = message;
+        this.machineNotice =
+          action === "rename"
+            ? `Renamed ${machine} to ${name!.trim()}.`
+            : `Removed ${machine}. Its terminals keep running there.`;
       } catch (e) {
         this.machineResults[machine] = { message: String(e), ok: false };
       } finally {
@@ -218,28 +214,7 @@ export const herdPage = {
     });
   },
 
-  olderCore(remote: string | undefined, local: string | null) {
-    const parse = (v: string | null | undefined) => /^(\d+)\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+.*)?$/.exec(v ?? "");
-    const a = parse(remote),
-      b = parse(local);
-    if (!a || !b) return false;
-    for (let i = 1; i <= 3; i++) {
-      if (+a[i] !== +b[i]) return +a[i] < +b[i];
-    }
-    if (!a[4] || !b[4]) return Boolean(a[4] && !b[4]);
-    const x = a[4].split("."),
-      y = b[4].split(".");
-    for (let i = 0; i < Math.max(x.length, y.length); i++) {
-      if (x[i] === y[i]) continue;
-      if (x[i] === undefined || y[i] === undefined) return x[i] === undefined;
-      const xn = /^\d+$/.test(x[i]),
-        yn = /^\d+$/.test(y[i]);
-      return xn && yn ? +x[i] < +y[i] : xn !== yn ? xn : x[i] < y[i];
-    }
-    return false;
-  },
-
-  machineRow(t: Theme, m: Machine, localVersion: string | null) {
+  machineRow(t: Theme, m: Machine) {
     const busy = this.machineBusy[m.name];
     const edit = this.machineEdit?.machine === m.name ? this.machineEdit : null;
     const state = String(m.state ?? "unknown").replace(/[_-]/g, " ");
@@ -257,7 +232,7 @@ export const herdPage = {
         div()
           .text_size(12)
           .text_color(t.muted)
-          .child(busy === "update" ? "Updating…" : busy === "rename" ? "Renaming…" : "Removing…"),
+          .child(busy === "rename" ? "Renaming…" : "Removing…"),
       );
     else {
       if (shadow) {
@@ -278,10 +253,6 @@ export const herdPage = {
           ),
         );
       }
-      if (this.olderCore(m.version, localVersion))
-        controls.child(
-          this.button(t, `st-m-update-${m.name}`, "Update", (_e, cx) => this.machineAction(m.name, "update", cx)),
-        );
       for (const [action, label] of [
         ["rename", "Rename"],
         ["rm", "Remove"],
@@ -378,13 +349,6 @@ export const herdPage = {
           ),
       );
     }
-    if (busy === "update")
-      row.child(
-        div()
-          .text_size(12.5)
-          .text_color(t.dim)
-          .child("Copying this computer's herdr-core. Its terminals keep running."),
-      );
     if (edit && !busy) {
       const cancelEdit = (_e: unknown, cx: Context) => this.cancelMachineEdit(cx);
       const field = this.keys.field;
@@ -996,15 +960,26 @@ export const herdPage = {
   },
 
   machines(t: Theme) {
-    const version = updates().core.version;
     const activeWsl = settings()?.wsl ?? null;
     const selectedWsl = this.person.wsl ?? null;
     const hasWsl =
       window()?.platform === "windows" && (this.wslDistros.length > 0 || Boolean(selectedWsl) || Boolean(activeWsl));
-    const connected = Boolean(version);
+    const local = machines().find((m) => m.name === null);
+    const connected = local?.layout === "ready";
+    const state = connected ? "Connected" : local?.layout === "loading" ? "Connecting…" : "Unavailable";
     const pendingRestart = hasWsl && selectedWsl !== activeWsl;
-    const localAbout = `${activeWsl ? `WSL (${activeWsl}) · ` : ""}${connected || !hasWsl ? "Connected · " : ""}${version ? `hc ${version}` : "hc version unknown"}${pendingRestart ? ` · Restart to switch to ${selectedWsl ?? "Windows"}` : ""}`;
-    const statusDot = div().w(7).h(7).rounded(4).bg(t.ansi2);
+    const localAbout = [
+      activeWsl && `WSL (${activeWsl})`,
+      state,
+      pendingRestart && `Restart to switch to ${selectedWsl ?? "Windows"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const statusDot = div()
+      .w(7)
+      .h(7)
+      .rounded(4)
+      .bg(connected ? t.ansi2 : t.dim);
     const localControl = hasWsl
       ? h_flex()
           .gap(8)
@@ -1021,7 +996,7 @@ export const herdPage = {
         ...((hasWsl && this.wslListError) || this.settingsErrors?.wsl
           ? [this.row(t, "WSL", this.wslListError, div(), "wsl")]
           : []),
-        ...remote.map((m) => this.machineRow(t, m, version)),
+        ...remote.map((m) => this.machineRow(t, m)),
       ];
       const needsFooter = !this.machineList || remote.length === 0 || this.machineError || this.machineNotice;
       const plainFooter = v_flex()
@@ -1081,22 +1056,7 @@ export const herdPage = {
               )
               .when(Boolean(this.herd?.own_name), (el) => el.child(this.pill(t, "This computer"))),
           )
-          .child(
-            h_flex()
-              .gap(6)
-              .items_center()
-              .flex_wrap()
-              .text_size(11.5)
-              .text_color(t.muted)
-              .when(Boolean(activeWsl), (el) => el.child("WSL (" + activeWsl + ") ·"))
-              .when(connected || !hasWsl, (el) => el.child("Connected ·"))
-              .child(
-                div()
-                  .font_family(MONO)
-                  .child(version ? "hc " + version : "hc version unknown"),
-              )
-              .when(pendingRestart, (el) => el.child("· Restart to switch to " + (selectedWsl ?? "Windows"))),
-          ),
+          .child(h_flex().gap(6).items_center().flex_wrap().text_size(11.5).text_color(t.muted).child(localAbout)),
       )
       .child(div().flex_none().child(localControl));
     const rows = [
@@ -1117,7 +1077,7 @@ export const herdPage = {
             !ssh.some((s) => s.shadows_network === m.name),
         )
         .map((m) => this.memberRow(t, m, remote)),
-      ...ssh.map((m) => this.machineRow(t, m, version)),
+      ...ssh.map((m) => this.machineRow(t, m)),
     ];
     const showFooter =
       (this.machineList === null && !this.machineError) ||

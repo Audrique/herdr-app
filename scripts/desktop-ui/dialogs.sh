@@ -16,7 +16,7 @@ test_dialogs() {
 
   # Start in TYPE. The fallback and explicit bindings belong to the prompt,
   # even across the stock delayed focus retry. Only plain i re-enters the input.
-  key ctrl+shift+t
+  key ctrl+alt+t
   opened prompt
   key ctrl+shift+space
   sleep .7
@@ -84,8 +84,8 @@ test_dialogs() {
   closed
   unchanged
 
-  # The palette, picker, settings and terminal search must never drive the split.
-  for command in app.palette mod.open:picker app.settings app.history mod.open:machine-add mod.open:new-menu; do
+  # The picker, settings and terminal search must never drive the split.
+  for command in mod.open:picker app.settings app.history mod.open:machine-add mod.open:new-menu; do
     if [[ $command == mod.open:* ]]; then
       action mod.open --name "${command#*:}" >/dev/null
       opened "${command#*:}"

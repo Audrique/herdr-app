@@ -25,18 +25,13 @@
       "defaults/addons/nix-whistle",
       "defaults/addons/nix-whistle-ui",
       "defaults/addons/nix-browser",
-      "defaults/frame/feedback",
       "defaults/frame/history",
-      "defaults/frame/palette",
       "defaults/frame/settings",
       "defaults/frame/welcome",
-      "defaults/frame/whatsnew",
       "defaults/mods/agents",
       "defaults/mods/automation-runner",
       "defaults/mods/automations",
-      "defaults/mods/changes",
       "defaults/mods/confirm",
-      "defaults/mods/files",
       "defaults/mods/help",
       "defaults/mods/machine-add",
       "defaults/mods/menu",
@@ -53,8 +48,5 @@
   "include": [
     "api/gpui-kit.d.ts",
     "defaults/**/*.ts"
-  ],
-  "exclude": [
-    "defaults/mods/win98/art"
   ]
 }

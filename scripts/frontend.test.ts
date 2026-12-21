@@ -8,7 +8,7 @@ const parser = new Bun.Transpiler({ loader: "js" });
 const files = new Bun.Glob("{mods,frame,addons,shared}/**/*.{js,mjs,ts,mts}");
 const sources = Array.from(files.scanSync({ cwd: resolve(import.meta.dir, "../defaults") }), (path) =>
   path.replaceAll("\\", "/"),
-).filter((path) => !path.startsWith("mods/win98/art/") && !/\.d\.m?ts$/.test(path));
+).filter((path) => !/\.d\.m?ts$/.test(path));
 
 test.each(sources)("bundled module %s is type-checked and imports installed paths", (path) => {
   expect(path).toMatch(/\.m?ts$/);

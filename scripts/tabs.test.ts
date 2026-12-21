@@ -30,7 +30,8 @@ class Element {
     return proxy;
   }
 }
-const source = frontend("mods/tabs/main.ts");
+const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
+const source = frontend("mods/sheet-tabs/main.ts");
 const dialog = frontend("shared/dialog-keys.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export /gm, "");
@@ -72,17 +73,10 @@ const values: Record<string, unknown> = {
     },
   },
 };
-const Tabs = new Function(
-  ...Object.keys(values),
-  source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
-)(...Object.values(values));
-
 let now = 1_000_000;
 function wheel() {
-  const view = new Tabs();
-  view.init();
-  // The mod is plain JS: its handler's shape is the documented ScrollWheelEvent listener.
-  const handler = (view.render() as Element).calls.on_scroll_wheel[0] as Handler;
+  const sheet = sheetTabs(["t1", "t2", "t3"], undefined, { spaces: values.spaces, run: values.run });
+  const handler = sheet.render().calls.on_scroll_wheel[0] as Handler;
   return (y: number, touch_phase = "moved", lines?: number, ms = 8) => {
     now += ms;
     setSystemTime(new Date(now));
@@ -232,12 +226,9 @@ test("a shell's title never replaces its tab's name", () => {
   expect(label({ name: "", named: false }, undefined)).toBe("Terminal");
 });
 
-const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
-const sheetSource = frontend("mods/sheet-tabs/main.ts");
-
 test("a delayed utility close cannot cross sessions, toggle a replacement or require an enabled icon", () => {
   const space = { id: "s", active: true };
-  const body = { active: "files", children: [{ id: "files" }, { id: "changes" }, { id: "browser", hidden: true }] };
+  const body = { active: "prs", children: [{ id: "prs" }, { id: "tasks" }, { id: "browser", hidden: true }] };
   const globals = {
     View: class {},
     spaces: () => [space],
@@ -248,32 +239,33 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   };
   const Tabs = new Function(
     ...Object.keys(globals),
-    sheetSource.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+    source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
   )(...Object.values(globals));
   const tabs = new Tabs();
   const changes: unknown[] = [];
   tabs.choosePanel = (_owner: object, id: unknown) => changes.push(id);
   tabs.utilities = [];
   tabs.space = space.id;
-  tabs.openUtility = "files";
-  tabs.navigate("close-utility:changes:s", {});
+  tabs.openUtility = "prs";
+  tabs.navigate("close-utility:tasks:s", {});
   space.id = "another";
-  tabs.navigate("close-utility:files:s", {});
+  tabs.navigate("close-utility:prs:s", {});
   space.id = "s";
-  body.active = "changes";
-  tabs.navigate("close-utility:files:s", {});
+  body.active = "tasks";
+  tabs.navigate("close-utility:prs:s", {});
   expect(changes).toEqual([]);
   body.active = "browser"; // The stack shows the first visible child instead.
-  tabs.navigate("close-utility:files:s", {});
+  tabs.navigate("close-utility:prs:s", {});
   expect(changes).toEqual([null]);
 });
 
-test("utility motion publishes before paint and activation rechecks the icon, session and settings", () => {
+test("utility motion publishes before paint and activation rechecks the icon, session and visibility", () => {
   const space = { id: "s", active: true, tabs: [] };
   const body = {
-    active: "files",
-    children: ["files", "changes", "browser"].map((id) => ({
+    active: "prs",
+    children: ["prs", "tasks", "browser"].map((id) => ({
       id,
+      hidden: false,
       content: { mod: id === "browser" ? "nix-browser" : id, props: { selectionField: id } },
     })),
   };
@@ -298,12 +290,12 @@ test("utility motion publishes before paint and activation rechecks the icon, se
   send("keynav-last");
   expect(data.get("nix-whistle.selected-utility")).toBe("browser");
   const pick = "keynav-pick:browser:s";
-  data.set("workspace.panels", ["files"]);
+  body.children[2].hidden = true;
   send(pick);
   send("utility-browser:s");
   sheet.render();
   send(pick);
-  data.delete("workspace.panels");
+  body.children[2].hidden = false;
   sheet.render();
   send(pick);
   send("keynav-last");
@@ -315,10 +307,10 @@ test("utility motion publishes before paint and activation rechecks the icon, se
   send("keynav-pick:browser");
   expect(changes).toEqual([]);
   send("keynav-pick:browser:other");
-  send("utility-files:other");
-  send("utility-changes");
+  send("utility-prs:other");
+  send("utility-tasks");
   send("keynav-pick"); // Existing personal drivers still use the bare command.
-  expect(changes).toEqual(["browser", "files", "changes", "changes"]);
+  expect(changes).toEqual(["browser", "prs", "tasks", "tasks"]);
   expect(commands).toEqual(Array(4).fill("nix-whistle.field:panel"));
 });
 
@@ -386,9 +378,7 @@ function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
   };
   const SheetTabs = new Function(
     ...Object.keys(globals),
-    dialog +
-      "\n" +
-      sheetSource.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+    dialog + "\n" + source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
   )(...Object.values(globals));
   const view = new SheetTabs();
   const pending = new Set<() => void>();
@@ -504,6 +494,45 @@ test("closing and moving tabs keeps overflow counts and popup targets tied to ea
   expect(moved.findById("more-left")).toBeUndefined();
   clickMore(moved, "right", 2);
   expect(sheet.overlays.at(-1)).toEqual(["d", "c"]);
+});
+
+test("overflow follows the selected tab when its scroll lands after the first measurement", () => {
+  const tabs = ["a", "b", "c"].map((id) => ({ id, named: true, name: id, active: id === "a" }));
+  const sheet = sheetTabs([], undefined, { spaces: () => [{ active: true, tabs }] });
+  const root = sheet.render();
+  for (const { id } of tabs) {
+    const resize = root.findById(`tab-slot-${id}`)!.calls.on_size_change[0] as (
+      size: { width: number },
+      cx: unknown,
+    ) => void;
+    resize({ width: 100 }, sheet.cx);
+  }
+  sheet.viewport.width = 150;
+  sheet.measureOnce();
+  expect(sheet.view.edges).toEqual({ left: [], right: ["b", "c"] });
+  expect(sheet.pending.size).toBe(0);
+
+  tabs[0].active = false;
+  tabs[2].active = true;
+  sheet.render();
+  expect(sheet.scrolledTo.at(-1)).toBe(2);
+  sheet.measureOnce();
+  expect(sheet.pending.size).toBe(1);
+  // A scroll alone does not fire a resize event.
+  sheet.viewport.x = 150;
+  sheet.measureOnce();
+  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
+  expect(sheet.pending.size).toBe(0);
+
+  // If the request never lands, stop checking and keep reporting the actual viewport.
+  tabs[0].active = true;
+  tabs[2].active = false;
+  sheet.render();
+  const requests = sheet.scrolledTo.length;
+  for (let i = 0; i < 10; i++) sheet.measureOnce();
+  expect(sheet.pending.size).toBe(0);
+  expect(sheet.scrolledTo).toHaveLength(requests);
+  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
 });
 
 test("an empty or collapsed strip leaves no retry timer and measures again when laid out", () => {

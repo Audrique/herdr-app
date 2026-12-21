@@ -23,10 +23,7 @@ PY
 
 test_utilities() {
   local left folder=$HOME/project
-  mkdir -p "$folder/src"
-  git -C "$folder" init -q
-  printf 'export const value = 42;\n' > "$folder/src/answer.ts"
-  seq 1 80 > "$folder/notes.txt"
+  mkdir -p "$folder"
   action space.new --name Review --folder "$folder" --argv "$(argv left 'Utility navigation')" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
@@ -35,28 +32,24 @@ test_utilities() {
   await whistle_pane "$left"
   key u
   field utilities
+  key l l
+  await shared_state '."nix-whistle.selected-utility" == "tasks"'
   key Return
   field panel
-  await utility_outline files-pane 700 730
+  await utility_outline tasks-pane 700 730
   key Return
-  field files
-  key l
-  sleep .3
-  key j
-  await utility_outline files-row 25 32
+  field tasks
+  await utility_outline tasks-new 42 60
   key Return
-  await utility_outline files-preview 680 720
-  key p i
-  await shared_state '.whistle.mode == "type"'
-  click 995 98
-  sleep .3
-  key ctrl+space
-  field files
-  click 995 98 # Allow the native editor focus event to reach the mod.
-  sleep .3
+  await utility_outline tasks-name 61 74
+  key i
+  await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "tasks"'
+  text utilitydraftx
+  shot editing
   key Escape
-  field files
-  await utility_outline files-back 25 32
+  field tasks
+  key Escape
+  await utility_outline tasks-back 42 60
   key Escape
   field panel
   key h
@@ -66,29 +59,16 @@ test_utilities() {
   key k
   field utilities
   key l
-  # The toolbar rejects a queued Enter for a different selected utility.
-  await shared_state '."nix-whistle.selected-utility" == "changes"'
+  await shared_state '."nix-whistle.selected-utility" == "automations"'
   key Return
   field panel
   key Return
-  field changes
-  await utility_outline changes-row 25 32
-  key j k Return
-  await utility_outline changes-expanded 620 680
-  key shift+g
-  await utility_outline changes-diff 620 680
-  key i
-  await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "changes"'
-  text utilitydraftx
-  shot editing
-  key Escape
-  field changes
-  key Escape
-  field changes
+  field automations
+  await utility_outline automations-row 42 60
+  key j k
+  await utility_outline automations-first 42 60
   key Escape
   field panel
-  click 962 101 # First changed file, not just its frame.
-  field changes
   key p
   await whistle_pane "$left"
   resize 520 520
@@ -107,29 +87,43 @@ test_utilities() {
     [[ ! -f $state ]] || jq -e '.nodes.panel.hidden != false' "$state" >/dev/null
   }
   await panel_hidden
-  key shift+u f
+  key shift+u t
   field panel
   key Return
-  field files
+  field tasks
   key x
   await whistle_pane "$left"
   await panel_hidden
   resize 1280 800
-  key shift+u f
+  key shift+u t
   field panel
   key k
   field utilities
-  await shared_state '."nix-whistle.selected-utility" == "files"'
-  key --delay 0 l x # Changes isn't open: leave Files alone even on a fast close.
-  await shared_state '."nix-whistle.selected-utility" == "changes"'
+  await shared_state '."nix-whistle.selected-utility" == "tasks"'
+  key --delay 0 l x # Automations is closed. Leave Tasks open even on a fast close.
+  await shared_state '."nix-whistle.selected-utility" == "automations"'
   field utilities
   key j
   field panel
   key k
   field utilities
-  await shared_state '."nix-whistle.selected-utility" == "files"'
+  # The strip publishes its current icon after Whistle changes fields.
+  # A close deliberately ignores a stale or different selection.
+  await shared_state '."nix-whistle.selected-utility" == "tasks"'
   key x
   await whistle_pane "$left"
   await panel_hidden
+  [[ ! -s $HOME/left.input && ! -e $HERDR_APP_HOME/data/automations/rules.json ]]
+
+  # With the shipped keymap, Ctrl+Shift+T has no workspace action in
+  # either mode. Verify subsequent ordinary typing and Ctrl+T in the PTY.
+  key ctrl+shift+t i
+  await shared_state '.whistle.mode == "type"'
   [[ ! -s $HOME/left.input ]]
+  key ctrl+shift+t t ctrl+t
+  typed() { cmp -s <(printf 't\024') "$HOME/left.input"; }
+  await typed
+  cmp <(printf 't\024') "$HOME/left.input"
+  app ls | jq -e '[.spaces[].tabs[]] | length == 1' >/dev/null
+  closed
 }

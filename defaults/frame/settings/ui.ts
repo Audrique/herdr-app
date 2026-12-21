@@ -8,90 +8,6 @@ import { dialogOutline } from "./dialog-keys.js";
 
 export const MONO = "JetBrains Mono";
 
-function rgb(hex: Color) {
-  const value = hex.slice(1, 7);
-  return [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
-}
-
-function mix(from: Color, to: Color, amount: number) {
-  const end = rgb(to);
-  return ("#" +
-    rgb(from)
-      .map((value, i) =>
-        Math.round(value + (end[i] - value) * amount)
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")) as Color;
-}
-
-function luminance(color: Color) {
-  const [r, g, b] = rgb(color).map((value) => {
-    const channel = value / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: number, b: number) {
-  const light = Math.max(a, b);
-  const dark = Math.min(a, b);
-  return (light + 0.05) / (dark + 0.05);
-}
-
-// Keep the surface and text colors in sync with machine-add, which loads separately.
-export function palette(t: Theme) {
-  // Some layouts use a terminal background that cannot carry chrome text.
-  const foregroundLuminance = luminance(t.foreground);
-  const base =
-    [t.background, t.popover, t.surface].find(
-      (color) => color && contrast(foregroundLuminance, luminance(color)) >= 4.5,
-    ) ?? t.background;
-  const dark = luminance(base) < 0.179;
-  const tintInk = contrast(foregroundLuminance, luminance(base)) >= 4.5 ? t.foreground : dark ? "#ffffff" : "#000000";
-  const tint = (amount: number) => mix(base, tintInk, amount);
-  const canvas = dark ? base : tint(0.033);
-  const card = dark ? tint(0.055) : base;
-  const canvasLuminance = luminance(canvas);
-  const cardLuminance = luminance(card);
-  const ink = cardLuminance < 0.179 ? "#ffffff" : "#000000";
-  const readable = (color: Color) => {
-    if (!color) return ink;
-    for (let step = 0; step < 10; step++) {
-      const candidate = step === 0 ? color : mix(color, ink, step / 10);
-      const light = luminance(candidate);
-      if (contrast(light, canvasLuminance) >= 4.5 && contrast(light, cardLuminance) >= 4.5) return candidate;
-    }
-    return ink;
-  };
-  const foreground = readable(t.foreground);
-  const muted = readable(t.muted);
-  const dim = readable(tint(dark ? 0.55 : 0.61));
-  const danger = readable(t.blocked);
-  const control = tint(dark ? 0.11 : 0.055);
-  const controlHover = tint(dark ? 0.17 : 0.095);
-  const rail = dark ? mix(base, "#000000", 0.18) : mix(tint(0.045), "#b8ad9b", 0.04);
-  return {
-    rail,
-    canvas,
-    card,
-    control,
-    controlHover,
-    foreground,
-    muted,
-    dim,
-    danger,
-    border: tint(dark ? 0.13 : 0.15),
-    subtleBorder: tint(dark ? 0.08 : 0.1),
-    navActive: dark ? tint(0.11) : card,
-    rowHover: tint(dark ? 0.085 : 0.035),
-    navHover: tint(dark ? 0.065 : 0.08),
-    switchOff: tint(dark ? 0.2 : 0.32),
-    switchOffHover: tint(dark ? 0.25 : 0.37),
-    dangerFill: mix(t.blocked, "#000000", 0.38),
-  };
-}
-
 export const ui = {
   notice(t: Theme, message: string) {
     return div().text_size(12.5).text_color(t.danger).child(message);
@@ -263,44 +179,6 @@ export const ui = {
 
   primaryButton(t: Theme, id: string, label: string, onClick: Click | undefined) {
     return this.button(t, id, label, onClick, "primary");
-  },
-
-  stepper(t: Theme, id: string, value: string, onMinus: Click, onPlus: Click) {
-    const button = (key: string, label: string, action: Click) =>
-      div()
-        .id(`${id}-${key}`)
-        .w(28)
-        .h(28)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .text_size(15)
-        .text_color(t.dim)
-        .hover((s) => s.bg(t.controlHover).text_color(t.foreground))
-        .map(this.keys.control(`${id}-${key}`, action))
-        .child(label);
-    return h_flex()
-      .items_center()
-      .rounded(7)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.control)
-      .overflow_hidden()
-      .child(button("minus", "−", onMinus))
-      .child(
-        div()
-          .w(54)
-          .text_size(12)
-          .font_family(MONO)
-          .text_color(t.foreground)
-          .border_x(1)
-          .border_color(t.subtleBorder)
-          .flex()
-          .justify_center()
-          .child(value),
-      )
-      .child(button("plus", "+", onPlus));
   },
 
   toggle(t: Theme, id: string, on: boolean, onClick: Click | undefined) {

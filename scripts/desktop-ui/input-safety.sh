@@ -2,77 +2,62 @@
 # Sourced by scripts/desktop-ui/run.sh on a private Xvfb server.
 
 test_input_safety() {
-  local left mode overlay dismiss name width
-  # A minimal, disposable repository. No staging, hooks or commits.
-  mkdir -p "$HOME/.git/objects" "$HOME/.git/refs"
-  printf 'ref: refs/heads/main\n' > "$HOME/.git/HEAD"
-  printf 'hello\n' > "$HOME/test.txt"
+  local left dismiss name width
   action space.new --name Draft --folder "$HOME" --argv "$(argv left 'First pane / start here')" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
-  click 835 27 # Changes, between Files and PRs
-  changes_open() {
-    local state=$HERDR_APP_HOME/layouts/.state/main.json
-    [[ -s $state ]] && jq -e '.nodes["panel-body"].active == "changes" and .nodes.panel.hidden == false' "$state" >/dev/null
-  }
-  await changes_open
-  sleep .5
-  click 1030 742 # Commit message
+  key ctrl+space
+  await whistle_pane "$left"
+  key shift+u t
+  await shared_state '.whistle.field == "panel"'
+  key Return
+  await shared_state '.whistle.field == "tasks"'
+  await utility_outline tasks-new 42 60
+  key Return
+  await utility_outline tasks-name 61 74
+  key i
+  await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "tasks"'
   text draftmarker
   shot expected
 
   # Compare the actual rendered draft (allow the blinking caret), not just
   # the absence of terminal input: WHISTLE could also swallow those letters.
   draft_difference() {
-    magick "$evidence/expected.png" "$evidence/$1.png" -crop 180x22+969+732 +repage \
+    magick "$evidence/expected.png" "$evidence/$1.png" -crop 250x56+910+101 +repage \
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:
   }
-  for mode in type whistle; do
-    if [[ $mode == whistle ]]; then
-      key Escape
-      await shared_state '.whistle.field == "changes"'
-      key p
-      await whistle_pane "$left"
-      click 1030 742
-      key End
-    fi
-    for overlay in frame-palette picker; do
-      for dismiss in escape outside; do
-        name=$mode-$overlay-$dismiss
-        key BackSpace BackSpace BackSpace BackSpace BackSpace BackSpace
-        shot "$name-before"
-        (( $(draft_difference "$name-before") > 60 ))
-        if [[ $overlay == picker ]]; then key ctrl+shift+k; else key ctrl+shift+p; fi
-        opened "$overlay"
-        sleep .2
-        # The outside click is over the PTY, just left of either popup.
-        if [[ $dismiss == escape ]]; then key Escape; else click 290 300; fi
-        closed
-        text marker
-        shot "$name"
-        await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "changes"'
-        [[ ! -s $HOME/left.input ]]
-        (( $(draft_difference "$name") < 45 ))
-      done
-    done
+  for dismiss in escape outside; do
+    name=picker-$dismiss
+    key BackSpace BackSpace BackSpace BackSpace BackSpace BackSpace
+    draft_shorter() {
+      shot "$name-before"
+      (( $(draft_difference "$name-before") > 60 ))
+    }
+    await draft_shorter
+    action mod.open --name picker >/dev/null
+    opened picker
+    # The outside click is over the PTY, left of the popup.
+    if [[ $dismiss == escape ]]; then key Escape; else click 290 300; fi
+    closed
+    await shared_state '.whistle.mode == "type" and .whistle.utilityInput == "tasks"'
+    text marker
+    draft_restored() {
+      shot "$name"
+      (( $(draft_difference "$name") < 45 ))
+    }
+    await draft_restored
+    [[ ! -s $HOME/left.input ]]
   done
 
-  # Stacking while the draft is active must keep its TYPE badge in view.
-  resize 520 270
-  shot short-draft
-  resize 1280 800
-  # Open Changes in a narrow client, then resize while it remains open. The
+  # Open Tasks in a narrow client, then resize while it remains open. The
   # selected terminal must have a real grid and four visible edges in every mode.
   key Escape
-  await shared_state '.whistle.field == "changes" and .whistle.mode == "whistle"'
-  key Escape
-  # The toolbar is hidden while stacked. Wait until it owns the visible
-  # Changes button again and its close has completed before reopening.
-  await shared_state '.whistle.field == "panel" and ."nix-whistle.selected-utility" == "changes"'
-  click 835 27
+  await shared_state '.whistle.field == "tasks" and .whistle.mode == "whistle"'
+  key x
   await whistle_pane "$left"
+  [[ ! -e $HERDR_APP_HOME/data/automations/rules.json ]]
   resize 520 520
-  key shift+u c
+  key shift+u t
   # Opening is asynchronous and selects the panel when it completes.
   await shared_state '.whistle.field == "panel"'
   key p
@@ -101,10 +86,6 @@ import sys
 
 root = Path(sys.argv[1])
 colors = json.loads(Path(sys.argv[2]).read_text())
-# Just inside the input's mode badge, above its label and clear of the pane outline.
-badge = subprocess.check_output(["magick", str(root / "short-draft.png"), "-crop", "30x3+282+204",
-                                 "-depth", "8", "rgb:-"])
-assert badge == bytes.fromhex(colors["type"].removeprefix("#")) * 90, "short-draft"
 
 def check(name, width, mode):
     rgb = subprocess.check_output(["magick", str(root / f"{name}.png"), "-depth", "8", "rgb:-"])
@@ -129,4 +110,33 @@ assert narrow == check("resize-520", 520, "resize")
 for width in (680, 800, 1280):
     check(f"resize-{width}", width, "resize")
 PY
+
+  # A terminal peek has a native layout. Esc closes it in WHISTLE but
+  # must still reach a program running in TYPE.
+  local terminal
+  terminal=$(app ls | jq -er --arg p "$left" '.spaces[].tabs[].terminals[] | select(.pane==$p).terminal')
+  peek_bar() {
+    shot "peek-$1"
+    python3 "$helpers/dialog_pixels.py" "$evidence/peek-$1.png" "$root/outline-colors.json" "peek-$1"
+  }
+  resize 1280 800
+  key ctrl+space
+  await whistle_pane "$left"
+  action terminal.peek --terminal "$terminal" >/dev/null
+  opened layout
+  await peek_bar whistle
+  key Escape
+  closed
+  cmp "$root/typed" "$HOME/left.input"
+  key i
+  await shared_state '.whistle.mode == "type"'
+  action terminal.peek --terminal "$terminal" >/dev/null
+  opened layout
+  await peek_bar type
+  key Escape
+  printf '\033' >>"$root/typed"
+  await cmp -s "$root/typed" "$HOME/left.input"
+  opened layout
+  action overlay.close --id terminal-peek >/dev/null
+  closed
 }

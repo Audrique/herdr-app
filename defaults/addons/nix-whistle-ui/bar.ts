@@ -17,20 +17,6 @@ function contrastingInk(color: Color | undefined) {
   return luminance >= 0.179 ? "#000000" : "#ffffff";
 }
 
-export function renderDialogBadge(mode: { badge: string; color?: Color }, editable: boolean, t: Theme) {
-  const fill = t[mode.color!] ?? mode.color ?? t.accent;
-  return div()
-    .flex_none()
-    .px(6)
-    .py(2)
-    .rounded(4)
-    .text_size(11)
-    .font_bold()
-    .bg(fill)
-    .text_color(contrastingInk(fill) ?? t.accent_foreground)
-    .child(editable ? `${mode.badge} · i Edit` : mode.badge);
-}
-
 // onSize reports the bar's drawn size so the hints box can dock on it.
 export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void) {
   const fill = vm.color && (t[vm.color] ?? vm.color);

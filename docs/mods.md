@@ -1,6 +1,6 @@
 # Layouts and mods
 
-You can change the whole window, not just its colors. Layouts arrange it; mods draw the panels inside it.
+The fork ships one dark workspace. The main layout arranges the window and mods draw its panels.
 
 Read the [layout and mod guide](../defaults/AGENTS.md). This is the same guide Herdr writes into your app home on every start, so people and agents work from one source of truth.
 It covers layouts, settings, keys, overlays, mod code and the app API.
@@ -14,11 +14,10 @@ Personal mods still load JavaScript. Compile TypeScript to local `.js` modules b
 
 The generated `herdr.d.ts` and `gpui-kit.d.ts` beside your installed guide describe the full API for your version.
 
-Start with Settings for fonts, colors and sounds.
-For deeper changes, duplicate a shipped layout or mod from the command palette, then edit the copy.
-Shipped files update on start; personal copies do not.
-A mod can add its own entries to the command palette with a `palette` list in its `mod.json`.
-Save to reload. Check for errors, even when the old screen still looks fine.
+Use [`settings.json`](../README.md#workspace-and-keys) for terminal fonts
+and spacing. Settings handles alerts and machine connections.
+Keep personal mods in separate folders. Herdr refreshes bundled files on
+startup and preserves personal copies. Save to reload and check for errors.
 
 ```sh
 herdr-app check ~/.config/herdr-app/mods/my-panel
