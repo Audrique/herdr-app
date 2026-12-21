@@ -282,7 +282,48 @@ const sessions = {
 const normal = { ...start(), mode: "whistle", field: "spaces" };
 const visual = step(normal, { key: "V" }, sessions).model;
 assert.deepEqual(selectedRows(visual.visual), ["s"]);
-assert.equal(step(normal, { key: "V" }, { ...sessions, project: "/project" }).model.visual, undefined);
+// Selecting from a header does not change the active terminal or include
+// sessions from another group, even when extending to the last row.
+const header = { ...sessions, project: "/project", focused: { ...world.focused, space: "b" } };
+let group = step(normal, { key: "v" }, header).model;
+assert.deepEqual(selectedRows(group.visual), ["a"]);
+for (const key of ["G", "j"]) group = step(group, { key }, header).model;
+assert.deepEqual(selectedRows(group.visual), ["a", "s"]);
+const groupClose = step(group, { key: "x" }, header);
+assert.deepEqual(selectedRows(groupClose.effects.find((e) => e.overlay).overlay.props.sessions), ["a", "s"]);
+assert.equal(
+  groupClose.effects.some((e) => e.run),
+  false,
+);
+assert.equal(step(normal, { key: "V" }, { ...sessions, project: "/folded" }).model.visual, undefined);
+for (const changed of [
+  { project: null },
+  { spaceRows: ["s", "b", "c"] },
+  { foldedProjects: ["/project"] },
+  { focused: world.focused },
+]) {
+  const stale = step(group, { key: "x" }, { ...header, ...changed });
+  assert.equal(stale.model.visual, undefined);
+  assert.equal(
+    stale.effects.some((e) => e.run || e.overlay),
+    false,
+  );
+}
+let subset = step(visual, { key: "j" }, sessions).model;
+subset = step(subset, { key: "space" }, sessions).model;
+subset = step(subset, { key: "j" }, sessions).model;
+assert.deepEqual(selectedRows(subset.visual), ["s", "c"]);
+const subsetClose = step(subset, { key: "x" }, sessions);
+assert.deepEqual(selectedRows(subsetClose.effects.find((e) => e.overlay).overlay.props.sessions), ["s", "c"]);
+subset = step(subset, { key: "k" }, sessions).model;
+assert.deepEqual(selectedRows(step(subset, { key: "space" }, sessions).model.visual), ["s", "b"]);
+const empty = step(visual, { key: "space" }, sessions).model;
+assert.deepEqual(selectedRows(empty.visual), []);
+assert.equal(
+  step(empty, { key: "x" }, sessions).effects.some((e) => e.overlay || e.run),
+  false,
+);
+assert.equal(step(visual, { key: "v" }, sessions).model.visual, undefined);
 assert.equal(step(normal, { key: "V" }, { ...sessions, sticky: false }).model.visual, undefined);
 assert.deepEqual(runs("spaces", "Vx", sessions), [{ run: "space.close", args: { id: "s" } }]);
 assert.deepEqual(

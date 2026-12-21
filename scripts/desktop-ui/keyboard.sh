@@ -448,7 +448,20 @@ test_keyboard() {
   newer=$(action space.new --name Newer --folder "$HOME" --argv "$(argv newer 'Visual Line')" | jq -er .space)
   await test -f "$HOME/newer.input"
   await shared_state ".[\"nix-whistle.spaces\"][-2:] == [\"$older\", \"$newer\"]"
-  key s shift+v k
+  # Start at the Standalone header. A skipped row stays out of the
+  # confirmation and the original terminal remains active after cancel.
+  key s g g
+  await shared_state '."nix-whistle.project" == "@standalone"'
+  key v shift+g k space j
+  await shared_state ".whistle.visual | .project == \"@standalone\" and .skipped == [\"$older\"] and .rows[.cursor] == \"$newer\""
+  status ".space == \"$newer\""
+  shot visual-line-group
+  key x
+  opened confirm
+  shot visual-line-subset
+  key Escape
+  closed
+  key shift+g shift+v k
   await shared_state ".whistle.visual | .rows[.anchor] == \"$newer\" and .rows[.cursor] == \"$older\""
   status ".space == \"$newer\""
   shot visual-line-sessions
