@@ -752,7 +752,37 @@ PY
   key m
   await shared_state '."nix-whistle.pr-view" == {"page":"detail","lines":0}'
   key f
-  await outlined large-changes 270 330 200
+  await outlined large-changes 175 273 200 905 1280 42
+  # The title and tabs stay pinned while a full page of files scrolls.
+  # Click file 100, move to file 101 in the next batch, and return.
+  key ctrl+d
+  await outlined file-page 650 765 200 905 1280 40
+  key shift+g
+  await outlined more-files 713 765 200 905 1280 25
+  key k
+  await outlined last-file 630 723 200 905 1280 40
+  click 1050 689
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  await outlined batch-end 690 750 200
+  batch_title() {
+    local changed
+    shared_state '."nix-whistle.pr-view".page == "diff"' || return 1
+    shot "$1"
+    changed=$(magick "$evidence/batch-end.png" "$evidence/$1.png" -crop 135x24+1000+51 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == batch-return ]]; then (( changed == 0 )); else (( changed > 100 )); fi
+  }
+  key bracketright
+  await grep -qF 'pulls/99/files?per_page=100&page=2' "$HOME/requests"
+  await batch_title next-batch
+  key bracketleft
+  await batch_title batch-return
+  key Escape
+  await outlined last-file-return 630 765 200 905 1280 40
+  key h
+  await outlined pinned-tabs 141 201 110 905 1280 20
+  key j
+  await outlined first-file-return 175 273 200 905 1280 42
   key f
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   await outlined large-browser 150 220 200

@@ -627,7 +627,13 @@ file without losing the selection. If every file in a batch shares a
 directory, the column shows that directory once at the top. Filtering
 still matches the full path.
 
-Press **f** in Overview to jump to Changes. From Changes or a diff, **f**
+Press **f** in Overview to jump to Changes. On a
+[long file list](images/prs/changes-long.png), the PR title and tabs stay
+visible as you page through the paths. Click a file or press **Enter** to
+open it. In the diff, `]` takes you from file 100 to 101 and `[` takes
+you back without reopening Changes.
+
+From Changes or a diff, **f**
 opens the file browser, even in a short window. Use **j/k**,
 **gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
 name or directory. The [filter](images/prs/file-filter.png) also matches

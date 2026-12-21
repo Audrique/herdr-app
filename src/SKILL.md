@@ -309,8 +309,10 @@ those files or the generated guide. The app rewrites them on start.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
   between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
   pages of code. Returning to a file restores the selected line.
-  Press f for Changes from
-  Overview or the file browser from Changes or a diff. Wider panels show
+  Press f in Overview for Changes. Long lists keep the PR title and tabs
+  visible as you page through files with Ctrl+D or Ctrl+U. Press Enter to
+  open a file. The bracket keys cross batches of 100 files.
+  Press f in Changes or a diff for the file browser. Wider panels show
   changed files beside the code. Resizing keeps your place. In the browser use
   i to filter paths, j/k to select, h/l for another batch and Enter to open
   or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
