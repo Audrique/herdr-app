@@ -2220,6 +2220,46 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   expect(panel.page.file).toBe(files[2]);
 });
 
+test("the side column shortens only whole directories shared by every file", () => {
+  const common = (...paths: string[]) => browser.commonDirectory(paths.map((filename) => ({ ...file, filename })));
+  expect(common()).toBe("");
+  expect(common("src/index.ts")).toBe("");
+  expect(common("src/api/read.ts", "src/api/retry.ts")).toBe("src/api/");
+  expect(common("src/a/file.ts", "src/ab/file.ts")).toBe("src/");
+  expect(common("src/a/file.ts", "source/ab/file.ts")).toBe("");
+  expect(common("src/a/file.ts", "LICENSE")).toBe("");
+});
+
+test("the side file column pages by its actual viewport and keeps the selected file on resize", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const files = Array.from({ length: 60 }, (_, i) => ({ ...file, filename: `src/${i}.ts` }));
+  const changed = { ...pr, changedFiles: files.length };
+  panel.page = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
+  panel.diff(changed, files[2], cx);
+  const original = panel.page;
+  original.at = 4;
+  original.pan = 80;
+  panel.columnWidth = 256;
+  panel.fileScroll = { viewport_size: () => ({ height: 493 }) };
+  expect(panel.fileColumn(original)).toBe(256);
+  expect(panel.fileCount(original)).toBe(20);
+  for (const key of ["browse-files", "page-down"]) panel.navigate(key, cx);
+  expect(original.browsing.at).toBe(22);
+  panel.columnWidth = 0;
+  expect(panel.fileCount(original)).toBe(8);
+  panel.navigate("page-up", cx);
+  expect(original.browsing.at).toBe(14);
+  panel.columnWidth = 280;
+  panel.navigate("pick", cx);
+  expect(panel.page.file).toBe(files[14]);
+  panel.chooseFile(panel.page, files[2].filename, cx);
+  expect(panel.page).toMatchObject({ file: files[2], at: 4, pan: 80 });
+  panel.page.parent.files = [files[2]];
+  expect(panel.fileColumn(panel.page)).toBe(0);
+  expect(panel.fileCount(panel.page)).toBe(0);
+});
+
 test("path filtering includes previous names, preserves matches and never treats the query as a pattern", async () => {
   const files = [
     { ...file, filename: "lib/input.test.ts" },

@@ -1,5 +1,18 @@
 import type { FileChange } from "../../types/pulls.js";
 
+// Show a shared directory just once in a narrow file column. Derive it
+// from the whole batch so filtering never changes the displayed paths.
+export function commonDirectory(files: FileChange[]) {
+  if (files.length < 2) return "";
+  let directory = files[0].filename;
+  while (directory.includes("/")) {
+    directory = directory.slice(0, directory.lastIndexOf("/"));
+    const prefix = directory + "/";
+    if (files.every((file) => file.filename.startsWith(prefix))) return prefix;
+  }
+  return "";
+}
+
 // A browsing cursor is independent of the patch. Moving through batches
 // or filtering a renamed path never changes the open diff until selection.
 export class FileBrowser {
