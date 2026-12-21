@@ -103,6 +103,8 @@ PY
   await outlined prs-frame 755 770 200
   key Return
   field prs
+  # The field can become active before the first GitHub page arrives.
+  await outlined repository-heading 95 160 200
   key g g j
   await outlined prs-ready 125 320 200 905 1280 85
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
@@ -132,12 +134,26 @@ PY
   await stored Pinned
   field prs
   files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
+  await outlined linked-pr 180 520 200 905 1280 85
   click 1230 62 # Header refresh icon
   await files_verified 2
   sleep .5
-  key g g Return
-  await outlined collapsed 100 160 200
-  key Return j
+  key g g
+  await outlined expanded 95 160 200
+  # The outline stays on the heading. Wait for the cards underneath it
+  # to disappear and return before moving to the first PR.
+  session_fold() {
+    local changed
+    shot "$1"
+    changed=$(magick "$evidence/expanded.png" "$evidence/$1.png" -crop 300x110+930+165 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == collapsed ]]; then (( changed > 500 )); else (( changed == 0 )); fi
+  }
+  key Return
+  await session_fold collapsed
+  key Return
+  await session_fold expanded-again
+  key j
   await outlined prs 135 310 200 905 1280 85
   key Return
   await files_verified 3
@@ -272,10 +288,11 @@ PY
   local views requests
   # The last request is logged before the response is rendered. Wait until
   # the Updating label disappears before moving to the stack header.
+  # Exclude the refresh icon, which has its own keyboard outline.
   stack_ready() {
     local changed
     shot stack-refreshed
-    changed=$(magick "$evidence/prs.png" "$evidence/stack-refreshed.png" -crop 90x25+1150+51 +repage \
+    changed=$(magick "$evidence/prs.png" "$evidence/stack-refreshed.png" -crop 55x25+1150+51 +repage \
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
     (( changed == 0 ))
   }
@@ -287,6 +304,7 @@ PY
     key g g j
     await outlined "$1" 130 225 200 905 1280 45
   }
+  await stack_ready
   refresh_stack stack-list
   requests=$(wc -l <"$HOME/requests")
   key Return
