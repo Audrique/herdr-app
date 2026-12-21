@@ -24,6 +24,7 @@ interface PageState {
   tab?: number;
   groups?: Comment[][] | null;
   anchor?: Anchor;
+  positions?: Map<string, ReadingPosition>;
 }
 type NewPage = PageState &
   (
@@ -35,12 +36,23 @@ type NewPage = PageState &
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; pr: Detail; n: number; files?: FileChange[] }
-    | { kind: "diff"; pr: Detail; rows: PatchLine[]; digits: number; columns: number; pan: number }
+    | {
+        kind: "diff";
+        pr: Detail;
+        file: FileChange;
+        parent: PageOf<"files">;
+        rows: PatchLine[];
+        hunks: number[];
+        digits: number;
+        columns: number;
+        pan: number;
+        top?: number;
+      }
     | { kind: "edit"; pr: Detail; draft: Draft }
     | { kind: "confirm"; pr: Detail; draft: Draft; parent: PageOf<"edit"> }
     | { kind: "agents"; pr: Detail; drafts: Draft[]; agents?: Agent[] }
   );
-type PatchLine = PullRow & { text: string };
+type ReadingPosition = { at: number; top: number; pan: number };
 type Page = NewPage & { at: number; selection: ListSelection<PullRow> };
 type PageOf<K extends NewPage["kind"]> = Page & { kind: K };
 type Request = (
@@ -79,6 +91,7 @@ import {
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
 import { paintRow } from "./cards.js";
+import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
 import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
 import { Review, checkoutPulls, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
@@ -116,6 +129,28 @@ const row = (
 ) => ({ title, action, subtitle, tag, id });
 const rowId = (item: PullRow) => item.id ?? (item.heading ? `heading:${item.heading}` : `text:${item.text}`);
 const prose = (text: string) => ({ text });
+const patchHeight = () => Math.ceil(Math.max(12, settings().font_size - 1) * 1.8);
+
+function backLabel(parent: Page) {
+  switch (parent.kind) {
+    case "list":
+      return "PRs";
+    case "detail":
+      return parent.title ?? "Overview";
+    case "files":
+      return "Files";
+    case "diff":
+      return "Diff";
+    case "stack":
+      return "Stack";
+    case "edit":
+      return "Draft";
+    case "conversation":
+      return "Comments";
+    default:
+      return "Back";
+  }
+}
 // Short blocks keep long descriptions and reviews reachable with row motions.
 function paragraphs(body: string, id: string) {
   return body
@@ -142,7 +177,7 @@ export default class PullRequests extends View {
   declare typing?: boolean;
   declare scroll: ScrollHandle;
   declare lines: VirtualListScrollHandle;
-  declare horizontal: ScrollHandle;
+  declare patchWidth?: number;
   declare input: TextareaState;
   declare linkInput: InputState;
   declare review: Review | null;
@@ -158,7 +193,6 @@ export default class PullRequests extends View {
     if (!checking()) cx.timer.every(200, (cx) => this.tick(cx));
     this.scroll = ScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
-    this.horizontal = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
     for (const [editor, kind] of [
@@ -235,6 +269,13 @@ export default class PullRequests extends View {
   }
 
   show(page: NewPage, cx: Context) {
+    if (this.page?.kind === "diff" && this.page.file) {
+      const current = this.page;
+      const saved = (current.parent.positions ??= new Map());
+      const top = current.top ?? Math.floor(this.lines.offset().y / patchHeight());
+      saved.set(current.file.filename, { at: current.at, top, pan: current.pan });
+      current.top = top;
+    }
     // Leaving even briefly retires a list refresh. Returning from a child
     // must not resume a chain from the previous visit.
     if (this.page?.refreshing && this.page !== page) {
@@ -414,7 +455,7 @@ export default class PullRequests extends View {
   }
 
   open(number: number, cx: Context) {
-    const parent = this.page!.kind === "detail" ? this.page!.parent : this.page;
+    const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
     this.load(page, cx, async (api) => {
       const pr = await api!.pull(number);
@@ -430,14 +471,20 @@ export default class PullRequests extends View {
 
   files(pr: Detail, n: number, cx: Context) {
     const parent = this.page!.kind === "files" ? this.page!.parent : this.page;
-    this.load({ kind: "files", title: `#${pr.number}`, parent, pr, n, at: 2 }, cx, async (api) => ({
-      files: await api!.files(pr, n),
-    }));
+    const positions = (parent!.positions ??= new Map());
+    this.load(
+      { kind: "files", title: `#${pr.number} · Changes`, parent, pr, n, at: 2, positions },
+      cx,
+      async (api) => ({
+        files: await api!.files(pr, n),
+      }),
+    );
   }
 
-  diff(pr: Detail, file: FileChange, cx: Context) {
-    const groups = this.page!.parent!.groups ?? [];
-    const rows = patchRows(pr, file).flatMap<PatchLine>((r) => {
+  diff(pr: Detail, file: FileChange, cx: Context, parent = this.page as PageOf<"files">) {
+    const groups = parent.parent!.groups ?? [];
+    const saved = parent.positions?.get(file.filename);
+    const rows = emphasize(patchRows(pr, file)).flatMap<PatchLine>((r) => {
       if (!r.anchor) return [r];
       const threads = lineThreads(groups, r.anchor);
       if (!threads.length) return [r];
@@ -459,26 +506,69 @@ export default class PullRequests extends View {
       columns = 0;
     for (const r of rows) {
       maxLine = Math.max(maxLine, r.oldLine ?? 0, r.newLine ?? 0);
-      columns = Math.max(columns, r.text.replaceAll("\t", "    ").length);
+      if (r.anchor)
+        columns = Math.max(columns, r.text.replaceAll("\t", "    ").replace(/[\u0100-\uFFFF]/g, "  ").length);
     }
-    this.horizontal.scroll_to_item(0);
+    if (!file.patch) rows[0] = { text: "No patch · binary or too large" };
     this.show(
       {
         kind: "diff",
-        parent: this.page,
+        parent,
+        file,
         title: file.filename,
         pr,
         rows,
+        hunks: rows.flatMap((r, i) => (r.text.startsWith("@@ ") && !r.threads && rows[i + 1]?.anchor ? [i] : [])),
         digits: String(maxLine).length,
         columns,
-        pan: 0,
-        at: Math.max(
-          0,
-          rows.findIndex((r) => r.anchor),
-        ),
+        pan: saved?.pan ?? 0,
+        top: saved?.top ?? 0,
+        at:
+          saved?.at ??
+          Math.max(
+            0,
+            rows.findIndex((r) => r.anchor),
+          ),
       },
       cx,
     );
+  }
+
+  // Keep the file list as the single Back destination. Even across a
+  // GitHub page boundary, reveal the file currently being read on return.
+  stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    if (!this.current(page)) return;
+    const { pr, parent, file } = page;
+    const files = parent.files!;
+    const index = files.indexOf(file);
+    if (index < 0) return;
+    const position = (parent.n - 1) * 100 + index + by;
+    if (position < 0 || position >= Math.min(3000, pr.changedFiles)) return;
+    const open = (list: PageOf<"files">, next: FileChange) => {
+      list.at = this.rows(list).findIndex((r) => r.file === next);
+      list.selection.resetList();
+      this.diff(pr, next, cx, list);
+    };
+    if (files[index + by]) return open(parent, files[index + by]);
+    const n = parent.n + by;
+    const loading: NewPage = {
+      kind: "files",
+      title: `#${pr.number} · Changes`,
+      parent: page,
+      pr,
+      n,
+      positions: parent.positions,
+    };
+    this.load(loading, cx, async (api) => {
+      const batch = await api!.files(pr, n);
+      if (!this.current(loading)) return;
+      const next = by > 0 ? batch[0] : batch.at(-1);
+      if (!next) throw new Error("No more files available.");
+      loading.parent = parent.parent;
+      loading.files = batch;
+      loading.loading = false;
+      open(loading as PageOf<"files">, next);
+    });
   }
 
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
@@ -1037,8 +1127,10 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
-    if (key === "cancel") return this.back(cx);
+    if (key === "cancel" || key === "back") return this.back(cx);
     if (!page || !this.current(page)) return;
+    if (page.kind === "diff" && (key === "previous-file" || key === "next-file"))
+      return this.stepFile(page, key === "next-file" ? 1 : -1, cx);
     // The header stays mounted while a child loads. Keep its selection
     // separate so a response or a reordered list cannot redirect Enter.
     if (page.parent && (key === "first" || (["up", "page-up"].includes(key) && (page.loading || page.at <= 0)))) {
@@ -1078,15 +1170,11 @@ export default class PullRequests extends View {
         this.reveal = true;
       }
     } else if (diff && (key === "left" || key === "right")) {
-      const x = this.horizontal.offset().x;
-      page.pan = key === "left" ? Math.max(0, x - 48) : x + this.horizontal.viewport_size().width + 47;
-      this.horizontal.scroll_to_item(1);
+      this.pan(page, Math.min(this.panLimit(page), page.pan) + (key === "left" ? -48 : 48), cx);
+      return;
     } else {
       const height = (diff ? this.lines : this.scroll)?.viewport_size().height || 400;
-      const jump = Math.max(
-        1,
-        Math.floor(height / (diff ? Math.ceil(Math.max(12, settings().font_size - 1) * 1.8) : 54)),
-      );
+      const jump = Math.max(1, Math.floor(height / (diff ? patchHeight() : 54)));
       const step = key === "page-up" ? -jump : key === "page-down" ? jump : 0;
       const count = diff ? page.rows.length : page.selection.listIds?.length;
       if (!count) return;
@@ -1192,13 +1280,71 @@ export default class PullRequests extends View {
       .child(Scrollbar.vertical("pr-list").absolute().inset_0());
   }
 
+  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    if (!this.current(page)) return;
+    const here = page.hunks.filter((start) => start <= page.at).length - 1;
+    const start = page.hunks[here + by];
+    if (start === undefined) return;
+    this.nav.select();
+    page.onBack = false;
+    page.at = start + 1;
+    page.top = start;
+    this.reveal = true;
+    cx.notify();
+  }
+
+  fileStrip(page: PageOf<"diff">, t: Theme) {
+    const { parent, file, pr } = page;
+    const position = (parent.n - 1) * 100 + parent.files!.indexOf(file) + 1;
+    const total = Math.min(3000, pr.changedFiles);
+    const step = (by: -1 | 1, title: string, enabled: boolean) =>
+      enabled
+        ? this.button(`pr-file-${by}`, title, (cx) => this.stepFile(page, by, cx), t).tooltip(
+            by < 0 ? "Previous file · [" : "Next file · ]",
+          )
+        : div().px(6).text_color(t.dim).child(title);
+    return h_flex()
+      .px(8)
+      .py(2)
+      .items_center()
+      .flex_none()
+      .gap(4)
+      .text_size(11)
+      .border_b(1)
+      .border_color(t.border)
+      .child(step(-1, "‹ Prev", position > 1))
+      .child(div().text_color(t.muted).child(`${position} / ${total}`))
+      .child(step(1, "Next ›", position < total))
+      .when(page.hunks.length > 1, (el) =>
+        el
+          .child(this.button("pr-prev-hunk", "↑", (cx) => this.stepHunk(page, -1, cx), t).tooltip("Previous hunk"))
+          .child(this.button("pr-next-hunk", "↓", (cx) => this.stepHunk(page, 1, cx), t).tooltip("Next hunk")),
+      )
+      .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
+      .child(div().text_color(t.ansi2).child(`+${file.additions}`))
+      .child(div().text_color(t.ansi1).child(`−${file.deletions}`));
+  }
+
+  pan(page: PageOf<"diff">, x: number, cx: Context) {
+    if (!this.current(page)) return;
+    page.pan = Math.max(0, Math.min(x, this.panLimit(page)));
+    cx.notify();
+  }
+
+  panLimit(page: PageOf<"diff">) {
+    const size = Math.max(12, settings().font_size - 1);
+    const gutter = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
+    return Math.max(0, Math.ceil(page.columns * size * 0.72) + 2 * gutter + 55 - (this.patchWidth ?? 300));
+  }
+
   patch(page: PageOf<"diff">, t: Theme) {
     const size = Math.max(12, settings().font_size - 1);
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = this.nav.inside && !page.onBack ? page.at : -1;
-    const height = Math.ceil(size * 1.8);
+    const height = patchHeight();
     const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
-    const width = Math.max(300, page.columns * size + 2 * gutterWidth + 30);
+    const max = this.panLimit(page);
+    const offset = Math.min(page.pan, max);
     const gutter = (value: number | string | null | undefined, color: Color | null) =>
       div()
         .w(gutterWidth)
@@ -1213,56 +1359,114 @@ export default class PullRequests extends View {
       height,
       (i) => String(i),
       (range) =>
-        page.rows.slice(range.start, range.end).map(({ text, anchor, threads, oldLine, newLine }, i) => {
-          const color = text[0] === "+" ? t.ansi2 : text[0] === "-" ? t.ansi1 : null;
-          const current = range.start + i === selected;
-          return h_flex()
+        page.rows.slice(range.start, range.end).map((r, i) => {
+          const index = range.start + i;
+          const current = index === selected;
+          const { text, anchor, threads, oldLine, newLine, emphasis } = r;
+          const sign = anchor ? text[0] : "";
+          const color = sign === "+" ? t.ansi2 : sign === "-" ? t.ansi1 : null;
+          const line = h_flex()
             .h(height)
             .px(5)
-            .gap(7)
+            .gap(5)
             .items_center()
             .font_family(mono)
             .text_size(size)
             .bg(color ? `${color}${current ? "45" : "20"}` : threads ? t.raised : anchor ? t.canvas : `${t.accent}14`)
             .border_l(3)
             .border_color(current ? t.accent : (color ?? t.canvas))
-            .when(current && !color, (el) => el.bg(`${t.accent}26`))
+            .when(current && !color, (el) => el.bg(`${t.accent}26`));
+          if (!anchor) {
+            const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
+            return line
+              .text_color(t.accent)
+              .text_size(size - 1)
+              .child(
+                div()
+                  .flex_none()
+                  .child(threads ? "↳" : hunk ? "⋯" : ""),
+              )
+              .child(
+                div()
+                  .flex_1()
+                  .truncate()
+                  .child(hunk?.[2] || (hunk ? `@@ ${hunk[1]} @@` : text)),
+              )
+              .when(!!hunk?.[2], (el) => el.child(div().text_color(t.muted).child(hunk![1])));
+          }
+          // Pan only the text. Line numbers, +/- and the cursor stay visible.
+          const code = h_flex().flex_none().whitespace_nowrap().ml(-offset).text_color(t.foreground);
+          for (const [part, value] of (emphasis ?? [text.slice(1)]).entries()) {
+            if (!value) continue;
+            code.child(
+              div()
+                .flex_none()
+                .when(part === 1, (el) => el.bg(`${color!}55`))
+                .child(value.replaceAll("\t", "    ")),
+            );
+          }
+          return line
             .child(gutter(oldLine, current ? t.accent : color))
-            .child(gutter(threads ? "↳" : newLine, threads || current ? t.accent : color))
+            .child(gutter(newLine, current ? t.accent : color))
             .child(
               div()
-                .flex_1()
-                .truncate()
-                .text_color(anchor ? t.foreground : t.accent)
-                .child(text.replaceAll("\t", "    ")),
-            );
+                .flex_none()
+                .w(10)
+                .text_color(color ?? t.muted)
+                .child(sign),
+            )
+            .child(h_flex().flex_1().min_w(0).overflow_hidden().child(code));
         }),
     )
       .size_full()
       .track_scroll(this.lines)
       .on_item_click((id, cx) => this.pick(page, Number(id), cx));
     return this.nav.mark(
-      div()
+      v_flex()
+        .id("pr-patch")
         .flex_1()
         .min_h(0)
         .m(6)
-        .relative()
+        .on_size_change(({ width }, cx) => {
+          const logical = width / settings().zoom;
+          if (!this.current(page) || this.patchWidth === logical) return;
+          this.patchWidth = logical;
+          this.pan(page, page.pan, cx);
+        })
+        .on_scroll_wheel((e, cx) => {
+          const delta = e.delta.x || (e.modifiers.shift ? e.delta.y : 0);
+          if (delta) this.pan(page, offset - delta / settings().zoom, cx);
+        })
         .child(
-          div()
-            .id("pr-x")
-            .size_full()
-            .overflow_x_scrollbar()
-            .track_scroll(this.horizontal)
-            .child(div().w_full().min_w(width).h_full().child(list))
-            .child(
-              div()
-                .absolute()
-                .top(0)
-                .left(Math.min(page.pan, width - 1))
-                .size(1),
-            ),
+          div().flex_1().min_h(0).relative().child(list).child(Scrollbar.vertical("pr-lines").absolute().inset_0()),
         )
-        .child(Scrollbar.vertical("pr-lines").absolute().inset_0()),
+        .when(max > 0, (el) => {
+          const width = Math.max(25, this.patchWidth ?? 300);
+          const track = width - Math.max(24, (width * width) / (width + max));
+          const seek = (x: number, cx: Context) =>
+            this.pan(page, ((x / settings().zoom - (width - track) / 2) / track) * max, cx);
+          return el.child(
+            div()
+              .id("pr-pan")
+              .h(8)
+              .flex_none()
+              .relative()
+              .cursor_pointer()
+              .on_mouse_down("left", (e, cx) => e.local_position && seek(e.local_position.x, cx))
+              .on_mouse_move((e, cx) => {
+                if (e.pressed_button === "left") seek(e.local_position.x, cx);
+              })
+              .child(
+                div()
+                  .absolute()
+                  .left((track * offset) / max)
+                  .w(width - track)
+                  .h(5)
+                  .rounded(3)
+                  .bg(t.dim),
+              ),
+          );
+        }),
       selected >= 0,
     );
   }
@@ -1309,7 +1513,12 @@ export default class PullRequests extends View {
           .when(!!page?.parent, (el) =>
             el.child(
               this.nav.mark(
-                this.button("pr-back", "← Back", (cx) => this.current(page) && this.back(cx), t).tooltip("Back"),
+                this.button(
+                  "pr-back",
+                  `← ${backLabel(page!.parent!)}`,
+                  (cx) => this.current(page) && this.back(cx),
+                  t,
+                ).tooltip("Back · Esc or Backspace"),
                 !!page!.onBack && !this.typing,
               ),
             ),
@@ -1321,6 +1530,7 @@ export default class PullRequests extends View {
               .min_w(0)
               .truncate()
               .font_semibold()
+              .when(page?.kind === "diff", (el) => el.text_ellipsis_middle().tooltip(page!.title!))
               .child(page?.title ?? "Pull requests"),
           )
           .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
@@ -1361,7 +1571,8 @@ export default class PullRequests extends View {
           div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
         ),
       );
-    if (this.review)
+    if (page.kind === "diff") root.child(this.fileStrip(page, t));
+    else if (this.review)
       root.child(
         div()
           .px(12)
@@ -1417,8 +1628,14 @@ export default class PullRequests extends View {
     }
     if (rows.length) {
       const diff = page.kind === "diff";
-      if (!onRefresh && page.at >= 0 && (this.reveal || previous !== page.at))
-        (diff ? this.lines : this.scroll).scroll_to_item(page.at);
+      if (!onRefresh && page.at >= 0 && (this.reveal || previous !== page.at)) {
+        if (diff) {
+          const height = patchHeight();
+          const top = page.top ?? Math.floor(this.lines.offset().y / height);
+          this.lines.scroll_to_item(firstLine(page.at, top, this.lines.viewport_size().height || 400, height));
+          page.top = undefined;
+        } else this.scroll.scroll_to_item(page.at);
+      }
       this.reveal = false;
       root.child(diff ? this.patch(page, t) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
       if (diff)

@@ -461,7 +461,7 @@ stack. Refresh after a push. Herdr skips ambiguous chains and fork branches.
 
 The [preview](images/prs/stack-preview.png) shows the top PR first and the
 base branch at the bottom. Layer 1 is closest to the base. Click a layer
-or press **Enter** to review it. **Back** returns to the preview. Your
+or press **Enter** to review it. **← Stack** returns to the preview. Your
 selection stays visible in a [narrow window](images/prs/stack-narrow.png).
 
 **View stack** uses GitHub's layer numbers for an
@@ -490,10 +490,16 @@ before sending the request. Refresh after a push and review any changes.
 
 Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.
-In the diff **h/l** pans. **G** goes to the last row. In Overview,
+In the diff **h/l** pans the code while the old and new line numbers stay
+visible. Stronger shading marks the changed text in paired lines. Use
+**Prev** and **Next** or `[` and `]` to step between files. In a file with
+several hunks, click **↑** or **↓** to jump between them. Herdr remembers
+your place in each file while you review that revision. The **← Files**
+button returns to the current file in Changes. **G** goes to the last row. In Overview,
 **G** then **Enter** refreshes the PR. On nested pages,
-press **k** above the first row or **gg** to select **Back**, then
-**Enter** to return. **Esc** returns directly.
+the back arrow names the previous screen. Press **Esc** or **Backspace**
+to return directly, or **k** above the first row or **gg** to select the
+arrow, then **Enter** to return.
 
 Press **i** on a PR or click a diff line to draft a comment. **Esc** or
 **Ctrl+Space** leaves the editor. **Done** returns without posting. Drafts
