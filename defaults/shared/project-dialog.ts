@@ -39,6 +39,15 @@ function suggestName(project?: Project, branches: string[] = []) {
   return `${prefix}-${n}`;
 }
 
+function expandForSession(target: string) {
+  const folds = shared("nix-whistle.folded-projects");
+  if (folds?.includes(target))
+    setShared(
+      "nix-whistle.folded-projects",
+      folds.filter((key) => key !== target),
+    );
+}
+
 async function launchSession(
   project: Project | undefined,
   name: string,
@@ -70,6 +79,7 @@ async function launchSession(
       throw new Error(`Setup failed in ${folder}: ${(error as Error).message ?? error}.${kept}`);
     }
   }
+  if (root) expandForSession(root);
   // run() only queues the launch. Keep the requested header for Edit and retry
   // until the sidebar sees the new session, including launches from hover.
   setShared("nix-whistle.project", root);
@@ -450,12 +460,7 @@ export default class ProjectDialog extends View {
         } else if (this.session) {
           if (!name) throw new Error(this.worktree ? "Enter a new branch name" : "Enter a session name");
           if (this.standalone) {
-            const folds = shared("nix-whistle.folded-projects");
-            if (folds?.includes(STANDALONE))
-              setShared(
-                "nix-whistle.folded-projects",
-                folds.filter((key) => key !== STANDALONE),
-              );
+            expandForSession(STANDALONE);
             // Explicit empty folder: use Core's default, not the focused cwd.
             // The native session has no folder to match, even for a saved /.
             run("space.new", { name, folder: "", machine: "" });
