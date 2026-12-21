@@ -526,7 +526,13 @@ comments and local drafts. Stack links stay within this session.
 Choose **Changes**, then a file, to read the patch without checking out
 the branch. A thread preview opens the discussion on that revision.
 **Comments** also includes general comments and older threads. GitHub
-returns up to 100 general and 100 inline comments here.
+returns up to 100 general and 100 inline comments here. Overview shows
+up to 100 checks and the latest 100 reviews. The check status includes
+GitHub’s overall result even if the list is longer.
+
+Herdr uses `gh api` to verify both commit IDs when loading a file batch
+or posting a review. This works even if your version of `gh pr view`
+cannot show the base commit.
 
 #### Create or extend a GitHub stack
 

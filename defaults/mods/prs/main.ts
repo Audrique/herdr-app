@@ -1461,7 +1461,15 @@ export default class PullRequests extends View {
       ...(pr.state === "OPEN" && !pr.isDraft ? [this.mergeControl(pr, stack, activity)] : []),
       { heading: "Description" },
       ...paragraphs(pr.body || "No description.", "body"),
-      { heading: "Checks", tag: checks.length ? `${passed} of ${checks.length} passed` : null },
+      {
+        heading: "Checks",
+        tag:
+          activity?.checkCount && activity.checkCount > checks.length
+            ? `${checks.length} of ${activity.checkCount} shown`
+            : checks.length
+              ? `${passed} of ${checks.length} passed`
+              : null,
+      },
       ...checks.map<PullRow>((check, i) => ({
         id: `check:${i}`,
         title: check.name || check.context,
@@ -1469,6 +1477,9 @@ export default class PullRequests extends View {
       })),
       ...(!checks.length ? [prose(activity ? "No checks reported." : "Check and review details unavailable.")] : []),
       { heading: "Review activity", tag: activity?.reviewDecision?.replaceAll("_", " ").toLowerCase() },
+      ...(activity?.reviewCount && activity.reviewCount > reviews.length
+        ? [prose(`Showing the latest ${reviews.length} of ${activity.reviewCount} reviews.`)]
+        : []),
       ...reviews.flatMap((review, i) =>
         commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
       ),

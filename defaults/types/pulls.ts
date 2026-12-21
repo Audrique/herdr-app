@@ -110,6 +110,9 @@ export interface Activity {
   reviewDecision?: string;
   reviews?: { author?: { login?: string }; state: string; body?: string }[];
   statusCheckRollup?: Check[];
+  checkCount?: number;
+  checkState?: string;
+  reviewCount?: number;
 }
 export interface PullRow {
   activity?: Activity | null;

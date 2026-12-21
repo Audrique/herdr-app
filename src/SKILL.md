@@ -274,7 +274,8 @@ those files or the generated guide. The app rewrites them on start.
   by `HERDR_PREVIOUS_BRIEF` as evidence only. Keep secrets and transcripts
   out of the report. Herdr saves it locally. Leave Git operations to the user.
 - `U p` loads all open PRs and drafts from the local github.com origin
-  using `gh`. Enter on This session folds or expands its linked PRs, including
+  using `gh api`. Herdr verifies both commit IDs before showing file changes
+  or posting a review. Enter on This session folds or expands linked PRs, including
   closed and merged PRs. The header refresh icon or `G` then Enter refreshes
   the list or Overview, bypassing cached answers. **Recent** indicates
   reuse within 30 seconds after checkout and session validation. The open

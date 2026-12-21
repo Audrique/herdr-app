@@ -93,7 +93,35 @@ export function origin(url: string) {
 }
 
 export const urlFor = (repo: string, number: number) => `https://github.com/${repo}/pull/${number}`;
-const revision = "number,url,headRefOid,baseRefOid";
+const activityFields = `
+  mergeable mergeStateStatus reviewDecision
+  reviews(last: 100) { totalCount nodes { author { login } state body } }
+  commits(last: 1) { nodes { commit {
+    oid
+    statusCheckRollup {
+      state
+      contexts(first: 100) {
+        totalCount
+        nodes {
+          ... on CheckRun { name status conclusion }
+          ... on StatusContext { context state }
+        }
+      }
+    }
+  } } }`;
+
+interface PullSnapshot extends Omit<Activity, "reviews" | "statusCheckRollup"> {
+  id: string;
+  reviews?: { totalCount: number; nodes: Activity["reviews"] };
+  commits?: {
+    nodes: {
+      commit: {
+        oid: string;
+        statusCheckRollup?: { state: string; contexts: { totalCount: number; nodes: Check[] } } | null;
+      };
+    }[];
+  };
+}
 
 export function linkNumber(value: string, repo: string) {
   const input = value.trim();
@@ -276,23 +304,35 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       stack: data.stack,
     };
   }
-  async function view(number: number, fields: string) {
-    return check(
-      await gh<Activity & { id?: string }>([
-        "pr",
-        "view",
-        String(number),
-        "--repo",
-        `github.com/${repo}`,
-        "--json",
-        fields,
-      ]),
-      repo,
-      number,
-    );
-  }
-  async function verify(pr: Detail, fields = revision) {
-    const live = await view(pr.number, fields);
+  // Some gh versions cannot export baseRefOid from pr view. Ask GitHub
+  // for both sides in one snapshot, including the node ID used by reviews.
+  // Keep the write preflight independent of optional check permissions.
+  async function verify(pr: Detail, activity = false) {
+    if (!Number.isSafeInteger(pr.number) || pr.number < 1) throw new Error("Invalid PR number.");
+    const [owner, name] = repo.split("/");
+    const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $number) {
+          number url id headRefOid baseRefOid
+          ${activity ? activityFields : ""}
+        }
+      }
+    }`;
+    const result = await gh<{ data: { repository: { pullRequest: PullSnapshot } } }>([
+      "api",
+      "--hostname",
+      "github.com",
+      "graphql",
+      "-f",
+      `query=${query}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+      "-F",
+      `number=${pr.number}`,
+    ]);
+    const live = check(result.data.repository.pullRequest, repo, pr.number);
     if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
     return live;
@@ -305,16 +345,21 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     queue,
     openPulls,
     pull,
-    async activity(pr: Detail) {
+    async activity(pr: Detail): Promise<Activity> {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.
-      const result = await view(
-        pr.number,
-        `${revision},reviewDecision,reviews,statusCheckRollup,mergeable,mergeStateStatus`,
-      );
-      if (result.headRefOid !== pr.headRefOid || result.baseRefOid !== pr.baseRefOid)
-        throw new Error("The diff changed. Refresh to see checks.");
-      return result;
+      const { commits, reviews, ...live } = await verify(pr, true);
+      const head = commits?.nodes[0]?.commit;
+      if (head && head.oid !== live.headRefOid) throw new Error("The diff changed. Refresh to see checks.");
+      const rollup = head?.statusCheckRollup;
+      return {
+        ...live,
+        reviews: reviews?.nodes ?? [],
+        reviewCount: reviews?.totalCount,
+        statusCheckRollup: rollup?.contexts.nodes ?? [],
+        checkCount: rollup?.contexts.totalCount,
+        checkState: rollup?.state,
+      };
     },
     async files(pr: Detail, page: number) {
       const files = await api<FileChange[]>(`pulls/${pr.number}/files?per_page=100&page=${page}`);
@@ -384,7 +429,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
           ${threads.length ? `threads: [${threads.join(", ")}]` : ""}
         }) { pullRequestReview { id state } }
       }`;
-      const { id } = await verify(pr, `${revision},id`);
+      const { id } = await verify(pr);
       if (!id) throw new Error("Missing GitHub PR identifier.");
       recheck();
       const result = await gh<{
@@ -517,9 +562,10 @@ export function mergeStatus(pr: Detail, activity?: Activity | null) {
   if (activity?.reviewDecision === "REVIEW_REQUIRED")
     return status("Review required", "GitHub requires a review.", "ansi3", "queue");
   const checks = activity?.statusCheckRollup?.map(checkStatus);
-  if (checks?.includes("Failed"))
+  if (checks?.includes("Failed") || activity?.checkState === "ERROR" || activity?.checkState === "FAILURE")
     return status("Checks failed", "Review failed checks before merging.", "ansi1", "all");
-  if (checks?.includes("Pending")) return status("Checks pending", "Some checks are still running.", "ansi3", "all");
+  if (checks?.includes("Pending") || activity?.checkState === "PENDING" || activity?.checkState === "EXPECTED")
+    return status("Checks pending", "Some checks are still running.", "ansi3", "all");
   if (state === "UNSTABLE") return status("Check status", "Some checks are pending or failing.", "ansi3", "all");
   if (state === "HAS_HOOKS") return status("Hooks", "Server hooks can still prevent merging.", "ansi3", "all");
   if (state === "CLEAN")
