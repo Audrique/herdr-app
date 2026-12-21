@@ -36,6 +36,7 @@ import {
 import * as herdr from "herdr";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
 import { DEFAULTS, KEYS, USER } from "./config.js";
+import { KEYBINDINGS } from "./bindings.js";
 import { keyName, hcKey } from "./keynames.js";
 import { renderAnchor } from "./anchor.js";
 import { HOME } from "./version.js";
@@ -71,7 +72,7 @@ export default class Whistle extends View {
   init(_props: unknown, cx: AsyncContext) {
     this.handle = cx.focus_handle();
     this.model = start();
-    this.configFiles = {}; // { defaults, user }: mappings.json and whistle.json, once read
+    this.configFiles = {};
     this.commands = call(() => herdr.commands()); // Herdr's commands, to check mappings against
     this.failed = []; // commands that failed when run, fed back after the effects
     if (herdr.checking?.()) return;
@@ -102,8 +103,12 @@ export default class Whistle extends View {
 
   // whistle's config files as last read (null: no file).
   async readConfig() {
-    const [defaults, user] = await Promise.all([readTextFile(home(`${HOME}${DEFAULTS}`)), readTextFile(home(USER))]);
-    this.configFiles = { defaults, user };
+    const [defaults, user, bindings] = await Promise.all([
+      readTextFile(home(`${HOME}${DEFAULTS}`)),
+      readTextFile(home(USER)),
+      readTextFile(home(KEYBINDINGS)),
+    ]);
+    this.configFiles = { defaults, user, bindings };
   }
 
   // The shared state keynav needs (docs/contracts/keynav.md): the driver entry and

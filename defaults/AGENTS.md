@@ -40,7 +40,10 @@ bottom bar for grouped shortcuts. The active view comes first. The Space
 and PR hints use your active key bindings. In a diff, the guide follows
 the code line, thread or heading you select. Press `/` or `i` to filter
 by key, action or view. Esc closes
-the guide and leaves a Visual Line selection intact. A personal binding
+the guide and leaves a Visual Line selection intact. These are defaults.
+Read `keybindings.json` for the client's action and review aliases.
+For example, `{"review":{"next-file":["."]}}` replaces `]` with `.`.
+Leave a managed file's source of truth in the client's configuration. A personal binding
 or explicit unbinding of `?` takes precedence.
 `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
 Utilities; their uppercase forms open the corresponding menus. Use
@@ -166,7 +169,8 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 | File | What it decides | Applied |
 |---|---|---|
 | `layouts/main.json` | shipped workspace blocks and pane frames | refreshed on startup |
-| `keys.json` | what every key does | live |
+| `keys.json` | explicit Desktop shortcuts | live |
+| `keybindings.json` | optional client keys for Whistle, Visual Line and PR review | live |
 | `spaces.json` | saved local project folders and session startup, not the live layout | on reopen or dialog save |
 | `whistle.json` | personal Whistle mappings and settings | on load or settings save |
 | `installed-addons.json` | fingerprints of managed `nix-*` add-ons; do not edit | startup |

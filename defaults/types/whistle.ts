@@ -1,6 +1,7 @@
 // Private data exchanged between the managed Whistle anchor and its pure router.
 // All runtime imports must stay local to each installed mod.
 import type * as host from "herdr";
+import type { ClientFile, ClientKeys } from "../addons/nix-whistle/bindings.js";
 import type { LayoutNode, WhistleState, Shared } from "../frontend.js";
 
 export type Args = Record<string, unknown> & { name?: string; block?: string; pane?: string };
@@ -60,6 +61,7 @@ export interface ConfigFile {
   json: UserConfig;
 }
 export interface Config {
+  bindings: ClientKeys;
   enabled: boolean;
   sig: string;
   map: Bindings;
@@ -155,7 +157,7 @@ export interface Model {
   pane: string | null;
   holdUntil: number;
   told: string | null;
-  files: { defaults: ConfigFile | null; user: ConfigFile | null };
+  files: { defaults: ConfigFile | null; user: ConfigFile | null; bindings: ClientFile | null };
   config: Config | null;
   problems: Problem[];
   conflicts: Conflict[];
@@ -193,7 +195,7 @@ export interface World {
   folder: string;
   copies: Record<string, string>;
   platform: string | null;
-  configFiles: { defaults?: string | null; user?: string | null };
+  configFiles: { defaults?: string | null; user?: string | null; bindings?: string | null };
   commands: Commands;
   modMappings: Record<string, { v: number; map: Record<string, unknown> }>;
   props?: Record<string, unknown>;
@@ -252,6 +254,7 @@ export type UiEffect =
   | { openOverlay: string; spec: host.OverlaySpec };
 export interface Bar {
   shortcuts?: boolean;
+  shortcutLabel?: string;
   badge: string | null;
   color?: import("gpui-kit").Color;
   label: string;

@@ -141,6 +141,41 @@ function runs(field: string, keys: string, overrides = {}, state: { mode?: strin
   return commands;
 }
 
+// Managed client bindings can move or disable an action without giving up
+// target checks or rewriting the user's own whistle.json.
+const preferences = {
+  actions: { guide: ["shift-q", "f1"], create: ["b"], close: ["d"], visual: ["w"], skip: ["z"], fold: ["o"] },
+  review: { "next-file": ["."], "previous-file": [","], comment: ["y"], "merge-options": [] },
+};
+const client = { defaults, user: null, bindings: JSON.stringify(preferences) };
+const managed = { configFiles: client };
+const primary = { ...start(), mode: "whistle", field: "main" };
+const remapped = step(primary, { key: "Q" }, { ...world, ...managed });
+assert.deepEqual(remapped.effects.find((e) => e.overlay)?.overlay.props.guideKeys, ["Q", "f1"]);
+assert.equal(remapped.effects.find((e) => e.setShared === "whistle").value.shortcutLabel, "Q");
+assert.equal(shortcutGuide("main", managed), undefined);
+assert.deepEqual(runs("tabs", "nx", managed), []);
+assert.deepEqual(runs("tabs", "bd", managed), runs("tabs", "nx"));
+assert.deepEqual(runs("tabs", "d", { configFiles: { ...client, user: '{"map":{"d":null}}' } }), []);
+for (const invalid of [
+  "{",
+  "[]",
+  '{"review":{"unknown":[]}}',
+  '{"actions":{"visual":"w"}}',
+  '{"actions":{"close":["ctrl-"]}}',
+  '{"actions":{"close":["ctrl-m","CTRL-m"]}}',
+  '{"actions":{"close":["c"]}}',
+  '{"__proto__":{}}',
+]) {
+  const output = step(remapped.model, { key: "f1" }, { ...world, configFiles: { ...client, bindings: invalid } });
+  assert.equal(output.model.problems[0].source, "keybindings.json");
+  assert.match(output.model.problems[0].detail, /last good/);
+  assert.ok(output.effects.some((e) => e.overlay?.mod === "help"));
+}
+const removed = step(remapped.model, { key: "?" }, { ...world, configFiles: { ...client, bindings: null } });
+assert.ok(removed.effects.some((e) => e.overlay?.mod === "help"));
+assert.equal(removed.model.problems.length, 0);
+
 assert.deepEqual(runs("tabs", "nx"), [
   { run: "tab.new", args: { space: "s" } },
   { run: "tab.close", args: { id: "t" } },
@@ -238,6 +273,17 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   assert.deepEqual(runs("panel", review, { layout }), []);
   if (child === "prs") {
     const prView = { page: "diff", lines: 2 };
+    const custom = { layout, prView, ...managed };
+    assert.deepEqual(
+      runs(child, "[],.cCymvVw", custom).map((e) => e.run),
+      ["prs.keynav-previous-file", "prs.keynav-next-file", "prs.keynav-comment", "prs.keynav-visual"],
+    );
+    const result = clickGuide({ field: "prs" }, custom);
+    const rows = result.effects.find((e) => e.overlay)?.overlay.props.whistleGuide[0].rows;
+    assert.ok(rows.some((r) => r.shortcut === "." && r.label === "Next file"));
+    assert.ok(!rows.some((r) => r.shortcut === "]"));
+    const navKeys = result.effects.find((e) => e.setShared === "whistle").value.navigation;
+    assert.deepEqual([navKeys.next, navKeys.comment, navKeys.merge, navKeys.visual], [".", "y", "", "w"]);
     const guide = shortcutGuide("prs", { layout, prView });
     assert.equal(guide[0].title, "Pull requests · Diff");
     assert.ok(guide[0].rows.some((row) => row.shortcut === "]" && row.label === "Next file"));
@@ -401,6 +447,28 @@ const headerShortcuts = (project: string, user?: string, patch = {}) =>
     configFiles: { defaults, user },
     ...patch,
   })[0];
+const configuredHeader = { ...header, ...managed };
+const customHeader = clickGuide({ field: "spaces" }, configuredHeader);
+assert.ok(
+  customHeader.effects.find((e) => e.overlay)?.overlay.props.whistleGuide[0].rows.some((r) => r.shortcut === "w G d"),
+);
+const customRange = step(normal, { key: "w" }, configuredHeader).model;
+let currentRange = step(customRange, { key: "G" }, configuredHeader).model;
+for (const key of ["x", "v", "space"]) {
+  const noop = step(currentRange, { key }, configuredHeader);
+  assert.deepEqual(noop.model.visual, currentRange.visual);
+  assert.ok(!noop.effects.some((e) => e.overlay || e.run));
+}
+currentRange = step(currentRange, { key: "z" }, configuredHeader).model;
+assert.deepEqual(selectedRows(currentRange.visual), ["a"]);
+assert.deepEqual(
+  step(currentRange, { key: "d" }, configuredHeader).effects.find((e) => e.overlay)?.overlay.props.sessions,
+  currentRange.visual,
+);
+assert.deepEqual(
+  step(normal, { key: "o" }, configuredHeader).effects.find((e) => e.setShared === "nix-whistle.folded-projects").value,
+  ["/folded", "/project"],
+);
 const expanded = headerShortcuts("/project");
 assert.equal(expanded.title, "Spaces · Expanded Space");
 assert.ok(expanded.rows.some((row) => row.shortcut === "v G x" && /all 2 visible sessions/.test(row.label)));

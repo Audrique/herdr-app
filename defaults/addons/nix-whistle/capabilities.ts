@@ -8,16 +8,6 @@ export function hasSelectedSessions({ rows, anchor, cursor, skipped }: NonNullab
   const omit = new Set(skipped);
   return rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !omit.has(id));
 }
-export const targetKeys: Record<string, "create" | "close" | "rename" | "edit" | "visual"> = {
-  n: "create",
-  x: "close",
-  r: "rename",
-  e: "edit",
-  E: "edit",
-  V: "visual",
-  v: "visual",
-};
-
 export function spaceDialog(action: string, selection: { target?: string; initial?: string }) {
   const session = action.endsWith("session");
   const mod =
@@ -39,19 +29,6 @@ const agentRow = (row: string | null | undefined, action: string) =>
   row && { keynav: `${action}:${encodeURIComponent(row)}` };
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
-export const reviewKeys: Record<string, string> = {
-  C: "comment",
-  c: "comment",
-  "[": "previous-file",
-  "]": "next-file",
-  "{": "previous-hunk",
-  "}": "next-hunk",
-  f: "browse-files",
-  m: "merge-options",
-  r: "review",
-  backspace: "back",
-};
-
 export function capabilities(target: Target | null) {
   const id = target?.id;
   switch (target?.kind) {
@@ -117,7 +94,7 @@ export function capabilities(target: Target | null) {
         cancel: { keynav: "cancel" },
         close: closeTool(target),
         visual: id === "prs" && { keynav: "visual" },
-        shortcuts: id === "prs" ? reviewKeys : undefined,
+        review: id === "prs",
       };
     default:
       return {};

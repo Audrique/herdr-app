@@ -267,6 +267,33 @@ by shortcut, action or view. **Esc** returns to the same selection. You
 can also press **?** again outside the filter. In TYPE, **?** is literal.
 A personal binding or `null` for `?` in `whistle.json` takes precedence.
 
+### Change client shortcuts
+
+Create `keybindings.json` beside `keys.json` in the Desktop app home.
+On Linux this is normally `~/.config/herdr-app/`. Each action takes a list
+of aliases. The first is the compact hint. Omit an action for the default,
+or use `[]` to turn it off. For example, to open the guide with **Q**, use
+**w** for Visual Line and move between PR files with **,** and **.**, save
+
+```json
+{
+  "actions": { "guide": ["Q"], "visual": ["w"] },
+  "review": { "previous-file": [","], "next-file": ["."], "merge-options": [] }
+}
+```
+
+Use uppercase letters for Shift, the character for punctuation, and names
+like `ctrl-j`, `shift-tab`, `enter`, `space` and `f1`. Each alias is one
+keystroke. The main Whistle view rereads the file about once a second.
+A bad edit keeps the last working shortcuts and puts a problem in Whistle
+settings. Removing the file restores the defaults. Personal `whistle.json`
+mappings, explicit unbinds and keys declared by a view still take precedence.
+
+| Section | Actions |
+| --- | --- |
+| `actions` | `guide`, `create`, `close`, `rename`, `edit`, `visual`, `skip`, `fold`, `expand` |
+| `review` | `previous-file`, `next-file`, `previous-hunk`, `next-hunk`, `browse-files`, `comment`, `review`, `merge-options`, `back` |
+
 ### Dialog keys
 
 Read the mode bar at the **bottom of the popup**. It stays below the choices
