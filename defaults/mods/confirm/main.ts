@@ -33,7 +33,7 @@ function reviewSessions(ids: string[]) {
     const detail = `${space.name} · tabs: ${tabs.size}\nPanes: ${affected.length} · Terminals to end: ${terminals}`;
     commands.push({ id, confirmed: ["space.close", id, id, detail, affected] });
     lines.push(
-      `${JSON.stringify(space.name)} (${id}) · ${tabs.size} tabs · ${affected.length} panes · ${terminals} terminals`,
+      `${JSON.stringify(space.name)} (${id}) · ${tabs.size} tab${tabs.size === 1 ? "" : "s"} · ${affected.length} pane${affected.length === 1 ? "" : "s"} · ${terminals} terminal${terminals === 1 ? "" : "s"}`,
     );
     total += terminals;
   }
