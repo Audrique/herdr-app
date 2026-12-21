@@ -43,6 +43,8 @@ export interface Anchor {
   head: string;
   base: string;
   path: string;
+  /** Inclusive first line of a same-side range. Absent for single lines. */
+  startLine?: number;
   line: number;
   side: "LEFT" | "RIGHT";
 }

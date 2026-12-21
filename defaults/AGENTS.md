@@ -311,8 +311,11 @@ refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Pan code with `h/l`. Line numbers stay in place.
 On nested pages the arrow names the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
-Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
-Send starts a chosen agent in a new tab with local notes.
+Press `i` on a PR or diff line to draft locally. For a line range, press
+`Shift+V`, extend with `j/k` and press `C`. Stay on one side of one hunk.
+Press `r` or click **Review** to edit all local comments or send them together.
+Choose an installed agent in a new tab, the visible idle agent beside the
+utility, or a confirmed GitHub review. Agent handoffs keep the drafts.
 In `nix-browser`, Enter from the frame selects the last used mode without
 starting it. **Open persistent browser** (Linux X11, macOS 14+ or Windows
 with WebView2) uses a separate Herdr profile shared across local spaces.
@@ -566,7 +569,11 @@ The tab block says how each pane of the shown tab is wrapped:
   is null on the alternate screen). Reads get current numbers. Mods refresh
   only on transitions between the end, history, and the alternate screen;
   scrolling and output within one of those states do not refresh them just
-  because the numbers changed. Set `"program_background": true` on a header to
+  because the numbers changed. For a terminal visible in its own pane,
+  `viewport` gives the last measured canvas edges (`left`, `top`, `right`,
+  `bottom`) in window pixels. Read them again before acting on a position.
+  A hidden or temporarily replaced terminal has no viewport.
+  Set `"program_background": true` on a header to
   paint the program's resolved solid background under the mod on the
   alternate screen. This works on square tab panes and panes using
   `pane.corners` with a square underlying frame. The mod can choose contrasting text with

@@ -35,8 +35,11 @@ const agentRow = (row: string | null | undefined, action: string) =>
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
 const reviewKeys: Record<string, string> = {
+  C: "comment",
+  c: "comment",
   "[": "previous-file",
   "]": "next-file",
+  r: "review",
   backspace: "back",
 };
 
@@ -104,6 +107,7 @@ export function capabilities(target: Target | null) {
         open: pick,
         cancel: { keynav: "cancel" },
         close: closeTool(target),
+        visual: id === "prs" && { keynav: "visual" },
         shortcuts: id === "prs" ? reviewKeys : undefined,
       };
     default:

@@ -60,8 +60,11 @@ uses the same local `gh` account. Check every PR listed. GitHub also merges
 all open lower layers of a native stack. Herdr checks each revision before
 submitting and pins the target head SHA for merges. GitHub can continue a
 submitted request after you close the utility.
-Posting passes a comment to `gh`; handing off passes the notes to the chosen
-agent. Both use process arguments, so avoid secrets. Optional PR report
+Posting passes one comment or a complete review to `gh`. Agent handoff sends
+the PR URL, revision and your local notes to a new agent or to the named
+agent in this tab. The latter uses `hc send --if idle` and submits the
+prompt to that agent. Check the recipient and folder before confirming.
+These operations use process arguments, so avoid secrets. Optional PR report
 labels contain URLs visible to other clients of the same Core.
 
 Spaces, tabs and splits are stored in each machine's core document, not in the app home.

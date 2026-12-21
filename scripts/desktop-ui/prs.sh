@@ -11,6 +11,11 @@ pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Han
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
 case "$*" in
+  'api --hostname github.com graphql -f query=mutation('*)
+    [[ $* == *'event: COMMENT'* && $* == *'startLine: 1, startSide: LEFT'* &&
+       $* == *'line: 2, side: LEFT'* && $* == *'note0=test whitespace only input'* ]] || exit 98
+    echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"fixture","state":"COMMENTED"}}}}'
+    echo review >>"$HOME/reviews"; exit ;;
   'api --hostname github.com graphql '*)
     jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
     echo list >>"$HOME/lists"; exit ;;
@@ -34,7 +39,7 @@ if [[ -n ${number:-} ]]; then
       position=3 ;;
   esac
   pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
-  if [[ $1 == pr ]]; then echo "$pr"; exit; fi
+  if [[ $1 == pr ]]; then jq '.id="pr-id"' <<<"$pr"; exit; fi
   if [[ -f $HOME/stacked && -n ${position:-} ]]; then
     pr=$(jq --argjson pos "$position" '.stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
   fi
@@ -55,10 +60,16 @@ case "$*" in
   *) echo "$*" >>"$TMPDIR/unexpected-helper"; exit 97 ;;
 esac
 GH
-  action space.new --name Search --folder "$folder" --argv "$(argv left 'Search parser · local review')" >/dev/null
+  # Both panes report the same idle agent. Focus the left pane and verify
+  # that only the rightmost one receives a confirmed review.
+  local idle=$'\033]7501;state=idle:app=fixture\007'
+  action space.new --name Search --folder "$folder" --argv "$(argv left "${idle}Search parser · local review")" >/dev/null
   await test -f "$HOME/left.input"
   left=$(app status | jq -er .focused_pane)
   terminal=$(app ls | jq -er --arg p "$left" '.spaces[].tabs[].terminals[] | select(.pane==$p).terminal')
+  action pane.split --direction right --argv "$(argv right "${idle}Review agent")" >/dev/null
+  await test -f "$HOME/right.input"
+  action pane.focus --pane "$left" >/dev/null
   key ctrl+space
   await whistle_pane "$left"
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
@@ -191,6 +202,50 @@ PY
   sleep .2
   field prs
   await outlined patch-return 705 749 200
+  # Include context and a removed line. The selected range must be
+  # saved on the old side without posting or typing into the terminal.
+  key g g j j # Return to the first line after revisiting the header.
+  key shift+v j
+  visual_painted() {
+    shot visual-lines
+    magick "$evidence/visual-lines.png" -crop 350x28+910+742 -depth 8 -format '%c' histogram:info: |
+      grep -i '#c6a0f6' >/dev/null
+  }
+  await visual_painted
+  key shift+c
+  typing
+  text "test whitespace only input"
+  await stored "test whitespace only input"
+  await stored startLine
+  await stored LEFT
+  key Escape
+  field prs
+  key r
+  await outlined review-local 110 155 200
+  key j j j Return
+  await outlined agent-confirm 110 155 200
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input && ! -f $HOME/reviews ]]
+  key j Return
+  await grep -q 'test whitespace only input' "$HOME/right.input"
+  grep -q 'Address this review comment' "$HOME/right.input"
+  stored "test whitespace only input"
+  [[ ! -s $HOME/left.input && ! -f $HOME/reviews ]]
+  await outlined sent-review 125 205 200
+  key j j j j Return
+  await outlined review-confirm 110 155 200
+  [[ ! -f $HOME/reviews ]]
+  key j Return
+  await test -f "$HOME/reviews"
+  range_cleared() { stored Reported && ! stored "test whitespace only input"; }
+  await range_cleared
+  key BackSpace
+  await outlined visual-return 705 749 200
+  key k
+  key r
+  await outlined review-tray 110 155 200
+  key BackSpace
+  await outlined review-return 705 749 200
+  [[ ! -f $HOME/posts ]]
   key Down j j j Return
   sleep .5
   await outlined thread 140 155 200
@@ -272,7 +327,8 @@ PY
   sleep .4
   key p
   await whistle_pane "$left"
-  key l
+  # Keep the same checkout visit when moving back into the panel.
+  key u j
   field panel
   key Return
   field prs

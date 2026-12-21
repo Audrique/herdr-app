@@ -88,15 +88,13 @@ export function playSound(sound: string): null;
  *   terminal.scroll {lines | pages | to: "top" | "bottom", terminal?} (Herdr's view of the history: negative goes up; pages may be fractional).
  * Agents: agent.next, agent.prev, agent.select {index} (1 = first), agent.focus {terminal} (sub-agents too).
  * Layout (the shown layout's nodes by id): layout.toggle|show|hide {id}, layout.resize {id, px | weight},
- *   layout.select {stack, child}, layout.set {layout} (personal trees; shipped layouts: click/look fields only), layout.switch {name?} (no name: the next one).
- *   layout.clone {name, as?} duplicates and switches; mod.clone {name, as?} duplicates a mod.
- *   Layout clones copy the look and clicks as-is. Layout looks win; settings fill unset fields; theme picks override both.
+ *   layout.select {stack, child}, layout.set {layout} for saved workspace adjustments.
+ *   mod.clone {name, as?} duplicates a mod.
  *   Mod clones rewrite their own asset prefixes and self-opening overlay names.
  *   Default clone name: <name>-copy; an existing name is refused. Clones record cloned_from: {name, version}.
  *   Shipped layouts/mods are replaced at start; edits move to <name>-edited.
- *   Herdr (main) inherits settings; Herdr 98 and Terminals bring their own look. Clone to change shipped looks beyond theme picks.
- *   layout.reset {name?} resets a shipped layout and its clicks.
- * App: mod.open {name}, overlay.close {id?}, app.help, app.reset, app.theme {name}, app.zoom_in|zoom_out|zoom_reset.
+ *   layout.reset {name?} restores main and clears its saved adjustments.
+ * App commands include mod.open {name}, overlay.close {id?}, app.help, app.reset and app.settings {section?}.
  * Mods: "<mod>.<command>" delivers <command> to that mod's nextCommand().
  */
 export function run(name: string, args?: Record<string, unknown>): null;
@@ -245,6 +243,9 @@ export interface PaneInfo {
   zoomed: boolean;
   /** The app's top-center grip can rearrange this pane. False when zoomed or alone. */
   movable: boolean;
+  /** Last measured terminal canvas in window pixels, only while this terminal is
+   *  shown in its own pane. Read live like scroll, without resize notifications. */
+  viewport?: { left: number; top: number; right: number; bottom: number };
   /** History scroll for a terminal pane's attached view; null for mod panes / alt-screen. Live. */
   scroll?: PaneScroll | null;
   /** Solid program background as #rrggbb under an opted-in header, including
@@ -309,7 +310,6 @@ export function focused(): ({ space: string; tab: string; pane: string | null; t
  *  Unknown names warn and fall back to "menu". This replaces the menu, not its items.
  *  Opens a pointer popup with mod.json overlay width/height (default 220×260).
  *  Root `link_handlers?: string[]` selects terminal link mods in order.
- *  Root `options` declares options for Settings > Look in file order.
  *  A tab block's `content.pane.corners` takes `{ radii: [number, number, number, number], outside: string }`.
  *  The outside color must match the tab block's opaque solid background. */
 export function layout(): unknown;
@@ -319,7 +319,7 @@ export function layout(): unknown;
  *  Live, without reloading the mod. */
 export function layoutOptions(): Record<string, boolean | string>;
 
-/** The names of every layout in layouts/ (main first). */
+/** The bundled workspace list. This fork ships only main. */
 export function layouts(): string[];
 
 /** Every command the app runs: its name, arguments and what it does (as `herdr-app commands`).
@@ -387,22 +387,17 @@ export function placement(): {
  *  chrome (sidebars and bars), popover, raised, hover, selected, border, input, foreground,
  *  muted, dim, accent, accent_foreground, solid and solid_foreground (a primary button: ink on
  *  paper, paper on ink), selection, working, blocked, done, idle, unknown, ansi0..ansi15.
- *  Light and dark themes name the same colors, so a mod that uses them follows both. */
+ *  This fork uses the fixed dark Graphite colors. */
 export function theme(): Record<string, string>;
 
-/** Every theme `app.theme` can use (presets, then `themes/*.json`), each with its colors and
- *  whether it's light. */
+/** Returns Graphite for compatibility with existing mods. */
 export function themes(): { name: string; light: boolean; colors: Record<string, string> }[];
 
 /** The font families on this machine, by name. */
 export function fonts(): string[];
 
-/** Herdr's and herdr-core's versions and what's waiting. `app.available` can be downloaded and
- *  `app.ready` is staged for restart. `app.updates` indicates that this installation can update
- *  itself. `core.managed` names the package manager that owns the core, if there is one.
- *  `mode` is the setting. `off_because` names the environment override when set.
- *  `checks` indicates that a manual check is supported. `checking` indicates a check in progress.
- *  `checked` records the last successful check in unix seconds and clears on failure. */
+/** Compatibility status for installed mods. Read app.version to identify this build.
+ *  Updates are disabled. This function performs no network or disk checks. */
 export function updates(): {
   app: { version: string; available: string | null; ready: string | null; updates: boolean; downloading: boolean; error: string | null };
   notes: { version: string; date: string; items: { headline: string; detail: string; fixed: boolean; media: { path: string; width: number; height: number }[] }[]; spotlight: boolean }[];
@@ -415,14 +410,10 @@ export function updates(): {
   checking: boolean;
 };
 
-/** Record only spotlight versions actually shown expanded, never collapsed headlines. */
+/** Compatibility no-op. No release notes are recorded. */
 export function presentUpdateNotes(versions: string[]): null;
 
-/** Anonymous usage data (one report per day, never terminal content). `enabled`: collecting now;
- *  `setting`: settings.json's `telemetry`; `off_because`: an env var that turns it off for this run
- *  (DO_NOT_TRACK, HERDR_TELEMETRY, CI); `sends`: false for a build from source (it never sends).
- *  `draft`: today's report so far; `queued`: finished days waiting to go, exactly as they'll be
- *  sent; `last_sent`: the last one the server took (`at`: unix seconds). Null until it starts. */
+/** Always null. This fork collects and sends no usage reports. */
 export function telemetry(): {
   enabled: boolean;
   setting: boolean;
@@ -434,16 +425,17 @@ export function telemetry(): {
   last_sent: { at: number; report: Record<string, unknown> } | null;
 } | null;
 
-/** The explicit feedback draft. Sending is restricted to the app-owned feedback frame. */
+/** Feedback is unavailable. Returns a null body and available set to false. */
 export function feedbackPreview(message: string, email: string, images?: number): { body: import("gpui-kit").HostValue; available: boolean };
-/** The clipboard's image, kept for the form (`path` for `image()`); null when it holds none. Frame-only. */
+/** Returns null without accessing the clipboard. */
 export function feedbackPasteImage(): { path: string } | { error: string } | null;
-/** Picks image files (at most 3), each kept like a pasted one. Frame-only. */
+/** Returns an empty list without opening a picker. */
 export function feedbackPickImages(): Promise<({ path: string } | { error: string })[]>;
-/** Attaches dropped image paths (at most 3), using the picker's conversion and limits. Frame-only. */
+/** Returns an empty list without reading any files. */
 export function feedbackAttachImages(paths: string[]): ({ path: string } | { error: string })[];
-/** Drops the form's kept screenshots. Frame-only. */
+/** Compatibility no-op. No screenshots are kept. */
 export function feedbackClearImages(): null;
+/** Resolves with a disabled message. Nothing is transmitted. */
 export function sendFeedback(body: import("gpui-kit").HostValue, images?: string[]): Promise<string | null>;
 
 /** What the app runs with: the shown layout's look (theme name, fonts, sizes, terminal
@@ -475,7 +467,7 @@ export interface OverlaySpec {
    *  the mod); dragged by any press the mod doesn't stop (`cx.stop_propagation()` on its controls'
    *  mouse down) and stays where dropped; the one pressed last is on top; at `at` (its top left),
    *  else centered; as big as its content unless width/height. It doesn't take the keyboard
-   *  when it opens (a mod may focus itself). A layout switch closes windows. */
+   *  when it opens (a mod may focus itself). */
   kind?: "dialog" | "popup" | "window";
   /** A dialog a click beside it doesn't close (Esc and its own buttons still do). */
   modal?: boolean;
@@ -484,7 +476,7 @@ export interface OverlaySpec {
   /** A window's name: it remembers where it was dropped and opens there next time; opening the
    *  same key again replaces the open one, in its place. */
   key?: string;
-  /** With `key`: the window also reopens on the next start (and when its layout shows again),
+  /** With `key`: the window also reopens on the next start,
    *  until it's closed. Only the window comes back: a mod keeps its own state (`shared`). */
   keep?: boolean;
   /** px, or up to 1: a share of the window. */
