@@ -1,0 +1,83 @@
+# shellcheck shell=bash
+# Real keyboard input and pixels on the private Xvfb only. The site, browser
+# profile, external launcher and terminal are disposable fixtures.
+test_native_browser() {
+  local left port url
+  python3 -u "$helpers/native-browser.py" >"$root/port" &
+  fixture_pid=$!
+  trap 'rc=$?; trap - ERR; set +e; stop_child "$fixture_pid"; (exit "$rc"); cleanup' EXIT
+  await test -s "$root/port"
+  port=$(<"$root/port")
+  url="http://127.0.0.1:$port"
+  action space.new --name Browser --folder "$HOME" --argv "$(argv left 'Disposable terminal')" >/dev/null
+  await test -f "$HOME/left.input"
+  left=$(app status | jq -er .focused_pane)
+  key ctrl+space
+  await whistle_pane "$left"
+  key shift+u b
+  await shared_state '.whistle.field == "panel"'
+  key l Return
+  await shared_state '.whistle.field == "browser"'
+  if action browser.open >/dev/null 2>&1; then fail 'Control commands must not open the profile.'; fi
+  key j Return
+  input native-ready
+  input native-key ctrl+l
+  input native-text "$url/"
+  input native-key Return
+  input native-pixel 180 360 bddaff
+  # Control must be released in WebKit before Find takes focus, or
+  # the first character after leaving Find can be lost.
+  input native-key ctrl+f
+  input native-text test
+  input native-key Escape
+  input native-click 120 90
+  input native-text syntheticzebralemon
+  input native-key Return
+  await test -f submitted
+  input native-pixel 180 360 bddac0
+  shot native-capture
+  # The GPUI snapshot must not include the native page or the address bar.
+  magick "$evidence/native-capture.png" -crop 1x1+1100+360 +repage -depth 8 rgb:- |
+    python3 -c 'import sys; p = sys.stdin.buffer.read(); assert len(p) == 3 and max(p) < 70'
+  # Focus must return even if the pointer is still over the child.
+  input native-move 200 300
+  input native-key ctrl+space
+  await shared_state '.whistle.field == "browser" and .whistle.mode == "whistle"'
+  key Escape
+  await shared_state '.whistle.field == "panel"'
+  test ! -s "$HOME/left.input"
+  exec {input_fd}>&-
+  wait "$driver_pid"
+  stop_desktop
+  if grep -aFrl 'syntheticzebralemon' "$HERDR_APP_HOME" "$XDG_DATA_HOME" "$HOME/left.input" "$root/app.log"; then
+    fail 'Synthetic field value leaked.'
+  fi
+
+  start_desktop
+  start_input
+  key ctrl+space
+  await whistle_pane "$left"
+  click 1090 204
+  input native-ready
+  input native-key ctrl+l
+  input native-text "$url/next"
+  input native-key Return
+  await test -f restored
+  input native-pixel 180 360 bddac0
+  input native-click -50 20
+  await test -s "$root/external"
+  [[ $(<"$root/external") == "$url/next" ]]
+
+  input native-click -20 20
+  input native-click -65 65
+  input native-pixel 180 360 17191d
+  input native-key ctrl+l
+  input native-text "$url/after"
+  input native-key Return
+  await test -f cleared
+  input native-key ctrl+w
+  await shared_state '.whistle.mode == "whistle"'
+  test ! -s "$HOME/left.input"
+  wait "$fixture_pid"
+  trap cleanup EXIT
+}

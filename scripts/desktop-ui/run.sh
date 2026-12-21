@@ -11,6 +11,7 @@ source scripts/desktop-ui/prs.sh
 source scripts/desktop-ui/automations.sh
 source scripts/desktop-ui/artifacts.sh
 source scripts/desktop-ui/browser.sh
+source scripts/desktop-ui/native-browser.sh
 source scripts/desktop-ui/close.sh
 source scripts/desktop-ui/reopen.sh
 source scripts/desktop-ui/spaces.sh
@@ -165,6 +166,14 @@ fi
 printf '%s\n' '{"zoom":1}' >"$HERDR_APP_HOME/settings.json"
 keys=$HERDR_APP_HOME/keys.json
 case $suite in
+  native-browser)
+    # WebKit's sandbox maps /var/tmp to /tmp. A runtime directory under
+    # /var/tmp would conflict with its private D-Bus proxy mount.
+    browser_runtime=$(mktemp -d /tmp/herdr-browser-XXXXXXXXXX)
+    export XDG_RUNTIME_DIR=$browser_runtime
+    printf '%s\n' '{"zoom":1,"browser_external":"firefox"}' >"$HERDR_APP_HOME/settings.json"
+    printf '#!%s\nprintf "%%s\\n" "$@" > %q\n' "$BASH" "$root/external" >"$root/bin/firefox"
+    chmod +x "$root/bin/firefox" ;;
   spaces) prepare_spaces ;;
   upgrade)
     # An untouched previous keymap should upgrade before the personal
@@ -230,10 +239,13 @@ jq -e '.. | objects | select(.id? == "main" and .content.tab? == "active").conte
   select(.border.width == 2 and .selection_outline.whistle_anchor == "whistle-anchor") |
   .selection_outline' "$HERDR_APP_HOME/layouts/main.json" >"$root/outline-colors.json"
 
-coproc INPUT { exec python3 -u "$helpers/input.py" "$weston_pid" "$app_pid"; }
-driver_pid=$INPUT_PID
-input_fd=${INPUT[1]}
-input_ready
+start_input() {
+  coproc INPUT { exec python3 -u "$helpers/input.py" "$weston_pid" "$app_pid"; }
+  driver_pid=$INPUT_PID
+  input_fd=${INPUT[1]}
+  input_ready
+}
+start_input
 case $suite in
   spaces) test_spaces ;;
   space-forms) test_space_forms ;;
@@ -244,6 +256,7 @@ case $suite in
   automations) test_automations ;;
   artifacts) test_artifacts ;;
   browser) test_browser ;;
+  native-browser) test_native_browser ;;
   popup-fixes) test_popup_fixes ;;
   first-session) test_first_session ;;
   upgrade) test_upgrade "$3" ;;

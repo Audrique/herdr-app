@@ -126,7 +126,15 @@ decides when Enter can activate it.
 
 ## Browser isolation
 
-`addons/nix-browser` uses a per-session mailbox. Give each JPEG a unique
+`addons/nix-browser` owns the mode picker and Linux Chrome previews.
+Only the app window can place a native view, clip it against the layout
+and keep page input away from mod key handling. Keep `browser.open`
+argument-free and interactive. Its native lifecycle notifications carry
+focus and visibility only. No address, input, page data or profile paths
+belong in mod state. Exercise this path with the
+[private browser scenario](../scripts/desktop-ui/native-browser.sh).
+
+The Linux **Preview** action uses a per-session mailbox. Give each JPEG a unique
 path there and retain only the last six. GPUI caches images by path; reusing
 filenames under `mods/` can briefly show an older frame before Desktop
 processes file changes. Only the Node helper owns Chrome's debugging pipes.

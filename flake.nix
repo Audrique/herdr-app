@@ -13,6 +13,12 @@
       ];
     in
     {
+      # Optional runtime for the persistent X11 browser. Keep the WebKit
+      # closure out of the default development shell and ordinary builds.
+      packages = forLinux (system: {
+        browser-runtime = nixpkgs.legacyPackages.${system}.callPackage ./distribution/browser-runtime.nix { };
+      });
+
       devShells = forLinux (
         system:
         let

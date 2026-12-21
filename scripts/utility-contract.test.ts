@@ -152,7 +152,9 @@ test("the default stack and the shipped utility shortcuts agree", () => {
   for (const platform of ["windows", "macos"]) {
     const other = world(platform);
     const prefix = step(normal("main"), { key: "U" }, other);
-    expect(actions(step(prefix.model, { key: "b" }, other))).toEqual([]);
+    expect(actions(step(prefix.model, { key: "b" }, other))).toEqual(
+      platform === "macos" ? ["sheet-tabs.utility-browser:s"] : [],
+    );
   }
 });
 

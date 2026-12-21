@@ -1,0 +1,139 @@
+# Browser
+
+In a **local** space, open **Browser** from the utility strip or press
+**Shift+U b** in Whistle. Choose **Open persistent browser**, then enter
+an address in the native toolbar. A bare host such as `example.com` uses
+HTTPS. For a local server, try `localhost:3000` or an explicit HTTP URL.
+
+The panel shows the Herdr profile while you browse. Websites can keep you
+signed in across closing the panel, restarting Desktop and rebooting.
+There is no nine-minute timeout. A site can expire a session, issue only a
+session cookie or require a new sign-in. Herdr doesn't import another
+browser's profile, save passwords for autofill or restore the last page.
+
+On Linux the address next to **Preview** belongs to the separate
+[Chrome preview](desktop.md#main-view) workflow. Leave passwords out of
+previews. **Enter** from the frame selects the last used mode. From the
+preview address, **j** selects the persistent browser and **k** returns
+to the preview address. Press **Enter** to launch the selected mode.
+Restoring a panel alone doesn't open the profile.
+
+## Setup
+
+### Linux X11
+
+The native page is an X11 child of Desktop. No window manager rules,
+Chrome connection, Node installation or browser extension are needed.
+Use a normal graphical session with a session bus, a private
+`XDG_RUNTIME_DIR` and WebKit's sandbox working. With XWayland available,
+start Desktop with `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET herdr-app`
+to select X11. A native Wayland parent cannot host the X11 child.
+
+On **NixOS**, build the optional runtime from this checkout and make
+`herdr-webkit-python` visible on the PATH that launches Desktop. For
+example, with Desktop already installed:
+
+```sh
+nix build .#browser-runtime
+nix shell .#browser-runtime -c herdr-app
+```
+
+For a declarative install, add the runtime to your NixOS configuration
+or Home Manager packages. Use the actual path to the checkout or copy
+[the expression](../distribution/browser-runtime.nix) into your config.
+
+```nix
+environment.systemPackages = [
+  (pkgs.callPackage ./herdr-app/distribution/browser-runtime.nix { })
+];
+```
+
+The wrapper uses Python with PyGObject and python-xlib and supplies GTK 3,
+WebKitGTK 4.1, schemas, icons and networking modules. Keep user namespaces
+and the WebKit sandbox available. Resolve sandbox startup errors before
+using the browser. Do not disable sandboxing.
+
+On other Linux distributions, install the equivalent packages for the
+`python3` on Desktop's PATH. For example, on Debian:
+
+```sh
+sudo apt install python3-gi python3-xlib gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+  glib-networking bubblewrap xdg-dbus-proxy xdg-utils
+```
+
+Use system or packaged Python modules. The helper ignores the Python user
+site and inherited `PYTHONPATH`. Check the imports with
+`python3 -s -c 'import Xlib, gi; gi.require_version("WebKit2", "4.1")'`.
+If the profile is busy, close the other browser using the same Herdr home.
+
+### macOS
+
+The native panel uses AppKit and WKWebView with a named website data store
+on macOS 14 or newer. No additional browser runtime is required. Building
+from source needs a current macOS SDK. The native macOS UI has not been
+verified on a Mac. Windows has no persistent browser in this version.
+
+## Controls
+
+| Action | Linux | macOS |
+| --- | --- | --- |
+| Focus the address | Ctrl+L | ⌘L |
+| Back / forward | Alt+Left / Alt+Right | ⌘[ / ⌘] |
+| Reload or stop | Ctrl+R | ⌘R |
+| Find in page | Ctrl+F | ⌘F |
+| Return to Whistle | Ctrl+Space | Ctrl+Space |
+| Close the page | Ctrl+W or **Done** | ⌘W or **Done** |
+
+Click the page or press **i** or **Enter** in Browser navigation to focus
+it again. If the OS reserves Ctrl+Space, click outside the browser.
+Hiding the panel or switching spaces closes the page.
+
+Use **⋯** then **Clear** to remove site data from this Herdr profile,
+including cookies, cache and local storage. Wait for confirmation. This
+signs you out across all local spaces that share this app home. Other
+profiles and external browsers are unaffected.
+
+## Open in another browser
+
+Use the external button beside the address to send the current page to
+your default browser. To select a specific installed browser, add a
+setting to `settings.json` and reopen the persistent browser.
+
+```json
+{ "browser_external": "firefox" }
+```
+
+| Value | Linux program | macOS application |
+| --- | --- | --- |
+| `system` (default) | `xdg-open` | Default browser |
+| `chrome` | `google-chrome` | Google Chrome |
+| `chromium` | `chromium` | Chromium |
+| `firefox` | `firefox` | Firefox |
+| `brave` | `brave-browser` | Brave |
+| `edge` | `microsoft-edge` | Microsoft Edge |
+| `safari` | Unavailable | Safari |
+
+The other application opens with its own sign-ins, settings and extensions.
+This shares the full address, including any query or fragment. No Herdr
+cookies are transferred. The Linux `browser_use_chrome` preview setting
+doesn't affect either native browsing or this action.
+
+## Privacy and limits
+
+The persistent browser accepts HTTP and HTTPS. Check the address before
+signing in. HTTP is unencrypted. Some sites reject embedded browsers or
+need features such as popup windows, downloads, file pickers, media
+permissions or HTTP authentication. Use an external browser for those.
+
+WebKit owns the page, input and site data. Herdr doesn't expose the page
+or address to the control socket, GPUI snapshots or mod input APIs. A
+desktop screenshot can still show the page. A site can store sensitive
+data and trusted local programs can read files as you. Review the
+[security boundary](security.md#persistent-browser).
+
+On Linux the private profile is under
+`$XDG_DATA_HOME/herdr-app/browser/<id>/` (normally
+`~/.local/share/herdr-app/browser/<id>/`). On macOS WebKit manages its
+named store. The identifier depends on the app home. Moving or replacing
+that home can select a different profile. Treat this storage as sensitive
+and keep it out of support bundles.

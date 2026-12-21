@@ -89,14 +89,15 @@ test("pointer respects letterboxing, scroll direction and maximum viewport; norm
 
 // Evaluate the actual View with in-memory host boundaries. No desktop, home,
 // command, timer or Core access in the default Bun suite.
-function harness(chrome = false) {
+function harness(chrome = false, platform = "linux", storage = new Map<string, string>()) {
   const browser = { id: "browser", type: "block", content: { mod: "nix-browser" } };
   const stack = { type: "stack", active: "browser", children: [{ id: "files", type: "block" }, browser] };
   const root = { hidden: false, children: [stack] };
   const space = { active: true, id: "s", machine: null as string | null };
-  const host = { checking: false, visible: true, platform: "linux", focus: "", back: 0, typing: false };
+  const host = { checking: false, visible: true, platform, focus: "", back: 0, typing: false };
   const focused = { pane: "p", shown: null as string | null };
   const handoffs: unknown[] = [];
+  const native: unknown[][] = [];
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
   const calls: unknown[][] = [];
   const writes: [string, string][] = [];
@@ -132,6 +133,11 @@ function harness(chrome = false) {
   );
   const globals = {
     ...panel,
+    localStorage: {
+      getItem: (key: string) => storage.get(key),
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
     v_flex: () => el,
     h_flex: () => el,
     div: () => el,
@@ -168,6 +174,7 @@ function harness(chrome = false) {
     },
     focused: () => focused,
     run: (command: string, args: object) => {
+      if (command === "browser.open") native.push([command, args]);
       if (command === "nix-whistle.utility-input:browser") host.typing = true;
       if (command === "nix-whistle.utility-blur:browser") host.typing = false;
       if (command === "nix-whistle.field:panel") host.back++;
@@ -213,6 +220,11 @@ function harness(chrome = false) {
     cx,
     host,
     focused,
+    native,
+    lifecycle: async (name: string) => {
+      command(`native-${name}`);
+      await Bun.sleep(0);
+    },
     handoffs,
     stack,
     root,
@@ -230,6 +242,62 @@ function harness(chrome = false) {
     exit: (code: number) => exit({ code }),
   };
 }
+
+test("native browsing launches only on activation and never hands the preview address or events to the host", async () => {
+  const storage = new Map<string, string>();
+  const h = harness(true, "linux", storage);
+  h.view.render();
+  h.move("down");
+  expect(h.view.selected).toBe("persistent");
+  expect(h.native).toEqual([]);
+  h.move("pick");
+  expect(h.native).toEqual([["browser.open", undefined]]);
+  await h.lifecycle("shown");
+  await h.lifecycle("focus");
+  expect(h.host.typing).toBe(true);
+  h.view.open(h.cx);
+  await h.command("type");
+  expect(h.calls).toEqual([]);
+  expect(h.writes).toEqual([]);
+  expect(h.native).toHaveLength(1);
+  await h.lifecycle("blur");
+  expect(h.host.typing).toBe(false);
+  await h.command("type");
+  expect(h.native).toHaveLength(2);
+  await h.lifecycle("closed");
+  expect([...storage]).toEqual([["launchMode", "persistent"]]);
+  const restored = harness(false, "linux", storage);
+  restored.view.render();
+  expect(restored.view.selected).toBe("persistent");
+  expect(restored.native).toEqual([]);
+  restored.move("up");
+  restored.move("right");
+  restored.move("pick");
+  expect(storage.size).toBe(0);
+  expect(restored.calls).toHaveLength(1);
+});
+
+test("macOS offers only explicit native browsing and hidden, checked or remote panels do not launch", () => {
+  const h = harness(false, "macos");
+  h.view.render();
+  expect(h.native).toEqual([]);
+  h.view.open(h.cx);
+  expect(h.calls).toEqual([]);
+  h.move("pick");
+  expect(h.native).toHaveLength(1);
+  h.host.checking = true;
+  h.move("type");
+  h.host.checking = false;
+  h.root.hidden = true;
+  h.view.persistent();
+  h.root.hidden = false;
+  h.space.machine = "remote";
+  h.view.persistent();
+  h.space.machine = null;
+  h.host.platform = "windows";
+  h.view.persistent();
+  expect(h.native).toHaveLength(1);
+});
 
 test("Whistle selects controls without editing; checks, hidden copies and remote spaces never launch", () => {
   const h = harness();

@@ -348,7 +348,7 @@ with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
 Utilities menu. Choose **p** for PRs, **t** for Scheduled Tasks,
-**a** for Automations, **r** for Artifacts or **b** for Browser on Linux. The menu also works
+**a** for Automations, **r** for Artifacts or **b** for Browser on Linux and macOS. The menu also works
 when the window is too narrow for icons. When both columns won't fit,
 the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the picker over a draft returns typing
@@ -482,11 +482,18 @@ See [Overview](images/prs/overview.png),
 [a stacked file list](images/prs/stacked.png) and
 [a wider diff](images/prs/wide.png) when resizing the utility.
 
-**Browser (Linux).** In a local
-session, press **Shift+U b** to open its frame, **Enter** to select the
-address in Whistle, then **i** or **Enter** to type. Enter `github.com`
-and press **Enter** or click **Go** to open `https://github.com`. Browser
-needs `node` (22 or later) and `google-chrome` on PATH.
+**Browser (Linux and macOS).** In a local session, press **Shift+U b**
+or click **Browser**. Choose **Open persistent browser** for a separate
+Herdr profile. This uses native WebKit on X11 or macOS 14+ and needs no
+Chrome connection. See [setup and profile controls](browser.md).
+In Whistle, **Enter** from the frame selects the last used mode. From the
+preview address press **j** to select the persistent browser and **Enter**
+to launch it. **Ctrl+Space** hands the keyboard back to Whistle.
+
+**Chrome preview (Linux).** Use **k** to return to the preview address
+from the mode button, then **i** or **Enter** to type. Enter `github.com`
+and press **Enter** or click **Preview** to open `https://github.com`.
+This needs `node` (22 or later) and `google-chrome` on PATH.
 
 **Esc** or **Ctrl+Space** leaves TYPE without leaving Browser. In Whistle,
 **h/l** moves between controls, **j** selects the loaded page and **k**
@@ -511,7 +518,7 @@ pop-ups and some embedded content won't work.
 2. In running Chrome, enable remote debugging at `chrome://inspect/#remote-debugging`.
    Chrome controls the [approval prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
    This grants [browser-wide access](security.md#connecting-your-own-chrome).
-3. Type `mail.google.com` in Browser, press **Enter** as usual and approve
+3. Type `mail.google.com` in the preview address, press **Enter** and approve
    in Chrome. The **Live Chrome** footer means you're using your real profile.
 
 HTTPS websites and redirects share a new tab in a separate Chrome window.
@@ -521,7 +528,7 @@ Use **×** to disconnect; hiding Browser, switching sessions or reaching nine
 minutes also ends the connection.
 
 Remove `browser_use_chrome` or set it to `false` to return to disposable
-profiles. Changes apply to the next Browser session.
+profiles. Changes apply to the next preview session.
 
 **Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
 utility handles scrolling. Lists and the frame never scroll a pane behind them.

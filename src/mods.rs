@@ -1455,6 +1455,17 @@ pub fn send_command_to(copy: u64, command: &str) -> bool {
     if !SHOWN_COPIES.with(|s| s.borrow().contains(&copy)) {
         return false;
     }
+    send_to_copy(copy, command)
+}
+
+/// A hidden utility can keep the same JS instance. Release its editor guard
+/// even if this session ended because another panel replaced it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn browser_closed(copy: u64) {
+    send_to_copy(copy, "native-closed");
+}
+
+fn send_to_copy(copy: u64, command: &str) -> bool {
     COMMANDS.with(|c| {
         let mut c = c.borrow_mut();
         c.retain(|(_, _, tx)| !tx.is_closed());

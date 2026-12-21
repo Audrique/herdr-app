@@ -10,14 +10,20 @@ export class Utility {
   declare field?: string;
   declare ownsInput: boolean;
 
-  constructor(field: string, cx: Context, move: (key: string, cx: Context) => void) {
+  constructor(
+    field: string,
+    cx: Context,
+    move: (key: string, cx: Context) => void,
+    onCommand?: (command: string, cx: Context) => void,
+  ) {
     if (checking() || props()?.selectionField !== field) return;
     this.field = field;
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         // Focus changes locally before Whistle publishes TYPE.
-        if (command.startsWith("keynav-") && !this.ownsInput && this.inside && !this.typing) move(command.slice(7), cx);
+        if (!command.startsWith("keynav-")) onCommand?.(command, cx);
+        else if (!this.ownsInput && this.inside && !this.typing) move(command.slice(7), cx);
       }
     });
   }

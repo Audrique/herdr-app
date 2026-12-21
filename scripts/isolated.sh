@@ -46,7 +46,7 @@ isolate() {
   unset "${!HC_@}" HERDR_APP_BENCH HERDR_SYMBOL_PIXELS HERDR_RELEASES_URL ZED_HEADLESS
   hc=$(type -P hc)
   export HERDR_CORE_DIRS=${hc%/*}
-  app_pid='' weston_pid='' core_started=no
+  app_pid='' weston_pid='' core_started=no browser_runtime=''
   root=$(mktemp -d /var/tmp/herdr-app-XXXXXXXXXX)
   trap cleanup EXIT
   trap 'exit 129' HUP
@@ -99,6 +99,7 @@ cleanup() {
   fi
   if [[ $core_started != no ]]; then core server stop >/dev/null || rc=1; fi
   stop_child "$weston_pid"
+  if [[ -n $browser_runtime ]]; then rm -rf -- "$browser_runtime" || rc=1; fi
   if (( rc != 0 )); then
     for log in "$root"/{app.log,weston.stderr,weston.log} "$root"/state/herdr-core/*/core.log; do
       if [[ -s $log ]]; then tail -v -n 60 "$log" >&2; fi
