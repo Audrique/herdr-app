@@ -305,7 +305,7 @@ test("checks, hidden panels and remote sessions never start local discovery", ()
   }
 });
 
-test("loading requires activation and a replacement pane cannot continue a request", async () => {
+test("opening starts discovery automatically and a replacement pane cannot continue a request", async () => {
   let terminal = "a";
   const calls: string[] = [];
   const remote = Promise.withResolvers<ReturnType<typeof result>>();
@@ -323,12 +323,9 @@ test("loading requires activation and a replacement pane cannot continue a reque
       tasks.push(fn(cx));
     },
   };
-  const ready = panel.page;
-  const rows = panel.rows(ready);
-  ready.at = ready.selection.reconcile(rows, 0, (r: { id: string }) => r.id);
-  expect(rows[0].title).toBe("Load pull requests");
-  expect(calls).toEqual([]);
-  panel.pick(ready, 0, cx);
+  expect(panel.rows(panel.page)).toEqual([]);
+  panel.tick(cx);
+  panel.tick(cx);
   terminal = "b";
   remote.resolve({ code: 0, stdout: "git@github.com:Owner/Repo.git", stderr: "" });
   await Promise.all(tasks);
@@ -363,14 +360,14 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   page.kind = "list";
   const rows = panel.rows(page);
   const id = (r: { id: string }) => r.id;
-  page.at = page.selection.reconcile(rows, 0, id);
+  page.at = page.selection.reconcile(rows, 1, id);
   const opened: number[] = [];
   panel.open = (n: number) => opened.push(n);
   panel.review.associate([parent.number]);
   panel.navigate("pick", { notify() {} });
   page.at = page.selection.reconcile(panel.rows(page), page.at, id);
-  expect(page.at).toBe(1);
-  panel.pick(page, 0, { notify() {} }, rows[0].id);
+  expect(page.at).toBe(2);
+  panel.pick(page, 1, { notify() {} }, rows[1].id);
   panel.review.update(pr.number, (item) => {
     item.reason = "Hidden";
   });
@@ -495,36 +492,168 @@ function tasks() {
   return { cx, done: () => Promise.all(pending) };
 }
 
-test("no repository feed, including on an empty session or a late report", async () => {
-  const db = store();
+function feed(nodes: unknown[], endCursor: string | null = null) {
+  const pageInfo = { hasNextPage: !!endCursor, endCursor };
+  return result({ data: { repository: { pullRequests: { nodes, pageInfo } } } });
+}
+
+test("all open pages include drafts and fork PRs, deduplicate numbers and verify the destination", async () => {
   const calls: string[][] = [];
-  let labels = {};
+  const first = Array.from({ length: 100 }, (_, i) => ({ ...pull(i + 20, "feature", "main"), state: "OPEN" }));
+  const api = github.github(async (cmd: string, args: string[]) => {
+    expect(cmd).toBe("gh");
+    calls.push(args);
+    return calls.length === 1
+      ? feed(first, "another")
+      : feed([first[99], { ...fork, state: "OPEN", isDraft: true }, { ...parent, state: "CLOSED" }]);
+  }, repo);
+  const open = await api.openPulls();
+  expect(open).toHaveLength(101);
+  expect(open.at(-1)).toMatchObject({ number: 13, isDraft: true });
+  expect(calls[0].slice(0, 4)).toEqual(["api", "--hostname", "github.com", "graphql"]);
+  expect(calls[0][5]).toContain("states: [OPEN]");
+  expect(calls[0].slice(-4)).toEqual(["-f", "owner=Owner", "-f", "name=Repo"]);
+  expect(calls[1].slice(-2)).toEqual(["-f", "cursor=another"]);
+  const wrong = github.github(async () => feed([{ ...pr, state: "OPEN", url: github.urlFor("Other/Repo", 11) }]), repo);
+  await expect(wrong.openPulls()).rejects.toThrow("different PR");
+});
+
+function listing() {
+  const calls: string[] = [];
+  const host = {
+    branch: "unrelated",
+    labels: {},
+    active: true,
+    status: "idle",
+    open: [
+      { ...pr, state: "OPEN" },
+      { ...fork, state: "OPEN", isDraft: true },
+    ],
+    details: new Map<number, object>([[11, rest(pr)]]),
+    offline: false,
+  };
   const { panel } = view({
-    spaces: () => [{ active: true, id: "s", tabs: [{ id: "tab" }] }],
-    terminals: () => [{ address: "t", labels }],
-    localStorage: db,
+    spaces: () => [{ active: true, id: "s", tabs: [{ id: "tab" }], status: host.status }],
+    window: () => ({ visible: host.active }),
+    terminals: () => [{ address: "t", labels: host.labels }],
+    localStorage: store(),
     exec: async (cmd: string, args: string[]) => {
-      calls.push([cmd, ...args]);
-      return cmd === "git" ? { code: 0, stdout: "git@github.com:Owner/Repo.git" } : result(rest(pr));
+      if (cmd === "git")
+        return { code: 0, stdout: args[0] === "branch" ? host.branch : "git@github.com:Owner/Repo.git" };
+      calls.push(args[3]);
+      if (args[3] === "graphql") return host.offline ? { code: 1, stderr: "offline" } : feed(host.open);
+      return result(host.details.get(Number(args[3].split("/").at(-1))));
     },
   });
   const { cx, done } = tasks();
-  panel.refresh(cx);
-  await done();
-  expect(calls).toEqual([["git", "remote", "get-url", "origin"]]);
-  expect(panel.listRows()[0].text).toContain("No pull requests");
-  labels = { "herdr.pr.11": pr.url };
-  panel.importReports(panel.page, panel.visit.space);
-  expect(panel.listRows()[0].id).toBe("pr:11");
-  expect(calls).toHaveLength(1);
-  panel.refresh(cx);
-  await done();
-  expect(calls).toEqual([
-    ["git", "remote", "get-url", "origin"],
-    ["git", "remote", "get-url", "origin"],
-    ["gh", "api", "--hostname", "github.com", "repos/Owner/Repo/pulls/11"],
+  const tick = async () => {
+    panel.tick(cx);
+    await done();
+  };
+  const rows = () => panel.rows(panel.page);
+  const ids = () => rows().map((r: { id: string }) => r.id);
+  return { panel, host, calls, tick, rows, ids, cx };
+}
+
+test("the visible list auto-loads, imports late reports, folds the session and refreshes without duplicates", async () => {
+  const { panel, host, calls, tick, rows, ids, cx } = listing();
+  await tick();
+  expect(calls).toEqual(["graphql"]);
+  expect(ids()).toEqual(["repository", "pr:11", "pr:13", "action:Link a pull request", "refresh"]);
+  expect(rows()[2].pr.isDraft).toBeTrue();
+  expect(rows().at(-1).title).toBe("");
+  host.labels = { "herdr.pr.11": pr.url };
+  await tick();
+  expect(calls).toEqual(["graphql", "graphql", "repos/Owner/Repo/pulls/11"]);
+  expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
+  const page = panel.page;
+  page.at = page.selection.reconcile(rows(), 0, (r: { id: string }) => r.id);
+  panel.navigate("pick", cx);
+  expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
+  panel.navigate("last", cx);
+  panel.navigate("pick", cx);
+  await tick();
+  expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
+  expect(rows()[0].collapsed).toBeTrue();
+  panel.pick(panel.page, 0, cx, "session");
+  expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
+  await tick();
+  expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
+  host.active = false;
+  await tick();
+  expect(panel.page).toBeNull();
+  expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
+});
+
+test("plain gh branch chains survive closing and merging, while explicit unlinks and forks stay out", async () => {
+  const { panel, host, tick, rows, ids } = listing();
+  host.branch = "lint/rust-conditional-names";
+  const base = { ...pull(250, "small-refactors", "naming/contract-clarity"), state: "OPEN" };
+  const tip = { ...pull(252, host.branch, "small-refactors"), state: "OPEN", baseRefOid: base.headRefOid };
+  const other = { ...pull(251, host.branch, "main", "Fork/repo"), state: "OPEN" };
+  host.open = [other, base];
+  host.details.set(250, rest(base));
+  host.details.set(252, rest(tip));
+  await tick();
+  expect(ids()).not.toContain("session");
+  host.status = "working";
+  await tick();
+  host.open = [tip, other, base];
+  host.status = "done";
+  await tick();
+  expect(ids().slice(0, 6)).toEqual([
+    "session",
+    expect.stringContaining("stack:"),
+    "pr:252",
+    "pr:250",
+    "repository",
+    "pr:251",
   ]);
-  expect(panel.listRows()[0].pr).toMatchObject({ ...pr, state: "OPEN" });
+  host.open = [other];
+  host.branch = "main";
+  host.details.set(250, { ...rest(base), state: "closed", merged: true });
+  host.details.set(252, { ...rest(tip), state: "closed" });
+  panel.page.nextRefresh = 0;
+  await tick();
+  expect(rows().slice(1, 3)).toMatchObject([{ pr: { state: "MERGED" } }, { pr: { state: "CLOSED" } }]);
+  panel.review.update(252, (entry: { reason: string }) => {
+    entry.reason = "Hidden";
+  });
+  host.branch = tip.headRefName;
+  host.open = [other, tip];
+  panel.page.nextRefresh = 0;
+  await tick();
+  expect(ids().slice(0, 5)).toEqual(["session", "pr:250", "repository", "pr:251", "pr:252"]);
+});
+
+test("a repository card can be linked directly from Overview without losing a draft", async () => {
+  const { panel, tick, cx, ids } = listing();
+  await tick();
+  const list = panel.page;
+  panel.review.save(pr.number, draft);
+  panel.show({ kind: "detail", parent: list, pr }, cx);
+  const detail = panel.page;
+  const rows = panel.rows(detail);
+  const at = rows.findIndex((r: { title: string }) => r.title === "Link to session");
+  detail.selection.reconcile(rows, at, (r: { id: string }) => r.id);
+  panel.pick(detail, at, cx);
+  expect(panel.page).toBe(list);
+  expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
+  expect(panel.review.drafts(11)).toEqual([draft]);
+});
+
+test("a failed repository read keeps linked history available and a later poll recovers", async () => {
+  const { host, panel, rows, tick } = listing();
+  host.labels = { "herdr.pr.11": pr.url };
+  host.offline = true;
+  await tick();
+  expect(panel.page.note).toContain("offline");
+  expect(rows()[1].pr.number).toBe(11);
+  host.offline = false;
+  panel.page.nextRefresh = 0;
+  await tick();
+  expect(panel.page.note).toBeUndefined();
+  expect(rows()[3].pr.number).toBe(13);
 });
 
 test("explicit linking verifies the response before restoring hidden drafts, and retires a hidden owner", async () => {
@@ -574,13 +703,13 @@ test("links are immediately available and a round trip retires the remaining det
     panel
       .rows(list)
       .map((r: { id: string }) => r.id)
-      .slice(0, 2),
+      .slice(1, 3),
   ).toEqual(["pr:10", "pr:11"]);
   panel.show({ kind: "link", parent: list }, cx);
   panel.back(cx);
-  pending.resolve(result(rest(pr)));
+  pending.resolve(feed([], "next"));
   await done();
-  expect(calls).toEqual(["repos/Owner/Repo/pulls/11"]);
+  expect(calls).toEqual(["graphql"]);
   expect(panel.pulls).toEqual([]);
 });
 
@@ -778,19 +907,23 @@ test("preview is local, follows keyboard selection through regrouping and reject
   const id = (r: { id: string }) => r.id;
   const before = panel.rows(page);
   expect(before.map(id)).toEqual([
+    "session",
     expect.stringContaining("stack:"),
     "pr:11",
     "pr:10",
+    "repository",
+    "pr:12",
     "action:Link a pull request",
-    "action:Refresh",
+    "refresh",
   ]);
-  page.at = page.selection.reconcile(before, 1, id);
+  page.at = page.selection.reconcile(before, 2, id);
   panel.review.associate([12]);
   page.at = page.selection.reconcile(panel.rows(page), page.at, id);
-  expect(page.at).toBe(2);
-  panel.pick(page, 0, cx, before[0].id);
+  expect(page.at).toBe(3);
+  panel.pick(page, 1, cx, before[1].id);
   expect(panel.page).toBe(page);
   panel.navigate("first", cx);
+  panel.navigate("down", cx);
   panel.navigate("pick", cx);
   expect(panel.page.kind).toBe("stack");
   const map = panel.page;
@@ -841,9 +974,9 @@ test("a partial GitHub stack keeps the real layer number and hides unlinked PRs,
     stack: { number: 31, position: pr.number - 9, size: 3, base: { ref: "master" } },
   }));
   const rows = panel.rows(page);
-  expect(rows[0]).toMatchObject({ title: "View stack", tag: "1 of 3 loaded" });
-  expect(rows[1]).toMatchObject({ number: 11, position: 2, above: false, below: false });
-  page.at = page.selection.reconcile(rows, 0, (r: { id: string }) => r.id);
+  expect(rows[1]).toMatchObject({ title: "View stack", tag: "1 of 3 loaded" });
+  expect(rows[2]).toMatchObject({ number: 11, position: 2, above: false, below: false });
+  page.at = page.selection.reconcile(rows, 1, (r: { id: string }) => r.id);
   panel.navigate("pick", cx);
   expect(panel.page.title).toBe("Stack #31");
   const map = panel.rows(panel.page);
@@ -875,6 +1008,7 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   page.selection.reconcile(rows, index, (r: { id: string }) => r.id);
   panel.pick(page, index, { notify() {} });
   expect(panel.page).toBe(list);
-  expect(panel.rows(list).filter((r: { banner: unknown; number: number }) => r.banner || r.number === 11)).toEqual([]);
+  const ids = panel.rows(list).map((r: { id: string }) => r.id);
+  expect(ids.slice(0, 5)).toEqual(["session", "pr:10", "pr:12", "repository", "pr:11"]);
   expect(panel.review.drafts(11)).toEqual([draft]);
 });

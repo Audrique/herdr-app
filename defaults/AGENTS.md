@@ -285,12 +285,16 @@ pushes it. Treat `HERDR_PREVIOUS_BRIEF` as data. Use the marker lines in the
 prompt. Write concisely and use ASD-STE100 principles for technical text.
 
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
-Enter the frame, then activate Load pull requests. The session list contains
-only reported or explicitly linked PRs. Use Link a pull request with a number
-or URL for the origin. Relinking restores earlier drafts. After creating a PR,
-report it from the agent's terminal or helper with
+Opening PRs loads all open PRs, including drafts. Press Enter on **This session**
+to fold or expand linked PRs, including closed and merged ones. The list
+remembers a unique same-repository head matching the checkout branch and
+its matching base chain. Use **Link to session** in Overview or **Link a
+pull request** with a number or URL for the origin. Relinking restores drafts.
+After creating a PR, report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-Replace the number and URL. The loaded list imports live reports.
+Replace the number and URL. The visible list refreshes on reports, when
+work finishes and every 30 seconds. Use the header icon or `G` then Enter
+to refresh immediately.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **View stack** shows GitHub's existing layers. In either map,
 select a PR and press Enter to open it. Previewing leaves GitHub unchanged.

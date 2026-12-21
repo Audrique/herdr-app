@@ -410,22 +410,28 @@ alone. See [security and privacy](security.md) before enabling a rule.
 
 **Pull requests.** In a
 local session, select a terminal in a checkout with a github.com `origin`
-and sign in with `gh auth login`. **Shift+U p** opens the utility. **Enter**
-selects **Load pull requests**. Activate it to read the origin and load
-the session's PRs. Selecting the utility alone runs no helpers.
+and sign in with `gh auth login`. **Shift+U p** loads all open
+pull requests, including drafts and contributions from forks. The header
+refresh icon or **G** then **Enter** refreshes the list or Overview. The
+visible list also updates when an agent finishes work, a PR report arrives
+or 30 seconds pass.
 
-An [empty session](images/prs/empty.png) offers **Link a pull request**.
-In the [link form](images/prs/link.png), enter a number, `#42` or the full
-pull request URL for that origin. Press **Enter** to verify it with GitHub
-and link it to this session. After creating a PR, an agent can report it
-from its terminal or helper with
+**This session** appears above the other open PRs. Click it or press **Enter**
+to collapse or expand the group. Links stay here across branch switches,
+closure and merge. The list remembers a unique open PR whose head matches
+the checked-out branch in this repository. For a series created with
+`gh pr create --head feature-b --base feature-a`, it also follows the
+unambiguous chain of open base PRs when branch names and revisions agree.
+The **Branch** badge indicates a match, which doesn't prove who created a PR.
+
+Use **Link to session** in Overview or **Link a pull request** at the bottom
+of the list. In the [link form](images/prs/link.png), enter a number, `#42`
+or the full pull request URL for that origin. Press **Enter** to verify it
+with GitHub. This also works for a PR closed before the list first saw it.
+An agent can report a PR from its terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-Replace the number and URL. The loaded list remembers reports while the
-terminal or its helper is present. Late reports appear by number until
-opened or refreshed. Refresh fetches details for up to 20 links at a time.
-Branch matches and unrelated repository PRs stay out of the list.
-**Unlink from session** keeps local notes. Under **Link a pull request**,
-relink a PR to recover these notes or drafts from an older branch match.
+Replace the number and URL. **Unlink from session** keeps local notes and
+prevents an automatic relink. Open PRs return to the repository list.
 
 **Overview** shows the author, branches, description, checks, reviews,
 comments and local drafts. Stack links stay within this session.
@@ -470,7 +476,7 @@ URL, revision and all nonempty local notes for that PR. It keeps your drafts
 and doesn't publish them. Notes are passed as process arguments, so leave
 out secrets.
 
-See the [session list](images/prs/session.png), [Overview](images/prs/overview.png),
+See [Overview](images/prs/overview.png),
 [Changes](images/prs/changes.png), [line diff](images/prs/diff.png) and
 [review thread](images/prs/thread.png) in a sample session. Compare
 [a stacked file list](images/prs/stacked.png) and

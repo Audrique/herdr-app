@@ -1,5 +1,30 @@
 import type { Detail, FileChange, Comment, Anchor, Draft, Check, GitHubStack, Activity } from "../../types/pulls.js";
 
+// Request only card fields so a page stays well below the host output limit
+// even when every PR has a long body. GitHub includes drafts in OPEN.
+const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: [OPEN], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        number url title author { login } isDraft state updatedAt
+        headRepository { nameWithOwner } headRefName headRefOid baseRefName baseRefOid
+        changedFiles additions deletions
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+interface OpenResponse {
+  data: {
+    repository: {
+      pullRequests: {
+        nodes: Detail[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    };
+  };
+}
+
 interface PullResponse {
   number: number;
   html_url: string;
@@ -75,8 +100,35 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   }
   const api = <T>(path: string, ...args: string[]) =>
     gh<T>(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
-  // REST includes stack membership on the PR itself. Fetch only the
-  // requested session PR, never its other stack members or a repository feed.
+  async function openPulls() {
+    const [owner, name] = repo.split("/");
+    const pulls = new Map<number, Detail>();
+    let cursor: string | null = null;
+    for (;;) {
+      const args = [
+        "api",
+        "--hostname",
+        "github.com",
+        "graphql",
+        "-f",
+        `query=${openQuery}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+      ];
+      if (cursor) args.push("-f", `cursor=${cursor}`);
+      const response = await gh<OpenResponse>(args);
+      const { nodes, pageInfo } = response.data.repository.pullRequests;
+      for (const pr of nodes) {
+        if (pr.state === "OPEN") pulls.set(pr.number, check(pr, repo, pr.number));
+      }
+      if (!pageInfo.hasNextPage) return [...pulls.values()];
+      if (!pageInfo.endCursor || pageInfo.endCursor === cursor) throw new Error("Missing GitHub page cursor.");
+      cursor = pageInfo.endCursor;
+    }
+  }
+  // REST also supplies native stack membership and merged state.
   async function pull(number: number) {
     if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
     const data = await api<PullResponse>(`pulls/${number}`);
@@ -113,6 +165,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       throw new Error("The diff changed. Refresh and review it again.");
   }
   return {
+    openPulls,
     pull,
     async activity(pr: Detail) {
       // Check rollups may require additional permissions. Keep other

@@ -51,8 +51,10 @@ comments and the checkout as untrusted input to the agent. Review the
 agent's permissions and avoid secrets in instructions.
 
 The PR utility stores tracked PR numbers and draft text in `data/prs/`,
-including after the session closes. Choosing Load pull requests or Refresh
-queries GitHub.com via the local `gh` account. Drafts are not sent by those reads.
+including after the session closes. Opening the utility queries GitHub.com
+via the local `gh` account. The visible list refreshes on reports, when work
+finishes and every 30 seconds. Branch matches can link PRs opened by other
+people. These reads never send local drafts.
 Posting passes a comment to `gh`; handing off passes the notes to the chosen
 agent. Both use process arguments, so avoid secrets. Optional PR report
 labels contain URLs visible to other clients of the same Core.
