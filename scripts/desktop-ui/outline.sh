@@ -97,7 +97,16 @@ test_outline() {
   mv "$TMPDIR/layout.json" "$layout"
   await shared_state '.whistle | .mode == "type" and (.sticky | not) and .inert == null'
   action pane.focus --pane "$right" >/dev/null
-  shot native-type
+  # With the anchor hidden, TYPE and non-sticky were already true before
+  # the file changed. Wait for the native graphite edge in the drawn layout.
+  # outlines.py then checks the stroke width and all four edges.
+  # shellcheck disable=SC2329
+  native_type_drawn() {
+    shot native-type
+    magick "$evidence/native-type.png" -crop 1280x1+0+400 -depth 8 -format '%c' histogram:info: |
+      grep -i '#96b2d7' >/dev/null
+  }
+  await native_type_drawn
   action nix-whistle.switch-mode >/dev/null
   await whistle_pane "$right"
   sleep 1.2

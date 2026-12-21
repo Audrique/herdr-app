@@ -2,6 +2,8 @@
 # Sourced only by the private Xvfb driver. No network or real agent.
 test_prs() {
   local left terminal folder=$HOME/project
+  app check "$HERDR_APP_HOME/mods/prs"
+  app check "$HERDR_APP_HOME/mods/help"
   git init -q -b review "$folder"
   git -C "$folder" remote add origin https://github.com/example/project.git
   printf '#!%s\n' "$BASH" >"$root/bin/gh"
