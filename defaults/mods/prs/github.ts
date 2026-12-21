@@ -157,15 +157,24 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   }
   async function view(number: number, fields: string) {
     return check(
-      await gh<Activity>(["pr", "view", String(number), "--repo", `github.com/${repo}`, "--json", fields]),
+      await gh<Activity & { id?: string }>([
+        "pr",
+        "view",
+        String(number),
+        "--repo",
+        `github.com/${repo}`,
+        "--json",
+        fields,
+      ]),
       repo,
       number,
     );
   }
-  async function verify(pr: Detail) {
-    const live = await view(pr.number, revision);
+  async function verify(pr: Detail, fields = revision) {
+    const live = await view(pr.number, fields);
     if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
       throw new Error("The diff changed. Refresh and review it again.");
+    return live;
   }
   return {
     pullApi,
@@ -194,7 +203,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     async post(pr: Detail, draft: Draft) {
       const { anchor, body } = draft;
       if (!body.trim()) throw new Error("Empty comment.");
-      if (anchor && !matches(anchor, pr)) throw new Error("Draft belongs to an older diff.");
+      if (anchor) validateAnchor(anchor, pr);
       await verify(pr);
       const args = ["--method", "POST", "-f", `body=${body}`];
       if (!anchor) return api(`issues/${pr.number}/comments`, ...args);
@@ -209,13 +218,85 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
         `side=${anchor.side}`,
         "-F",
         `line=${anchor.line}`,
+        ...(anchor.startLine === undefined
+          ? []
+          : ["-F", `start_line=${anchor.startLine}`, "-f", `start_side=${anchor.side}`]),
       );
+    },
+    async postReview(pr: Detail, drafts: Draft[], recheck: () => void) {
+      if (!drafts.length || drafts.some((draft) => !draft.body.trim())) throw new Error("Empty review comment.");
+      const general: string[] = [],
+        threads: string[] = [],
+        fields: string[] = [];
+      const variables = ["$pr: ID!", "$head: GitObjectID!"];
+      for (const { body, anchor } of drafts) {
+        if (!anchor) {
+          general.push(body);
+          continue;
+        }
+        validateAnchor(anchor, pr);
+        const { path, line, side, startLine } = anchor;
+        // gh groups raw and typed flags separately, so a REST array mixing
+        // string fields with numeric lines can pair a body with the wrong line.
+        // Keep all user strings in raw variables, never in the query.
+        const n = threads.length;
+        variables.push(`$path${n}: String!`, `$note${n}: String!`);
+        fields.push("-f", `path${n}=${path}`, "-f", `note${n}=${body}`);
+        const start = startLine === undefined ? "" : `, startLine: ${startLine}, startSide: ${side}`;
+        threads.push(`{path: $path${n}, body: $note${n}, line: ${line}, side: ${side}${start}}`);
+      }
+      if (general.length) {
+        variables.push("$body: String!");
+        fields.push("-f", `body=${general.join("\n\n")}`);
+      }
+      const query = `mutation(${variables.join(", ")}) {
+        addPullRequestReview(input: {
+          pullRequestId: $pr, commitOID: $head, event: COMMENT
+          ${general.length ? "body: $body" : ""}
+          ${threads.length ? `threads: [${threads.join(", ")}]` : ""}
+        }) { pullRequestReview { id state } }
+      }`;
+      const { id } = await verify(pr, `${revision},id`);
+      if (!id) throw new Error("Missing GitHub PR identifier.");
+      recheck();
+      const result = await gh<{
+        errors?: unknown[];
+        data?: { addPullRequestReview?: { pullRequestReview?: { id: string; state: string } } };
+      }>([
+        "api",
+        "--hostname",
+        "github.com",
+        "graphql",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `pr=${id}`,
+        "-f",
+        `head=${pr.headRefOid}`,
+        ...fields,
+      ]);
+      const published = result.data?.addPullRequestReview?.pullRequestReview;
+      if (result.errors?.length || !published?.id || published.state !== "COMMENTED")
+        throw new Error("Could not confirm the published review.");
     },
   };
 }
 
 export function matches(anchor: Anchor, pr: Detail) {
   return anchor.head === pr.headRefOid && anchor.base === pr.baseRefOid;
+}
+
+function validateAnchor(anchor: Anchor, pr: Detail) {
+  if (!matches(anchor, pr)) throw new Error("Draft belongs to an older diff.");
+  const { path, line, side, startLine } = anchor;
+  if (
+    !path ||
+    !Number.isSafeInteger(line) ||
+    line < 1 ||
+    (side !== "LEFT" && side !== "RIGHT") ||
+    (startLine !== undefined && (!Number.isSafeInteger(startLine) || startLine < 1 || startLine >= line))
+  )
+    throw new Error("Invalid comment range.");
 }
 
 // REST patches start with a hunk, not file headers. Context uses the new

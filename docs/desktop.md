@@ -501,20 +501,31 @@ the back arrow names the previous screen. Press **Esc** or **Backspace**
 to return directly, or **k** above the first row or **gg** to select the
 arrow, then **Enter** to return.
 
-Press **i** on a PR or click a diff line to draft a comment. **Esc** or
-**Ctrl+Space** leaves the editor. **Done** returns without posting. Drafts
-are stored as plain text in the mod's local storage by session, repository
-and PR. Reopen a draft on the PR page to edit, discard or post it.
-**Post to GitHub** asks for confirmation and publishes only that comment.
-A changed diff needs a new line selection. **Send to a new agent** lets you
-choose an installed agent and starts a tab in the current folder with the PR
-URL, revision and all nonempty local notes for that PR. It keeps your drafts
-and doesn't publish them. Notes are passed as process arguments, so leave
-out secrets.
+Press **i** on a PR or click a diff line to draft a comment. For a range,
+press **Shift+V**, move with **j/k** and press **C** or **c**. Use lines on one
+side of a single hunk. **Esc** cancels the selection. In the editor,
+**Esc** or **Ctrl+Space** returns to navigation. **Done** keeps your draft.
+**Post to GitHub** in the editor publishes just that comment after confirmation.
+
+Open **Review** or press **r** to read, edit or discard local comments and
+jump to the lines they cover. A changed diff needs a new line selection.
+Choose where to send all nonempty comments for this PR.
+
+- **New agent** starts an installed agent in a new tab in the current folder.
+- **Send to** names the rightmost visible agent in the same tab. Check its
+  terminal address and folder before confirming. The agent must be idle.
+- **Post to GitHub** publishes a single review with inline threads and
+  general notes. Herdr removes the corresponding drafts after GitHub confirms.
+
+Both agent options ask the agent to address every comment and keep the
+drafts local. They include the PR URL and revision. Leave out secrets.
+Drafts are stored as plain text by session, repository and PR, and sent
+as process arguments when you choose a destination.
 
 See [Overview](images/prs/overview.png),
-[Changes](images/prs/changes.png), [line diff](images/prs/diff.png) and
-[review thread](images/prs/thread.png) in a sample session. Compare
+[Changes](images/prs/changes.png), [line diff](images/prs/diff.png),
+[Visual Line](images/prs/visual-lines.png), [local review](images/prs/review-local.png)
+and [review thread](images/prs/thread.png) in a sample session. Compare
 [a stacked file list](images/prs/stacked.png) and
 [a wider diff](images/prs/wide.png) when resizing the utility.
 

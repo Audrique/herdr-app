@@ -9,8 +9,8 @@ export const utilities = [
     title: "PRs",
     width: 62,
     icon: "mods/workspace-chrome/prs.svg",
-    about: "Review GitHub pull requests, post comments or send drafts to a new agent. Requires gh.",
-    hint: "j/k to move  ·  Enter to open  ·  i to comment",
+    about: "Review, stack or merge pull requests. Send comments to an agent or GitHub. Requires gh.",
+    hint: "j/k move  ·  Enter open  ·  i comment  ·  r review",
   },
   {
     id: "browser",

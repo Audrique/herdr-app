@@ -195,6 +195,8 @@ struct Grid {
     vt_cell: (u32, u32),
     /// The colors and device-pixel cell size the core was last told.
     told_display: Option<DisplayFacts>,
+    /// Full terminal canvas before fitting a shared, smaller grid.
+    viewport: Option<Bounds<Pixels>>,
     /// Top-left of the cell grid in window coordinates, from the last paint.
     origin: Point<Pixels>,
     buttons_down: Vec<MouseButton>,
@@ -517,6 +519,7 @@ impl TerminalView {
                 scale: 1.0,
                 vt_cell: (9, 18),
                 told_display: None,
+                viewport: None,
                 origin: Point::default(),
                 buttons_down: Vec::new(),
                 images: HashMap::new(),
@@ -998,6 +1001,12 @@ impl TerminalView {
 
     pub fn on_screen_this_frame(&self) -> bool {
         self.shown_in.get() == FRAME.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn viewport(&self) -> Option<Bounds<Pixels>> {
+        self.on_screen_this_frame()
+            .then(|| self.grid.borrow().viewport)
+            .flatten()
     }
 
     fn send(&self, bytes: &[u8]) {
@@ -4612,6 +4621,7 @@ impl Render for TerminalView {
                     move |bounds, window, _cx| {
                         let (cols, rows) = grid_size(bounds.size, cell);
                         let mut grid = grid.borrow_mut();
+                        grid.viewport = Some(bounds);
                         grid.fit(cols, rows, cell, window.scale_factor());
                         let foreign = grid.show_fit();
                         if show_fit != foreign {

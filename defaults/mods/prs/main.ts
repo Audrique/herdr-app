@@ -25,6 +25,7 @@ interface PageState {
   groups?: Comment[][] | null;
   anchor?: Anchor;
   positions?: Map<string, ReadingPosition>;
+  visual?: number;
 }
 type NewPage = PageState &
   (
@@ -41,6 +42,7 @@ type NewPage = PageState &
         pr: Detail;
         file: FileChange;
         parent: PageOf<"files">;
+        fromReview?: PageOf<"review">;
         rows: PatchLine[];
         hunks: number[];
         digits: number;
@@ -51,6 +53,8 @@ type NewPage = PageState &
     | { kind: "edit"; pr: Detail; draft: Draft }
     | { kind: "confirm"; pr: Detail; draft: Draft; parent: PageOf<"edit"> }
     | { kind: "agents"; pr: Detail; drafts: Draft[]; agents?: Agent[] }
+    | { kind: "review"; pr: Detail }
+    | { kind: "deliver"; pr: Detail; drafts: Draft[]; target: Recipient | null; parent: PageOf<"review"> }
   );
 type ReadingPosition = { at: number; top: number; pan: number };
 type Page = NewPage & { at: number; selection: ListSelection<PullRow> };
@@ -94,7 +98,19 @@ import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
 import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
-import { Review, checkoutPulls, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
+import {
+  Review,
+  checkoutPulls,
+  handoff,
+  location,
+  neighbors,
+  rangeAnchor,
+  reported,
+  sessionStacks,
+  trackedBy,
+} from "./review.js";
+import { recipient, sendNotes, type Recipient } from "./delivery.js";
+import { visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function visible(node: LayoutNode | undefined): boolean {
   if (!node || node.hidden) return false;
@@ -131,6 +147,9 @@ const rowId = (item: PullRow) => item.id ?? (item.heading ? `heading:${item.head
 const prose = (text: string) => ({ text });
 const patchHeight = () => Math.ceil(Math.max(12, settings().font_size - 1) * 1.8);
 
+const previousPage = (page: Page) => (page.kind === "diff" && page.fromReview) || page.parent;
+const staleNotes = (pr: Detail, drafts: Draft[]) => drafts.some((draft) => draft.anchor && !matches(draft.anchor, pr));
+
 function backLabel(parent: Page) {
   switch (parent.kind) {
     case "list":
@@ -145,6 +164,8 @@ function backLabel(parent: Page) {
       return "Stack";
     case "edit":
       return "Draft";
+    case "review":
+      return "Review";
     case "conversation":
       return "Comments";
     default:
@@ -271,6 +292,8 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     if (this.page?.kind === "diff" && this.page.file) {
       const current = this.page;
+      current.visual = undefined;
+      current.note = undefined;
       const saved = (current.parent.positions ??= new Map());
       const top = current.top ?? Math.floor(this.lines.offset().y / patchHeight());
       saved.set(current.file.filename, { at: current.at, top, pan: current.pan });
@@ -590,7 +613,7 @@ export default class PullRequests extends View {
     if (page && !this.current(page)) return;
     if (page?.posting || (page?.kind === "edit" && page.error)) return;
     if (this.typing) this.leaveInput(cx);
-    if (page?.parent) this.show(page.parent, cx);
+    if (page?.parent) this.show(previousPage(page)!, cx);
     else this.nav.back();
   }
 
@@ -623,6 +646,185 @@ export default class PullRequests extends View {
     });
   }
 
+  reviewPage(page: Page, cx: Context) {
+    if (!page.pr || !this.current(page) || page.posting || page.loading || page.error) return;
+    if (!["detail", "files", "diff", "conversation", "edit"].includes(page.kind)) return;
+    if (this.typing) this.leaveInput(cx);
+    this.nav.select();
+    const parent = page.kind === "edit" ? page.parent : page;
+    // Reopening Review from a draft or a line reached via "Show in diff"
+    // should return to that same tray and never grow the history in a cycle.
+    for (let p = parent; p && p.kind !== "detail"; p = previousPage(p)) {
+      if (p.kind === "review") return this.show(p, cx);
+    }
+    this.show({ kind: "review", title: `#${page.pr.number} · Review`, pr: page.pr, parent }, cx);
+  }
+
+  reviewRows(page: PageOf<"review">): PullRow[] {
+    const { pr } = page;
+    const all = this.review!.drafts(pr.number);
+    const notes = all.filter((d) => d.body.trim());
+    const target = recipient();
+    const stale = (d: Draft) => !!d.anchor && !matches(d.anchor, pr);
+    const confirm = (cx: Context, target: Recipient | null) =>
+      this.show(
+        {
+          kind: "deliver",
+          parent: page,
+          pr,
+          drafts: notes,
+          target,
+          title: target ? "Send to agent?" : "Publish review?",
+        },
+        cx,
+      );
+    const available = !!target && (target.status === "idle" || target.status === "done");
+    return [
+      row("Write a comment", (cx) => this.edit(pr, cx), "Saved locally"),
+      ...(!notes.length
+        ? [prose("No comments ready. Select lines in a diff with Shift+V, then press C.")]
+        : notes.some(stale)
+          ? [prose("Older diff. Recheck or discard outdated notes to send this review.")]
+          : [
+              { heading: "Send all", tag: `${notes.length} local` },
+              row("New agent…", (cx) => this.agents(pr, notes, cx), "Address every comment in a new tab"),
+              row(
+                target ? `Send to ${target.name}…` : "Agent beside this review",
+                available ? (cx) => confirm(cx, target) : null,
+                target
+                  ? `${target.address} · ${available ? (target.cwd ?? "Current tab") : "Wait until idle"}`
+                  : "No visible agent in this tab",
+                null,
+                `recipient:${JSON.stringify(target)}`,
+              ),
+              row("Post to GitHub…", (cx) => confirm(cx, null), `One review on #${pr.number}`),
+            ]),
+      ...(all.length ? [{ heading: "Local comments", tag: String(all.length) }] : []),
+      ...all.flatMap((d) => [
+        row(
+          location(d.anchor),
+          (cx) => this.edit(pr, cx, null, d),
+          null,
+          stale(d) ? "Outdated" : "Edit",
+          `edit:${d.id}`,
+        ),
+        ...paragraphs(d.body, `draft:${d.id}`),
+        ...(d.anchor && !stale(d)
+          ? [row("Show in diff", (cx) => this.jump(page, d.anchor!, cx), null, null, `jump:${d.id}`)]
+          : []),
+      ]),
+    ];
+  }
+
+  // Load on demand, including drafts saved before this visit. A failed
+  // lookup or Back during a request returns to the review without edits.
+  jump(page: PageOf<"review">, anchor: Anchor, cx: Context) {
+    const { pr } = page;
+    let detail = page.parent;
+    while (detail && detail.kind !== "detail") detail = detail.parent;
+    if (!detail) return;
+    const overview = detail;
+    const list: NewPage = {
+      kind: "files",
+      parent: page,
+      pr,
+      n: 1,
+      title: `#${pr.number} · Changes`,
+      positions: (overview.positions ??= new Map()),
+    };
+    this.load(list, cx, async (api) => {
+      for (let n = 1; n <= 30; n++) {
+        const files = await api!.files(pr, n);
+        if (!this.current(list)) return;
+        const file = files.find((f) => f.filename === anchor.path);
+        if (file?.patch) {
+          list.n = n;
+          list.files = files;
+          list.loading = false;
+          list.parent = overview;
+          list.at = this.rows(list as Page).findIndex((r) => r.file === file);
+          this.diff(pr, file, cx);
+          const diff = this.page as PageOf<"diff">;
+          diff.fromReview = page;
+          const at = diff.rows.findIndex((r) => (anchor.side === "LEFT" ? r.oldLine : r.newLine) === anchor.line);
+          if (at >= 0) {
+            diff.at = at;
+            diff.top = Math.max(0, at - 3);
+          }
+          return;
+        }
+        if (files.length < 100 || n * 100 >= pr.changedFiles || file) break;
+      }
+      throw new Error("No patch available for this comment.");
+    });
+  }
+
+  deliver(page: PageOf<"deliver">, cx: Context) {
+    const { pr, drafts, target } = page;
+    if (page.posting || !this.current(page) || drafts.some((d) => this.sending.has(d.id))) return;
+    const review = this.review!;
+    const recheck = () => review.checkNotes(pr.number, drafts);
+    for (const draft of drafts) this.sending.add(draft.id);
+    page.posting = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        recheck();
+        if (target) await sendNotes(target, handoff(pr, drafts), this.execFor(page));
+        else {
+          await this.client(page).postReview(pr, drafts, recheck);
+          review.removePublished(pr.number, drafts);
+        }
+        if (this.current(page)) {
+          page.parent.note = target
+            ? `Sent to ${target.name}. Local comments kept.`
+            : `Published review on #${pr.number}.`;
+          page.parent.at = 0;
+          page.parent.selection.resetList();
+          this.show(page.parent, cx);
+        }
+      } catch (error) {
+        if (this.current(page)) page.error = `${error} Check ${target ? "the agent" : "GitHub"} before retrying.`;
+      } finally {
+        for (const draft of drafts) this.sending.delete(draft.id);
+        page.posting = false;
+        cx.notify();
+      }
+    });
+  }
+
+  visual(page: PageOf<"diff">, key: string, cx: Context) {
+    if (key === "visual" || key === "cancel" || key === "back") {
+      page.note = undefined;
+      if (page.visual !== undefined) page.visual = undefined;
+      else if (!page.onBack && page.rows[page.at]?.anchor) page.visual = page.at;
+      else page.note = "Choose a code line first.";
+    } else if (["comment", "pick", "type"].includes(key)) {
+      if (page.onBack || !page.rows[page.at]?.anchor) return;
+      const { from, to } = visualLines(page.visual ?? page.at, page.at);
+      try {
+        const anchor = rangeAnchor(page.rows, from, to);
+        this.edit(page.pr, cx, anchor);
+      } catch (error) {
+        page.note = (error as Error).message;
+      }
+    } else if (["first", "last", "up", "down", "page-up", "page-down"].includes(key)) {
+      const by = ["first", "up", "page-up"].includes(key) ? -1 : 1;
+      const jump = Math.max(1, Math.floor((this.lines.viewport_size().height || 400) / patchHeight()));
+      let remaining = key === "first" || key === "last" ? page.rows.length : key.startsWith("page-") ? jump : 1;
+      for (let i = page.at + by; i >= 0 && i < page.rows.length; i += by) {
+        const row = page.rows[i];
+        if (row.threads) continue;
+        if (!row.anchor) break;
+        page.at = i;
+        if (--remaining === 0) break;
+      }
+      page.note = undefined;
+      this.reveal = true;
+    }
+    cx.notify();
+  }
+
   agents(pr: Detail, drafts: Draft[], cx: Context) {
     const page: NewPage = { kind: "agents", title: `#${pr.number} · New agent`, parent: this.page, pr, drafts };
     this.load(page, cx, async () => ({ agents: (await knownAgents()).filter((a) => a.installed) }));
@@ -631,6 +833,8 @@ export default class PullRequests extends View {
   start(page: PageOf<"agents">, agent: Agent, cx: Context) {
     if (!this.current(page)) return;
     try {
+      this.review!.checkNotes(page.pr.number, page.drafts);
+      if (staleNotes(page.pr, page.drafts)) throw new Error("Review outdated comments before sending.");
       run("tab.new", {
         space: this.visit.space.id,
         folder: this.visit!.cwd,
@@ -929,7 +1133,9 @@ export default class PullRequests extends View {
       ...drafts.map((draft) =>
         row(draft.body, (cx) => this.edit(pr, cx, null, draft), location(draft.anchor), "Edit", `draft:${draft.id}`),
       ),
-      ...(notes.length ? [row(`Send ${notes.length} to a new agent…`, (cx) => this.agents(pr, notes, cx))] : []),
+      ...(notes.length && !staleNotes(pr, notes)
+        ? [row(`Send ${notes.length} to a new agent…`, (cx) => this.agents(pr, notes, cx))]
+        : []),
       ...neighbors(pr, linked, this.review!.repo).map(({ label: direction, pr: other }) =>
         row(
           `${direction} · ${label(other)}`,
@@ -1067,11 +1273,36 @@ export default class PullRequests extends View {
           row(`Post to #${pr.number}`, (cx) => this.post(page, cx), location(draft.anchor)),
           prose(draft.body),
         ];
+      case "review":
+        return this.reviewRows(page);
+      case "deliver":
+        return [
+          row("Cancel", (cx) => this.back(cx)),
+          row(
+            page.target ? `Send to ${page.target.name}` : `Post review on #${pr.number}`,
+            (cx) => this.deliver(page, cx),
+            `${page.drafts.length} local comment${page.drafts.length === 1 ? "" : "s"}`,
+          ),
+          ...(page.target
+            ? [
+                prose(`${page.target.name} · ${page.target.address} · ${page.target.cwd ?? "Current tab"}`),
+                prose("Ask this agent to address all comments. Drafts stay local."),
+              ]
+            : [
+                prose(
+                  `Publish one review on ${pr.url} at ${pr.headRefOid.slice(0, 7)}. Published drafts will be removed.`,
+                ),
+              ]),
+          ...page.drafts.flatMap((d) => [
+            { heading: location(d.anchor), id: `where:${d.id}` },
+            ...paragraphs(d.body, d.id),
+          ]),
+        ];
       case "agents":
         return [
           row("Cancel", (cx) => this.back(cx)),
           prose(
-            `Start in ${this.visit!.cwd} with ${page.drafts.length} local note(s). Drafts stay here. No checkout or GitHub post.`,
+            `Start in ${this.visit!.cwd} with ${page.drafts.length} local note${page.drafts.length === 1 ? "" : "s"}. Drafts stay here. No checkout or GitHub post.`,
           ),
           ...page.agents!.map((agent) =>
             row(
@@ -1101,6 +1332,13 @@ export default class PullRequests extends View {
           ? rows.find((r) => rowId(r) === clickedId)
           : page.selection.chosen(rows, index);
     if (!item) return;
+    if (page.kind === "diff" && page.visual !== undefined) {
+      if (item.anchor) {
+        page.at = index;
+        this.visual(page, "comment", cx);
+      }
+      return;
+    }
     if (this.typing) this.leaveInput(cx);
     this.nav.select();
     page.onBack = false;
@@ -1127,6 +1365,15 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
+    if (
+      page?.kind === "diff" &&
+      this.current(page) &&
+      (key === "visual" ||
+        key === "comment" ||
+        (page.visual !== undefined && !["left", "right", "previous-file", "next-file", "review"].includes(key)))
+    )
+      return this.visual(page, key, cx);
+    if (page && key === "review") return this.reviewPage(page, cx);
     if (key === "cancel" || key === "back") return this.back(cx);
     if (!page || !this.current(page)) return;
     if (page.kind === "diff" && (key === "previous-file" || key === "next-file"))
@@ -1287,6 +1534,8 @@ export default class PullRequests extends View {
     if (start === undefined) return;
     this.nav.select();
     page.onBack = false;
+    page.visual = undefined;
+    page.note = undefined;
     page.at = start + 1;
     page.top = start;
     this.reveal = true;
@@ -1341,6 +1590,14 @@ export default class PullRequests extends View {
     const size = Math.max(12, settings().font_size - 1);
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = this.nav.inside && !page.onBack ? page.at : -1;
+    const selection = page.visual === undefined ? null : visualLines(page.visual, page.at);
+    const notes = new Set(
+      this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
+        anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
+          ? [`${anchor.side}:${anchor.line}`]
+          : [],
+      ),
+    );
     const height = patchHeight();
     const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
     const max = this.panLimit(page);
@@ -1376,6 +1633,7 @@ export default class PullRequests extends View {
             .border_l(3)
             .border_color(current ? t.accent : (color ?? t.canvas))
             .when(current && !color, (el) => el.bg(`${t.accent}26`));
+          if (anchor && selection?.includes(index)) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
           if (!anchor) {
             const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
             return line
@@ -1415,7 +1673,10 @@ export default class PullRequests extends View {
                 .text_color(color ?? t.muted)
                 .child(sign),
             )
-            .child(h_flex().flex_1().min_w(0).overflow_hidden().child(code));
+            .child(h_flex().flex_1().min_w(0).overflow_hidden().child(code))
+            .when(notes.has(`LEFT:${oldLine}`) || notes.has(`RIGHT:${newLine}`), (el) =>
+              el.child(div().flex_none().text_size(10).text_color(VISUAL_ACCENT).child("Draft")),
+            );
         }),
     )
       .size_full()
@@ -1476,6 +1737,12 @@ export default class PullRequests extends View {
     if (visit?.key !== this.visit?.key) this.reset(visit);
     const t = theme(),
       page = this.page;
+    if (page?.kind === "diff" && !this.nav.inside) page.visual = undefined;
+    const reviewable =
+      page?.pr &&
+      !page.error &&
+      !page.loading &&
+      ["detail", "conversation", "diff", "files", "edit"].includes(page.kind);
     const rows = page ? this.rows(page) : [];
     const previous = page?.at;
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
@@ -1515,7 +1782,7 @@ export default class PullRequests extends View {
               this.nav.mark(
                 this.button(
                   "pr-back",
-                  `← ${backLabel(page!.parent!)}`,
+                  `← ${backLabel(previousPage(page!)!)}`,
                   (cx) => this.current(page) && this.back(cx),
                   t,
                 ).tooltip("Back · Esc or Backspace"),
@@ -1532,6 +1799,18 @@ export default class PullRequests extends View {
               .font_semibold()
               .when(page?.kind === "diff", (el) => el.text_ellipsis_middle().tooltip(page!.title!))
               .child(page?.title ?? "Pull requests"),
+          )
+          .when(!!reviewable, (el) =>
+            el.child(
+              this.button(
+                "pr-review",
+                `Review (${this.review!.drafts(page!.pr!.number).filter((d) => d.body.trim()).length})`,
+                (cx) => this.reviewPage(page!, cx),
+                t,
+              )
+                .text_color(t.accent)
+                .tooltip("Review local comments · r"),
+            ),
           )
           .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
             el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
@@ -1588,7 +1867,15 @@ export default class PullRequests extends View {
         div()
           .p(14)
           .text_color(t.muted)
-          .child(page.posting ? (page.kind === "confirm-action" ? "Updating GitHub…" : "Posting…") : "Loading…"),
+          .child(
+            !page.posting
+              ? "Loading…"
+              : page.kind === "confirm-action"
+                ? "Updating GitHub…"
+                : page.kind === "deliver" && page.target
+                  ? "Sending…"
+                  : "Posting…",
+          ),
       );
     if (page.error || page.note)
       root.child(
@@ -1638,8 +1925,49 @@ export default class PullRequests extends View {
       }
       this.reveal = false;
       root.child(diff ? this.patch(page, t) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
-      if (diff)
-        root.child(div().px(12).py(6).text_size(11).text_color(t.muted).child("i  Comment on line   ·   h / l  Pan"));
+      if (diff) {
+        const visual = page.visual !== undefined;
+        root.child(
+          h_flex()
+            .flex_none()
+            .px(10)
+            .h(28)
+            .items_center()
+            .text_size(11)
+            .gap(6)
+            .text_color(visual ? VISUAL_ACCENT : t.muted)
+            .when(visual, (el) =>
+              el.child(
+                div()
+                  .flex_none()
+                  .px(5)
+                  .py(2)
+                  .rounded(4)
+                  .font_semibold()
+                  .bg(VISUAL_ACCENT)
+                  .text_color(t.canvas)
+                  .child("VISUAL LINE"),
+              ),
+            )
+            .child(
+              div()
+                .min_w(0)
+                .flex_1()
+                .truncate()
+                .child(visual ? "j / k  Extend  ·  Esc  Cancel" : "Shift+V  Select  ·  h / l  Pan"),
+            )
+            .child(
+              this.button(
+                "pr-comment",
+                "C  Comment",
+                (cx) => {
+                  if (this.current(page)) this.visual(page, "comment", cx);
+                },
+                t,
+              ).text_color(visual ? VISUAL_ACCENT : t.accent),
+            ),
+        );
+      }
     }
     return this.nav.frame(root);
   }

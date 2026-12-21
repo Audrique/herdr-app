@@ -1,6 +1,6 @@
 import type { Storage } from "gpui-kit";
 import type { SpaceInfo, PaneInfo } from "herdr";
-import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack } from "../../types/pulls.js";
+import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack, PullRow } from "../../types/pulls.js";
 
 type Confirmed = Detail & { stack: GitHubStack };
 
@@ -202,10 +202,44 @@ export class Review {
   }
 
   remove(number: number, draft: Draft) {
+    this.removePublished(number, [draft]);
+  }
+
+  removePublished(number: number, published: Draft[]) {
+    const sent = new Map(published.map((d) => [d.id, d]));
     this.update(number, (item) => {
-      item.drafts = item.drafts?.filter((d) => d.id !== draft.id || d.body !== draft.body);
+      item.drafts = item.drafts?.filter((d) => !sameDraft(d, sent.get(d.id)));
     });
   }
+
+  checkNotes(number: number, reviewed: Draft[]) {
+    const current = this.drafts(number).filter((draft) => draft.body.trim());
+    if (current.length !== reviewed.length || reviewed.some((d, i) => !sameDraft(d, current[i])))
+      throw new Error("Local comments changed. Review them again.");
+  }
+}
+
+function sameDraft(a: Draft, b: Draft | undefined) {
+  return b && a.id === b.id && a.body === b.body && JSON.stringify(a.anchor) === JSON.stringify(b.anchor);
+}
+
+// Context rows have two coordinates. A selection containing deletions must
+// use the old ones, even when both ends are context. Thread cards are UI only.
+export function rangeAnchor(rows: PullRow[], from: number, to: number): Anchor {
+  const selected = rows.slice(from, to + 1).filter((r) => !r.threads);
+  const first = selected[0]?.anchor;
+  if (!first || selected.some((r) => !r.anchor || r.anchor.path !== first.path))
+    throw new Error("Select code in one hunk.");
+  const left = selected.some((r) => r.newLine == null);
+  const lines = selected.map((r) => (left ? r.oldLine : r.newLine));
+  const start = lines[0];
+  if (start == null || lines.some((line, i) => line !== start + i)) throw new Error("Select one side of the change.");
+  return {
+    ...first,
+    side: left ? "LEFT" : "RIGHT",
+    line: lines.at(-1)!,
+    ...(lines.length > 1 ? { startLine: start } : {}),
+  };
 }
 
 export function trackedBy(item: Tracking | undefined) {
@@ -219,14 +253,17 @@ export function trackedBy(item: Tracking | undefined) {
 }
 
 export function location(anchor: Anchor | null | undefined) {
-  return anchor ? `${anchor.path}:${anchor.line} (${anchor.side}, ${anchor.head.slice(0, 7)})` : "PR conversation";
+  if (!anchor) return "PR conversation";
+  const lines = anchor.startLine === undefined ? anchor.line : `${anchor.startLine}–${anchor.line}`;
+  return `${anchor.path}:${lines} (${anchor.side}, ${anchor.head.slice(0, 7)})`;
 }
 
 export function handoff(pr: Detail, drafts: Draft[]) {
   // No GitHub prose, patch text or third-party comments in the agent task.
   const notes = drafts.map((draft, i) => `${i + 1}. ${location(draft.anchor)}\n${draft.body}`);
+  const request = notes.length === 1 ? "Address this review comment" : `Address all ${notes.length} review comments`;
   return [
-    `Review my notes for ${pr.url} (head ${pr.headRefOid}). Verify the checkout and revision before making changes. Do not publish comments or push without asking.`,
+    `${request} for ${pr.url} (head ${pr.headRefOid}). Verify the checkout and revision before making changes. Report the resolution of each comment and tests run. Do not publish comments or push without asking.`,
     ...notes,
   ].join("\n\n");
 }

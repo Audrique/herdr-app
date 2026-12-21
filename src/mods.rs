@@ -1276,8 +1276,17 @@ fn read(
                         .and_then(|v| v.upgrade())
                         .or_else(|| views.get(id).and_then(|v| v.upgrade()));
                     if let Some(view) = view {
+                        let view = view.read(cx);
+                        // A temporary replacement is not the terminal named by this pane.
+                        if pane["terminal"].as_str() == Some(view.address.as_str())
+                            && let Some(bounds) = view.viewport()
+                        {
+                            pane["viewport"] = json!({
+                                "left": f32::from(bounds.left()), "top": f32::from(bounds.top()),
+                                "right": f32::from(bounds.right()), "bottom": f32::from(bounds.bottom()),
+                            });
+                        }
                         pane["scroll"] = view
-                            .read(cx)
                             .scroll_metrics()
                             .map(|m| m.json())
                             .unwrap_or(Value::Null);

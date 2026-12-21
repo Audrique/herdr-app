@@ -13634,6 +13634,56 @@ export default class Probe extends View {
     }
 
     #[test]
+    fn terminal_viewports_track_visible_splits() {
+        in_own_process("pane_viewports");
+    }
+
+    #[gpui::test]
+    fn pane_viewports(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("pane_viewports") {
+            return;
+        }
+        let (view, cx) = open_window(
+            cx,
+            "unused",
+            "",
+            json!({
+                "id": "main", "type": "block", "content": { "tab": "active" }
+            }),
+        );
+        let (left, right) = cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.model.add_space(
+                    "s1",
+                    "one",
+                    "",
+                    crate::model::Tab::new("a", "a", "pa", "t1"),
+                );
+                assert!(this.model.split("pa", crate::layout::Axis::Row, "pb", "t2"));
+                for addr in ["t1", "t2"] {
+                    this.live.insert(addr.into(), json!({"address": addr}));
+                }
+                this.sync(window, cx);
+                (this.terms["pa"].view.clone(), this.terms["pb"].view.clone())
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let a = left.read(cx).viewport().unwrap();
+            let b = right.read(cx).viewport().unwrap();
+            assert!(a.right() <= b.left());
+            view.update(cx, |this, cx| {
+                this.run("pane.zoom", json!({ "pane": "pa" }), window, cx);
+            });
+            window.draw(cx).clear(cx);
+            assert!(left.read(cx).viewport().unwrap().right() > a.right());
+            assert!(right.read(cx).viewport().is_none());
+        });
+    }
+
+    #[test]
     fn pane_background_tracks_the_drawable_alternate_screen() {
         in_own_process("pane_background");
     }

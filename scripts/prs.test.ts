@@ -1,4 +1,5 @@
 import { frontend } from "./frontend";
+import * as visual from "../defaults/shared/visual-lines.ts";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
@@ -214,6 +215,11 @@ function view(overrides = {}) {
     ...github,
     ...operations,
     ...diff,
+    ...visual,
+    recipient: () => null,
+    sendNotes: () => {
+      throw new Error("unexpected agent send");
+    },
     ...review,
     View: class {},
     checking: () => false,
@@ -252,7 +258,9 @@ function view(overrides = {}) {
 
 test("handoff only starts the chosen installed agent with local notes, never PR prose or keystrokes", () => {
   const { panel, actions, switchSession } = view();
-  const page = { pr, drafts: [draft, { body: "general" }], parent: {} };
+  const page = { pr, drafts: [draft, { id: "general", body: "general" }], parent: {} };
+  panel.review = new review.Review(store(), "s", repo);
+  for (const note of page.drafts) panel.review.save(pr.number, note);
   const agent = { run: ["example-agent", "--profile", "test"] };
   panel.page = page;
   panel.start(page, agent, { notify() {} });
@@ -1313,4 +1321,181 @@ test("hunk controls reveal the next group with its heading and never wrap into a
   expect(page.at).toBe(1);
   panel.stepHunk(page, -1, cx);
   expect(page.at).toBe(1);
+});
+
+test("Visual Line skips discussions, extends backwards, cancels and opens the local editor on C", () => {
+  const { panel, actions } = view();
+  const cx = { notify() {} };
+  const source = {
+    filename: "test.ts",
+    patch: "@@ -1,2 +1,5 @@\n before\n+one\n+two\n+three\n after\n@@ -12 +15 @@\n end",
+  };
+  panel.lines = { offset: () => ({ y: 0 }), viewport_size: () => ({ height: 120 }) };
+  panel.page = {
+    kind: "files",
+    files: [source],
+    parent: {
+      kind: "detail",
+      pr,
+      groups: [[{ path: source.filename, line: 3, side: "RIGHT", commit_id: pr.headRefOid }]],
+    },
+  };
+  panel.input = { set_value() {}, focus() {} };
+  panel.diff(pr, source, cx);
+  const page = panel.page;
+  page.at = 5;
+  for (const key of ["visual", "up", "up"]) panel.navigate(key, cx);
+  expect(page.at).toBe(2);
+  panel.navigate("cancel", cx);
+  expect(panel.page).toBe(page);
+  expect(page.visual).toBeUndefined();
+  for (const key of ["visual", "down", "down", "comment"]) panel.navigate(key, cx);
+  expect(panel.page).toMatchObject({
+    kind: "edit",
+    draft: { anchor: { path: "test.ts", side: "RIGHT", startLine: 2, line: 4 } },
+  });
+  expect(page.visual).toBeUndefined();
+  expect(actions).toEqual([]);
+  panel.back(cx);
+  expect(panel.page).toBe(page);
+  expect(page.at).toBe(5);
+  for (const key of ["visual", "last"]) panel.navigate(key, cx);
+  expect(page.at).toBe(6);
+  panel.navigate("cancel", cx);
+  panel.typing = true;
+  panel.navigate("visual", cx);
+  panel.navigate("comment", cx);
+  panel.navigate("review", cx);
+  expect(panel.page).toBe(page);
+  expect(page.visual).toBeUndefined();
+});
+
+test("review offers three explicit destinations, confirms exact agent and keeps notes after sending", async () => {
+  const target = { address: "t12", name: "Agent", pane: "p", status: "idle", cwd: "/checkout" };
+  const sent: unknown[][] = [];
+  const { panel, actions } = view({
+    recipient: () => target,
+    sendNotes: async (...args: unknown[]) => {
+      sent.push(args);
+    },
+  });
+  panel.sending = new Set();
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.save(pr.number, draft);
+  const general = { id: "general", body: "another note" };
+  panel.review.save(pr.number, general);
+  const tasks: Promise<void>[] = [];
+  const cx = {
+    notify() {},
+    spawn(fn: (cx: unknown) => Promise<void>) {
+      tasks.push(fn(cx));
+    },
+  };
+  Object.assign(panel.page, { kind: "detail", pr });
+  panel.navigate("review", cx);
+  const tray = panel.page;
+  const rows = panel.rows(tray);
+  expect(rows.map((item: { title: string }) => item.title)).toEqual(
+    expect.arrayContaining(["New agent…", "Send to Agent…", "Post to GitHub…"]),
+  );
+  rows.find((r: { title: string }) => r.title === "Send to Agent…").action(cx);
+  const page = panel.page;
+  expect(page.kind).toBe("deliver");
+  expect(panel.rows(page)[0].title).toBe("Cancel");
+  expect(sent).toHaveLength(0);
+  panel.deliver(page, cx);
+  panel.deliver(page, cx);
+  await Promise.all(tasks);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].slice(0, 2)).toEqual([target, review.handoff(pr, [draft, general])]);
+  expect(actions).toEqual([]);
+  expect(panel.review.drafts(pr.number)).toEqual([draft, general]);
+  expect(panel.page).toBe(tray);
+});
+
+test("GitHub batch retains all drafts on failure and newer edits on success", async () => {
+  for (const failed of [true, false]) {
+    const { panel } = view({ recipient: () => null });
+    panel.sending = new Set();
+    panel.review = new review.Review(store(), "s", repo);
+    panel.review.save(pr.number, draft);
+    const tasks: Promise<void>[] = [];
+    const cx = {
+      notify() {},
+      spawn(fn: (cx: unknown) => Promise<void>) {
+        tasks.push(fn(cx));
+      },
+    };
+    Object.assign(panel.page, { kind: "detail", pr });
+    panel.navigate("review", cx);
+    const tray = panel.page;
+    const rows = panel.rows(tray);
+    expect(rows.find((r: { title: string }) => r.title === "Agent beside this review").action).toBeNull();
+    rows.find((r: { title: string }) => r.title === "Post to GitHub…").action(cx);
+    const page = panel.page;
+    const pending = Promise.withResolvers<void>();
+    panel.client = () => ({ postReview: () => pending.promise });
+    panel.deliver(page, cx);
+    panel.deliver(page, cx);
+    expect(tasks).toHaveLength(1);
+    if (failed) pending.reject(new Error("network"));
+    else {
+      panel.review.save(pr.number, { ...draft, body: "edited" });
+      pending.resolve();
+    }
+    await Promise.all(tasks);
+    if (failed) expect(page.error).toContain("network");
+    else expect(panel.page).toBe(tray);
+    expect(panel.review.drafts(pr.number)).toEqual([failed ? draft : { ...draft, body: "edited" }]);
+  }
+});
+
+test("Show in diff and repeated Review shortcuts return to the same tray without nesting pages", async () => {
+  const { panel } = view({ recipient: () => null });
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.save(pr.number, draft);
+  panel.lines = { offset: () => ({ y: 0 }) };
+  const tasks: Promise<void>[] = [];
+  const cx = {
+    notify() {},
+    spawn(fn: (cx: unknown) => Promise<void>) {
+      tasks.push(fn(cx));
+    },
+  };
+  const overview = panel.page;
+  Object.assign(overview, { kind: "detail", pr });
+  panel.navigate("review", cx);
+  const tray = panel.page;
+  panel.client = () => ({ files: async () => [file] });
+  for (const key of ["back", "review", "cancel"]) {
+    panel
+      .rows(tray)
+      .find((r: { title: string }) => r.title === "Show in diff")
+      .action(cx);
+    await Promise.all(tasks);
+    expect(panel.page.kind).toBe("diff");
+    expect(panel.page.rows[panel.page.at].oldLine).toBe(anchor.line);
+    panel.navigate(key, cx);
+    expect(panel.page).toBe(tray);
+  }
+  panel.back(cx);
+  expect(panel.page).toBe(overview);
+});
+
+test("older draft coordinates block the Overview shortcut and the review destinations", () => {
+  const { panel, actions } = view();
+  panel.review = new review.Review(store(), "s", repo);
+  const stale = { ...draft, anchor: { ...anchor, head: "old" } };
+  panel.review.save(pr.number, stale);
+  const cx = { notify() {} };
+  Object.assign(panel.page, { kind: "detail", pr });
+  const titles = () => panel.rows(panel.page).map((r: { title: string }) => r.title);
+  expect(titles()).not.toContain("Send 1 to a new agent…");
+  panel.navigate("review", cx);
+  expect(titles()).not.toContain("Post to GitHub…");
+  expect(titles()).not.toContain("New agent…");
+  panel.page = { kind: "agents", pr, drafts: [stale] };
+  panel.start(panel.page, { run: ["agent"] }, cx);
+  expect(actions).toHaveLength(0);
+  expect(panel.page.error).toContain("outdated");
 });
