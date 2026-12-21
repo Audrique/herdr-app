@@ -194,7 +194,8 @@ export function detail(root: string, path: string) {
 
 export function prepare(root: string, run: RunInfo) {
   const dest = briefPath(run.taskId, run.id, run.started);
-  const dir = taskFolder(root, run.taskId, true)!;
+  const dir = taskFolder(root, run.taskId, true);
+  if (!dir) throw Error("The Brief destination disappeared.");
   accessSync(dir, constants.W_OK);
   const entries = paths(root, run.taskId);
   if (entries.some((f) => namePattern.exec(f.name)?.[2] === run.id) || stat(join(root, dest)))

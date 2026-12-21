@@ -28,6 +28,14 @@ function amount(m: Measure, n = m.value) {
   return sign + value + (m.unit === "count" ? "" : m.unit === "%" ? "%" : " " + m.unit);
 }
 
+// The reader subtracts two observations. A move from 60% to 72% is
+// 12 percentage points, even though the relative change is 20%.
+function difference(m: Measure, delta: number) {
+  const points = Math.abs(delta) === 1 ? "percentage point" : "percentage points";
+  const unit = m.unit === "%" || m.unit === "percent" ? points : m.unit;
+  return (delta > 0 ? "+" : "") + amount({ ...m, unit }, delta);
+}
+
 function measurement(t: Theme, m: Measure, delta?: number) {
   const heading = h_flex()
     .flex_wrap()
@@ -50,7 +58,7 @@ function measurement(t: Theme, m: Measure, delta?: number) {
         .py(3)
         .text_size(12)
         .text_color(t.accent)
-        .child((delta > 0 ? "+" : "") + amount(m, delta) + " since last run"),
+        .child(difference(m, delta) + " vs prior Brief"),
     );
   return v_flex().bg(t.popover).border_1().border_color(t.border).rounded(8).p(12).gap(4).child(heading).child(value);
 }
@@ -80,7 +88,7 @@ export function briefRows(b: Brief) {
   ];
   const section = (id: string, title: string, text: string) => {
     const parts = text.match(/[\s\S]{1,360}(?:\s|$)|[\s\S]{1,360}/gu) ?? [];
-    parts.forEach((part, i) =>
+    for (const [i, part] of parts.entries()) {
       rows.push({
         id: id + "-" + i,
         draw: (t: Theme) =>
@@ -94,8 +102,8 @@ export function briefRows(b: Brief) {
                 .when(id === "conclusion", (el) => el.font_medium().text_size(17))
                 .child(part.trim()),
             ),
-      }),
-    );
+      });
+    }
   };
   section("conclusion", "Conclusion", b.conclusion);
   const metric = b.metric;
@@ -142,7 +150,7 @@ export function briefRows(b: Brief) {
   } else {
     // A wide table would squeeze every column in the side panel.
     rows.push({ id: "evidence", draw: (t: Theme) => label(t, "Evidence") });
-    data.rows.forEach((cells, i) =>
+    for (const [i, cells] of data.rows.entries()) {
       rows.push({
         id: "evidence-" + i,
         draw: (t: Theme) =>
@@ -159,8 +167,8 @@ export function briefRows(b: Brief) {
                   .child(div().flex_1().min_w(0).font_medium().child(cell)),
               ),
             ),
-      }),
-    );
+      });
+    }
   }
   section("next", "Next check", b.next);
   rows.push({ id: "source", draw: (t: Theme) => div().text_color(t.muted).text_size(11).child(b.path) });

@@ -608,7 +608,9 @@ file under `scheduled/<task-id>/<UTC-start>--<run-id>.md` in the checkout.
 Use UTF-8 and keep each file within 64 KiB. Evidence can be text or a small
 pipe table. A numeric result can include a metric, value, unit and optional
 target. Desktop compares it only with the referenced earlier Brief for the
-same task, metric and unit. Treat previous results as observations.
+same task, metric and unit. The change is the current value minus the
+previous value. A rise from 60% to 72% shows as +12 percentage points.
+Treat previous results as observations.
 An incomplete answer leaves the task marked **Brief unavailable**. Open
 **Output** for the reason. The archive skips invalid files without deleting them.
 

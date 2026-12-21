@@ -730,6 +730,17 @@ function panel(host: object) {
   return view;
 }
 
+test("Brief comparisons show absolute differences, including percentage points for rates", () => {
+  const { amount, difference } = load("shared/automations/brief-view.ts", {}, "amount, difference");
+  const rate = { label: "Coverage", unit: "%", value: 72 };
+  expect(amount(rate)).toBe("72%");
+  expect(difference(rate, 72 - 60)).toBe("+12 percentage points");
+  expect(difference(rate, -1)).toBe("−1 percentage point");
+  expect(difference({ ...rate, unit: "percent" }, 0)).toBe("0 percentage points");
+  expect(difference({ label: "Fare", unit: "EUR", value: 136 }, -32)).toBe("−€32");
+  expect(difference({ label: "Incidents", unit: "count", value: 5 }, 2)).toBe("+2");
+});
+
 test("the archive is idle on selection, watches only while shown and follows the selected path across refreshes", async () => {
   const calls: object[] = [];
   let items = [{ path: "old.md" }];
@@ -771,7 +782,8 @@ test("the archive is idle on selection, watches only while shown and follows the
     },
   };
   view.id = "artifacts";
-  const p = (view.page = view.home());
+  const p = view.home();
+  view.page = p;
   const paint = () => {
     const rows = view.rows(view.page);
     view.page.at = view.page.selection.reconcile(rows, view.page.at, (r: { id: string }) => r.id);

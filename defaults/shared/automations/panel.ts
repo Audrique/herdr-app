@@ -835,8 +835,9 @@ export class Panel extends View {
       );
     if (p.kind === "archive" && !p.error && (p.dirty || p.loading || p.data)) {
       const d = p.data;
-      const count =
-        d && d.total ? "  ·  " + (d.offset + 1) + "–" + (d.offset + d.items.length + d.skipped) + " of " + d.total : "";
+      const count = d?.total
+        ? "  ·  " + (d.offset + 1) + "–" + (d.offset + d.items.length + d.skipped) + " of " + d.total
+        : "";
       root.child(
         div()
           .px(14)

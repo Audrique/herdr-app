@@ -236,14 +236,13 @@ export class Runner {
   async tick(rule: Rule, now: number, clock = () => now) {
     let r: Rule | null | undefined = rule;
     if (r.active) r = await this.reconcile(r, now);
-    if (!r?.enabled || !ready(this.host)) return;
+    if (!r?.enabled || !ready(this.host) || (this.poll.get(r.revision) ?? 0) > now) return;
     if (r.trigger.kind !== "pr") {
-      if (this.poll.get(r.revision)! > now) return;
       const { due } = schedule(r.trigger, r.since, r.last, now);
       if (due !== null) await this.launch(r, due, now, clock);
       return;
     }
-    if (r.active || this.poll.get(r.revision)! > now || !session(this.host, r.trigger)) return;
+    if (r.active || !session(this.host, r.trigger)) return;
     this.poll.set(r.revision, now + 60000);
     try {
       const number = await opened(this.host, r as Watch);
