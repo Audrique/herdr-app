@@ -100,6 +100,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   }
   const api = <T>(path: string, ...args: string[]) =>
     gh<T>(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
+  // Use one REST version for stack membership, creation and merge checks.
+  const pullApi = <T>(path: string, ...args: string[]) =>
+    api<T>(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args);
   async function openPulls() {
     const [owner, name] = repo.split("/");
     const pulls = new Map<number, Detail>();
@@ -131,7 +134,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   // REST also supplies native stack membership and merged state.
   async function pull(number: number) {
     if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
-    const data = await api<PullResponse>(`pulls/${number}`);
+    const data = await pullApi<PullResponse>(`pulls/${number}`);
     const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
     return {
       ...pr,
@@ -165,6 +168,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       throw new Error("The diff changed. Refresh and review it again.");
   }
   return {
+    pullApi,
     openPulls,
     pull,
     async activity(pr: Detail) {

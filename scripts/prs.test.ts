@@ -1,5 +1,6 @@
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
+import * as operations from "../defaults/mods/prs/actions.ts";
 import * as github from "../defaults/mods/prs/github.ts";
 import * as review from "../defaults/mods/prs/review.ts";
 
@@ -210,6 +211,7 @@ function view(overrides = {}) {
   const actions: unknown[] = [];
   const bindings = {
     ...github,
+    ...operations,
     ...review,
     View: class {},
     checking: () => false,
@@ -1011,4 +1013,187 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   const ids = panel.rows(list).map((r: { id: string }) => r.id);
   expect(ids.slice(0, 5)).toEqual(["session", "pr:10", "pr:12", "repository", "pr:11"]);
   expect(panel.review.drafts(11)).toEqual([draft]);
+});
+
+function actionPanel(response: (args: string[]) => object) {
+  const calls: string[][] = [];
+  const { panel, switchSession } = view({
+    exec: async (cmd: string, args: string[]) => {
+      expect(cmd).toBe("gh");
+      expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
+      calls.push(args);
+      return result(response(args));
+    },
+  });
+  const { cx, done } = tasks();
+  let refreshed: string | undefined;
+  panel.refresh = (_cx, _automatic, note) => {
+    refreshed = note;
+  };
+  panel.sending = new Set();
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([10, 11, 12]);
+  panel.pulls = stackMembers;
+  panel.page.kind = "list";
+  function pick(title: string) {
+    const page = panel.page;
+    const rows = panel.rows(page);
+    const at = rows.findIndex((row) => row.title === title);
+    expect(at).toBeGreaterThanOrEqual(0);
+    page.at = page.selection.reconcile(rows, at, (row) => row.id);
+    panel.navigate("pick", cx);
+  }
+  return { calls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };
+}
+
+test("Overview requires method and confirmation, pins the head and preserves drafts on merge", async () => {
+  const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) =>
+    args.includes("PUT") ? { merged: true } : rest(middle),
+  );
+  panel.review.save(11, draft);
+  const page = panel.page;
+  page.kind = "detail";
+  for (const change of [{ isDraft: true }, { state: "MERGED" }, { state: "CLOSED" }]) {
+    page.pr = { ...middle, ...change };
+    expect(panel.rows(page).some((row) => row.title === "Merge pull request…")).toBeFalse();
+  }
+  page.pr = middle;
+  pick("Merge pull request…");
+  pick("Squash and merge…");
+  expect(panel.page.at).toBe(0);
+  expect(panel.rows(panel.page)[0].title).toBe("Cancel");
+  expect(panel.rows(panel.page)[2].text).toContain("topic (b) → parent");
+  pick("Cancel");
+  pick("Squash and merge…");
+  expect(calls).toHaveLength(0);
+  pick("Merge #11");
+  panel.publish(panel.page, cx);
+  await done();
+  expect(calls.map((args) => args.slice(3))).toEqual([
+    [`repos/${repo}/pulls/11`, "-H", "X-GitHub-Api-Version: 2026-03-10"],
+    [
+      `repos/${repo}/pulls/11/merge`,
+      "-H",
+      "X-GitHub-Api-Version: 2026-03-10",
+      "--method",
+      "PUT",
+      "-f",
+      "sha=b",
+      "-f",
+      "merge_method=squash",
+    ],
+  ]);
+  expect(refreshed()).toContain("Merged #11 into parent");
+  expect(panel.review.drafts(11)).toEqual([draft]);
+});
+
+test("creating a suggested GitHub stack confirms every layer bottom to top including drafts", async () => {
+  const { panel, calls, pick, done, refreshed } = actionPanel((args) => {
+    if (args.includes("POST")) return { number: 41 };
+    const layer = stackMembers.find((pr) => args[3].endsWith(`/${pr.number}`));
+    return { ...rest(layer), draft: layer.isDraft };
+  });
+  pick("Preview stack");
+  pick("Create stack on GitHub…");
+  expect(calls).toHaveLength(0);
+  const rows = panel.rows(panel.page);
+  expect(rows.slice(2, 5).map((r) => r.text.split(" ")[0])).toEqual(["#10", "#11", "#12"]);
+  pick("Create stack on GitHub");
+  await done();
+  expect(calls.slice(0, 3).map((args) => args[3])).toEqual([10, 11, 12].map((n) => `repos/${repo}/pulls/${n}`));
+  expect(calls[3].slice(3)).toEqual([
+    `repos/${repo}/stacks`,
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--method",
+    "POST",
+    "-F",
+    "pull_requests[]=10",
+    "-F",
+    "pull_requests[]=11",
+    "-F",
+    "pull_requests[]=12",
+  ]);
+  expect(refreshed()).toContain("Created GitHub stack #41");
+});
+
+test("a stale or hidden confirmation can't merge or create a stack under a changed session", async () => {
+  for (const change of ["head", "retarget", "stack", "draft", "session", "unlink"]) {
+    const { panel, calls, pick, done, switchSession, refreshed } = actionPanel(() => {
+      const current = rest(foundation);
+      if (change === "head") current.head.sha = "new";
+      if (change === "retarget") current.base.ref = "other";
+      if (change === "stack") return { ...current, stack: { number: 8 } };
+      if (change === "draft") return { ...current, draft: true };
+      if (change === "session") switchSession();
+      if (change === "unlink")
+        panel.review.update(12, (entry) => {
+          entry.reason = "Hidden";
+        });
+      return current;
+    });
+    if (change === "unlink" || change === "session") {
+      pick("Preview stack");
+      pick("Create stack on GitHub…");
+      pick("Create stack on GitHub");
+    } else {
+      Object.assign(panel.page, { kind: "detail", pr: foundation });
+      pick("Merge pull request…");
+      pick("Rebase and merge…");
+      pick("Merge #10");
+    }
+    await done();
+    expect(calls).toHaveLength(1);
+    expect(refreshed()).toBeUndefined();
+    if (change !== "session") expect(panel.page.error).toContain("changed");
+  }
+});
+
+test("native stack merges require every lower layer, show the full impact and poll the accepted request only", async () => {
+  const stack = { number: 34, size: 2, base: { ref: "master" } };
+  const lower = { ...foundation, stack: { ...stack, position: 1 } };
+  const upper = { ...middle, stack: { ...stack, position: 2 } };
+  const uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
+  const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) => {
+    if (args.includes("PUT")) return { status: "pending", details: { uuid } };
+    if (args[3].endsWith(uuid)) return { status: "enqueued" };
+    const pr = args[3].endsWith("/10") ? lower : upper;
+    return { ...rest(pr), stack: pr.stack };
+  });
+  cx.sleep = async () => {};
+  Object.assign(panel.page, { kind: "detail", pr: upper });
+  for (const members of [[upper], [upper, { ...lower, isDraft: true }]]) {
+    panel.pulls = members;
+    expect(panel.rows(panel.page).some((r) => r.title === "Merge pull request…")).toBeFalse();
+  }
+  panel.pulls = [upper, lower];
+  pick("Merge pull request…");
+  pick("Add to merge queue…");
+  expect(panel.rows(panel.page)[1].text).toContain("every open lower layer");
+  pick("Queue 2 PRs");
+  await done();
+  expect(calls.map((args) => args[3])).toEqual([
+    `repos/${repo}/pulls/10`,
+    `repos/${repo}/pulls/11`,
+    `repos/${repo}/pulls/11/merge-async`,
+    `repos/${repo}/pulls/11/merge-async/${uuid}`,
+  ]);
+  expect(calls[2].slice(-6)).toEqual(["--method", "PUT", "-f", "sha=b", "-f", "merge_action=merge_queue"]);
+  expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
+  expect(refreshed()).toContain("is in the merge queue");
+});
+
+test("a refused merge stays on the error page and cannot be retried by a late activation", async () => {
+  const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) =>
+    args.includes("PUT") ? { merged: false, message: "Required review missing" } : rest(foundation),
+  );
+  Object.assign(panel.page, { kind: "detail", pr: foundation });
+  pick("Merge pull request…");
+  pick("Create a merge commit…");
+  pick("Merge #10");
+  await done();
+  expect(panel.page.error).toContain("Required review missing");
+  panel.publish(panel.page, cx);
+  expect(calls).toHaveLength(2);
+  expect(refreshed()).toBeUndefined();
 });

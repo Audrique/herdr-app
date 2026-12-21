@@ -55,6 +55,11 @@ including after the session closes. Opening the utility queries GitHub.com
 via the local `gh` account. The visible list refreshes on reports, when work
 finishes and every 30 seconds. Branch matches can link PRs opened by other
 people. These reads never send local drafts.
+Creating a GitHub stack or merging requires a separate confirmation and
+uses the same local `gh` account. Check every PR listed. GitHub also merges
+all open lower layers of a native stack. Herdr checks each revision before
+submitting and pins the target head SHA for merges. GitHub can continue a
+submitted request after you close the utility.
 Posting passes a comment to `gh`; handing off passes the notes to the chosen
 agent. Both use process arguments, so avoid secrets. Optional PR report
 labels contain URLs visible to other clients of the same Core.
