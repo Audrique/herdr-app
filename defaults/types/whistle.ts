@@ -62,6 +62,7 @@ export interface ConfigFile {
 }
 export interface Config {
   bindings: ClientKeys;
+  utilityShortcuts?: Record<string, string>;
   enabled: boolean;
   sig: string;
   map: Bindings;

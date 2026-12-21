@@ -144,8 +144,8 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
-import { actionFor, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
-import { guide, guideKeys, navigationKeys, spaceHeader } from "./guide.js";
+import { actionFor, type ClientKeys, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
+import { guide, guideKeys, navigationKeys, spaceHeader, utilityShortcuts } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -262,8 +262,6 @@ function paneMove(model: Model, world: World, direction: string): Step {
   ]);
 }
 
-const RESIZE_DIRECTIONS: Record<string, string> = { h: "left", j: "down", k: "up", l: "right" };
-
 // Only synchronous keys get geometry. Ticks and explicit key-* bindings
 // still have the native snapshot of the active tab and selected pane.
 function selectedPane(world: World) {
@@ -309,15 +307,14 @@ function resizeKey(model: Model & { config: Config }, world: World, key: string)
   if (model.config.own[key] === "type")
     return requestInput(model, world, fieldAt(world.layout, model.field, model.recent, world.shared));
   const done = { model, effects: [], handled: true };
-  if (!Object.hasOwn(RESIZE_DIRECTIONS, key)) return done;
+  const direction = actionFor(model.config.bindings.resize, key);
+  if (!direction) return done;
   const target = resizeTarget(model, world);
   const resize = model.resize!;
   if (target?.kind === "pane")
-    return held(model, world, [
-      { run: "pane.resize", args: { pane: target.id, direction: RESIZE_DIRECTIONS[key], px: resize.px } },
-    ]);
-  if (target?.kind !== "sidebar" || (key !== "h" && key !== "l")) return done;
-  const width = target.width + (key === "h" ? -resize.px : resize.px);
+    return held(model, world, [{ run: "pane.resize", args: { pane: target.id, direction, px: resize.px } }]);
+  if (target?.kind !== "sidebar" || (direction !== "left" && direction !== "right")) return done;
+  const width = target.width + (direction === "left" ? -resize.px : resize.px);
   const px = Math.max(target.min ?? 0, Math.min(target.max ?? Infinity, width));
   return px === target.width ? done : held(model, world, [{ run: "layout.resize", args: { id: target.id, px } }]);
 }
@@ -345,7 +342,12 @@ const problemId = (p: Problem) => JSON.stringify([p.source, p.detail]);
 
 // Only shipped mappings lose their implicit TYPE tails. A person's mapping
 // can still request an explicit mode change.
-function stickyDefaults(defaults: UserConfig, axis: string | null, tools: ReturnType<typeof availableUtilities>) {
+function stickyDefaults(
+  defaults: UserConfig,
+  axis: string | null,
+  tools: ReturnType<typeof availableUtilities>,
+  keys: ClientKeys,
+) {
   const map = (entries: Record<string, unknown>): Record<string, unknown> =>
     Object.fromEntries(
       Object.entries(entries).map(([key, binding]) => [
@@ -362,34 +364,51 @@ function stickyDefaults(defaults: UserConfig, axis: string | null, tools: Return
   // layout or help shortcuts from the opt-in profile. Layout and user mappings
   // still compose above these defaults, including overrides for punctuation.
   const shipped = map(defaults.map);
-  const bindings: Record<string, unknown> = {
-    ":": ["Go to tab or space", "mod.open:picker"],
-    t: ["Focus Tabs", "whistle.focus:tabs"],
-    p: ["Focus Panes", "whistle.focus:main"],
+  const bindings: Record<string, unknown> = {};
+  const bind = (action: keyof ClientKeys["normal"], value: unknown) => {
+    if (value) for (const key of keys.normal[action]) bindings[key] = value;
   };
-  for (const key of ["a", "A", "s", "S", "ctrl-u", "ctrl-d", "g", "G"]) {
-    if (shipped[key]) bindings[key] = shipped[key];
-  }
-  if (isGroup(shipped.t)) bindings.T = shipped.t;
-  if (isGroup(shipped.w)) bindings.P = shipped.w;
+  bind("picker", ["Go to tab or space", "mod.open:picker"]);
+  bind("focus-tabs", ["Focus Tabs", "whistle.focus:tabs"]);
+  bind("focus-panes", ["Focus Panes", "whistle.focus:main"]);
+  bind("focus-agents", shipped.a);
+  bind("focus-spaces", shipped.s);
+  bind("focus-utilities", ["Focus Utilities", "whistle.field:utilities"]);
+  bind("page-up", shipped["ctrl-u"]);
+  bind("page-down", shipped["ctrl-d"]);
+  bind("resize", ["Resize divider", "whistle.resize:24"]);
   if (axis) {
     const first = ["First item", "whistle.first"];
     const last = ["Last item", "whistle.last"];
-    bindings.g = { name: "Go to", map: { g: first } };
-    bindings.G = last;
+    for (const key of keys.normal.first) bindings[key] = { name: "Go to", map: { [key]: first } };
+    bind("last", last);
     if (axis === "horizontal") {
-      bindings["0"] = bindings["^"] = first;
-      bindings["$"] = last;
+      bind("row-start", first);
+      bind("row-end", last);
     }
+  } else {
+    bind("first", shipped.g);
+    bind("last", shipped.G);
   }
-  bindings.r = ["Resize divider", "whistle.resize:24"];
-  bindings.u = ["Focus Utilities", "whistle.field:utilities"];
-  if (tools.length)
-    bindings.U = {
-      name: "Utilities",
-      map: Object.fromEntries(tools.map(({ id, key, title }) => [key, [title, `sheet-tabs.utility-${id}`]])),
-    };
-  return { ...defaults, map: bindings };
+  // Existing menus keep their commands, labels and arguments. Only the
+  // strokes move. The managed layout promotes t and w to the T and P menus.
+  const groups = { spaces: shipped.S, tabs: shipped.t, panes: shipped.w, agents: shipped.A };
+  for (const section of Object.keys(groups) as (keyof typeof groups)[]) {
+    const group = groups[section];
+    if (!isGroup(group)) continue;
+    const items: Record<string, unknown> = {};
+    const originals: Record<string, string[]> = defaultKeys[section];
+    for (const [action, aliases] of Object.entries(keys[section])) {
+      const item = group.map[originals[action][0]];
+      if (item) for (const key of aliases) items[key] = item;
+    }
+    if (Object.keys(items).length) bind(`menu-${section}`, { ...group, map: items });
+  }
+  const available = tools.flatMap(({ id, title }) =>
+    keys.utilities[id].map((key) => [key, [title, `sheet-tabs.utility-${id}`]]),
+  );
+  if (available.length) bind("menu-utilities", { name: "Utilities", map: Object.fromEntries(available) });
+  return { ...defaults, keys: keys === defaultKeys ? defaults.keys : keys.movement, map: bindings };
 }
 
 // The model with its config brought in line with the world: the files (each run on its last
@@ -453,9 +472,10 @@ function configured(model: Model, world: World) {
   const userGood = user.missing ? null : user.good;
   const chosen = blockSettings(props, userGood?.json);
   const shipped = defaults.good?.json ?? SAFETY;
+  const keys = bindings.good?.keys ?? defaultKeys;
   const composed = compose(
     [
-      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, tools) : shipped) },
+      { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, tools, keys) : shipped) },
       { source: MODS, offers },
       { source: LAYOUT, map: props.mappings, keys: props.keys, mods: props.mods },
       { source: USER, ...(userGood?.json ?? {}) },
@@ -483,7 +503,10 @@ function configured(model: Model, world: World) {
     ...withEvents,
     files: { defaults: defaults.good, user: userGood, bindings: bindings.good },
     config: {
-      bindings: bindings.good?.keys ?? defaultKeys,
+      bindings: keys,
+      utilityShortcuts: world.sticky
+        ? utilityShortcuts({ map: composed.map, bindings: keys, own: composed.own })
+        : undefined,
       sig,
       map: composed.map,
       keys: composed.keys,
@@ -1094,12 +1117,13 @@ function fieldsChecked(model: Model, world: World) {
 // never whatever happens to be focused on the second stroke.
 function menuTarget(prefix: string, field: Field | null, world: World): Target | null {
   const space = world.focused?.space;
-  if (prefix === "U") return { kind: "utilities", space };
+  if (prefix === "menu-utilities") return { kind: "utilities", space };
   const target = actionTarget(field, world);
-  if (prefix === "S" && field?.block !== "spaces") return { kind: "workspace", space, project: world.project };
-  if (prefix === "P" && field?.kind !== TERMINAL) return { kind: "pane", id: selectedPane(world)?.pane };
-  if (prefix === "T" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab, space };
-  if (prefix === "A") return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
+  if (prefix === "menu-spaces" && field?.block !== "spaces")
+    return { kind: "workspace", space, project: world.project };
+  if (prefix === "menu-panes" && field?.kind !== TERMINAL) return { kind: "pane", id: selectedPane(world)?.pane };
+  if (prefix === "menu-tabs" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab, space };
+  if (prefix === "menu-agents") return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
   return target;
 }
 
@@ -1192,9 +1216,8 @@ function key(model: Model, world: World, name: string): Step {
   if (
     world.sticky &&
     !ready.visual &&
-    name === "i" &&
-    ready.config.own.i === "type" &&
-    !groupAt(ready.config.map, ready.sequence)?.map?.i
+    ready.config.own[name] === "type" &&
+    !groupAt(ready.config.map, ready.sequence)?.map?.[name]
   ) {
     return requestInput(ready, world, field);
   }
@@ -1221,7 +1244,11 @@ function key(model: Model, world: World, name: string): Step {
     }
     // Let the regular gg / G mappings reach jumpToEdge. Other Normal
     // operations must never fall through to a single row behind the range.
-    if (sequence?.[0] !== "g" && act?.run?.run !== "whistle.first" && act?.run?.run !== "whistle.last")
+    if (
+      !(sequence && ready.config.bindings.normal.first.includes(sequence[0])) &&
+      act?.run?.run !== "whistle.first" &&
+      act?.run?.run !== "whistle.last"
+    )
       return held(sequenceEnd(ready, ENDED_BY.left), world, []);
   }
   // Configured bindings, keynav declarations and group sequences win.
@@ -1268,14 +1295,14 @@ function key(model: Model, world: World, name: string): Step {
   else m = { ...m, sequence };
   if (!ready.sequence?.length && sequence?.length) {
     m = raised(m, sequenceStarted(sequence, groupAt(ready.config.map, sequence)?.name ?? null));
-    if (world.sticky && ["S", "T", "P", "A", "U"].includes(name))
-      m = { ...m, menuTarget: menuTarget(name, field, world) };
+    const menu = actionFor(ready.config.bindings.normal, name);
+    if (world.sticky && menu?.startsWith("menu-")) m = { ...m, menuTarget: menuTarget(menu, field, world) };
   }
   if (!act) return { model: m, effects: [], handled: false };
   if (act.declared !== undefined) return toField(m, world, field!, `key-${act.declared}`);
   if (act.run?.source === DEFAULTS && ready.menuTarget) return menuAction(m, world, ready.menuTarget, act.run);
   if (world.sticky && act.run?.source === DEFAULTS && act.run.run === "terminal.scroll") {
-    if (field?.utility) return toField(m, world, field, name === "ctrl-u" ? "page-up" : "page-down");
+    if (field?.utility) return toField(m, world, field, Number(act.run.args?.pages) < 0 ? "page-up" : "page-down");
     if (field?.kind !== TERMINAL) return held(m, world, []);
   }
   if (act.run) return runMapping(m, world, act.run);
@@ -1479,12 +1506,15 @@ export function state(model: Model, world: World): WhistleState {
     v: 1,
     mode,
     enabled,
-    ...(world.sticky ? { sticky: true } : {}),
+    ...(world.sticky ? { sticky: true, utilityShortcuts: enabled && !why ? model.config?.utilityShortcuts : {} } : {}),
     ...(shortcut ? { shortcuts: true, shortcutLabel: keyLabel(shortcut) } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
     ...(header ? { spaceHint: header.hint } : {}),
-    ...(world.sticky && model.config && (f?.block === "spaces" || f?.block === "prs")
+    ...(world.sticky &&
+    model.config &&
+    f &&
+    (f.block === "spaces" || f.block === "prs" || f.kind === PANEL || f.utility || resize)
       ? { navigation: navigationKeys(model.config, f, world) }
       : {}),
     ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),
@@ -1594,7 +1624,13 @@ function publishKeynav(out: Step, world: World): Step {
 }
 
 function running(model: Model, input: Input, world: World): Step {
+  const previous = model.files.bindings;
   model = configured(model, world);
+  // A second stroke from the old menu must never reach a new action.
+  if (model.sequence && model.files.bindings !== previous) {
+    model = sequenceEnd(model, ENDED_BY.left);
+    if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+  }
   if (
     model.utilityInput &&
     (!world.sticky ||

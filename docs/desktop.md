@@ -291,8 +291,32 @@ mappings, explicit unbinds and keys declared by a view still take precedence.
 
 | Section | Actions |
 | --- | --- |
+| `movement` | `field-left`, `field-down`, `field-up`, `field-right`, `left`, `down`, `up`, `right`, `pick`, `type`, `cancel` |
+| `normal` | `picker`, `focus-spaces`, `focus-agents`, `focus-tabs`, `focus-panes`, `focus-utilities` and the same five names with `menu-` in place of `focus-` |
+| `normal` | `first`, `last`, `row-start`, `row-end`, `page-up`, `page-down`, `resize` |
+| `resize` | `left`, `down`, `up`, `right` |
+| `spaces` | `create`, `edit`, `rename-session`, `remove` |
+| `agents`, `tabs` | `create`, `close`, `rename` for each menu |
+| `panes` | `split-right`, `split-down`, `close`, `rename`, `zoom`, `swap-left`, `swap-down`, `swap-up`, `swap-right` |
+| `utilities` | `prs`, `tasks`, `automations`, `artifacts`, `browser` |
 | `actions` | `guide`, `create`, `close`, `rename`, `edit`, `visual`, `skip`, `fold`, `expand` |
 | `review` | `previous-file`, `next-file`, `previous-hunk`, `next-hunk`, `browse-files`, `comment`, `review`, `merge-options`, `back` |
+
+To replace **U p** with **Y q**, change the prefix in `normal` and the
+second key in `utilities`. This example also changes **gg** to **bb** in
+lists. In a terminal, **b** alone scrolls to the top.
+
+```json
+{
+  "normal": { "menu-utilities": ["Y"], "first": ["b"] },
+  "utilities": { "prs": ["q"] }
+}
+```
+
+Keep at least one key for `movement.type` to get back to typing. Use
+distinct shortcuts in the same context. A menu can reuse a key from
+Normal because it waits for the second stroke. In PRs, **r** opens
+Review. On a divider the same default starts Resize.
 
 ### Dialog keys
 

@@ -9,7 +9,20 @@ import { keyLabel } from "./keynames.js";
 export function guideKeys(model: Model, field: Field | null, world: World) {
   const config = model.config;
   if (!world.sticky || !config || model.sequence || model.utilityInput) return [];
-  return config.bindings.actions.guide.filter((key) => shortcuts(config, field, world).available(key));
+  const { available } = shortcuts(config, field, world);
+  return config.bindings.actions.guide.filter((key) => available(key));
+}
+
+function lastKey(config: Config) {
+  const key = config.bindings.normal.last.find((key) => {
+    const binding = config.map[key];
+    return binding && !isGroup(binding) && binding.run === "whistle.last";
+  });
+  return key ? keyLabel(key) : "";
+}
+
+function resizeKeys(config: Config, ...directions: (keyof Config["bindings"]["resize"])[]) {
+  return directions.flatMap((direction) => config.bindings.resize[direction]).map(keyLabel);
 }
 
 // An expanded Space, a folded Space and a session row have different
@@ -18,10 +31,10 @@ export function spaceHeader(config: Config, world: World, count: number) {
   const { primary } = shortcuts(config, null, world);
   const folded = !!world.project && !!world.foldedProjects?.includes(world.project);
   const select = !folded && count ? primary("visual") || undefined : undefined;
-  const end = config.map.G;
-  const all = end && !isGroup(end) && end.run === "whistle.last";
+  const all = lastKey(config);
   const close = primary("close");
-  const batch = select && close && (count === 1 || all) ? `${select} ${count === 1 ? "" : "G "}${close}` : undefined;
+  const batch =
+    select && close && (count === 1 || all) ? `${select} ${count === 1 ? "" : all + " "}${close}` : undefined;
   const toggle = primary("fold") || (folded && primary("expand"));
   const create = primary("create");
   const hint = [
@@ -61,6 +74,24 @@ function shortcuts(config: Config, field: Field | null, world: World) {
   return { declared, own, action, pr, available, bound, primary };
 }
 
+// Only label menu entries which still point at that utility after
+// layering personal mappings. Hidden or disabled tools have no entry.
+export function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own">) {
+  const hints: Record<string, string> = {};
+  for (const prefix of config.bindings.normal["menu-utilities"]) {
+    const group = config.map[prefix];
+    if (!isGroup(group)) continue;
+    for (const [id, keys] of Object.entries(config.bindings.utilities)) {
+      for (const key of keys) {
+        const binding = group.map[key];
+        if (binding && !isGroup(binding) && binding.run === `sheet-tabs.utility-${id}` && config.own[key] !== "cancel")
+          hints[id] ??= `${keyLabel(prefix)} ${keyLabel(key)}`;
+      }
+    }
+  }
+  return hints;
+}
+
 // The bar and PR toolbar have room for one binding per action. Use
 // exactly the same precedence as the guide, including explicit unbinds.
 // Only key labels leave the router, never command names or arguments.
@@ -70,12 +101,20 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     const key = bound(action)[0];
     return key ? keyLabel(key) : "";
   };
-  const last = config.map.G;
-  const end = last && !isGroup(last) && last.run === "whistle.last" ? "G" : "";
+  const end = lastKey(config);
   const pick = primary("pick");
   const left = primary("left"),
     right = primary("right");
   return {
+    resizePane: resizeKeys(config, "left", "down", "up", "right").join("/"),
+    resizeSidebar: resizeKeys(config, "left", "right").join("/"),
+    panes:
+      config.bindings.normal["focus-panes"]
+        .filter((key) => {
+          const binding = config.map[key];
+          return binding && !isGroup(binding) && binding.run === "whistle.focus" && binding.args?.block === "main";
+        })
+        .map(keyLabel)[0] ?? "",
     move: [primary("down"), primary("up")].filter(Boolean).join("/"),
     left,
     right,
@@ -148,7 +187,9 @@ export function guide(
       const path = [...prefix, keyLabel(k)];
       if (isGroup(item)) navigation(item.map, path);
       else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
-        const horizontal = ["0", "^", "$"].includes(k);
+        const horizontal =
+          !prefix.length &&
+          (list.bindings.normal["row-start"].includes(k) || list.bindings.normal["row-end"].includes(k));
         if (!horizontal && item.run === "whistle.last") last.push(path.join(" "));
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
         if (!horizontal)
@@ -319,8 +360,8 @@ export function guide(
   tool(action("close"), "Close the selected open utility");
 
   const resize = group("Resize · Panes and sidebar", resizing);
-  resize("h / l", "Move a vertical divider or resize the sidebar");
-  resize("j / k", "Move a horizontal pane divider");
+  resize(resizeKeys(config, "left", "right").join(" / "), "Move a vertical divider or resize the sidebar");
+  resize(resizeKeys(config, "down", "up").join(" / "), "Move a horizontal pane divider");
   resize(own("type"), "Resume typing in the terminal");
 
   const dialog = group("Dialogs · Whistle");
@@ -345,14 +386,10 @@ export function guide(
       if (binding.source === DEFAULTS && ["whistle.first", "whistle.last"].includes(binding.run)) continue;
       if (prefix.length) add(shortcut, binding.label);
       else if (binding.source !== DEFAULTS) custom(shortcut, binding.label);
-      else if (binding.run === "terminal.scroll" && key !== "g" && key !== "G")
+      else if (binding.run === "terminal.scroll" && binding.args?.pages)
         movement(
           shortcut,
-          key === "ctrl-u"
-            ? "Page up in a terminal or utility"
-            : key === "ctrl-d"
-              ? "Page down in a terminal or utility"
-              : binding.label,
+          Number(binding.args.pages) < 0 ? "Page up in a terminal or utility" : "Page down in a terminal or utility",
         );
       else if (binding.run.startsWith("whistle.resize")) resize(shortcut, "Enter Resize on a pane or sidebar");
       else if (binding.run === "terminal.search") pane(shortcut, binding.label);
@@ -360,7 +397,7 @@ export function guide(
       else focus(shortcut, binding.label);
     }
   };
-  for (const key of ["g", "G"]) {
+  for (const key of [...terminal.bindings.normal.first, ...terminal.bindings.normal.last]) {
     const binding = terminal.map[key];
     if (binding && !isGroup(binding) && binding.run === "terminal.scroll" && binding.source === DEFAULTS)
       pane(keyLabel(key), binding.label);

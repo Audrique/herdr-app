@@ -110,6 +110,41 @@ test_keyboard() {
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 
+  # Client shortcuts can change both menu strokes, move between panes,
+  # resize or leave Whistle. None of those strokes should reach either PTY.
+  local bindings="$HERDR_APP_HOME/keybindings.json"
+  cat >"$bindings" <<'JSON'
+{
+  "movement": { "right": ["d"], "type": ["w"] },
+  "normal": { "menu-utilities": ["Y"], "menu-tabs": ["B"], "resize": ["b"] },
+  "tabs": { "rename": ["e"] },
+  "utilities": { "prs": ["q"] },
+  "resize": { "left": [","], "right": ["."] }
+}
+JSON
+  await shared_state '.whistle.utilityShortcuts.prs == "Y q"'
+  key shift+b e
+  opened prompt
+  key Escape
+  closed
+  key b
+  await with_resize pane
+  key comma
+  await narrower "$before"
+  key period
+  await same_width "$before"
+  key ctrl+space d
+  await whistle_pane "$right"
+  key h i
+  await whistle_pane "$left"
+  key w
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+space
+  await whistle_pane "$left"
+  printf '%s\n' '{}' >"$bindings"
+  await shared_state '.whistle.utilityShortcuts.prs == "U p"'
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+
   # Scripted sends remain deliberate. Only the key *after* i is delivered
   # physically, and it goes to the pane selected by the immediately prior l.
   action terminal.send_key --keys z >/dev/null

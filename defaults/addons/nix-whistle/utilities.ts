@@ -10,7 +10,6 @@ export const utilities = [
     width: 62,
     icon: "mods/workspace-chrome/prs.svg",
     about: "Review, stack or merge pull requests. Send comments to an agent or GitHub. Requires gh.",
-    hint: "j/k move  ·  Enter open  ·  i comment  ·  r review",
   },
   {
     id: "browser",
@@ -21,7 +20,6 @@ export const utilities = [
     platforms: ["linux", "macos", "windows"],
     icon: "mods/workspace-chrome/browser.svg",
     about: "Browse with a separate Herdr profile on X11 or macOS. Linux also offers temporary Chrome previews.",
-    hint: "Enter to choose  ·  i to interact  ·  Ctrl+Space to leave",
   },
   {
     id: "tasks",
@@ -31,7 +29,6 @@ export const utilities = [
     width: 144,
     icon: "mods/workspace-chrome/clock.svg",
     about: "Run an agent on a local schedule. Catch up once when you reopen Desktop.",
-    hint: "j/k to move  ·  Enter to choose  ·  i to edit",
   },
   {
     id: "automations",
@@ -41,7 +38,6 @@ export const utilities = [
     width: 122,
     icon: "mods/workspace-chrome/automation.svg",
     about: "Start agents on a schedule or when a pull request opens on a session branch.",
-    hint: "j/k to move  ·  Enter to choose  ·  i to edit",
   },
   {
     id: "artifacts",
@@ -51,7 +47,6 @@ export const utilities = [
     width: 96,
     icon: "mods/workspace-chrome/artifacts.svg",
     about: "Read Briefs from all scheduled tasks in your private agent-artifacts checkout.",
-    hint: "j/k to move  ·  Enter or l to open  ·  h to return",
   },
 ];
 

@@ -41,10 +41,12 @@ and PR hints use your active key bindings. In a diff, the guide follows
 the code line, thread or heading you select. Press `/` or `i` to filter
 by key, action or view. Esc closes
 the guide and leaves a Visual Line selection intact. These are defaults.
-Read `keybindings.json` for the client's action and review aliases.
-For example, `{"review":{"next-file":["."]}}` replaces `]` with `.`.
-Leave a managed file's source of truth in the client's configuration. A personal binding
-or explicit unbinding of `?` takes precedence.
+Read `keybindings.json` for the client's movement, menu, action and review
+aliases. Look up both strokes of a menu. For example, `normal.menu-utilities`
+and `utilities.prs` give the shortcut for PRs. In a diff,
+`{"review":{"next-file":["."]}}` replaces `]` with `.`.
+Edit managed files at their source. A personal binding or explicit
+unbinding of `?` takes precedence.
 `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
 Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move. Click a left chevron or use `Tab` to toggle a Space,

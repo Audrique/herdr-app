@@ -1,11 +1,49 @@
 // Client preferences change keys, never commands, their arguments or the
 // identities captured by a menu. Read this file independently of whistle.json
 // so the settings dialog never rewrites a file managed by the client.
-import { isObject } from "./config.js";
+import { isObject, SAFETY } from "./config.js";
+import { utilities } from "./utilities.js";
 import { canonicalKey, keyParts } from "./keynames.js";
 
 export const KEYBINDINGS = "keybindings.json";
 export const defaults = {
+  movement: { ...SAFETY.keys, cancel: ["escape", "ctrl-["] },
+  normal: {
+    picker: [":"],
+    "focus-spaces": ["s"],
+    "focus-tabs": ["t"],
+    "focus-panes": ["p"],
+    "focus-agents": ["a"],
+    "focus-utilities": ["u"],
+    "menu-spaces": ["S"],
+    "menu-tabs": ["T"],
+    "menu-panes": ["P"],
+    "menu-agents": ["A"],
+    "menu-utilities": ["U"],
+    "page-up": ["ctrl-u"],
+    "page-down": ["ctrl-d"],
+    first: ["g"],
+    last: ["G"],
+    "row-start": ["0", "^"],
+    "row-end": ["$"],
+    resize: ["r"],
+  },
+  resize: { left: ["h"], down: ["j"], up: ["k"], right: ["l"] },
+  spaces: { create: ["n"], edit: ["e"], "rename-session": ["r"], remove: ["x"] },
+  tabs: { create: ["n"], close: ["x"], rename: ["r"] },
+  panes: {
+    "split-right": ["v"],
+    "split-down": ["s"],
+    close: ["x"],
+    rename: ["r"],
+    zoom: ["z"],
+    "swap-left": ["H"],
+    "swap-down": ["J"],
+    "swap-up": ["K"],
+    "swap-right": ["L"],
+  },
+  agents: { create: ["n"], close: ["x"], rename: ["r"] },
+  utilities: Object.fromEntries(utilities.map(({ id, key }) => [id, [key]])),
   actions: {
     guide: ["?"],
     create: ["n"],
@@ -47,8 +85,11 @@ function parse(text: string, platform: string | null): ClientFile {
     if (!Object.hasOwn(defaults, section)) throw new Error(`unknown section ${section}`);
   }
   const keys = { ...defaults };
-  const used = new Map<string, string>();
+  // Top-level strokes share a scope. Menu second strokes and Resize
+  // are independent. In PRs the Resize key is available for review.
+  const main = new Map<string, string>();
   for (const section of Object.keys(defaults) as (keyof ClientKeys)[]) {
+    const used = ["movement", "normal", "review", "actions"].includes(section) ? main : new Map<string, string>();
     const overrides = Object.hasOwn(json, section) ? json[section] : {};
     if (!isObject(overrides)) throw new Error(`${section} must be an object`);
     const group = defaults[section];
@@ -72,12 +113,22 @@ function parse(text: string, platform: string | null): ClientFile {
             ))
         )
           throw new Error(`${path} contains an invalid key`);
-        if (used.has(key)) throw new Error(`${key} is assigned to both ${used.get(key)} and ${path}`);
+        const other = used.get(key);
+        if (other && !(section === "review" && other === "normal.resize"))
+          throw new Error(`${key} is assigned to both ${other} and ${path}`);
         used.set(key, path);
         return key;
       });
     }
     Object.assign(keys, { [section]: resolved });
+  }
+  if (!keys.movement.type.length) throw new Error("movement.type needs a key to resume typing");
+  for (const section of ["spaces", "tabs", "panes", "agents", "utilities", "resize"] as const) {
+    const reserved = section === "resize" ? [...keys.movement.type, ...keys.actions.guide] : keys.movement.cancel;
+    for (const [action, aliases] of Object.entries(keys[section])) {
+      const conflict = aliases.find((key) => reserved.includes(key));
+      if (conflict) throw new Error(`${conflict} would hide ${section}.${action}`);
+    }
   }
   return { text, keys };
 }
