@@ -9,7 +9,8 @@ export const mergeMethods = {
   queue: "Add to merge queue",
 };
 export type PullAction =
-  { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods } | { kind: "create"; layers: Detail[] };
+  | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods }
+  | { kind: "create"; layers: Detail[] };
 
 // GitHub also merges every open lower layer of a native stack. Require the
 // complete prefix in this session so none can be included without review.
