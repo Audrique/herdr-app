@@ -51,6 +51,7 @@ export interface WhistleState {
   field: string | null;
   utilityInput?: string | null;
   resize?: string | null;
+  visual?: import("./shared/visual-lines.js").VisualSelection;
   inert?: { problem: string; fix: string } | null;
   sequence?: { keys: string[]; group: string | null } | null;
   pane?: string | null;

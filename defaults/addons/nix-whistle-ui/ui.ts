@@ -30,6 +30,7 @@ import type { OverlaySpec } from "herdr";
 import { readState, hintsOf, eventsSince, configOf } from "./read.js";
 import { hintsBox } from "./box.js";
 import { utilityFor } from "./utilities.js";
+import { visualLines, VISUAL_ACCENT } from "./visual-lines.js";
 
 type State = NonNullable<ReturnType<typeof readState>>;
 interface Block {
@@ -120,6 +121,7 @@ function where(state: State, world: UiWorld) {
     return name ? `Terminal · ${name}` : "Terminal";
   }
   if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  x close  ·  p to return";
+  if (state.field === "spaces") return "Spaces  ·  Shift+V to select sessions";
   const tool = utilityFor(state.field);
   if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;
   const active = world.shared?.keynav?.active;
@@ -141,6 +143,7 @@ function bar(
   flash: Flash | null,
   world: UiWorld,
   resize: string | null | undefined,
+  visual: NonNullable<Published["whistle"]>["visual"],
 ): Bar {
   if (!state) return { badge: null, label: "Whistle isn't running", marker: null };
   if (state.inert) return { badge: null, label: "", marker: null, problem: state.inert.problem };
@@ -152,6 +155,11 @@ function bar(
   if (mode === "whistle" && resize) {
     const label = resize === "sidebar" ? "h/l · Resize sidebar" : "h/j/k/l · Move pane dividers";
     return { badge: "RESIZE", color: outline?.resize ?? outline?.whistle, label, marker };
+  }
+  if (mode === "whistle" && state.field === "spaces" && visual) {
+    const { count } = visualLines(visual.anchor, visual.cursor);
+    const label = `${count} session${count === 1 ? "" : "s"}  ·  j/k extend  ·  x close  ·  Esc cancel`;
+    return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
   return { badge: mode.toUpperCase(), color: outline?.[mode], label: flash?.text ?? where(state, world), marker };
 }
@@ -218,7 +226,7 @@ export function ui(published: Published, world: UiWorld) {
     model: {
       bar: isCorner(world.props)
         ? null
-        : bar(state, configOf(published.config), flash, world, published.whistle?.resize),
+        : bar(state, configOf(published.config), flash, world, published.whistle?.resize, published.whistle?.visual),
       last,
       flash,
       box: sent,

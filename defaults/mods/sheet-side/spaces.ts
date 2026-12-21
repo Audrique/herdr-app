@@ -26,6 +26,7 @@ import {
   props,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { groupSessions, loadProjects, projectHeader, STANDALONE } from "./projects.js";
 
 interface Row extends Session {
@@ -501,7 +502,17 @@ export class SpaceList {
       this.activeRow = null;
     }
     if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
-    const outline = fieldOutline(props()?.selectionField, project ?? active?.id);
+    const visual = this.managed && !project ? shared("whistle")?.visual : undefined;
+    const selectedRowsById = visual && new Set(selectedRows(visual));
+    const cursor = visual?.rows[visual.cursor] ?? active?.id;
+    const mark = fieldOutline(props()?.selectionField, project ?? cursor, visual && VISUAL_ACCENT);
+    const outline = (el: Element, id: string | boolean | null, radius: number) => {
+      if (typeof id === "string" && selectedRowsById?.has(id))
+        el = el
+          .bg(VISUAL_BACKGROUND)
+          .child(div().absolute().left(0).top(3).bottom(3).w(3).rounded(2).bg(VISUAL_ACCENT));
+      return mark(el, id, radius);
+    };
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
     const draw = (r: Row, branch?: string | null) => {
       visibleSpaces.push(r.w.id);
@@ -520,7 +531,7 @@ export class SpaceList {
       items.push(outline(this.hover ? this.hover.track(header, key) : header, key, 6));
       if (!group.path || group.folded) continue;
       for (const row of group.sessions) {
-        if (!project && row.w.active) this.activeAt = items.length;
+        if (!project && row.w.id === cursor) this.activeAt = items.length;
         items.push(draw(row, row === group.sessions.at(-1) ? "last" : "child"));
       }
     }
@@ -567,7 +578,7 @@ export class SpaceList {
         .child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
       if (loading(null) && !rows.length) return [...items, loadingRow(null)];
-      const index = rows.findIndex((r) => r.w.active);
+      const index = rows.findIndex((r) => r.w.id === cursor);
       if (!project && index >= 0) this.activeAt = before + index;
       return [...items, ...rows.map((row) => draw(row))];
     }
@@ -818,7 +829,7 @@ export class SpaceList {
           ...guidance,
           ...(folded ? [] : mine.length ? mine.map((row) => draw(row)) : [loading(m) ? loadingRow(m) : cell(empty)]),
         ];
-        const first = folded ? -1 : mine.findIndex((r) => r.w.active);
+        const first = folded ? -1 : mine.findIndex((r) => r.w.id === cursor);
         if (!project && first >= 0) this.activeAt = before + 1 + guidance.length + first;
         before += items.length;
         return items;

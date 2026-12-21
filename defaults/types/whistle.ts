@@ -148,6 +148,7 @@ export interface Target {
 export interface Model {
   mode: "type" | "whistle";
   resize: { kind: string; id: string; px: number; tab?: string } | null;
+  visual?: WhistleState["visual"];
   field: string | null;
   utilityInput?: string | null;
   recent: string[];
