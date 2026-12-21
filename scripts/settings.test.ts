@@ -185,6 +185,9 @@ Bun.plugin({
         return { path: defaults("shared/surfaces.ts") };
       }
     });
+    build.onResolve({ filter: /^\.\/keynames\.js$/ }, ({ importer }) => {
+      if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle/keynames.ts") };
+    });
     build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
       if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle-ui/bar.ts") };
     });

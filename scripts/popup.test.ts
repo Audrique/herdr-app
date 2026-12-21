@@ -1,3 +1,5 @@
+import dialogDefaults from "../src/keys/dialog.json";
+import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
@@ -27,6 +29,7 @@ function popup(
   managed = true,
   tab = "tab",
   batch?: ReturnType<typeof sessions>,
+  dialog: Record<string, string[]> = dialogDefaults,
 ) {
   const calls: unknown[] = [];
   const space = { id: "s", active: true, machine: null as string | null };
@@ -83,6 +86,8 @@ function popup(
       },
     });
   const host = {
+    keyName,
+    keyLabel,
     View: class {},
     div: element,
     h_flex: element,
@@ -95,7 +100,7 @@ function popup(
     dialogMode: (typing: boolean) => ({ badge: typing ? "TYPE" : "WHISTLE", color: "#49627a", height: 24 }),
     theme: () => ({}),
     shared: (key: string) =>
-      key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : null,
+      key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true, desktop: { dialog } } : null,
     spaces: () => batch?.spaces ?? [space],
     machines: () => batch?.machines ?? [],
     panes: () => batch?.panes ?? [],
@@ -529,4 +534,37 @@ test("popup mode stays in the last full bar while native focus enters and leaves
     expect(popup(name).footer()).toEqual([...bar, "WHISTLE"]);
   }
   expect(popup("prompt", false).footer()[1]).not.toBe("whistle-ui");
+});
+
+test("client dialog strokes apply only to the focused popup and never consume plain typed text", () => {
+  const keys = { down: ["d"], edit: ["q"], pick: ["f8"], cancel: ["f5"], "agent-1": ["b"] };
+  const p = popup("prompt", true, "tab", undefined, keys);
+  for (const key of ["d", "q", "j", "enter"]) expect(p.key(key)).toBe(false);
+  p.action("nix-whistle.mode:whistle");
+  p.key("i");
+  expect(p.focus()).toBe("root");
+  p.key("q", { is_held: true });
+  expect(p.focus()).toBe("root");
+  p.key("q");
+  expect(p.focus()).toBe("input");
+  p.action("change");
+  p.action("nix-whistle.mode:whistle");
+  p.key("j");
+  expect(p.view.keys.field).toBe("name");
+  p.key("d");
+  expect(p.view.keys.field).toBe("pm-save");
+  p.key("enter");
+  p.key("f8", { is_held: true });
+  expect(p.calls).toEqual([]);
+  p.key("f8");
+  expect(p.calls.at(-1)).toEqual(["command", { id: 1, name: "edited" }]);
+
+  const menu = popup("new-menu", true, "tab", undefined, keys);
+  menu.view.agents = [{ key: "pi", name: "Pi", installed: true, run: ["pi"] }];
+  menu.view.render();
+  menu.key("1");
+  menu.key("b", { is_held: true });
+  expect(menu.calls).toEqual([]);
+  menu.key("b");
+  expect(menu.calls.at(-1)).toEqual(["tab.new", { space: "s", argv: ["pi"] }]);
 });

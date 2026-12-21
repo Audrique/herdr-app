@@ -119,6 +119,19 @@ assert.deepEqual(desktop.entryKeys, ["ctrl-g"]);
 const installed = JSON.stringify(shortcutGuide("main", { desktop }));
 for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4"]) assert.ok(installed.includes(label));
 for (const hidden of ["private", "F9", "Ctrl+Space"]) assert.ok(!installed.includes(hidden));
+const dialogRows = shortcutGuide("main", {
+  desktop: desktopKeys(
+    [
+      { section: "dialog", keys: "f8", action: "dialog.pick" },
+      { section: "dialog", keys: "b", action: "dialog.first" },
+    ],
+    "linux",
+  ),
+}).find((g) => g.title === "Dialogs · Whistle").rows;
+assert.deepEqual(
+  dialogRows.map((r) => r.shortcut),
+  ["b b", "F8"],
+);
 const clickGuide = (state = {}, context = {}) =>
   step({ ...start(), mode: "whistle", field: "main", ...state }, { command: "shortcuts" }, { ...world, ...context });
 assert.deepEqual(clickGuide().effects.find((e) => e.overlay)?.overlay.props.whistleGuide, paneKeys);
@@ -212,7 +225,10 @@ const remaps = {
   utilities: { prs: ["q"] },
 };
 const full = { ...world, configFiles: { defaults, user: null, bindings: JSON.stringify(remaps) } };
-const remappedGuide = shortcutGuide("main", full).flatMap((g) => g.rows);
+// Dialog keys have their own scope and still default to g g here.
+const remappedGuide = shortcutGuide("main", full)
+  .filter((g) => g.title !== "Dialogs · Whistle")
+  .flatMap((g) => g.rows);
 assert.ok(remappedGuide.some((r) => r.shortcut === "q q" && r.label.includes("First item")));
 assert.ok(remappedGuide.some((r) => r.shortcut === "q" && r.label.includes("top")));
 assert.ok(remappedGuide.some((r) => r.shortcut === "1" && r.label.includes("horizontal")));

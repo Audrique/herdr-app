@@ -528,7 +528,12 @@ export const herdPage = {
             .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(12).text_color(t.accent)));
         }),
       );
-    return this.keys.frame(body, { label: "j/k  Move · Enter  Select" });
+    return this.keys.frame(body, {
+      label: [
+        ["vertical", "Move"],
+        ["pick", "Select"],
+      ],
+    });
   },
 
   machineHeaderAction(t: Theme) {

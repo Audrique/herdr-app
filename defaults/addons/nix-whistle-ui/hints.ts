@@ -87,5 +87,5 @@ export function renderHints(vm: ReturnType<typeof import("./read.js").hintsOf>, 
           ),
         ),
     );
-  return withDialogBar(body, { fill: true, label: vm.exit || "Esc  Close" });
+  return withDialogBar(body, { fill: true, label: vm.exit || [["cancel", "Close"]] });
 }

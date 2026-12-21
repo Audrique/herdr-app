@@ -36,7 +36,7 @@ import { hintsOf, configOf } from "./read.js";
 import { renderBar } from "./bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
-import { DialogKeys } from "./dialog-keys.js";
+import { DialogKeys, dialogHints } from "./dialog-keys.js";
 import { dialogMode } from "./field-outline.js";
 import { ScrollHandle } from "gpui-base";
 
@@ -143,7 +143,11 @@ export default class WhistleUi extends View {
   render(_cx: Context) {
     if (this.part === "peek") {
       const typing = shared("whistle")?.mode === "type";
-      return renderBar({ ...dialogMode(typing), label: typing ? "Terminal preview" : "Esc  Close" }, theme(), () => {});
+      return renderBar(
+        { ...dialogMode(typing), label: typing ? "Terminal preview" : dialogHints(["cancel", "Close"]) },
+        theme(),
+        () => {},
+      );
     }
     if (this.part === "hints")
       return renderHints(hintsOf(shared("whistle.hints")), Number(props()?.width ?? 480), theme());

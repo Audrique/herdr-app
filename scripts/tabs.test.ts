@@ -1,3 +1,4 @@
+import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 
@@ -39,6 +40,8 @@ const element = () => new Element();
 const commands: string[] = [];
 const store: Record<string, string> = {};
 const values: Record<string, unknown> = {
+  keyName,
+  keyLabel,
   View: class {},
   div: element,
   svg: element,

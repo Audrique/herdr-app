@@ -1,3 +1,4 @@
+import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
@@ -31,7 +32,10 @@ const commands: unknown[][] = [];
 let testSpaces: any[] = [];
 let closed = 0;
 let managed = false;
+let aliases: Record<string, string[]> | undefined;
 const values: Record<string, any> = {
+  keyName,
+  keyLabel,
   View: class {},
   div: element,
   svg: element,
@@ -53,7 +57,12 @@ const values: Record<string, any> = {
   theme: () => ({ hover: "hover", selected: "selected" }),
   settings: () => ({ zoom: 1.2 }),
   props: () => ({}),
-  shared: (key: string) => (key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : {}),
+  shared: (key: string) =>
+    key === "layout"
+      ? "main"
+      : key === "whistle"
+        ? { sticky: managed, enabled: true, desktop: { dialog: aliases } }
+        : {},
   dialogMode: () => ({}),
   renderBar: element,
   setShared() {},
@@ -81,7 +90,8 @@ const cx = {
   focus_handle: () => ({ focus() {} }),
   spawn() {},
 };
-function picker(machines = 12, whistle = false) {
+function picker(machines = 12, whistle = false, overrides?: Record<string, string[]>) {
+  aliases = overrides;
   managed = whistle;
   testSpaces = [];
   closed = 0;
@@ -406,4 +416,17 @@ test("picker heads use the complete emoji without a color marker and keep the sp
   const plain = head("plain")!;
   expect(plain.nodes[0].nodes).toEqual(["P"]);
   expect(plain.nodes[0].calls.bg).toBeUndefined();
+});
+
+test("the configured close-tab chord works during filtering and ignores repeats", () => {
+  const view = picker(0, true, { "close-tab": ["ctrl-y"] });
+  commands.length = 0;
+  testSpaces = [{ id: "s", name: "s", status: "working", tabs: [{ id: "t", name: "t" }] }];
+  const key = find(view.render(), "picker").calls.on_key_down[0];
+  key({ key: "d", modifiers: { control: true } }, cx);
+  key({ key: "y", modifiers: {} }, cx);
+  key({ key: "y", modifiers: { control: true }, is_held: true }, cx);
+  expect(commands).toEqual([]);
+  key({ key: "y", modifiers: { control: true } }, cx);
+  expect(commands).toEqual([["tab.close", { id: "t" }]]);
 });

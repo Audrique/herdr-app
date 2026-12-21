@@ -217,7 +217,9 @@ those files or the generated guide. The app rewrites them on start.
   disable it and keep at least one key for `movement.type`. Keep
   personal `whistle.json` overrides intact. Check the same client file’s
   `desktop.whistle`, `desktop.undo`, `desktop.history` and `terminal` actions
-  before using native shortcuts. Check `keys.error` for rejected edits.
+  before using native shortcuts. The `dialog` section covers popup
+  navigation, Help filtering, the picker’s close-tab chord and the
+  New menu’s numbered agents. Check `keys.error` for rejected edits.
 - In the main Whistle view, press `?` or click **? Shortcuts** in the
   bottom bar for the current view's shortcuts. A PR diff shows hunk
   navigation when there are several hunks and comment keys on code lines.

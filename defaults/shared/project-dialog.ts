@@ -17,7 +17,7 @@ import {
 } from "./projects.js";
 import { ApprovalRequired, createWorktree, localBranches, prepareWorktree } from "./worktree.js";
 import { dialogMode } from "./field-outline.js";
-import { DialogKeys, listIndex, neighbor } from "./dialog-keys.js";
+import { DialogKeys, dialogHints, listIndex, neighbor } from "./dialog-keys.js";
 import { renderBar } from "./bar.js";
 
 function suggestName(project?: Project, branches: string[] = []) {
@@ -750,14 +750,16 @@ export default class ProjectDialog extends View {
       }
     }
     const hint = this.typing
-      ? "Esc  Move"
+      ? dialogHints(["cancel", "Move"])
       : this.menu
-        ? "j/k  Choose · Enter  Select · h  Back"
-        : `h j k l  Move · ${editable() && this.inputs[this.field] ? "i  Edit · " : ""}Enter  Select`;
+        ? dialogHints(["vertical", "Choose"], ["pick", "Select"], ["left", "Back"])
+        : editable() && this.inputs[this.field]
+          ? dialogHints(["move", "Move"], ["edit", "Edit"], ["pick", "Select"])
+          : dialogHints(["move", "Move"], ["pick", "Select"]);
     const label = loading
       ? "Loading…"
       : !this.projects
-        ? "Esc  Close"
+        ? dialogHints(["cancel", "Close"])
         : this.settingUp
           ? "Running setup…"
           : this.busy

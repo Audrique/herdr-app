@@ -9,7 +9,7 @@ import type { ScrollHandle } from "gpui-base";
 import type { Theme, Click } from "../../frontend.js";
 import type { PublicConfig } from "../../types/whistle.js";
 import type { DialogKeys } from "./dialog-keys.js";
-import { dialogOutline, neighbor } from "./dialog-keys.js";
+import { dialogHints, dialogOutline, neighbor } from "./dialog-keys.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { mappingsCommand, keepCommand } from "./ui.js";
@@ -85,7 +85,12 @@ export function renderSettings(
     .pb(6)
     .child(div().text_size(15).font_semibold().child("Whistle"))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(t.dim).child("Esc closes"));
+    .child(
+      div()
+        .text_size(11)
+        .text_color(t.dim)
+        .child(dialogHints(["cancel", "Close"])),
+    );
   const root = v_flex()
     .id("whistle-ui-settings")
     .size_full()
@@ -98,7 +103,7 @@ export function renderSettings(
   if (!vm)
     return keys.frame(
       root.child(div().text_size(12.5).text_color(t.dim).child("Whistle isn't running, so there is nothing to show.")),
-      { fill: true, label: "Esc  Close" },
+      { fill: true, label: [["cancel", "Close"]] },
     );
   const { problems = [], conflicts = [], overrides = [], mods = [] } = vm;
   const rows = [heading(t, `PROBLEMS · ${problems.length}`)];

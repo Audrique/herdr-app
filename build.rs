@@ -114,7 +114,6 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     }
     let dialogs: &[&str] = match folder {
         "defaults/mods" => {
-            alias("help", "keynames.js", "addons/nix-whistle/keynames.js");
             alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");
             alias("sheet-side", "projects.js", "shared/projects.js");
             for panel in ["sheet-side", "confirm", "prs"] {
@@ -165,6 +164,7 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         _ => &[],
     };
     for &dir in dialogs {
+        alias(dir, "keynames.js", "addons/nix-whistle/keynames.js");
         alias(dir, "field-outline.js", "shared/field-outline.js");
         alias(dir, "dialog-keys.js", "shared/dialog-keys.js");
         if dir == "nix-whistle-ui" {

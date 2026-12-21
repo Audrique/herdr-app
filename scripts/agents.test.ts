@@ -181,6 +181,7 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
         }
       },
       dialogOutline: (el: unknown) => el,
+      dialogLabel: (name: string) => name.slice(6),
       ScrollHandle: { new: () => ({}) },
       shared: () => ({ "": agents }),
       setShared: (...args: unknown[]) => writes.push(args),

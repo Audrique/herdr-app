@@ -45,6 +45,9 @@ Read `keybindings.json` for the client's movement, menu, action and review
 aliases. Also check `desktop` for `whistle`, `undo`, `history` and `terminal`
 for `search`, clipboard and word movement. Desktop preserves personal
 `keys.json` bindings. Check `keys.error` if a change did not take effect.
+The `dialog` section covers popups, including `edit`, `pick`, `cancel`,
+`next`, `previous`, Help's `filter`, the picker's `close-tab` and
+`agent-1` through `agent-9` in the New menu.
 Look up both strokes of a menu. For example, `normal.menu-utilities`
 and `utilities.prs` give the shortcut for PRs. In a diff,
 `{"review":{"next-file":["."]}}` replaces `]` with `.`.
@@ -175,7 +178,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 |---|---|---|
 | `layouts/main.json` | shipped workspace blocks and pane frames | refreshed on startup |
 | `keys.json` | explicit Desktop shortcuts | live |
-| `keybindings.json` | optional client keys for Whistle, Visual Line and PR review | live |
+| `keybindings.json` | optional client keys for Desktop, terminals, Whistle, dialogs and PR review | live |
 | `spaces.json` | saved local project folders and session startup, not the live layout | on reopen or dialog save |
 | `whistle.json` | personal Whistle mappings and settings | on load or settings save |
 | `installed-addons.json` | fingerprints of managed `nix-*` add-ons; do not edit | startup |

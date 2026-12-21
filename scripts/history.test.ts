@@ -115,7 +115,7 @@ test("Recent actions skips unavailable rows and retains the undo target across t
   expect(d.clicks.has("action-8")).toBe(false);
   d.key("down", "dialog.next", "right", "dialog.previous");
   expect(d.scrolls[0]).toBe(2);
-  expect(d.text).toContain("Enter: Undo · Move");
+  expect(d.text).toContain("Enter  Undo · Move");
   d.key("enter");
   expect(d.calls).toEqual([
     ["close", "history"],

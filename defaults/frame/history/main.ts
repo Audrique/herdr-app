@@ -1,7 +1,7 @@
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogOutline, listIndex, listMotion, managed } from "./dialog-keys.js";
+import { DialogKeys, dialogHints, dialogLabel, dialogOutline, listIndex, listMotion, managed } from "./dialog-keys.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 
@@ -158,10 +158,17 @@ export default class History extends View {
     let hint: string;
     if (showingClosed) {
       hint = selected
-        ? `↑↓ Layout · ←→ Action · Enter: ${options[this.choice].label} · ${(selected as Closed).label}`
-        : "Enter to close";
+        ? [
+            dialogHints(["vertical", "Layout"], ["horizontal", "Action"], ["pick", options[this.choice].label]),
+            (selected as Closed).label,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : dialogHints(["pick", "Close"]);
     } else {
-      hint = selected ? `Enter: ${(selected as Action).action} · ${(selected as Action).title}` : "No undo available";
+      hint = selected
+        ? [dialogHints(["pick", (selected as Action).action]), (selected as Action).title].filter(Boolean).join(" · ")
+        : "No undo available";
     }
     // Outside Whistle, reserve Tab here too so ShellRoot doesn't move focus out of the dialog.
     const body = this.keys
@@ -183,7 +190,14 @@ export default class History extends View {
           .gap(6)
           .child(tab("actions", "Recent actions"))
           .child(tab("closed", "Recently Closed"))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).child("Tab to switch"))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(12)
+              .child(dialogHints(["next", "Switch"])),
+          )
           .child(
             div()
               .id("dismiss")
@@ -191,7 +205,7 @@ export default class History extends View {
               .py(4)
               .cursor_pointer()
               .on_click(() => closeOverlay(overlay))
-              .child("Close · Esc")
+              .child(["Close", dialogLabel("cancel")].filter(Boolean).join(" · "))
               .when(!selected, dialogOutline),
           ),
       )
