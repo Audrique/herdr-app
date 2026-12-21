@@ -207,7 +207,9 @@ those files or the generated guide. The app rewrites them on start.
   the controls and `h` to return to the sidebar. The mode bar stays below popup content.
 - The shipped global shortcut map is empty. Press Ctrl+Space for Whistle,
   `:` for its tab and space picker, or Ctrl+Shift+F for terminal find
-  (Cmd+F on macOS). Preserve personal bindings in `keys.json`.
+  (Cmd+F on macOS). In Whistle only, Ctrl+Z undoes the latest available
+  management action and Ctrl+Shift+Z opens history. Preserve personal
+  bindings in `keys.json`.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

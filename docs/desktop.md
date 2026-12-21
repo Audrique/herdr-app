@@ -191,8 +191,9 @@ automatic trust for unreviewed checkouts.
 
 ## Recent actions and undo
 
-Run `herdr-app do app.history` to browse the history.
-There is no global undo shortcut.
+In Whistle, press **Ctrl+Z** to undo the latest available management action
+or **Ctrl+Shift+Z** to browse the history. Neither shortcut takes over in
+TYPE. You can also open the list with `herdr-app do app.history`.
 The list shows the last 32 management actions in this window, newest
 first. Click an available undo action, or use **j/k** to select one and press
 **Enter** for the action named at the bottom. **Esc** dismisses the list.
@@ -616,8 +617,9 @@ first to resize. The default step is 24 px; an `r` mapping to
 
 The app supplies **Ctrl+Space** on `main` without rewriting `keys.json`.
 When that key is already assigned, **Ctrl+Shift+Space** is the fallback.
-Existing personal assignments take precedence. To set your own entry
-shortcut, bind `nix-whistle.mode:whistle` under `layout:main` in `keys.json`.
+Existing personal assignments take precedence, including chords that start
+with **Ctrl+Z** or **Ctrl+Shift+Z**. To set your own entry shortcut, bind
+`nix-whistle.mode:whistle` under `layout:main` in `keys.json`.
 Explicit mode commands, disabling Whistle, and the behavior of opt-in Whistle
 copies are unchanged.
 

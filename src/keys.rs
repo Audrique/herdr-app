@@ -275,12 +275,12 @@ fn with_whistle(sections: Sections) -> Sections {
     if !cfg!(target_os = "linux") || !crate::mods::mods_dir().join("nix-whistle").is_dir() {
         return sections;
     }
-    with_mode_switch(sections)
+    with_whistle_defaults(sections)
 }
 
-fn with_mode_switch(mut sections: Sections) -> Sections {
+fn with_whistle_defaults(mut sections: Sections) -> Sections {
     let parse = |s: &str| gpui::Keystroke::parse_with_os(s, gpui::OperatingSystem::Linux).ok();
-    let free = |key: &str| {
+    let free = |sections: &Sections, key: &str| {
         let key = parse(key).unwrap();
         !["global", "layout:main", "terminal", "mod:nix-whistle"]
             .iter()
@@ -302,12 +302,20 @@ fn with_mode_switch(mut sections: Sections) -> Sections {
     };
     let enter_normal = ["ctrl-space", "ctrl-shift-space"]
         .into_iter()
-        .find(|k| free(k));
+        .find(|k| free(&sections, k));
     if let Some(key) = enter_normal {
         sections.entry("layout:main".into()).or_default().insert(
             key.into(),
             Binding::String("nix-whistle.mode:whistle".into()),
         );
+    }
+    for (key, action) in [("ctrl-z", "app.undo"), ("ctrl-shift-z", "app.history")] {
+        if free(&sections, key) {
+            sections
+                .entry("mod:nix-whistle".into())
+                .or_default()
+                .insert(key.into(), Binding::String(action.into()));
+        }
     }
     sections
 }
@@ -553,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_shortcuts_are_terminal_only_with_one_managed_mode_switch() {
+    fn shipped_shortcuts_stay_terminal_only_and_history_is_scoped_to_whistle() {
         for text in [
             include_str!("../defaults/keys.json"),
             include_str!("../defaults/keys.macos.json"),
@@ -568,8 +576,14 @@ mod tests {
                     "{key}"
                 );
             }
-            let keys = super::with_mode_switch(keys);
-            assert_eq!(keys.len(), 3);
+            let keys = super::with_whistle_defaults(keys);
+            assert_eq!(keys.len(), 4);
+            assert_eq!(keys["mod:nix-whistle"].len(), 2);
+            for (key, expected) in [("ctrl-z", "app.undo"), ("ctrl-shift-z", "app.history")] {
+                assert!(
+                    matches!(&keys["mod:nix-whistle"][key], super::Binding::String(action) if action == expected)
+                );
+            }
             assert_eq!(keys["layout:main"].len(), 1);
             assert!(
                 matches!(&keys["layout:main"]["ctrl-space"], super::Binding::String(action) if action == "nix-whistle.mode:whistle")
@@ -583,8 +597,28 @@ mod tests {
     }
 
     #[test]
+    fn whistle_history_defaults_yield_independently_to_bindings_and_chords() {
+        let custom = |text| super::with_whistle_defaults(serde_json::from_str(text).unwrap());
+        let keys = custom(r#"{"global":{"ctrl-shift-z":"app.undo"}}"#);
+        assert!(!keys["mod:nix-whistle"].contains_key("ctrl-shift-z"));
+        assert!(keys["mod:nix-whistle"].contains_key("ctrl-z"));
+
+        let keys = custom(r#"{"terminal":{"secondary-z x":"terminal"}}"#);
+        assert!(!keys["mod:nix-whistle"].contains_key("ctrl-z"));
+        assert!(keys["mod:nix-whistle"].contains_key("ctrl-shift-z"));
+
+        let keys = custom(
+            r#"{"layout:main":{"ctrl-Z":"app.help"},"mod:nix-whistle":{"ctrl-z":"app.history"}}"#,
+        );
+        assert_eq!(keys["mod:nix-whistle"].len(), 1);
+        assert!(
+            matches!(&keys["mod:nix-whistle"]["ctrl-z"], super::Binding::String(action) if action == "app.history")
+        );
+    }
+
+    #[test]
     fn mode_switch_respects_user_chords_and_bindings() {
-        let custom = |text| super::with_mode_switch(serde_json::from_str(text).unwrap());
+        let custom = |text| super::with_whistle_defaults(serde_json::from_str(text).unwrap());
         let keys = custom(r#"{"global":{"ctrl-space x":"app.help"}}"#);
         assert!(keys["layout:main"].contains_key("ctrl-shift-space"));
         let keys =

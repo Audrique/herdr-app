@@ -73,8 +73,10 @@ The mode bar stays below the popup content.
 Go to and context menus keep the selected action when results
 reorder. If the choice disappears, move again before Enter or Ctrl+D.
 New closes if you switch sessions while it checks for installed agents.
-Use `app.history` for recent management actions and
-`app.recently_closed` for reopened shells. `content.pane.selection_outline`
+In Whistle, Ctrl+Z undoes the latest available management action (`app.undo`)
+and Ctrl+Shift+Z opens recent actions (`app.history`). Personal `keys.json`
+bindings take precedence. TYPE keeps both keys. Use `app.recently_closed`
+for reopened shells. `content.pane.selection_outline`
 sets mode colors for a positive-width border. Keep `nix-whistle` and
 `nix-whistle-ui` separate from user-installed copies. Managed add-ons update
 only when unedited. The two internal Whistle host calls are for the main anchor.

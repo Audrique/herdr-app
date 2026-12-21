@@ -42,16 +42,13 @@ test_keyboard() {
   closed
   app ls | jq -e '[.spaces[].tabs[].name] | index("kiu") != null' >/dev/null
   restored_tab() { app ls | jq -e 'any(.spaces[].tabs[]; .name == "Synthetic split")' >/dev/null; }
-  # No global undo or history binding. The user's Ctrl+Shift+Z works.
+  # Whistle owns both shortcuts, even with a personal keys.json.
   key ctrl+z
-  closed
-  app ls | jq -e 'any(.spaces[].tabs[]; .name == "kiu")' >/dev/null
-  key ctrl+shift+z
   closed
   await restored_tab
   key shift+t r
   rename_prompt 'Undo via list'
-  action app.history >/dev/null
+  key ctrl+shift+z
   opened frame-history
   key l
   shot history-closed
@@ -125,9 +122,9 @@ test_keyboard() {
 
   original_tab=$(app status | jq -er .tab)
   tabs_field='.whistle | .mode == "whistle" and .field == "tabs" and .onTerminal == false'
-  # Unbound Ctrl+Shift+T must not change tabs. The ordinary Ctrl+Z
-  # and Ctrl+T still reach the selected PTY in TYPE.
-  key --delay 0 e shift+e r n x p ctrl+z ctrl+shift+t ctrl+t ctrl+space t
+  # In TYPE, Ctrl+Shift+Z must not open history or Ctrl+Shift+T change tabs.
+  # Ctrl+Z and Ctrl+T still reach the selected PTY.
+  key --delay 0 e shift+e r n x p ctrl+z ctrl+shift+z ctrl+shift+t ctrl+t ctrl+space t
   await shared_state "$tabs_field"
   typed_bytes() { cmp -s <(printf 'qeErnxp\x1a\x14') "$HOME/right.input"; }
   await typed_bytes
