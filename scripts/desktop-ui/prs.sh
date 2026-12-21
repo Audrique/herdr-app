@@ -10,15 +10,26 @@ set -eu
 pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
+settings() {
+  local enabled=false
+  if [[ -f $HOME/cleanup ]]; then enabled=true; fi
+  printf '{"id":42,"full_name":"example/project","default_branch":"main","archived":false,"permissions":{"push":true,"admin":true},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":false,"delete_branch_on_merge":%s}\n' "$enabled"
+}
 case "$*" in
   'api --hostname github.com repos/example/project'"$version")
-    echo '{"id":42,"full_name":"example/project","default_branch":"main","archived":false,"permissions":{"push":true,"admin":true},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":false,"delete_branch_on_merge":false}'
+    settings
     echo policy >>"$HOME/policy"; exit ;;
+  'api --hostname github.com repos/example/project'"$version"' --method PATCH -F delete_branch_on_merge=true')
+    [[ ! -f $HOME/cleanup && ! -f $HOME/merged ]] || exit 98
+    echo enabled >>"$HOME/cleanup"
+    settings; exit ;;
   'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
     echo '{"data":{"repository":{"nameWithOwner":"example/project","mergeQueue":null}}}'
     echo queue >>"$HOME/queue"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
     [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98
+    # Only the fake server models deletion. No client ref operation is accepted.
+    if [[ -f $HOME/cleanup ]]; then echo fix/empty-query >>"$HOME/deleted"; fi
     echo '{"status":"merged","details":{}}'
     echo merge >>"$HOME/merged"; exit ;;
   'api --hostname github.com repos/example/project/stacks/7/add'"$version"' --method POST -F pull_requests[]=68 -F pull_requests[]=71')
@@ -529,6 +540,26 @@ PY
   key j j Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   await outlined merge-methods 110 155 200
+  key Return # default Cancel
+  await shared_state '."nix-whistle.pr-view".page == "detail"'
+  click 1095 62 # Merge in the sticky header
+  await shared_state '."nix-whistle.pr-view".page == "merge"'
+  await outlined merge-header 110 155 200
+  # Cleanup is its own confirmation with Cancel selected. A successful
+  # setting change returns to Merge without starting the merge.
+  key shift+g k k k Return
+  await shared_state '."nix-whistle.pr-view".page == "cleanup"'
+  await outlined cleanup-confirm 110 155 200
+  key Return
+  await shared_state '."nix-whistle.pr-view".page == "merge"'
+  [[ ! -e $HOME/cleanup && ! -e $HOME/merged && ! -e $HOME/deleted ]]
+  key shift+g k k k Return
+  await outlined cleanup-recheck 110 155 200
+  key shift+g Return
+  await test -f "$HOME/cleanup"
+  await shared_state '."nix-whistle.pr-view".page == "merge"'
+  await outlined cleanup-applied 140 220 200
+  [[ ! -e $HOME/merged && ! -e $HOME/deleted ]]
   # The fixture allows merge and squash with no queue. Squash is last.
   key shift+g k Return
   await outlined merge-confirm 110 155 200
@@ -543,8 +574,10 @@ PY
   await test -f "$HOME/merge-read-back"
   await stack_ready
   cmp <(printf 'merge\n') "$HOME/merged"
-  cmp <(printf 'policy\npolicy\n') "$HOME/policy"
-  cmp <(printf 'queue\nqueue\n') "$HOME/queue"
+  cmp <(printf 'policy\npolicy\npolicy\npolicy\n') "$HOME/policy"
+  cmp <(printf 'queue\nqueue\nqueue\n') "$HOME/queue"
+  cmp <(printf 'enabled\n') "$HOME/cleanup"
+  cmp <(printf 'fix/empty-query\n') "$HOME/deleted"
   shot merged
   key x
   await whistle_pane "$left"

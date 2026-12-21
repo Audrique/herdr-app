@@ -292,6 +292,9 @@ those files or the generated guide. The app rewrites them on start.
   conflicts. The Overview header has Merge when a route is available.
   Merge checks repository methods, the target branch's queue and remote
   branch cleanup. GitHub enforces checks, reviews and branch rules.
+  On a same-repository PR, admins can choose Configure branch cleanup.
+  Confirming changes GitHub's automatic branch deletion setting for the
+  entire repository. Merging is a separate action.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
