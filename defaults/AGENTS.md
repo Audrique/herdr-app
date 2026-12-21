@@ -43,9 +43,10 @@ by key, action or view. Use `G` and `gg` for the last and first shortcuts.
 **Copy path** copies the client file location. Esc closes the guide and
 leaves a Visual Line selection intact. These are defaults.
 Read `keybindings.toml` (or `keybindings.json` when absent) for the client's
-movement, menu, action and review
-aliases. Also check `desktop` for `whistle`, `undo`, `history` and `terminal`
-for `search`, clipboard and word movement. Desktop preserves personal
+movement, menu, action and review aliases. Keep a `movement.type` key
+for returning to typing. Shift with Caps Lock still counts as Shift for
+that shortcut. Check `desktop` for `whistle`, `undo`, `history` and
+`terminal` for `search`, clipboard and word movement. Desktop preserves personal
 `keys.json` bindings. Check `keys.error` if a change did not take effect.
 The `dialog` section covers popups, including `edit`, `pick`, `cancel`,
 `next`, `previous`, Help's `filter`, the picker's `close-tab` and

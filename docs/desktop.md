@@ -352,8 +352,12 @@ first = ["b"]
 prs = ["q"]
 ```
 
-Keep at least one key for `movement.type` to get back to typing. Use
-distinct shortcuts in the same context. A menu can reuse a key from
+Keep at least one key for `movement.type` to get back to typing. If you
+choose a lowercase letter, holding Shift with Caps Lock on still counts as
+the uppercase shortcut. Pick a key that Desktop leaves free. Native
+shortcuts run before Whistle handles a key.
+
+Use distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens
 Review. On a divider the same default starts Resize.
 
