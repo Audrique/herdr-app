@@ -1,4 +1,4 @@
-import type { Detail, Stack } from "../../types/pulls.js";
+import type { Detail, MergePolicy, Stack } from "../../types/pulls.js";
 import type { github } from "./github.js";
 import { mergeStatus } from "./github.js";
 
@@ -9,8 +9,45 @@ export const mergeMethods = {
   rebase: "Rebase and merge",
   queue: "Add to merge queue",
 };
+export interface MergeOptions {
+  policy: MergePolicy;
+  queue: boolean | null;
+}
+
+export async function mergeOptions(client: Client, target: Detail): Promise<MergeOptions> {
+  const [policy, queue] = await Promise.all([
+    client.policy(),
+    client.queue(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
+  ]);
+  return { policy, queue };
+}
+
+export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
+  if (policy.archived || policy.permissions?.push === false) return [];
+  const methods: (keyof typeof mergeMethods)[] = [];
+  if (!queue && !queueOnly) {
+    if (policy.allow_merge_commit !== false) methods.push("merge");
+    if (policy.allow_squash_merge !== false) methods.push("squash");
+    if (policy.allow_rebase_merge !== false) methods.push("rebase");
+  }
+  if (queue) methods.push("queue");
+  return methods;
+}
+
+export function branchCleanup(policy: MergePolicy, layers: Detail[]) {
+  const active = layers.filter((pr) => pr.state === "OPEN");
+  if (active.some((pr) => pr.headRepository?.nameWithOwner?.toLowerCase() !== policy.full_name.toLowerCase()))
+    return "For forks, cleanup depends on the source repository and write access there.";
+  if (active.some((pr) => pr.headRefName === policy.default_branch))
+    return "GitHub keeps the default branch. Other branches follow repository rules.";
+  if (policy.delete_branch_on_merge === true)
+    return "GitHub auto-deletes eligible remote branches after merge. Protected branches may remain.";
+  if (policy.delete_branch_on_merge === false) return "GitHub keeps remote branches after merge.";
+  return "Remote branch cleanup setting unavailable.";
+}
+
 export type PullAction =
-  | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods }
+  | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods; options: MergeOptions }
   | { kind: "append"; stack: number; layers: Detail[] }
   | { kind: "create"; layers: Detail[] };
 
@@ -61,6 +98,18 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
   const target = layers.at(-1);
   if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1)))
     throw new Error("Review all lower layers before merging.");
+  if (action.kind === "merge") {
+    const current = await mergeOptions(client, target);
+    const { policy } = action.options;
+    if (
+      policy.id !== current.policy.id ||
+      policy.default_branch !== current.policy.default_branch ||
+      policy.delete_branch_on_merge !== current.policy.delete_branch_on_merge ||
+      !methodsFor(action.options).includes(action.method) ||
+      !methodsFor(current).includes(action.method)
+    )
+      throw new Error("GitHub merge settings changed. Review the available methods again.");
+  }
   // Check the current tip last when appending, or the target last when
   // merging. Never use an Overview or list cache for this preflight.
   const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;

@@ -1,7 +1,7 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode } from "../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
-import type { PullAction } from "./actions.js";
+import type { MergeOptions, PullAction } from "./actions.js";
 
 type Visit = NonNullable<ReturnType<typeof context>>;
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
@@ -35,7 +35,7 @@ type NewPage = PageState &
     | { kind: "link" }
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
-    | { kind: "merge"; layers: Detail[]; queueOnly?: boolean; reason?: string }
+    | { kind: "merge"; layers: Detail[]; options?: MergeOptions; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; pr: Detail; n: number; files?: FileChange[] }
@@ -98,7 +98,7 @@ import {
   window,
 } from "herdr";
 import { listIndex, ListSelection } from "./dialog-keys.js";
-import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
+import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
@@ -1038,7 +1038,7 @@ export default class PullRequests extends View {
     return row(
       "Merge pull request…",
       (cx) =>
-        this.show(
+        this.load(
           {
             kind: "merge",
             title: `Merge #${pr.number}`,
@@ -1048,11 +1048,44 @@ export default class PullRequests extends View {
             reason,
           },
           cx,
+          async (api) => ({ options: await mergeOptions(api!, pr) }),
         ),
       reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
       queue ? "Queue only" : null,
       "merge-options",
     );
+  }
+
+  mergeRows(page: PageOf<"merge">): PullRow[] {
+    const options = page.options!;
+    const { policy, queue } = options;
+    const methods = methodsFor(options, page.queueOnly);
+    const target = page.layers.at(-1)!;
+    const base = target.stack?.base.ref ?? target.baseRefName;
+    const notice = policy.archived
+      ? "Archived repositories are read-only."
+      : policy.permissions?.push === false
+        ? "You need write access to merge in this repository."
+        : queue === null
+          ? "Merge queue status unavailable. Reopen Merge to retry."
+          : !methods.length
+            ? "No merge method is available. Review the branch rules on GitHub."
+            : queue
+              ? "GitHub uses a merge queue for this branch."
+              : null;
+    return [
+      row("Cancel", (cx) => this.back(cx)),
+      { heading: `Into ${base}` },
+      ...(page.reason ? [prose(page.reason)] : []),
+      ...(notice ? [prose(notice)] : []),
+      prose(branchCleanup(policy, page.layers)),
+      ...methods.map((method) =>
+        row(`${mergeMethods[method]}…`, (cx) =>
+          this.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
+        ),
+      ),
+      prose("GitHub enforces repository rules, permissions and required checks."),
+    ];
   }
 
   actionRows(page: PageOf<"confirm-action">): PullRow[] {
@@ -1091,6 +1124,7 @@ export default class PullRequests extends View {
       ...active.map((pr) =>
         prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
       ),
+      ...(create ? [] : [prose(branchCleanup(operation.options.policy, active))]),
       row(title, (cx) => this.publish(page, cx), create ? null : mergeMethods[operation.method]),
     ];
   }
@@ -1362,18 +1396,7 @@ export default class PullRequests extends View {
       case "stack":
         return this.stackRows(page);
       case "merge":
-        return [
-          row("Cancel", (cx) => this.back(cx)),
-          ...(page.reason ? [prose(page.reason)] : []),
-          ...(Object.keys(mergeMethods) as (keyof typeof mergeMethods)[])
-            .filter((method) => !page.queueOnly || method === "queue")
-            .map((method) =>
-              row(`${mergeMethods[method]}…`, (cx) =>
-                this.confirmAction({ kind: "merge", layers: page.layers, method }, cx),
-              ),
-            ),
-          prose("GitHub enforces repository rules and allowed merge methods."),
-        ];
+        return this.mergeRows(page);
       case "confirm-action":
         return this.actionRows(page);
       case "link": {

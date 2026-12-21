@@ -521,11 +521,18 @@ can require a branch update, review or merge queue. Overview also calls
 out pending or failed checks, including optional ones.
 
 To merge an open PR, click **Merge** in the header or choose **Merge
-pull request** in Overview.
-Choose a merge commit, squash, rebase or the merge queue. Check the
-destination branch and revisions, then confirm. GitHub enforces permissions,
-allowed methods, required checks and reviews. A queued or pending request
-can still fail. Check GitHub for its final status.
+pull request** in Overview. Herdr checks the repository's merge methods,
+your access and the target branch's merge queue when you open this page.
+For stacked PRs it checks the queue on the stack's base. Pick a method,
+then review the destination branch, revisions and remote branch cleanup
+before you confirm. Herdr rechecks these settings before merging. GitHub
+enforces permissions, required checks and reviews. A queued or pending
+request can still fail. Check GitHub for its final status.
+
+GitHub can automatically delete eligible **remote** branches after a
+merge. Branch rules or protections may keep a branch. For forks, cleanup
+depends on the source repository and write access there. Herdr leaves
+your local branches alone.
 
 For a **GitHub stack**, merging a layer includes **every open layer below it**.
 Link the selected and lower PRs to see them before merging. To merge only

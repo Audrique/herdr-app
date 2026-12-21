@@ -11,6 +11,12 @@ pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Han
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
 case "$*" in
+  'api --hostname github.com repos/example/project'"$version")
+    echo '{"id":42,"full_name":"example/project","default_branch":"main","archived":false,"permissions":{"push":true,"admin":true},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":false,"delete_branch_on_merge":false}'
+    echo policy >>"$HOME/policy"; exit ;;
+  'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
+    echo '{"data":{"repository":{"nameWithOwner":"example/project","mergeQueue":null}}}'
+    echo queue >>"$HOME/queue"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
     [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98
     echo '{"status":"merged","details":{}}'
@@ -523,12 +529,13 @@ PY
   key j j Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   await outlined merge-methods 110 155 200
-  key shift+g k k k Return
+  # The fixture allows merge and squash with no queue. Squash is last.
+  key shift+g k Return
   await outlined merge-confirm 110 155 200
   key Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   [[ ! -f $HOME/merged ]]
-  key shift+g k k k Return
+  key shift+g k Return
   await outlined merge-recheck 110 155 200
   key shift+g Return
   await test -f "$HOME/merged"
@@ -536,6 +543,8 @@ PY
   await test -f "$HOME/merge-read-back"
   await stack_ready
   cmp <(printf 'merge\n') "$HOME/merged"
+  cmp <(printf 'policy\npolicy\n') "$HOME/policy"
+  cmp <(printf 'queue\nqueue\n') "$HOME/queue"
   shot merged
   key x
   await whistle_pane "$left"

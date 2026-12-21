@@ -22,6 +22,20 @@ export interface Detail extends Pull {
   additions: number;
   deletions: number;
 }
+
+/** GitHub repository settings. Some fields are omitted for read-only users. */
+export interface MergePolicy {
+  id: number;
+  full_name: string;
+  default_branch: string;
+  archived: boolean;
+  permissions?: { admin?: boolean; push?: boolean };
+  allow_merge_commit?: boolean;
+  allow_squash_merge?: boolean;
+  allow_rebase_merge?: boolean;
+  delete_branch_on_merge?: boolean;
+}
+
 export interface FileChange {
   filename: string;
   previous_filename?: string;
