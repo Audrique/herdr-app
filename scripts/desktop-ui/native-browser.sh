@@ -25,11 +25,13 @@ test_native_browser() {
   input native-text "$url/"
   input native-key Return
   input native-pixel 180 360 bddaff
-  # Control must be released in WebKit before Find takes focus, or
-  # the first character after leaving Find can be lost.
+  # Moving focus while WebKit is processing the modifier event can
+  # swallow the first character after leaving Find.
   input native-key ctrl+f
+  input native-pixel 180 75 292b30
   input native-text test
   input native-key Escape
+  input native-pixel 180 75 ffffff
   input native-click 120 90
   input native-text syntheticzebralemon
   input native-key Return

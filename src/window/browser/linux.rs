@@ -34,7 +34,7 @@ pub(super) struct Host {
     last: Rc<RefCell<Option<Rect>>>,
 }
 
-fn helper(runtime: &str, parent: u32, external: &str) -> Command {
+fn helper(runtime: &str, parent: u32, home: &std::path::Path, external: &str) -> Command {
     let mut cmd = Command::new(runtime);
     cmd.env_clear();
     // In particular, never inherit an inspector endpoint, sandbox overrides,
@@ -74,7 +74,7 @@ fn helper(runtime: &str, parent: u32, external: &str) -> Command {
         // No inherited PYTHONPATH, user site or writable working directory.
         .args(["-s", "-B", "-u", "-c", include_str!("linux.py")])
         .arg(parent.to_string())
-        .arg(mods::app_dir())
+        .arg(home)
         .arg(external)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -84,6 +84,7 @@ fn helper(runtime: &str, parent: u32, external: &str) -> Command {
 
 impl Host {
     pub(super) fn new(
+        home: &std::path::Path,
         external: &str,
         events: async_channel::Sender<Event>,
         window: &mut Window,
@@ -99,9 +100,9 @@ impl Host {
                 return Err("Persistent browsing requires X11. Start Herdr under X11 or XWayland.");
             }
         };
-        let mut child = match helper("herdr-webkit-python", xid, external).spawn() {
+        let mut child = match helper("herdr-webkit-python", xid, home, external).spawn() {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                helper("python3", xid, external).spawn()
+                helper("python3", xid, home, external).spawn()
             }
             result => result,
         }

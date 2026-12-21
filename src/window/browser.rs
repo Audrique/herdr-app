@@ -151,7 +151,10 @@ impl AppWindow {
             .unwrap_or(Value::Null);
         let external = external_browser(&settings)?;
         let (sender, events) = async_channel::unbounded();
-        let host = Host::new(external, sender, window, cx)?;
+        let home = mods::app_dir()
+            .canonicalize()
+            .map_err(|_| "Cannot resolve the app home.")?;
+        let host = Host::new(&home, external, sender, window, cx)?;
         mods::send_command_to(owner.copy, "native-shown");
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {

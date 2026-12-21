@@ -46,13 +46,13 @@ impl Drop for Host {
 
 impl Host {
     pub(super) fn new(
+        home: &std::path::Path,
         external: &str,
         events: Sender,
         window: &mut Window,
         cx: &mut Context<AppWindow>,
     ) -> Result<Self, &'static str> {
-        let home = CString::new(mods::app_dir().as_os_str().as_bytes())
-            .map_err(|_| "Invalid app home.")?;
+        let home = CString::new(home.as_os_str().as_bytes()).map_err(|_| "Invalid app home.")?;
         let external = CString::new(external).map_err(|_| "Invalid browser selection.")?;
         let token = Box::new(events.clone());
         // SAFETY: Valid nul-terminated inputs are copied by the native

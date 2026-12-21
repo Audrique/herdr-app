@@ -114,9 +114,6 @@ class Browser:
         self.window.set_default_size(360, 480)
         self.window.connect("destroy", lambda *_: Gtk.main_quit())
         self.owns_keys = False
-        self.pending_shortcut = None
-        self.keymap = Gdk.Keymap.get_for_display(self.window.get_display())
-        self.keymap.connect("state-changed", self.modifiers_changed)
         self.window.connect("focus-in-event", self.focused)
         self.window.connect("focus-out-event", self.focused)
         self.window.realize()
@@ -231,21 +228,19 @@ class Browser:
         def activate(*_):
             if self.clearing:
                 return True
-            # Let WebKit see Control released before moving focus. Otherwise
-            # it can mistake the next character in a form for a shortcut.
+            # Give WebKit one frame to process the pending modifier event.
+            # Moving keyboard focus during the accelerator can consume the
+            # next character in a form after closing Find (WebKitGTK 4.1).
             if self.web.has_focus() and action in (self.select_address, self.show_search, self.blur):
-                self.pending_shortcut = action
-                self.modifiers_changed(self.keymap)
+                def transfer():
+                    if self.owns_keys and self.web.has_focus() and not self.clearing:
+                        action()
+                    return False
+                GLib.timeout_add(16, transfer)
             else:
                 action()
             return True
         return activate
-
-    def modifiers_changed(self, keymap):
-        if self.pending_shortcut and not (keymap.get_modifier_state() & Gdk.ModifierType.CONTROL_MASK):
-            action, self.pending_shortcut = self.pending_shortcut, None
-            if self.owns_keys and not self.clearing:
-                action()
 
     def listen(self, active):
         # With the parent focused X11 still routes keys to a descendant
@@ -267,7 +262,6 @@ class Browser:
         active = self.display.get_input_focus().focus == self.child
         if self.owns_keys != active:
             self.owns_keys = active
-            self.pending_shortcut = None
             self.listen(active)
             os.write(self.status, b"+" if active else b"-")
         return False
