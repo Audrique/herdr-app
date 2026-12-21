@@ -246,7 +246,9 @@ for (const { id, content } of body.children) {
       `sheet-tabs.keynav-pick:${id}:s`,
     ]);
     expect(actions(step(frame.model, { key: "x" }, w))).toEqual(close);
-    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual(close);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual([
+      `sheet-tabs.keynav-close:${id}:s`,
+    ]);
     expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: "different" }))).toEqual([]);
     const inside = step(frame.model, { key: "enter" }, w);
     expect(state(inside.model, w)).toMatchObject({ field: id, mode: "whistle", onTerminal: false });

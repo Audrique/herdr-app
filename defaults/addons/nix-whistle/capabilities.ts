@@ -86,7 +86,7 @@ export function capabilities(target: Target | null) {
       return {
         move: "horizontal",
         open: id && { keynav: `pick:${id}:${encodeURIComponent(target.space ?? "")}` },
-        close: id === target.open && closeTool(target),
+        close: id && id === target.open && { keynav: `close:${id}:${encodeURIComponent(target.space ?? "")}` },
       };
     case "frame":
       return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(target) };

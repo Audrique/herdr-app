@@ -100,9 +100,8 @@ test_utilities() {
   key k
   field utilities
   await shared_state '."nix-whistle.selected-utility" == "tasks"'
-  key l # Automations is closed, leave Tasks alone.
+  key --delay 0 l x # Automations is closed. Leave Tasks open even on a fast close.
   await shared_state '."nix-whistle.selected-utility" == "automations"'
-  key x
   field utilities
   key j
   field panel

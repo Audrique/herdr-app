@@ -419,6 +419,42 @@ function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
   };
 }
 
+test("a queued strip close cannot follow the previous icon or reopen a hidden panel", () => {
+  const body = {
+    active: "prs",
+    children: ["prs", "tasks"].map((id) => ({ id, content: { mod: id, props: { selectionField: id } } })),
+  };
+  const panel = { hidden: false };
+  const sheet = sheetTabs([], undefined, {
+    spaces: () => [{ id: "s", active: true }],
+    window: () => ({ platform: "linux" }),
+    shared: (key: string) => (key === "keynav" ? { active: "utilities" } : null),
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : panel),
+  });
+  const changes: (string | null)[] = [];
+  Object.assign(sheet.view, {
+    utility: "prs",
+    openUtility: "prs",
+    utilities: ["prs", "tasks"],
+    iconsVisible: true,
+    choosePanel: (_owner: object, id: string | null) => changes.push(id),
+  });
+  const send = (command: string) => sheet.view.navigate(command, sheet.cx);
+  const close = "keynav-close:prs:s";
+  send("keynav-right");
+  send(close);
+  send("keynav-current");
+  send("keynav-close:prs:other");
+  panel.hidden = true;
+  sheet.view.openUtility = null;
+  send(close);
+  expect(changes).toEqual([]);
+  panel.hidden = false;
+  sheet.view.openUtility = "prs";
+  send(close);
+  expect(changes).toEqual([null]);
+});
+
 test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
   const sheet = sheetTabs(["a", "b", "c", "d"]);
   const size = (root: Element, id: string, width: number) => {
