@@ -260,7 +260,7 @@ those files or the generated guide. The app rewrites them on start.
   using `gh`. Enter on This session folds or expands its linked PRs, including
   closed and merged PRs. The header refresh icon or `G` then Enter refreshes
   the list or Overview. In a nested PR view, `gg` selects Back and Enter
-  follows it. After creating a PR, report its URL from your own
+  follows it. Backspace returns directly. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
   Substitute the actual number and URL. The visible list updates on reports,
   when work finishes and every 30 seconds. It remembers a unique open PR
@@ -273,8 +273,9 @@ those files or the generated guide. The app rewrites them on start.
   in the preview and Merge pull request in Overview require confirmation.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
-  Use h/l then Enter for Overview or Changes. In the diff h/l pans and
-  i drafts a line comment.
+  Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
+  between files, h/l pans the code and i drafts a line comment. Back
+  returns to the current file in Changes.
   Sending local drafts starts a new agent tab in the current folder;
   verify the checkout before editing. Sending doesn't publish the drafts.
 - A mod's `watchFolder(dir)` promise has `cancel()`; cancel it when the folder

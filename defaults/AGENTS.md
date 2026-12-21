@@ -307,8 +307,10 @@ In Overview, **Merge pull request** lets you choose a merge method or the
 merge queue. Check the target branch and every listed PR before confirming.
 A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
-refreshes the PR. Pan a diff with `h/l`.
-On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
+refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
+Pan code with `h/l`. Line numbers stay in place.
+On nested pages the arrow names the previous screen. Press Backspace or
+Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
 Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
 Send starts a chosen agent in a new tab with local notes.
 In `nix-browser`, Enter from the frame selects the address without typing.
