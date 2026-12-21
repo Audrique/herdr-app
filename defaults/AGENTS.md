@@ -298,7 +298,11 @@ work finishes and every 30 seconds. Use the header icon or `G` then Enter
 to refresh immediately.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **View stack** shows GitHub's existing layers. In either map,
-select a PR and press Enter to open it. Previewing leaves GitHub unchanged.
+select a PR and press Enter to open it. **Create stack on GitHub** in
+the preview groups the existing PRs after confirmation.
+In Overview, **Merge pull request** lets you choose a merge method or the
+merge queue. Check the target branch and every listed PR before confirming.
+A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Pan a diff with `h/l`.
 On nested pages `k` above the first row or `gg` selects Back. Enter follows it.

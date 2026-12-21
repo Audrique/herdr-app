@@ -271,7 +271,10 @@ those files or the generated guide. The app rewrites them on start.
   under Link a pull request.
   Relinking restores local drafts. Preview stack shows a possible chain of
   open session PRs. View stack shows GitHub's existing stack positions.
-  Both views are read-only and use already loaded session PRs.
+  Opening either view only uses loaded session PRs. Create stack on GitHub
+  in the preview and Merge pull request in Overview require confirmation.
+  A merge in a GitHub stack includes all open lower layers. Check the full
+  list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff h/l pans and
   i drafts a line comment.
   Sending local drafts starts a new agent tab in the current folder;

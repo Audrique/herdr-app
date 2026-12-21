@@ -1,0 +1,113 @@
+import type { Detail, Stack } from "../../types/pulls.js";
+import type { github } from "./github.js";
+
+type Client = ReturnType<typeof github>;
+export const mergeMethods = {
+  merge: "Create a merge commit",
+  squash: "Squash and merge",
+  rebase: "Rebase and merge",
+  queue: "Add to merge queue",
+};
+export type PullAction =
+  | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods }
+  | { kind: "create"; layers: Detail[] };
+
+// GitHub also merges every open lower layer of a native stack. Require the
+// complete prefix in this session so none can be included without review.
+// A suggested stack has no such behavior. Its PRs target individual branches.
+export function mergeLayers(pr: Detail, stack?: Stack) {
+  const native = pr.stack;
+  if (!native || native.position === 1) return [pr];
+  if (!stack || stack.number !== native.number) return [];
+  const lower = stack.layers.filter((layer) => layer.position < native.position).reverse();
+  if (lower.length !== native.position - 1) return [];
+  return [...lower.map((layer) => layer.pr), pr];
+}
+
+type MergeResult = { status: string; details: { uuid?: string; message?: string } };
+
+async function mergeAsync(
+  client: Client,
+  pr: Detail,
+  method: keyof typeof mergeMethods,
+  sleep: (ms: number) => Promise<void>,
+) {
+  const path = `pulls/${pr.number}/merge-async`;
+  const options =
+    method === "queue"
+      ? ["-f", "merge_action=merge_queue"]
+      : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
+  let result = await client.pullApi<MergeResult>(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options);
+  // A 202 accepts work but doesn't establish that branch protection passed.
+  // Never resend the PUT, even if polling times out.
+  if (result.status === "pending") {
+    const uuid = result.details.uuid;
+    if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) throw new Error("Missing GitHub merge request ID.");
+    for (let attempt = 0; attempt < 5 && result.status === "pending"; attempt++) {
+      await sleep(1000);
+      result = await client.pullApi<MergeResult>(`${path}/${uuid}`);
+    }
+  }
+  if (result.status === "merged") return `Merged through #${pr.number}.`;
+  if (result.status === "enqueued") return `#${pr.number} is in the merge queue.`;
+  if (result.status === "pending") return `Merge pending for #${pr.number}. Check GitHub for the result.`;
+  throw new Error(result.details.message || "GitHub could not merge this pull request.");
+}
+
+export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
+  const { layers } = action;
+  const target = layers.at(-1);
+  if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1)))
+    throw new Error("Review all lower layers before merging.");
+  // Layers are in GitHub's bottom-to-top order. Check the target last.
+  for (const pr of layers) {
+    const live = await client.pull(pr.number);
+    if (
+      pr.url !== live.url ||
+      !pr.headRefOid ||
+      !pr.baseRefOid ||
+      live.headRefOid !== pr.headRefOid ||
+      live.baseRefOid !== pr.baseRefOid ||
+      live.headRefName !== pr.headRefName ||
+      live.baseRefName !== pr.baseRefName ||
+      live.headRepository.nameWithOwner !== pr.headRepository?.nameWithOwner ||
+      live.stack?.number !== pr.stack?.number ||
+      live.stack?.position !== pr.stack?.position ||
+      live.stack?.size !== pr.stack?.size ||
+      live.stack?.base.ref !== pr.stack?.base.ref ||
+      live.state !== pr.state ||
+      live.isDraft !== pr.isDraft
+    )
+      throw new Error(`#${pr.number} changed. Refresh and review it again.`);
+  }
+  if (action.kind === "create") {
+    if (layers.length < 2 || layers.some((pr) => pr.stack || pr.state !== "OPEN"))
+      throw new Error("Only open, unstacked pull requests can form a stack.");
+    const stack = await client.pullApi<{ number: number }>(
+      "stacks",
+      "--method",
+      "POST",
+      ...layers.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
+    );
+    if (!Number.isSafeInteger(stack.number) || stack.number < 1) throw new Error("Missing GitHub stack number.");
+    return `Created GitHub stack #${stack.number}.`;
+  }
+  const pr = target;
+  if (
+    pr.state !== "OPEN" ||
+    layers.some((layer) => layer.state !== "MERGED" && (layer.state !== "OPEN" || layer.isDraft))
+  )
+    throw new Error("Every unmerged layer must be open and ready for review.");
+  if (pr.stack || action.method === "queue") return mergeAsync(client, pr, action.method, sleep);
+  const result = await client.pullApi<{ merged: boolean; message?: string }>(
+    `pulls/${pr.number}/merge`,
+    "--method",
+    "PUT",
+    "-f",
+    `sha=${pr.headRefOid}`,
+    "-f",
+    `merge_method=${action.method}`,
+  );
+  if (!result.merged) throw new Error(result.message || "GitHub could not merge this pull request.");
+  return `Merged #${pr.number} into ${pr.baseRefName}.`;
+}
