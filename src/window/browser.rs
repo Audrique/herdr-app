@@ -45,12 +45,23 @@ impl Drop for Session {
 }
 
 impl Session {
+    #[cfg(target_os = "linux")]
+    pub(super) fn sync_keys(&self, cx: &App) {
+        self.host.set_keys(cx);
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn return_keyboard(&self) {
         self.host.blur();
     }
 
     pub(super) fn render(&self, app: &AppWindow, cx: &mut Context<AppWindow>) -> AnyElement {
+        #[cfg(target_os = "linux")]
+        let footer = cx
+            .try_global::<crate::keys::browser::BrowserKeys>()
+            .map_or_else(|| "Herdr profile".to_string(), |keys| keys.footer.clone());
+        #[cfg(not(target_os = "linux"))]
+        let footer = "Herdr profile · Ctrl+Space to leave";
         let covered = app.overlays.iter().any(|o| o.kind != OverlayKind::Toast);
         div()
             .size_full()
@@ -77,12 +88,7 @@ impl Session {
                     .text_color(c("muted"))
                     .border_t_1()
                     .border_color(c("border"))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child("Herdr profile · Ctrl+Space to leave"),
-                    )
+                    .child(div().min_w_0().truncate().child(footer))
                     .child(
                         div()
                             .id("browser-done")
@@ -163,6 +169,8 @@ impl AppWindow {
             .canonicalize()
             .map_err(|_| "Cannot resolve the app home.")?;
         let host = Host::new(&home, external, sender, window, cx)?;
+        #[cfg(target_os = "linux")]
+        host.set_keys(cx);
         mods::send_command_to(owner.copy, "native-shown");
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {

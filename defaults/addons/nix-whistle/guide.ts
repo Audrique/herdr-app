@@ -10,10 +10,13 @@ import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynam
 // can contain arbitrary commands, arguments and text sent to the terminal.
 export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
   const dialog: Record<string, string[]> = {};
+  const browser: Record<string, string[]> = {};
   for (const binding of keys ?? []) {
-    if (binding.section !== "dialog" || !binding.action.startsWith("dialog.")) continue;
+    const { section, action } = binding;
+    if ((section !== "dialog" && section !== "browser") || !action.startsWith(section + ".")) continue;
     const key = canonicalKey(binding.keys, platform);
-    if (key) (dialog[binding.action.slice("dialog.".length)] ??= []).push(key);
+    const group = section === "dialog" ? dialog : browser;
+    if (key) (group[action.slice(section.length + 1)] ??= []).push(key);
   }
   const visible = (keys ?? []).filter(desktopBinding);
   const bindings = (action: string) =>
@@ -32,6 +35,7 @@ export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
   return {
     ...labels,
     dialog,
+    browser,
     cancel: dialog.cancel?.[0] ? keyLabel(dialog.cancel[0]) : "",
     submit: submit ? keyLabel(canonicalKey(submit.keys, platform) ?? submit.keys) : "",
     entryKeys: bindings(desktopActions.entry).flatMap((keys) => (keys.length === 1 ? keys : [])),
@@ -242,6 +246,20 @@ export function guide(
     typing(d.start, "Start of line");
     typing(d.end, "End of line");
     typing(d.deleteToStart, "Delete to the start of the line");
+    const browser = group("Browser · Linux profile", field?.block === "browser");
+    for (const [action, label] of Object.entries({
+      address: "Focus the address bar",
+      submit: "Open the address or find next",
+      search: "Find on this page",
+      "shift-submit": "Find previous",
+      cancel: "Dismiss Find, a notice or address editing",
+      back: "Previous page",
+      forward: "Next page",
+      reload: "Reload or stop loading",
+      leave: "Return the keyboard to Whistle",
+      close: "Close the browser profile window",
+    }))
+      browser((d.browser?.[action] ?? []).map(keyLabel).join(" / "), label);
   }
   for (const [name, { label, kind }] of Object.entries(ACTIONS)) {
     if (kind === "field" || kind === "move") movement(own(name), label);

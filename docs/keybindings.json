@@ -17,6 +17,14 @@
     "line-end": [],
     "delete-to-start": []
   },
+  "browser": {
+    "address": ["ctrl-l"],
+    "reload": ["ctrl-r"],
+    "search": ["ctrl-f"],
+    "back": ["alt-left"],
+    "forward": ["alt-right"],
+    "close": ["ctrl-w"]
+  },
   "movement": {
     "field-left": ["ctrl-h"],
     "field-down": ["ctrl-j"],

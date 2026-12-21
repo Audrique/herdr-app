@@ -97,6 +97,23 @@ The native Windows UI still needs verification on a Windows desktop.
 | Return to Whistle | Ctrl+Space | Ctrl+Space |
 | Close the page | Ctrl+W or **Done** | ⌘W or **Done** |
 
+On Linux, edit the [client shortcuts](desktop.md#change-client-shortcuts)
+to change the toolbar even while the browser is open. For example, use
+**F6** for the address and **F7** for Find with
+
+```toml
+[browser]
+address = ["f6"]
+search = ["f7"]
+```
+
+The other toolbar actions are `back`, `forward`, `reload` and `close`.
+The toolbar inherits `desktop.whistle` to leave, `dialog.cancel` to
+dismiss, and `widgets.input.submit` and `shift-submit` in the address
+and Find fields. Those inherited keys take priority over browser actions.
+Page forms keep their own submit behavior. Press **?** in Whistle to see
+active shortcuts.
+
 Click the page or press **i** or **Enter** in Browser navigation to focus
 it again. If the OS reserves Ctrl+Space, click outside the browser.
 Hiding the panel or switching spaces closes the page.

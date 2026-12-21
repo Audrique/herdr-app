@@ -21,20 +21,35 @@ test_native_browser() {
   if action browser.open >/dev/null 2>&1; then fail 'Control commands must not open the profile.'; fi
   key j Return
   input native-ready
-  input native-key ctrl+l
+  # The WebKit process is already open. Change its toolbar and native
+  # entry keys without closing the browser or raising a new window.
+  cat >"$HERDR_APP_HOME/keybindings.toml" <<'TOML'
+[browser]
+address = ["f6"]
+search = ["f7"]
+[widgets.input]
+submit = ["f9"]
+[desktop]
+whistle = ["ctrl-g"]
+[dialog]
+cancel = ["f5"]
+TOML
+  await shared_state '.whistle.desktop.browser | .address == ["f6"] and .leave == ["ctrl-g"] and .submit == ["f9"]'
+  input native-key F6
   input native-text "$url/"
-  input native-key Return
+  input native-key F9
   input native-pixel 180 360 bddaff
   # Moving focus while WebKit is processing the modifier event can
   # swallow the first character after leaving Find.
-  input native-key ctrl+f
+  input native-key F7
   input native-pixel 180 360 dbd8ee
   input native-text test
-  input native-key Escape
+  input native-key F5
   input native-pixel 180 75 ffffff
   input native-click 120 90
   # Escape can restore focus before the click has positioned the caret.
   input native-pixel 180 360 bfdee9
+  # The page still receives its own Enter for form submission.
   input native-text syntheticzebralemon
   input native-key Return
   await test -f submitted
@@ -45,8 +60,10 @@ test_native_browser() {
     python3 -c 'import sys; p = sys.stdin.buffer.read(); assert len(p) == 3 and max(p) < 70'
   # Focus must return even if the pointer is still over the child.
   input native-move 200 300
-  input native-key ctrl+space
+  input native-key ctrl+g
   await shared_state '.whistle.field == "browser" and .whistle.mode == "whistle"'
+  unlink "$HERDR_APP_HOME/keybindings.toml"
+  await shared_state '.whistle.desktop.browser | .address == ["ctrl-l"] and .cancel == ["escape"]'
   key Escape
   await shared_state '.whistle.field == "panel"'
   test ! -s "$HOME/left.input"
