@@ -244,13 +244,17 @@ those files or the generated guide. The app rewrites them on start.
   use fresh background Core terminals and leave the selected pane alone.
   Only a verified GitHub branch match can trigger a PR rule. A terminal
   label alone cannot start a run.
-- `U p` opens PRs. Activate Load pull requests for a local github.com
-  origin using `gh`. In a nested PR view, `gg` selects Back and Enter
+- `U p` loads all open PRs and drafts from the local github.com origin
+  using `gh`. Enter on This session folds or expands its linked PRs, including
+  closed and merged PRs. The header refresh icon or `G` then Enter refreshes
+  the list or Overview. In a nested PR view, `gg` selects Back and Enter
   follows it. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
-  Substitute the actual number and URL. The loaded list remembers reports
-  in that session. Only reported or explicitly linked PRs appear. To add
-  another PR, use Link a pull request with its number or same-origin URL.
+  Substitute the actual number and URL. The visible list updates on reports,
+  when work finishes and every 30 seconds. It remembers a unique open PR
+  for the current branch and its matching same-repository base chain.
+  Use Link to session in Overview or enter a number or same-origin URL
+  under Link a pull request.
   Relinking restores local drafts. Preview stack shows a possible chain of
   open session PRs. View stack shows GitHub's existing stack positions.
   Both views are read-only and use already loaded session PRs.

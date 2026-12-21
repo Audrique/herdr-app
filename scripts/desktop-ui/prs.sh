@@ -8,8 +8,11 @@ test_prs() {
   cat >>"$root/bin/gh" <<'GH'
 set -eu
 pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
-echo "$*" >>"$HOME/requests"
+echo "$4" >>"$HOME/requests"
 case "$*" in
+  'api --hostname github.com graphql '*)
+    jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
+    echo list >>"$HOME/lists"; exit ;;
   'api --hostname github.com repos/example/project/pulls/'42|'api --hostname github.com repos/example/project/pulls/'57|\
   'api --hostname github.com repos/example/project/pulls/'68|'api --hostname github.com repos/example/project/pulls/'71)
     number=${4##*/} ;;
@@ -78,9 +81,10 @@ sys.exit(not edges or edges[-1] - edges[0] < height)
 PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
-  # Entering the panel and backing out must not run a GitHub command.
+  # The visible frame loads the repository without activating a row.
   click 895 27 # PRs, before Browser
   field panel
+  await test -f "$HOME/lists"
   key Return
   field prs
   key Escape
@@ -99,16 +103,17 @@ PY
   await outlined prs-frame 755 770 200
   key Return
   field prs
-  key k k
-  await outlined prs-ready 80 155 200 905 1280 48
+  # The field can become active before the first GitHub page arrives.
+  await outlined repository-heading 95 160 200
+  key g g j
+  await outlined prs-ready 125 320 200 905 1280 85
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
-  key Return
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
-  shot empty
+  shot repository
   if stored Branch; then return 1; fi
-  # The link form owns TYPE. Back via arrows and a click must not run gh.
-  key Return
+  # The link form owns TYPE. Back via arrows and a click must not fetch details.
+  key shift+g k Return
   typing
   text hjklx
   key Escape
@@ -116,11 +121,11 @@ PY
   key Up
   await outlined link-back 46 80 20
   click 933 62
-  await outlined empty-return 145 185 200
+  await outlined repository-return 220 380 200
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   core label "$terminal" herdr.pr.42=https://github.com/example/project/pull/42 >/dev/null
   await stored Reported
-  [[ ! -e $HOME/views ]]
+  await test -f "$HOME/views"
   key shift+g k Return
   typing
   text 57
@@ -128,13 +133,29 @@ PY
   key Return
   await stored Pinned
   field prs
-  key shift+g Return
-  await test -f "$HOME/views"
+  files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
+  await outlined linked-pr 180 520 200 905 1280 85
+  click 1230 62 # Header refresh icon
+  await files_verified 2
   sleep .5
   key g g
-  await outlined prs 110 150 200
+  await outlined expanded 95 160 200
+  # The outline stays on the heading. Wait for the cards underneath it
+  # to disappear and return before moving to the first PR.
+  session_fold() {
+    local changed
+    shot "$1"
+    changed=$(magick "$evidence/expanded.png" "$evidence/$1.png" -crop 300x110+930+165 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == collapsed ]]; then (( changed > 500 )); else (( changed == 0 )); fi
+  }
   key Return
-  files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
+  await session_fold collapsed
+  key Return
+  await session_fold expanded-again
+  key j
+  await outlined prs 135 310 200 905 1280 85
+  key Return
   await files_verified 3
   sleep .5
   await outlined detail 230 280 110
@@ -257,7 +278,7 @@ PY
   key g g
   await outlined reentered-back 46 80 20
   key Return
-  await outlined reentered-list 110 250 200 905 1280 85
+  await outlined reentered-list 130 315 200 905 1280 85
 
   # Two late reports build on #42. The unrelated linked PR stays separate.
   core label "$terminal" herdr.pr.68=https://github.com/example/project/pull/68 >/dev/null
@@ -267,10 +288,11 @@ PY
   local views requests
   # The last request is logged before the response is rendered. Wait until
   # the Updating label disappears before moving to the stack header.
+  # Exclude the refresh icon, which has its own keyboard outline.
   stack_ready() {
     local changed
     shot stack-refreshed
-    changed=$(magick "$evidence/prs.png" "$evidence/stack-refreshed.png" -crop 90x25+1150+51 +repage \
+    changed=$(magick "$evidence/prs.png" "$evidence/stack-refreshed.png" -crop 55x25+1150+51 +repage \
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
     (( changed == 0 ))
   }
@@ -279,9 +301,10 @@ PY
     key shift+g Return
     await files_verified "$((views+1))"
     await stack_ready
-    key g g
-    await outlined "$1" 110 200 200 905 1280 45
+    key g g j
+    await outlined "$1" 130 225 200 905 1280 45
   }
+  await stack_ready
   refresh_stack stack-list
   requests=$(wc -l <"$HOME/requests")
   key Return
@@ -312,17 +335,17 @@ PY
   key k k k
   await outlined stack-first-back 46 80 20
   key Return
-  await outlined stack-list-return 110 200 200 905 1280 45
+  await outlined stack-list-return 130 225 200 905 1280 45
 
   # On a later refresh GitHub reports real stack membership. Opening
   # its map is still local and must not query any other PR.
   touch "$HOME/stacked"
   refresh_stack confirmed-list
   requests=$(wc -l <"$HOME/requests")
-  click 981 147
+  click 981 175
   await outlined confirmed-stack 140 320 200 905 1280 90
   key Escape
-  await outlined confirmed-return 110 200 200 905 1280 45
+  await outlined confirmed-return 130 225 200 905 1280 45
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
 
   # Unlink the middle PR from its Overview inside the map. A new
@@ -333,8 +356,8 @@ PY
   await outlined confirmed-layer 230 292 110
   key shift+g k Return
   await stored Hidden
-  key g g
-  await outlined partial-list 110 200 200 905 1280 45
+  key g g j
+  await outlined partial-list 130 225 200 905 1280 45
   requests=$(wc -l <"$HOME/requests")
   key Return
   await outlined partial-stack 140 320 200 905 1280 90
@@ -346,7 +369,7 @@ PY
   [[ $(rail_colors partial-stack 244) -eq 1 ]]
   [[ $(rail_colors partial-stack 380) -gt 1 ]]
   key Escape
-  await outlined partial-return 110 200 200 905 1280 45
+  await outlined partial-return 130 225 200 905 1280 45
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]
@@ -361,7 +384,7 @@ from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
 back = subprocess.check_output(["magick", str(Path(sys.argv[1]) / "patch-back.png"), "-depth", "8", "rgb:-"])
 assert any(color * 10 in back[(1280*y+905)*3:(1280*y+940)*3] for y in range(46, 80)), "Back isn't outlined"
-for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 48, 65), ("prs", 85, 155),
+for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 85, 155), ("prs", 85, 155),
                      ("patch", 590, 650), ("draft", 0, 0)]:
     rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
     edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]

@@ -126,6 +126,18 @@ export function sessionStacks(pulls: Detail[], repo: string) {
   return result;
 }
 
+// Ordinary gh pr create calls leave no Herdr label. Follow only the
+// unambiguous same-origin chain below the checkout, never its dependents.
+export function checkoutPulls(branch: string | null, pulls: Detail[], repo: string) {
+  if (!branch) return [];
+  const matches = pulls.filter((pr) => pr.state === "OPEN" && sameRepo(pr, repo) && pr.headRefName === branch);
+  if (matches.length !== 1) return [];
+  const current = matches[0];
+  const stack = sessionStacks(pulls, repo).get(current.number);
+  if (!stack) return [current.number];
+  return stack.layers.slice(stack.layers.findIndex((layer) => layer.pr === current)).map((layer) => layer.pr.number);
+}
+
 export class Review {
   declare store: Storage;
   declare repo: string;
@@ -151,15 +163,14 @@ export class Review {
   }
 
   // Preserve the installed store, including old Branch entries and drafts.
-  // Only an explicit link or an exact report establishes membership.
-  associate(reports: Iterable<number>) {
+  associate(reports: Iterable<number>, reason: "Reported" | "Checkout" = "Reported") {
     const data = this.read();
     let changed = false;
     for (const number of reports) {
       data[number] ??= {};
       const item = data[number];
-      if (!item.reason || item.reason === "Branch") {
-        item.reason = "Reported";
+      if (!item.reason || item.reason === "Branch" || (item.reason === "Checkout" && reason === "Reported")) {
+        item.reason = reason;
         changed = true;
       }
     }
@@ -198,7 +209,13 @@ export class Review {
 }
 
 export function trackedBy(item: Tracking | undefined) {
-  return item?.reason === "Pinned" ? "Linked" : item?.reason === "Reported" ? "Reported" : null;
+  return item?.reason === "Pinned"
+    ? "Linked"
+    : item?.reason === "Reported"
+      ? "Reported"
+      : item?.reason === "Checkout"
+        ? "Branch"
+        : null;
 }
 
 export function location(anchor: Anchor | null | undefined) {

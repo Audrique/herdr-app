@@ -107,8 +107,9 @@ decides when Enter can activate it.
    `restoreFocus(editor)` for the native handoff. Calling `pane.focus`
    directly would discard a temporary `terminal.show`. While TYPE is
    displayed, `hjkl` and `x` are text. Test popup return and hidden views.
-5. Don't launch helpers during checks or just by selecting the tool. Bound
-   background work to its visible owner. Retire it on hide, switch or close.
+5. Don't launch helpers during checks or while moving through the utility
+   strip. Opening PRs starts a read-only refresh. Bound background work to
+   its visible owner. Retire it on hide, switch or close.
    The [automation runner](mods/automation-runner/main.ts) has a separate
    layout owner so an enabled rule keeps working after either panel closes.
    Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)

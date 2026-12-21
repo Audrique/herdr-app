@@ -1,6 +1,5 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode } from "../../frontend.js";
-import type { SpaceInfo } from "herdr";
 import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
 
 type Visit = NonNullable<ReturnType<typeof context>>;
@@ -18,6 +17,8 @@ interface PageState {
   refreshing?: boolean;
   posting?: boolean;
   reports?: string;
+  nextRefresh?: number;
+  working?: boolean;
   onBack?: boolean;
   tab?: number;
   groups?: Comment[][] | null;
@@ -75,8 +76,8 @@ import {
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { paintRow } from "./cards.js";
 import { Utility } from "./utility.js";
-import { checkStatus, discover, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
-import { Review, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
+import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
+import { Review, checkoutPulls, handoff, location, neighbors, reported, sessionStacks, trackedBy } from "./review.js";
 
 function visible(node: LayoutNode | undefined): boolean {
   if (!node || node.hidden) return false;
@@ -143,22 +144,14 @@ export default class PullRequests extends View {
   declare review: Review | null;
   declare visit?: Visit | null;
   declare pulls: Detail[];
+  declare collapsed: boolean;
   declare reveal: boolean;
   declare short?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
     this.nav = new Utility("prs", cx, (key, cx) => this.navigate(key, cx));
     this.sending = new Set();
-    // Hidden copies can stay mounted without another render. Retire the
-    // owner during a request so reopening can't resume a follow-up command.
-    if (!checking())
-      cx.timer.every(200, (cx) => {
-        const page = this.page;
-        if ((page?.loading || page?.refreshing || page?.posting || this.typing) && !this.current(page)) {
-          this.reset(null);
-          cx.notify();
-        }
-      });
+    if (!checking()) cx.timer.every(200, (cx) => this.tick(cx));
     this.scroll = ScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
     this.horizontal = ScrollHandle.new();
@@ -221,6 +214,7 @@ export default class PullRequests extends View {
     this.visit = visit;
     this.review = null;
     this.pulls = [];
+    this.collapsed = false;
     this.page = visit ? { kind: "ready", at: 0, selection: new ListSelection() } : null;
     this.reveal = true;
     if (this.typing) {
@@ -232,78 +226,141 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     // Leaving even briefly retires a list refresh. Returning from a child
     // must not resume a chain from the previous visit.
-    if (this.page && this.page !== page) this.page.refreshing = false;
+    if (this.page?.refreshing && this.page !== page) {
+      this.page.refreshing = false;
+      this.page.nextRefresh = 0;
+    }
     this.page = page as Page;
     page.at ??= 0;
     page.selection ??= new ListSelection();
-    this.reveal = true;
+    if (!page.refreshing) this.reveal = true;
     if (page.kind === "edit") this.input.set_value(page.draft.body);
     cx.notify();
   }
 
   load(page: NewPage, cx: Context, request: Request) {
-    page.loading = true;
+    page.loading = !page.refreshing;
     this.show(page, cx);
     cx.spawn(async (cx) => {
       try {
         const result = await request(this.review ? this.client(page) : null, cx);
         if (this.current(page)) Object.assign(page, result);
       } catch (error) {
-        if (this.current(page))
+        if (this.current(page) && (page.kind !== "list" || page.loading || page.refreshing))
           page.error = `${error}${page.kind === "list" ? " Check gh installation and gh auth status." : ""}`;
       } finally {
         // Hidden views can remain mounted without rendering the transition.
         // Never reuse a page whose result was dropped while it was hidden.
         if (this.page === page && !this.current(page)) this.reset(null);
         page.loading = false;
+        page.refreshing = false;
         cx.notify();
       }
     });
   }
 
-  importReports(page: NewPage, space: SpaceInfo) {
-    const numbers = reported(space, panes(), terminals(), this.review!.repo);
-    const reports = JSON.stringify([...numbers]);
-    if (numbers.size && reports !== page.reports) this.review!.associate(numbers);
-    page.reports = reports;
+  // A hidden utility can stay mounted without another render. Retire even
+  // idle visits so reopening the same checkout always starts a fresh read.
+  tick(cx: Context) {
+    const page = this.page;
+    if (!page) return;
+    const visit = context();
+    if (!visit || this.visit?.key !== visit.key) {
+      this.reset(null);
+      cx.notify();
+      return;
+    }
+    if (page.kind === "ready") return this.refresh(cx);
+    if (page.kind !== "list" || page.loading || page.refreshing || page.error || !this.review) return;
+    const working = visit.space.status === "working";
+    const finished = page.working && !working;
+    page.working = working;
+    const reports = reported(visit.space, panes(), terminals(), this.review.repo);
+    if (finished || JSON.stringify([...reports]) !== page.reports || Date.now() >= page.nextRefresh!)
+      this.refresh(cx, true);
   }
 
-  refresh(cx: Context) {
-    if (!this.current(this.page)) return;
-    const visit = this.visit;
+  refresh(cx: Context, automatic = false) {
+    const visit = context();
+    if (!visit || this.visit?.key !== visit.key || !this.page || this.page.refreshing || this.page.loading) return;
     const previous = this.page;
-    const page: NewPage = { kind: "list", title: "Session PRs", at: 0 };
+    const page: NewPage = {
+      kind: "list",
+      title: "Pull requests",
+      at: 0,
+      working: visit.space.status === "working",
+    };
+    if (previous.kind === "list" && this.review) {
+      page.selection = previous.selection;
+      page.at = previous.at;
+      page.refreshing = true;
+    }
     this.load(page, cx, async (_api, task) => {
-      const repo = await discover(this.execFor(page), visit.cwd);
-      if (!this.current(page)) return;
-      if (this.review?.repo === repo && previous.kind === "list") {
-        page.selection = previous.selection;
-        page.at = previous.at;
+      // Guard every command, including branch discovery and pagination, even
+      // if the user visits a child and returns to this same list mid-request.
+      const active = () => (page.loading || page.refreshing) && this.current(page);
+      const run = (...args: Parameters<typeof exec>) => {
+        if (!active()) throw new Error("List refresh cancelled.");
+        return exec(...args);
+      };
+      const { repo, branch } = await discoverCheckout(run, visit.cwd);
+      if (!active()) return;
+      if (this.review?.repo !== repo) {
+        this.pulls = [];
+        this.collapsed = false;
+        page.selection!.resetList();
+        page.at = 0;
       }
-      this.review = new Review(localStorage, visit.space.id, repo);
-      this.importReports(page, context()!.space);
-      this.pulls = [];
-      const api = this.client(page);
-      // Bound the refresh. Older links are still addressable individually.
-      const linked = this.review!.rows([]).reverse().slice(0, 20);
-      if (!linked.length && !page.selection!.listIds) page.at = 1;
-      // Show links immediately even when gh is slow or offline. Navigation
-      // cancels the remaining lookups, including after a quick round trip.
+      const review = new Review(localStorage, visit.space.id, repo);
+      this.review = review;
+      const reports = reported(context()!.space, panes(), terminals(), repo);
+      review.associate(reports);
+      page.reports = JSON.stringify([...reports]);
       page.loading = false;
       page.refreshing = true;
       task.notify();
-      for (const { number } of linked) {
+
+      const api = github(run, repo);
+      const cached = new Map(this.pulls.map((pr) => [pr.number, pr]));
+      try {
+        const open = await api.openPulls();
+        if (!active()) return;
+        review.associate(checkoutPulls(branch, open, repo), "Checkout");
+        this.pulls = open;
+      } catch (error) {
+        if (!active()) return;
+        page.note = `Cannot update open PRs. Check gh auth status. ${error}`;
+      }
+      const linked = review.rows(this.pulls);
+      const pending: number[] = [];
+      for (const { number, pr } of linked) {
+        const old = cached.get(number);
+        // Keep native stack metadata and avoid fetching every historical
+        // PR on each poll. An open PR disappearing needs its final state.
+        if (
+          automatic &&
+          old &&
+          (pr ? pr.updatedAt && old.updatedAt === pr.updatedAt && old.state === "OPEN" : old.state !== "OPEN")
+        ) {
+          this.remember(old);
+        } else {
+          if (!pr && old) this.remember(old);
+          pending.push(number);
+        }
+      }
+      task.notify();
+      for (const number of pending.reverse()) {
         try {
-          const pr = await api!.pull(number);
-          if (!page.refreshing || !this.current(page)) return;
-          this.pulls.push(pr);
+          const pr = await api.pull(number);
+          if (!active()) return;
+          this.remember(pr);
         } catch {
-          if (!page.refreshing || !this.current(page)) return;
-          page.note = "Some details unavailable. Open a PR to retry.";
+          if (!active()) return;
+          page.note ??= "Some session details unavailable. Open a PR to retry.";
         }
         task.notify();
       }
-      page.refreshing = false;
+      page.nextRefresh = Date.now() + 30_000;
     });
   }
 
@@ -333,6 +390,7 @@ export default class PullRequests extends View {
       });
       this.remember(pr);
       const list = page.parent!;
+      this.collapsed = false;
       list.selection.resetList();
       list.at = this.listRows().findIndex((r) => r.id === `pr:${number}`);
       this.show(list, task);
@@ -516,6 +574,9 @@ export default class PullRequests extends View {
 
   listRows(): PullRow[] {
     const linked = this.review!.rows(this.pulls);
+    // Don't select a temporary repository heading that would scroll the
+    // session group offscreen when branch matches arrive.
+    if (!linked.length && !this.pulls.length && this.page?.refreshing && !this.page.note) return [];
     const stacks = sessionStacks(
       linked.flatMap(({ pr }) => (pr ? [pr] : [])),
       this.review!.repo,
@@ -532,18 +593,48 @@ export default class PullRequests extends View {
       ]),
     );
     const rows: PullRow[] = [];
-    const shown = new Set<Stack>();
-    for (const [number, card] of cards) {
-      const stack = stacks.get(number);
-      if (!stack) rows.push(card);
-      else if (!shown.has(stack)) {
-        shown.add(stack);
-        rows.push(this.stackBanner(stack));
-        for (const layer of stack.layers) rows.push({ ...cards.get(layer.pr.number), ...layer });
+    if (linked.length)
+      rows.push({
+        id: "session",
+        heading: "This session",
+        tag: String(linked.length),
+        collapsed: this.collapsed,
+        action: (cx) => {
+          this.collapsed = !this.collapsed;
+          cx.notify();
+        },
+      });
+    if (!this.collapsed) {
+      const shown = new Set<Stack>();
+      for (const [number, card] of cards) {
+        const stack = stacks.get(number);
+        if (!stack) rows.push(card);
+        else if (!shown.has(stack)) {
+          shown.add(stack);
+          rows.push(this.stackBanner(stack));
+          for (const layer of stack.layers) rows.push({ ...cards.get(layer.pr.number), ...layer });
+        }
       }
     }
-    if (!rows.length) rows.push({ id: "empty", text: "No pull requests linked to this session." });
-    return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), row("Refresh", (cx) => this.refresh(cx))];
+    const others = this.pulls.filter((pr) => pr.state === "OPEN" && !cards.has(pr.number));
+    const saved = this.review!.read();
+    rows.push({ id: "repository", heading: linked.length ? "Other open PRs" : "Open PRs", tag: String(others.length) });
+    for (const pr of others) {
+      rows.push({
+        ...row(pr.title, (cx) => this.open(pr.number, cx), null, null, `pr:${pr.number}`),
+        number: pr.number,
+        pr,
+        count: saved[pr.number]?.drafts?.length,
+      });
+    }
+    if (!others.length && !this.page?.refreshing && !this.page?.note)
+      rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
+    return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), this.refreshControl()];
+  }
+
+  // Keep G then Enter as the keyboard route to the header icon.
+  refreshControl(pr?: Detail) {
+    return row("", (cx) => (pr ? this.open(pr.number, cx) : this.refresh(cx)), null, null, "refresh");
   }
 
   stackRows(page: PageOf<"stack">): PullRow[] {
@@ -609,6 +700,7 @@ export default class PullRequests extends View {
     const passed = checks.filter((c) => checkStatus(c) === "Passed").length;
     const total = groups?.reduce((sum, group) => sum + group.length, 0);
     const linked = this.review!.rows(this.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
+    const tracked = linked.some((other) => other.number === pr.number);
     const stack = sessionStacks(linked, this.review!.repo).get(pr.number);
     return [
       { id: "summary", pr },
@@ -650,10 +742,11 @@ export default class PullRequests extends View {
         ),
       ),
       row(
-        "Unlink from session",
+        tracked ? "Unlink from session" : "Link to session",
         (cx) => {
           this.review!.update(pr.number, (entry) => {
-            entry.reason = "Hidden";
+            entry.reason = tracked ? "Hidden" : "Pinned";
+            if (!tracked) this.collapsed = false;
           });
           // Removing a layer invalidates all previews in the history.
           // Returning to a cached Overview could expose the removed PR.
@@ -661,9 +754,9 @@ export default class PullRequests extends View {
           while (list.parent) list = list.parent;
           this.show(list, cx);
         },
-        drafts.length ? "Relink to restore your local drafts" : null,
+        tracked && drafts.length ? "Relink to restore your local drafts" : null,
       ),
-      row("Refresh PR", (cx) => this.open(pr.number, cx)),
+      this.refreshControl(pr),
     ];
   }
 
@@ -674,10 +767,7 @@ export default class PullRequests extends View {
       return [row(page.parent ? "Go back" : "Retry", (cx) => (page.parent ? this.back(cx) : this.refresh(cx)))];
     switch (page.kind) {
       case "ready":
-        return [
-          row("Load pull requests", (cx) => this.refresh(cx), this.visit!.space.name ?? this.visit!.cwd),
-          prose("Only session reports and linked PRs from this checkout."),
-        ];
+        return [];
       case "list":
         return this.listRows();
       case "detail":
@@ -1062,16 +1152,11 @@ export default class PullRequests extends View {
     if (visit?.key !== this.visit?.key) this.reset(visit);
     const t = theme(),
       page = this.page;
-    // Core's label event can arrive after GitHub has answered. Read the live
-    // snapshot in render so the open list also imports late reports, without
-    // polling GitHub or starting a request for a label-provided URL.
-    if (visit && page?.kind === "list" && this.review && !page.loading && !page.error) {
-      try {
-        this.importReports(page, visit.space);
-      } catch (error) {
-        page.error = `Cannot save session PRs: ${error}`;
-      }
-    }
+    const rows = page ? this.rows(page) : [];
+    const previous = page?.at;
+    if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
+    const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
+    const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
     const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
     const root = v_flex()
       .id("prs")
@@ -1121,6 +1206,24 @@ export default class PullRequests extends View {
           .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
             el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
           )
+          .when(refresh, (el) =>
+            el.child(
+              this.nav.mark(
+                div()
+                  .id("pr-refresh")
+                  .p(5)
+                  .flex_none()
+                  .rounded(5)
+                  .cursor_pointer()
+                  .text_color(t.muted)
+                  .hover((el) => el.bg(t.hover).text_color(t.foreground))
+                  .tooltip("Refresh · G then Enter")
+                  .on_click((_e, cx) => this.pick(page!, rows.length - 1, cx, "refresh"))
+                  .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
+                onRefresh,
+              ),
+            ),
+          )
           .child(
             this.button(
               "pr-close",
@@ -1149,7 +1252,7 @@ export default class PullRequests extends View {
           .text_size(11)
           .child(`${this.visit!.space.name}  /  ${this.review!.repo}`),
       );
-    if (page.loading || page.posting)
+    if (page.kind === "ready" || page.loading || page.posting || (page.refreshing && !rows.length))
       root.child(
         div()
           .p(14)
@@ -1192,15 +1295,12 @@ export default class PullRequests extends View {
           .child(Textarea.new(this.input).size_full().text_size(13).text_color(t.foreground)),
       );
     }
-    const rows = this.rows(page);
     if (rows.length) {
       const diff = page.kind === "diff";
-      const previous = page.at;
-      if (!diff) page.at = page.selection.reconcile(rows, page.at, rowId);
-      if (page.at >= 0 && (this.reveal || previous !== page.at))
+      if (!onRefresh && page.at >= 0 && (this.reveal || previous !== page.at))
         (diff ? this.lines : this.scroll).scroll_to_item(page.at);
       this.reveal = false;
-      root.child(diff ? this.patch(page, t) : this.list(page, rows, t));
+      root.child(diff ? this.patch(page, t) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
       if (diff)
         root.child(div().px(12).py(6).text_size(11).text_color(t.muted).child("i  Comment on line   ·   h / l  Pan"));
     }

@@ -52,7 +52,7 @@ export interface Draft {
   anchor?: Anchor | null;
 }
 export interface Tracking {
-  reason?: "Branch" | "Reported" | "Pinned" | "Hidden";
+  reason?: "Branch" | "Checkout" | "Reported" | "Pinned" | "Hidden";
   drafts?: Draft[];
 }
 
@@ -117,6 +117,7 @@ export interface PullRow {
   newLine?: number | null;
   tabs?: boolean;
   banner?: Stack;
+  collapsed?: boolean;
   current?: boolean;
   position?: number;
   above?: boolean;
