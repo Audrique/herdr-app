@@ -177,11 +177,46 @@ enum Record {
     },
 }
 
-/// A plain scroll area's position and a request consumed during its next layout.
+/// A pending reveal and the position of the last area to use this handle.
+/// Measured lists keep their own GPUI state, shared with the named scrollbar.
 #[derive(Clone, Default)]
 pub(crate) struct PlainScrollHandle {
     pub(crate) handle: gpui::ScrollHandle,
     pub(crate) pending: Rc<Cell<Option<usize>>>,
+    measured: Rc<RefCell<Option<gpui::ListState>>>,
+}
+
+impl PlainScrollHandle {
+    fn with_position<R>(&self, read: impl FnOnce(&dyn ScrollbarHandle) -> R) -> R {
+        let measured = self.measured.borrow();
+        if let Some(state) = measured.as_ref() {
+            // GPUI mutably borrows the list during its item callbacks. A
+            // geometry read there must never reenter that borrow.
+            if crate::scope::current_phase() == Some(crate::scope::ScopePhase::Layout) {
+                return read(&gpui::ScrollHandle::default());
+            }
+            return read(state);
+        }
+        read(&self.handle)
+    }
+}
+
+impl ScrollbarHandle for PlainScrollHandle {
+    fn viewport_bounds(&self) -> gpui::Bounds<gpui::Pixels> {
+        self.with_position(|position| position.viewport_bounds())
+    }
+
+    fn offset(&self) -> gpui::Point<gpui::Pixels> {
+        self.with_position(|position| position.offset())
+    }
+
+    fn set_offset(&self, offset: gpui::Point<gpui::Pixels>) {
+        self.with_position(|position| position.set_offset(offset))
+    }
+
+    fn content_size(&self) -> gpui::Size<gpui::Pixels> {
+        self.with_position(|position| position.content_size())
+    }
 }
 
 // HERDR: script editor construction options, decoded before retaining any state.
@@ -838,9 +873,27 @@ impl EntityStore {
     /// Update the conversion when the element is built, so a hidden area keeps
     /// the scale of the geometry it last laid out.
     pub(crate) fn record_scroll_layout(&self, handle: EntityHandle) {
+        if let Some(Record::Scroll { handle, .. }) = self.record(handle) {
+            handle.measured.borrow_mut().take();
+        }
         if let Some((_, scale)) = self.scroll_geometry(handle) {
             scale.set(crate::value::pixel_scale());
         }
+    }
+
+    pub(crate) fn track_list(&self, id: EntityHandle, state: &gpui::ListState) -> Option<usize> {
+        let Some(Record::Scroll {
+            handle,
+            layout_scale,
+            ..
+        }) = self.record(id)
+        else {
+            tracing::warn!("list.track_scroll expects a live ScrollHandle");
+            return None;
+        };
+        layout_scale.set(crate::value::pixel_scale());
+        *handle.measured.borrow_mut() = Some(state.clone());
+        handle.pending.take()
     }
 
     pub(crate) fn scroll_geometry(
@@ -852,7 +905,7 @@ impl EntityStore {
                 handle,
                 layout_scale,
                 ..
-            } => Some((&handle.handle, layout_scale)),
+            } => Some((handle, layout_scale)),
             Record::VirtualScroll {
                 handle,
                 layout_scale,

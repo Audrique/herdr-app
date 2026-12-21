@@ -664,6 +664,9 @@ the branch. A thread preview opens the discussion on that revision.
 returns up to 100 general and 100 inline comments here. Overview shows
 up to 100 checks and the latest 100 reviews. The check status includes
 GitHub’s overall result even if the list is longer.
+In a long Overview the title and tabs stay visible. Use **Ctrl+D** or
+**Ctrl+U** to page through checks and reviews. Long comments wrap to
+the panel width. **G** then **k** jumps to the last row below the tabs.
 
 Herdr uses `gh api` to verify both commit IDs when loading a file batch
 or posting a review. This works even if your version of `gh pr view`

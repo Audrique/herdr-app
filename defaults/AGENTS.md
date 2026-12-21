@@ -361,7 +361,8 @@ A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Overview for Changes. Long lists keep the PR title and tabs
-visible. Page through files with Ctrl+D or Ctrl+U and press Enter to open
+visible while you scroll through checks, reviews or files. Use Ctrl+D or
+Ctrl+U to page through them and press Enter on a file to open
 one. The bracket keys cross batches of 100. In Changes or a diff, press `f` to
 browse files, move with `j/k` and press Enter. Widening the panel moves
 the list from above the code to a full-height column beside it. Use `i` to
@@ -1294,13 +1295,17 @@ area is hidden, and a `scroll_to_*` request shows in them once it has run, not
 right away. `content_size()` includes padding and is never smaller than the viewport.
 The area is at the end when `offset().y + viewport_size().height >= content_size().height - 1`.
 Event positions and `on_size_change` sizes are window px: divide them by
-`settings().zoom` before mixing them with these. `list` and `uniform_list` take no handle.
+`settings().zoom` before mixing them with these.
 Lazy lists: `list` and `uniform_list` come from `gpui-kit`, where `div` is;
 `v_virtual_list` and `h_virtual_list` come from `gpui-base`. They need a
 definite height from their container: a `flex_1()` chain with no explicit
-`h(n)` anywhere lays out at zero and draws nothing. `track_scroll` works on a
-plain scroll area and the virtual-list pair; `list` and `uniform_list` keep
-their own position, so pair a `Scrollbar` of the same id instead.
+`h(n)` anywhere lays out at zero and draws nothing. For rows of unknown
+heights, give `list` a `ScrollHandle` with `track_scroll`. Jumping over
+unmeasured rows starts at the target, subject to the end of the list.
+The extent grows as rows are measured. Read the geometry after layout.
+It returns zero inside lazy item renderers. Only the virtual-list pair
+uses `VirtualListScrollHandle`. For `uniform_list`, pair a `Scrollbar`
+of the same id.
 `.on_drop((event, cx) => …)` on a plain layout element receives external files as
 `event.paths` (absolute paths).
 `.id("file-row").drag_paths([absolutePath], { on: machine })` makes a plain layout

@@ -11433,6 +11433,58 @@ fn a_list_measures_each_item_and_follows_the_scroll(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn measured_list_reveals_across_unmeasured_rows_once_and_reports_its_viewport(
+    cx: &mut TestAppContext,
+) {
+    let source = measured_list_source()
+        .replace("{ v_flex }", "{ v_flex, ScrollHandle }")
+        .replace(
+            "this.clicked = -1;",
+            "this.clicked = -1; this.scroll = ScrollHandle.new(); this.scroll.scroll_to_item(499);",
+        )
+        .replace(
+            "}).on_item_click",
+            "}).track_scroll(this.scroll).on_item_click",
+        )
+        .replace(
+            "this.clicked = key;",
+            "this.clicked = key; this.scroll.scroll_to_item(0);",
+        )
+        .replace(
+            "if (this.lo < 0",
+            "if (this.scroll.offset().y !== 0) throw new Error('in layout'); if (this.lo < 0",
+        )
+        .replace(
+            "clicked ${this.clicked}",
+            "clicked ${this.clicked} height ${this.scroll.viewport_size().height}",
+        );
+    let (_runtime, _window, view, mut context) = mount_list_source(cx, &source);
+    let tree = redraw_and_read(&mut context, &view);
+    let (start, end) = reported_range(&tree);
+    assert!(
+        start > 470 && end == 500,
+        "must jump directly to the last row: {tree}"
+    );
+    assert!(tree.contains("height 200"), "{tree}");
+
+    scroll_by(&mut context, 600.);
+    let (moved, _) = reported_range(&redraw_and_read(&mut context, &view));
+    assert!(
+        moved < start,
+        "the reveal must not override later wheel input"
+    );
+
+    context.simulate_click(point(px(150.), px(100.)), Modifiers::default());
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = redraw_and_read(&mut context, &view);
+    assert_eq!(
+        reported_range(&tree).0,
+        0,
+        "return to the first row: {tree}"
+    );
+}
+
+#[gpui::test]
 fn a_list_reports_which_item_was_clicked(cx: &mut TestAppContext) {
     // Alternating heights: row 0 covers 0..20, row 1 covers 20..60, row 2
     // covers 60..80.
