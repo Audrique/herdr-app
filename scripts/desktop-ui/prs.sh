@@ -90,6 +90,12 @@ if [[ -n ${number:-} ]]; then
   esac
   pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
   if [[ $4 == graphql ]]; then
+    if [[ $number == 99 && $* == *reviewDecision* ]]; then
+      pr=$(jq '
+        .statusCheckRollup = [range(1;101) | {name:"Test \(.)",conclusion:"SUCCESS"}] |
+        .reviews = [range(1;101) | {author:{login:"alex"},state:"COMMENTED",body:"Review \(.) of the search results."}]
+      ' <<<"$pr")
+    fi
     jq '{data:{repository:{pullRequest:{
       number,url,headRefOid,baseRefOid,id:"pr-id",reviewDecision,
       reviews:{totalCount:(.reviews|length),nodes:.reviews},
@@ -748,6 +754,17 @@ PY
   # committing the selection, then reopen it from cache and choose a file.
   key shift+g k k Return
   await outlined large-overview 230 292 110
+  # This PR also has a full page of checks and reviews.
+  key ctrl+d
+  await outlined large-check 470 770 200 905 1280 16
+  key shift+g k
+  await outlined large-footer 705 770 200 905 1280 27
+  key ctrl+u
+  await outlined large-review 110 300 200 905 1280 55
+  key g g
+  await outlined large-back 46 80 20
+  key j
+  await outlined large-summary 110 310 200 905 1280 95
   # The draft has no merge action and ignores m.
   key m
   await shared_state '."nix-whistle.pr-view" == {"page":"detail","lines":0}'
@@ -931,8 +948,14 @@ PY
   await outlined rollout-return 675 765 200 905 1280 40
   key ctrl+u
   await outlined rollout-up 110 345 200 905 1280 100
-  key g g j j
-  await outlined rollout-first 110 320 200 905 1280 90
+  # A card near the bottom can have the same outline as the first one.
+  # Wait for the back button and heading to paint between them.
+  key g g
+  await outlined rollout-back-key 46 80 20
+  key j
+  await outlined rollout-heading 108 163 200 905 1280 25
+  key j
+  await outlined rollout-first 140 320 200 905 1280 90
   key Escape
   await outlined rollout-back 110 230 200 905 1280 45
   click 1050 168

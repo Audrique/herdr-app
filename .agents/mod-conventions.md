@@ -36,7 +36,9 @@ pass the selected index directly to `scroll_to_item`. The [native scroll
 handle](../vendor/gpui-kit/crates/base/src/virtual_list.rs) scrolls just
 enough to reveal it. Passing the first desired row can leave the cursor
 offscreen. Test both ends in a [rendered frame](../scripts/desktop-ui/prs.sh)
-because shared state can advance even when drawing fails.
+because shared state can advance even when drawing fails. When two cards
+have the same outline at the same coordinates, wait for a distinct frame
+between them, such as the Back button or list heading after `gg`.
 
 ## Mod API Lock
 
