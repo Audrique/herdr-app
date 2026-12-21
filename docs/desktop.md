@@ -455,8 +455,25 @@ selection stays visible in a [narrow window](images/prs/stack-narrow.png).
 [existing stack](images/prs/stack-existing.png), including merged PRs.
 Only PRs loaded for this session appear. A [gap in the stack](images/prs/stack-partial.png)
 means a layer is missing here. Previewing uses the loaded details and
-leaves GitHub unchanged. To create the stack, confirm it on GitHub if
-the repository supports stacks.
+leaves GitHub unchanged.
+
+To create a [GitHub stack](https://docs.github.com/en/rest/pulls/stacks#create-a-pull-request-stack),
+link each PR in an existing branch chain. In **Preview stack** choose
+**Create stack on GitHub**. Check the list from bottom to top and confirm.
+This groups the PRs without pushing, rebasing or retargeting branches.
+If GitHub stacks are unavailable, the branch chain still works in Preview.
+
+To merge an open, ready PR, choose **Merge pull request** in Overview.
+Choose a merge commit, squash, rebase or the merge queue. Check the
+destination branch and revisions, then confirm. GitHub enforces permissions,
+allowed methods, required checks and reviews. A queued or pending request
+can still fail. Check GitHub for its final status.
+
+For a **GitHub stack**, merging a layer includes **every open layer below it**.
+Link the selected and lower PRs to see them before merging. To merge only
+the bottom PR, open its Overview. For a **suggested stack**, each PR
+merges into its own base branch. Herdr checks the displayed revisions again
+before sending the request. Refresh after a push and review any changes.
 
 Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.

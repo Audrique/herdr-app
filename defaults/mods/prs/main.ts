@@ -1,6 +1,7 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode } from "../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
+import type { PullAction } from "./actions.js";
 
 type Visit = NonNullable<ReturnType<typeof context>>;
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
@@ -30,6 +31,8 @@ type NewPage = PageState &
     | { kind: "link" }
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
+    | { kind: "merge"; layers: Detail[] }
+    | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; pr: Detail; n: number; files?: FileChange[] }
     | { kind: "diff"; pr: Detail; rows: PatchLine[]; digits: number; columns: number; pan: number }
@@ -74,6 +77,7 @@ import {
   window,
 } from "herdr";
 import { listIndex, ListSelection } from "./dialog-keys.js";
+import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
 import { paintRow } from "./cards.js";
 import { Utility } from "./utility.js";
 import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
@@ -201,6 +205,13 @@ export default class PullRequests extends View {
   execFor(page: NewPage) {
     return (...args: Parameters<typeof exec>) => {
       if (!this.current(page)) throw new Error("Review is no longer visible.");
+      // Another copy of this utility may have unlinked a layer since
+      // confirmation, even while the preflight reads were in progress.
+      if (page.kind === "confirm-action" && page.operation.layers.length > 1) {
+        const linked = new Set(this.review!.rows(this.pulls).map((row) => row.number));
+        if (page.operation.layers.some((pr) => !linked.has(pr.number)))
+          throw new Error("Session links changed. Review the stack again.");
+      }
       return exec(...args);
     };
   }
@@ -280,13 +291,14 @@ export default class PullRequests extends View {
       this.refresh(cx, true);
   }
 
-  refresh(cx: Context, automatic = false) {
+  refresh(cx: Context, automatic = false, note?: string) {
     const visit = context();
     if (!visit || this.visit?.key !== visit.key || !this.page || this.page.refreshing || this.page.loading) return;
     const previous = this.page;
     const page: NewPage = {
       kind: "list",
       title: "Pull requests",
+      note,
       at: 0,
       working: visit.space.status === "working",
     };
@@ -543,6 +555,88 @@ export default class PullRequests extends View {
     }
   }
 
+  confirmAction(operation: PullAction, cx: Context) {
+    this.show(
+      {
+        kind: "confirm-action",
+        title: operation.kind === "create" ? "Create GitHub stack?" : `${mergeMethods[operation.method]}?`,
+        parent: this.page,
+        operation,
+      },
+      cx,
+    );
+  }
+
+  publish(page: PageOf<"confirm-action">, cx: Context) {
+    if (!this.current(page) || page.posting || page.error) return;
+    const { operation } = page;
+    const keys = operation.layers.map((pr) => `pull:${this.review!.repo.toLowerCase()}:${pr.number}`);
+    if (keys.some((key) => this.sending.has(key))) return;
+    for (const key of keys) this.sending.add(key);
+    page.posting = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const note = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
+        // Retire stale previews and Overviews, including those in history.
+        if (this.current(page)) this.refresh(cx, false, note);
+      } catch (error) {
+        if (this.current(page)) page.error = `${error} Check GitHub before retrying.`;
+      } finally {
+        for (const key of keys) this.sending.delete(key);
+        page.posting = false;
+        cx.notify();
+      }
+    });
+  }
+
+  mergeControl(pr: Detail, stack?: Stack) {
+    const layers = mergeLayers(pr, stack);
+    if (!layers.length) return prose("Link this PR and each lower stack layer to this session to merge.");
+    if (layers.some((layer) => layer.state !== "MERGED" && (layer.state !== "OPEN" || layer.isDraft)))
+      return prose("Lower stack layers must be open and ready for review or merged.");
+    return row(
+      "Merge pull request…",
+      (cx) =>
+        this.show(
+          {
+            kind: "merge",
+            title: `Merge #${pr.number}`,
+            parent: this.page,
+            layers,
+          },
+          cx,
+        ),
+      `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
+    );
+  }
+
+  actionRows(page: PageOf<"confirm-action">): PullRow[] {
+    const { operation } = page;
+    const target = operation.layers.at(-1)!;
+    const active = operation.layers.filter((pr) => pr.state === "OPEN");
+    const create = operation.kind === "create";
+    const destination = target.stack?.base.ref ?? target.baseRefName;
+    const verb = !create && operation.method === "queue" ? "Queue" : "Merge";
+    const title = create
+      ? "Create stack on GitHub"
+      : active.length > 1
+        ? `${verb} ${active.length} PRs`
+        : `${verb} #${target.number}`;
+    return [
+      row("Cancel", (cx) => this.back(cx)),
+      prose(
+        create
+          ? "Group these PRs on GitHub from bottom to top. Branches and commits stay unchanged."
+          : `${verb} into ${destination} on GitHub.${active.length > 1 ? " This includes every open lower layer." : ""}`,
+      ),
+      ...active.map((pr) =>
+        prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
+      ),
+      row(title, (cx) => this.publish(page, cx), create ? null : mergeMethods[operation.method]),
+    ];
+  }
+
   stackBanner(stack: Stack, current?: number) {
     const title = stack.number ? "View stack" : "Preview stack";
     const index = stack.layers.findIndex(({ pr }) => pr.number === current);
@@ -670,7 +764,20 @@ export default class PullRequests extends View {
       })),
       { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
       ...(!stack.number
-        ? [prose("Preview only. No changes will be made on GitHub.")]
+        ? [
+            row(
+              "Create stack on GitHub…",
+              (cx) =>
+                this.confirmAction(
+                  {
+                    kind: "create",
+                    layers: stack.layers.map(({ pr }) => pr).reverse(),
+                  },
+                  cx,
+                ),
+              "Review the order before confirming",
+            ),
+          ]
         : visible < stack.size
           ? [prose("Only pull requests loaded in this session are shown.")]
           : []),
@@ -719,6 +826,7 @@ export default class PullRequests extends View {
       ...reviews.flatMap((review, i) =>
         commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
       ),
+      ...(pr.state === "OPEN" && !pr.isDraft ? [this.mergeControl(pr, stack)] : []),
       row(
         "Comments",
         (cx) => this.show({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr, groups }, cx),
@@ -774,6 +882,18 @@ export default class PullRequests extends View {
         return this.detailRows(page);
       case "stack":
         return this.stackRows(page);
+      case "merge":
+        return [
+          row("Cancel", (cx) => this.back(cx)),
+          ...(Object.keys(mergeMethods) as (keyof typeof mergeMethods)[]).map((method) =>
+            row(`${mergeMethods[method]}…`, (cx) =>
+              this.confirmAction({ kind: "merge", layers: page.layers, method }, cx),
+            ),
+          ),
+          prose("GitHub enforces repository rules and allowed merge methods."),
+        ];
+      case "confirm-action":
+        return this.actionRows(page);
       case "link": {
         const saved = Object.entries(this.review!.read()).filter(([, item]) => !trackedBy(item) && item.drafts?.length);
         return [
@@ -1257,7 +1377,7 @@ export default class PullRequests extends View {
         div()
           .p(14)
           .text_color(t.muted)
-          .child(page.posting ? "Posting…" : "Loading…"),
+          .child(page.posting ? (page.kind === "confirm-action" ? "Updating GitHub…" : "Posting…") : "Loading…"),
       );
     if (page.error || page.note)
       root.child(

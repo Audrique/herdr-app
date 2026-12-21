@@ -9,12 +9,13 @@ test_prs() {
 set -eu
 pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
 echo "$4" >>"$HOME/requests"
+version=' -H X-GitHub-Api-Version: 2026-03-10'
 case "$*" in
   'api --hostname github.com graphql '*)
     jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
     echo list >>"$HOME/lists"; exit ;;
-  'api --hostname github.com repos/example/project/pulls/'42|'api --hostname github.com repos/example/project/pulls/'57|\
-  'api --hostname github.com repos/example/project/pulls/'68|'api --hostname github.com repos/example/project/pulls/'71)
+  'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
+  'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")
     number=${4##*/} ;;
   'pr view 42 --repo github.com/example/project '*|'pr view 68 --repo github.com/example/project '*)
     number=$3 ;;
