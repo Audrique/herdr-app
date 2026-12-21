@@ -34,6 +34,11 @@ const agentRow = (row: string | null | undefined, action: string) =>
   row && { keynav: `${action}:${encodeURIComponent(row)}` };
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
+const reviewKeys: Record<string, string> = {
+  "[": "previous-file",
+  "]": "next-file",
+  backspace: "back",
+};
 
 export function capabilities(target: Target | null) {
   const id = target?.id;
@@ -93,7 +98,14 @@ export function capabilities(target: Target | null) {
     case "frame":
       return { move: "spatial", enter: { focus: id }, cancel: { terminal: true }, close: closeTool(target) };
     case "utility":
-      return { move: "vertical", input: "owner", open: pick, cancel: { keynav: "cancel" }, close: closeTool(target) };
+      return {
+        move: "vertical",
+        input: "owner",
+        open: pick,
+        cancel: { keynav: "cancel" },
+        close: closeTool(target),
+        shortcuts: id === "prs" ? reviewKeys : undefined,
+      };
     default:
       return {};
   }
