@@ -40,6 +40,7 @@ interface PageState {
   anchor?: Anchor;
   positions?: Map<string, ReadingPosition>;
   visual?: number;
+  cardSizes?: number[];
 }
 type NewPage = PageState &
   (
@@ -114,6 +115,7 @@ import { listIndex, ListSelection } from "./dialog-keys.js";
 import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
+import { cardSizes, cardStep } from "./card-list.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { commonDirectory, FileBrowser, fileBatches } from "./file-browser.js";
 import { Utility } from "./utility.js";
@@ -233,6 +235,7 @@ export default class PullRequests extends View {
   declare page: Page | null;
   declare typing?: boolean;
   declare scroll: ScrollHandle;
+  declare cards: VirtualListScrollHandle;
   declare lines: VirtualListScrollHandle;
   declare fileScroll: VirtualListScrollHandle;
   declare patchWidth?: number;
@@ -253,6 +256,7 @@ export default class PullRequests extends View {
     this.sending = new Set();
     if (!checking()) cx.timer.every(200, (cx) => this.tick(cx));
     this.scroll = ScrollHandle.new();
+    this.cards = VirtualListScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
@@ -1796,9 +1800,12 @@ export default class PullRequests extends View {
       this.pan(page, Math.min(this.panLimit(page), page.pan) + (key === "left" ? -48 : 48), cx);
       return;
     } else {
-      const height = (diff ? this.lines : this.scroll)?.viewport_size().height || 400;
-      const jump = Math.max(1, Math.floor(height / (diff ? patchHeight() : 54)));
-      const step = key === "page-up" ? -jump : key === "page-down" ? jump : 0;
+      const height = (diff ? this.lines : page.cardSizes ? this.cards : this.scroll)?.viewport_size().height || 400;
+      const direction = key === "page-up" ? -1 : key === "page-down" ? 1 : 0;
+      const step =
+        direction && page.cardSizes
+          ? cardStep(page.cardSizes, page.at, height, direction)
+          : direction * Math.max(1, Math.floor(height / (diff ? patchHeight() : 54)));
       const count = diff ? page.rows.length : page.selection.listIds?.length;
       if (!count) return;
       page.at = listIndex(page.at + step, key, count);
@@ -1821,7 +1828,49 @@ export default class PullRequests extends View {
       .child(title);
   }
 
-  list(page: Page, rows: PullRow[], t: Theme) {
+  cardList(page: Page, rows: PullRow[], sizes: number[], t: Theme, active: number) {
+    const mark = fieldOutline("prs", true);
+    const list = v_virtual_list(
+      "pr-cards",
+      rows.length,
+      sizes,
+      (i) => rowId(rows[i]),
+      (range) =>
+        rows.slice(range.start, range.end).map((item, i) => {
+          const index = range.start + i;
+          const selected = index === active;
+          const line = v_flex()
+            .h(sizes[index] - 3)
+            .justify_center()
+            .rounded(7)
+            .px(10)
+            .py(7)
+            .gap(4)
+            .when(selected, (el) => el.bg(t.selected))
+            .when(!!item.action, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
+          return mark(paintRow(line, item, t, true), selected, 6);
+        }),
+    )
+      .size_full()
+      .track_scroll(this.cards)
+      .on_item_click((id, cx) => {
+        const index = rows.findIndex((item) => rowId(item) === id);
+        if (rows[index]?.action) this.pick(page, index, cx, id);
+      });
+    return div()
+      .relative()
+      .flex_1()
+      .min_h(0)
+      .m(7)
+      .child(list)
+      .child(Scrollbar.vertical("pr-cards").absolute().inset_0());
+  }
+
+  list(page: Page, rows: PullRow[], t: Theme, reveal: boolean) {
+    const active = this.nav.inside && !this.typing && !page.onBack ? page.at : -1;
+    page.cardSizes = page.kind === "list" || page.kind === "stack" ? cardSizes(rows) : undefined;
+    if (reveal) (page.cardSizes ? this.cards : this.scroll).scroll_to_item(page.at);
+    if (page.cardSizes) return this.cardList(page, rows, page.cardSizes, t, active);
     return div()
       .flex_1()
       .min_h(0)
@@ -1837,7 +1886,7 @@ export default class PullRequests extends View {
           .gap(3)
           .children(
             rows.map((item, index) => {
-              const selected = this.nav.inside && !this.typing && !page.onBack && page.at === index;
+              const selected = active === index;
               if (item.tabs) {
                 const active = page.kind === "files" ? 1 : 0;
                 return h_flex()
@@ -2561,16 +2610,15 @@ export default class PullRequests extends View {
     }
     if (rows.length) {
       const diff = page.kind === "diff";
-      if (!onRefresh && page.at >= 0 && (this.reveal || previous !== page.at)) {
-        if (diff) {
-          const height = patchHeight();
-          const top = page.top ?? Math.floor(this.lines.offset().y / height);
-          this.lines.scroll_to_item(firstLine(page.at, top, this.lines.viewport_size().height || 400, height));
-          page.top = undefined;
-        } else this.scroll.scroll_to_item(page.at);
+      const reveal = !onRefresh && page.at >= 0 && (this.reveal || previous !== page.at);
+      if (reveal && diff) {
+        const height = patchHeight();
+        const top = page.top ?? Math.floor(this.lines.offset().y / height);
+        this.lines.scroll_to_item(firstLine(page.at, top, this.lines.viewport_size().height || 400, height));
+        page.top = undefined;
       }
       this.reveal = false;
-      root.child(diff ? this.diffBody(page, t, keys) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
+      root.child(diff ? this.diffBody(page, t, keys) : this.list(page, refresh ? rows.slice(0, -1) : rows, t, reveal));
       if (diff) {
         const visual = page.visual !== undefined;
         const selected = page.rows[page.at];

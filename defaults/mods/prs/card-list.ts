@@ -1,0 +1,29 @@
+import type { PullRow } from "../../types/pulls.js";
+
+// Keep short lists at their natural height. On longer lists the script
+// must only build the cards on screen, even for a single cursor move.
+export function cardSizes(rows: PullRow[]) {
+  if (rows.length < 16) return;
+  return rows.map((item) => {
+    if (item.banner) return 68;
+    if (item.heading || item.trunk) return 38;
+    if (item.pr) return item.position && item.number ? 122 : 158;
+    if (item.number) return 84;
+    if (item.text) return 64;
+    return item.subtitle ? 62 : 38;
+  });
+}
+
+// Include the pinned refresh button just after the last card. Stepping
+// up from it must still land a page above the bottom of the list.
+export function cardStep(sizes: number[], at: number, height: number, direction: -1 | 1) {
+  let distance = 0;
+  let index = at;
+  while (distance < height) {
+    const size = sizes[direction === 1 ? index : index - 1];
+    if (!size) break;
+    distance += size;
+    index += direction;
+  }
+  return index - at || direction;
+}

@@ -3,6 +3,7 @@ import * as visual from "../defaults/shared/visual-lines.ts";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "../defaults/mods/prs/cache.ts";
+import { cardSizes, cardStep } from "../defaults/mods/prs/card-list.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
 import * as browser from "../defaults/mods/prs/file-browser.ts";
 import * as github from "../defaults/mods/prs/github.ts";
@@ -774,6 +775,14 @@ function listing() {
   return { panel, host, calls, tick, rows, ids, cx };
 }
 
+test("page movement counts the actual card heights, including from the pinned refresh button", () => {
+  const sizes = [38, 68, 122, 122, 158, 158, 38];
+  expect(cardStep(sizes, 0, 228, 1)).toBe(3);
+  expect(cardStep(sizes, 3, 228, -1)).toBe(-3);
+  expect(cardStep(sizes, sizes.length, 250, -1)).toBe(-3);
+  expect(cardStep(sizes, 2, 80, 1)).toBe(1);
+});
+
 test("one list query covers 16 linked open PRs and proposes the two layers above the GitHub tip", async () => {
   const count = 16;
   const stack = { number: 30, size: count - 2, baseRefName: "main" };
@@ -814,6 +823,8 @@ test("one list query covers 16 linked open PRs and proposes the two layers above
   expect(calls).toEqual(["graphql"]);
   expect(rows()[1].banner).toMatchObject({ number: 30, base: "main", size: count, proposed: 2 });
   expect(rows().filter((r: { pr?: unknown }) => r.pr)).toHaveLength(count);
+  expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([38, 68, 122]);
+  expect(cardSizes(rows().slice(0, 4))).toBeUndefined();
   expect(panel.pulls[0].stack).toBeNull();
   expect(panel.pulls.at(-1).stack).toMatchObject({ number: 30, position: 1, size: count - 2 });
   expect(panel.pulls[0].stackEntry).toBeUndefined();
