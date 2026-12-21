@@ -262,7 +262,10 @@ fn valid_action(action: &str) -> bool {
 }
 
 /// Read keys.json, migrate untouched defaults, and apply client shortcuts in memory.
-pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<KeyBinding>, String> {
+pub fn load(
+    cx: &mut App,
+    document: Option<&mut source::Document>,
+) -> Result<Vec<KeyBinding>, String> {
     #[cfg(not(target_os = "macos"))]
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
@@ -270,8 +273,11 @@ pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<Key
     let text = load_text(&path(), DEFAULTS, originals)?;
     let sections = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let os = cx.platform_info().os;
-    let file = document.map_or("keybindings.json", |doc| doc.name);
+    let file = document
+        .as_deref()
+        .map_or("keybindings.json", |doc| doc.name);
     let client_text = document
+        .as_deref()
         .map(|doc| {
             doc.json
                 .as_deref()
@@ -286,6 +292,15 @@ pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<Key
     let dialog = dialog::Dialog::compile(&client.dialog, os, client.widgets.get("input"))
         .map_err(|error| format!("{file}: {error}"))?;
     let mut listing = describe(sections);
+    #[cfg(target_os = "linux")]
+    if whistle
+        && let Some(document) = document
+        && let Some(problem) = client.typing_conflict(&listing)
+    {
+        let message = format!("{file}: {problem}");
+        document.json = Err(problem);
+        return Err(message);
+    }
     dialog.describe(&mut listing);
     #[cfg(target_os = "linux")]
     let browser = browser::BrowserKeys::compile(&client, &dialog, &mut listing, whistle)

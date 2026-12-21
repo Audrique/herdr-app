@@ -65,15 +65,18 @@ fn decode(source: &Source) -> Result<String, String> {
 }
 
 pub fn prepare(source: Option<&Source>) -> Option<Document> {
-    let document = source.map(|source| Document {
+    source.map(|source| Document {
         name: source.name,
         json: decode(source),
-    });
-    *CURRENT.write().unwrap() = document.as_ref().map(|doc| match &doc.json {
+    })
+}
+
+// Publish only after checking for conflicts that affect both layers.
+pub fn publish(document: Option<&Document>) {
+    *CURRENT.write().unwrap() = document.map(|doc| match &doc.json {
         Ok(text) => json!({"file": doc.name, "text": text}),
         Err(problem) => json!({"file": doc.name, "problem": problem}),
     });
-    document
 }
 
 #[cfg(test)]

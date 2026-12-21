@@ -208,6 +208,31 @@ PYTHON
   input clipboard "$HERDR_APP_HOME/keybindings.toml"
   key F5
   closed
+  # A new entry key must not also take over the only way back to TYPE.
+  # Reject both parts of the edit, including an equivalent modifier alias.
+  cat >"$toml" <<'TOML'
+[desktop]
+whistle = ["ctrl-b"]
+[movement]
+type = ["secondary-b"]
+[actions]
+guide = ["Z"]
+TOML
+  await test -s "$HERDR_APP_HOME/keys.error"
+  grep -q 'desktop.whistle.*movement.type' "$HERDR_APP_HOME/keys.error"
+  await shared_state '."whistle.config".problems | any(.source == "keybindings.toml" and (.detail | contains("movement.type")))'
+  key w
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  await shared_state '.whistle | .mode == "whistle" and .shortcutLabel == "Q" and .welcome.type == "w" and .desktop.entry == "Ctrl+G"'
+  # The personal y shortcut installed by this fixture already focuses Spaces.
+  # The terminal search binding is also active with Whistle on a terminal.
+  printf '%s\n' '[movement]' 'type = ["y"]' >"$toml"
+  await shared_state '."whistle.config".problems | any(.detail | contains("keys.json"))'
+  grep -q 'keys.json.*movement.type' "$HERDR_APP_HOME/keys.error"
+  printf '%s\n' '[movement]' 'type = ["f6"]' '[terminal]' 'search = ["f6"]' >"$toml"
+  await shared_state '."whistle.config".problems | any(.detail | contains("terminal.search"))'
+  grep -q 'terminal.search.*movement.type' "$HERDR_APP_HOME/keys.error"
   printf '%s\n' '[actions]' 'guide = [' >"$toml"
   await test -s "$HERDR_APP_HOME/keys.error"
   await shared_state '."whistle.config".problems | any(.source == "keybindings.toml" and (.detail | contains("invalid TOML")))'

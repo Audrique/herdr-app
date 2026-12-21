@@ -215,7 +215,8 @@ those files or the generated guide. The app rewrites them on start.
   `movement`, `normal`, `resize`, `actions` and PR `review` keys. Look up
   both the menu prefix and second key, like `normal.menu-utilities` and
   `utilities.prs`. A list replaces one action’s aliases. Use `[]` to
-  disable it and keep at least one key for `movement.type`. For a lowercase
+  disable it and keep at least one key for `movement.type` separate from
+  Desktop and terminal shortcuts. For a lowercase
   exit key, leave both Shift and Caps Lock off. Preserve personal overrides
   in `whistle.json`. Check the same client file’s
   `desktop.whistle`, `desktop.undo`, `desktop.history` and `terminal` actions
