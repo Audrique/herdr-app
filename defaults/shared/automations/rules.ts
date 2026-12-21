@@ -61,9 +61,11 @@ export function describe(t: Trigger) {
   return `${t.every === 1 ? "Daily" : "Every " + t.every + " days"} at ${t.time}`;
 }
 
-export function command(r: Fields, url?: string) {
+export function command(r: Fields, url?: string, brief?: string) {
   const { agent, model, effort, prompt, stop } = r;
-  const task = [prompt, url && `Pull request: ${url}`, stop && `Stop when: ${stop}`].filter(Boolean).join("\n\n");
+  const task = [prompt, url && `Pull request: ${url}`, stop && `Stop when: ${stop}`, brief]
+    .filter(Boolean)
+    .join("\n\n");
   if (agent === "custom") {
     let argv: unknown;
     try {

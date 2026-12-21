@@ -1,6 +1,7 @@
-import type { Context, AsyncContext } from "gpui-kit";
+import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme, LayoutNode } from "../../frontend.js";
 import type { Branch, Trigger, Agent, Run, Rule, Calendar } from "../../types/automations.js";
+import type { ArchivePage, Brief } from "../../types/artifacts.js";
 
 type Field = keyof typeof fields;
 type Action = (cx: Context) => void;
@@ -11,6 +12,7 @@ interface Row {
   tag?: string;
   note?: string | null;
   text?: string;
+  draw?: (theme: Theme) => Element;
   input?: boolean;
   cycle?: (step: number) => void;
 }
@@ -30,6 +32,13 @@ interface Form extends Frame {
   days: number[];
   agent: Agent;
 }
+interface Archive extends Frame {
+  kind: "archive";
+  taskId?: string;
+  data?: ArchivePage;
+  dirty: boolean;
+  loading?: boolean;
+}
 type Page = Frame &
   (
     | { kind: "list" }
@@ -37,6 +46,8 @@ type Page = Frame &
     | { kind: "days"; parent: Form }
     | { kind: "options"; parent: Form; key: "agent" | "mode"; values: Record<string, string> }
     | { kind: "detail"; id: string }
+    | Archive
+    | { kind: "brief"; report: Brief }
     | { kind: "delete"; rule: Rule }
     | { kind: "result"; text: string }
   );
@@ -49,6 +60,8 @@ import { Utility } from "./utility.js";
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
 import { discoverCheckout } from "./github.js";
+import { listBriefs, readBrief } from "./archive.js";
+import { briefRows, summaryLine } from "./brief-view.js";
 
 const agents = { codex: "Codex", pi: "Pi", claude: "Claude Code", custom: "Custom command" };
 const schedules = { days: "Every N days", weekly: "Days of the week", once: "Once" };
@@ -128,6 +141,7 @@ export class Panel extends View {
   declare raw?: string | null;
   declare readError?: string | null;
   declare reveal?: boolean;
+  declare watch?: host.FolderWatch;
 
   setup(id: string, cx: AsyncContext) {
     this.id = id;
@@ -138,7 +152,7 @@ export class Panel extends View {
     this.rules = [];
     this.inputs = {};
     this.page = this.home();
-    for (const [key, [, placeholder]] of Object.entries(fields)) {
+    for (const [key, [, placeholder]] of Object.entries(id === "artifacts" ? {} : fields)) {
       const multiline = key === "prompt" || key === "command";
       const editor = multiline ? TextareaState.new({ placeholder, rows: 3 }) : InputState.new({ placeholder });
       this.inputs[key] = editor;
@@ -163,7 +177,8 @@ export class Panel extends View {
     cx.timer.every(500, (cx) => this.refresh(cx));
   }
 
-  home() {
+  home(): Page {
+    if (this.id === "artifacts") return { ...page("archive", "Artifacts"), dirty: false };
     return page("list", this.tasks ? "Scheduled Tasks" : "Automations");
   }
 
@@ -173,11 +188,23 @@ export class Panel extends View {
 
   refresh(cx: Context) {
     if (!this.shown()) {
+      this.stopWatch();
       if (this.typing) {
         this.typing = null;
         this.nav.input(false);
       }
-      if (this.page.busy || this.page.kind === "result") this.page = this.home();
+      if (
+        this.page.busy ||
+        this.page.kind === "result" ||
+        this.page.kind === "brief" ||
+        (this.page.kind === "archive" && (this.page.parent || this.page.data || this.page.error || this.page.loading))
+      )
+        this.page = this.home();
+      return;
+    }
+    if (this.page.kind === "archive") {
+      const p = this.page;
+      if (p.dirty && !p.busy && !p.loading) this.reload(p, cx, p.data?.offset ?? 0);
       return;
     }
     if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) return;
@@ -203,9 +230,94 @@ export class Panel extends View {
   }
 
   show(p: Page, cx: Context) {
+    this.stopWatch();
     this.page = p;
+    if (p.kind === "archive") {
+      p.dirty = true;
+      this.refresh(cx);
+    }
     this.reveal = true;
     cx.notify();
+  }
+
+  stopWatch() {
+    this.watch?.cancel();
+    this.watch = undefined;
+  }
+
+  close() {
+    this.stopWatch();
+  }
+
+  reload(p: Archive, cx: Context, offset: number) {
+    if (p !== this.page || p.loading || p.busy || !this.shown()) return;
+    this.stopWatch();
+    p.loading = true;
+    p.dirty = false;
+    p.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        const data = await listBriefs(host, p.taskId, offset);
+        if (p !== this.page || !this.shown()) return;
+        if (!p.data || p.data.offset !== data.offset || !p.data.items.length) {
+          p.at = 0;
+          p.selection.resetList();
+          this.reveal = true;
+        }
+        p.data = data;
+        // Watch only the visible archive. A manual refresh is always available
+        // if the platform cannot watch this checkout.
+        cx.spawn(async () => {
+          if (p !== this.page || !this.shown()) return;
+          try {
+            const watch = host.watchFolder(data.root);
+            this.watch = watch;
+            const paths = await watch;
+            if (watch === this.watch && this.page === p && paths.length) p.dirty = true;
+          } catch {
+            /* Watch limits must not hide a readable archive. */
+          }
+        });
+      } catch (e) {
+        if (p === this.page) {
+          p.error = String(e);
+          p.data = undefined;
+          p.selection.resetList();
+          p.at = 0;
+        }
+      } finally {
+        p.loading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  archiveRows(p: Archive): Row[] {
+    const data = p.data;
+    if (!data) {
+      if (p.loading || p.dirty) return [];
+      if (p.error) return [row("retry", "Try again", (cx) => this.reload(p, cx, 0))];
+      // Selecting or restoring a utility alone must not start a helper.
+      return [row("load", "Load Briefs", (cx) => this.reload(p, cx, 0), "All scheduled tasks in agent-artifacts")];
+    }
+    const rows: Row[] = data.items.map((item) => ({
+      id: item.path,
+      draw: (t) => summaryLine(t, item),
+      action: (cx) =>
+        this.request(cx, async () => ({
+          ...page("brief", "Brief", p),
+          report: await readBrief(host, item.path),
+        })),
+    }));
+    const next = data.offset + data.items.length + data.skipped;
+    if (next < data.total) rows.push(row("older", "Older Briefs", (cx) => this.reload(p, cx, next)));
+    if (data.offset > 0)
+      rows.push(row("newer", "Newer Briefs", (cx) => this.reload(p, cx, Math.max(0, data.offset - data.pageSize))));
+    if (!data.total) rows.push({ id: "empty", text: "No Briefs yet. Completed scheduled tasks will appear here." });
+    if (data.skipped)
+      rows.push({ id: "skipped", text: "Skipped " + data.skipped + " invalid or unreadable report(s) on this page." });
+    rows.push(row("refresh", "Refresh", (cx) => this.reload(p, cx, 0)));
+    return rows;
   }
 
   normal(cx: Context) {
@@ -407,6 +519,10 @@ export class Panel extends View {
 
   rows(p: Page): Row[] {
     switch (p.kind) {
+      case "archive":
+        return this.archiveRows(p);
+      case "brief":
+        return briefRows(p.report);
       case "list":
         return [
           ...(!this.tasks
@@ -471,6 +587,9 @@ export class Panel extends View {
               }),
             p.rule.name,
           ),
+          ...(p.rule.trigger.kind === "pr"
+            ? []
+            : [{ id: "kept", text: "Saved Briefs stay in the Artifacts archive." }]),
         ];
       case "result":
         return p.text
@@ -510,6 +629,25 @@ export class Panel extends View {
               return { ...page("detail", r.name, p.parent), id: r.id };
             }),
           ),
+          ...(!event
+            ? [
+                row(
+                  "artifacts",
+                  "Artifacts",
+                  (cx) =>
+                    this.show(
+                      {
+                        ...page("archive", r.name + " · Artifacts", p),
+                        taskId: r.id,
+                        dirty: true,
+                      },
+                      cx,
+                    ),
+                  "All Briefs for this task",
+                  "View ›",
+                ),
+              ]
+            : []),
           ...(!r.active
             ? [row("delete", "Delete…", (cx) => this.show({ ...page("delete", "Delete rule?", p), rule: r }, cx))]
             : []),
@@ -537,7 +675,7 @@ export class Panel extends View {
               run.address ? "Output ›" : "",
             ),
           ),
-          ...(!r.active && !r.history.length ? [{ id: "empty", text: "No runs yet." }] : []),
+          ...(!r.active && !r.history.length ? [{ id: "empty", text: "No recent runs." }] : []),
         ];
       }
     }
@@ -560,7 +698,8 @@ export class Panel extends View {
   move(key: string, cx: Context) {
     const p = this.page;
     if (this.typing || p.busy || !this.shown()) return;
-    if (key === "cancel") return this.back(cx);
+    if (key === "cancel" || (key === "left" && (p.kind === "archive" || p.kind === "brief"))) return this.back(cx);
+    if (key === "right" && p.kind === "archive") return this.pick(p, cx);
     if (["pick", "type", "left", "right"].includes(key)) {
       if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) return;
       return this.pick(p, cx, undefined, key);
@@ -583,7 +722,14 @@ export class Panel extends View {
       .py(7)
       .gap(4)
       .when(selected, (el) => el.bg(t.selected));
-    if (item.input) {
+    if (item.draw) {
+      line.whitespace_normal().child(item.draw(t));
+      if (item.action)
+        line
+          .cursor_pointer()
+          .hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.pick(p, cx, item.id));
+    } else if (item.input) {
       const input = this.inputs[item.id];
       const multi = item.id === "prompt" || item.id === "command";
       line.child(div().text_size(11).text_color(t.muted).child(item.title!)).child(
@@ -676,14 +822,32 @@ export class Panel extends View {
           .border_color(t.border)
           .when(!!p.parent, (el) => el.child(button("back", "←", (cx) => this.back(cx))))
           .child(
-            svg("mods/workspace-chrome/" + (this.tasks ? "clock" : "automation") + ".svg")
+            svg(
+              "mods/workspace-chrome/" +
+                (p.kind === "archive" || p.kind === "brief" ? "artifacts" : this.tasks ? "clock" : "automation") +
+                ".svg",
+            )
               .size(14)
               .text_color(t.muted),
           )
           .child(div().flex_1().min_w(0).truncate().font_semibold().child(title))
           .child(button("close", "×", () => this.nav.close())),
       );
-    const error = this.readError || p.error;
+    if (p.kind === "archive" && !p.error && (p.dirty || p.loading || p.data)) {
+      const d = p.data;
+      const count =
+        d && d.total ? "  ·  " + (d.offset + 1) + "–" + (d.offset + d.items.length + d.skipped) + " of " + d.total : "";
+      root.child(
+        div()
+          .px(14)
+          .py(7)
+          .text_size(11.5)
+          .flex_none()
+          .text_color(t.muted)
+          .child(p.loading || !d ? "Reading Briefs…" : (p.taskId ? "This task" : "All scheduled tasks") + count),
+      );
+    }
+    const error = (p.kind === "archive" || p.kind === "brief" ? null : this.readError) || p.error;
     if (error || p.busy)
       root.child(
         div()

@@ -119,18 +119,21 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
             for panel in ["sheet-side", "sheet-tabs"] {
                 alias(panel, "sidebar.js", "shared/sidebar.js");
             }
-            for panel in ["tasks", "automations", "automation-runner"] {
+            for panel in ["tasks", "automations", "artifacts", "automation-runner"] {
                 alias(panel, "rules.js", "shared/automations/rules.js");
                 alias(panel, "github.js", "mods/prs/github.js");
+                alias(panel, "archive.js", "shared/automations/archive.js");
             }
-            for panel in ["tasks", "automations"] {
+            for panel in ["tasks", "automations", "artifacts"] {
                 alias(panel, "panel.js", "shared/automations/panel.js");
+                alias(panel, "brief-view.js", "shared/automations/brief-view.js");
             }
-            for panel in ["prs", "tasks", "automations"] {
+            for panel in ["prs", "tasks", "automations", "artifacts"] {
                 alias(panel, "utility.js", "shared/utility.js");
             }
             &[
                 "agents",
+                "artifacts",
                 "automations",
                 "tasks",
                 "confirm",

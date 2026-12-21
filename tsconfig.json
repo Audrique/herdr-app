@@ -29,6 +29,7 @@
       "defaults/frame/settings",
       "defaults/frame/welcome",
       "defaults/mods/agents",
+      "defaults/mods/artifacts",
       "defaults/mods/automation-runner",
       "defaults/mods/automations",
       "defaults/mods/confirm",

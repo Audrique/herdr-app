@@ -43,6 +43,16 @@ export const utilities = [
     about: "Start agents on a schedule or when a pull request opens on a session branch.",
     hint: "j/k to move  ·  Enter to choose  ·  i to edit",
   },
+  {
+    id: "artifacts",
+    mod: "artifacts",
+    key: "r",
+    title: "Artifacts",
+    width: 96,
+    icon: "mods/workspace-chrome/artifacts.svg",
+    about: "Read Briefs from all scheduled tasks in your private agent-artifacts checkout.",
+    hint: "j/k to move  ·  Enter or l to open  ·  h to return",
+  },
 ];
 
 export const utilityFor = (id: string | null) => utilities.find((tool) => tool.id === id);

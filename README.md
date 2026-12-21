@@ -107,6 +107,11 @@ into your existing file. This example uses a locally installed terminal font at 
 [TypeScript is the default](DEVELOPMENT.md#typescript-frontend) for this fork's frontend.
 Herdr installs compiled JavaScript. Personal mods and hot reload still use `.js` files.
 
+In Whistle, open **Shift+U t** and choose a task’s **Artifacts** to read its
+Briefs. **Shift+U r** opens the archive for all scheduled tasks. Before the
+first run, set up a [private local checkout](docs/desktop.md#scheduled-briefs).
+Herdr leaves new reports untracked. You decide what to commit and push.
+
 On macOS, Cmd+A selects the terminal's whole screen and scrollback, ready for Cmd+C.
 In vim and other alternate-screen apps, it selects only that screen.
 Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` in `keys.json`.

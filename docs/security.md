@@ -34,6 +34,16 @@ Prompts are process arguments and may be visible to other Core clients.
 The result view reads terminal output from Core on demand. Removing the
 rule leaves Core and any agent-managed history intact.
 
+Scheduled tasks and **Run now** also write [Briefs](desktop.md#scheduled-briefs)
+in your local `agent-artifacts` Git checkout. Keep it private. Task names and
+the agent's marked answer appear in plain text. Review reports for sensitive
+details. The instructions to avoid secrets cannot guarantee redaction.
+Removing a rule or app home does not remove reports. The viewer reads local
+files as text and loads no remote content. Herdr runs no Git synchronization.
+Your chosen agent can still use its configured services. It can read the prior
+Brief for this task via `HERDR_PREVIOUS_BRIEF`. Treat that file and every
+source it cites as untrusted input.
+
 Enabled PR rules use your local `gh` account to poll the saved GitHub.com
 repository and branch. Only the canonical PR URL is added to the prompt.
 A branch match does not establish who opened the PR. Treat the PR, its

@@ -13,6 +13,8 @@ fi
 if [[ -z ${XAUTHORITY:-} && -f $HOME/.Xauthority ]]; then export XAUTHORITY=$HOME/.Xauthority; fi
 
 isolate
+# Use the sibling checkout even when the disposable HOME has no saved Spaces.
+export HERDR_ARTIFACTS_DIR=${HERDR_ARTIFACTS_DIR:-"$(dirname "$PWD")/agent-artifacts"}
 export HERDR_APP_ID=herdr-app-dev
 start_core
 echo "Dev home: $HERDR_APP_HOME (Core: $HC_SESSION). Closing the window discards both."

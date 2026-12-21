@@ -1,5 +1,6 @@
 import type { ExecResult } from "herdr";
 import type { Host, Branch, Entry, Rule, Calendar, LocalTerminal } from "../../types/automations.js";
+import type { Launch } from "../../types/artifacts.js";
 import type { Rules } from "./rules.js";
 
 interface PullEvent {
@@ -13,6 +14,7 @@ type Watch = Rule & { trigger: Branch };
 
 import { RuleChanged, command, localRun, schedule, token } from "./rules.js";
 import { discoverCheckout, urlFor } from "./github.js";
+import { prepareBrief } from "./archive.js";
 
 function result<T>(response: ExecResult): T {
   if (response.code !== 0) throw new Error(response.stderr.trim().slice(0, 200) || "Command failed.");
@@ -110,22 +112,26 @@ export class Runner {
     // The branch can move while gh is answering or the claim is saving.
     // Nothing has been sent to Core yet, so a failed preflight can safely
     // release this slot. Preserve any intervening pause or schedule edit.
-    const release = () =>
+    const release = (error?: string) =>
       this.store.update(
         claimed,
         (r) => ({
           ...r,
           active: null,
+          ...(error && r.revision === claimed.revision ? { error } : {}),
           last: r.last === claimed.last ? previous : r.last,
         }),
         id,
       );
     let current: Rule | undefined;
+    let brief: Launch | undefined;
     try {
       if (event) await checkout(this.host, claimed as Watch);
+      else brief = await prepareBrief(this.host, claimed, run);
       current = (await this.store.read()).rules.find((r) => r.id === claimed.id);
     } catch (e) {
-      await release();
+      if (!event) this.poll.set(claimed.revision, now + 60000);
+      await release(event ? undefined : String(e).slice(0, 400));
       throw e;
     }
     if (
@@ -153,7 +159,8 @@ export class Runner {
         "--label",
         "herdr.automation=" + id,
         "--",
-        ...command(claimed, url),
+        ...(brief?.prefix ?? []),
+        ...command(claimed, url, brief?.instructions),
       ]);
       // The host reports -1 if the helper was killed without an exit code.
       if (response.code === -1) throw new Error("Core helper interrupted.");
@@ -216,7 +223,11 @@ export class Runner {
     }
     return this.finish(
       r,
-      found.exit_code === 0 ? "Finished" : "Failed · " + (found.exit_code ?? found.reason),
+      found.exit_code === 0
+        ? "Finished"
+        : found.exit_code === 78 && r.trigger.kind !== "pr"
+          ? "Brief unavailable · See run output"
+          : "Failed · " + (found.exit_code ?? found.reason),
       found.address,
       finished,
     );
@@ -227,6 +238,7 @@ export class Runner {
     if (r.active) r = await this.reconcile(r, now);
     if (!r?.enabled || !ready(this.host)) return;
     if (r.trigger.kind !== "pr") {
+      if (this.poll.get(r.revision)! > now) return;
       const { due } = schedule(r.trigger, r.since, r.last, now);
       if (due !== null) await this.launch(r, due, now, clock);
       return;
