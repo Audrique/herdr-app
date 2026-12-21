@@ -717,6 +717,111 @@ function listing() {
   return { panel, host, calls, tick, rows, ids, cx };
 }
 
+test("one list query covers 16 linked open PRs and proposes the two layers above the GitHub tip", async () => {
+  const count = 16;
+  const stack = { number: 30, size: count - 2, baseRefName: "main" };
+  const chain = Array.from({ length: count }, (_, i) => ({
+    ...pull(100 + i, `topic-${i}`, i ? `topic-${i - 1}` : "main"),
+    ...ready,
+    state: "OPEN",
+    headRefOid: `commit-${i + 1}`,
+    baseRefOid: `commit-${i}`,
+    isDraft: false,
+    updatedAt: "same",
+    stackEntry: i < stack.size ? { position: i + 1, stack } : null,
+  }));
+  const { host, panel, tick, rows, calls, cx } = listing();
+  const tip = chain.at(-1)!;
+  const legacy = listing();
+  legacy.host.open = chain.map(({ stackEntry, ...card }) => {
+    legacy.host.details.set(card.number, {
+      ...rest(card),
+      draft: false,
+      stack: stackEntry && {
+        number: stack.number,
+        size: stack.size,
+        base: { ref: "main" },
+        position: stackEntry.position,
+      },
+    });
+    return card;
+  });
+  legacy.host.branch = tip.headRefName;
+  await legacy.tick();
+  expect(legacy.calls).toHaveLength(count + 1);
+  expect(legacy.rows()[1].banner).toMatchObject({ number: 30, size: count, proposed: 2 });
+
+  host.open = chain.slice().reverse();
+  host.branch = tip.headRefName;
+  await tick();
+  expect(calls).toEqual(["graphql"]);
+  expect(rows()[1].banner).toMatchObject({ number: 30, base: "main", size: count, proposed: 2 });
+  expect(rows().filter((r: { pr?: unknown }) => r.pr)).toHaveLength(count);
+  expect(panel.pulls[0].stack).toBeNull();
+  expect(panel.pulls.at(-1).stack).toMatchObject({ number: 30, position: 1, size: count - 2 });
+  expect(panel.pulls[0].stackEntry).toBeUndefined();
+
+  // An addition changes membership while leaving the refs and updatedAt
+  // untouched. The previous map must never replace a new list response.
+  stack.size = count;
+  host.open = chain.map((pr, i) => ({ ...pr, stackEntry: { stack, position: i + 1 } }));
+  panel.page.nextRefresh = 0;
+  await tick();
+  expect(calls).toEqual(["graphql", "graphql"]);
+  expect(rows()[1].banner).toMatchObject({ number: 30, size: count, proposed: 0 });
+
+  // Even a just-loaded summary isn't a full detail response.
+  host.details.set(tip.number, {
+    ...rest(tip),
+    body: "Fresh description",
+    draft: false,
+    stack: { number: 30, size: count, position: count, base: { ref: "main" } },
+  });
+  panel.open(tip.number, cx);
+  await tick();
+  expect(panel.page.pr.body).toBe("Fresh description");
+  expect(calls[2]).toBe("repos/Owner/Repo/pulls/115");
+});
+
+test("incomplete membership falls back to one REST detail, and post-write refresh checks linked PRs", async () => {
+  const { host, panel, calls, tick, cx } = listing();
+  const card = {
+    ...pr,
+    state: "OPEN",
+    stackEntry: { position: 0, stack: { number: 17, size: 2, baseRefName: "main" } },
+  };
+  host.labels = { "herdr.pr.11": pr.url };
+  host.open = [card];
+  await tick();
+  expect(calls).toEqual(["graphql", "repos/Owner/Repo/pulls/11"]);
+  host.open = [{ ...card, stackEntry: null }];
+  panel.refresh(cx, false, "Created GitHub stack #17.");
+  await tick();
+  expect(calls.slice(2)).toEqual(["graphql", "repos/Owner/Repo/pulls/11"]);
+});
+
+test("only an unsupported stack field falls back to the older query throughout pagination", async () => {
+  const calls: string[] = [];
+  const client = github.github(async (_cmd: string, args: string[]) => {
+    calls.push(args[5]);
+    if (calls.length === 1) return { code: 1, stderr: "gh: Field 'stackEntry' doesn't exist on type 'PullRequest'" };
+    return calls.length === 2 ? feed([{ ...pr, state: "OPEN" }], "next") : feed([{ ...fork, state: "OPEN" }]);
+  }, repo);
+  const rows = await client.openPulls();
+  expect(rows).toHaveLength(2);
+  expect(rows[0].stack).toBeUndefined();
+  expect(calls[0]).toContain("stackEntry { position stack { number size baseRefName } }");
+  expect(calls[1]).not.toContain("stackEntry");
+  expect(calls[2]).toBe(calls[1]);
+  let requests = 0;
+  const limited = github.github(async () => {
+    requests++;
+    return { code: 1, stderr: "rate limited" };
+  }, repo);
+  await expect(limited.openPulls()).rejects.toThrow("rate limited");
+  expect(requests).toBe(1);
+});
+
 test("the visible list auto-loads, imports late reports, folds the session and refreshes without duplicates", async () => {
   const { panel, host, calls, tick, rows, ids, cx } = listing();
   await tick();

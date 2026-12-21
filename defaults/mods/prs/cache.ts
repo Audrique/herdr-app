@@ -139,9 +139,9 @@ export class ListCache {
     }
   }
 
-  // A list card doesn't have REST stack membership. Only reuse verified
-  // snapshots, and periodically fetch that metadata even if updatedAt
-  // hasn't moved. Closed PRs can reopen and merged PRs can change stacks.
+  // For historical PRs and lists without stack metadata, only reuse
+  // verified REST snapshots. Closed PRs can reopen and merged PRs can
+  // change stacks without a new revision.
   reusable(previous: Detail, card: Detail | undefined) {
     const at = this.verified.get(previous);
     if (at === undefined) return false;

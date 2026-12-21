@@ -491,6 +491,9 @@ export default class PullRequests extends View {
       const linked = review.rows(this.pulls);
       const pending: number[] = [];
       for (const { number, pr } of linked) {
+        // Open cards include current membership in the same list request.
+        // They are not full Overviews. Keep the REST readback after a write.
+        if (updated && !note && pr?.stack !== undefined) continue;
         const old = cached.get(number);
         // Keep native stack metadata and avoid fetching every historical
         // PR on each poll. An open PR disappearing needs its final state.

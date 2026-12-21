@@ -452,7 +452,9 @@ and sign in with `gh auth login`. **Shift+U p** loads all open
 pull requests, including drafts and contributions from forks. The header
 refresh icon or **G** then **Enter** refreshes the list or Overview. The
 visible list also updates when an agent finishes work, a PR report arrives
-or 30 seconds pass.
+or 30 seconds pass. Herdr loads stack positions with each page of open
+PRs. It checks linked PRs separately when GitHub omits that information,
+when a PR leaves the open list or after changing a stack or merging.
 
 **Recent** means Herdr reused a list from the last 30 seconds after
 checking the terminal, repository, branch, session and reports. The
