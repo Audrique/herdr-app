@@ -66,6 +66,16 @@ export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void) {
           .text_color(ink ?? t.muted)
           .child(vm.label),
       )
+      .when(!!vm.shortcuts, (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .pr(10)
+            .font_semibold()
+            .text_color(ink ?? t.accent)
+            .child("?  Shortcuts"),
+        ),
+      )
       // Config problems: a short marker at the end; the settings list them.
       .child(marker)
   );

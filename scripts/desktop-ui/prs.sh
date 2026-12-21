@@ -233,6 +233,12 @@ PY
       grep -i '#c6a0f6' >/dev/null
   }
   await visual_painted
+  key question
+  opened help
+  shot pr-diff-guide
+  key Escape
+  closed
+  await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2}'
   key shift+c
   typing
   text "test whitespace only input"

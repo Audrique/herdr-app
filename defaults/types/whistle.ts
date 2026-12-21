@@ -174,7 +174,13 @@ export interface Model {
   inertRaised?: string | null;
 }
 export type Commands = ReturnType<typeof host.commands> | null;
+export interface ShortcutGroup {
+  title: string;
+  here?: boolean;
+  rows: { shortcut: string; label: string }[];
+}
 export interface World {
+  prView?: Shared["nix-whistle.pr-view"] | null;
   layout: LayoutNode;
   focused: ReturnType<typeof host.focused>;
   panes: host.PaneInfo[];
@@ -245,6 +251,7 @@ export type UiEffect =
   | { closeOverlay: string }
   | { openOverlay: string; spec: host.OverlaySpec };
 export interface Bar {
+  shortcuts?: boolean;
   badge: string | null;
   color?: import("gpui-kit").Color;
   label: string;

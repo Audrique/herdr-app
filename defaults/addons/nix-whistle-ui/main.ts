@@ -157,7 +157,8 @@ export default class WhistleUi extends View {
       );
     // Measured while drawing, where it is sure to be legal: the window's size, for the hints.
     this.viewport = call(() => globalThis.window?.viewport_size?.()) ?? this.viewport;
-    const out = ui(this.published(), this.world());
+    const published = this.published();
+    const out = ui(published, this.world());
     const { last, flash, box } = out.model;
     this.kept = { last, flash, box };
     this.drawnAt = JSON.stringify(this.size);
@@ -167,7 +168,7 @@ export default class WhistleUi extends View {
         for (const e of out.effects) this.carry(e);
       });
     if (isCorner(call(() => props()))) return div().id("whistle-ui-corner").size_full();
-    return renderBar(out.model.bar!, theme(), (size) => {
+    return renderBar({ ...out.model.bar!, shortcuts: published.whistle?.shortcuts }, theme(), (size) => {
       this.size = { width: size.width, height: size.height };
     });
   }

@@ -97,6 +97,26 @@ assert.deepEqual(
   [],
 );
 
+function shortcutGuide(field: string, context = {}, state = {}) {
+  const view = step({ ...start(), mode: "whistle", field, ...state }, { key: "?" }, { ...world, ...context });
+  assert.equal(view.model.field, field);
+  return view.effects.find((e) => e.overlay?.mod === "help")?.overlay.props.whistleGuide;
+}
+
+const paneKeys = shortcutGuide("main");
+assert.equal(paneKeys[0].title, "Panes");
+assert.equal(paneKeys[0].here, true);
+assert.ok(paneKeys[0].rows.some((row) => row.shortcut === "G" && /bottom/.test(row.label)));
+assert.ok(paneKeys.find((g) => g.title === "List navigation").rows.some((row) => row.shortcut === "g g"));
+assert.ok(paneKeys.find((g) => g.title === "Utilities · Menu").rows.some((row) => row.shortcut === "U p"));
+assert.equal(shortcutGuide("main", { sticky: false }), undefined);
+assert.equal(shortcutGuide("main", {}, { mode: "type" }), undefined);
+assert.equal(shortcutGuide("main", { configFiles: { defaults, user: '{"map":{"?":null}}' } }), undefined);
+assert.equal(shortcutGuide("agents", { shared: { [agents]: { v: 3, keys: { "?": "Special" } } } }), undefined);
+assert.deepEqual(runs("main", "?", { configFiles: { defaults, user: '{"map":{"?":["My help","app.help"]}}' } }), [
+  { run: "app.help", args: {} },
+]);
+
 function runs(field: string, keys: string, overrides = {}, state: { mode?: string } = {}) {
   let model = { ...start(), mode: "whistle", field, ...state };
   const commands = [];
@@ -205,6 +225,25 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   );
   assert.deepEqual(runs("panel", review, { layout }), []);
   if (child === "prs") {
+    const prView = { page: "diff", lines: 2 };
+    const guide = shortcutGuide("prs", { layout, prView });
+    assert.equal(guide[0].title, "Pull requests · Diff");
+    assert.ok(guide[0].rows.some((row) => row.shortcut === "]" && row.label === "Next file"));
+    assert.ok(guide[0].rows.some((row) => row.label === "Cancel selection"));
+    assert.equal(
+      shortcutGuide("prs", { layout, prView: { page: "browse", lines: 0 } })[0].title,
+      "Pull requests · File browser",
+    );
+    assert.equal(shortcutGuide("prs", { layout, prView }, { utilityInput: "prs" }), undefined);
+    const configFiles = {
+      defaults,
+      user: '{"map":{"]":null,"f":["Find help","app.help",{"text":"private argument"}]},"keys":{"down":["z"]}}',
+    };
+    const changed = shortcutGuide("prs", { layout, prView, configFiles });
+    assert.ok(!changed[0].rows.some((row) => row.shortcut === "]" || row.shortcut === "f"));
+    assert.ok(changed[0].rows.some((row) => row.shortcut.startsWith("z /")));
+    assert.ok(changed.flatMap((g) => g.rows).some((row) => row.shortcut === "f" && row.label === "Find help"));
+    assert.ok(!JSON.stringify(changed).includes("private argument"));
     for (const key of review) {
       const bindings = (action: unknown) => ({
         layout,
@@ -282,6 +321,12 @@ const sessions = {
 const normal = { ...start(), mode: "whistle", field: "spaces" };
 const visual = step(normal, { key: "V" }, sessions).model;
 assert.deepEqual(selectedRows(visual.visual), ["s"]);
+const guideSelection = step(visual, { key: "?" }, sessions);
+assert.deepEqual(guideSelection.model.visual, visual.visual);
+const visualGuide = guideSelection.effects.find((e) => e.overlay)?.overlay.props.whistleGuide;
+assert.equal(visualGuide[0].title, "Spaces · Visual Line");
+assert.ok(visualGuide[0].rows.some((row) => row.shortcut === "G" && /last session/.test(row.label)));
+assert.ok(visualGuide[0].rows.some((row) => row.shortcut === "Space"));
 // Selecting from a header does not change the active terminal or include
 // sessions from another group, even when extending to the last row.
 const header = { ...sessions, project: "/project", focused: { ...world.focused, space: "b" } };
@@ -397,7 +442,7 @@ assert.deepEqual(
 );
 for (const field of ["agents", "spaces", "tabs", "main", "utilities"]) {
   assert.deepEqual(runs(field, ":"), [{ run: "mod.open:picker", args: {} }]);
-  assert.deepEqual(runs(field, ["/", "\\", "?", ",", "+", "-", "b", "L", "ctrl-n"]), []);
+  assert.deepEqual(runs(field, ["/", "\\", ",", "+", "-", "b", "L", "ctrl-n"]), []);
 }
 assert.deepEqual(runs("main", "0"), []);
 for (const field of ["spaces", "agents", "tabs", "utilities"]) {

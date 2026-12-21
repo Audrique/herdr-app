@@ -35,7 +35,7 @@ const agentRow = (row: string | null | undefined, action: string) =>
   row && { keynav: `${action}:${encodeURIComponent(row)}` };
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
-const reviewKeys: Record<string, string> = {
+export const reviewKeys: Record<string, string> = {
   C: "comment",
   c: "comment",
   "[": "previous-file",

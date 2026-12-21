@@ -2,6 +2,7 @@
 // Reads keys.json through keys(); edit keys.json to change any of them.
 
 import type { Context, AsyncContext } from "gpui-kit";
+import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
@@ -84,12 +85,16 @@ function formatShortcut(keys: string | undefined, mac: boolean) {
 
 function label(action: string) {
   if (action.startsWith("send:")) return "type " + JSON.stringify(action.slice(5));
+  if (action === "app.undo") return "Undo the latest available action";
+  if (action === "app.history") return "Show action history";
+  if (action === "nix-whistle.mode:whistle") return "Enter Whistle or leave Resize";
   const [name, arg] = action.split(":");
   const words = name.replace(/[._]/g, " ");
   return arg ? `${words} ${arg}` : words;
 }
 
 export default class Help extends View {
+  declare guide?: ShortcutGroup[];
   declare filter: string;
   declare input: InputState;
   declare at: number;
@@ -97,8 +102,11 @@ export default class Help extends View {
   declare keys: DialogKeys;
 
   init(_props: unknown, cx: AsyncContext) {
+    this.guide = props()?.whistleGuide;
     this.filter = "";
-    this.input = InputState.new({ placeholder: "Type to filter…" });
+    this.input = InputState.new({
+      placeholder: this.guide ? "Press / or i to find a key, action or view" : "Type to filter…",
+    });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
       this.at = 0;
@@ -108,31 +116,74 @@ export default class Help extends View {
     this.at = 0;
     this.scroll = ScrollHandle.new();
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
-    this.input.focus();
-    this.keys.autofocus(cx);
+    if (this.guide) this.keys.move("filter", cx);
+    else {
+      this.input.focus();
+      this.keys.autofocus(cx);
+    }
   }
 
   render(cx: Context) {
     const t = theme();
     const f = this.filter.toLowerCase();
     const mac = window()?.platform === "macos";
-    const all = keys()
-      .map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }))
-      .filter(
-        (k) =>
-          !f || k.keys.toLowerCase().includes(f) || k.shortcut.toLowerCase().includes(f) || label(k.action).includes(f),
-      );
+    const all = keys().map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
     const seen = new Set();
     const groups = GROUPS.map(([name, re]) => {
-      const rows = all.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
-      return [name, rows] as const;
-    }).filter(([, rows]) => rows.length > 0);
-    const lines = groups.flatMap(([name, rows]) => [name, ...rows]);
+      const rows = all
+        .filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true))
+        .map((k) => ({
+          shortcut: k.shortcut + (k.section !== "global" ? `  (${k.section})` : ""),
+          label: label(k.action),
+          keys: k.keys,
+        }));
+      return { title: name, rows };
+    });
+    const lines = [...(this.guide ?? []), ...groups].flatMap((g) => {
+      const found = g.rows.filter(
+        (k) =>
+          !f ||
+          [g.title, k.shortcut, k.label, "keys" in k ? k.keys : ""].some((value) =>
+            String(value).toLowerCase().includes(f),
+          ),
+      );
+      const here = "here" in g && g.here;
+      return found.length ? [(here ? "Here  ·  " : "") + g.title, ...found] : [];
+    });
+    // Headers label groups. Keep the keyboard outline on an actual shortcut.
+    const choices = lines.flatMap((line, i) => (typeof line === "string" ? [] : [i]));
+    this.at = Math.max(0, Math.min(this.at, choices.length - 1));
     const body = this.keys
-      .bind(v_flex().id("help"), (key, cx) => {
-        if (this.keys.typing || !listMotion(key)) return;
-        this.at = listIndex(this.at, key, lines.length);
-        this.scroll.scroll_to_item(this.at);
+      .bind(v_flex().id("help"), (key, cx, event) => {
+        if (this.keys.typing) return;
+        if (
+          this.guide &&
+          event?.key_char === "?" &&
+          !event.is_held &&
+          !event.modifiers.control &&
+          !event.modifiers.alt &&
+          !event.modifiers.platform
+        ) {
+          closeOverlay(props().overlay);
+          cx.stop_propagation();
+          return;
+        }
+        if (this.guide && key === "/") {
+          this.input.focus();
+          cx.stop_propagation();
+          return;
+        }
+        const jump = key === "pageup" ? -1 : key === "pagedown" ? 1 : 0;
+        if (!jump && !listMotion(key)) return;
+        const previous = this.at;
+        this.at = listIndex(
+          this.at + jump * Math.max(1, Math.floor(this.scroll.viewport_size().height / 34)),
+          key,
+          choices.length,
+        );
+        const line = choices[this.at];
+        if (line !== undefined)
+          this.scroll.scroll_to_item(this.at <= previous && typeof lines[line - 1] === "string" ? line - 1 : line);
         cx.notify();
       })
       .size_full()
@@ -146,7 +197,13 @@ export default class Help extends View {
           .h(22)
           .items_center()
           .justify_between()
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Keybinds"))
+          .child(
+            div()
+              .text_size(15)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(this.guide ? "Whistle shortcuts" : "Keybinds"),
+          )
           .child(
             div()
               .id("help-esc")
@@ -183,12 +240,21 @@ export default class Help extends View {
           .min_h(0)
           .overflow_y_scrollbar()
           .track_scroll(this.scroll)
+          .when(!lines.length, (el) => el.child(div().py(12).text_color(t.muted).child("No matching shortcuts")))
           .py(2)
           .gap(2)
           .children(
             lines.map((k, i) =>
               (typeof k === "string"
-                ? div().pt(8).text_size(11.5).font_medium().text_color(t.dim).child(k)
+                ? div()
+                    .pt(8)
+                    .px(8)
+                    .pb(2)
+                    .truncate()
+                    .text_size(11.5)
+                    .font_semibold()
+                    .text_color(k.startsWith("Here  ·") ? t.accent : t.muted)
+                    .child(k)
                 : h_flex()
                     .h(32)
                     .px(8)
@@ -196,20 +262,27 @@ export default class Help extends View {
                     .items_center()
                     .child(
                       div()
-                        .w(190)
+                        .w(this.guide ? 145 : 190)
+                        .min_w(0)
+                        .truncate()
                         .text_color(t.accent)
-                        .child(k.shortcut + (k.section !== "global" ? `  (${k.section})` : "")),
+                        .tooltip(k.shortcut)
+                        .child(k.shortcut),
                     )
-                    .child(div().text_color(t.foreground).child(label(k.action)))
+                    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).tooltip(k.label).child(k.label))
               )
                 .flex_none()
-                .when(!this.keys.typing && this.at === i, (el) => dialogOutline(el.bg(t.selected))),
+                .when(!this.keys.typing && choices[this.at] === i, (el) => dialogOutline(el.bg(t.selected))),
             ),
           ),
       );
     return this.keys.frame(body, {
       fill: true,
-      label: this.keys.typing ? "Esc  Close" : "j/k  Move · i  Filter · Esc  Close",
+      label: this.keys.typing
+        ? "Esc  Close"
+        : this.guide
+          ? "j/k  Move · /  Filter · ? or Esc  Close"
+          : "j/k  Move · i  Filter · Esc  Close",
     });
   }
 }
