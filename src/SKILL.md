@@ -307,7 +307,9 @@ those files or the generated guide. The app rewrites them on start.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
-  between files, { and } jump between hunks. Press f for Changes from
+  between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
+  pages of code. Returning to a file restores the selected line.
+  Press f for Changes from
   Overview or the file browser from Changes or a diff. Wider panels show
   changed files beside the code. Resizing keeps your place. In the browser use
   i to filter paths, j/k to select, h/l for another batch and Enter to open

@@ -31,6 +31,13 @@ Copies with the same mod and props share `localStorage`; preserve existing data.
 Use each callback's own `cx`. Guard helper launches and writes in `init()` with
 `checking()` because checks run real initialization. See the [view rules](../defaults/AGENTS.md#a-mod).
 
+For large collections, render just the visible rows. On a virtual list,
+pass the selected index directly to `scroll_to_item`. The [native scroll
+handle](../vendor/gpui-kit/crates/base/src/virtual_list.rs) scrolls just
+enough to reveal it. Passing the first desired row can leave the cursor
+offscreen. Test both ends in a [rendered frame](../scripts/desktop-ui/prs.sh)
+because shared state can advance even when drawing fails.
+
 ## Mod API Lock
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
