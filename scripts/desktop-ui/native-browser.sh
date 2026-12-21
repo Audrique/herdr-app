@@ -33,7 +33,8 @@ test_native_browser() {
   input native-key Escape
   input native-pixel 180 75 ffffff
   input native-click 120 90
-  input native-pixel 180 360 bddaff
+  # Escape can restore focus before the click has positioned the caret.
+  input native-pixel 180 360 bfdee9
   input native-text syntheticzebralemon
   input native-key Return
   await test -f submitted
