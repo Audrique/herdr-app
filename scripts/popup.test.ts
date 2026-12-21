@@ -252,9 +252,11 @@ test("confirm: horizontal edges clamp, vertical motion and repeat cannot confirm
 test("one session review sends only the pinned native close scopes, even after reordering", () => {
   const batch = sessions();
   const d = popup("confirm", true, "tab", batch);
-  expect(d.view.review.detail).toContain("Terminals to end: 2");
-  expect(d.view.review.detail).toContain("One");
-  expect(d.view.review.detail).toContain("Two");
+  expect(d.view.review.total).toBe(2);
+  expect(d.view.review.rows).toEqual([
+    { id: "local", name: "One", machine: null, tabs: 1, panes: 2, terminals: 1 },
+    { id: "cloud/one", name: "Two", machine: "cloud", tabs: 1, panes: 1, terminals: 1 },
+  ]);
   batch.spaces.reverse();
   d.key("enter", { is_held: true });
   expect(d.calls).toEqual([]);
@@ -294,6 +296,42 @@ test("one session review sends only the pinned native close scopes, even after r
   ]);
 });
 
+test("reviewing a long selection never moves the action or changes the close targets", () => {
+  const batch = sessions();
+  for (let i = 0; i < 10; i++) {
+    const id = `item-${i}`;
+    batch.spaces.push({ id, name: "Repeated", machine: null, tabs: [{ id, panes: 1 }] });
+    batch.panes.push({ tab: id, pane: id, terminal: id });
+  }
+  const rows = batch.spaces.map((s) => s.id);
+  Object.assign(batch.selection, { rows, anchor: 0, cursor: rows.length - 1, skipped: ["item-3"] });
+  const d = popup("confirm", true, "tab", batch);
+  const seen: number[] = [];
+  d.view.scroll.scroll_to_item = (index: number) => seen.push(index);
+  expect(d.view.review.total).toBe(11);
+  expect(d.view.review.rows.map((item: { id: string }) => item.id)).toEqual(rows.filter((id) => id !== "item-3"));
+  for (const key of ["k", "down", "j", "pagedown", "pagedown", "up", "pageup"]) expect(d.key(key)).toBe(true);
+  expect(seen).toEqual([0, 1, 2, 7, 10, 9, 4]);
+  expect(d.view.keys.field).toBe("yes");
+  d.key("h");
+  d.key("k");
+  d.key("j");
+  d.key("pagedown");
+  expect(d.view.keys.field).toBe("no");
+  expect(d.calls).toEqual([]);
+  d.key("enter");
+  expect(d.calls).toEqual([["close", "confirm"]]);
+});
+
+test("a repeated session id cannot submit multiple close requests", () => {
+  const batch = sessions();
+  batch.selection.rows = ["local", "local"];
+  const d = popup("confirm", true, "tab", batch);
+  expect(d.view.keys.field).toBe("no");
+  d.key("enter");
+  expect(d.calls).toEqual([["close", "confirm"]]);
+});
+
 test("cancel, missing sessions and changes to any reviewed target leave the entire batch alone", () => {
   const cancelled = popup("confirm", true, "tab", sessions());
   cancelled.key("escape");
@@ -303,7 +341,7 @@ test("cancel, missing sessions and changes to any reviewed target leave the enti
   const unavailable = popup("confirm", true, "tab", missing);
   unavailable.key("enter");
   expect(unavailable.calls).toEqual([["close", "confirm"]]);
-  for (const change of ["replaced", "added", "removed", "offline"]) {
+  for (const change of ["replaced", "added", "removed", "offline", "renamed", "moved"]) {
     const batch = sessions();
     const d = popup("confirm", true, "tab", batch);
     if (change === "replaced") batch.panes[2].terminal = "cloud/new";
@@ -313,6 +351,8 @@ test("cancel, missing sessions and changes to any reviewed target leave the enti
     }
     if (change === "removed") batch.spaces.pop();
     if (change === "offline") batch.machines[1].layout = "unavailable";
+    if (change === "renamed") batch.spaces[0].name = "Changed";
+    if (change === "moved") batch.spaces[1].machine = null;
     d.key("enter");
     expect(d.calls).toEqual([
       ["close", "confirm"],

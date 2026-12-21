@@ -49,7 +49,9 @@ its **+** starts a named local shell without a saved Space or startup plan.
 In Spaces, `v` or **Shift+V** starts Visual Line. From an expanded Space
 header, `G` selects just that Space’s visible sessions. From a session,
 `j/k` or `gg` / `G` extends across visible groups. Press Space to skip or
-restore the cursor row. `x` opens one close confirmation. Esc cancels. Saved Spaces and files stay in place.
+restore the cursor row. `x` opens one close confirmation. In batch review,
+`j/k` and Page Up/Down scroll through the sessions. `h/l` selects Cancel
+or Close sessions. Esc cancels. Saved Spaces and files stay in place.
 The Shift menu keeps its original target. Reopen it if that target disappears.
 Enter on a helper focuses its pane or opens Peek if it has no pane.
 Agent close asks first, even when idle, and includes placed descendants.

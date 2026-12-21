@@ -520,7 +520,7 @@ export class SpaceList {
     const draw = (r: Row, branch?: string | null) => {
       visibleSpaces.push(r.w.id);
       if (collapsed) return this.compact(r, t, outline);
-      return outline(this.row(r, t, fromIndex, sp, branch), r.w.id, 7);
+      return outline(this.row(r, t, fromIndex, sp, branch, selectedRowsById?.has(r.w.id)), r.w.id, 7);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -840,7 +840,7 @@ export class SpaceList {
     );
   }
 
-  row({ w, i, g }: Row, t: Theme, fromIndex: number, sp: SpaceInfo[], branch?: string | null) {
+  row({ w, i, g }: Row, t: Theme, fromIndex: number, sp: SpaceInfo[], branch?: string | null, selected = false) {
     const on = w.active;
     // The guide starts under the Space chevron and ends at its last session.
     const guideBottom = branch === "last" ? 15 : 0;
@@ -854,7 +854,7 @@ export class SpaceList {
       .justify_center()
       .rounded(7)
       .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!on && !selected, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) =>
         el.child(
@@ -912,7 +912,7 @@ export class SpaceList {
               .flex_1()
               .min_w(0)
               .truncate()
-              .text_color(on ? t.foreground : t.muted)
+              .text_color(on || selected ? t.foreground : t.muted)
               .child(w.name),
           )
           .when((g?.ahead ?? 0) > 0, (el) =>

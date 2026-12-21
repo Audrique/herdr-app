@@ -23,6 +23,9 @@ type Popup<Field extends string | null> = (
   | { list: PopupList; rows?: never; activate?: (at: number, cx: Context) => void }
 ) & {
   cancel?: (cx: Context) => void;
+  // Read-only content above an action row can scroll without changing which
+  // button Enter activates. Keep gg, G, Tab and horizontal motion on buttons.
+  scroll?: (key: "up" | "down" | "pageup" | "pagedown", cx: Context) => void;
   editable?: (field: Field) => boolean;
   shortcut?: (event: KeyEvent, cx: Context) => boolean;
 };
@@ -274,7 +277,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   // Read that cursor at key time: repeats can arrive before another render.
   // Supply rows OR { count, index(), select(at, cx) } as list. activate gets
   // the field ID or list index. Only registered inputs can pass editable.
-  popup(root: Element, { rows, list, activate, cancel, editable, shortcut }: Popup<string | Initial>) {
+  popup(root: Element, { rows, list, activate, cancel, editable, shortcut, scroll }: Popup<string | Initial>) {
     const visible = () => !rows || rows.some((row) => row.includes(this.field!));
     const canEdit = () => visible() && (!editable || editable(this.field));
     const onKey = (key: string | undefined, cx: Context, event?: KeyEvent) => {
@@ -298,6 +301,13 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
           list.select(next, cx);
           cx.notify();
         }
+      } else if (
+        rows &&
+        !this.typing &&
+        scroll &&
+        (key === "up" || key === "down" || key === "pageup" || key === "pagedown")
+      ) {
+        scroll(key, cx);
       } else if (rows && !this.typing && key) {
         const next = neighbor(rows, this.field!, key);
         if (next !== this.field) this.move(next, cx);

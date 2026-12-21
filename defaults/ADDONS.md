@@ -39,7 +39,10 @@ selection. The [session review](mods/confirm/main.ts) checks the entire
 batch before dispatch. Keep its scope in sync with `AppWindow::ask_close`
 in [the window](../src/window.rs) so native validation and Recently Closed
 still apply to each session. The [keyboard scenario](../scripts/desktop-ui/keyboard.sh)
-exercises a reversed range and confirms both sessions together.
+exercises a reversed range and confirms both sessions together. The
+[first session scenario](../scripts/desktop-ui/spaces.sh) scrolls through a
+large review. Keep the inspection cursor independent of the selected button
+and check that the batch leaves sessions in other saved Spaces alone.
 
 On the utility strip, queue a close through the same key navigation path as
 motion and Enter. Recheck both the selected icon and the open panel on
