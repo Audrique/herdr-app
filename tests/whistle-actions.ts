@@ -281,6 +281,28 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       defaults,
       user: '{"map":{"]":null,"f":["Find help","app.help",{"text":"private argument"}]},"keys":{"down":["z"]}}',
     };
+    const nav = (user?: string) =>
+      step(
+        { ...start(), mode: "whistle", field: "prs" },
+        { tick: true },
+        { ...world, layout, prView, configFiles: { defaults, user } },
+      ).effects.find((e) => e.setShared === "whistle").value.navigation;
+    assert.equal(nav().next, "]");
+    assert.equal(nav().activateLast, "G Enter");
+    assert.equal(nav('{"map":{"G":null}}').activateLast, "");
+    assert.equal(nav('{"map":{"v":null}}').visual, "V");
+    const keys = nav(configFiles.user);
+    assert.equal(keys.next, "");
+    assert.equal(keys.files, "");
+    assert.equal(keys.move, "z/k");
+    assert.ok(!JSON.stringify(keys).includes("private argument"));
+    const onRow = (row?: string) =>
+      shortcutGuide("prs", { layout, prView: { page: "diff", lines: 0, hunks: false, row } })[0].rows;
+    assert.ok(!onRow().some((r) => r.shortcut === "}" || r.shortcut === "{"));
+    assert.ok(onRow("thread").some((r) => r.label === "Open the selected thread"));
+    assert.ok(onRow("back").some((r) => r.label === "Return to Changes"));
+    for (const row of ["heading", "thread", "back"])
+      assert.ok(!onRow(row).some((r) => /comment on|Visual Line/i.test(r.label)));
     const changed = shortcutGuide("prs", { layout, prView, configFiles });
     assert.ok(!changed[0].rows.some((row) => row.shortcut === "]" || row.shortcut === "f"));
     assert.ok(changed[0].rows.some((row) => row.shortcut.startsWith("z /")));
@@ -438,6 +460,9 @@ subset = step(subset, { key: "k" }, sessions).model;
 assert.deepEqual(selectedRows(step(subset, { key: "space" }, sessions).model.visual), ["s", "b"]);
 const empty = step(visual, { key: "space" }, sessions).model;
 assert.deepEqual(selectedRows(empty.visual), []);
+const emptyActions = shortcutGuide("spaces", sessions, empty)[0].rows;
+assert.ok(!emptyActions.some((row) => row.shortcut === "x"));
+assert.ok(emptyActions.some((row) => row.shortcut === "Space"));
 assert.equal(
   step(empty, { key: "x" }, sessions).effects.some((e) => e.overlay || e.run),
   false,

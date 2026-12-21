@@ -210,11 +210,12 @@ those files or the generated guide. The app rewrites them on start.
   (Cmd+F on macOS). In Whistle only, Ctrl+Z undoes the latest available
   management action and Ctrl+Shift+Z opens history. Preserve personal
   bindings in `keys.json`.
-- In the main Whistle view, `?` or **? Shortcuts** in the bottom bar
-  opens a shortcut guide with the current
-  view first, including file and hunk navigation in PR diffs. `/` or `i`
-  filters it. Esc returns to the previous selection. In TYPE, `?` stays
-  literal. Personal Whistle mappings and explicit unbinds take precedence.
+- In the main Whistle view, press `?` or click **? Shortcuts** in the
+  bottom bar for the current view's shortcuts. A PR diff shows hunk
+  navigation when there are several hunks and comment keys on code lines.
+  Press `/` or `i` to filter. Esc returns to the previous selection.
+  In TYPE, `?` stays literal. The guide, Space and PR mode hints and PR
+  toolbar respect personal Whistle mappings and explicit unbinds.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

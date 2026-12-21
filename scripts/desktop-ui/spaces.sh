@@ -118,21 +118,26 @@ test_first_session() {
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [12,1,0]'
   key s g g
   await shared_state ".\"nix-whistle.project\" == \"$HOME\""
-  await shared_state '.whistle.spaceHint | contains("v G x")'
+  await shared_state '(.whistle.spaceHint // "") | contains("v G x")'
   key question
   opened help
   shot saved-header-guide
   key Escape
   closed
   key Tab
-  await shared_state '.whistle.spaceHint | (contains("expand") and (contains("v G x") | not))'
+  await shared_state '(.whistle.spaceHint // "") | (contains("expand") and (contains("v G x") | not))'
   key v
   shared_state '.whistle.visual == null'
   key Tab
-  await shared_state '.whistle.spaceHint | contains("v G x")'
+  await shared_state '(.whistle.spaceHint // "") | contains("v G x")'
   key v shift+g
   await shared_state '.whistle.visual | .cursor == 11 and (.rows | length) == 12'
   shot saved-visual
+  # Skip Toolbar and extend back to Docs. The review should still end with
+  # Docs, and cancelling must leave all twelve sessions available.
+  key k space j
+  await shared_state '.whistle.visual | .cursor == 11 and .skipped == [.rows[10]]'
+  shot saved-skip
   key x
   opened confirm
   # Check the violet review cursor in the first and last drawn row.

@@ -1,7 +1,7 @@
-// Built only on demand. Share display strings with the Help dialog, never
+// Share display strings with the Help dialog and mode bar, never
 // command arguments, draft text, repository data or terminal contents.
 import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
-import { reviewKeys, STANDALONE, targetKeys } from "./capabilities.js";
+import { hasSelectedSessions, reviewKeys, STANDALONE, targetKeys } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
 import { keyLabel } from "./keynames.js";
@@ -31,6 +31,71 @@ export function spaceHeader(config: Config, world: World, count: number) {
   return { folded, count, select, batch, hint: ["Space", ...hint].join("  ·  ") };
 }
 
+function shortcuts(config: Config, field: Field | null, world: World) {
+  const declared = field?.kind === KEYNAV ? declaredKeys(field, config.own, world.platform).keys : {};
+  const labels = (keys: string[]) =>
+    keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
+  const bound = (action: string) =>
+    (config.keys[action] ?? []).filter((k) => config.own[k] === action && !config.map[k]);
+  const own = (...actions: string[]) => labels(actions.flatMap(bound));
+  // Match the router's precedence. Only PRs can repurpose a default
+  // mapping (f for files, r for review). Personal bindings and explicit nulls win.
+  const available = (key: string, review = false) => {
+    const binding = config.map[key];
+    return (
+      !config.disabledActions.includes(key) &&
+      !config.own[key] &&
+      !declared[key] &&
+      (!binding || (review && !isGroup(binding) && binding.source === DEFAULTS))
+    );
+  };
+  const keys = (...names: string[]) => labels(names.filter((k) => available(k)));
+  const action = (name: string) => keys(...Object.keys(targetKeys).filter((k) => targetKeys[k] === name));
+  const pr = (...commands: string[]) =>
+    labels(Object.keys(reviewKeys).filter((k) => commands.includes(reviewKeys[k]) && available(k, true)));
+  return { declared, keys, own, action, pr, available, bound };
+}
+
+// The bar and PR toolbar have room for one binding per action. Use
+// exactly the same precedence as the guide, including explicit unbinds.
+// Only key labels leave the router, never command names or arguments.
+export function navigationKeys(config: Config, field: Field, world: World) {
+  const { available, keys, pr, bound } = shortcuts(config, field, world);
+  const primary = (action: string) => {
+    const key = bound(action)[0];
+    return key ? keyLabel(key) : "";
+  };
+  const last = config.map.G;
+  const end = last && !isGroup(last) && last.run === "whistle.last" ? "G" : "";
+  const pick = primary("pick");
+  const left = primary("left"),
+    right = primary("right");
+  return {
+    move: [primary("down"), primary("up")].filter(Boolean).join("/"),
+    left,
+    right,
+    pan: [left, right].filter(Boolean).join("/"),
+    type: primary("type"),
+    pick,
+    cancel: primary("cancel"),
+    end,
+    activateLast: end && pick ? `${end} ${pick}` : "",
+    visual: keys("v") || keys("V"),
+    skip: keys("space"),
+    close: keys("x"),
+    edit: keys("e") || keys("E"),
+    previous: pr("previous-file"),
+    next: pr("next-file"),
+    before: pr("previous-hunk"),
+    after: pr("next-hunk"),
+    files: pr("browse-files"),
+    review: pr("review"),
+    merge: pr("merge-options"),
+    comment: available("c", true) ? "c" : pr("comment"),
+    back: pr("back"),
+  };
+}
+
 export function guide(
   model: Model & { config: Config },
   field: Field | null,
@@ -49,30 +114,7 @@ export function guide(
       if (shortcut) rows.push({ shortcut, label });
     };
   };
-  const declared = field?.kind === KEYNAV ? declaredKeys(field, config.own, world.platform).keys : {};
-  const labels = (keys: string[]) =>
-    keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
-  const own = (...actions: string[]) =>
-    labels(
-      actions.flatMap((action) =>
-        (config.keys[action] ?? []).filter((k) => config.own[k] === action && !config.map[k]),
-      ),
-    );
-  // Match the router's precedence. Only PRs can repurpose a default
-  // mapping (f for files, r for review). Personal bindings and explicit nulls win.
-  const available = (key: string, review = false) => {
-    const binding = config.map[key];
-    return (
-      !config.disabledActions.includes(key) &&
-      !config.own[key] &&
-      !declared[key] &&
-      (!binding || (review && !isGroup(binding) && binding.source === DEFAULTS))
-    );
-  };
-  const keys = (...names: string[]) => labels(names.filter((k) => available(k)));
-  const action = (name: string) => keys(...Object.keys(targetKeys).filter((k) => targetKeys[k] === name));
-  const pr = (...commands: string[]) =>
-    labels(Object.keys(reviewKeys).filter((k) => commands.includes(reviewKeys[k]) && available(k, true)));
+  const { declared, keys, own, action, pr } = shortcuts(config, field, world);
   const vertical = own("down", "up");
   const horizontal = own("left", "right");
   const cancel = own("cancel");
@@ -115,7 +157,8 @@ export function guide(
   navigation(list.map);
   const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
   sessions(keys("space"), "Skip or restore the current session");
-  sessions(action("close"), "Review and close selected sessions");
+  if (!model.visual || hasSelectedSessions(model.visual))
+    sessions(action("close"), "Review and close selected sessions");
   sessions(action("visual"), "Leave Visual Line");
   sessions(cancel, "Cancel without closing anything");
 
@@ -123,14 +166,22 @@ export function guide(
   diff(pr("previous-file"), "Previous file");
   diff(pr("next-file"), "Next file");
   diff(pr("browse-files"), "Browse files above the code");
-  diff(pr("previous-hunk"), "Previous hunk");
-  diff(pr("next-hunk"), "Next hunk");
+  if (!inPR || view?.hunks !== false) {
+    diff(pr("previous-hunk"), "Previous hunk");
+    diff(pr("next-hunk"), "Next hunk");
+  }
   diff(horizontal, "Pan left / right");
   diff(vertical, view?.lines ? "Extend selection within this hunk" : "Move between lines and threads");
-  diff(action("visual"), "Start or cancel Visual Line");
-  diff(pick, view?.lines ? "Comment on the selection" : "Open a thread or comment on a line");
-  diff(own("type"), view?.lines ? "Draft a comment on the selection" : "Draft a comment or open a thread");
-  diff(pr("comment"), "Comment on the line or selection");
+  const selected = inPR && view?.page === "diff" ? view.row : undefined;
+  if (selected === "back") diff(pick, "Return to Changes");
+  else if (selected === "thread") diff([pick, own("type")].filter(Boolean).join(" / "), "Open the selected thread");
+  else if (selected !== "heading") {
+    diff(action("visual"), view?.lines ? "Cancel Visual Line" : "Start Visual Line");
+    diff(
+      [pick, own("type"), pr("comment")].filter(Boolean).join(" / "),
+      view?.lines ? "Comment on the selection" : "Draft a comment on a code line",
+    );
+  }
   diff(pr("review"), "Review local comments");
   diff(cancel, view?.lines ? "Cancel selection" : "Back to the previous view");
 

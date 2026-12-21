@@ -121,7 +121,7 @@ import {
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
 import { availableUtilities } from "./utilities.js";
-import { capabilities, listStep, spaceDialog, STANDALONE, targetKeys } from "./capabilities.js";
+import { capabilities, hasSelectedSessions, listStep, spaceDialog, STANDALONE, targetKeys } from "./capabilities.js";
 import {
   compose,
   readFile,
@@ -144,7 +144,7 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
-import { guide, hasGuide, spaceHeader } from "./guide.js";
+import { guide, hasGuide, navigationKeys, spaceHeader } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -1198,9 +1198,7 @@ function key(model: Model, world: World, name: string): Step {
     if (act?.own === "up" || act?.own === "down")
       return extendSelection(ready, world, cursor + (act.own === "up" ? -1 : 1));
     if (available && name === "x") {
-      const skipped = new Set(ready.visual.skipped);
-      if (!rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !skipped.has(id)))
-        return held(ready, world, []);
+      if (!hasSelectedSessions(ready.visual)) return held(ready, world, []);
       if (anchor === cursor) return held(normal, world, [{ run: "space.close", args: { id: rows[anchor] } }]);
       return held(normal, world, [
         { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { sessions: ready.visual } } },
@@ -1462,6 +1460,9 @@ export function state(model: Model, world: World): WhistleState {
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
     ...(header ? { spaceHint: header.hint } : {}),
+    ...(world.sticky && model.config && (f?.block === "spaces" || f?.block === "prs")
+      ? { navigation: navigationKeys(model.config, f, world) }
+      : {}),
     ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),
     sequence: keys && keys.length ? { keys: [...keys], group: group?.name ?? null } : null,
     pane: model.pane ?? null,

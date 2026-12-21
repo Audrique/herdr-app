@@ -16,6 +16,7 @@ import type { MergeOptions, PullAction } from "./actions.js";
 type Visit = NonNullable<ReturnType<typeof context>>;
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
 type Action = (cx: Context) => void;
+type Navigation = Shared["whistle"]["navigation"];
 interface PageState {
   title?: string;
   parent?: Page | null;
@@ -216,6 +217,9 @@ function commentRows(id: string, author: string | undefined, tag: string, body: 
 
 const summary = (pr: Detail) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
 const label = (pr: Detail) => `#${pr.number}  ${pr.title}`;
+const shortcut = (key: string | undefined, action: string) => (key ? `${key}  ${action}` : "");
+const tooltip = (action: string, key?: string) => (key ? `${action} · ${key}` : action);
+const hints = (...actions: string[]) => actions.filter(Boolean).join("  ·  ");
 function stackCount({ layers, size }: Stack, noun: string) {
   return layers.length < size ? `${layers.length} of ${size} loaded` : `${size} ${noun}${size === 1 ? "" : "s"}`;
 }
@@ -251,7 +255,7 @@ export default class PullRequests extends View {
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
-    this.fileInput = InputState.new({ placeholder: "i  Filter paths in this batch" });
+    this.fileInput = InputState.new({ placeholder: "Filter paths in this batch" });
     for (const [editor, kind] of [
       [this.input, "edit"],
       [this.linkInput, "link"],
@@ -872,7 +876,7 @@ export default class PullRequests extends View {
     return [
       row("Write a comment", (cx) => this.edit(pr, cx), "Saved locally"),
       ...(!notes.length
-        ? [prose("No comments ready. Select lines in a diff with Shift+V, then press C.")]
+        ? [prose("No comments ready. Open a file and select a line to draft a comment.")]
         : notes.some(stale)
           ? [prose("Older diff. Recheck or discard outdated notes to send this review.")]
           : [
@@ -1909,7 +1913,7 @@ export default class PullRequests extends View {
     return count < 2 || this.short ? 0 : Math.min(count, 3);
   }
 
-  fileFilter(page: PageOf<"diff">, t: Theme) {
+  fileFilter(page: PageOf<"diff">, t: Theme, keys: Navigation) {
     const browser = page.browsing!;
     const total = fileBatches(page.pr.changedFiles);
     const step = (by: -1 | 1, title: string) =>
@@ -1947,13 +1951,13 @@ export default class PullRequests extends View {
           h_flex()
             .items_center()
             .justify_between()
-            .child(step(-1, "h  Prev"))
+            .child(step(-1, shortcut(keys?.left, "Prev") || "Prev"))
             .child(
               div()
                 .truncate()
                 .child(browser.pending ? `Loading batch ${browser.pending}…` : `Batch ${browser.n} of ${total}`),
             )
-            .child(step(1, "Next  l")),
+            .child(step(1, keys?.right ? `Next  ${keys.right}` : "Next")),
         ),
       )
       .when(!!browser.error, (el) =>
@@ -2024,16 +2028,19 @@ export default class PullRequests extends View {
       .child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
   }
 
-  fileStrip(page: PageOf<"diff">, t: Theme) {
+  fileStrip(page: PageOf<"diff">, t: Theme, keys: Navigation) {
     const { parent, file, pr } = page;
     const position = (parent.n - 1) * 100 + parent.files!.indexOf(file) + 1;
     const total = Math.min(3000, pr.changedFiles);
     const step = (by: -1 | 1, title: string, enabled: boolean) =>
       enabled
         ? this.button(`pr-file-${by}`, title, (cx) => this.stepFile(page, by, cx), t).tooltip(
-            by < 0 ? "Previous file · [" : "Next file · ]",
+            by < 0 ? tooltip("Previous file", keys?.previous) : tooltip("Next file", keys?.next),
           )
         : div().px(6).text_color(t.dim).child(title);
+    const previous = this.narrow ? "←" : "Prev";
+    const next = this.narrow ? "→" : "Next";
+    const files = `Files  ${position}/${total}`;
     return h_flex()
       .px(5)
       .py(2)
@@ -2046,23 +2053,35 @@ export default class PullRequests extends View {
       .child(
         this.button(
           "pr-browse-files",
-          `f  Files  ${position}/${total}`,
+          shortcut(keys?.files, files) || files,
           (cx) => this.browse(page, "browse-files", cx),
           t,
         )
           .font_semibold()
           .text_color(page.browsing !== undefined ? t.accent : t.foreground)
-          .tooltip("Browse changed files · f"),
+          .tooltip(tooltip("Browse changed files", keys?.files)),
       )
-      .child(step(-1, this.narrow ? "[  ←" : "[  Prev", position > 1))
-      .child(step(1, this.narrow ? "→  ]" : "Next  ]", position < total))
+      .child(step(-1, shortcut(keys?.previous, previous) || previous, position > 1))
+      .child(step(1, keys?.next ? `${next}  ${keys.next}` : next, position < total))
       .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
       .when(page.hunks.length > 1, (el) =>
         el
           .child(
-            this.button("pr-prev-hunk", "{ ↑", (cx) => this.stepHunk(page, -1, cx), t).tooltip("Previous hunk · {"),
+            this.button(
+              "pr-prev-hunk",
+              shortcut(keys?.before, "↑") || "↑",
+              (cx) => this.stepHunk(page, -1, cx),
+              t,
+            ).tooltip(tooltip("Previous hunk", keys?.before)),
           )
-          .child(this.button("pr-next-hunk", "↓ }", (cx) => this.stepHunk(page, 1, cx), t).tooltip("Next hunk · }")),
+          .child(
+            this.button(
+              "pr-next-hunk",
+              keys?.after ? `↓ ${keys.after}` : "↓",
+              (cx) => this.stepHunk(page, 1, cx),
+              t,
+            ).tooltip(tooltip("Next hunk", keys?.after)),
+          ),
       );
   }
 
@@ -2235,13 +2254,19 @@ export default class PullRequests extends View {
     }
     if (page.kind !== "diff") return { page: page.kind, lines: 0 };
     if (page.browsing !== undefined)
-      return { page: "browse", lines: 0, action: fileBatches(page.pr.changedFiles) > 1 ? "batches" : undefined };
+      return fileBatches(page.pr.changedFiles) > 1
+        ? { page: "browse", lines: 0, action: "batches" }
+        : { page: "browse", lines: 0 };
     let lines = 0;
     if (page.visual !== undefined) {
       const { from, to } = visualLines(page.visual, page.at);
       for (let i = from; i <= to; i++) if (page.rows[i].anchor) lines++;
     }
-    return { page: "diff", lines };
+    const selected = page.rows[page.at];
+    const row = page.onBack ? "back" : selected?.threads ? "thread" : !selected?.anchor ? "heading" : undefined;
+    // The host serializes explicit undefined values as null. Omit absent
+    // fields so the next render can compare the saved state directly.
+    return { page: "diff", lines, hunks: page.hunks.length > 1, ...(row ? { row } : {}) };
   }
 
   render() {
@@ -2254,10 +2279,18 @@ export default class PullRequests extends View {
       page.browsing = undefined;
     }
     const rows = page ? this.rows(page) : [];
+    const whistle = shared("whistle");
+    const keys = whistle?.field === "prs" ? whistle.navigation : undefined;
     if (this.nav.enabled) {
       const view = page && this.nav.inside ? this.viewContext(page, rows) : null;
       const previous = shared("nix-whistle.pr-view");
-      if (view?.page !== previous?.page || view?.lines !== previous?.lines || view?.action !== previous?.action)
+      if (
+        view?.page !== previous?.page ||
+        view?.lines !== previous?.lines ||
+        view?.action !== previous?.action ||
+        view?.row !== previous?.row ||
+        view?.hunks !== previous?.hunks
+      )
         setShared("nix-whistle.pr-view", view);
     }
     const reviewable =
@@ -2313,7 +2346,12 @@ export default class PullRequests extends View {
                   this.narrow ? "←" : `← ${backLabel(previousPage(page!)!)}`,
                   (cx) => this.current(page) && this.back(cx),
                   t,
-                ).tooltip(`Back to ${backLabel(previousPage(page!)!)} · Esc or Backspace`),
+                ).tooltip(
+                  tooltip(
+                    `Back to ${backLabel(previousPage(page!)!)}`,
+                    [keys?.cancel, keys?.back].filter(Boolean).join(" or "),
+                  ),
+                ),
                 !!page!.onBack && !this.typing,
               ),
             ),
@@ -2338,14 +2376,14 @@ export default class PullRequests extends View {
                 t,
               )
                 .text_color(t.accent)
-                .tooltip("Review order · G then Enter"),
+                .tooltip(tooltip("Review order", keys?.activateLast)),
             ),
           )
           .when(mergeAt >= 0, (el) =>
             el.child(
               this.button("pr-merge", "Merge…", (cx) => this.pick(page!, mergeAt, cx, "merge-options"), t)
                 .text_color(t.accent)
-                .tooltip("Review merge options · m"),
+                .tooltip(tooltip("Review merge options", keys?.merge)),
             ),
           )
           .when(!!reviewable, (el) =>
@@ -2357,7 +2395,9 @@ export default class PullRequests extends View {
                 t,
               )
                 .text_color(t.accent)
-                .tooltip("Review local comments · r"),
+                .tooltip(
+                  tooltip("Review local comments", page?.kind === "diff" && page.browsing ? undefined : keys?.review),
+                ),
             ),
           )
           .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
@@ -2369,7 +2409,7 @@ export default class PullRequests extends View {
                 .text_size(11)
                 .text_color(t.muted)
                 .child("Recent")
-                .tooltip("Loaded within 30 seconds · G then Enter to refresh"),
+                .tooltip(tooltip("Loaded within 30 seconds", shortcut(keys?.activateLast, "to refresh"))),
             ),
           )
           .when(refresh, (el) =>
@@ -2383,7 +2423,7 @@ export default class PullRequests extends View {
                   .cursor_pointer()
                   .text_color(t.muted)
                   .hover((el) => el.bg(t.hover).text_color(t.foreground))
-                  .tooltip("Refresh · G then Enter")
+                  .tooltip(tooltip("Refresh", keys?.activateLast))
                   .on_click((_e, cx) => this.pick(page!, rows.length - 1, cx, "refresh"))
                   .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
                 onRefresh,
@@ -2408,8 +2448,8 @@ export default class PullRequests extends View {
         ),
       );
     if (page.kind === "diff") {
-      root.child(this.fileStrip(page, t));
-      if (page.browsing) root.child(this.fileFilter(page, t));
+      root.child(this.fileStrip(page, t, keys));
+      if (page.browsing) root.child(this.fileFilter(page, t, keys));
       if (this.fileCount(page)) root.child(this.fileList(page, t));
     } else if (this.review)
       root.child(
@@ -2487,6 +2527,10 @@ export default class PullRequests extends View {
       root.child(diff ? this.patch(page, t) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
       if (diff) {
         const visual = page.visual !== undefined;
+        const selected = page.rows[page.at];
+        const code = !!selected?.anchor && !page.onBack;
+        const pick = page.onBack ? "Back" : selected?.threads ? "Thread" : "";
+        const cancel = shortcut(keys?.cancel, "Cancel");
         root.child(
           h_flex()
             .flex_none()
@@ -2519,20 +2563,32 @@ export default class PullRequests extends View {
                     ? this.typing
                       ? "Enter  Open  ·  Esc  Navigate"
                       : this.narrow
-                        ? "i  Filter · Enter  Open · Esc  Back"
-                        : "j/k  Move  ·  i  Filter  ·  Enter  Open  ·  Esc  Cancel"
+                        ? hints(
+                            shortcut(keys?.type, "Filter"),
+                            shortcut(keys?.pick, "Open"),
+                            shortcut(keys?.cancel, "Back"),
+                          )
+                        : hints(
+                            shortcut(keys?.move, "Move"),
+                            shortcut(keys?.type, "Filter"),
+                            shortcut(keys?.pick, "Open"),
+                            cancel,
+                          )
                     : visual
                       ? this.narrow
-                        ? "j/k  Extend"
-                        : "j / k  Extend  ·  Esc  Cancel"
-                      : "v  Select  ·  h / l  Pan",
+                        ? shortcut(keys?.move, "Extend")
+                        : hints(shortcut(keys?.move, "Extend"), cancel)
+                      : hints(
+                          code ? shortcut(keys?.visual, "Select") : pick ? shortcut(keys?.pick, pick) : "",
+                          shortcut(keys?.pan, "Pan"),
+                        ),
                 ),
             )
-            .when(page.browsing === undefined, (el) =>
+            .when(page.browsing === undefined && code, (el) =>
               el.child(
                 this.button(
                   "pr-comment",
-                  "C  Comment",
+                  shortcut(keys?.comment, "Comment") || "Comment",
                   (cx) => {
                     if (this.current(page)) this.visual(page, "comment", cx);
                   },
