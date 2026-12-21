@@ -230,18 +230,22 @@ export function paintRow(line: Element, item: PullRow, t: Theme) {
       .child(item.text!);
   const title = (item.heading ?? item.title)!;
   const color = { Passed: t.ansi2, Failed: t.ansi1, Pending: t.ansi3, Skipped: t.muted }[item.status!];
-  const glyph = item.file
-    ? "file-text"
-    : item.status
-      ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status!]
-      : (
-          {
-            "Link a pull request": "plus",
-            "Write a comment": "square-pen",
-            "Load pull requests": "prs",
-            Comments: "layers",
-          } as Record<string, string | undefined>
-        )[item.title!];
+  const glyph =
+    item.collapsed !== undefined
+      ? item.collapsed
+        ? "chevron-right"
+        : "chevron-down"
+      : item.file
+        ? "file-text"
+        : item.status
+          ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status!]
+          : (
+              {
+                "Link a pull request": "plus",
+                "Write a comment": "square-pen",
+                Comments: "layers",
+              } as Record<string, string | undefined>
+            )[item.title!];
   const tag = item.status ?? item.tag;
   if (item.heading) line.pt(10).pb(3).text_size(13).font_semibold();
   if (item.status) line.py(4).text_size(12);
@@ -261,7 +265,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme) {
       )
       .when(!!item.file, (el) => el.child(stats(item.file!, t)))
       .when(!!tag, (el) => el.child(caption(tag!, color ?? t.accent).flex_none()))
-      .when(!!item.action && !item.file, (el) => el.child(icon("chevron-right", t.dim))),
+      .when(!!item.action && !item.file && !item.heading, (el) => el.child(icon("chevron-right", t.dim))),
   );
   if (item.subtitle) line.child(caption(item.subtitle, t.muted));
   return line;
