@@ -298,8 +298,10 @@ those files or the generated guide. The app rewrites them on start.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
-  between files, { and } jump between hunks and f browses the file list
-  with j/k, Enter or Esc. Use h/l to pan and i to draft a line comment. Back
+  between files, { and } jump between hunks. Press f for Changes from
+  Overview or the file browser from Changes or a diff. In the browser use
+  i to filter paths, j/k to select, h/l for another batch and Enter to open
+  or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
   returns to the current file in Changes.
   v or Shift+V starts Visual Line. Extend with j/k and press C to comment.
   Review (r) collects local comments for this PR. A person can send the

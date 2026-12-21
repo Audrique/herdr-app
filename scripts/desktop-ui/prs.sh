@@ -42,17 +42,19 @@ case "$*" in
     echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"fixture","state":"COMMENTED"}}}}'
     echo review >>"$HOME/reviews"; exit ;;
   'api --hostname github.com graphql '*)
-    jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
+    jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
     echo list >>"$HOME/lists"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
-  'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")
+  'api --hostname github.com repos/example/project/pulls/99'"$version"|'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")
     number=${4##*/} ;;
-  'pr view 42 --repo github.com/example/project '*|'pr view 68 --repo github.com/example/project '*)
+  'pr view 99 --repo github.com/example/project '*|'pr view 42 --repo github.com/example/project '*|'pr view 68 --repo github.com/example/project '*)
     number=$3 ;;
 esac
 if [[ -n ${number:-} ]]; then
   case $number in
     42) echo view >>"$HOME/views"; position=1 ;;
+    99)
+      pr=$(jq '.number=99 | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103 | .additions=103 | .deletions=103' <<<"$pr") ;;
     57)
       pr=$(jq '.number=57 | .title="Show recent searches in the command menu" | .isDraft=true | .headRefName="feat/history" | .additions=76 | .deletions=14 | .changedFiles=5' <<<"$pr")
       echo link >>"$HOME/links" ;;
@@ -92,6 +94,16 @@ if [[ -n ${number:-} ]]; then
   exit
 fi
 case "$*" in
+  'api --hostname github.com repos/example/project/pulls/99/files?per_page=100&page='[12])
+    jq -nc --arg page "${4##*=}" '
+      [if $page == "1" then
+         (["author","category","date","file","language","license","path","project","size","status"][] as $name
+         | ["analyze","compile","format","highlight","index","match","normalize","parse","rank","render"][] as $verb
+         | "src/search/filters/\($name)/\($verb).ts")
+       else "tests/search/parser.test.ts","tests/search/ranking.test.ts","tests/search/results.test.ts"
+       end | {filename: .,status:"modified",additions:1,deletions:1,patch:"@@ -1,3 +1,3 @@\n export function matches(value: string) {\n-  return value.length > 0;\n+  return value.trim().length > 0;\n }"}]' ;;
+  'api --hostname github.com repos/example/project/issues/99/comments?per_page=100'|\
+  'api --hostname github.com repos/example/project/pulls/99/comments?per_page=100'|\
   'api --hostname github.com repos/example/project/issues/68/comments?per_page=100'|\
   'api --hostname github.com repos/example/project/pulls/68/comments?per_page=100') echo '[]' ;;
   'api --hostname github.com repos/example/project/issues/42/comments?per_page=100')
@@ -234,6 +246,18 @@ PY
   await outlined pointer-overview 230 280 110
   click 1160 261 # Changes
   await outlined pointer-changes 270 330 200
+  # The same f shortcut opens Changes from Overview, then opens the
+  # inline browser for the selected file. Leave it without losing focus.
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "detail"'
+  key f
+  await outlined quick-changes 270 330 200
+  key f
+  await shared_state '."nix-whistle.pr-view".page == "browse"'
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  key Escape
+  await outlined quick-return 270 330 200
   # Revisiting Changes must reuse the verified page, including its SHA
   # check. Count the fake CLI calls made by the native view.
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
@@ -260,11 +284,28 @@ PY
   key bracketleft
   await file_changed first-file
   key f shift+g
-  await outlined file-picker 145 200 200
+  await outlined file-picker 176 242 200
   key Return
   await file_changed picked-file
   click 1000 123
   await file_changed clicked-file
+  # Filtering stays local. A shortcut letter in the query must be typed,
+  # never sent to the terminal or used to close the panel.
+  key f i
+  typing
+  text index
+  key Escape
+  field prs
+  await outlined filtered-file 136 210 200
+  key Return
+  await file_changed opened-match
+  key f i
+  typing
+  text parser.js
+  key Return
+  field prs
+  await file_changed clicked-file
+  [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
   key k k
   await outlined patch-back 46 80 20
@@ -579,6 +620,35 @@ PY
   cmp <(printf 'enabled\n') "$HOME/cleanup"
   cmp <(printf 'fix/empty-query\n') "$HOME/deleted"
   shot merged
+
+  # Browse and filter a 103-file PR. Preview the next batch without
+  # committing the selection, then reopen it from cache and choose a file.
+  key shift+g k k Return
+  await outlined large-overview 230 292 110
+  key f
+  await outlined large-changes 270 330 200
+  key f
+  await shared_state '."nix-whistle.pr-view".page == "browse"'
+  await outlined large-browser 150 220 200
+  key i
+  typing
+  text ranking
+  key Escape
+  field prs
+  key l
+  await outlined large-match 150 220 200
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  shot large-cancel
+  key f l
+  await outlined large-cached 150 220 200
+  key j Return
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  shot large-opened
+  key Escape
+  await outlined large-return 360 485 200
+  [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
+  [[ $(grep -cF 'pulls/99/files?per_page=100&page=2' "$HOME/requests") -eq 1 ]]
   key x
   await whistle_pane "$left"
   [[ ! -s $HOME/left.input ]]

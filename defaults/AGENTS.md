@@ -327,8 +327,10 @@ of eligible remote branches for all future merges in that repository.
 A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
-In a diff, click a file in the list above the code or press `f`, move with
-`j/k` and press Enter. Esc cancels browsing. Use `{` and `}` to jump between
+Press `f` in Overview for Changes. In Changes or a diff, press `f` to
+browse files above the code, move with `j/k` and press Enter. Use `i` to
+filter paths and Esc to navigate matches. Use `h/l` to browse batches of
+100 files. Esc cancels browsing. Use `{` and `}` to jump between
 hunks. Pan code with `h/l`. Line numbers stay in place.
 On nested pages the arrow names the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.

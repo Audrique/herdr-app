@@ -112,12 +112,15 @@ export function guide(
 
   const files = group("Pull requests · File browser", inPR && view?.page === "browse");
   files(vertical, "Choose a changed file");
+  files(own("type"), "Filter by current or previous path");
+  files(horizontal, "Previous / next batch on PRs with over 100 files");
   files(pick, "Open selected file");
   files(cancel, "Keep reading the current file");
   files(pr("browse-files"), "Close the file browser");
 
   const review = group("Pull requests · Overview and changes", inPR && ["detail", "files"].includes(view?.page ?? ""));
   review(horizontal, "Select Overview or Changes");
+  review(pr("browse-files"), "Jump to Changes or browse changed files");
   review(pick, "Activate tab, open a file or choose an action");
   review(own("type"), "Draft a comment or edit a field");
   review(pr("review"), "Review local comments");

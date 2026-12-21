@@ -552,10 +552,18 @@ Overview and Changes, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans the code while the old and new line numbers stay
 visible. Stronger shading marks the changed text in paired lines. Use
 **Prev** and **Next** or `[` and `]` to step between files. Click a file in
-the scrollable list above the code. Press **f** to browse the current batch
-of up to 100 files, including in short windows where the list starts hidden.
-Use **j/k**, **gg**, **G** or **Ctrl+D/U**, then **Enter** to open a file
-or **Esc** to keep reading. In a file with several hunks, press `{` or `}`
+the scrollable list above the code.
+
+Press **f** in Overview to jump to Changes. From Changes or a diff, **f**
+opens the file browser above the code, even in a short window. Use **j/k**,
+**gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
+name or directory. The filter also matches old paths after a rename. Press
+**Enter** to open a match or **Esc** to move among matches. When a PR
+spans several batches of 100 files, **h/l** loads the previous or next
+batch with the same filter. Press **Esc** in the browser to keep reading
+the original diff.
+
+In a file with several hunks, press `{` or `}`
 or click **↑** or **↓** to jump between them. Herdr remembers
 your place in each file while you review that revision. The **← Files**
 button returns to the current file in Changes. **G** goes to the last row. In Overview,
