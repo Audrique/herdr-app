@@ -186,6 +186,10 @@ PY
   await outlined pointer-overview 230 280 110
   click 1160 261 # Changes
   await outlined pointer-changes 270 330 200
+  # Revisiting Changes must reuse the verified page, including its SHA
+  # check. Count the fake CLI calls made by the native view.
+  [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
+  [[ $(wc -l <"$HOME/views") -eq 4 ]]
   # The same selected file survives stacking the panel and restoring it.
   resize 520 640
   await outlined stacked-changes 330 610 200 269 520 48

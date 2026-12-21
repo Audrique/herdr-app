@@ -97,6 +97,7 @@ import {
 } from "herdr";
 import { listIndex, ListSelection } from "./dialog-keys.js";
 import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
+import { ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
@@ -196,6 +197,7 @@ function stackCount({ layers, size }: Stack, noun: string) {
 }
 
 export default class PullRequests extends View {
+  cache = new ReviewCache();
   declare nav: Utility;
   declare sending: Set<string>;
   declare page: Page | null;
@@ -282,6 +284,7 @@ export default class PullRequests extends View {
   }
 
   reset(visit: Visit | null | undefined) {
+    this.cache = new ReviewCache();
     if (this.typing) (this.page?.kind === "link" ? this.linkInput : this.input).blur();
     this.visit = visit;
     this.review = null;
@@ -325,7 +328,12 @@ export default class PullRequests extends View {
     this.show(page, cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await request(this.review ? this.client(page) : null, cx);
+        const api = this.review ? this.client(page) : null;
+        const read =
+          api && (page.kind === "detail" || page.kind === "files")
+            ? this.cache.forPage(api, () => this.current(page))
+            : api;
+        const result = await request(read, cx);
         if (this.current(page)) Object.assign(page, result);
       } catch (error) {
         if (this.current(page) && (page.kind !== "list" || page.loading || page.refreshing))
@@ -388,6 +396,8 @@ export default class PullRequests extends View {
       };
       const { repo, branch } = await discoverCheckout(run, visit.cwd);
       if (!active()) return;
+      if (!automatic || this.review?.repo !== repo) this.cache = new ReviewCache();
+      else this.cache.reset();
       if (this.review?.repo !== repo) {
         this.pulls = [];
         this.collapsed = false;
@@ -436,6 +446,7 @@ export default class PullRequests extends View {
         try {
           const pr = await api.pull(number);
           if (!active()) return;
+          this.cache.remember(pr);
           this.remember(pr);
         } catch {
           if (!active()) return;
@@ -471,6 +482,7 @@ export default class PullRequests extends View {
       this.review!.update(number, (item) => {
         item.reason = "Pinned";
       });
+      this.cache.remember(pr);
       this.remember(pr);
       const list = page.parent!;
       this.collapsed = false;
@@ -484,7 +496,8 @@ export default class PullRequests extends View {
     this.pulls = [...this.pulls.filter((p) => p.number !== pr.number), pr];
   }
 
-  open(number: number, cx: Context) {
+  open(number: number, cx: Context, refresh = false) {
+    if (refresh) this.cache = new ReviewCache();
     const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
     this.load(page, cx, async (api) => {
@@ -688,6 +701,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check GitHub before retrying.`;
       } finally {
+        this.cache = new ReviewCache();
         this.sending.delete(draft.id);
         page.posting = false;
         cx.notify();
@@ -835,6 +849,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check ${target ? "the agent" : "GitHub"} before retrying.`;
       } finally {
+        if (!target) this.cache = new ReviewCache();
         for (const draft of drafts) this.sending.delete(draft.id);
         page.posting = false;
         cx.notify();
@@ -926,6 +941,7 @@ export default class PullRequests extends View {
       } catch (error) {
         if (this.current(page)) page.error = `${error} Check GitHub before retrying.`;
       } finally {
+        this.cache = new ReviewCache();
         for (const key of keys) this.sending.delete(key);
         page.posting = false;
         cx.notify();
@@ -1071,7 +1087,7 @@ export default class PullRequests extends View {
 
   // Keep G then Enter as the keyboard route to the header icon.
   refreshControl(pr?: Detail) {
-    return row("", (cx) => (pr ? this.open(pr.number, cx) : this.refresh(cx)), null, null, "refresh");
+    return row("", (cx) => (pr ? this.open(pr.number, cx, true) : this.refresh(cx)), null, null, "refresh");
   }
 
   stackRows(page: PageOf<"stack">): PullRow[] {

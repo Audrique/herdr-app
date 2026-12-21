@@ -271,7 +271,9 @@ those files or the generated guide. The app rewrites them on start.
 - `U p` loads all open PRs and drafts from the local github.com origin
   using `gh`. Enter on This session folds or expands its linked PRs, including
   closed and merged PRs. The header refresh icon or `G` then Enter refreshes
-  the list or Overview. In a nested PR view, `gg` selects Back and Enter
+  the list or Overview, bypassing cached answers. Verified file pages
+  are keyed to both revisions. Publishing always rechecks GitHub.
+  In a nested PR view, `gg` selects Back and Enter
   follows it. Backspace returns directly. After creating a PR, report its URL from your own
   terminal, for example `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
   Substitute the actual number and URL. The visible list updates on reports,
