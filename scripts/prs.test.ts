@@ -1,6 +1,7 @@
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
+import * as diff from "../defaults/mods/prs/diff.ts";
 import * as github from "../defaults/mods/prs/github.ts";
 import * as review from "../defaults/mods/prs/review.ts";
 
@@ -212,6 +213,7 @@ function view(overrides = {}) {
   const bindings = {
     ...github,
     ...operations,
+    ...diff,
     ...review,
     View: class {},
     checking: () => false,
@@ -1196,4 +1198,102 @@ test("a refused merge stays on the error page and cannot be retried by a late ac
   panel.publish(panel.page, cx);
   expect(calls).toHaveLength(2);
   expect(refreshed()).toBeUndefined();
+});
+
+test("paired patches emphasize only the changed span and leave unpaired and oversized lines untouched", () => {
+  const long = "x".repeat(513);
+  const input = {
+    ...file,
+    patch: `@@ -1,3 +1,4 @@\n-let value = "😀";\n-${long}true\n+let value = "😄";\n+${long}false\n+extra\n context`,
+  };
+  const rows = diff.emphasize(github.patchRows(pr, input));
+  expect(rows[1].emphasis).toEqual(['let value = "', "😀", '";']);
+  expect(rows[3].emphasis).toEqual(['let value = "', "😄", '";']);
+  expect(rows.filter((r) => r.emphasis)).toHaveLength(2);
+  expect(rows.map((r) => r.text).join("\n")).toBe(input.patch);
+});
+
+test("cursor motions retain nearby context and move only far enough for a full new row", () => {
+  expect(diff.firstLine(12, 10, 78, 24)).toBe(10);
+  expect(diff.firstLine(13, 10, 78, 24)).toBe(11);
+  expect(diff.firstLine(7, 10, 78, 24)).toBe(7);
+  expect(diff.firstLine(10, 0, 15, 24)).toBe(10);
+});
+
+test("previous and next files share one Changes page and retain the cursor, scroll and pan per file", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const changed = { ...pr, changedFiles: 3 };
+  const files = [file, { ...file, filename: "next" }, { filename: "image.png" }];
+  const parent = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
+  panel.page = parent;
+  panel.lines = { offset: () => ({ y: 48 }) };
+  panel.diff(changed, file, cx);
+  panel.page.top = undefined;
+  panel.page.pan = 48;
+  panel.page.at = 4;
+  const first = panel.page;
+  panel.navigate("previous-file", cx);
+  expect(panel.page).toBe(first);
+  panel.navigate("next-file", cx);
+  expect(panel.page.file.filename).toBe("next");
+  panel.stepFile(first, 1, cx);
+  expect(panel.page.file.filename).toBe("next");
+  panel.navigate("next-file", cx);
+  expect(panel.page.rows[0].text).toContain("No patch");
+  panel.navigate("previous-file", cx);
+  panel.navigate("previous-file", cx);
+  expect(panel.page).toMatchObject({ at: 4, top: 2, pan: 48, title: file.filename });
+  panel.navigate("next-file", cx);
+  panel.navigate("back", cx);
+  expect(panel.page).toBe(parent);
+  expect(panel.rows(panel.page)[panel.page.at].file.filename).toBe("next");
+});
+
+test("file navigation crosses a verified page boundary, and leaving during the read cancels the transition", async () => {
+  for (const canceled of [true, false]) {
+    const { panel } = view();
+    const { cx, done } = tasks();
+    const changed = { ...pr, changedFiles: 101 };
+    const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: String(i) }));
+    const overview = panel.page;
+    panel.review = new review.Review(store(), "s", repo);
+    panel.client = () => ({
+      files: async (target: object, n: number) => {
+        expect(target).toBe(changed);
+        expect(n).toBe(2);
+        return [file];
+      },
+    });
+    panel.page = { kind: "files", files, parent: overview, n: 1, selection: new ListSelection(), pr: changed };
+    panel.diff(changed, files[99], cx);
+    const previous = panel.page;
+    panel.navigate("next-file", cx);
+    if (canceled) panel.navigate("back", cx);
+    await done();
+    if (canceled) expect(panel.page).toBe(previous);
+    else {
+      expect(panel.page.file.filename).toBe(file.filename);
+      panel.navigate("back", cx);
+      expect(panel.page.n).toBe(2);
+      expect(panel.rows(panel.page)[panel.page.at].file.filename).toBe(file.filename);
+      panel.navigate("back", cx);
+      expect(panel.page).toBe(overview);
+    }
+  }
+});
+
+test("direct neighbor PRs preserve the referring Overview while a refresh replaces it", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const list = panel.page;
+  panel.load = (page: object) => panel.show(page, cx);
+  const detail = { kind: "detail", pr, parent: list, at: 4 };
+  panel.page = detail;
+  panel.open(10, cx);
+  expect(panel.page.parent).toBe(detail);
+  panel.navigate("back", cx);
+  expect(panel.page).toBe(detail);
+  panel.open(11, cx);
+  expect(panel.page.parent).toBe(list);
 });
