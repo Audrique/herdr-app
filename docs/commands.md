@@ -180,6 +180,12 @@ End a terminal and its sub-agents. Interactive callers can pass confirmed: false
 | `include_placed` | no |
 | `confirmed` | no |
 
+## `browser.open`
+
+Open or focus the persistent browser in the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Enter addresses in the native browser.
+
+No arguments.
+
 ## `space.select`
 
 Show a space (by position or id).

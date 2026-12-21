@@ -4,6 +4,9 @@
 mod alert;
 mod badge;
 mod bench;
+#[cfg(any(windows, test))]
+#[path = "window/browser/navigation.rs"]
+mod browser_navigation;
 mod commands;
 mod control;
 mod core_bin;
@@ -36,6 +39,9 @@ mod spawn;
 mod sprites;
 mod terminal;
 mod vt;
+#[cfg(windows)]
+#[path = "window/browser/webview2.rs"]
+mod webview2;
 mod win32_keys;
 mod window;
 mod wsl;
@@ -112,6 +118,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
+    #[cfg(windows)]
+    if args.get(1).map(String::as_str) == Some(webview2::HELPER) {
+        // Start before logging, commands, Core and the GPUI keyboard filters.
+        std::process::exit(webview2::run(&args[2..]));
+    }
     #[cfg(windows)]
     if args.len() > 1 {
         attach_console();

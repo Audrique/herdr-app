@@ -5,7 +5,19 @@ import type { PointerEvent } from "./panel.js";
 import { writeFile } from "fs/promises";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
-import { appHome, checking, exec, layout, readTextFile, shared, spaces, theme, window, writeTextFile } from "herdr";
+import {
+  appHome,
+  checking,
+  exec,
+  layout,
+  readTextFile,
+  run,
+  shared,
+  spaces,
+  theme,
+  window,
+  writeTextFile,
+} from "herdr";
 import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./dialog-keys.js";
 import { Utility } from "./utility.js";
@@ -44,10 +56,13 @@ function send(s: Session, file: string, text: string) {
   return s.live ? writeTextFile(path, text, "") : writeFile(path, text);
 }
 
-function context() {
+const nativeOnly = (platform = window()?.platform) => platform === "macos" || platform === "windows";
+
+function context(native = false) {
   if (checking()) return;
   const host = window();
-  if (!host?.visible || host.platform !== "linux" || !shown(layout())) return;
+  if (!host?.visible || (host.platform !== "linux" && !(native && nativeOnly(host.platform))) || !shown(layout()))
+    return;
   const space = spaces().find((s) => s.active);
   if (space && !space.machine) return `${shared("layout")}:${space.id}`;
 }
@@ -87,11 +102,12 @@ export default class Browser extends View {
   declare size?: Size;
   declare warning?: string | null;
   declare pressed: boolean;
+  declare native: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
     this.page = cx.focus_handle();
-    this.selected = "address";
-    this.input = InputState.new({ placeholder: "github.com or localhost:3000" });
+    this.selected = nativeOnly() || localStorage.getItem("launchMode") === "persistent" ? "persistent" : "address";
+    this.input = InputState.new({ placeholder: "Preview a site or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
       this.selected = "address";
       this.returningFocus = false;
@@ -105,11 +121,40 @@ export default class Browser extends View {
       cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.open(cx));
-    this.nav = new Utility("browser", cx, (key, cx) => this.navigate(key, cx));
+    this.nav = new Utility(
+      "browser",
+      cx,
+      (key, cx) => this.navigate(key, cx),
+      (command, cx) => {
+        if (command === "native-shown") {
+          this.native = true;
+          this.close();
+          this.warning = null;
+          this.selected = "persistent";
+          this.nav.input(false);
+        } else if (command === "native-closed") {
+          this.native = false;
+          this.nav.input(false);
+        } else if (this.native && (command === "native-focus" || command === "native-blur")) {
+          this.nav.input(command === "native-focus");
+          if (command === "native-focus") localStorage.setItem("launchMode", "persistent");
+        } else return;
+        cx.notify();
+      },
+    );
+  }
+
+  persistent() {
+    // The address and all subsequent interaction belong to the native view.
+    if (context(true) && !this.session) run("browser.open");
   }
 
   navigate(key: string, cx: Context) {
     if (key === "cancel") return this.nav.back();
+    if (this.native || nativeOnly()) {
+      if (key === "pick" || key === "type") this.persistent();
+      return;
+    }
     const owner = context();
     // The old session can outlive its visible frame until the next poll.
     if (!owner || (this.session && this.session.owner !== owner)) return;
@@ -130,12 +175,16 @@ export default class Browser extends View {
     if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
     if (this.session) toolbar.push("stop");
     const index = toolbar.indexOf(this.selected);
-    if (key === "first" || (key === "up" && this.selected === "page")) this.selected = "address";
+    if (key === "first" || (key === "up" && (this.selected === "page" || this.selected === "persistent")))
+      this.selected = "address";
+    else if (!this.session && ((key === "down" && this.selected === "address") || key === "last"))
+      this.selected = "persistent";
     else if ((key === "down" || key === "last") && this.session?.frame) this.selected = "page";
     else if (index >= 0 && (key === "left" || key === "right"))
       this.selected = toolbar[index + (key === "left" ? -1 : 1)] ?? this.selected;
     else if (key === "pick" || key === "type") {
-      if (this.selected === "page" && this.session?.frame) this.focusPage();
+      if (this.selected === "persistent") this.persistent();
+      else if (this.selected === "page" && this.session?.frame) this.focusPage();
       else if (this.selected === "address") this.edit();
       else if (key === "type") return;
       else if (this.selected === "go") this.open(cx);
@@ -158,6 +207,7 @@ export default class Browser extends View {
   }
 
   syncInput() {
+    if (this.native) return;
     // A queued pane.focus or terminal.show may still report the old focus.
     // Re-entering TYPE here would consume the next Whistle key, including Escape.
     const active = this.editing || this.page.is_focused();
@@ -174,6 +224,7 @@ export default class Browser extends View {
   }
 
   open(cx: Context) {
+    if (this.native) return;
     const owner = context();
     if (!owner || !this.size || (this.session && this.session.owner !== owner)) return;
     const url = address(this.input.value());
@@ -183,6 +234,7 @@ export default class Browser extends View {
       return;
     }
     this.warning = null;
+    localStorage.removeItem("launchMode");
     const origin = sessionKey(url);
     if (this.session?.owner === owner && this.session.origin === origin) {
       this.focusPage();
@@ -341,6 +393,7 @@ export default class Browser extends View {
     const owner = context();
     const s = owner && owner === this.session?.owner ? this.session : null;
     const available = !!owner;
+    const nativeAvailable = !!context(true);
     const go = (cx: Context) => this.open(cx);
     const normal = (_e: unknown, cx: Context) => this.leave(cx);
     const mark = (el: Element, id: string) => this.nav.mark(el, this.selected === id);
@@ -378,7 +431,7 @@ export default class Browser extends View {
           "address",
         ),
       )
-      .child(control("go", "Go", "Open address", available && go))
+      .child(control("go", s ? "Go" : "Preview", "Open Chrome preview", available && go))
       .when(!!s, (el) =>
         el.child(
           control("stop", "×", s?.live ? "Disconnect and close this Chrome tab" : "End disposable session", (cx) =>
@@ -386,6 +439,49 @@ export default class Browser extends View {
           ),
         ),
       );
+    const persistent = v_flex()
+      .p(14)
+      .gap(8)
+      .mx(12)
+      .mt(14)
+      .rounded(9)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.popover)
+      .child(div().text_size(14).font_semibold().child("Herdr profile"))
+      .child(
+        div()
+          .text_color(t.muted)
+          .child(
+            nativeAvailable
+              ? "Keep site sign-ins across restarts in a separate browser profile. No Chrome connection needed."
+              : "Open Browser in a local space to use your Herdr profile.",
+          ),
+      )
+      .when(nativeAvailable, (el) =>
+        el.child(
+          mark(
+            div()
+              .id("browser-persistent")
+              .relative()
+              .h(30)
+              .rounded(6)
+              .bg(t.accent)
+              .text_color(t.accent_foreground)
+              .font_semibold()
+              .flex()
+              .items_center()
+              .justify_center()
+              .cursor_pointer()
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .on_click(() => this.persistent())
+              .child("Open persistent browser"),
+            "persistent",
+          ),
+        ),
+      );
+    if (nativeOnly())
+      return this.nav.frame(v_flex().size_full().text_size(12).text_color(t.foreground).child(persistent));
     const page = div()
       .id("browser-page")
       .relative()
@@ -425,7 +521,7 @@ export default class Browser extends View {
               .child(
                 div()
                   .font_semibold()
-                  .child(s?.live ? "Approve the connection in Chrome…" : s ? "Starting Chromium…" : "Browse the web"),
+                  .child(s?.live ? "Approve the connection in Chrome…" : s ? "Starting Chromium…" : "Chrome preview"),
               )
               .child(
                 div()
@@ -435,16 +531,14 @@ export default class Browser extends View {
                       ? "Open in a local Linux space."
                       : s?.live
                         ? "Chrome grants browser-wide debugging access. Herdr uses a new tab in your profile."
-                        : "Enter a site like github.com or a local address like localhost:3000. Press Enter to open.",
+                        : "Use the address above to preview a website or localhost:3000. Do not enter passwords here.",
                   ),
               )
               .when(!s, (el) =>
                 el.child(
                   div()
                     .text_color(t.dim)
-                    .child(
-                      "For Chrome sign-ins, set browser_use_chrome to true in settings.json. Local previews stay separate.",
-                    ),
+                    .child("Preview uses a temporary profile by default. Local previews always stay separate."),
                 ),
               ),
           ),
@@ -467,6 +561,7 @@ export default class Browser extends View {
       })
       .child(controls)
       .when(!!notice, (el) => el.child(div().px(10).py(6).text_color(t.ansi3).child(notice!)))
+      .when(!s, (el) => el.child(persistent))
       .child(
         mark(
           page.when(!!this.nav.typing && this.selected === "page", (el) => dialogOutline(el, true)),

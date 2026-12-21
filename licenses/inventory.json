@@ -43,6 +43,14 @@
   ],
   "components": [
     {
+      "name": "Microsoft Edge WebView2 SDK (static loader via webview2-com-sys)",
+      "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47",
+      "files": [
+        "licenses/WebView2-LICENSE.txt",
+        "licenses/WebView2-NOTICE.txt"
+      ]
+    },
+    {
       "name": "Whistle and Whistle UI (modified for Herdr Desktop)",
       "source": "https://github.com/Tuuxic/herdr-whistle/tree/00ca233b8c3cfab8f580bd1ddad0cfb5888a163f",
       "files": ["defaults/addons/nix-whistle/LICENSE"]

@@ -133,6 +133,7 @@ From the Linux dev shell, with `hc` on PATH, run:
 ```sh
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
+just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
 HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
@@ -158,6 +159,26 @@ inside the shell. The suite inspects hooks in a temporary Git repository.
 The [session setup checks](scripts/desktop-ui/session-setup.sh) use real
 `/bin/sh`; the [worktree check](scripts/desktop-ui/spaces.sh) uses a private
 stand-in for `direnv`, never a real `.envrc` approval.
+
+For `--native-browser`, follow the [WebKitGTK setup](docs/browser.md#linux-x11).
+Keep WebKit's sandbox on. The driver puts only this suite's runtime
+directory in a private directory under `/tmp`. WebKit maps `/var/tmp` to
+`/tmp` inside the sandbox and needs its D-Bus proxy mount to stay distinct.
+The [synthetic site](scripts/desktop-ui/native-browser.py) binds to loopback
+and checks an expiring cookie and local storage after a full app restart.
+The [test](scripts/desktop-ui/native-browser.sh) uses a stub Firefox,
+checks the focus handoff and compares native pixels with a GPUI snapshot.
+
+This suite covers the X11 host. On Windows the MSVC build links the
+WebView2 SDK loader. The [Evergreen Runtime](docs/browser.md#windows)
+is a separate requirement for interactive testing. The
+[address and handoff tests](src/window/browser/navigation.rs) run on
+every OS without launching a browser. For Windows UI verification, use a
+disposable Windows VM with a fresh test user, app home and separate Core.
+Use synthetic loopback data only. Check keyboard focus, a narrow panel,
+redirects, Find, masking during a dialog, persistence across a full restart,
+clear-data confirmation and the absence of page content in Herdr snapshots.
+Never point the helper at an existing profile or use a debugging port.
 
 `scripts/test-desktop-ui --help` lists the suites. The optional
 `--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked

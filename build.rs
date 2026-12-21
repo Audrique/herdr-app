@@ -197,6 +197,17 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
 
 fn main() {
     build_frontend();
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let browser = "src/window/browser/webkit.m";
+        println!("cargo:rerun-if-changed={browser}");
+        cc::Build::new()
+            .file(browser)
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("herdr_browser");
+        println!("cargo:rustc-link-lib=framework=WebKit");
+    }
     let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
     embed(

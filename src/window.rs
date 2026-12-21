@@ -1,11 +1,13 @@
 //! The window. The chrome (`layouts/<name>.json`) is a tree of the locked
 //! primitives; a `{ "tab": "active" }` block shows the selected
 //! tab's terminals as it arranges them. Every visible part that isn't a
-//! terminal is a mod. Commands (commands.rs) are the one way to change
+//! terminal or a native browser surface is a mod. Commands (commands.rs) are the one way to change
 //! anything: keys, mods, menus and agents all run them.
 
 use crate::hc::Core;
 mod actions;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+mod browser;
 mod project;
 mod reopen;
 use project::LaunchSequence;
@@ -537,6 +539,8 @@ pub struct AppWindow {
     terms: HashMap<String, Term>,
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    browser: Option<browser::Session>,
     overlays: Vec<Overlay>,
     /// A mod editor underneath the modal stack, not a second owner of its input.
     inline_focus: Option<gpui::WeakFocusHandle>,
@@ -695,6 +699,8 @@ impl AppWindow {
             model: Model::default(),
             terms: HashMap::new(),
             copies: HashMap::new(),
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            browser: None,
             overlays: Vec::new(),
             inline_focus: None,
             toast_scroll: ScrollHandle::new(),
@@ -4819,6 +4825,18 @@ impl AppWindow {
         if let Some(arg) = crate::commands::missing(command, &args) {
             return json!({ "error": format!("{name} needs {arg}") });
         }
+        if name == "browser.open" {
+            if !person {
+                return json!({"error":"Open the persistent browser from the Browser panel."});
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            return match self.open_browser(window, cx) {
+                Ok(()) => json!({"ok":true}),
+                Err(error) => json!({"error":error}),
+            };
+            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+            return json!({"error":"The persistent browser needs Linux X11, macOS or Windows."});
+        }
         if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
             self.ask_name(name, args, window, cx);
             return json!({ "asked": "name" });
@@ -7939,6 +7957,12 @@ impl AppWindow {
     }
 
     fn render_slot(&self, slot: &str, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        if slot == "browser"
+            && let Some(browser) = &self.browser
+        {
+            return browser.render(self, cx);
+        }
         let in_overlay = slot.starts_with("overlay:")
             || self
                 .overlays
@@ -9334,6 +9358,8 @@ impl Render for AppWindow {
         self.tick_floats(window);
         self.apply_titlebar(window);
         self.apply_blur(window);
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        self.sync_browser();
         if mods::publish_window(self.window_json(window)) {
             self.refresh_snapshot_mods(cx);
         }
@@ -9447,9 +9473,13 @@ impl Render for AppWindow {
                     cx.stop_propagation();
                 }
             }))
-            .capture_any_mouse_down(
-                cx.listener(|this, ev: &MouseDownEvent, _, _| this.pointer = ev.position),
-            )
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                this.pointer = ev.position;
+                #[cfg(any(target_os = "linux", windows))]
+                if let Some(browser) = &this.browser {
+                    browser.return_keyboard();
+                }
+            }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 this.drag_window(ev, window);
                 if this.drag.is_none() {

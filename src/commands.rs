@@ -142,6 +142,11 @@ pub const COMMANDS: &[Command] = &[
     ),
     // What you see.
     cmd(
+        "browser.open",
+        &[],
+        "Open or focus the persistent browser in the visible local Browser utility (Linux X11, macOS 14+ or Windows). For interactive use only. Enter addresses in the native browser.",
+    ),
+    cmd(
         "space.select",
         &[opt("index"), opt("id")],
         "Show a space (by position or id).",

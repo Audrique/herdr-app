@@ -75,9 +75,36 @@ The app exposes a local control socket in its home so agents can inspect and dri
 Treat access to that home as access to the window and its commands.
 Remote connections use SSH through the core.
 
+## Persistent browser
+
+The [native browser](browser.md) uses sandboxed WebKit or WebView2 with a
+dedicated profile for each app home. Its cookies, cache and website storage are
+sensitive. A persistent cookie can keep a site signed in until it expires,
+the site revokes it or you clear data. Sites decide how to use their storage.
+Herdr provides no password manager, cookie importer, DOM inspection,
+debugging port or page input commands. Type only after the native browser
+has opened and check the address before signing in. HTTP is unencrypted.
+
+The page and toolbar use native input. Herdr receives focus and lifecycle
+events. A Herdr window snapshot excludes their pixels. The desktop, OS
+screenshots, accessibility software and other X11 clients can still see
+content or input. On Windows, the native helper starts with a restricted
+environment, checks the WebView2 profile location and verifies that
+password saving and form autofill are disabled. OS or enterprise browser
+policies can affect the runtime. Protect the Windows account and use a
+trusted installation. Trusted mods can run arbitrary programs as you. Keep
+untrusted code away from the session and profile. Clipboard contents you
+copy yourself can also be available to other programs.
+
+This mode makes ordinary web requests, including to local network services.
+Use temporary previews for untrusted development sites. Opening externally
+passes the current full URL to another application, including query strings
+and fragments. It can appear in process arguments or browser history.
+Use that button only for addresses you're willing to share with that app.
+
 ## Connecting your own Chrome
 
-Browser uses a disposable profile by default. With `"browser_use_chrome": true` in
+The Linux **Preview** action uses a disposable profile by default. With `"browser_use_chrome": true` in
 [`settings.json`](desktop.md#main-view), approving a connection
 allows browser-wide debugging. The shipped helper requests a new tab, sends
 page and input commands only there, and asks Chrome to close just that tab
@@ -96,7 +123,7 @@ URLs, input and the last six JPEG frames. The app home contains a temporary
 link to that directory. Normal shutdown removes both; a forced kill can leave
 them behind. This isn't secure erasure: tmpfs can swap, decoded images can
 remain in memory and other trusted programs, mods or window captures can see
-the page. Avoid entering secrets in the panel. Use Chrome itself for sign-in.
+the page. Avoid entering secrets in a preview. Use Chrome itself for sign-in.
 
 ## Network access and upgrades
 

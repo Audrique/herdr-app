@@ -86,6 +86,8 @@ pub(super) struct NativeViews {
 struct AttachedView {
     id: NativeViewId,
     view: Retained<NSView>,
+    // HERDR: browser form input must never become a GPUI keystroke.
+    private_input: bool,
     /// The view's superview, which clips it to its element's content mask.
     container: Retained<NSView>,
     /// Where the view was last placed, or `None` while it is hidden.
@@ -137,6 +139,10 @@ impl Placement {
 }
 
 impl NativeViews {
+    fn private_input(&self) -> Option<&AttachedView> {
+        self.shown(self.focused?).filter(|view| view.private_input)
+    }
+
     fn shown(&self, id: NativeViewId) -> Option<&AttachedView> {
         self.views
             .iter()
@@ -280,9 +286,15 @@ pub(super) unsafe fn attach(
         ];
         container
     };
+    // HERDR: opt in on the native container, not the page or a mod.
+    // SAFETY: the retained NSView is live and implements NSObjectProtocol.
+    let private_input: bool = unsafe {
+        msg_send![&*view, respondsToSelector: sel!(herdrHandlesInputPrivately)]
+    };
     window_state.lock().native_views.views.push(AttachedView {
         id,
         view,
+        private_input,
         container,
         placement: None,
     });
@@ -838,6 +850,33 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
         let Some(window_state) = window_state_if_set(this) else {
             return msg_send![super(this, superclass), sendEvent: event];
         };
+        // HERDR: keep native typing, key releases and IME composition
+        // entirely in AppKit, ahead of any conversion to PlatformInput.
+        let event_type: NSEventType = msg_send![event, type];
+        if matches!(
+            event_type,
+            NSEventType::KeyDown | NSEventType::KeyUp | NSEventType::FlagsChanged
+        ) && window_state
+            .try_lock()
+            .is_some_and(|state| state.native_views.private_input().is_some())
+        {
+            // AppKit sometimes changes responders without asking the window.
+            // Never send the pending key to a terminal if re-focusing fails.
+            if event_type == NSEventType::KeyDown {
+                reconcile_first_responder(&window_state);
+                let responder: *mut AnyObject = msg_send![this, firstResponder];
+                let private = window_state.try_lock().is_some_and(|state| {
+                    let views = &state.native_views;
+                    views.private_input().is_some_and(|view| {
+                        views.containing(responder) == Some(view.id)
+                    })
+                });
+                if !private {
+                    return;
+                }
+            }
+            return msg_send![super(this, superclass), sendEvent: event];
+        }
         if let Some(key_down) = key_down_for_native_view(&window_state, this, event) {
             let key_code: u16 = msg_send![event, keyCode];
             if offer_key_down_before_native_view(&window_state, key_down) {
@@ -851,7 +890,6 @@ extern "C" fn send_event(this: &AnyObject, _: Sel, event: *mut AnyObject) {
             return;
         }
 
-        let event_type: NSEventType = msg_send![event, type];
         if event_type == NSEventType::KeyUp {
             let key_code: u16 = msg_send![event, keyCode];
             let was_taken = window_state.try_lock().is_some_and(|mut lock| {
@@ -1133,7 +1171,12 @@ unsafe fn key_down_for_native_view(
             lock = window_state.try_lock()?;
         }
         let first_responder: *mut AnyObject = msg_send![window, firstResponder];
-        lock.native_views.containing(first_responder)?;
+        let id = lock.native_views.containing(first_responder)?;
+        // HERDR: includes unused keys AppKit passes back up the chain,
+        // and a first responder change before the GPUI focus callback.
+        if lock.native_views.shown(id).is_some_and(|view| view.private_input) {
+            return None;
+        }
         let window_height = lock.content_size().height;
         drop(lock);
         match platform_input_from_native(event, Some(window_height))? {
@@ -1245,6 +1288,14 @@ extern "C" fn window_perform_key_equivalent(
         let Some(window_state) = window_state_if_set(this) else {
             return msg_send![super(this, superclass), performKeyEquivalent: event];
         };
+        // HERDR: the browser performs its own shortcuts. Never offer an
+        // unused one to GPUI, even on WebKit's second pass.
+        let private = window_state.try_lock().and_then(|state| {
+            state.native_views.private_input().map(|view| view.view.clone())
+        });
+        if let Some(view) = private {
+            return msg_send![&*view, performKeyEquivalent: event];
+        }
         let Some(key_down) = key_down_for_native_view(&window_state, this, event) else {
             return msg_send![super(this, superclass), performKeyEquivalent: event];
         };
@@ -1326,7 +1377,9 @@ extern "C" fn window_key_down(this: &AnyObject, _: Sel, event: *mut AnyObject) {
 pub(super) fn is_routing_key_equivalent(window_state: &Rc<Mutex<MacWindowState>>) -> bool {
     window_state
         .try_lock()
-        .is_some_and(|lock| lock.native_views.routing_key_equivalent)
+        .is_some_and(|lock| {
+            lock.native_views.routing_key_equivalent || lock.native_views.private_input().is_some()
+        })
 }
 
 /// Whether assistive technology should treat the GPUI view as focused, which
