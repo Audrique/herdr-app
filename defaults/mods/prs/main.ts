@@ -99,6 +99,7 @@ import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
+import { fieldOutline } from "./field-outline.js";
 import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
 import {
   Review,
@@ -1606,6 +1607,7 @@ export default class PullRequests extends View {
     const height = 24;
     const cursor = page.browsing;
     const active = files.indexOf(page.file);
+    const mark = fieldOutline("prs", true);
     if (page.revealFile) {
       this.fileScroll.scroll_to_item(cursor ?? active, "center");
       page.revealFile = false;
@@ -1633,7 +1635,7 @@ export default class PullRequests extends View {
             .hover((el) => el.bg(t.hover))
             .border_l(3)
             .border_color(open ? t.accent : t.canvas)
-            .when(at === cursor, (el) => el.border_1().border_color(t.accent).rounded(4))
+            .when(at === cursor, (el) => mark(el, true, 4))
             .child(div().w(14).text_size(10).font_bold().text_color(color).child(status))
             .child(
               div()
