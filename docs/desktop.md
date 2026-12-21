@@ -322,6 +322,17 @@ terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
 
+To close several sessions at once, outline a session in Spaces and press
+**Shift+V**. The **VISUAL LINE** bar shows the count. Use **j/k** or the
+arrow keys to extend or shrink the range in either direction. **gg** and
+**G** reach the first and last visible sessions. The active terminal stays
+in place. The range skips Space headers and folded sessions.
+
+Press **x** to review the selected sessions and the terminals that will end.
+**Enter** confirms the close. **Esc** cancels the selection or the dialog.
+If the session list changes during selection, start a new range. Saved Space
+entries, worktrees and files stay in place.
+
 In Tabs, **h/l** select the previous/next tab. Hold Shift with a jump key to
 open its action menu instead: **Shift+P** then **v** splits right and **Shift+P** then **s**
 splits down. Press **r** in the Panes, Tabs or Spaces menu to rename the

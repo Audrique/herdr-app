@@ -226,6 +226,9 @@ those files or the generated guide. The app rewrites them on start.
   even without an agent status. Enter focuses its pane or opens Peek if
   it has no pane. In Peek, Escape closes the preview in Whistle mode and
   reaches the terminal program in TYPE.
+- On a session in Spaces, Shift+V starts Visual Line. Use `j/k` or
+  `gg` / `G` to extend the selection without changing the active terminal.
+  `x` reviews all selected sessions before closing. Esc cancels.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to

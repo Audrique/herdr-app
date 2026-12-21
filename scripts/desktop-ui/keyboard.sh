@@ -442,4 +442,31 @@ test_keyboard() {
   key Return
   await ended "$idle"
   await shared_state '.whistle.mode == "whistle"'
+
+  # A reversed Visual Line range leaves the active terminal in place.
+  # Escape cancels the range or the whole review. One Enter then closes
+  # only the reviewed pair, including the currently active session.
+  local older newer
+  older=$(action space.new --name Older --folder "$HOME" --argv "$(argv older 'Visual Line')" | jq -er .space)
+  newer=$(action space.new --name Newer --folder "$HOME" --argv "$(argv newer 'Visual Line')" | jq -er .space)
+  await test -f "$HOME/newer.input"
+  await shared_state ".[\"nix-whistle.spaces\"][-2:] == [\"$older\", \"$newer\"]"
+  key s shift+v k
+  await shared_state ".whistle.visual | .rows[.anchor] == \"$newer\" and .rows[.cursor] == \"$older\""
+  status ".space == \"$newer\""
+  shot visual-line-sessions
+  key Escape
+  await shared_state '.whistle.visual == null and .whistle.field == "spaces"'
+  key shift+v k x
+  opened confirm
+  key Escape
+  closed
+  status ".space == \"$newer\""
+  key shift+v k x
+  opened confirm
+  shot visual-line-close
+  key Return
+  closed
+  await shared_state ".[\"nix-whistle.spaces\"] == [\"$first_space\", \"$second_space\"]"
+  [[ ! -s $HOME/older.input && ! -s $HOME/newer.input ]]
 }

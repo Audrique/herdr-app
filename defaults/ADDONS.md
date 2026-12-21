@@ -33,6 +33,14 @@ selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
 
+Use [Visual Line](shared/visual-lines.ts) to mark inclusive row ranges.
+Pin the IDs of changing lists and cancel if a refresh would retarget the
+selection. The [session review](mods/confirm/main.ts) checks the entire
+batch before dispatch. Keep its scope in sync with `AppWindow::ask_close`
+in [the window](../src/window.rs) so native validation and Recently Closed
+still apply to each session. The [keyboard scenario](../scripts/desktop-ui/keyboard.sh)
+exercises a reversed range and confirms both sessions together.
+
 On the utility strip, queue a close through the same key navigation path as
 motion and Enter. Recheck both the selected icon and the open panel on
 delivery. A close from inside a panel can still work when its icon is hidden.

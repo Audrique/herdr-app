@@ -42,6 +42,9 @@ Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
+On a session in Spaces, **Shift+V** starts Visual Line. Use `j/k` or
+`gg` / `G` to select visible sessions in either direction. `x` opens one
+close confirmation. Esc cancels. Saved Spaces and files stay in place.
 The Shift menu keeps its original target. Reopen it if that target disappears.
 Enter on a helper focuses its pane or opens Peek if it has no pane.
 Agent close asks first, even when idle, and includes placed descendants.

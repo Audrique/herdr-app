@@ -1,9 +1,33 @@
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
+function sessions() {
+  return {
+    selection: { rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 },
+    spaces: [
+      { id: "local", name: "One", tabs: [{ id: "a", panes: 2 }], machine: null },
+      { id: "cloud/one", name: "Two", tabs: [{ id: "b", panes: 1 }], machine: "cloud" },
+    ],
+    panes: [
+      { tab: "a", pane: "p", terminal: "t1" },
+      { tab: "a", pane: "q", terminal: null },
+      { tab: "b", pane: "r", terminal: "cloud/t1" },
+    ],
+    machines: [
+      { name: null, layout: "ready" },
+      { name: "cloud", layout: "ready" },
+    ],
+  };
+}
+
 // Run the actual views and bindings. Track keyboard ownership independently
 // from DialogKeys.typing so a stale native input focus can't pass unnoticed.
-function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", managed = true, tab = "tab") {
+function popup(
+  name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side",
+  managed = true,
+  tab = "tab",
+  batch?: ReturnType<typeof sessions>,
+) {
   const calls: unknown[] = [];
   const space = { id: "s", active: true, machine: null as string | null };
   type Handler = (event: object, context: typeof cx) => void;
@@ -72,9 +96,10 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
     theme: () => ({}),
     shared: (key: string) =>
       key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : null,
-    spaces: () => [space],
-    machines: () => [],
-    panes: () => [],
+    spaces: () => batch?.spaces ?? [space],
+    machines: () => batch?.machines ?? [],
+    panes: () => batch?.panes ?? [],
+    notify: ({ title }: { title: string }) => calls.push(["notify", title]),
     place: () => null,
     DEFAULT_COLOR: "blue",
     PALETTE: [
@@ -86,6 +111,7 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
     openOverlay: (spec: object) => calls.push(["open", spec]),
     props: () => ({
       overlay: name,
+      sessions: batch?.selection,
       command: { name: "command", args: { id: 1 } },
       tab,
       target: { id: 1, space: "s" },
@@ -97,6 +123,8 @@ function popup(name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side", 
   };
   const read = (path: string) => frontend(`${path}.ts`).replace(/^import [^;]+;/gm, "");
   const source =
+    read("shared/visual-lines").replace(/^export /gm, "") +
+    "\n" +
     read("addons/nix-whistle-ui/bar").replace(/^export /gm, "") +
     "\n" +
     read("shared/dialog-keys").replace(/^export /gm, "") +
@@ -219,6 +247,78 @@ test("confirm: horizontal edges clamp, vertical motion and repeat cannot confirm
     ["close", "confirm"],
     ["command", { id: 1 }],
   ]);
+});
+
+test("one session review sends only the pinned native close scopes, even after reordering", () => {
+  const batch = sessions();
+  const d = popup("confirm", true, "tab", batch);
+  expect(d.view.review.detail).toContain("Terminals to end: 2");
+  expect(d.view.review.detail).toContain("One");
+  expect(d.view.review.detail).toContain("Two");
+  batch.spaces.reverse();
+  d.key("enter", { is_held: true });
+  expect(d.calls).toEqual([]);
+  d.key("enter");
+  d.key("enter");
+  expect(d.calls).toEqual([
+    ["close", "confirm"],
+    [
+      "space.close",
+      {
+        id: "local",
+        confirmed: [
+          "space.close",
+          "local",
+          "local",
+          "One · tabs: 1\nPanes: 2 · Terminals to end: 1",
+          [
+            ["a", "p", "t1"],
+            ["a", "q", null],
+          ],
+        ],
+      },
+    ],
+    [
+      "space.close",
+      {
+        id: "cloud/one",
+        confirmed: [
+          "space.close",
+          "cloud/one",
+          "cloud/one",
+          "Two · tabs: 1\nPanes: 1 · Terminals to end: 1",
+          [["b", "r", "cloud/t1"]],
+        ],
+      },
+    ],
+  ]);
+});
+
+test("cancel, missing sessions and changes to any reviewed target leave the entire batch alone", () => {
+  const cancelled = popup("confirm", true, "tab", sessions());
+  cancelled.key("escape");
+  expect(cancelled.calls).toEqual([["close", "confirm"]]);
+  const missing = sessions();
+  missing.spaces.pop();
+  const unavailable = popup("confirm", true, "tab", missing);
+  unavailable.key("enter");
+  expect(unavailable.calls).toEqual([["close", "confirm"]]);
+  for (const change of ["replaced", "added", "removed", "offline"]) {
+    const batch = sessions();
+    const d = popup("confirm", true, "tab", batch);
+    if (change === "replaced") batch.panes[2].terminal = "cloud/new";
+    if (change === "added") {
+      batch.spaces[1].tabs[0].panes++;
+      batch.panes.push({ tab: "b", pane: "new", terminal: "cloud/new" });
+    }
+    if (change === "removed") batch.spaces.pop();
+    if (change === "offline") batch.machines[1].layout = "unavailable";
+    d.key("enter");
+    expect(d.calls).toEqual([
+      ["close", "confirm"],
+      ["notify", "No sessions closed"],
+    ]);
+  }
 });
 
 test("popup lists: page size is opt-in and a live cursor clamps before another paint", () => {

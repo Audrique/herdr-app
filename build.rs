@@ -116,6 +116,9 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
         "defaults/mods" => {
             alias("sheet-side", "keynav.js", "addons/nix-whistle/keynav.js");
             alias("sheet-side", "projects.js", "shared/projects.js");
+            for panel in ["sheet-side", "confirm"] {
+                alias(panel, "visual-lines.js", "shared/visual-lines.js");
+            }
             for panel in ["sheet-side", "sheet-tabs"] {
                 alias(panel, "sidebar.js", "shared/sidebar.js");
             }
@@ -163,6 +166,9 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     for &dir in dialogs {
         alias(dir, "field-outline.js", "shared/field-outline.js");
         alias(dir, "dialog-keys.js", "shared/dialog-keys.js");
+        if dir == "nix-whistle-ui" {
+            alias(dir, "visual-lines.js", "shared/visual-lines.js");
+        }
         if matches!(dir, "settings" | "machine-add") {
             alias(dir, "surfaces.js", "shared/surfaces.js");
         }
