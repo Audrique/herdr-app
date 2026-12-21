@@ -105,6 +105,12 @@ to work there. Files in an outside directory are **not** disposable. The dev
 window uses your real display. Never automate input on it. SIGKILL or a host
 crash can prevent cleanup; do not use an unscoped `hc server stop`.
 
+For [scheduled Briefs](docs/desktop.md#scheduled-briefs), `just dev` uses the
+sibling `../agent-artifacts` Git checkout. Files written there survive the
+disposable session. To test with fixtures, point `HERDR_ARTIFACTS_DIR` at a
+temporary, initialized Git checkout named `agent-artifacts`. The automated
+Desktop suites always use their own temporary homes and repositories.
+
 `just smoke` opens a space, checks its active pane and Core terminal output,
 captures a PNG and checks for reported window errors. It requires a working
 Vulkan driver, not a physical display. It does not check pixel correctness,
@@ -130,6 +136,7 @@ just test-ui --browser                    # optional: Bun, Node 22+, sandboxed g
 HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
+just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
 just test-ui --prs                        # private Git checkout and fake gh; no network
 just test-ui --dialogs --keep-shots       # retain evidence even on success
 just test-ui --input-safety --space-forms --popup-fixes  # drafts, small screens and menus

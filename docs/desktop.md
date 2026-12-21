@@ -348,7 +348,7 @@ with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
 Utilities menu. Choose **p** for PRs, **t** for Scheduled Tasks,
-**a** for Automations or **b** for Browser on Linux. The menu also works
+**a** for Automations, **r** for Artifacts or **b** for Browser on Linux. The menu also works
 when the window is too narrow for icons. When both columns won't fit,
 the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the picker over a draft returns typing
@@ -385,6 +385,7 @@ command takes a JSON array, for example
 `["my-agent", "--model", "{model}", "--effort", "{effort}", "{prompt}"]`.
 Include `{prompt}` and omit unused flags. Use an agent that exits on completion.
 Rules run with your permissions in the chosen local folder.
+Before a scheduled task can start, set up [scheduled Briefs](#scheduled-briefs).
 
 For **New PR automation**, select a local terminal pane in a checkout with
 a github.com origin and authenticated `gh`. Desktop checks once a minute
@@ -569,6 +570,55 @@ copies are unchanged.
 Whistle uses no network and can run `hc` to pass keys through when it is off
 or inert. It reads `whistle.json` and keeps your settings there. The bar draws
 the mode and the corner displays hints when the bar is hidden.
+
+### Scheduled Briefs
+
+Each successful scheduled task, including **Run now**, can leave one Brief.
+The same Markdown file supplies the Desktop view and the next run's comparison.
+Ordinary sessions and PR triggers skip this step. Herdr never converts past
+terminal output into reports.
+
+1. Install Git and either Node.js 22+ or Bun on the Desktop PATH.
+2. Clone your private Git repository as `agent-artifacts` beside the
+   `herdr-app` checkout. The development launcher uses this sibling.
+   Installed Desktop looks beside the local `herdr-app` folder saved in
+   `spaces.json`. With no such Space it uses `~/agent-artifacts`.
+3. If you have more than one such Space or store your reports elsewhere,
+   set `HERDR_ARTIFACTS_DIR` to an absolute path ending in `agent-artifacts`
+   before launching Desktop. It overrides both defaults.
+
+The checkout must already exist and be writable. A missing checkout stops
+the affected task before its agent starts. The task shows the expected path.
+Restore the checkout and choose **Run now** to retry a manual run. A due
+schedule retries after one minute. Herdr never clones, stages, commits,
+pulls or pushes reports. Review the files before sharing them.
+
+Open **Scheduled Tasks → a task → Artifacts** to see all its Briefs, including
+those older than the ten recent runs. To browse across tasks, use
+**Shift+U r**, enter the panel and choose **Load Briefs**. Use **j/k** to move,
+**Enter** or **l** to read and **h** or **Esc** to go back. Use **Older Briefs**
+and **Newer Briefs** to page through the archive. **Refresh** returns to the
+newest page. Renaming a task preserves its history. Removing a task leaves its
+files in the global archive.
+
+Herdr adds the [Brief instructions](../defaults/mods/automation-runner/brief.mts)
+to the task prompt. The agent must print the marked answer to standard output
+and exit successfully. The Brief has a title and four sections. Lead with the
+**Conclusion**, explain **What changed**, give **Evidence** and specify the
+**Next check**. Use short, direct sentences. For technical text, follow
+ASD-STE100 principles. Use consistent terms and give one action per step.
+This is writing guidance. Herdr checks only the file structure.
+
+Herdr supplies the task ID, run ID and start time. It saves the `scheduled/v1`
+file under `scheduled/<task-id>/<UTC-start>--<run-id>.md` in the checkout.
+Use UTF-8 and keep each file within 64 KiB. Evidence can be text or a small
+pipe table. A numeric result can include a metric, value, unit and optional
+target. Desktop compares it only with the referenced earlier Brief for the
+same task, metric and unit. The change is the current value minus the
+previous value. A rise from 60% to 72% shows as +12 percentage points.
+Treat previous results as observations.
+An incomplete answer leaves the task marked **Brief unavailable**. Open
+**Output** for the reason. The archive skips invalid files without deleting them.
 
 ### Persistent selection outline
 

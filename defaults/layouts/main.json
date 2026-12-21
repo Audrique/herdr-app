@@ -233,6 +233,17 @@
                               "bare": true
                             }
                           }
+                        },
+                        {
+                          "id": "artifacts",
+                          "type": "block",
+                          "content": {
+                            "mod": "artifacts",
+                            "props": {
+                              "selectionField": "artifacts",
+                              "bare": true
+                            }
+                          }
                         }
                       ]
                     }

@@ -114,6 +114,10 @@ decides when Enter can activate it.
    layout owner so an enabled rule keeps working after either panel closes.
    Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)
    checks that two panels never create two runs.
+   The [Artifacts scenario](../scripts/desktop-ui/artifacts.sh) checks a shared
+   read-only view from both task history and the global archive. Opening the
+   global frame alone must not launch its local helper. Only the scheduled
+   run in Core owns a report write, so closing the viewer cannot lose it.
 6. Pass [the contract suite](../scripts/utility-contract.test.ts) via
    `bun run test:scripts`. Add view tests and a private Desktop scenario
    covering pointer and keyboard entry, outlines, edge motions, literal input,

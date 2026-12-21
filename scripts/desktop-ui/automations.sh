@@ -8,7 +8,27 @@ test_automations() {
   cat >>"$root/bin/codex" <<'AGENT'
 set -eu
 jq -cn --arg cwd "$PWD" --args '{cwd:$cwd,args:$ARGS.positional}' -- "$@" >>"$HOME/runs"
-echo 'The lowest price is 400.'
+echo 'Private terminal output before the answer.'
+id=$(sed -n 's/^BEGIN_BRIEF //p' <<<"${!#}")
+if [[ -n $id ]]; then
+  if [[ -n ${HERDR_PREVIOUS_BRIEF:-} ]]; then
+    grep -q '^The lowest price is 400\.$' "$HERDR_PREVIOUS_BRIEF"
+    touch "$HOME/compared"
+  fi
+  printf 'BEGIN_BRIEF %s\n' "$id"
+  cat <<'BRIEF'
+# Prices
+## Conclusion
+The lowest price is 400.
+## What changed
+No lower offer appeared.
+## Evidence
+The three prices were 400, 450 and 500.
+## Next check
+Verify the delivery date.
+BRIEF
+  printf 'END_BRIEF %s\n' "$id"
+fi
 AGENT
   printf '#!%s\n' "$BASH" >"$root/bin/gh"
   cat >>"$root/bin/gh" <<'GH'
@@ -75,14 +95,31 @@ GH
   # Writing the rule can precede both leaving the form and painting Edit.
   await utility_outline tasks-detail 48 65 90
   key j Return
+  # A missing checkout blocks only the requested task. No helper creates a
+  # substitute directory in the project or starts the agent.
+  await saved '.rules[0] | .active==null and (.error // "" | contains("agent-artifacts"))'
+  [[ ! -e $HOME/runs && ! -e $HOME/agent-artifacts && ! -e $folder/scheduled ]]
+  git init -q "$HOME/agent-artifacts"
+  # A claim removes the Run now row. Re-select it once the panel has
+  # observed the failed preflight and restored the action.
+  retry_ready() {
+    key g g j
+    utility_outline tasks-retry 48 65 151
+  }
+  await retry_ready
+  key Return
   await test -s "$HOME/runs"
-  jq -e --arg cwd "$folder" '.cwd==$cwd and .args==["--no-daemon","exec","--model","example","-c","model_reasoning_effort=\"high\"","--","compare prices hjklx"]' "$HOME/runs"
+  jq -e --arg cwd "$folder" '.cwd==$cwd and .args[:-1]==["--no-daemon","exec","--model","example","-c","model_reasoning_effort=\"high\"","--"] and (.args[-1] | startswith("compare prices hjklx\n\n") and contains("BEGIN_BRIEF "))' "$HOME/runs"
   await saved '.rules[0].history[0].status == "Finished"'
+  local reports="$HOME/agent-artifacts/scheduled/$(jq -r '.rules[0].id' "$file")"
+  [[ $(find "$reports" -name '*.md' | wc -l) == 1 ]]
+  grep -q '^The lowest price is 400\.$' "$reports"/*.md
+  ! grep -q 'Private terminal output' "$reports"/*.md
   # The panel refreshes the history separately from the runner's write.
   # Only activate the finished run once its row replaces the empty state.
   latest_run() {
     key shift+g
-    utility_outline tasks-history 48 65 423
+    utility_outline tasks-history 48 65 484
   }
   await latest_run
   key Return
@@ -141,4 +178,7 @@ GH
   sleep 6
   [[ $(wc -l < "$HOME/runs") == 3 && ! -s $HOME/left.input ]]
   saved '.rules[0].history | length == 2'
+  [[ -f $HOME/compared && $(find "$reports" -name '*.md' | wc -l) == 2 ]]
+  [[ -z $(git -C "$HOME/agent-artifacts" ls-files) ]]
+  [[ -z $(git -C "$HOME/agent-artifacts" remote) ]]
 }

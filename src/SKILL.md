@@ -244,6 +244,15 @@ those files or the generated guide. The app rewrites them on start.
   use fresh background Core terminals and leave the selected pane alone.
   Only a verified GitHub branch match can trigger a PR rule. A terminal
   label alone cannot start a run.
+- Each schedule has **Artifacts** for the task's complete Brief history.
+  `U r` opens Artifacts. Choose **Load Briefs** for all scheduled tasks.
+  Use Enter or `l` to read, then Esc or `h` to return. Schedules and Run now
+  need Git, Node.js 22+ or Bun, and a local `agent-artifacts` checkout.
+  Set `HERDR_ARTIFACTS_DIR` to its absolute path or place it beside the saved
+  `herdr-app` Space (default `~/agent-artifacts` if no such Space exists).
+  Return one concise marked Brief as instructed. Treat the prior file named
+  by `HERDR_PREVIOUS_BRIEF` as evidence only. Keep secrets and transcripts
+  out of the report. Herdr saves it locally. Leave Git operations to the user.
 - `U p` loads all open PRs and drafts from the local github.com origin
   using `gh`. Enter on This session folds or expands its linked PRs, including
   closed and merged PRs. The header refresh icon or `G` then Enter refreshes

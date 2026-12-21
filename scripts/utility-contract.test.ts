@@ -146,6 +146,7 @@ test("the default stack and the shipped utility shortcuts agree", () => {
     b: "sheet-tabs.utility-browser:s",
     a: "sheet-tabs.utility-automations:s",
     t: "sheet-tabs.utility-tasks:s",
+    r: "sheet-tabs.utility-artifacts:s",
   });
   expect(Object.values(commands).sort()).toEqual(ids.map((id) => `sheet-tabs.utility-${id}:s`).sort());
   for (const platform of ["windows", "macos"]) {

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { frontend } from "./frontend";
 import * as github from "../defaults/mods/prs/github.ts";
+import { prepareBrief, listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
 import * as rules from "../defaults/shared/automations/rules.ts";
 
 // build.rs installs both helpers beside the runner. Exercise the shipped
@@ -11,7 +12,11 @@ function load(file: string, bindings: object, names: string) {
     .replace(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
 }
-const { Runner, ready } = load("mods/automation-runner/runner.ts", { ...rules, ...github }, "Runner, ready");
+const { Runner, ready } = load(
+  "mods/automation-runner/runner.ts",
+  { ...rules, ...github, prepareBrief },
+  "Runner, ready",
+);
 const { Rules, schedule, validate, command } = rules;
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86400000;
 const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
@@ -199,6 +204,7 @@ function fixture() {
     info: {} as object,
     writes: 0,
     helpers: [] as string[][],
+    checkoutError: "",
     core: [] as string[][],
     notices: [] as object[],
   };
@@ -231,6 +237,16 @@ function fixture() {
     },
     exec: async (program: string, args: string[], options?: { cwd: string }) => {
       data.helpers.push([program, ...args]);
+      if (program === "node") {
+        expect(args.slice(0, 2)).toEqual(["/fixture/app/mods/automation-runner/artifacts.mjs", "query"]);
+        const request = JSON.parse(args[2]);
+        expect(request.action).toBe("prepare");
+        if (data.checkoutError) return { code: 78, stdout: "", stderr: data.checkoutError };
+        return result({
+          prefix: ["/bin/node", args[0], "run", request.run.id],
+          instructions: "Brief for " + request.run.id,
+        });
+      }
       if (program === "git") {
         expect(options).toEqual({ cwd: fields.cwd });
         const origin = args.join(" ") === "remote get-url origin";
@@ -295,6 +311,31 @@ test("edits from either panel preserve a concurrent run and reject stale edits, 
   expect(await read()).toBeUndefined();
 });
 
+test("a missing archive releases the slot, waits one minute and retries only the affected task", async () => {
+  const { store, data, runner, read } = fixture();
+  const rule = await store.save(null, fields, before);
+  data.checkoutError = "Missing agent-artifacts";
+  await expect(runner.tick(rule, due)).rejects.toThrow("agent-artifacts");
+  expect(await read()).toMatchObject({
+    active: null,
+    last: null,
+    history: [],
+    error: "Error: Missing agent-artifacts",
+  });
+  expect(data.core).toEqual([]);
+  await runner.tick(await read(), due + 59999);
+  expect(data.helpers).toHaveLength(1);
+  data.checkoutError = "";
+  await runner.tick(await read(), due + 60000);
+  expect(data.helpers).toHaveLength(2);
+  expect(data.core).toHaveLength(1);
+  const saved = await read();
+  expect(saved).toMatchObject({ error: null, last: day(daily.start), active: { reason: "Scheduled" } });
+  const { run } = JSON.parse(data.helpers[1][3]);
+  expect(run).toEqual({ taskId: rule.id, task: fields.name, id: saved.active.id, started: due + 60000 });
+  expect(data.core[0].at(-1)).toBe(fields.prompt + "\n\nBrief for " + run.id);
+});
+
 test("manual runs work while paused, leave the schedule alone and cannot overlap", async () => {
   const { store, runner, read, data } = fixture();
   const paused = await store.toggle(await store.save(null, fields, before), before);
@@ -318,7 +359,11 @@ test("manual runs work while paused, leave the schedule alone and cannot overlap
       "--label",
       "herdr.automation=" + run.active.id,
       "--",
-      ...command(fields),
+      "/bin/node",
+      "/fixture/app/mods/automation-runner/artifacts.mjs",
+      "run",
+      run.active.id,
+      ...command(fields, undefined, "Brief for " + run.active.id),
     ],
   ]);
   await runner.finish(run, "Finished", "t1");
@@ -671,10 +716,12 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
   expect(data.core).toHaveLength(1);
 });
 
+const { ListSelection, listIndex } = load("shared/dialog-keys.ts", {}, "ListSelection, listIndex");
+
 function panel(host: object) {
   const { Panel } = load(
     "shared/automations/panel.ts",
-    { View: class {}, ListSelection: class {}, host, ...github, ...rules },
+    { View: class {}, ListSelection, listIndex, host, listBriefs, readBrief, ...github, ...rules },
     "Panel",
   );
   const view = new Panel();
@@ -682,6 +729,107 @@ function panel(host: object) {
   view.shown = () => true;
   return view;
 }
+
+test("Brief comparisons show absolute differences, including percentage points for rates", () => {
+  const { amount, difference } = load("shared/automations/brief-view.ts", {}, "amount, difference");
+  const rate = { label: "Coverage", unit: "%", value: 72 };
+  expect(amount(rate)).toBe("72%");
+  expect(difference(rate, 72 - 60)).toBe("+12 percentage points");
+  expect(difference(rate, -1)).toBe("−1 percentage point");
+  expect(difference({ ...rate, unit: "percent" }, 0)).toBe("0 percentage points");
+  expect(difference({ label: "Fare", unit: "EUR", value: 136 }, -32)).toBe("−€32");
+  expect(difference({ label: "Incidents", unit: "count", value: 5 }, 2)).toBe("+2");
+});
+
+test("the archive is idle on selection, watches only while shown and follows the selected path across refreshes", async () => {
+  const calls: object[] = [];
+  let items = [{ path: "old.md" }];
+  const watches: Array<{ cancel: () => void; change: () => void }> = [];
+  let cancelled = 0;
+  const view = panel({
+    appHome: () => "/fixture/app",
+    exec: async (program: string, args: string[]) => {
+      expect(program).toBe("node");
+      calls.push(JSON.parse(args[2]));
+      return result({
+        root: "/fixture/agent-artifacts",
+        items,
+        offset: 0,
+        total: items.length,
+        skipped: 0,
+        pageSize: 30,
+      });
+    },
+    watchFolder: (directory: string) => {
+      expect(directory).toBe("/fixture/agent-artifacts");
+      const { promise, resolve } = Promise.withResolvers<string[]>();
+      const watch = Object.assign(promise, {
+        cancel: () => {
+          cancelled++;
+          resolve([]);
+        },
+        change: () => resolve([directory]),
+      });
+      watches.push(watch);
+      return watch;
+    },
+  });
+  let work: Promise<void> | undefined;
+  const cx = {
+    notify() {},
+    spawn(fn: (cx: object) => Promise<void>) {
+      work = fn(this);
+    },
+  };
+  view.id = "artifacts";
+  const p = view.home();
+  view.page = p;
+  const paint = () => {
+    const rows = view.rows(view.page);
+    view.page.at = view.page.selection.reconcile(rows, view.page.at, (r: { id: string }) => r.id);
+    return rows;
+  };
+  view.refresh(cx);
+  expect(calls).toEqual([]);
+  expect(paint()[0].id).toBe("load");
+  paint()[0].action(cx);
+  await work;
+  expect(calls).toEqual([{ action: "list", offset: 0 }]);
+  expect(paint()[p.at].id).toBe("old.md");
+  items = [{ path: "new.md" }, ...items];
+  watches[0].change();
+  await work;
+  view.refresh(cx);
+  await work;
+  expect(paint()[p.at].id).toBe("old.md");
+  expect(p.at).toBe(1);
+  expect(watches).toHaveLength(2);
+  const previous = cancelled;
+  view.shown = () => false;
+  view.refresh(cx);
+  await work;
+  expect(cancelled).toBe(previous + 1);
+  expect(view.watch).toBeUndefined();
+  expect(view.page.data).toBeUndefined();
+  view.shown = () => true;
+  view.refresh(cx);
+  expect(calls).toHaveLength(2);
+});
+
+test("PR rules have no archive and scheduled history opens by immutable task ID even after a rename", async () => {
+  const view = panel({});
+  const task = { ...fields, id: "one", name: "New name", enabled: false, history: [] };
+  view.rules = [task];
+  view.page = { kind: "detail", id: "one" };
+  const archive = view.rows(view.page).find((row: { id: string }) => row.id === "artifacts");
+  view.show = (next: object) => {
+    view.page = next;
+  };
+  archive.action({});
+  expect(view.page).toMatchObject({ kind: "archive", taskId: "one", parent: { kind: "detail", id: "one" } });
+  view.rules = [{ ...task, trigger: pr }];
+  expect(view.rows(view.page.parent).some((row: { id: string }) => row.id === "artifacts")).toBeFalse();
+});
 
 test("output reads the verified Core address even if the terminal name changed", async () => {
   const calls: string[][] = [];

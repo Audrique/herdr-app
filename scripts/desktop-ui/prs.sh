@@ -82,7 +82,7 @@ PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
   # The visible frame loads the repository without activating a row.
-  click 895 27 # PRs, before Browser
+  click 818 27 # PRs, first of five utilities at the fixture's 1280px width
   field panel
   await test -f "$HOME/lists"
   key Return
