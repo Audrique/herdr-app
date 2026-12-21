@@ -11,6 +11,10 @@ pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Han
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
 case "$*" in
+  'api --hostname github.com repos/example/project/stacks/7/add'"$version"' --method POST -F pull_requests[]=68 -F pull_requests[]=71')
+    [[ -f $HOME/extend && ! -f $HOME/appended ]] || exit 98
+    echo '{"number":7,"pull_requests":[{"number":57},{"number":42},{"number":68},{"number":71}]}'
+    echo append >>"$HOME/appended"; exit ;;
   'api --hostname github.com graphql -f query=mutation('*)
     [[ $* == *'event: COMMENT'* && $* == *'startLine: 1, startSide: LEFT'* &&
        $* == *'line: 2, side: LEFT'* && $* == *'note0=test whitespace only input'* ]] || exit 98
@@ -42,6 +46,17 @@ if [[ -n ${number:-} ]]; then
   if [[ $1 == pr ]]; then jq '.id="pr-id"' <<<"$pr"; exit; fi
   if [[ -f $HOME/stacked && -n ${position:-} ]]; then
     pr=$(jq --argjson pos "$position" '.stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
+  elif [[ -f $HOME/extend && ! -f $HOME/stacked ]]; then
+    case $number in
+      57) pr=$(jq '.headRefOid="abcdef0" | .baseRefOid="1111111" | .isDraft=false' <<<"$pr"); position=1 ;;
+      42) pr=$(jq '.baseRefName="feat/history"' <<<"$pr"); position=2 ;;
+      68) position=3 ;;
+      71) position=4 ;;
+    esac
+    if [[ -f $HOME/appended ]]; then size=4; else size=2; fi
+    if ((position <= size)); then
+      pr=$(jq --argjson pos "$position" --argjson size "$size" '.stack={number:7,position:$pos,size:$size,base:{ref:"main"}}' <<<"$pr")
+    fi
   fi
   jq '{number,html_url:.url,title,body,user:.author,draft:.isDraft,state:"open",head:{repo:{full_name:.headRepository.nameWithOwner},ref:.headRefName,sha:.headRefOid},base:{ref:.baseRefName,sha:.baseRefOid},changed_files:.changedFiles,additions,deletions,updated_at:.updatedAt,stack}' <<<"$pr"
   exit
@@ -428,6 +443,26 @@ PY
   key Return
   await outlined stack-list-return 130 225 200 905 1280 45
 
+  # GitHub now has two existing layers. Previewing the combined four
+  # layers stays local. Only the two additions go to the fake API.
+  touch "$HOME/extend"
+  refresh_stack addition-list
+  requests=$(wc -l <"$HOME/requests")
+  key Return
+  await outlined addition-preview 140 320 200 905 1280 90
+  click 1200 62 # Add to stack in the sticky header
+  await outlined addition-confirm 110 155 200
+  key Return
+  opened_preview() { shared_state '."nix-whistle.pr-view".page == "stack"'; }
+  await opened_preview
+  [[ $(wc -l <"$HOME/requests") == "$requests" && ! -f $HOME/appended ]]
+  key shift+g Return
+  await outlined addition-recheck 110 155 200
+  key shift+g Return
+  await test -f "$HOME/appended"
+  await shared_state '."nix-whistle.pr-view".page == "list"'
+  await stack_ready
+  cmp <(printf 'append\n') "$HOME/appended"
   # On a later refresh GitHub reports real stack membership. Opening
   # its map is still local and must not query any other PR.
   touch "$HOME/stacked"

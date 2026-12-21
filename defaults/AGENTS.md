@@ -313,7 +313,9 @@ checks the current revision.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **View stack** shows GitHub's existing layers. In either map,
 select a PR and press Enter to open it. **Create stack on GitHub** in
-the preview groups the existing PRs after confirmation.
+the preview groups the existing PRs after confirmation. If new PRs target
+the top of a GitHub stack, **Preview stack** combines both sets. **Add to
+stack** confirms only the proposed layers, in order above the current tip.
 In Overview, **Merge pull request** lets you choose a merge method or the
 merge queue. Check the target branch and every listed PR before confirming.
 A GitHub stack merge includes all open lower layers.
