@@ -430,7 +430,12 @@ export class SpaceList {
     const now = Date.now();
     const list = sp.map((w, i) => {
       const key = locations[i].key;
-      if (!this.shown.has(w.id) && (key in this.git || now - (this.born[w.id] ??= now) > 1500)) this.shown.add(w.id);
+      // A focused saved session already knows its Space. Waiting for Git
+      // would leave Enter targeting the header's first session instead.
+      if (!this.shown.has(w.id)) {
+        const reveal = (w.active && w.project) || key in this.git || now - (this.born[w.id] ??= now) > 1500;
+        if (reveal) this.shown.add(w.id);
+      }
       return { w, i, g: this.git[key] ?? null };
     });
     const mains = new Set(

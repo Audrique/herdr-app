@@ -39,7 +39,8 @@ There are no other global shortcuts by default.
 Utilities; their uppercase forms open the corresponding menus. Use
 `h/j/k/l` to move. Click a left chevron or use `Tab` to toggle a Space,
 Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
-Space or session, `n` to create, `x` to close. On **Standalone**, `n` or
+Space or session, `n` to create, `x` to close. New session expands its
+Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
 The Shift menu keeps its original target. Reopen it if that target disappears.
 Enter on a helper focuses its pane or opens Peek if it has no pane.

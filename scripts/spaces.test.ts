@@ -10,7 +10,7 @@ const source = ["shared/projects.ts", "mods/sheet-side/spaces.ts", "mods/sheet-s
   .replace("export default class SheetSide", "class SheetSide")
   .replace(/^export /gm, "");
 
-type Space = { id: string; name: string; folder: string; machine?: string | null; active?: boolean };
+type Space = { id: string; name: string; folder: string; project?: string; machine?: string | null; active?: boolean };
 function harness(
   replies: unknown[] = [],
   storage = new Map<string, string>(),
@@ -492,6 +492,13 @@ test("the sidebar reconciles a full batch once, then the core echo is a no-op", 
   h.rows();
   expect(h.moves).toEqual([]);
   expect(h.order()).toEqual(["other", "main", "a", "b", "tail"]);
+});
+
+test("the active saved session appears below its sibling before Git discovers the new checkout", () => {
+  const h = orderedHarness(["first"]);
+  h.snapshot[0].project = "/repo";
+  h.snapshot.push({ id: "second", name: "second", folder: "/worktree", project: "/repo", active: true });
+  expect(h.rows().map((r: any) => r.w.id)).toEqual(["first", "second"]);
 });
 
 test("unshown spaces are preserved and orphan worktrees stay in model order", () => {
