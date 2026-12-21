@@ -262,14 +262,17 @@ toolbar also follow your Whistle mappings. Compare the
 [guide for a diff](images/prs/hunk-guide.png) with the
 [guide for an expanded Space](images/whistle/space-guide.png).
 
-Use **j/k** or **Page Up/Down** to browse. Press **/** or **i** to search
+Use **j/k** or **Page Up/Down** to browse, **G** for the last shortcut
+and **gg** to return to the first. Press **/** or **i** to search
 by shortcut, action or view. **Esc** returns to the same selection. You
 can also press **?** again outside the filter. In TYPE, **?** is literal.
 A personal binding or `null` for `?` in `whistle.json` takes precedence.
 
 ### Change client shortcuts
 
-Create `keybindings.toml` beside `keys.json` in the Desktop app home.
+Choose **Copy path** in the shortcut guide for the current client file.
+With no file yet, it copies the location where you can create
+`keybindings.toml` beside `keys.json` in the Desktop app home.
 On Linux this is normally `~/.config/herdr-app/`. Each action takes a list
 of aliases. The first is the compact hint. Omit an action for the default,
 or use `[]` to turn it off. For example, to open the guide with **Q**, use
@@ -924,8 +927,8 @@ first to resize. The default step is 24 px; an `r` mapping to
 The app supplies **Ctrl+Space** on `main` without rewriting `keys.json`.
 When that key is already assigned, **Ctrl+Shift+Space** is the fallback.
 Existing personal assignments take precedence, including chords that start
-with **Ctrl+Z** or **Ctrl+Shift+Z**. To set your own entry shortcut, bind
-`nix-whistle.mode:whistle` under `layout:main` in `keys.json`.
+with **Ctrl+Z** or **Ctrl+Shift+Z**. To change the entry shortcut, set
+`desktop.whistle` in [the client file](#change-client-shortcuts).
 Explicit mode commands, disabling Whistle, and the behavior of opt-in Whistle
 copies are unchanged.
 

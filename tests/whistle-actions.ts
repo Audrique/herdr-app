@@ -147,6 +147,15 @@ assert.deepEqual(
 );
 const clickGuide = (state = {}, context = {}) =>
   step({ ...start(), mode: "whistle", field: "main", ...state }, { command: "shortcuts" }, { ...world, ...context });
+for (const [source, file] of [
+  [undefined, "keybindings.toml"],
+  ["keybindings.toml", "keybindings.toml"],
+  ["keybindings.json", "keybindings.json"],
+  ["../other", "keybindings.toml"],
+]) {
+  const view = clickGuide({}, { configFiles: { ...world.configFiles, bindingsSource: source } });
+  assert.equal(view.effects.find((e) => e.overlay)?.overlay.props.clientFile, file);
+}
 assert.deepEqual(clickGuide().effects.find((e) => e.overlay)?.overlay.props.whistleGuide, paneKeys);
 for (const ignored of [
   clickGuide({ mode: "type" }),

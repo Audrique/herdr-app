@@ -2,6 +2,7 @@
 
 import os
 import re
+import signal
 import socket
 import struct
 import sys
@@ -129,6 +130,22 @@ for line in sys.stdin:
             xtest.fake_input(d, X.ButtonRelease, 1)
             for key in args[2:]:  # Click and type in the same event batch.
                 stroke(key)
+    elif command == "clipboard":
+        # Read only this driver's authenticated Xvfb. Never print the selection.
+        signal.alarm(3)
+        clipboard = d.intern_atom("CLIPBOARD")
+        utf8 = d.intern_atom("UTF8_STRING")
+        prop = d.intern_atom("HERDR_TEST_CLIPBOARD")
+        request = root.create_window(0, 0, 1, 1, 0, X.CopyFromParent)
+        request.convert_selection(clipboard, utf8, prop, X.CurrentTime)
+        d.flush()
+        while d.next_event().type != X.SelectionNotify:
+            pass
+        result = request.get_full_property(prop, utf8)
+        request.destroy()
+        signal.alarm(0)
+        if result is None or result.value != value.encode():
+            sys.exit("Unexpected private clipboard value")
     elif command == "resize":
         width, height = map(int, args)
         window.configure(width=width, height=height)

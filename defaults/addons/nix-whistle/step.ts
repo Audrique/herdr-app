@@ -1199,7 +1199,12 @@ function openGuide(model: Model, world: World, field: Field | null) {
         mod: "help",
         width: 620,
         height: 560,
-        props: { whistleGuide: groups, guideKeys: keys },
+        props: {
+          whistleGuide: groups,
+          guideKeys: keys,
+          clientFile:
+            world.configFiles?.bindingsSource === "keybindings.json" ? "keybindings.json" : "keybindings.toml",
+        },
       },
     },
   ]);
