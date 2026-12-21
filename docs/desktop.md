@@ -46,7 +46,9 @@ or **Esc Esc** from text input to cancel.
 **Enter** focuses the session (the first one on a header) without changing the
 fold. If the active session is hidden, its header takes the outline. Press **n**
 on a Space or one of its sessions. Press **Enter** to accept the suggested name
-or edit it first. The session starts in that Space's folder. The folder must already exist;
+or edit it first. The Space expands and the outline moves to the new session,
+so pressing **Enter** again focuses it even while Git is loading. The session
+starts in that Space's folder. The folder must already exist;
 check the expanded path in New session (`~` is temporary in `just dev`).
 No agent or launcher is needed for Shell. Changing directories
 in a shell doesn't move the session to another group. **x** asks before closing

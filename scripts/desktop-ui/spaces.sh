@@ -407,4 +407,23 @@ test_spaces() {
   key Escape
   closed
   session_named "$scratch_id" Scratch
+
+  # Enter on a header opens its first child. A new session must take the
+  # outline instead, even when its Space was folded and Git is still loading.
+  key s g g j j j
+  await status ".space == \"$worktree_session\""
+  key k Tab
+  await shared_state '."nix-whistle.space-groups"[1].folded'
+  key n
+  opened nix-space-session
+  await session_plan_visible second-worktree
+  key Return
+  await status ".overlays == [] and .space != null and .space != \"$worktree_session\""
+  key Return
+  local second_pane
+  second_pane=$(app ls | jq -er '.spaces[] | select(.name == "page-3") | .tabs[0].terminals[0].pane')
+  await whistle_pane "$second_pane"
+  await shared_state '."nix-whistle.project" == null and
+    (."nix-whistle.space-groups"[1] | .folded == false and (.sessions | length) == 2)'
+  shot second-worktree-focused
 }

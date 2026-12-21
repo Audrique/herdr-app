@@ -217,6 +217,8 @@ test("run one script after checkout, never interpolate paths or repeat on double
     ["/bin/sh", ["-ec", "--", script], folder],
     ["space.new", { name: "Alpha-2", project: "/home/test/alpha", folder, machine: "" }],
   ]);
+  expect(form.shared["nix-whistle.folded-projects"]).toEqual(["@standalone"]);
+  expect(form.shared["nix-whistle.project"]).toBe("/home/test/alpha");
 });
 
 test("a changed or removed plan cannot run the stale setup or create a checkout", async () => {
@@ -244,6 +246,7 @@ for (const [failure, detail] of [
     expect(form.error()).toContain(detail);
     expect(form.error()).toContain("/tmp/work tree; echo untrusted");
     expect(form.error()).toContain("Worktree kept");
+    expect(form.shared["nix-whistle.folded-projects"]).toEqual(["/home/test/alpha", "@standalone"]);
     expect(form.calls).toHaveLength(failure === "changed" ? 1 : 2);
     expect(form.calls[0]).toBe("checkout");
     if (failure !== "changed") expect(form.calls[1]).toContain("/bin/sh");
