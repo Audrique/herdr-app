@@ -18,7 +18,7 @@ function contrastingInk(color: Color | undefined) {
 }
 
 // onSize reports the bar's drawn size so the hints box can dock on it.
-export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compact = false) {
+export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compact = false, openGuide?: () => void) {
   const fill = vm.color && (t[vm.color] ?? vm.color);
   const ink = contrastingInk(fill);
   const row = h_flex()
@@ -66,14 +66,20 @@ export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compa
           .text_color(ink ?? t.muted)
           .child(vm.label),
       )
-      .when(!!vm.shortcuts, (el) =>
+      .when(!!vm.shortcuts && !!openGuide, (el) =>
         el.child(
           div()
+            .id("whistle-shortcuts")
+            .cursor_pointer()
+            .on_click(() => openGuide!())
             .flex_none()
-            .pr(10)
+            .px(8)
+            .py(3)
+            .rounded(4)
+            .hover((el) => el.bg(t.hover).text_color(t.foreground))
             .font_semibold()
             .text_color(ink ?? t.accent)
-            .tooltip("Whistle shortcuts")
+            .tooltip("Show Whistle shortcuts · ?")
             .child(compact ? "?" : "?  Shortcuts"),
         ),
       )

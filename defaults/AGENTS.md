@@ -35,7 +35,8 @@ an existing checkout without rerunning saved startup.
 On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied). `i` returns
 to typing. `:` opens the tab and space picker. Ctrl+Shift+F opens terminal find.
 There are no other global shortcuts by default.
-In the main Whistle view, press `?` for grouped shortcuts. The active view
+In the main Whistle view, press `?` or click **? Shortcuts** in the
+bottom bar for grouped shortcuts. The active view
 comes first. Press `/` or `i` to filter by key, action or view. Esc closes
 the guide and leaves a Visual Line selection intact. A personal binding
 or explicit unbinding of `?` takes precedence.
