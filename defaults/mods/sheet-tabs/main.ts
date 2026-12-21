@@ -264,8 +264,11 @@ export default class Tabs extends View {
       return this.activateUtility(id, cx, owner);
     }
     if (shared("keynav")?.active !== "utilities") return;
-    if (command.startsWith("keynav-pick:")) {
-      const [, id, owner] = command.split(":");
+    if (command.startsWith("keynav-pick:") || command.startsWith("keynav-close:")) {
+      // Motion may arrive before the strip publishes its new selection.
+      // Recheck the icon on delivery and never turn a stale close into an open.
+      const [action, id, owner] = command.split(":");
+      if (action === "keynav-close" && id !== this.openUtility) return;
       if (owner !== undefined && this.iconsVisible && id === this.utility) this.activateUtility(id, cx, owner);
       return;
     }

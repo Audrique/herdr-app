@@ -119,12 +119,15 @@ test_utilities() {
   field panel
   key k
   field utilities
-  key l x # Changes isn't open: leave Files alone.
+  await shared_state '."nix-whistle.selected-utility" == "files"'
+  key --delay 0 l x # Changes isn't open: leave Files alone even on a fast close.
+  await shared_state '."nix-whistle.selected-utility" == "changes"'
   field utilities
   key j
   field panel
   key k
   field utilities
+  await shared_state '."nix-whistle.selected-utility" == "files"'
   key x
   await whistle_pane "$left"
   await panel_hidden

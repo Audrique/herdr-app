@@ -33,6 +33,11 @@ selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
 
+On the utility strip, queue a close through the same key navigation path as
+motion and Enter. Recheck both the selected icon and the open panel on
+delivery. A close from inside a panel can still work when its icon is hidden.
+The [tab tests](../scripts/tabs.test.ts) exercise both cases.
+
 ## Popup interaction contract
 
 Return `keys.frame(body)` around the completed dialog. Its last child draws
