@@ -492,7 +492,8 @@ Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans the code while the old and new line numbers stay
 visible. Stronger shading marks the changed text in paired lines. Use
-**Prev** and **Next** or `[` and `]` to step between files. Herdr remembers
+**Prev** and **Next** or `[` and `]` to step between files. In a file with
+several hunks, click **↑** or **↓** to jump between them. Herdr remembers
 your place in each file while you review that revision. The **← Files**
 button returns to the current file in Changes. **G** goes to the last row. In Overview,
 **G** then **Enter** refreshes the PR. On nested pages,

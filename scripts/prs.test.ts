@@ -1297,3 +1297,20 @@ test("direct neighbor PRs preserve the referring Overview while a refresh replac
   panel.open(11, cx);
   expect(panel.page.parent).toBe(list);
 });
+
+test("hunk controls reveal the next group with its heading and never wrap into another file", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  panel.page = { kind: "files", files: [file], parent: panel.page, n: 1, pr };
+  panel.diff(pr, file, cx);
+  const page = panel.page;
+  panel.stepHunk(page, 1, cx);
+  expect(page.rows[page.at].oldLine).toBe(30);
+  expect(page.rows[page.top].text).toStartWith("@@ -30");
+  panel.stepHunk(page, 1, cx);
+  expect(page.rows[page.at].oldLine).toBe(30);
+  panel.stepHunk(page, -1, cx);
+  expect(page.at).toBe(1);
+  panel.stepHunk(page, -1, cx);
+  expect(page.at).toBe(1);
+});

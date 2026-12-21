@@ -42,6 +42,7 @@ type NewPage = PageState &
         file: FileChange;
         parent: PageOf<"files">;
         rows: PatchLine[];
+        hunks: number[];
         digits: number;
         columns: number;
         pan: number;
@@ -517,6 +518,7 @@ export default class PullRequests extends View {
         title: file.filename,
         pr,
         rows,
+        hunks: rows.flatMap((r, i) => (r.text.startsWith("@@ ") && !r.threads && rows[i + 1]?.anchor ? [i] : [])),
         digits: String(maxLine).length,
         columns,
         pan: saved?.pan ?? 0,
@@ -1278,6 +1280,19 @@ export default class PullRequests extends View {
       .child(Scrollbar.vertical("pr-list").absolute().inset_0());
   }
 
+  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    if (!this.current(page)) return;
+    const here = page.hunks.filter((start) => start <= page.at).length - 1;
+    const start = page.hunks[here + by];
+    if (start === undefined) return;
+    this.nav.select();
+    page.onBack = false;
+    page.at = start + 1;
+    page.top = start;
+    this.reveal = true;
+    cx.notify();
+  }
+
   fileStrip(page: PageOf<"diff">, t: Theme) {
     const { parent, file, pr } = page;
     const position = (parent.n - 1) * 100 + parent.files!.indexOf(file) + 1;
@@ -1300,6 +1315,11 @@ export default class PullRequests extends View {
       .child(step(-1, "‹ Prev", position > 1))
       .child(div().text_color(t.muted).child(`${position} / ${total}`))
       .child(step(1, "Next ›", position < total))
+      .when(page.hunks.length > 1, (el) =>
+        el
+          .child(this.button("pr-prev-hunk", "↑", (cx) => this.stepHunk(page, -1, cx), t).tooltip("Previous hunk"))
+          .child(this.button("pr-next-hunk", "↓", (cx) => this.stepHunk(page, 1, cx), t).tooltip("Next hunk")),
+      )
       .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
       .child(div().text_color(t.ansi2).child(`+${file.additions}`))
       .child(div().text_color(t.ansi1).child(`−${file.deletions}`));
