@@ -12,6 +12,7 @@ for arg; do
   case $arg in
     --keep-shots) keep=yes ;;
     --browser) requested+=(browser) ;;
+    --native-browser) requested+=(native-browser) ;;
     --legacy-whistle=*)
       legacy=$(realpath -e -- "${arg#*=}")
       [[ -f $legacy/whistle/mod.json && -f $legacy/whistle-ui/mod.json ]] || exit 2
@@ -21,6 +22,7 @@ for arg; do
       echo "Suites (default: all): ${suites[*]}"
       echo 'Interaction failures keep screenshots and state automatically. Use --keep-shots to keep successful runs too.'
       echo 'Optional: --browser exercises local Chrome with a synthetic loopback page (needs Node 22+ and google-chrome).'
+      echo 'Optional: --native-browser exercises the X11 browser with disposable WebKitGTK storage (see docs/browser.md).'
       echo 'Optional: --legacy-whistle=DIR runs upgrade with a trusted, unpacked pair (executes JS).'
       echo 'Needs the debug build, hc, Xvfb, xauth, Python Xlib and ImageMagick; spaces also needs Git, wt and nvim.'
       exit 0 ;;

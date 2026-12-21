@@ -18,10 +18,10 @@ export const utilities = [
     key: "b",
     title: "Browser",
     width: 86,
-    platform: "linux",
+    platforms: ["linux", "macos", "windows"],
     icon: "mods/workspace-chrome/browser.svg",
-    about: "Browse public sites or localhost in a temporary Chrome profile. Requires google-chrome and Node.js 22+.",
-    hint: "hjkl to move  ·  Enter or i to interact",
+    about: "Browse with a separate Herdr profile on X11 or macOS. Linux also offers temporary Chrome previews.",
+    hint: "Enter to choose  ·  i to interact  ·  Ctrl+Space to leave",
   },
   {
     id: "tasks",
@@ -57,7 +57,7 @@ export const utilities = [
 
 export const utilityFor = (id: string | null) => utilities.find((tool) => tool.id === id);
 export const offered = (platform: string | null | undefined) =>
-  utilities.filter((tool) => !tool.platform || tool.platform === platform);
+  utilities.filter((tool) => !tool.platforms || tool.platforms.includes(platform ?? ""));
 
 // Match layout::active_child, including when a saved selection is hidden.
 export const stackActive = (stack: LayoutNode) =>

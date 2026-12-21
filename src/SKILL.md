@@ -234,10 +234,15 @@ those files or the generated guide. The app rewrites them on start.
   of selected pane. TYPE sends text to the focused editor or page.
   Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
   for buttons and `i` on the address or page to type.
-  Linux Browser supports public sites and isolated loopback previews. It's
-  not a browser automation endpoint. Don't use it for credentials. The
-  optional `browser_use_chrome` field in `settings.json` uses a real profile. Leave connection
-  requests and browser-wide approval to the person at the keyboard.
+  Leave the persistent Browser (X11, macOS 14+ or Windows with WebView2) to
+  the person at the keyboard. The interactive `browser.open` command accepts
+  no arguments. Control requests cannot invoke it directly. The native page, address
+  and form contents aren't in `shot`, `ls` or `status`. Never inspect a
+  profile, automate login or try to capture its contents by another route.
+  Linux also supports public sites and isolated loopback previews. Don't
+  enter credentials in previews. The optional `browser_use_chrome` field in
+  `settings.json` uses a real profile. Leave connection requests and browser-wide
+  approval to the person at the keyboard.
 - `U t` opens Scheduled Tasks. `U a` opens the same schedules and PR
   automations. Enabled rules launch local agents while `main` is open,
   even with the panel closed. Pause a rule to stop future launches. Runs

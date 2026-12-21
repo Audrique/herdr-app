@@ -50,7 +50,7 @@ In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside.
 `U p` toggles PRs, `U t` opens Scheduled Tasks, `U a` opens Automations
 and `U r` opens Artifacts.
-On Linux, `U b` toggles Browser. Use `j/k` to move through rows and
+`U b` toggles Browser. Use `j/k` to move through rows and
 `gg` / `G` to jump to the ends. Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -259,7 +259,7 @@ The only workspace layout is `layouts/main.json`. Its active tab joins
 the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
-panel per space. Available utilities are PRs, Browser on Linux, Scheduled
+panel per space. Available utilities are PRs, Browser, Scheduled
 Tasks, Automations and Artifacts. Old `workspace.panels` values are ignored.
 `mods/tasks` shows schedules. `mods/automations` shows those same rules and
 PR triggers for a local session's GitHub branch. Create a PR rule from
@@ -304,17 +304,30 @@ refreshes the PR. Pan a diff with `h/l`.
 On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
 Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
 Send starts a chosen agent in a new tab with local notes.
-In `nix-browser`, Enter from the frame selects the address without typing.
+In `nix-browser`, Enter from the frame selects the last used mode without
+starting it. **Open persistent browser** (Linux X11, macOS 14+ or Windows
+with WebView2) uses a separate Herdr profile shared across local spaces.
+On Linux, `j` from the preview address selects this button and `k` returns
+to the preview address.
+Only the person at the keyboard should interact with the native browser.
+Ctrl+Space returns to Whistle and Done closes the page. Cookies with
+lifetimes and site storage can survive restarts. Use **Clear** on Windows
+or the **⋯** menu on Linux and macOS to clear this profile after confirmation.
+The external button opens a page with the chosen browser's own profile.
+Native page content is absent from
+Herdr snapshots. Don't automate sign-in or inspect the profile files.
+
+The Linux **Preview** address keeps the existing Chrome workflow.
 Use `h/l` for controls, `j/k` for page/address. Enter or `i` on the address
 or page enters TYPE. Use Enter to activate buttons. Esc or Ctrl+Space
 returns to Browser navigation, where Ctrl+U/D scrolls the loaded page.
-By default Go launches local `node` (22+) and `google-chrome` with a temporary profile.
+By default Preview launches local `node` (22+) and `google-chrome` with a temporary profile.
 Preview images live in the disposable `.nix-browser-*` session folder, not `mods/`.
 Use `github.com` (HTTPS by default) or a trusted `localhost:3000`. Web and
 local sessions are separate. No credentials, agent endpoint or remote
 machines. Hiding Browser discards the session.
 Set `"browser_use_chrome": true` in `settings.json` to use your running Chrome for
-HTTPS websites. Enter or Go requests access. In Chrome 144+ enable remote
+HTTPS previews. Enter or Preview requests access. In Chrome 144+ enable remote
 debugging at `chrome://inspect/#remote-debugging`. Only a person should
 approve the browser-wide access prompt. The live tab uses real profile
 state; × disconnects. Don't automate approval or sign-in.
@@ -799,6 +812,8 @@ The main ones:
   conversation picker. The person chooses the conversation; never guess an ID.
 - `mod.clone {name, as?}` creates a personal copy. `mod.open {name}` opens or closes
   an overlay. `overlay.close {id?}` dismisses it.
+- `browser.open` opens or focuses the persistent browser in a visible local
+  Browser utility. Interactive only. It accepts no address or other arguments.
 - `app.help` toggles the keys dialog. `app.settings {section?}` opens Settings.
   The sections are `alerts` and `machines`. `app.welcome` replays the introduction.
   `app.restart` saves the workspace and restarts Desktop. Terminals keep running.
@@ -935,8 +950,12 @@ terminal font can be configured independently of the Alerts controls.
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
   drags to move through it.
-- `browser_use_chrome`: `true` uses running Chrome for the next Linux Browser
-  web session. Off by default. Local previews always use a temporary profile.
+- `browser_external` selects the native browser's external handoff. Choose
+  `system` (default), `chrome`, `chromium`, `firefox`, `brave`, `edge` or
+  `safari` (macOS only). Changes apply on the next launch.
+- `browser_use_chrome` set to `true` uses running Chrome for the next Linux
+  web preview. Off by default. Local previews always use a temporary profile.
+  The persistent browser ignores this setting.
 - This fork has no usage reporting, feedback uploads or update checks.
   Old `telemetry`, `updates`, `theme`, `appearance` and `colors` entries
   are ignored. Personal mods, configured automations, the browser, SSH

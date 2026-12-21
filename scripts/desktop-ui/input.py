@@ -6,6 +6,7 @@ import socket
 import struct
 import sys
 import time
+from pathlib import Path
 
 from Xlib import X, XK, display
 from Xlib.ext import xtest
@@ -69,6 +70,17 @@ def stroke(chord):
         xtest.fake_input(d, X.KeyRelease, c)
 
 
+def browser_child():
+    # Only the app's directly owned child on this authenticated Xvfb.
+    focused = d.get_input_focus().focus
+    if focused in window.query_tree().children and focused.get_wm_name() == "Herdr Browser":
+        pid = focused.get_full_property(pid_atom, X.AnyPropertyType)
+        if pid:
+            stat = Path(f"/proc/{pid.value[0]}/stat").read_text()
+            if int(stat.rsplit(") ", 1)[1].split()[1]) == app_pid:
+                return focused
+
+
 # Start away from the chrome and sidebar.
 move(600, 400)
 time.sleep(0.15)
@@ -77,7 +89,37 @@ print("ok")
 for line in sys.stdin:
     command, _, value = line.rstrip("\n").partition(" ")
     args = value.split()
-    if d.get_input_focus().focus != window:
+    if command.startswith("native-"):
+        command = command.removeprefix("native-")
+        deadline = time.monotonic() + 15
+        while not (child := browser_child()):
+            if command != "ready" or time.monotonic() >= deadline:
+                sys.exit("Expected focused native browser child")
+            time.sleep(0.1)
+        size = child.get_geometry()
+        if command == "ready":
+            print("ok")
+            continue
+        if command in ("move", "click", "pixel"):
+            x, y = map(int, args[:2])
+            if x < 0:
+                x += size.width
+            if not (0 <= x < size.width and 0 <= y < size.height):
+                sys.exit("Outside the browser surface")
+            if command == "pixel":
+                point = root.translate_coords(child, x, y)
+                while True:
+                    pixel = root.get_image(point.x, point.y, 1, 1, X.ZPixmap, 0xFFFFFFFF)
+                    if pixel.data[:3][::-1].hex() == args[2]:
+                        break
+                    if time.monotonic() >= deadline:
+                        sys.exit("Expected browser fixture pixel")
+                    time.sleep(0.1)
+                print("ok")
+                continue
+            point = window.translate_coords(child, x, y)
+            args[:2] = [point.x, point.y]
+    elif d.get_input_focus().focus != window:
         sys.exit("Lost debug window focus")
     if command in ("move", "click"):
         move(*args[:2])
