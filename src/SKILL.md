@@ -234,7 +234,9 @@ those files or the generated guide. The app rewrites them on start.
   navigation when there are several hunks and comment keys on code lines.
   Press `/` or `i` to filter. Esc returns to the previous selection.
   In TYPE, `?` stays literal. The guide, Space and PR mode hints and PR
-  toolbar respect personal Whistle mappings and explicit unbinds.
+  toolbar respect personal Whistle mappings and explicit unbinds. For
+  multiple bindings, the PR toolbar and Resize bar show the first
+  available shortcut per action. The guide lists all active aliases.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:

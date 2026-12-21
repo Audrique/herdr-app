@@ -432,6 +432,29 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
     assert.ok(!rows.some((r) => r.shortcut === "]"));
     const navKeys = result.effects.find((e) => e.setShared === "whistle").value.navigation;
     assert.deepEqual([navKeys.next, navKeys.comment, navKeys.merge, navKeys.visual], [".", "y", "", "w"]);
+    // The toolbar and mode bar only have space for one alias per action.
+    // The guide still teaches all usable keys in their configured order.
+    const aliasKeys = JSON.stringify({
+      review: { "next-file": [".", "]"], "previous-file": [",", "["], "next-hunk": ["F7", "}"] },
+      resize: { left: [",", "h"], right: [".", "l"] },
+    });
+    const withAliases = (user: string | null) =>
+      clickGuide(
+        { field: "prs" },
+        { layout, prView: { ...prView, hunks: true }, configFiles: { defaults, user, bindings: aliasKeys } },
+      );
+    const aliases = withAliases(null);
+    const compact = aliases.effects.find((e) => e.setShared === "whistle").value.navigation;
+    assert.deepEqual([compact.previous, compact.next, compact.after], [",", ".", "F7"]);
+    assert.equal(compact.resizePane, ",/j/k/.");
+    assert.equal(compact.resizeSidebar, ",/.");
+    const sections = aliases.effects.find((e) => e.overlay)?.overlay.props.whistleGuide;
+    assert.ok(sections[0].rows.some((r) => r.shortcut === ". / ]" && r.label === "Next file"));
+    assert.ok(sections.some((s) => s.rows.some((r) => r.shortcut === ", / h / . / l")));
+    const fallback = withAliases('{"map":{".":null}}');
+    assert.equal(fallback.effects.find((e) => e.setShared === "whistle").value.navigation.next, "]");
+    const fallbackRows = fallback.effects.find((e) => e.overlay)?.overlay.props.whistleGuide[0].rows;
+    assert.ok(fallbackRows.some((r) => r.shortcut === "]" && r.label === "Next file"));
     const guide = shortcutGuide("prs", { layout, prView });
     assert.equal(guide[0].title, "Pull requests · Diff");
     assert.ok(guide[0].rows.some((row) => row.shortcut === "]" && row.label === "Next file"));

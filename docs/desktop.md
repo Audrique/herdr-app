@@ -274,7 +274,8 @@ Choose **Copy path** in the shortcut guide for the current client file.
 With no file yet, it copies the location where you can create
 `keybindings.toml` beside `keys.json` in the Desktop app home.
 On Linux this is normally `~/.config/herdr-app/`. Each action takes a list
-of aliases. The first is the compact hint. Omit an action for the default,
+of aliases. The PR toolbar and Resize bar show the first available key per
+action. Open the guide to see every active alias. Omit an action for the default,
 or use `[]` to turn it off. For example, to open the guide with **Q**, use
 **w** for Visual Line and move between PR files with **,** and **.**, save
 
