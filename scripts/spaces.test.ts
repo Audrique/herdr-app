@@ -3,7 +3,7 @@ import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const source = ["shared/projects.ts", "mods/sheet-side/spaces.ts", "mods/sheet-side/main.ts"]
+const source = ["shared/projects.ts", "shared/visual-lines.ts", "mods/sheet-side/spaces.ts", "mods/sheet-side/main.ts"]
   .map((file) => frontend(file))
   .join("\n")
   .replace(/^import [^;]+;/gm, "")
@@ -23,7 +23,7 @@ function harness(
   const availability = [{ name: null as string | null, layout: "ready" }];
   const moves: { id: string; index: number }[] = [];
   const handlers: Record<string, (...args: any[]) => void> = {};
-  const env = { layout: null as unknown };
+  const env = { layout: null as unknown, visual: null as unknown };
   // The list's scroll position: the requests the view makes are what the sidebar would scroll by.
   const ScrollHandle = {
     new: () => ({
@@ -36,6 +36,7 @@ function harness(
   const theme = () => new Proxy({}, { get: () => "#000000" });
   const tracked: unknown[] = [];
   const labels: string[] = [];
+  const fills: string[] = [];
   const element: any = new Proxy(
     {},
     {
@@ -44,6 +45,7 @@ function harness(
         (...args: any[]) => {
           if (String(method).startsWith("on_")) handlers[String(method)] = args.at(-1);
           if (method === "track_scroll") tracked.push(args[0]);
+          if (method === "bg") fills.push(args[0]);
           if (method === "when" && args[0]) args[1](element);
           if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
           return element;
@@ -98,7 +100,7 @@ function harness(
       moves.push(args);
     },
     ...Array(4).fill(() => element),
-    () => null,
+    (key: string) => (key === "whistle" ? { visual: env.visual } : null),
     () => availability,
     execGit,
     () => ({ active: true }),
@@ -141,6 +143,7 @@ function harness(
     env,
     tracked,
     labels,
+    fills,
   };
 }
 
@@ -733,6 +736,23 @@ test("the narrow rail reveals the same child", () => {
   h.env.layout = { id: "sidebar", size: { px: 100 } };
   h.render();
   expect(h.sidebar.scroll.calls).toEqual([3]);
+});
+
+test("Visual Line paints both endpoints and reveals the cursor, then restores the active session", () => {
+  for (const narrow of [false, true]) {
+    const rows = ["a", "b", "c"];
+    const h = withHandle(scrollHarness(spaceList(rows, "c")));
+    h.view.managed = true;
+    h.view.hover = { retain() {}, track: (el: unknown) => el };
+    h.env.layout = narrow;
+    h.env.visual = { rows, anchor: 2, cursor: 1 };
+    h.render();
+    expect(h.fills.filter((color) => color === "#494d64")).toHaveLength(2);
+    expect(h.fills.filter((color) => color === "#c6a0f6")).toHaveLength(2);
+    h.env.visual = null;
+    h.render();
+    expect(h.sidebar.scroll.calls).toEqual([2, 3]);
+  }
 });
 
 test("the list reveals the active space again when its own size changes, and only then", () => {

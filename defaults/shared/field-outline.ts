@@ -1,4 +1,4 @@
-import type { Element, MouseMoveEvent } from "gpui-kit";
+import type { Color, Element, MouseMoveEvent } from "gpui-kit";
 import type { LayoutNode } from "../frontend.js";
 import { div } from "gpui-kit";
 import { layout, setShared, shared, window } from "herdr";
@@ -40,7 +40,7 @@ export function rowHover(field: string, key: string) {
   const move = (id: string, event: MouseMoveEvent) => {
     if (event.pressed_button) return;
     const state = shared("whistle");
-    if (state?.mode !== "whistle" || state.field !== field || state.resize) return;
+    if (state?.mode !== "whistle" || state.field !== field || state.resize || state.visual) return;
     if (shared(key) !== id) setShared(key, id);
   };
   return {
@@ -60,7 +60,7 @@ export function rowHover(field: string, key: string) {
 
 // A renderer supplies its Whistle block ID and one selected item key. The
 // returned decorator can also target a visible stand-in for a folded item.
-export function fieldOutline(field: string | undefined, selected: string | boolean | null | undefined) {
+export function fieldOutline(field: string | undefined, selected: string | boolean | null | undefined, accent?: Color) {
   const unchanged = (el: Element) => el;
   if (!field || selected == null) return unchanged;
   const state = shared("whistle");
@@ -86,7 +86,7 @@ export function fieldOutline(field: string | undefined, selected: string | boole
   )
     return unchanged;
 
-  const color = state.resize === "sidebar" ? (style.resize ?? style.whistle) : style.whistle;
+  const color = accent ?? (state.resize === "sidebar" ? (style.resize ?? style.whistle) : style.whistle);
   // Paint inside the resting bounds; a border on the item would change its layout.
   return (el: Element, item: string | boolean | null, radius: number) =>
     item === selected

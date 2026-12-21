@@ -4,12 +4,13 @@ import type { Target } from "../../types/whistle.js";
 // A recipe is data: only the router executes it. Owners of dynamic rows (e.g.
 // agents) revalidate the visible item when they receive a delegated command.
 export const STANDALONE = "@standalone";
-export const targetKeys: Record<string, "create" | "close" | "rename" | "edit"> = {
+export const targetKeys: Record<string, "create" | "close" | "rename" | "edit" | "visual"> = {
   n: "create",
   x: "close",
   r: "rename",
   e: "edit",
   E: "edit",
+  V: "visual",
 };
 
 export function spaceDialog(action: string, selection: { target?: string; initial?: string }) {
@@ -64,6 +65,7 @@ export function capabilities(target: Target | null) {
             : run("mod.open", { name: "nix-space-session" }),
         edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
         close: session && run("space.close", { id }),
+        visual: session && { selectLines: id },
         rename: session && run("space.rename", { id }),
       };
     }

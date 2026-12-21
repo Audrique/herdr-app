@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryKey, fieldKey } from "../defaults/addons/nix-whistle/fields.ts";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
+import { selectedRows, visualLines } from "../defaults/shared/visual-lines.ts";
 
 const read = (path: string) => readFileSync(new URL(`../defaults/${path}`, import.meta.url), "utf8");
 const defaults = read("addons/nix-whistle/mappings.json");
@@ -229,6 +230,91 @@ assert.deepEqual(runs("agents", "ggG"), [
   { run: "sheet-side.keynav-last", args: {} },
 ]);
 assert.deepEqual(runs("spaces", "G"), [{ run: "space.select", args: { id: "s" } }]);
+
+// Visual Line traverses visible sessions without switching the active
+// terminal, even when the cursor crosses the anchor or hits an edge.
+const range = visualLines(4, 2);
+assert.deepEqual([range.from, range.to, range.count], [2, 4, 3]);
+assert.deepEqual([1, 2, 3, 4, 5].map(range.includes), [false, true, true, true, false]);
+const sessions = {
+  ...world,
+  spaces: ["a", "s", "hidden", "b", "c"].map((id) => ({ id, tabs: [{ id: id + "-tab" }] })),
+  spaceRows: ["a", "s", "b", "c"],
+  spaceGroups: [
+    { path: "/project", sessions: ["a", "s"] },
+    { path: "/folded", sessions: ["hidden"], folded: true },
+    { path: null, sessions: ["b", "c"] },
+  ],
+  foldedProjects: ["/folded"],
+  spaceHover: "c",
+  agentRows: true,
+};
+const normal = { ...start(), mode: "whistle", field: "spaces" };
+const visual = step(normal, { key: "V" }, sessions).model;
+assert.deepEqual(selectedRows(visual.visual), ["s"]);
+assert.equal(step(normal, { key: "V" }, { ...sessions, project: "/project" }).model.visual, undefined);
+assert.equal(step(normal, { key: "V" }, { ...sessions, sticky: false }).model.visual, undefined);
+assert.deepEqual(runs("spaces", "Vx", sessions), [{ run: "space.close", args: { id: "s" } }]);
+assert.deepEqual(
+  runs("spaces", "V", { ...sessions, configFiles: { defaults, user: '{"map":{"V":["Help","app.help"]}}' } }),
+  [{ run: "app.help", args: {} }],
+);
+let selecting = visual;
+for (const [key, ids] of [
+  ["j", ["s", "b"]],
+  ["down", ["s", "b", "c"]],
+  ["j", ["s", "b", "c"]],
+  ["up", ["s", "b"]],
+  ["k", ["s"]],
+  ["k", ["a", "s"]],
+  ["k", ["a", "s"]],
+  ["G", ["s", "b", "c"]],
+  ["g", ["s", "b", "c"]],
+  ["g", ["a", "s"]],
+] as const) {
+  const out = step(selecting, { key }, sessions);
+  assert.deepEqual(
+    out.effects.filter((e) => e.run || e.typeKey || e.overlay),
+    [],
+  );
+  assert.equal(out.model.field, "spaces");
+  assert.deepEqual(selectedRows(out.model.visual), ids);
+  selecting = out.model;
+}
+for (const input of [{ key: "escape" }, { key: "V" }, { command: "mode:whistle" }]) {
+  const cancelled = step(selecting, input, sessions);
+  assert.equal(cancelled.model.visual, undefined);
+  assert.equal(cancelled.model.mode, "whistle");
+  assert.deepEqual(
+    cancelled.effects.filter((e) => e.run || e.overlay),
+    [],
+  );
+}
+const request = step(selecting, { key: "x" }, sessions);
+assert.equal(request.model.visual, undefined);
+assert.deepEqual(
+  request.effects.filter((e) => e.run),
+  [],
+);
+const dialogs = request.effects.filter((e) => e.overlay);
+assert.equal(dialogs.length, 1);
+assert.equal(dialogs[0].overlay.mod, "confirm");
+assert.deepEqual(selectedRows(dialogs[0].overlay.props.sessions), ["a", "s"]);
+for (const change of [
+  { spaceRows: ["a", "s", "c", "b"] },
+  { project: "/project" },
+  { focused: { ...world.focused, space: "a" } },
+  { spaces: sessions.spaces.slice(1) },
+  { foldedProjects: ["/project", "/folded"] },
+  { configFiles: { defaults, user: '{"map":{"x":null}}' } },
+]) {
+  const stale = step(selecting, { command: "key-x" }, { ...sessions, ...change });
+  assert.deepEqual(
+    stale.effects.filter((e) => e.run || e.overlay),
+    [],
+  );
+  assert.equal(stale.handled, true);
+}
 assert.deepEqual(runs("tabs", "G", { configFiles: { defaults, user: '{"map":{"G":["Help","app.help"]}}' } }), [
   { run: "app.help", args: {} },
 ]);

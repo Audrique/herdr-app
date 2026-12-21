@@ -152,6 +152,7 @@ import { raised, changes, pushes, filterOf, sequenceStarted, sequenceEnded, ENDE
 
 type Recipe = Partial<Run> & {
   keynav?: string;
+  selectLines?: string;
   terminal?: boolean;
   focus?: string | null;
   session?: string;
@@ -193,6 +194,7 @@ function select(model: Model, world: World, block: string) {
   return {
     ...model,
     field: f.block,
+    visual: undefined,
     utilityInput: null,
     recent: [f.block, ...model.recent.filter((b) => b !== f.block)].slice(0, 20),
     resize: f.block === model.field ? model.resize : null,
@@ -224,7 +226,7 @@ function type(model: Model, world: World): Step {
   const pane = (onTerminal(model, world) && model.pane) || world.focused?.pane;
   const m = world.sticky ? sequenceEnd(model, ENDED_BY.left) : model;
   return {
-    model: { ...m, pane: pane ?? null, mode: "type", resize: null, holdUntil: 0 },
+    model: { ...m, pane: pane ?? null, mode: "type", resize: null, visual: undefined, holdUntil: 0 },
     // Refocusing the underlying pane removes a terminal.show swap.
     effects:
       pane && !(world.sticky && world.focused?.shown && pane === world.focused.pane)
@@ -693,7 +695,10 @@ function command(model: Model, world: World, c: string): Step {
   const p = parseCommand(c);
   const none = { model, effects: [] };
   const inWhistle = model.mode === "whistle";
-  const normal = model.resize ? { model: { ...model, resize: null }, effects: [] } : none;
+  const normal =
+    model.resize || model.visual
+      ? { model: { ...sequenceEnd(model, ENDED_BY.left), resize: null, visual: undefined }, effects: [] }
+      : none;
   if (model.utilityInput && p && ["mode", "switch-mode", "resize", "first", "last"].includes(p.name)) return none;
   switch (p?.name) {
     case "on":
@@ -701,12 +706,12 @@ function command(model: Model, world: World, c: string): Step {
     case "off":
       return leaving(model, world, (m) => setEnabled(m, world, false));
     case "switch-mode":
-      return model.resize ? normal : inWhistle ? type(model, world) : whistle(model, world);
+      return model.resize || model.visual ? normal : inWhistle ? type(model, world) : whistle(model, world);
     case "mode":
       return p.arg === "type" ? (inWhistle ? type(model, world) : none) : inWhistle ? normal : whistle(model, world);
     case "resize": {
       const target = world.sticky && inWhistle && resizeTarget(model, world);
-      if (!target) return none;
+      if (!target || model.visual) return none;
       const { kind, id, tab } = target;
       return { model: { ...sequenceEnd(model, ENDED_BY.left), resize: { kind, id, tab, px: p.arg } }, effects: [] };
     }
@@ -792,6 +797,19 @@ function visibleSpaces(world: World) {
   return [...grouped, ...visible];
 }
 
+// Visual Line moves its own cursor. Never select a different terminal just to
+// extend a range, or include saved Space headers and their hidden sessions.
+function visibleSessions(world: World) {
+  const live = new Set(world.spaces?.map((space) => space.id));
+  return visibleSpaces(world).filter((id) => live.has(id));
+}
+
+function extendSelection(model: Model, world: World, cursor: number) {
+  const visual = model.visual!;
+  const at = Math.max(0, Math.min(cursor, visual.rows.length - 1));
+  return held({ ...model, visual: { ...visual, cursor: at } }, world, []);
+}
+
 // The shipped tab bar renders in model order. Normal, like tab.next/prev,
 // skips settled tabs, but does not wrap at either end of the bar.
 function openTabs(world: World) {
@@ -861,6 +879,12 @@ function perform(
   action: Recipe | null | undefined | false | "",
 ): Step {
   if (!action) return held(model, world, []);
+  if (action.selectLines) {
+    const rows = visibleSessions(world);
+    const anchor = rows.indexOf(action.selectLines);
+    if (anchor < 0) return held(model, world, []);
+    return held({ ...model, visual: { anchor, cursor: anchor, rows } }, world, []);
+  }
   if (action.keynav) return toField(model, world, field!, action.keynav);
   if (action.terminal) return toTerminal(model, world);
   if (action.focus === "main") return enterPane(model, world);
@@ -911,6 +935,7 @@ function targetKind(field: Field | null): Target | null {
 }
 
 function jumpToEdge(model: Model, world: World, edge: string): Step {
+  if (model.visual) return extendSelection(model, world, edge === "first" ? 0 : model.visual.rows.length - 1);
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   const target = managedTarget(field, world);
   if (target?.items && field)
@@ -1113,6 +1138,7 @@ function key(model: Model, world: World, name: string): Step {
   if (world.sticky && ready.field && !field) return held(stillThere(ready, world), world, []);
   if (
     world.sticky &&
+    !ready.visual &&
     name === "i" &&
     ready.config.own.i === "type" &&
     !groupAt(ready.config.map, ready.sequence)?.map?.i
@@ -1121,6 +1147,23 @@ function key(model: Model, world: World, name: string): Step {
   }
   const declared = field?.kind === KEYNAV ? declaredKeys(field, ready.config.own, world.platform).keys : null;
   const { sequence, act } = resolve(ready.config, ready.sequence, name, declared);
+  if (ready.visual) {
+    const { anchor, cursor, rows } = ready.visual;
+    const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
+    if (ready.config.own[name] === "cancel" || (!act && name === "V")) return held(normal, world, []);
+    if (act?.own === "up" || act?.own === "down")
+      return extendSelection(ready, world, cursor + (act.own === "up" ? -1 : 1));
+    if (!act && name === "x" && !ready.config.disabledActions.includes(name)) {
+      if (anchor === cursor) return held(normal, world, [{ run: "space.close", args: { id: rows[anchor] } }]);
+      return held(normal, world, [
+        { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { sessions: ready.visual } } },
+      ]);
+    }
+    // Let the regular gg / G mappings reach jumpToEdge. Other Normal
+    // operations must never fall through to a single row behind the range.
+    if (sequence?.[0] !== "g" && act?.run?.run !== "whistle.first" && act?.run?.run !== "whistle.last")
+      return held(sequenceEnd(ready, ENDED_BY.left), world, []);
+  }
   // Configured bindings, keynav declarations and group sequences win.
   if (
     !act &&
@@ -1139,7 +1182,7 @@ function key(model: Model, world: World, name: string): Step {
     }
   }
   if (!act && world.sticky && Object.hasOwn(targetKeys, name) && !ready.config.disabledActions.includes(name)) {
-    const target = actionTarget(field, world);
+    const target = name === "V" ? managedTarget(field, world) : actionTarget(field, world);
     if (target) return perform(ready, world, field, capabilities(target)[targetKeys[name]]);
   }
   let m: Model = act?.flash
@@ -1362,6 +1405,7 @@ export function state(model: Model, world: World): WhistleState {
     ...(world.sticky ? { sticky: true } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
+    ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),
     sequence: keys && keys.length ? { keys: [...keys], group: group?.name ?? null } : null,
     pane: model.pane ?? null,
     onTerminal: f?.kind === TERMINAL,
@@ -1477,6 +1521,21 @@ function running(model: Model, input: Input, world: World): Step {
   )
     model = { ...model, utilityInput: null };
   if (world.sticky && model.mode === "whistle") {
+    if (model.visual) {
+      const { anchor, rows } = model.visual;
+      const current = visibleSessions(world);
+      if (
+        model.field !== "spaces" ||
+        !showing(world.layout, "spaces") ||
+        world.project ||
+        world.focused?.space !== rows[anchor] ||
+        current.length !== rows.length ||
+        current.some((id, i) => id !== rows[i])
+      ) {
+        model = { ...sequenceEnd(model, ENDED_BY.left), visual: undefined };
+        if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+      }
+    }
     if (input.terminalSelected) model = onTerminalPane(sequenceEnd(model, ENDED_BY.left), world);
     // Native model selection, not the keyboard owner. Read it on each key so
     // two rapid moves (or a click then i) do not start from a stale pane.
