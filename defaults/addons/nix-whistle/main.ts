@@ -111,12 +111,13 @@ export default class Whistle extends View {
 
   // whistle's config files as last read (null: no file).
   async readConfig() {
-    const [defaults, user, bindings] = await Promise.all([
-      readTextFile(home(`${HOME}${DEFAULTS}`)),
-      readTextFile(home(USER)),
-      readTextFile(home(KEYBINDINGS)),
-    ]);
-    this.configFiles = { defaults, user, bindings };
+    const [defaults, user] = await Promise.all([readTextFile(home(`${HOME}${DEFAULTS}`)), readTextFile(home(USER))]);
+    // Older hosts only have the JSON reader. A present but broken TOML
+    // file must keep the previous bindings, even when JSON also exists.
+    const source = herdr.whistleKeybindings?.();
+    const bindings =
+      source === undefined ? await readTextFile(home(KEYBINDINGS)) : source === null ? null : source.text;
+    this.configFiles = { defaults, user, bindings, bindingsSource: source?.file, bindingsProblem: source?.problem };
   }
 
   // The shared state keynav needs (docs/contracts/keynav.md): the driver entry and

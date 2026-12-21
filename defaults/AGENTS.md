@@ -41,7 +41,8 @@ and PR hints use your active key bindings. In a diff, the guide follows
 the code line, thread or heading you select. Press `/` or `i` to filter
 by key, action or view. Esc closes
 the guide and leaves a Visual Line selection intact. These are defaults.
-Read `keybindings.json` for the client's movement, menu, action and review
+Read `keybindings.toml` (or `keybindings.json` when absent) for the client's
+movement, menu, action and review
 aliases. Also check `desktop` for `whistle`, `undo`, `history` and `terminal`
 for `search`, clipboard and word movement. Desktop preserves personal
 `keys.json` bindings. Check `keys.error` if a change did not take effect.
@@ -182,7 +183,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 |---|---|---|
 | `layouts/main.json` | shipped workspace blocks and pane frames | refreshed on startup |
 | `keys.json` | explicit Desktop shortcuts | live |
-| `keybindings.json` | optional client keys for Desktop, terminals, Whistle, dialogs and PR review | live |
+| `keybindings.toml` or `keybindings.json` | optional client keys for Desktop, terminals, Whistle, dialogs and PR review | live |
 | `spaces.json` | saved local project folders and session startup, not the live layout | on reopen or dialog save |
 | `whistle.json` | personal Whistle mappings and settings | on load or settings save |
 | `installed-addons.json` | fingerprints of managed `nix-*` add-ons; do not edit | startup |

@@ -269,35 +269,46 @@ A personal binding or `null` for `?` in `whistle.json` takes precedence.
 
 ### Change client shortcuts
 
-Create `keybindings.json` beside `keys.json` in the Desktop app home.
+Create `keybindings.toml` beside `keys.json` in the Desktop app home.
 On Linux this is normally `~/.config/herdr-app/`. Each action takes a list
 of aliases. The first is the compact hint. Omit an action for the default,
 or use `[]` to turn it off. For example, to open the guide with **Q**, use
 **w** for Visual Line and move between PR files with **,** and **.**, save
 
-```json
-{
-  "actions": { "guide": ["Q"], "visual": ["w"] },
-  "review": { "previous-file": [","], "next-file": ["."], "merge-options": [] }
-}
+```toml
+[actions]
+guide = ["Q"]
+visual = ["w"]
+
+[review]
+previous-file = [","]
+next-file = ["."]
+merge-options = []
 ```
+
+A symlink to a dotfile works too. Save the target to change the running
+app. If `keybindings.toml` is absent, Desktop reads `keybindings.json`
+with the same sections and action names. A broken TOML file keeps its
+priority until repaired or removed.
 
 Use uppercase letters for Shift, the character for punctuation, and names
 like `ctrl-j`, `shift-tab`, `enter`, `space` and `f1`. Each alias is one
-keystroke. The main Whistle view rereads the file about once a second.
+keystroke. Allow a couple of seconds for both Desktop and Whistle to
+refresh.
 A bad edit keeps the last working shortcuts and puts a problem in Whistle
-settings. Removing the file restores the defaults. Personal `whistle.json`
+settings. Removing both files restores defaults. Personal `whistle.json`
 mappings, explicit unbinds and keys declared by a view still take precedence.
 
 Desktop reads `desktop` and `terminal` before passing keys to Whistle.
 For example, to enter Whistle with **Ctrl+G** or **F6** and open terminal
 Find with **F4**, use
 
-```json
-{
-  "desktop": { "whistle": ["ctrl-g", "f6"] },
-  "terminal": { "search": ["f4"] }
-}
+```toml
+[desktop]
+whistle = ["ctrl-g", "f6"]
+
+[terminal]
+search = ["f4"]
 ```
 
 Existing `keys.json` shortcuts and the first strokes of personal chords
@@ -328,11 +339,13 @@ To replace **U p** with **Y q**, change the prefix in `normal` and the
 second key in `utilities`. This example also changes **gg** to **bb** in
 lists. In a terminal, **b** alone scrolls to the top.
 
-```json
-{
-  "normal": { "menu-utilities": ["Y"], "first": ["b"] },
-  "utilities": { "prs": ["q"] }
-}
+```toml
+[normal]
+menu-utilities = ["Y"]
+first = ["b"]
+
+[utilities]
+prs = ["q"]
 ```
 
 Keep at least one key for `movement.type` to get back to typing. Use
@@ -340,12 +353,14 @@ distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens
 Review. On a divider the same default starts Resize.
 
-The [complete Linux keybindings file](keybindings.json) is a copyable
+The [complete Linux JSON file](keybindings.json) is a copyable
 reference. It includes the native controls under `widgets`. To select all
 text with **F10** and submit a focused input with **F9**, use
 
-```json
-{ "widgets": { "input": { "select-all": ["f10"], "submit": ["f9"] } } }
+```toml
+[widgets.input]
+select-all = ["f10"]
+submit = ["f9"]
 ```
 
 In the guide, search for **Text fields** to see editor actions, or

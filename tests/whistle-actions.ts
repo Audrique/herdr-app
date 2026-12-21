@@ -207,6 +207,22 @@ for (const invalid of [
   assert.match(output.model.problems[0].detail, /last good/);
   assert.ok(output.effects.some((e) => e.overlay?.mod === "help"));
 }
+const invalidToml = step(
+  remapped.model,
+  { key: "f1" },
+  {
+    ...world,
+    configFiles: {
+      defaults,
+      user: null,
+      bindingsSource: "keybindings.toml",
+      bindingsProblem: "invalid TOML at line 12",
+    },
+  },
+);
+assert.equal(invalidToml.model.problems[0].source, "keybindings.toml");
+assert.match(invalidToml.model.problems[0].detail, /line 12.*last good/);
+assert.ok(invalidToml.effects.some((e) => e.overlay?.mod === "help"));
 const remaps = {
   movement: { type: ["w"], down: ["d", "down"] },
   normal: {

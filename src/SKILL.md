@@ -210,7 +210,8 @@ those files or the generated guide. The app rewrites them on start.
   (Cmd+F on macOS). In Whistle only, Ctrl+Z undoes the latest available
   management action and Ctrl+Shift+Z opens history. Preserve personal
   bindings in `keys.json`.
-- Check the client’s optional `keybindings.json` for changes to Whistle
+- Check the client’s `keybindings.toml` (or `keybindings.json` if absent)
+  for changes to Whistle
   `movement`, `normal`, `resize`, `actions` and PR `review` keys. Look up
   both the menu prefix and second key, like `normal.menu-utilities` and
   `utilities.prs`. A list replaces one action’s aliases. Use `[]` to

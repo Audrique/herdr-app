@@ -449,6 +449,8 @@ export function settings(): Record<string, unknown>;
 
 /** Every key binding: { section, keys, action }. */
 export function keys(): { section: string; keys: string; action: string }[];
+/** @internal The active client source for the managed Whistle anchor only. */
+export function whistleKeybindings(): { file: string; text?: string; problem?: string } | null;
 /** @internal Native keyboard ownership for the visible managed Whistle anchor only. */
 export function whistleInputMode(normal?: boolean): "type" | "whistle" | null;
 /** @internal Pane targets for the managed Whistle input dispatch. */

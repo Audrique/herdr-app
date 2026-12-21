@@ -164,6 +164,48 @@ JSON
   await shared_state '.whistle.utilityShortcuts.prs == "U p"'
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
 
+  # A mutable dotfile can change without replacing the link in app home.
+  # TOML wins over JSON until removed, including during an incomplete edit.
+  local toml="$TMPDIR/dotfiles/keybindings.toml"
+  mkdir -p "$TMPDIR/dotfiles"
+  cat >"$toml" <<'TOML'
+# Personal shortcuts
+[desktop]
+whistle = ["ctrl-g"]
+[actions]
+guide = ["Q"]
+[movement]
+type = ["w"]
+[dialog]
+cancel = ["f5"]
+TOML
+  ln -s "$toml" "$HERDR_APP_HOME/keybindings.toml"
+  await shared_state '.whistle | .shortcutLabel == "Q" and .desktop.entry == "Ctrl+G" and .desktop.dialog.cancel == ["f5"]'
+  key shift+q
+  opened help
+  shot toml-guide
+  key F5
+  closed
+  printf '%s\n' '[actions]' 'guide = [' >"$toml"
+  await test -s "$HERDR_APP_HOME/keys.error"
+  await shared_state '."whistle.config".problems | any(.source == "keybindings.toml" and (.detail | contains("invalid TOML")))'
+  key w
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  await shared_state '.whistle | .mode == "whistle" and .shortcutLabel == "Q"'
+  printf '%s\n' '[actions]' 'guide = ["f1"]' >"$toml.new"
+  mv -f "$toml.new" "$toml"
+  await shared_state '.whistle | .shortcutLabel == "F1" and .desktop.entry == "Ctrl+Space"'
+  await whistle_pane "$left"
+  [[ ! -s $HERDR_APP_HOME/keys.error ]]
+  key F1
+  opened help
+  key Escape
+  closed
+  unlink "$HERDR_APP_HOME/keybindings.toml"
+  await shared_state '.whistle.shortcutLabel == "?"'
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+
   # Scripted sends remain deliberate. Only the key *after* i is delivered
   # physically, and it goes to the pane selected by the immediately prior l.
   action terminal.send_key --keys z >/dev/null
