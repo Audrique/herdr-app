@@ -4,7 +4,7 @@ Start at the owner of the behavior, not necessarily the file that draws it.
 
 - **Window, model, terminal, Core protocol or platform behavior:** read the
   [Rust conventions](../rust-conventions.md) for boundaries and regression tests.
-- **JavaScript, frame, layouts, key defaults or public mod API:** read the
+- **TypeScript, frame, layouts, key defaults or public mod API:** read the
   [mod conventions](../mod-conventions.md). For trust and permissions see
   [security and privacy](../../docs/security.md).
 - **Development environment, hooks or CI:** [development guide](../../DEVELOPMENT.md),

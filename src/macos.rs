@@ -8,7 +8,12 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-    cx.on_action(|_: &Settings, _| crate::mods::request(crate::mods::Request::Run { name: "app.settings".into(), args: serde_json::Value::Null }));
+    cx.on_action(|_: &Settings, _| {
+        crate::mods::request(crate::mods::Request::Run {
+            name: "app.settings".into(),
+            args: serde_json::Value::Null,
+        })
+    });
     refresh_menus(cx);
 }
 
@@ -24,11 +29,9 @@ pub fn action(name: &str) -> Option<Box<dyn Action>> {
 }
 
 /// Builds the menu bar again. macOS takes each item's key from the keymap
-/// when the bar is built, so this runs after keys.json loads, and when the
-/// layouts or the shown layout change.
+/// when the bar is built, so rebuild it after keys.json loads.
 pub fn refresh_menus(cx: &mut App) {
-    let shown = crate::mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned));
-    cx.set_menus(menus(&crate::window::layout_names(), shown.as_deref()));
+    cx.set_menus(menus());
 }
 
 /// An item that runs a command as keys.json names it (`pane.split:right`).
@@ -45,7 +48,12 @@ fn command(title: &str, command: &str) -> MenuItem {
 
 /// Menu items keep the terminal command's shortcut, but editing belongs to
 /// a focused control that handles editing. Other focus keeps the terminal fallback.
-pub fn dispatch_edit(action: &ShellAction, terminal_focused: bool, window: &mut Window, cx: &mut App) -> bool {
+pub fn dispatch_edit(
+    action: &ShellAction,
+    terminal_focused: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     if terminal_focused {
         return false;
     }
@@ -63,16 +71,9 @@ pub fn dispatch_edit(action: &ShellAction, terminal_focused: bool, window: &mut 
 
 /// GPUI registers the menu named "Window" as the app's windows menu, so
 /// macOS adds its own window items there (tiling, the window list).
-pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
-    let layout_items = layouts
-        .iter()
-        .map(|name| command(name, &format!("layout.switch:{name}")).checked(Some(name.as_str()) == shown))
-        .chain([MenuItem::separator(), command("Next Layout", "layout.switch")]);
+pub(crate) fn menus() -> Vec<Menu> {
     vec![
         Menu::new("Herdr").items([
-            command("What's New", "app.whats_new"),
-            command("Check for Updates…", "app.settings:updates"),
-            MenuItem::separator(),
             command("Settings…", "app.settings"),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
@@ -104,15 +105,8 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             command("Find…", "terminal.search"),
         ]),
         Menu::new("View").items([
-            MenuItem::submenu(Menu::new("Layout").items(layout_items)),
             command("Toggle Sidebar", "layout.toggle:sidebar"),
             command("Zoom Pane", "pane.zoom"),
-            MenuItem::separator(),
-            command("Actual Size", "app.zoom_reset"),
-            command("Zoom In", "app.zoom_in"),
-            command("Zoom Out", "app.zoom_out"),
-            MenuItem::separator(),
-            command("Command Palette…", "app.palette"),
         ]),
         Menu::new("Window").items([
             command("Minimize", "window.minimize"),
@@ -129,8 +123,6 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
         Menu::new("Help").items([
             command("Keyboard Shortcuts", "app.help"),
             command("Welcome to Herdr", "app.welcome"),
-            MenuItem::separator(),
-            command("Send Feedback…", "app.feedback"),
         ]),
     ]
 }
@@ -144,7 +136,9 @@ mod tests {
     fn actions(items: &[MenuItem], out: &mut Vec<(String, Box<dyn Action>)>) {
         for item in items {
             match item {
-                MenuItem::Action { name, action, .. } => out.push((name.to_string(), action.boxed_clone())),
+                MenuItem::Action { name, action, .. } => {
+                    out.push((name.to_string(), action.boxed_clone()))
+                }
                 MenuItem::Submenu(menu) => actions(&menu.items, out),
                 _ => {}
             }
@@ -162,13 +156,22 @@ mod tests {
     /// A renamed command would leave an item that does nothing.
     #[test]
     fn every_menu_item_runs_a_command() {
-        let menus = menus(&["main".into(), "terminals".into()], Some("main"));
+        let menus = menus();
         for (title, action) in all(&menus) {
-            let Some(shell) = action.as_any().downcast_ref::<ShellAction>() else { continue };
-            let (name, value) = shell.id().split_once(':').map_or((shell.id(), None), |(n, v)| (n, Some(v)));
-            let c = crate::commands::find(name).unwrap_or_else(|| panic!("{title}: no command {name:?}"));
+            let Some(shell) = action.as_any().downcast_ref::<ShellAction>() else {
+                continue;
+            };
+            let (name, value) = shell
+                .id()
+                .split_once(':')
+                .map_or((shell.id(), None), |(n, v)| (n, Some(v)));
+            let c = crate::commands::find(name)
+                .unwrap_or_else(|| panic!("{title}: no command {name:?}"));
             if let Some(v) = value {
-                assert!(!crate::commands::shorthand(c, v).is_null(), "{title}: {name} takes no {v:?}");
+                assert!(
+                    !crate::commands::shorthand(c, v).is_null(),
+                    "{title}: {name} takes no {v:?}"
+                );
             }
         }
         assert!(menus.iter().any(|m| m.name == "Window"));
@@ -178,45 +181,54 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[gpui::test]
     fn menu_items_show_the_shipped_keys(cx: &mut gpui::TestAppContext) {
-        let keymap = Keymap::new(cx.read(|cx| crate::keys::parse(crate::keys::DEFAULTS, cx)).unwrap());
-        let menus = menus(&[], None);
+        let keymap = Keymap::new(
+            cx.read(|cx| crate::keys::parse(crate::keys::DEFAULTS, cx))
+                .unwrap(),
+        );
+        let menus = menus();
         let items = all(&menus);
         let key = |title: &str| {
             let (_, action) = items.iter().find(|(t, _)| t == title).unwrap();
-            keymap.bindings_for_action(action.as_ref()).next().map(|b| b.keystrokes()[0].unparse(gpui::OperatingSystem::Mac))
+            keymap
+                .bindings_for_action(action.as_ref())
+                .next()
+                .map(|b| b.keystrokes()[0].unparse(gpui::OperatingSystem::Mac))
         };
-        assert_eq!(key("New Tab").as_deref(), Some("cmd-t"));
-        assert_eq!(key("Split Right").as_deref(), Some("cmd-d"));
-        assert_eq!(key("Settings…").as_deref(), Some("cmd-,"));
-        assert_eq!(key("Quit Herdr").as_deref(), Some("cmd-q"));
+        for label in [
+            "New Tab",
+            "Split Right",
+            "Settings…",
+            "Quit Herdr",
+            "Toggle Sidebar",
+        ] {
+            assert_eq!(key(label), None);
+        }
         assert_eq!(key("Copy").as_deref(), Some("cmd-c"));
-        assert_eq!(key("Toggle Sidebar").as_deref(), Some("cmd-b"));
-        assert_eq!(key("Minimize").as_deref(), Some("cmd-m"));
+        assert_eq!(key("Paste").as_deref(), Some("cmd-v"));
     }
 
     #[gpui::test]
     fn clipboard_items_show_personal_keys(cx: &mut gpui::TestAppContext) {
-        let keymap = Keymap::new(cx.read(|cx| crate::keys::parse(r#"{"global":{"cmd-alt-c":"terminal.copy","cmd-alt-v":"terminal.paste"}}"#, cx)).unwrap());
-        let items = all(&menus(&[], None));
+        let keymap = Keymap::new(
+            cx.read(|cx| {
+                crate::keys::parse(
+                    r#"{"global":{"cmd-alt-c":"terminal.copy","cmd-alt-v":"terminal.paste"}}"#,
+                    cx,
+                )
+            })
+            .unwrap(),
+        );
+        let items = all(&menus());
         for (title, shortcut) in [("Copy", "cmd-alt-c"), ("Paste", "cmd-alt-v")] {
             let (_, action) = items.iter().find(|(name, _)| name == title).unwrap();
-            assert_eq!(keymap.bindings_for_action(action.as_ref()).next().unwrap().keystrokes()[0], gpui::KeyBinding::new(shortcut, gpui::NoAction, None).keystrokes()[0]);
+            assert_eq!(
+                keymap
+                    .bindings_for_action(action.as_ref())
+                    .next()
+                    .unwrap()
+                    .keystrokes()[0],
+                gpui::KeyBinding::new(shortcut, gpui::NoAction, None).keystrokes()[0]
+            );
         }
-    }
-
-    #[test]
-    fn the_layout_menu_marks_the_shown_layout() {
-        let menus = menus(&["main".into(), "terminals".into()], Some("terminals"));
-        let view = menus.iter().find(|m| m.name == "View").unwrap();
-        let Some(MenuItem::Submenu(layouts)) = view.items.first() else { panic!("View starts with Layout") };
-        let checked: Vec<String> = layouts
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                MenuItem::Action { name, checked: true, .. } => Some(name.to_string()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(checked, ["terminals"]);
     }
 }

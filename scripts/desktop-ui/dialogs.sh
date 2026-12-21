@@ -16,7 +16,7 @@ test_dialogs() {
 
   # Start in TYPE. The fallback and explicit bindings belong to the prompt,
   # even across the stock delayed focus retry. Only plain i re-enters the input.
-  key ctrl+shift+t
+  key ctrl+alt+t
   opened prompt
   key ctrl+shift+space
   sleep .7
@@ -67,8 +67,25 @@ test_dialogs() {
   key ctrl+shift+space
   await shared_state '.whistle.mode == "whistle" and .whistle.resize == null'
 
-  # The palette, picker, settings and terminal search must never drive the split.
-  for command in app.palette mod.open:picker app.settings app.history mod.open:machine-add mod.open:new-menu; do
+  # Moving into the page changes the drawn selection without affecting
+  # either terminal. Wait for paint as well as overlay creation.
+  settings_selection() {
+    shot "settings-$1"
+    python3 "$helpers/dialog_pixels.py" "$evidence/settings-$1.png" "$root/outline-colors.json" "$1"
+  }
+  action app.settings --section alerts >/dev/null
+  opened frame-settings
+  await settings_selection sidebar
+  key l
+  await settings_selection content
+  key h
+  await settings_selection sidebar
+  key Escape
+  closed
+  unchanged
+
+  # The picker, settings and terminal search must never drive the split.
+  for command in mod.open:picker app.settings app.history mod.open:machine-add mod.open:new-menu; do
     if [[ $command == mod.open:* ]]; then
       action mod.open --name "${command#*:}" >/dev/null
       opened "${command#*:}"

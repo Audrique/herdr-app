@@ -426,23 +426,6 @@ Show an agent by position (1 = first), in the same navigation order as `agent.ne
 |---|---|
 | `index` | yes |
 
-## `layout.switch`
-
-Show a layout (layouts/<name>.json), or the next one.
-
-| Argument | Required |
-|---|---|
-| `name` | no |
-
-## `layout.clone`
-
-Duplicate and show a layout, using the requested destination or the next available copy name.
-
-| Argument | Required |
-|---|---|
-| `name` | yes |
-| `as` | no |
-
 ## `mod.clone`
 
 Duplicate a mod as <name>-copy (or as).
@@ -454,7 +437,7 @@ Duplicate a mod as <name>-copy (or as).
 
 ## `layout.set`
 
-Replace a personal layout tree; shipped layouts accept only click/look fields (not structure).
+Apply click state to the layout, such as a sidebar width or active utility.
 
 | Argument | Required |
 |---|---|
@@ -539,21 +522,6 @@ Show the welcome again.
 
 No arguments.
 
-## `app.whats_new`
-
-Show what this release brought (it opens once by itself after an update).
-
-No arguments.
-
-## `app.feedback`
-
-Draft feedback for the person to review and send (from: person or agent).
-
-| Argument | Required |
-|---|---|
-| `message` | no |
-| `from` | no |
-
 ## `app.history`
 
 Show recent management actions and available undo choices.
@@ -593,31 +561,13 @@ Undo a selected or the latest available management action (interactive only).
 | `entry` | no |
 | `confirmed` | no |
 
-## `app.palette`
-
-Toggle the command palette: every command by name, with its key; calling again closes it.
-
-No arguments.
-
 ## `app.settings`
 
-Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only).
+Open Settings. Choose alerts or machines.
 
 | Argument | Required |
 |---|---|
 | `section` | no |
-
-## `app.check_updates`
-
-Look for a newer Herdr and herdr-core now, even when automatic checks are off.
-
-No arguments.
-
-## `app.download_update`
-
-Download an available Herdr update and stage it for restart.
-
-No arguments.
 
 ## `app.test_notification`
 
@@ -625,53 +575,15 @@ Send a test system notification now (macOS asks for permission the first time).
 
 No arguments.
 
-## `app.update_core`
-
-Update herdr-core to its latest release of this generation; terminals keep running.
-
-No arguments.
-
 ## `app.reset`
 
-The escape hatch: set the shown layout and keys aside, back to the default screen.
-
-No arguments.
-
-## `app.theme`
-
-Use a theme (a preset or themes/<name>.json).
-
-| Argument | Required |
-|---|---|
-| `name` | yes |
-
-## `app.zoom_in`
-
-Make everything bigger.
-
-No arguments.
-
-## `app.zoom_out`
-
-Make everything smaller.
-
-No arguments.
-
-## `app.zoom_reset`
-
-Back to normal size.
-
-No arguments.
-
-## `app.update`
-
-Restart into the update Herdr downloaded (your terminals keep running).
+Set the current layout and keys aside and restore the defaults.
 
 No arguments.
 
 ## `app.restart`
 
-Restart Herdr without requiring a downloaded update (your terminals keep running).
+Restart Herdr and keep your terminals running.
 
 No arguments.
 

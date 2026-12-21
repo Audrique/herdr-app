@@ -391,8 +391,7 @@ pub fn sync_layouts(home: &Path, layouts: &[(&str, &str)]) -> std::io::Result<()
                         if let Err(error) = crate::settings::copy_layout_options(home, name, &clone)
                         {
                             tracing::warn!(
-                                "cannot copy layout options from {name} to {clone}: {}",
-                                error.error
+                                "cannot copy layout options from {name} to {clone}: {error}"
                             );
                         }
                         edited_note(&clone);
@@ -561,33 +560,6 @@ fn clone_mod_at(mods: &Path, name: &str, to: &str) -> std::io::Result<()> {
         let _ = std::fs::remove_dir_all(target);
     }
     result
-}
-
-/// Mods in use by kind, for telemetry: the shipped ones as shipped (by
-/// name), how many shipped ones were edited, how many are the person's own
-/// (never their names).
-pub fn kinds(names: &std::collections::BTreeSet<String>) -> (Vec<String>, usize, usize) {
-    let text = std::fs::read_to_string(app_dir().join("installed.json")).unwrap_or_default();
-    let installed: Installed = serde_json::from_str(&text).unwrap_or_default();
-    let shipped = |n: &str| {
-        DEFAULT_MODS
-            .iter()
-            .any(|(p, _)| p.split('/').next() == Some(n))
-    };
-    let (mut builtin, mut edited, mut custom) = (Vec::new(), 0, 0);
-    for name in names {
-        if !shipped(name) {
-            custom += 1;
-        } else if installed
-            .get(name)
-            .is_some_and(|files| as_shipped(&mods_dir().join(name), files))
-        {
-            builtin.push(name.clone());
-        } else {
-            edited += 1;
-        }
-    }
-    (builtin, edited, custom)
 }
 
 // Addons don't inherit the stock mods' allowance for untracked dotfiles.
@@ -1028,7 +1000,6 @@ thread_local! {
 pub struct Snapshot {
     pub layout: Value,
     pub layout_options: Value,
-    unavailable_layout_options: Value,
     pub spaces: Value,
     pub machines: Value,
     pub agents: Value,
@@ -1049,7 +1020,6 @@ impl Default for Snapshot {
         Snapshot {
             layout: Value::Null,
             layout_options: json!({}),
-            unavailable_layout_options: json!({}),
             spaces: json!([]),
             machines: json!([]),
             agents: json!([]),
@@ -1100,21 +1070,13 @@ pub fn publish_layout(layout: &Node) -> bool {
     }
     publish_changed("layout", |snapshot| {
         let old = std::mem::replace(&mut snapshot.layout, v);
-        // Object equality ignores the order that Settings shows.
+        // Object equality ignores option order seen by mods.
         old != snapshot.layout || keys(&old).ne(keys(&snapshot.layout))
     })
 }
 pub fn publish_layout_options(v: Value) -> bool {
     publish("layoutOptions", |s| {
         (std::mem::replace(&mut s.layout_options, v.clone()), v)
-    })
-}
-pub fn publish_unavailable_layout_options(v: Value) -> bool {
-    publish("unavailableLayoutOptions", |s| {
-        (
-            std::mem::replace(&mut s.unavailable_layout_options, v.clone()),
-            v,
-        )
     })
 }
 pub fn publish_machines(v: Value) -> bool {
@@ -1413,11 +1375,10 @@ pub fn snapshot_changed(copy: u64) -> bool {
     })
 }
 
-type WhistleRuns = Vec<(String, Value)>;
 struct WhistleInput {
     copy: u64,
     navigation: Value,
-    runs: WhistleRuns,
+    requests: Vec<Request>,
 }
 thread_local! {
     static WHISTLE_OWNER: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
@@ -1440,23 +1401,36 @@ pub fn whistle_normal() -> bool {
     WHISTLE_OWNER.with(|owner| owner.get().is_some_and(|(_, normal)| normal))
 }
 
-// Collect only this mod's run() effects during physical dispatch. Apply them once
-// the view callback returns, before the next key can read the pane selection.
+// Keep the anchor's commands and overlay changes in physical key order. An
+// editor opened by one keystroke must own the next one, even before a paint.
+// Other copies and asynchronous calls still use the ordinary request queue.
+fn input_request(copy: u64, effect: Request) {
+    WHISTLE_INPUT.with_borrow_mut(|input| {
+        if let Some(input) = input
+            && input.copy == copy
+        {
+            input.requests.push(effect);
+        } else {
+            request(effect);
+        }
+    });
+}
+
 pub fn whistle_input<R>(
     copy: u64,
     navigation: Value,
     dispatch: impl FnOnce() -> R,
-) -> (R, WhistleRuns) {
+) -> (R, Vec<Request>) {
     WHISTLE_INPUT.with_borrow_mut(|input| {
         *input = Some(WhistleInput {
             copy,
             navigation,
-            runs: Vec::new(),
+            requests: Vec::new(),
         })
     });
     let result = dispatch();
     let input = WHISTLE_INPUT.with_borrow_mut(Option::take).unwrap();
-    (result, input.runs)
+    (result, input.requests)
 }
 
 /// Delivers `command` to every shown copy of `mod`. Returns whether any listens.
@@ -1962,8 +1936,15 @@ fn exec_future(
     }
 }
 
-fn settings_frame_declarations() -> String {
-    format!("{DECLARATIONS}\nexport function unavailableLayoutOptions(): unknown;")
+fn disabled_updates() -> Value {
+    json!({
+        "app": { "version": env!("CARGO_PKG_VERSION"), "available": null, "ready": null,
+                 "updates": false, "downloading": false, "error": null },
+        "notes": [],
+        "core": { "version": null, "managed": null, "ready": null, "updating": false, "error": null },
+        "mode": "off", "off_because": null, "checked": null, "check_failed": false,
+        "checks": false, "checking": false
+    })
 }
 
 fn module(inst: Instance, copy: u64) -> HostModule {
@@ -1973,20 +1954,6 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         copies.insert(copy, Rc::downgrade(&reads));
     });
     let props = inst.props.clone();
-    let feedback_frame = inst.name == "frame-feedback";
-    let settings_frame = inst.name == "frame-settings";
-    let feedback_from = inst
-        .props
-        .get("from")
-        .and_then(Value::as_str)
-        .unwrap_or("person")
-        .to_owned();
-    let feedback_layout = inst
-        .props
-        .get("layout")
-        .and_then(Value::as_str)
-        .unwrap_or("other")
-        .to_owned();
     let (cmd_tx, commands) = async_channel::unbounded::<String>();
     COMMANDS.with_borrow_mut(|commands| {
         commands.retain(|(_, _, tx)| !tx.is_closed());
@@ -1998,8 +1965,16 @@ fn module(inst: Instance, copy: u64) -> HostModule {
     let module = HostModule::new("herdr")
         .async_function("exec", |a| {
             let command = a.string(0)?.to_owned();
-            if checking() { tracing::warn!("check: mod exec'd `{command}`; the child runs for real"); }
-            Ok(exec_future(command, strings(a.get(1)), opt_str(a.get(2), "cwd"), opt_str(a.get(2), "on"), exec_limit(a.get(2))?))
+            if checking() {
+                tracing::warn!("check: mod exec'd `{command}`; the child runs for real");
+            }
+            Ok(exec_future(
+                command,
+                strings(a.get(1)),
+                opt_str(a.get(2), "cwd"),
+                opt_str(a.get(2), "on"),
+                exec_limit(a.get(2))?,
+            ))
         })
         .async_function("readTextFile", |a| {
             let path = a.string(0)?.to_owned();
@@ -2009,63 +1984,63 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 None => read_local(path),
             });
             Ok(async move {
-                let text = read.recv().await.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
+                let text = read
+                    .recv()
+                    .await
+                    .map_err(|e| HostError::new(e.to_string()))?
+                    .map_err(HostError::new)?;
                 Ok(text.map(HostValue::from).unwrap_or(HostValue::Null))
             })
         })
         .async_function("writeTextFile", |a| {
-            let expected = a.get(2).and_then(|v| match v { HostValue::Str(s) => Some(s.clone()), _ => None });
+            let expected = a.get(2).and_then(|v| match v {
+                HostValue::Str(s) => Some(s.clone()),
+                _ => None,
+            });
             let path = a.string(0)?.to_owned();
-            if checking() { tracing::warn!("check: mod wrote `{path}`; the write lands for real"); }
-            Ok(crate::mod_files::write_text(path, a.string(1)?.to_owned(), expected))
+            if checking() {
+                tracing::warn!("check: mod wrote `{path}`; the write lands for real");
+            }
+            Ok(crate::mod_files::write_text(
+                path,
+                a.string(1)?.to_owned(),
+                expected,
+            ))
         })
         .async_function("hc", |a| {
-            if checking() { tracing::warn!("check: mod called hc; it runs for real"); }
-            Ok(exec_future("hc".into(), strings(a.get(0)), None, None, EXEC_LIMIT))
+            if checking() {
+                tracing::warn!("check: mod called hc; it runs for real");
+            }
+            Ok(exec_future(
+                "hc".into(),
+                strings(a.get(0)),
+                None,
+                None,
+                EXEC_LIMIT,
+            ))
         })
         .function("checking", |_| Ok(HostValue::Bool(checking())))
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
-        .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
+        .function("appHome", |_| {
+            Ok(app_dir().to_string_lossy().into_owned().into())
+        })
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
-        .function("updates", |_| Ok(to_host(&crate::update::status())))
-        .function("presentUpdateNotes", |a| {
-            crate::update_notes::presented(&strings(a.get(0)));
-            Ok(HostValue::Null)
+        // Keep the published host interface usable by installed mods. Whistle
+        // checks app.version. No report, updater, clipboard read or sender runs.
+        .function("updates", |_| Ok(to_host(&disabled_updates())))
+        .function("presentUpdateNotes", |_| Ok(HostValue::Null))
+        .function("telemetry", |_| Ok(HostValue::Null))
+        .function("feedbackPreview", |_| {
+            Ok(to_host(&json!({ "body": null, "available": false })))
         })
-        .function("telemetry", |_| Ok(to_host(&crate::telemetry::status())))
-        .function("feedbackPreview", move |a| {
-            let images = a.get(2).and_then(|v| match v { HostValue::Number(n) => Some(*n as usize), _ => None }).unwrap_or(0);
-            let body = crate::feedback::draft(a.string(0)?, a.string(1)?, images, &feedback_from, &feedback_layout);
-            Ok(to_host(&json!({ "body": body, "available": crate::feedback::available() })))
+        .function("feedbackPasteImage", |_| Ok(HostValue::Null))
+        .function("feedbackAttachImages", |_| Ok(to_host(&json!([]))))
+        .async_function("feedbackPickImages", |_| {
+            Ok(async { Ok(to_host(&json!([]))) })
         })
-        .function("feedbackPasteImage", move |_| {
-            if !feedback_frame { return Err(HostError::new("feedback screenshots are frame-only")); }
-            let bytes = herdr_shell::with_current_app(|cx| {
-                cx.read_from_clipboard()?.entries().iter().find_map(|e| match e {
-                    gpui::ClipboardEntry::Image(i) => Some(i.bytes.clone()),
-                    _ => None,
-                })
-            }).flatten();
-            Ok(match bytes {
-                None => HostValue::Null,
-                Some(b) => to_host(&match crate::feedback::attach(&b) { Ok(path) => json!({ "path": path }), Err(e) => json!({ "error": e }) }),
-            })
-        })
-        .function("feedbackAttachImages", move |a| {
-            if !feedback_frame { return Err(HostError::new("feedback screenshots are frame-only")); }
-            let paths = strings(a.get(0)).into_iter().map(std::path::PathBuf::from).collect::<Vec<_>>();
-            Ok(to_host(&json!(crate::feedback::attach_files(&paths))))
-        })
-        .async_function("feedbackPickImages", move |_| {
-            if !feedback_frame { return Err(HostError::new("feedback screenshots are frame-only")); }
-            let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: true, directories: false, multiple: true, prompt: Some("Add".into()),
-            })).ok_or_else(|| HostError::new("no window to pick from"))?;
-            Ok(async move {
-                let paths = picked.await.ok().and_then(Result::ok).flatten().unwrap_or_default();
-                let out = crate::feedback::attach_files(&paths);
-                Ok(to_host(&Value::Array(out)))
-            })
+        .function("feedbackClearImages", |_| Ok(HostValue::Null))
+        .async_function("sendFeedback", |_| {
+            Ok(async { Ok(HostValue::Str("Feedback is disabled".into())) })
         })
         .async_function("knownAgents", |a| {
             let on = opt_str(a.get(0), "on");
@@ -2076,56 +2051,79 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 let _ = tx.send_blocking(known_agents(on, list));
             });
             Ok(async move {
-                let agents = rx.recv().await.map_err(|_| HostError::new("the agent check was lost"))?.map_err(HostError::new)?;
+                let agents = rx
+                    .recv()
+                    .await
+                    .map_err(|_| HostError::new("the agent check was lost"))?
+                    .map_err(HostError::new)?;
                 Ok(to_host(&agents))
             })
         })
         .async_function("pickFolder", |a| {
-            let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Open".into());
-            let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: false, directories: true, multiple: false, prompt: Some(prompt.into()),
-            })).ok_or_else(|| HostError::new("no window to pick from"))?;
+            let prompt = a
+                .get(0)
+                .map(from_host)
+                .and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_else(|| "Open".into());
+            let picked = herdr_shell::with_current_app(|cx| {
+                cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some(prompt.into()),
+                })
+            })
+            .ok_or_else(|| HostError::new("no window to pick from"))?;
             Ok(async move {
-                let path = picked.await.ok().and_then(Result::ok).flatten().and_then(|p| p.into_iter().next());
-                let Some(path) = path else { return Ok(HostValue::Null) };
+                let path = picked
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten()
+                    .and_then(|p| p.into_iter().next());
+                let Some(path) = path else {
+                    return Ok(HostValue::Null);
+                };
                 let (tx, rx) = async_channel::bounded(1);
-                std::thread::spawn(move || { let _ = tx.send_blocking(crate::wsl::linux_path_if_active(&path)); });
-                let path = rx.recv().await.map_err(|e| HostError::new(e.to_string()))?.map_err(HostError::new)?;
+                std::thread::spawn(move || {
+                    let _ = tx.send_blocking(crate::wsl::linux_path_if_active(&path));
+                });
+                let path = rx
+                    .recv()
+                    .await
+                    .map_err(|e| HostError::new(e.to_string()))?
+                    .map_err(HostError::new)?;
                 Ok(HostValue::Str(path))
             })
         })
         .async_function("pickFiles", |a| {
             let options = a.get(0);
             let prompt = opt_str(options, "prompt").unwrap_or_else(|| "Open".into());
-            let multiple = options.and_then(|o| o.get("multiple")).and_then(HostValue::as_bool).unwrap_or(false);
-            let picked = herdr_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
-                files: true, directories: false, multiple, prompt: Some(prompt.into()),
-            })).ok_or_else(|| HostError::new("no window to pick from"))?;
+            let multiple = options
+                .and_then(|o| o.get("multiple"))
+                .and_then(HostValue::as_bool)
+                .unwrap_or(false);
+            let picked = herdr_shell::with_current_app(|cx| {
+                cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple,
+                    prompt: Some(prompt.into()),
+                })
+            })
+            .ok_or_else(|| HostError::new("no window to pick from"))?;
             Ok(async move {
-                let paths = picked.await.map_err(|_| HostError::new("the file picker was lost"))?
+                let paths = picked
+                    .await
+                    .map_err(|_| HostError::new("the file picker was lost"))?
                     .map_err(|error| HostError::new(error.to_string()))?;
                 picked_files(paths)
             })
         })
-        .function("feedbackClearImages", move |_| {
-            if feedback_frame { crate::feedback::clear_shots(); }
-            Ok(HostValue::Null)
-        })
-        .async_function("sendFeedback", move |a| {
-            if !feedback_frame { return Err(HostError::new("sending feedback is frame-only")); }
-            let body = from_host(a.value(0)?);
-            let shots: Vec<String> = from_host(a.value(1).unwrap_or(&HostValue::Null)).as_array()
-                .map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-            Ok(async move {
-                Ok(match crate::feedback::send(body, shots).await {
-                    Ok(()) => HostValue::Null,
-                    Err(why) => HostValue::Str(why),
-                })
-            })
-        })
         .function("themes", |_| {
-            let list: Vec<Value> = crate::settings::themes().into_iter().map(|(name, colors)| json!({ "light": crate::settings::theme_is_light(&name), "name": name, "colors": colors })).collect();
-            Ok(to_host(&Value::Array(list)))
+            Ok(to_host(&json!([{
+                "name": crate::settings::THEME, "light": false, "colors": &*crate::settings::theme()
+            }])))
         })
         .function("playSound", |a| {
             crate::sound::play(a.string(0)?);
@@ -2141,8 +2139,13 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             Ok(mode.map(HostValue::from).unwrap_or(HostValue::Null))
         })
         .function("whistlePaneNavigation", move |_| {
-            Ok(WHISTLE_INPUT.with_borrow(|input| input.as_ref().filter(|input| input.copy == copy)
-                .map(|input| to_host(&input.navigation)).unwrap_or(HostValue::Null)))
+            Ok(WHISTLE_INPUT.with_borrow(|input| {
+                input
+                    .as_ref()
+                    .filter(|input| input.copy == copy)
+                    .map(|input| to_host(&input.navigation))
+                    .unwrap_or(HostValue::Null)
+            }))
         })
         .function("run", move |a| {
             let name = a.string(0)?.to_owned();
@@ -2150,26 +2153,27 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             if let Some(command) = crate::commands::find(&name) {
                 crate::commands::validate_args(command, &args).map_err(HostError::new)?;
             }
-            let final_kill = (name == "terminal.kill").then(|| FINAL_KILLS.with_borrow(Clone::clone)).flatten();
+            let final_kill = (name == "terminal.kill")
+                .then(|| FINAL_KILLS.with_borrow(Clone::clone))
+                .flatten();
             if let Some((core, deadline)) = final_kill {
-                if let Err(error) = core.call_timeout(&name, args, deadline.saturating_duration_since(std::time::Instant::now())) {
+                if let Err(error) = core.call_timeout(
+                    &name,
+                    args,
+                    deadline.saturating_duration_since(std::time::Instant::now()),
+                ) {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
-                let mut run = Some((name, args));
-                WHISTLE_INPUT.with_borrow_mut(|input| {
-                    if let Some(input) = input && input.copy == copy {
-                        input.runs.push(run.take().unwrap());
-                    }
-                });
-                if let Some((name, args)) = run {
-                    request(Request::Run { name, args });
-                }
+                input_request(copy, Request::Run { name, args });
             }
             Ok(HostValue::Null)
         })
         .function("spaces", reader(reads.clone(), "spaces", |s| &s.spaces))
-        .function("machines", reader(reads.clone(), "machines", |s| &s.machines))
+        .function(
+            "machines",
+            reader(reads.clone(), "machines", |s| &s.machines),
+        )
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
         .function("setAgentOrder", |a| {
@@ -2194,69 +2198,131 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
         .function("systemNotify", move |a| {
             let n = from_host(a.value(0)?);
-            let field = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+            let field = |k: &str| {
+                n.get(k)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
             let (tag, title) = (field("tag"), field("title"));
             if tag.is_empty() || title.is_empty() {
                 return Err(HostError::new("systemNotify needs { tag, title }"));
             }
-            request(Request::SystemNotify(crate::alert::notification(&notify_as, &tag, title, field("body"))));
+            request(Request::SystemNotify(crate::alert::notification(
+                &notify_as,
+                &tag,
+                title,
+                field("body"),
+            )));
             Ok(HostValue::Null)
         })
         .function("withdrawSystemNotification", move |a| {
-            request(Request::WithdrawSystemNotification(crate::alert::system_tag(&withdraw_as, a.string(0)?)));
+            request(Request::WithdrawSystemNotification(
+                crate::alert::system_tag(&withdraw_as, a.string(0)?),
+            ));
             Ok(HostValue::Null)
         })
-        .function("terminals", reader(reads.clone(), "terminals", |s| &s.terminals))
+        .function(
+            "terminals",
+            reader(reads.clone(), "terminals", |s| &s.terminals),
+        )
         .function("terminalRows", terminal_rows)
         .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
         .function("layout", reader(reads.clone(), "layout", |s| &s.layout))
-        .function("layoutOptions", reader(reads.clone(), "layoutOptions", |s| &s.layout_options))
-        .function("layouts", |_| Ok(to_host(&json!(crate::window::layout_names()))))
+        .function(
+            "layoutOptions",
+            reader(reads.clone(), "layoutOptions", |s| &s.layout_options),
+        )
+        .function("layouts", |_| {
+            Ok(to_host(&json!(crate::window::shipped_layouts())))
+        })
         .function("commands", |_| {
             let list: Vec<Value> = crate::commands::COMMANDS
                 .iter()
                 .map(|c| {
-                    let args: Vec<Value> = c.args.iter().map(|a| json!({ "name": a.name, "required": a.required })).collect();
+                    let args: Vec<Value> = c
+                        .args
+                        .iter()
+                        .map(|a| json!({ "name": a.name, "required": a.required }))
+                        .collect();
                     json!({ "name": c.name, "args": args, "about": c.about })
                 })
                 .collect();
             Ok(to_host(&Value::Array(list)))
         })
         .function("window", reader(reads.clone(), "window", |s| &s.window))
-        .function("theme", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::theme()).unwrap_or(Value::Null))))
-        .function("settings", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::get()).unwrap_or(Value::Null))))
+        .function("theme", |_| {
+            Ok(to_host(
+                &serde_json::to_value(&*crate::settings::theme()).unwrap_or(Value::Null),
+            ))
+        })
+        .function("settings", |_| {
+            Ok(to_host(
+                &serde_json::to_value(&*crate::settings::get()).unwrap_or(Value::Null),
+            ))
+        })
         .function("keys", |_| {
-            let list: Vec<Value> = crate::keys::listing().into_iter().map(|(s, k, a)| json!({ "section": s, "keys": k, "action": a })).collect();
+            let list: Vec<Value> = crate::keys::listing()
+                .into_iter()
+                .map(|(s, k, a)| json!({ "section": s, "keys": k, "action": a }))
+                .collect();
             Ok(to_host(&Value::Array(list)))
         })
-        .function("openOverlay", |a| {
+        .function("openOverlay", move |a| {
             let mut spec = from_host(a.value(0)?);
             if spec.get("mod").is_none()
                 && let Some(old) = spec.get("piece").cloned()
             {
                 spec["mod"] = old;
             }
-            if spec.get("mod").and_then(Value::as_str).is_none() && !spec.get("layout").is_some_and(Value::is_object) {
-                return Err(HostError::new("openOverlay needs { mod: \"<folder>\" } or { layout: {...} }"));
+            if spec.get("mod").and_then(Value::as_str).is_none()
+                && !spec.get("layout").is_some_and(Value::is_object)
+            {
+                return Err(HostError::new(
+                    "openOverlay needs { mod: \"<folder>\" } or { layout: {...} }",
+                ));
             }
             let id = new_overlay_id();
-            request(Request::OpenOverlay { id: id.clone(), spec });
+            input_request(
+                copy,
+                Request::OpenOverlay {
+                    id: id.clone(),
+                    spec,
+                },
+            );
             Ok(id.into())
         })
-        .function("closeOverlay", |a| {
-            request(Request::CloseOverlay { id: a.string(0)?.to_owned() });
+        .function("closeOverlay", move |a| {
+            input_request(
+                copy,
+                Request::CloseOverlay {
+                    id: a.string(0)?.to_owned(),
+                },
+            );
             Ok(HostValue::Null)
         })
         .function("notify", |a| {
             let id = new_overlay_id();
             let n = from_host(a.value(0)?);
-            request(Request::OpenOverlay { id: id.clone(), spec: json!({ "kind": "toast", "notification": n }) });
+            request(Request::OpenOverlay {
+                id: id.clone(),
+                spec: json!({ "kind": "toast", "notification": n }),
+            });
             Ok(id.into())
         })
         .function("placement", {
-            let float = props.get("float").and_then(Value::as_str).map(str::to_owned);
+            let float = props
+                .get("float")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             let reads = reads.clone();
-            move |_| Ok(float.as_ref().map_or(HostValue::Null, |id| read(&reads, "floats", |s| s.floats.get(id).unwrap_or(&Value::Null))))
+            move |_| {
+                Ok(float.as_ref().map_or(HostValue::Null, |id| {
+                    read(&reads, "floats", |s| {
+                        s.floats.get(id).unwrap_or(&Value::Null)
+                    })
+                }))
+            }
         })
         .function("props", move |_| Ok(to_host(&props)))
         .function("shared", {
@@ -2264,10 +2330,14 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             move |a| {
                 let k = a.string(0)?;
                 if k == "herd.enabled" {
-                    return Ok(HostValue::Bool(std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1")));
+                    return Ok(HostValue::Bool(
+                        std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1"),
+                    ));
                 }
                 record(&reads, &shared_key(k));
-                Ok(with_shared(|s| s.values.get(k).map(to_host).unwrap_or(HostValue::Null)))
+                Ok(with_shared(|s| {
+                    s.values.get(k).map(to_host).unwrap_or(HostValue::Null)
+                }))
             }
         })
         .function("setShared", |a| {
@@ -2277,8 +2347,10 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
             let path = a.string(0)?.to_owned();
             let executor = if crate::wsl::active().is_some() {
-                Some(herdr_shell::with_current_app(|cx| cx.background_executor().clone())
-                    .ok_or_else(|| HostError::new("no app to watch folders"))?)
+                Some(
+                    herdr_shell::with_current_app(|cx| cx.background_executor().clone())
+                        .ok_or_else(|| HostError::new("no app to watch folders"))?,
+                )
             } else {
                 None
             };
@@ -2293,30 +2365,29 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
         .async_function("nextCommand", move |_| {
             let rx = commands.clone();
-            Ok(async move { rx.recv().await.map(HostValue::Str).map_err(|_| HostError::new("herdr-app is shutting down")) })
+            Ok(async move {
+                rx.recv()
+                    .await
+                    .map(HostValue::Str)
+                    .map_err(|_| HostError::new("herdr-app is shutting down"))
+            })
         })
         .async_function("nextSystemNotificationClick", move |_| {
-            let rx = clicks.get_or_init(|| crate::alert::listen(&click_mod)).clone();
+            let rx = clicks
+                .get_or_init(|| crate::alert::listen(&click_mod))
+                .clone();
             Ok(async move {
-                let tag = rx.recv().await.map_err(|_| HostError::new("herdr-app is shutting down"))?;
+                let tag = rx
+                    .recv()
+                    .await
+                    .map_err(|_| HostError::new("herdr-app is shutting down"))?;
                 Ok(HostObject::new().field("tag", tag).into())
             })
         });
-    if settings_frame {
-        module
-            .function(
-                "unavailableLayoutOptions",
-                reader(reads, "unavailableLayoutOptions", |s| {
-                    &s.unavailable_layout_options
-                }),
-            )
-            .declarations(settings_frame_declarations())
-    } else {
-        module.declarations(DECLARATIONS)
-    }
+    module.declarations(DECLARATIONS)
 }
 
-/// The runtime's base layer, themed from settings.json.
+/// Initialize the runtime's fixed dark palette and configured font.
 pub fn init(cx: &mut App) {
     herdr_shell::init(cx);
     apply_theme(cx);
@@ -2340,11 +2411,7 @@ pub fn apply_theme(cx: &mut App) {
     match serde_json::from_value::<gpui_base::ColorTokens>(palette) {
         Ok(colors) => {
             let theme = gpui_base::Theme::global_mut(cx);
-            theme.appearance = if crate::settings::get().dark {
-                gpui_base::ThemeAppearance::Dark
-            } else {
-                gpui_base::ThemeAppearance::Light
-            };
+            theme.appearance = gpui_base::ThemeAppearance::Dark;
             theme.tokens.colors = colors;
         }
         Err(e) => tracing::error!("theme did not map onto mod tokens: {e}"),
@@ -2352,20 +2419,13 @@ pub fn apply_theme(cx: &mut App) {
 }
 
 fn capabilities() -> Capabilities {
-    capabilities_at(home(), app_dir(), false)
-}
-
-fn capabilities_at(home: PathBuf, app: PathBuf, read_mods: bool) -> Capabilities {
-    let mut read_roots = vec![home];
+    let mut read_roots = vec![home()];
     if crate::wsl::active().is_some() {
         read_roots.push(os_home());
     }
-    if read_mods {
-        read_roots.push(app.join("mods"));
-    }
     Capabilities::new()
         .read_roots(read_roots)
-        .write_roots([app])
+        .write_roots([app_dir()])
         .execute(ExecuteGrant::Unrestricted)
         .network(NetworkGrant::Unrestricted)
         .storage(true)
@@ -2427,12 +2487,7 @@ fn mod_policy(inst: &Instance) -> (u64, herdr_shell::policy::Policy) {
     let _ = std::fs::create_dir_all(path.parent().unwrap());
     let policy = herdr_shell::policy::Policy::new()
         .with_application(inst.key())
-        // The shipped palette reads manifests even when the app home is outside the login home.
-        .with_capabilities(capabilities_at(
-            home(),
-            app_dir(),
-            inst.name == "frame-palette",
-        ))
+        .with_capabilities(capabilities())
         .with_shared_storage_path(path)
         .with_host_module(module(inst.clone(), copy))
         .expect("herdr module is valid");
@@ -2529,6 +2584,33 @@ fn picked_files(paths: Option<Vec<PathBuf>>) -> herdr_shell::HostResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whistle_dispatch_keeps_overlay_focus_changes_in_command_order() {
+        let (_, effects) = whistle_input(7, Value::Null, || {
+            input_request(
+                7,
+                Request::Run {
+                    name: "pane.focus".into(),
+                    args: Value::Null,
+                },
+            );
+            input_request(
+                7,
+                Request::OpenOverlay {
+                    id: "edit".into(),
+                    spec: json!({"mod": "nix-space-edit"}),
+                },
+            );
+            input_request(7, Request::CloseOverlay { id: "edit".into() });
+        });
+        assert!(matches!(effects.as_slice(), [
+            Request::Run { name, .. },
+            Request::OpenOverlay { id, .. },
+            Request::CloseOverlay { id: closed },
+        ] if name == "pane.focus" && id == "edit" && closed == id));
+        assert!(WHISTLE_INPUT.with_borrow(|input| input.is_none()));
+    }
 
     #[test]
     fn wsl_host_exec_preserves_explicit_cwd_and_guest_output_bytes() {

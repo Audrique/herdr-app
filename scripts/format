@@ -25,5 +25,5 @@ regular() {
 
 changed build.rs 'src/*.rs' 'crates/*.rs' 'tests/*.rs' | regular |
   xargs -0r rustfmt --edition 2024 --config skip_children=true "${rust[@]}"
-changed 'defaults/*.js' 'defaults/*.ts' 'scripts/*.js' 'scripts/*.ts' 'tests/*.js' 'tests/*.ts' ':!*.d.ts' | regular |
+changed 'defaults/*.js' 'defaults/*.ts' 'defaults/*.mts' 'scripts/*.js' 'scripts/*.ts' 'tests/*.js' 'tests/*.ts' ':!*.d.ts' | regular |
   xargs -0r biome format "${js[@]}"

@@ -1,8 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
-// Full-bundle TypeScript compatibility checks can take >5 s on busy CI runners
-// when a test runs two checks; give every test generous headroom.
-setDefaultTimeout(60_000);
 import { readFileSync } from "node:fs";
 import {
   checkApiCompatibility,
@@ -10,6 +7,11 @@ import {
   checkKitchenSinkCoverageSource,
   loadRepoApi,
 } from "./api-lock";
+
+// Full declaration comparisons run the compiler on both bundles and the
+// generated assignability probes. A single comparison can take several
+// minutes on a constrained builder. Keep each mutation independently timed.
+setDefaultTimeout(600_000);
 
 const { releasedKit, releasedHerdr, currentKit, currentHerdr } = loadRepoApi();
 
@@ -58,9 +60,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
   test("current api/ is backwards compatible with api/released/", () => {
     const report = checkApiCompatibility(releasedKit, releasedHerdr, currentKit, currentHerdr);
     if (!report.ok) {
-      const details = report.failures
-        .map((f) => `  - ${f.target}: ${f.message}`)
-        .join("\n");
+      const details = report.failures.map((f) => `  - ${f.target}: ${f.message}`).join("\n");
       throw new Error(
         `BREAKING mod API change(s) detected against api/released/:\n${details}\n\n` +
           `This breaks users' mods. Keep the old declaration/signature working for backwards\n` +
@@ -93,16 +93,8 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
   });
 
   for (const [label, from, to] of [
-    [
-      "Context.open_url narrowed",
-      "    open_url(url: string): void;",
-      '    open_url(url: "https://only"): void;',
-    ],
-    [
-      "Context.notify optional->required",
-      "    notify(target?: Entity): void;",
-      "    notify(target: Entity): void;",
-    ],
+    ["Context.open_url narrowed", "    open_url(url: string): void;", '    open_url(url: "https://only"): void;'],
+    ["Context.notify optional->required", "    notify(target?: Entity): void;", "    notify(target: Entity): void;"],
     [
       "InputState.set_value narrowed",
       "    set_value(next: string | InputContent): void;",
@@ -150,9 +142,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(mutatedKit).not.toBe(releasedKit);
     const report = checkApiCompatibility(releasedKit, releasedHerdr, mutatedKit, releasedHerdr);
     expect(report.ok).toBe(false);
-    expect(
-      report.failures.some((f) => f.target.includes("div") && f.message.includes("child")),
-    ).toBe(true);
+    expect(report.failures.some((f) => f.target.includes("div") && f.message.includes("child"))).toBe(true);
   });
 
   test("fails on new required field in an input interface (OverlaySpec)", () => {
@@ -162,11 +152,9 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     );
     const report = checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, mutatedHerdr);
     expect(report.ok).toBe(false);
-    expect(
-      report.failures.some(
-        (f) => f.target.includes("openOverlay") && f.message.includes("requiredTitle"),
-      ),
-    ).toBe(true);
+    expect(report.failures.some((f) => f.target.includes("openOverlay") && f.message.includes("requiredTitle"))).toBe(
+      true,
+    );
   });
 
   test("fails on new required field via merged interface declaration", () => {
@@ -174,9 +162,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     const mergedReport = checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, mergedHerdr);
     expect(mergedReport.ok).toBe(false);
     expect(
-      mergedReport.failures.some(
-        (f) => f.target.includes("openOverlay") && f.message.includes("mergedRequired"),
-      ),
+      mergedReport.failures.some((f) => f.target.includes("openOverlay") && f.message.includes("mergedRequired")),
     ).toBe(true);
   });
 
@@ -189,9 +175,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(removedExecOpt).not.toBe(releasedHerdr);
     const execReport = checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, removedExecOpt);
     expect(execReport.ok).toBe(false);
-    expect(
-      execReport.failures.some((f) => f.target.includes("exec") && f.message.includes("`on`")),
-    ).toBe(true);
+    expect(execReport.failures.some((f) => f.target.includes("exec") && f.message.includes("`on`"))).toBe(true);
 
     // Named input interface
     const oldNamed = `export interface O { a?: string; b?: string; }\nexport function f(o: O): void;`;
@@ -206,11 +190,9 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     const newMini = `export interface PaneInfo { pane: string; cwd: string | null; }\nexport function panes(): PaneInfo[];`;
     const miniReport = checkApiCompatibility("", oldMini, "", newMini);
     expect(miniReport.ok).toBe(false);
-    expect(
-      miniReport.failures.some(
-        (f) => f.target.includes("panes") && f.message.includes("string | null"),
-      ),
-    ).toBe(true);
+    expect(miniReport.failures.some((f) => f.target.includes("panes") && f.message.includes("string | null"))).toBe(
+      true,
+    );
 
     const mutatedReal = releasedHerdr.replace(
       "export interface PaneInfo {\n  pane: string;",
@@ -219,11 +201,9 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(mutatedReal).not.toBe(releasedHerdr);
     const realReport = checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, mutatedReal);
     expect(realReport.ok).toBe(false);
-    expect(
-      realReport.failures.some(
-        (f) => f.target.includes("panes") && f.message.includes("string | null"),
-      ),
-    ).toBe(true);
+    expect(realReport.failures.some((f) => f.target.includes("panes") && f.message.includes("string | null"))).toBe(
+      true,
+    );
   });
 
   test("fails when an output union type alias widens (Status)", () => {
@@ -305,10 +285,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
   });
 
   test("fails when a required module import is deleted", () => {
-    const mutatedKit = releasedKit.replace(
-      '  import { Anchor, Element, NativeElement } from "gpui-kit";',
-      "",
-    );
+    const mutatedKit = releasedKit.replace('  import { Anchor, Element, NativeElement } from "gpui-kit";', "");
     expect(mutatedKit).not.toBe(releasedKit);
     const report = checkApiCompatibility(releasedKit, releasedHerdr, mutatedKit, releasedHerdr);
     expect(report.ok).toBe(false);
@@ -410,10 +387,7 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
 
   test("fails when View constructor makes props required", () => {
     const target = 'constructor(props?: import("gpui-shell").Props);';
-    const mutatedKit = releasedKit.replace(
-      target,
-      'constructor(props: import("gpui-shell").Props);',
-    );
+    const mutatedKit = releasedKit.replace(target, 'constructor(props: import("gpui-shell").Props);');
     expect(mutatedKit).not.toBe(releasedKit);
     const report = checkApiCompatibility(releasedKit, releasedHerdr, mutatedKit, releasedHerdr);
     expect(report.ok).toBe(false);
@@ -429,14 +403,16 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(report.ok, JSON.stringify(report.failures)).toBe(true);
   });
 
-  test("fails when a function drops a parameter (exec options, process.exit code)", () => {
+  test("fails when exec drops its options parameter", () => {
     const execDropped = releasedHerdr.replace(
       "export function exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null; timeout?: number }): Promise<ExecResult>;",
       "export function exec(command: string, args?: string[]): Promise<ExecResult>;",
     );
     expect(execDropped).not.toBe(releasedHerdr);
     expect(checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, execDropped).ok).toBe(false);
+  });
 
+  test("fails when process.exit drops its code parameter", () => {
     const exitDropped = releasedKit.replace(
       "export function exit(code?: number): void;",
       "export function exit(): void;",
@@ -454,7 +430,8 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
   });
 
   test("fails when a : this method flattens to its base interface (NativeElement.on_token_click)", () => {
-    const target = '    on_token_click(listener: (event: import("gpui-base").InlineTokenClickEvent, cx: Context) => void): this;';
+    const target =
+      '    on_token_click(listener: (event: import("gpui-base").InlineTokenClickEvent, cx: Context) => void): this;';
     const flattened = releasedKit.replace(
       target,
       '    on_token_click(listener: (event: import("gpui-base").InlineTokenClickEvent, cx: Context) => void): NativeElement;',
@@ -494,58 +471,39 @@ describe("mod API lock (Gate 2: TypeScript compiler assignability)", () => {
     expect(namedReport.ok, JSON.stringify(namedReport.failures)).toBe(true);
   });
 
-  test("fails when a rest parameter is dropped, bounded, or narrowed (path.join, console.log, process.nextTick)", () => {
-    const joinBounded = releasedKit.replace(
-      "export function join(...parts: string[]): string;",
-      "export function join(a: string, b: string): string;",
-    );
-    expect(joinBounded).not.toBe(releasedKit);
-    expect(checkApiCompatibility(releasedKit, releasedHerdr, joinBounded, releasedHerdr).ok).toBe(false);
-
-    const joinMinIncreased = releasedKit.replace(
-      "export function join(...parts: string[]): string;",
-      "export function join(a: string, ...parts: string[]): string;",
-    );
-    expect(joinMinIncreased).not.toBe(releasedKit);
-    expect(checkApiCompatibility(releasedKit, releasedHerdr, joinMinIncreased, releasedHerdr).ok).toBe(false);
-
-    const joinNarrowed = releasedKit.replace(
-      "export function join(...parts: string[]): string;",
-      'export function join(...parts: "a"[]): string;',
-    );
-    expect(joinNarrowed).not.toBe(releasedKit);
-    expect(checkApiCompatibility(releasedKit, releasedHerdr, joinNarrowed, releasedHerdr).ok).toBe(false);
-
-    const consoleDropped = releasedKit.replace(
-      "log(...values: unknown[]): void;",
-      "log(): void;",
-    );
-    expect(consoleDropped).not.toBe(releasedKit);
-    expect(checkApiCompatibility(releasedKit, releasedHerdr, consoleDropped, releasedHerdr).ok).toBe(false);
-
-    const nextTickDropped = releasedKit.replace(
+  const join = "export function join(...parts: string[]): string;";
+  for (const [change, from, to] of [
+    ["bounded path.join", join, "export function join(a: string, b: string): string;"],
+    ["required path.join argument", join, "export function join(a: string, ...parts: string[]): string;"],
+    ["narrowed path.join", join, 'export function join(...parts: "a"[]): string;'],
+    ["dropped console.log arguments", "log(...values: unknown[]): void;", "log(): void;"],
+    [
+      "dropped process.nextTick arguments",
       "export function nextTick(callback: (...args: unknown[]) => void, ...args: unknown[]): void;",
       "export function nextTick(callback: () => void): void;",
-    );
-    expect(nextTickDropped).not.toBe(releasedKit);
-    expect(checkApiCompatibility(releasedKit, releasedHerdr, nextTickDropped, releasedHerdr).ok).toBe(false);
-  });
+    ],
+  ]) {
+    test(`fails on a breaking rest parameter change (${change})`, () => {
+      const changed = releasedKit.replace(from, to);
+      expect(changed).not.toBe(releasedKit);
+      expect(checkApiCompatibility(releasedKit, releasedHerdr, changed, releasedHerdr).ok).toBe(false);
+    });
+  }
 
   test("fails when a runtime re-export becomes type-only (gpui export type *)", () => {
-    const typeOnlyGpui = releasedKit.replace(
-      'export * from "gpui-kit";',
-      'export type * from "gpui-kit";',
-    );
+    const typeOnlyGpui = releasedKit.replace('export * from "gpui-kit";', 'export type * from "gpui-kit";');
     expect(typeOnlyGpui).not.toBe(releasedKit);
     const report = checkApiCompatibility(releasedKit, releasedHerdr, typeOnlyGpui, releasedHerdr);
     expect(report.ok).toBe(false);
   });
 
-  test("fails when an optional field is removed from a union member (LinkClick.link.line) and allows adding one", () => {
+  test("fails when an optional field is removed from a union member (LinkClick.link.line)", () => {
     const removedLine = releasedHerdr.replace("        line?: number;", "");
     expect(removedLine).not.toBe(releasedHerdr);
     expect(checkApiCompatibility(releasedKit, releasedHerdr, releasedKit, removedLine).ok).toBe(false);
+  });
 
+  test("allows an optional field on a union member (LinkClick.link.end_line)", () => {
     const addedField = releasedHerdr.replace(
       "        line?: number;",
       "        line?: number;\n        end_line?: number;",
@@ -583,21 +541,12 @@ describe("kitchen-sink API coverage guard (TypeScript receiver-accurate)", () =>
   const fixturePath = "tests/fixtures/kitchen-sink/main.js";
 
   test("kitchen-sink fixture type-checks and covers the entire API baseline", () => {
-    const report = checkKitchenSinkCoverage(
-      currentKit,
-      currentHerdr,
-      fixturePath,
-      KITCHEN_SINK_ALLOWLIST,
-    );
+    const report = checkKitchenSinkCoverage(currentKit, currentHerdr, fixturePath, KITCHEN_SINK_ALLOWLIST);
     if (report.typeErrors.length > 0) {
-      throw new Error(
-        `TypeScript errors in ${fixturePath}:\n  - ${report.typeErrors.join("\n  - ")}`,
-      );
+      throw new Error(`TypeScript errors in ${fixturePath}:\n  - ${report.typeErrors.join("\n  - ")}`);
     }
     if (report.staleAllowlist.length > 0) {
-      throw new Error(
-        `Stale entries in KITCHEN_SINK_ALLOWLIST:\n  - ${report.staleAllowlist.join("\n  - ")}`,
-      );
+      throw new Error(`Stale entries in KITCHEN_SINK_ALLOWLIST:\n  - ${report.staleAllowlist.join("\n  - ")}`);
     }
     if (report.uncovered.length > 0) {
       throw new Error(
@@ -619,12 +568,7 @@ describe("kitchen-sink API coverage guard (TypeScript receiver-accurate)", () =>
       .replace("    this.asyncTask.cancel();\n", "    void this.asyncTask.cancel;\n");
     expect(mutated).not.toBe(source);
 
-    const report = checkKitchenSinkCoverageSource(
-      currentKit,
-      currentHerdr,
-      mutated,
-      KITCHEN_SINK_ALLOWLIST,
-    );
+    const report = checkKitchenSinkCoverageSource(currentKit, currentHerdr, mutated, KITCHEN_SINK_ALLOWLIST);
     expect(report.uncovered).toContain("gpui-base::InputState.tokens");
     expect(report.uncovered).toContain("gpui-base::DockArea.release");
     expect(report.uncovered).toContain("gpui-kit::Task.cancel");
@@ -646,12 +590,7 @@ describe("kitchen-sink API coverage guard (TypeScript receiver-accurate)", () =>
         "    abstract render(cx: Context): Element | Entity | string;",
         "    abstract render(cx: Context): Element | Entity | string;\n    experimental(): void;",
       )}\ndeclare module "newmodule" {\n  export default function ping(): void;\n}\n`;
-    const report = checkKitchenSinkCoverageSource(
-      extraKit,
-      extraHerdr,
-      source,
-      KITCHEN_SINK_ALLOWLIST,
-    );
+    const report = checkKitchenSinkCoverageSource(extraKit, extraHerdr, source, KITCHEN_SINK_ALLOWLIST);
     expect(report.uncovered).toContain("herdr::experimentalPing");
     expect(report.uncovered).toContain("gpui-kit::NativeElement.experimental_slot");
     expect(report.uncovered).toContain("gpui-base::ExperimentalState.ping");

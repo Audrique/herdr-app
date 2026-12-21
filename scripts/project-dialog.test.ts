@@ -1,14 +1,10 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
 // Exercise the shared dialog with real key handling and spaces.json serialization.
 // File reads and branch discovery resolve after the first synchronous input events.
-const source = (
-  await Promise.all(
-    ["projects", "dialog-keys", "project-dialog"].map((name) =>
-      Bun.file(new URL(`../defaults/shared/${name}.js`, import.meta.url)).text(),
-    ),
-  )
-)
+const source = ["shared/projects.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
+  .map(frontend)
   .join("\n")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export (default )?/gm, "");
@@ -32,6 +28,7 @@ function dialog(
   const retries: (() => void)[] = [];
   const prepared: string[] = [];
   const saved: (typeof project)[] = [];
+  const writes: string[] = [];
   let focused: unknown;
   const root = {
     focus: () => (focused = root),
@@ -47,9 +44,16 @@ function dialog(
   class Input {
     text = "";
     range = { start: 0, end: 0 };
-    on() {}
+    handlers: Record<string, (event: unknown, context: typeof cx) => void> = {};
+    on(event: string, handler: (event: unknown, context: typeof cx) => void) {
+      this.handlers[event] = handler;
+    }
+    submit() {
+      this.handlers.submit({}, cx);
+    }
     focus() {
       focused = this;
+      this.handlers.focus?.({}, cx);
     }
     value() {
       return this.text;
@@ -97,7 +101,10 @@ function dialog(
       return { code: 0 };
     },
     run: (command: string, args: unknown) => calls.push([command, args]),
-    writeTextFile: async (_path: string, text: string) => saved.push(...JSON.parse(text)),
+    writeTextFile: async (path: string, text: string) => {
+      writes.push(path);
+      saved.push(...JSON.parse(text));
+    },
     localBranches: async () => ["Alpha-1"],
     prepareWorktree: async (path: string) => prepared.push(path),
   };
@@ -106,6 +113,8 @@ function dialog(
   view.init({}, cx);
   return {
     name: view.inputs.name as Input,
+    folder: view.inputs.folder as Input,
+    model: view.inputs.model as Input,
     script: view.inputs.beforeSession as Input,
     calls,
     reads,
@@ -114,9 +123,12 @@ function dialog(
       stale = true;
     },
     error: () => view.error,
+    menuOpen: () => !!view.menu,
+    field: () => view.field,
     focused: () => focused,
     ready: () => Promise.all(tasks),
     normal: () => view.move("name", cx),
+    cancel: () => view.escape(cx),
     retry() {
       for (const fn of retries) fn();
     },
@@ -125,6 +137,7 @@ function dialog(
     },
     prepared,
     saved,
+    writes,
   };
 }
 
@@ -244,4 +257,93 @@ test("branch lookup updates untouched suggestions without dropping Ctrl+A", asyn
   await form.ready();
   expect(form.name.value()).toBe("Alpha-2");
   expect(form.name.selected_range()).toEqual({ start: 0, end: form.name.value().length });
+});
+
+test("Create accepts Enter and Folder before disk responds, without replacing existing Spaces", async () => {
+  const form = dialog("Create");
+  form.name.set_value("Beta");
+  form.name.submit();
+  expect(form.focused()).toBe(form.folder);
+  form.folder.set_value("~/beta");
+  form.normal();
+  expect(form.reads).not.toContain("/app/spaces.json");
+  form.key("last", "enter", "enter");
+  expect(form.saved).toEqual([]);
+  await form.ready();
+  expect(form.folder.value()).toBe("~/beta");
+  expect(form.reads.filter((file) => file === "/app/spaces.json")).toHaveLength(1);
+  expect(form.saved.map(({ name, folder }) => [name, folder])).toEqual([
+    ["Alpha", "~/alpha"],
+    ["Beta", "~/beta"],
+  ]);
+});
+
+test("Edit resolves early Whistle motions and selection against the loaded form", async () => {
+  const form = dialog({ action: "Edit", target: "/home/test/alpha" });
+  form.normal();
+  form.key("down", "down", "down", "down", "enter", "down", "enter", "down", "down", "i");
+  await form.ready();
+  form.retry();
+  expect(form.focused()).toBe(form.model);
+  expect(form.saved).toEqual([]);
+});
+
+test("Edit never replays an early submit or edits a missing project", async () => {
+  for (const missing of [false, true]) {
+    const form = dialog({ action: "Edit", target: missing ? "/missing" : "/home/test/alpha" });
+    form.normal();
+    form.key("last", "enter");
+    await form.ready();
+    expect(form.saved).toEqual([]);
+    if (missing) expect(form.error()).toContain("no longer exists");
+    else {
+      form.key("enter");
+      await form.ready();
+      expect(form.saved).toHaveLength(1);
+    }
+  }
+});
+
+test("Remove opens and navigates its chooser during loading but never confirms a deletion", async () => {
+  const form = dialog("Remove");
+  form.key("enter", "row-end");
+  await form.ready();
+  expect(form.menuOpen()).toBe(true);
+  form.key("enter", "last");
+  expect(form.menuOpen()).toBe(false);
+  expect(form.field()).toBe("save");
+  expect(form.writes).toEqual([]);
+
+  const targeted = dialog({ action: "Remove", target: "/home/test/alpha" });
+  targeted.key("enter");
+  await targeted.ready();
+  expect(targeted.field()).toBe("save");
+  expect(targeted.writes).toEqual([]);
+});
+
+test("New session keeps a quick Enter for the same plain shell only", async () => {
+  const form = dialog("New session");
+  form.name.set_value("Alpha-1draft");
+  form.name.submit();
+  form.name.submit();
+  expect(form.calls).toEqual([]);
+  await form.ready();
+  await form.ready();
+  expect(form.calls).toEqual([
+    ["space.new", { name: "Alpha-1draft", project: "/home/test/alpha", folder: "/home/test/alpha", machine: "" }],
+  ]);
+});
+
+test("queued Enter never runs setup, creates a branch or submits a changed or cancelled draft", async () => {
+  for (const kind of ["setup", "checkout", "changed", "cancelled", "blurred", "missing"]) {
+    const form = dialog("New session", kind === "checkout", kind === "setup" ? "make" : undefined);
+    form.name.submit();
+    if (kind === "changed") form.name.set_value("other");
+    if (kind === "cancelled") form.cancel();
+    if (kind === "blurred") form.normal();
+    if (kind === "missing") form.invalidate();
+    await form.ready();
+    await form.ready();
+    expect(form.calls, kind).toEqual([]);
+  }
 });

@@ -1,12 +1,13 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const defaults = join(import.meta.dir, "../defaults");
-const { utilities } = await import(join(defaults, "addons/nix-whistle/utilities.js"));
+const { utilities } = await import(join(defaults, "addons/nix-whistle/utilities.ts"));
 const read = (file: string) => readFileSync(join(defaults, file), "utf8");
-const { eachNode, entryKey, fieldAt, fieldKey } = await import(join(defaults, "addons/nix-whistle/fields.js"));
-const { start, state, step } = await import(join(defaults, "addons/nix-whistle/step.js"));
+const { eachNode, entryKey, fieldAt, fieldKey } = await import(join(defaults, "addons/nix-whistle/fields.ts"));
+const { start, state, step } = await import(join(defaults, "addons/nix-whistle/step.ts"));
 const layout = JSON.parse(read("layouts/main.json"));
 const mappings = read("addons/nix-whistle/mappings.json");
 
@@ -47,7 +48,7 @@ const actions = (out: { effects: Effect[] }) =>
 function utility(host: object) {
   return new Function(
     ...Object.keys(host),
-    read("shared/utility.js")
+    frontend("shared/utility.ts")
       .replace(/^import [^;]+;/gm, "")
       .replace("export class", "return class"),
   )(...Object.values(host));
@@ -58,11 +59,11 @@ test("returning the keyboard from a utility preserves the terminal shown in the 
   let current: { pane: string; shown?: string } | null = { pane: "p", shown: "machine/helper" };
   const Utility = utility({
     checking: () => false,
-    props: () => ({ selectionField: "changes" }),
+    props: () => ({ selectionField: "prs" }),
     focused: () => current,
     run: (...args: unknown[]) => calls.push(args),
   });
-  const nav = new Utility("changes", { spawn() {} });
+  const nav = new Utility("prs", { spawn() {} });
   const editor = { blur: () => calls.push("blur") };
   nav.restoreFocus(editor);
   current = { pane: "q" };
@@ -84,15 +85,15 @@ test("the utility owner stops queued moves on focus and closes only its own sess
   const globals = {
     checking: () => false,
     managed: () => enabled,
-    props: () => ({ selectionField: "changes" }),
-    shared: () => ({ field: "changes", mode: "whistle" }),
+    props: () => ({ selectionField: "prs" }),
+    shared: () => ({ field: "prs", mode: "whistle" }),
     spaces: () => [{ id: "remote:s", active: true }],
     run: (command: string) => commands.push(command),
     nextCommand: () => pending.promise,
   };
   const Utility = utility(globals);
   const cx = { spawn: (task: (cx: object) => Promise<void>) => task(cx) };
-  const nav = new Utility("changes", cx, (key: string) => moves.push(key));
+  const nav = new Utility("prs", cx, (key: string) => moves.push(key));
   const deliver = async () => {
     pending.resolve("keynav-pick");
     pending = Promise.withResolvers<string>();
@@ -106,9 +107,9 @@ test("the utility owner stops queued moves on focus and closes only its own sess
   expect(moves).toEqual(["pick", "pick"]);
   nav.close();
   expect(commands).toEqual([
-    "nix-whistle.utility-input:changes",
-    "nix-whistle.utility-blur:changes",
-    "sheet-tabs.close-utility:changes:remote%3As",
+    "nix-whistle.utility-input:prs",
+    "nix-whistle.utility-blur:prs",
+    "sheet-tabs.close-utility:prs:remote%3As",
   ]);
   // A blur may land after this copy has stopped managing the editor.
   nav.input(true);
@@ -117,7 +118,7 @@ test("the utility owner stops queued moves on focus and closes only its own sess
   enabled = true;
   await deliver();
   expect(moves).toHaveLength(3);
-  expect(commands.at(-1)).toBe("nix-whistle.utility-input:changes");
+  expect(commands.at(-1)).toBe("nix-whistle.utility-input:prs");
 });
 
 test("the default stack and the shipped utility shortcuts agree", () => {
@@ -141,8 +142,6 @@ test("the default stack and the shipped utility shortcuts agree", () => {
     commands[key] = String(runs[0]);
   }
   expect(commands).toMatchObject({
-    f: "sheet-tabs.utility-files:s",
-    c: "sheet-tabs.utility-changes:s",
     p: "sheet-tabs.utility-prs:s",
     b: "sheet-tabs.utility-browser:s",
     a: "sheet-tabs.utility-automations:s",
@@ -156,13 +155,17 @@ test("the default stack and the shipped utility shortcuts agree", () => {
   }
 });
 
-test("disabling a utility also removes it from an already configured Whistle menu", () => {
+test("obsolete panel preferences cannot bring back retired utilities or hide available ones", () => {
   const w = world();
   const configured = step(normal("main"), { tick: true }, w);
-  const filtered = { ...w, panels: ["files"] };
-  const prefix = step(configured.model, { key: "U" }, filtered);
-  expect(actions(step(prefix.model, { key: "f" }, filtered))).toEqual(["sheet-tabs.utility-files:s"]);
-  for (const key of ["b", "c", "p", "a", "t"]) expect(actions(step(prefix.model, { key }, filtered))).toEqual([]);
+  for (const panels of [[], ["files", "changes"]]) {
+    const old = { ...w, panels };
+    const prefix = step(configured.model, { key: "U" }, old);
+    for (const key of ["f", "c"]) expect(actions(step(prefix.model, { key }, old))).toEqual([]);
+    for (const { key, id } of utilities) {
+      expect(actions(step(prefix.model, { key }, old))).toEqual([`sheet-tabs.utility-${id}:s`]);
+    }
+  }
 });
 
 test("utility menus stay in the original session, including when icons are hidden", () => {
@@ -175,11 +178,11 @@ test("utility menus stay in the original session, including when icons are hidde
 });
 
 test("a custom utility mapping keeps its original command and targeting", () => {
-  const user = JSON.stringify({ map: { U: { map: { b: ["Personal", "sheet-tabs.utility-files"] } } } });
+  const user = JSON.stringify({ map: { U: { map: { b: ["Personal", "sheet-tabs.utility-tasks"] } } } });
   const w = { ...world(), configFiles: { defaults: mappings, user } };
   const menu = step(normal("main"), { key: "U" }, w);
   w.focused.space = "other";
-  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-files"]);
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-tasks"]);
 });
 
 test("a hidden stack choice is absent from the menu and the frame targets the visible fallback", () => {
@@ -189,7 +192,21 @@ test("a hidden stack choice is absent from the menu and the frame targets the vi
   find(w.layout, "browser").hidden = true;
   const menu = step(normal("main"), { key: "U" }, w);
   expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
-  expect(actions(step(normal("panel"), { key: "x" }, w))).toEqual(["sheet-tabs.close-utility:files:s"]);
+  expect(actions(step(normal("panel"), { key: "x" }, w))).toEqual(["sheet-tabs.close-utility:prs:s"]);
+});
+
+test("consecutive keys see changes to a reused layout and its active utility", () => {
+  const w = world();
+  const panel = find(w.layout, "panel");
+  const stack = find(w.layout, "panel-body");
+  const enter = () => step(normal("panel"), { key: "enter" }, w).model.field;
+  panel.hidden = false;
+  stack.active = "prs";
+  expect(enter()).toBe("prs");
+  stack.active = "tasks";
+  expect(enter()).toBe("tasks");
+  panel.hidden = true;
+  expect(enter()).not.toBe("tasks");
 });
 
 for (const { id, content } of body.children) {
@@ -202,7 +219,7 @@ for (const { id, content } of body.children) {
     const manifest = JSON.parse(read(`${dir}/mod.json`));
     expect(manifest.place).toBe("none");
     expect(manifest.focusable).not.toBe(true);
-    expect(read(`${dir}/main.js`).trim()).not.toBeEmpty();
+    expect(frontend(`${dir}/main.ts`).trim()).not.toBeEmpty();
 
     const w = world();
     const panel = find(w.layout, "panel");
@@ -229,7 +246,9 @@ for (const { id, content } of body.children) {
       `sheet-tabs.keynav-pick:${id}:s`,
     ]);
     expect(actions(step(frame.model, { key: "x" }, w))).toEqual(close);
-    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual(close);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual([
+      `sheet-tabs.keynav-close:${id}:s`,
+    ]);
     expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: "different" }))).toEqual([]);
     const inside = step(frame.model, { key: "enter" }, w);
     expect(state(inside.model, w)).toMatchObject({ field: id, mode: "whistle", onTerminal: false });

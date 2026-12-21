@@ -1,6 +1,15 @@
 # shellcheck shell=bash
 # Sourced by the private driver. Exercise the actual editor and real /bin/sh;
 # only the setup command itself is a fixture. No .envrc or trust changes.
+# Wait for the script preview and Run & start button on the 1280x800 test
+# display. The placeholder name can change as branches finish loading.
+session_plan_visible() {
+  shot "$1"
+  local image=$evidence/$1.png
+  [[ $(magick "$image" -crop '440x70+390+364' -colorspace Gray -threshold 75% -format '%[fx:mean>0.005]' info:) == 1 &&
+     $(magick "$image" -crop '86x30+803+532' -colorspace Gray -threshold 75% -format '%[fx:mean>0.02]' info:) == 1 ]]
+}
+
 test_session_setup() {
   local file=$HERDR_APP_HOME/spaces.json
   mkdir "$HOME/demo project"
@@ -25,15 +34,14 @@ test_session_setup() {
   [[ ! -e $HOME/attempts ]]
   key s n
   opened nix-space-session
-  sleep .2
-  shot setup-preview
+  await session_plan_visible setup-preview
   key Escape Escape
   closed
   [[ ! -e $HOME/attempts ]]
 
   key n
   opened nix-space-session
-  sleep .2
+  await session_plan_visible setup-run
   key Return
   await test -s "$HOME/attempts"
   sleep .3

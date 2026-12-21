@@ -3,22 +3,22 @@
 `addons/nix-whistle` and `addons/nix-whistle-ui` are maintained here, based on
 [Tuuxic/herdr-whistle at 00ca233b](https://github.com/Tuuxic/herdr-whistle/tree/00ca233b8c3cfab8f580bd1ddad0cfb5888a163f).
 Both retain the upstream MIT license. Keep it with reused code, including
-`bar.js` and `keynav.js`, and in the [notice inventory](../licenses/inventory.json).
+`bar.ts` and `keynav.ts`, and in the [notice inventory](../licenses/inventory.json).
 These are modified sources, not a submodule or a patch application step.
 
 The `nix-` names are existing installation identities. Changing them would
 strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
 pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
-adds managed shortcuts in memory. The bundled anchor reads `keys.json` for
-[diagnostics](addons/nix-whistle/config.js), never to claim or rewrite keys.
+adds the mode switch in memory. The bundled anchor reads `keys.json` for
+[diagnostics](addons/nix-whistle/config.ts), never to claim or rewrite keys.
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
 ## Managed interaction targets
 
 The main router resolves an outline or pointer to a concrete target before
-looking up [capabilities](addons/nix-whistle/capabilities.js). Add the
+looking up [capabilities](addons/nix-whistle/capabilities.ts). Add the
 operation to the target, not a special key branch. `move` determines spatial
 or list travel. `open` activates the item; `enter` selects a nested body
 without activating it. `cancel` goes back one level. `close` is separate
@@ -31,16 +31,35 @@ because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/whistle-actions.mjs).
+and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
+
+On the utility strip, queue a close through the same key navigation path as
+motion and Enter. Recheck both the selected icon and the open panel on
+delivery. A close from inside a panel can still work when its icon is hidden.
+The [tab tests](../scripts/tabs.test.ts) exercise both cases.
 
 ## Popup interaction contract
 
-Use [DialogKeys.popup](shared/dialog-keys.js) for ordinary controls. Supply
+Return `keys.frame(body)` around the completed dialog. Its last child draws
+the same Whistle bar as the Space forms. Keep scrolling and padding on
+`body`. Pass `{ fill: true }` for a fixed-height dialog or `{ height }` for
+a window that measures its own height. Short menus grow with their rows.
+Settings registers each enabled control by stable ID on every render so a
+removed control cannot redirect Enter. The [dialog tests](../scripts/popup.test.ts)
+check mode changes and the [desktop suite](../scripts/desktop-ui/dialogs.sh)
+checks that moving between the sidebar and page keeps input in the dialog.
+
+A [terminal peek](../src/window.rs) contains a live terminal between two
+blocks. The last block uses the Whistle UI's `peek` part to show the mode
+without another key handler. The [input safety test](../scripts/desktop-ui/input-safety.sh)
+checks the footer and where Escape goes in each mode.
+
+Use [DialogKeys.popup](shared/dialog-keys.ts) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave
 `overlay.close` to Desktop unless Escape must unwind a nested control first.
 An asynchronous close can swallow the next motion after Escape (see the
-[rapid palette sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
+[rapid picker sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
 owns Enter while typing. Register inputs explicitly; `editable` can further
 restrict them while busy. Don't treat every rendered button as activatable.
 
@@ -48,7 +67,6 @@ restrict them while busy. Don't treat every rendered button as activatable.
 | --- | --- |
 | Rename, confirmation | Field rows; Tab traverses, Vim motion stops at the edge. Only Name is editable. |
 | Context menu, agent sort, New | List of enabled actions. New also supports explicit numbered shortcuts. |
-| Palette | List cursor independent of the input, with page-size jumps. |
 | Go to, More tabs | Vim motions clamp; only physical arrow keys wrap. |
 
 Use `reconcile` and `chosen` for a changing list whose index could redirect
@@ -58,19 +76,19 @@ Test focus, key repeats, edge movement and invalidated choices in the
 [popup](../scripts/popup.test.ts) and [picker](../scripts/picker.test.ts) suites.
 
 The lower-level `bind` remains appropriate for nested forms, multi-page
-settings and history, busy worktree approval, scroll-only help or controls
-with deliberately restricted activation (Feedback Send is click-only).
-They share key normalization and local mode handling, not a blanket submit.
+settings and history, worktree approval and scroll-only help.
+They share key normalization and local mode handling. Each control
+decides when Enter can activate it.
 
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and
-   platform limits in [utilities.js](addons/nix-whistle/utilities.js). Welcome,
+   platform limits in [utilities.ts](addons/nix-whistle/utilities.ts). Welcome,
    the toolbar, the menu and the mode hint use that registry. Keep disabled or
    unsupported entries out of the controls. Preserve installed layout IDs.
 2. Add one `place: "none"`, non-focusable view under `panel-body` in
    [main.json](layouts/main.json), with `bare: true` and `selectionField`
-   matching its block ID. Embed [Utility](shared/utility.js) and its local
+   matching its block ID. Embed [Utility](shared/utility.ts) and its local
    imports via [build.rs](../build.rs). This is a private convention, not a
    new Core pane, public mod API or required registration for personal mods.
 3. Use `new Utility(id, cx, move)`, `frame` and `mark`. Enter from the frame
@@ -79,7 +97,7 @@ They share key normalization and local mode handling, not a blanket submit.
    motions to a PTY. Esc backs out one level. Whistle routes `p` back to the
    terminal and `x` to the selected open tool. Use `Utility.close()` for a
    close button so a delayed click cannot toggle a replacement panel.
-   For changing lists, use `ListSelection` from [dialog-keys.js](shared/dialog-keys.js)
+   For changing lists, use `ListSelection` from [dialog-keys.ts](shared/dialog-keys.ts)
    without creating a focus-owning dialog. Reconcile IDs on paint and check
    the chosen ID before activating it. A [late PR report](../scripts/prs.test.ts)
    can reorder rows between a keypress and delivery.
@@ -91,7 +109,7 @@ They share key normalization and local mode handling, not a blanket submit.
    displayed, `hjkl` and `x` are text. Test popup return and hidden views.
 5. Don't launch helpers during checks or just by selecting the tool. Bound
    background work to its visible owner. Retire it on hide, switch or close.
-   The [automation runner](mods/automation-runner/main.js) has a separate
+   The [automation runner](mods/automation-runner/main.ts) has a separate
    layout owner so an enabled rule keeps working after either panel closes.
    Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)
    checks that two panels never create two runs.
@@ -128,6 +146,6 @@ Test with synthetic pages:
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
-different actions on one `project-dialog.js`. The embedded copies need local
+different actions on one `project-dialog.ts`. The embedded copies need local
 imports: a mod cannot import from a sibling directory. Edit the source here,
 not the files in an installed app home.

@@ -97,41 +97,6 @@ fn file(name: &str) -> PathBuf {
     mods::app_dir().join(name)
 }
 
-fn is_dark(a: gpui::WindowAppearance) -> bool {
-    matches!(
-        a,
-        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-    )
-}
-
-/// A layout's theme after picking `name`: it takes the half of its own
-/// lightness; the other half stays (a single theme of the other lightness
-/// becomes that half).
-fn with_theme(was: Option<crate::layout::ThemeChoice>, name: String) -> crate::layout::ThemeChoice {
-    use crate::layout::ThemeChoice::{One, Pair};
-    let light = settings::theme_is_light(&name);
-    let (l, d) = match was {
-        Some(Pair { light, dark }) => (light, dark),
-        Some(One(x)) if settings::theme_is_light(&x) == light => return One(name),
-        Some(One(x)) => (x.clone(), x),
-        None => (
-            settings::DEFAULT_LIGHT.into(),
-            settings::DEFAULT_DARK.into(),
-        ),
-    };
-    if light {
-        Pair {
-            light: name,
-            dark: d,
-        }
-    } else {
-        Pair {
-            light: l,
-            dark: name,
-        }
-    }
-}
-
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).ok()?.modified().ok()
 }
@@ -217,20 +182,8 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     })
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Herdr's window (spaces
-/// sidebar, tab bar).
-const LAYOUTS: &[(&str, &str)] = &[
-    ("main", include_str!("../defaults/layouts/main.json")),
-    (
-        "terminals",
-        include_str!("../defaults/layouts/terminals.json"),
-    ),
-    ("win98", include_str!("../defaults/layouts/win98.json")),
-];
-
-/// Pictures shipped layouts name as their `preview`, written beside them.
-const LAYOUT_PREVIEWS: &[(&str, &str)] =
-    &[("win98.svg", include_str!("../defaults/layouts/win98.svg"))];
+/// One fixed layout. Preserve click state, personal files and saved sessions.
+const LAYOUTS: &[(&str, &str)] = &[("main", include_str!("../defaults/layouts/main.json"))];
 
 pub fn shipped_layouts() -> Vec<&'static str> {
     LAYOUTS.iter().map(|(n, _)| *n).collect()
@@ -260,26 +213,6 @@ fn key_context(name: &'static str, key: &'static str, value: &str) -> KeyContext
 
 fn layout_path(name: &str) -> PathBuf {
     file(&format!("layouts/{name}.json"))
-}
-
-/// Layout names on disk, in order: main first, then the rest alphabetically.
-/// A layout whose mods are gone (Zen after the update) isn't offered;
-/// `layout.switch {name}` still reaches it.
-pub(crate) fn layout_names() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(file("layouts"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_suffix(".json")
-                .map(str::to_owned)
-        })
-        .filter(|n| missing_mods(n).is_empty())
-        .collect();
-    names.sort_by_key(|n| (n != "main", n.clone()));
-    names
 }
 
 fn state_path(name: &str) -> PathBuf {
@@ -330,138 +263,10 @@ fn write_atomic(path: &std::path::Path, text: &str) -> bool {
     }
 }
 
-/// The mods a layout file names that aren't in mods/ (frame mods are always there).
-fn missing_mods(name: &str) -> Vec<String> {
-    fn walk(v: &Value, out: &mut Vec<String>) {
-        match v {
-            Value::Object(o) => o.iter().for_each(|(k, v)| match v {
-                Value::String(s) if k == "mod" => out.push(s.clone()),
-                _ => walk(v, out),
-            }),
-            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
-            _ => {}
-        }
-    }
-    let Ok(text) = std::fs::read_to_string(layout_path(name)) else {
-        return vec![];
-    };
-    let Ok(layout) = serde_json::from_str::<Value>(&text) else {
-        return vec![];
-    };
-    if layout["options"].as_object().is_some_and(|options| {
-        options.values().any(|option| {
-            matches!(option["kind"].as_str(), Some("switch" | "choice"))
-                && option.get("set").is_some()
-        })
-    }) {
-        // Let the layout reader report an invalid set before checking its mods.
-        let Ok(parsed) = serde_json::from_str::<Node>(&text) else {
-            return vec![];
-        };
-        if parsed.has_option_sets() {
-            let dir = mods::mods_dir();
-            let missing: BTreeSet<_> = parsed
-                .required_option_mods()
-                .filter(|name| !name.starts_with("frame-") && !dir.join(name).is_dir())
-                .map(str::to_owned)
-                .collect();
-            return missing.into_iter().collect();
-        }
-    }
-    let mut used = Vec::new();
-    walk(&layout, &mut used);
-    used.sort();
-    used.dedup();
-    used.retain(|m| !m.starts_with("frame-") && !mods::mods_dir().join(m).is_dir());
-    used
-}
-
 fn install_layouts() {
     if let Err(e) = mods::sync_layouts(&mods::app_dir(), LAYOUTS) {
         tracing::warn!("cannot install layouts: {e}");
     }
-    for (name, text) in LAYOUT_PREVIEWS {
-        let _ = std::fs::write(file(&format!("layouts/{name}")), text);
-    }
-}
-
-fn clone_destination(
-    home: &std::path::Path,
-    source: &str,
-    requested: Option<String>,
-    last_good: &Value,
-) -> std::io::Result<String> {
-    if !mods::valid_name(source) {
-        return Err(std::io::Error::other("names use letters, digits, - or _"));
-    }
-    let saved = settings::saved_layout_names(home);
-    let reserved = |name: &str| match &saved {
-        Some(names) => names.contains(name),
-        None => last_good.get(name).is_some(),
-    };
-    if let Some(name) = requested {
-        if reserved(&name) {
-            return Err(settings::layout_options_taken(&name));
-        }
-        return Ok(name);
-    }
-    Ok(mods::available_name(
-        &home.join("layouts"),
-        &format!("{source}-copy"),
-        ".json",
-        reserved,
-    ))
-}
-
-fn clone_layout(
-    home: &std::path::Path,
-    name: &str,
-    to: &str,
-) -> std::io::Result<Option<settings::CopyLayoutOptionsError>> {
-    if !mods::valid_name(name) || !mods::valid_name(to) {
-        return Err(std::io::Error::other("names use letters, digits, - or _"));
-    }
-    let dir = home.join("layouts");
-    let destination = dir.join(format!("{to}.json"));
-    let clicks = dir.join(".state").join(format!("{to}.json"));
-    let previous_clicks = match std::fs::read(&clicks) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-    };
-    let mut node: Node =
-        serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{name}.json")))?)?;
-    node.cloned_from = Some(crate::layout::ClonedFrom {
-        name: name.into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-    });
-    let text = layout_sync::text_of(&node);
-    use std::io::Write;
-    let dest = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&destination)?;
-    let result = (|| {
-        let mut dest = dest;
-        dest.write_all(text.as_bytes())?;
-        mods::copy_layout_state(home, name, to)?;
-        match settings::copy_layout_options(home, name, to) {
-            Ok(()) => Ok(None),
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                Err(error.error)
-            }
-            Err(error) => Ok(Some(error)),
-        }
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(destination);
-        if let Some(previous) = previous_clicks {
-            let _ = crate::persist::write_atomic(&clicks, previous);
-        } else {
-            let _ = std::fs::remove_file(clicks);
-        }
-    }
-    result
 }
 
 struct Term {
@@ -557,8 +362,7 @@ struct Overlay {
     /// A window: where its top left is (None: centered) and its name (`key`).
     place: Option<Point<Pixels>>,
     key: Option<String>,
-    /// The app's own screen (a `frame-` mod: What's new, the welcome): only
-    /// its own close ends it, never a layout switch.
+    /// Constrain app windows such as Welcome and Settings to the viewport.
     frame: bool,
 }
 
@@ -755,7 +559,6 @@ pub struct AppWindow {
     option_projection: Option<crate::layout::Projection>,
     option_projection_dirty: bool,
     written_state: String,
-    picked_theme: Option<crate::layout::ThemeChoice>,
     /// Whether the shown layout's file read and parsed (or is simply
     /// missing): a broken one is never written over.
     layout_file_ok: bool,
@@ -815,18 +618,9 @@ pub struct AppWindow {
     tab_shown: bool,
     pane_history: Vec<String>,
     window_active: bool,
-    /// The system's appearance; a layout with a light and a dark theme follows it.
-    system_dark: bool,
     /// The OS tells us when files change (`files.rs`); else the disk is polled.
     file_events: Option<crate::files::FileEvents>,
     polls: u64,
-    /// The downloaded update the frame's pill offers, and the one closed for now.
-    /// What's waiting, in words (`update_label`).
-    update_ready: Option<String>,
-    update_dismissed: Option<String>,
-    core_update_error_dismissed: Option<String>,
-    update_success: bool,
-    update_status: String,
     focus: FocusHandle,
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
@@ -850,13 +644,14 @@ impl AppWindow {
             #[cfg(test)]
             cx.background_executor().clone(),
         );
-        Self::with_file_events(core, requests, file_events, window, cx)
+        Self::with_file_events(core, requests, file_events, "main", window, cx)
     }
 
     fn with_file_events(
         core: Arc<Core>,
         requests: async_channel::Receiver<Request>,
         file_events: Option<crate::files::FileEvents>,
+        initial_layout: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -879,7 +674,7 @@ impl AppWindow {
             failed_loads: HashSet::new(),
             mod_stamps: RefCell::new(HashMap::new()),
             chrome: default_layout("main"),
-            layout_name: "main".into(),
+            layout_name: initial_layout.into(),
             agent: None,
             agent_focused: None,
             swapped: HashMap::new(),
@@ -917,7 +712,6 @@ impl AppWindow {
             option_projection: None,
             option_projection_dirty: false,
             written_state: String::new(),
-            picked_theme: None,
             layout_file_ok: true,
             written_view: String::new(),
             person: settings::Person::default(),
@@ -971,14 +765,8 @@ impl AppWindow {
             tab_shown: true,
             pane_history: Vec::new(),
             window_active: true,
-            system_dark: is_dark(window.appearance()),
             file_events,
             polls: 0,
-            update_ready: None,
-            update_dismissed: None,
-            core_update_error_dismissed: None,
-            update_success: false,
-            update_status: String::new(),
             focus: cx.focus_handle(),
             _tasks: Vec::new(),
             _focus_lost: None,
@@ -1019,25 +807,14 @@ impl AppWindow {
             crate::place::save(window, cx);
             true
         });
-        settings::install_themes();
         crate::programs::install_icons();
         install_layouts();
-        let missing = w.load_initial_layout(window, cx);
+        w.load_initial_layout(window, cx);
         #[cfg(target_os = "macos")]
         crate::macos::refresh_menus(cx);
         w.publish(cx);
         w.publish_layout_options();
         w.show_layout_notes(window, cx);
-        if let Some((n, gone)) = missing {
-            let note = json!({ "title": format!("{n} needs mods that aren't here"), "body": format!("Showing Herdr instead. Missing: {}. Your {n} layout file is still there.", gone.join(", ")), "level": "info", "timeout": 12000 });
-            w.open_overlay(
-                mods::new_overlay_id(),
-                json!({ "kind": "toast", "notification": note }),
-                window,
-                cx,
-            );
-        }
-
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 if this
@@ -1263,7 +1040,6 @@ impl AppWindow {
                 let Ok(core) = this.update(cx, |this, _| this.core.clone()) else { break };
                 core.closed().await;
                 tracing::warn!("lost the core; reconnecting");
-                crate::telemetry::count("core_lost");
                 let mut failures = 0u32;
                 let notice = crate::wsl::active().map(|_| mods::new_overlay_id());
                 let fresh = loop {
@@ -1289,7 +1065,6 @@ impl AppWindow {
                 }
             }
         }));
-        Self::note_core(&w.core);
         w.sync(window, cx);
         w.restore_focus(window, cx);
         // The first time the app opens: the frame's welcome (it sets
@@ -1297,77 +1072,10 @@ impl AppWindow {
         cx.defer_in(window, |this, window, cx| {
             this.open_kept_windows(window, cx)
         });
-        // 0.1.0 kept space colors under its own word.
-        if mods::shared("space.colors").is_none()
-            && let Some(c) = mods::shared("project.colors")
-        {
-            mods::set_shared("space.colors".into(), c);
-        }
-        let first_install = mods::shared("frame.welcomed").is_none();
-        crate::update_notes::started(first_install);
-        if first_install {
+        if mods::shared("frame.welcomed").is_none() {
             cx.defer_in(window, |this, window, cx| this.open_welcome(window, cx));
-        } else if !crate::update_notes::spotlights().is_empty() {
-            cx.defer_in(window, |this, window, cx| {
-                this.open_whats_new(false, window, cx)
-            });
-        } else {
-            w.update_success = crate::update_notes::changed();
         }
-        crate::telemetry::window_open();
         w
-    }
-
-    /// What telemetry.rs counts: how much is open, never what's in it.
-    fn observe(&self) {
-        if !crate::telemetry::collecting() {
-            return;
-        }
-        let m = &self.model;
-        let agents: Vec<&model::Agent> = m
-            .agents
-            .iter()
-            .filter(|(a, _)| self.live.contains_key(*a) && m.status(a).is_some())
-            .map(|(_, a)| a)
-            .collect();
-        crate::telemetry::observe(crate::telemetry::Observation {
-            foreground: self.window_active,
-            agents_working: agents
-                .iter()
-                .filter(|a| a.word.as_deref() == Some("working"))
-                .count(),
-            agents: agents.iter().map(|a| a.app.clone()).collect(),
-            spaces: m.spaces.len(),
-            tabs: m.spaces.iter().map(|p| p.tabs.len()).sum(),
-            terminals: m
-                .spaces
-                .iter()
-                .flat_map(|p| &p.tabs)
-                .map(|c| model::addresses(&c.root).len())
-                .sum(),
-            layout: self.layout_name.clone(),
-            mods: self.visible().1.into_iter().map(|(_, i)| i.name).collect(),
-            theme: settings::get().theme.clone(),
-            welcome: mods::shared("frame.welcomed").and_then(|v| v.as_str().map(str::to_owned)),
-        });
-    }
-
-    /// After an update: unseen spotlights. Asked for: the pending range, or this version's notes.
-    fn open_whats_new(&mut self, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let notes = if asked {
-            crate::update_notes::notes(crate::update::ready().as_deref())
-        } else {
-            crate::update_notes::spotlights()
-        };
-        if notes.is_empty() {
-            self.run("app.settings", json!({ "section": "updates" }), window, cx);
-            return;
-        }
-        let viewport = window.viewport_size();
-        let width = 880.0_f32.min((f32::from(viewport.width) / settings::zoom() - 24.0).max(1.0));
-        let height = 760.0_f32.min((f32::from(viewport.height) / settings::zoom() - 24.0).max(1.0));
-        let spec = json!({ "mod": "frame-whatsnew", "kind": "window", "width": width, "height": height, "props": { "notes": notes } });
-        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
     }
 
     fn open_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1375,20 +1083,6 @@ impl AppWindow {
         // each step changes what's behind it, and a click beside it doesn't end it.
         let spec = json!({ "mod": "frame-welcome", "kind": "window", "width": 660, "height": 600 });
         self.open_overlay(mods::new_overlay_id(), spec, window, cx);
-    }
-
-    /// Tells the updater which core this is and who owns it (off the UI thread).
-    fn note_core(core: &Arc<Core>) {
-        let core = core.clone();
-        std::thread::spawn(move || {
-            if let Ok(s) = core.call("server.status", json!({})) {
-                let text = |k: &str| s.get(k).and_then(Value::as_str).map(str::to_owned);
-                crate::update::set_core(
-                    text("version").map(|v| v.trim_start_matches("hc ").to_owned()),
-                    text("installed_by"),
-                );
-            }
-        });
     }
 
     fn reconnected(&mut self, core: Arc<Core>, cx: &mut Context<Self>) {
@@ -1404,7 +1098,6 @@ impl AppWindow {
             slot.pending = None;
             slot.blocked = false;
         }
-        Self::note_core(&core);
         self.core = core.clone();
         self.publish(cx);
         for t in self.terms.values() {
@@ -1422,29 +1115,6 @@ impl AppWindow {
     }
 
     // ---- config files ------------------------------------------------------
-
-    /// Changes settings.json from inside the app (the zoom keys). If the file
-    /// is broken mid-edit, the change applies for now without touching it.
-    fn write_person(
-        &mut self,
-        change: impl FnOnce(&mut settings::Person),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let broken = settings::load_person().is_err();
-        change(&mut self.person);
-        if !broken {
-            match settings::write_person(&self.person) {
-                Ok(()) => {
-                    self.watched.settings = None;
-                    self.reload_config(window, cx);
-                    return;
-                }
-                Err(e) => tracing::warn!("cannot write settings.json: {e}"),
-            }
-        }
-        self.apply_look(window, cx);
-    }
 
     fn shown_chrome(&self) -> &Node {
         self.option_projection
@@ -1506,8 +1176,7 @@ impl AppWindow {
         if settings::load_home_fonts(cx) {
             mods::note_fonts(cx);
         }
-        let s =
-            settings::Settings::compose(&self.person, &self.shown_chrome().look, self.system_dark);
+        let s = settings::Settings::compose(&self.person, &self.shown_chrome().look);
         let problems = s.problems();
         if !problems.is_empty() {
             self.report_layout(&problems.join("; "));
@@ -1528,10 +1197,6 @@ impl AppWindow {
         let settings_changed = s_time.is_none() || s_time != self.watched.settings;
         if settings_changed {
             let loaded = settings::load_person();
-            crate::telemetry::set_setting(settings::telemetry_setting(&loaded));
-            if let Some(mode) = settings::updates_setting(&loaded) {
-                crate::update::set_mode(mode);
-            }
             match loaded {
                 Ok(p) => {
                     self.option_projection_dirty = true;
@@ -1589,26 +1254,13 @@ impl AppWindow {
         }
     }
 
-    fn load_initial_layout(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(String, Vec<String>)> {
-        let name = mods::shared("layout")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .filter(|n| layout_path(n).exists());
-        // A layout whose mods are gone starts on Herdr's instead of a wall of errors.
-        let gone = name.as_deref().map(missing_mods).unwrap_or_default();
-        self.load_layout(if gone.is_empty() {
-            name.as_deref().unwrap_or("main")
-        } else {
-            "main"
-        });
-        // Prepare the look without mounting mods. The first sync uses these
-        // options and the saved clicks on the selected layout.
+    fn load_initial_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Old homes can still name a retired layout in shared.json. Never open
+        // it, or any of its mods, during startup.
+        let name = self.layout_name.clone();
+        self.load_layout(&name);
         self.read_config(cx);
         self.apply_look(window, cx);
-        name.filter(|_| !gone.is_empty()).map(|name| (name, gone))
     }
 
     fn reset_divider_interaction(&mut self) {
@@ -1660,7 +1312,6 @@ impl AppWindow {
             // was closed or another layout showed, an update) give way.
             state.forget_since_saved(&chrome);
         }
-        self.picked_theme = state.theme.clone();
         state.apply(&mut chrome);
         *self.chrome_mut() = chrome;
         self.refresh_option_projection();
@@ -1696,50 +1347,6 @@ impl AppWindow {
         );
     }
 
-    /// Shows the layout `name`, or the next one after the current.
-    fn switch_layout(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let names = layout_names();
-        let next = match name {
-            Some(n) if mods::valid_name(n) && layout_path(n).exists() => n.to_owned(),
-            Some(n) => {
-                tracing::warn!("no layout {n:?} in layouts/");
-                return;
-            }
-            None => {
-                let i = names
-                    .iter()
-                    .position(|n| *n == self.layout_name)
-                    .map_or(0, |i| i + 1);
-                match names.get(i % names.len().max(1)) {
-                    Some(n) => n.clone(),
-                    None => return,
-                }
-            }
-        };
-        self.save();
-        self.float_drag = None;
-        self.pane_drag = None;
-        self.float_anims.clear();
-        self.float_reveal.clear();
-        self.float_hover.clear();
-        let other = next != self.layout_name;
-        if other {
-            self.close_windows(window, cx);
-            self.drop_layout_copies(window, cx);
-        }
-        self.load_layout(&next);
-        #[cfg(target_os = "macos")]
-        crate::macos::refresh_menus(cx);
-        self.apply_look(window, cx);
-        // Whatever the new layout shows takes the keyboard.
-        self.focused_pane = None;
-        self.agent_focused = None;
-        self.sync(window, cx);
-        if other {
-            self.open_kept_windows(window, cx);
-        }
-    }
-
     fn check_layout_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(text) = std::fs::read_to_string(layout_path(&self.layout_name)) else {
             return;
@@ -1763,14 +1370,12 @@ impl AppWindow {
                     s
                 } else {
                     let mut s = layout_sync::State::between(&self.file_chrome, &self.chrome);
-                    s.theme = self.picked_theme.clone();
                     s.forget_edited(&self.file_chrome, &n);
                     s
                 };
                 self.reset_divider_interaction();
                 self.file_chrome = n.clone();
                 *self.chrome_mut() = n;
-                self.picked_theme = state.theme.clone();
                 state.apply(self.chrome_mut());
                 self.write_state(&state);
                 self.report_skipped_layout_options(&self.chrome);
@@ -1812,8 +1417,7 @@ impl AppWindow {
             return;
         }
         self.note_pane_folders();
-        let mut state = layout_sync::State::between(&self.file_chrome, &self.chrome);
-        state.theme = self.picked_theme.clone();
+        let state = layout_sync::State::between(&self.file_chrome, &self.chrome);
         if self.layout_file_ok {
             self.write_state(&state);
         }
@@ -1867,7 +1471,7 @@ impl AppWindow {
     /// What installing layouts kept of the person's own, as toasts.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for clone in mods::take_sync_notes() {
-            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
+            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr saved a copy before restoring the bundled files.", "level": "info", "timeout": 12000 });
             self.open_overlay(
                 mods::new_overlay_id(),
                 json!({ "kind": "toast", "notification": n }),
@@ -2903,11 +2507,7 @@ impl AppWindow {
         let values = self
             .chrome
             .resolve_options(&self.person.layouts[&self.layout_name]);
-        let unavailable = self
-            .option_projection
-            .as_ref()
-            .map_or_else(|| json!({}), |p| p.unavailable.clone());
-        mods::publish_layout_options(values) | mods::publish_unavailable_layout_options(unavailable)
+        mods::publish_layout_options(values)
     }
 
     /// Tells mods what changed (they re-render only if something did).
@@ -5223,9 +4823,6 @@ impl AppWindow {
             self.ask_name(name, args, window, cx);
             return json!({ "asked": "name" });
         }
-        if person {
-            crate::telemetry::command(command.name);
-        }
         if name == "space.new" {
             let machine = new_space_machine(&args, person, &self.model);
             if !args.is_object() {
@@ -5464,8 +5061,8 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
-        // Palette commands use run(), not run_key(). Closing the palette can
-        // reveal another dialog: never use focused_terminal's pane fallback there.
+        // A popup can still own the keyboard when the previous one closes.
+        // Never send its input to the fallback terminal pane.
         if person
             && matches!(
                 name,
@@ -6131,49 +5728,6 @@ impl AppWindow {
                 self.focus_agent(&addr);
             }
             // ---- layout
-            "layout.switch" => {
-                self.switch_layout(Self::arg(a, "name"), window, cx);
-                return;
-            }
-            "layout.clone" => {
-                self.save();
-                let name = Self::owned(a, "name").unwrap_or_else(|| self.layout_name.clone());
-                let home = mods::app_dir();
-                let to = match clone_destination(
-                    &home,
-                    &name,
-                    Self::owned(a, "as"),
-                    &self.person.layouts,
-                ) {
-                    Ok(to) => to,
-                    Err(e) => return self.fail(format!("cannot clone layout: {e}")),
-                };
-                let had_choices = self.person.layouts[&name]
-                    .as_object()
-                    .is_some_and(|saved| !saved.is_empty());
-                let warning = match clone_layout(&home, &name, &to) {
-                    Ok(warning) => warning,
-                    Err(e) => return self.fail(format!("cannot clone layout: {e}")),
-                };
-                self.watched.settings = None;
-                self.reload_config(window, cx);
-                if warning.is_some()
-                    && let Some(layouts) = self.person.layouts.as_object_mut()
-                {
-                    layouts.remove(&to);
-                }
-                self.switch_layout(Some(&to), window, cx);
-                if let Some(warning) = warning
-                    && warning.has_choices.unwrap_or(had_choices)
-                {
-                    tracing::warn!(
-                        "cannot copy layout options from {name} to {to}: {}",
-                        warning.error
-                    );
-                    self.layout_notice("Layout options weren’t copied", "The duplicate starts with default options because settings.json could not be used.", window, cx);
-                }
-                return;
-            }
             "mod.clone" => {
                 let name = Self::arg(a, "name").unwrap_or_default();
                 let to = Self::owned(a, "as").unwrap_or_else(|| format!("{name}-copy"));
@@ -6190,16 +5744,12 @@ impl AppWindow {
                     Err(e) => return self.fail(format!("layout: {e}")),
                 };
                 if layout_sync::without_clicks(&self.chrome, &n) != self.chrome {
-                    return self.fail("Only supported click/look fields can change on Herdr's own layouts: clone one for other changes");
+                    return self.fail("Only click state can be changed on the main layout");
                 }
-                let mut state = layout_sync::State::between(&self.file_chrome, &n);
-                if n.look.theme == self.chrome.look.theme {
-                    state.theme = self.picked_theme.clone();
-                }
+                let state = layout_sync::State::between(&self.file_chrome, &n);
                 self.reset_divider_interaction();
                 *self.chrome_mut() = self.file_chrome.clone();
                 state.apply(self.chrome_mut());
-                self.picked_theme = state.theme;
                 self.apply_look(window, cx);
             }
             // A deliberate edit: the file becomes this tree, clicks start over.
@@ -6221,7 +5771,6 @@ impl AppWindow {
                         self.report_skipped_layout_options(&n);
                         self.file_chrome = n.clone();
                         *self.chrome_mut() = n;
-                        self.picked_theme = None;
                         self.write_state(&layout_sync::State::default());
                         self.apply_look(window, cx);
                     }
@@ -6239,7 +5788,7 @@ impl AppWindow {
                 }
                 if self.option_binds(id, "hidden") {
                     return self.fail(format!(
-                        "{id:?} visibility is set by a layout option in Settings → Look"
+                        "{id:?} visibility is controlled by a layout option in settings.json"
                     ));
                 }
                 let Some(n) = self.chrome_mut().find_mut(id) else {
@@ -6255,7 +5804,7 @@ impl AppWindow {
                 let id = Self::arg(a, "id").unwrap_or_default();
                 if self.option_binds(id, "size") {
                     return self.fail(format!(
-                        "{id:?} size is set by a layout option in Settings → Look"
+                        "{id:?} size is controlled by a layout option in settings.json"
                     ));
                 }
                 let Some(n) = self.find_node_mut(id) else {
@@ -6331,31 +5880,6 @@ impl AppWindow {
                 self.open_welcome(window, cx);
                 return;
             }
-            "app.whats_new" => {
-                self.open_whats_new(true, window, cx);
-                return;
-            }
-            "app.palette" => {
-                // Once: a second press closes the palette instead of stacking another.
-                if self.overlays.iter().any(|o| o.id == "palette") {
-                    self.close_overlay("palette", window, cx);
-                } else {
-                    let spec = json!({ "mod": "frame-palette", "kind": "popup", "at": "top", "offset": 60, "width": 620, "height": 0.85 });
-                    self.open_overlay("palette".into(), spec, window, cx);
-                }
-                return;
-            }
-            "app.feedback" => {
-                let from = Self::owned(a, "from").unwrap_or_else(|| "person".into());
-                if !matches!(from.as_str(), "person" | "agent") {
-                    return self.fail("from must be person or agent");
-                }
-                // A window, not a dialog: the app stays usable behind it (copy an error, paste it in).
-                let spec = json!({ "mod": "frame-feedback", "kind": "window", "key": "feedback", "width": 680,
-                    "props": { "message": Self::owned(a, "message").unwrap_or_default(), "from": from, "layout": self.layout_name } });
-                self.open_overlay(mods::new_overlay_id(), spec, window, cx);
-                return;
-            }
             "app.settings" => {
                 let section = Self::owned(a, "section");
                 if self.overlays.iter().any(|o| o.id == "settings") {
@@ -6374,30 +5898,8 @@ impl AppWindow {
                 }
                 return;
             }
-            "app.check_updates" | "app.download_update" => {
-                if crate::update::disabled_by_env() {
-                    return self.fail("updates are disabled by HERDR_APP_NO_UPDATE");
-                }
-                let result = if name == "app.check_updates" {
-                    crate::update::check_now()
-                } else {
-                    crate::update::download()
-                };
-                if let Err(error) = result {
-                    return self.fail(error);
-                }
-            }
             "app.test_notification" => {
                 cx.show_system_notification(crate::alert::test_notification())
-            }
-            "app.update_core" => {
-                if crate::update::disabled_by_env() {
-                    return self.fail("updates are disabled by HERDR_APP_NO_UPDATE");
-                }
-                if crate::update::core().ready.is_none() && crate::update::core().error.is_none() {
-                    return self.fail("herdr-core is up to date");
-                }
-                crate::update::update_core();
             }
             "app.help" => {
                 if self.overlays.iter().any(|o| o.id == "help") {
@@ -6410,50 +5912,12 @@ impl AppWindow {
                 return;
             }
             "app.reset" => self.reset(window, cx),
-            "app.theme" => {
-                let name = Self::arg(a, "name").unwrap_or_default().to_owned();
-                if !settings::theme_exists(&name) {
-                    return self.fail(format!("no theme {name:?}"));
-                }
-                // A layout is a look: the theme goes on the shown layout's root,
-                // as its light or its dark half (the other half stays).
-                let current = crate::layout::ThemeChoice::Pair {
-                    light: settings::get().theme_light.clone(),
-                    dark: settings::get().theme_dark.clone(),
-                };
-                self.chrome_mut().look.theme = Some(with_theme(Some(current), name));
-                self.picked_theme = self.chrome.look.theme.clone();
-                self.save();
-                self.apply_look(window, cx);
-            }
-            "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
-                let zoom = settings::next_zoom(match name {
-                    "app.zoom_in" => 1,
-                    "app.zoom_out" => -1,
-                    _ => 0,
-                });
-                self.write_person(|p| p.zoom = zoom, window, cx);
-            }
             "app.quit" => cx.quit(),
-            "app.update" | "app.restart" => {
-                let updating = name == "app.update";
-                if updating {
-                    if crate::update::disabled_by_env() {
-                        return self.fail("updates are disabled by HERDR_APP_NO_UPDATE");
-                    }
-                    match crate::update::apply(crate::update::Apply::Explicit) {
-                        Ok(true) => {}
-                        Ok(false) => return self.fail("no update is ready yet"),
-                        Err(error) => {
-                            let reason = format!("Couldn't replace Herdr's files: {error}.");
-                            return self.fail(if cfg!(windows) { format!("Close Herdr's terminals (or restart Windows) and try again. {reason}") } else { reason });
-                        }
-                    }
-                    self.drain_documents(window, cx);
+            "app.restart" => {
+                if !crate::spawn::relaunch() {
+                    return self.fail("cannot restart Herdr. Close and reopen it to switch.");
                 }
-                if !crate::update::relaunch() && !updating {
-                    return self.fail("cannot restart Herdr; close and reopen it to switch");
-                }
+                self.drain_documents(window, cx);
                 cx.quit();
             }
             "window.close" | "window.minimize" | "window.maximize" => {
@@ -7051,18 +6515,31 @@ impl AppWindow {
 
     fn peek_terminal(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_overlay("terminal-peek", window, cx);
-        self.open_overlay("terminal-peek".into(), json!({
-            "kind": "dialog",
-            "width": 0.8,
-            "height": 0.8,
-            "layout": {
-                "type": "column",
-                "children": [
-                    { "type": "block", "size": { "px": 34 }, "content": { "mod": "peek", "props": { "terminal": address } } },
-                    { "type": "block", "content": { "terminal": address } }
-                ]
-            }
-        }), window, cx);
+        let mut children = vec![
+            json!({ "type": "block", "size": { "px": 34 }, "content": { "mod": "peek", "props": { "terminal": address } } }),
+            json!({ "type": "block", "content": { "terminal": address } }),
+        ];
+        // The middle block is a live terminal. Mount the mode bar below it
+        // without creating a second key handler or covering terminal rows.
+        if mods::whistle_owner().is_some()
+            && let Some(bar) = self.chrome.find("whistle-bar").filter(|bar| !bar.hidden)
+            && let Some(Content::Mod { name, .. }) = bar.content()
+            && name == "nix-whistle-ui"
+        {
+            children.push(json!({
+                "type": "block", "size": bar.size, "resizable": false,
+                "content": { "mod": name, "props": { "part": "peek" } }
+            }));
+        }
+        self.open_overlay(
+            "terminal-peek".into(),
+            json!({
+                "kind": "dialog", "width": 0.8, "height": 0.8,
+                "layout": { "type": "column", "children": children }
+            }),
+            window,
+            cx,
+        );
     }
 
     /// The managed anchor is the only copy that can gate the window's terminals.
@@ -7165,9 +6642,9 @@ impl AppWindow {
         } else {
             Value::Null
         };
-        let (result, runs) = mods::whistle_input(id, navigation, || dispatch(window, cx));
-        for (name, args) in runs {
-            self.run(&name, args, window, cx);
+        let (result, effects) = mods::whistle_input(id, navigation, || dispatch(window, cx));
+        for effect in effects {
+            self.handle(effect, window, cx);
         }
         if normal != mods::whistle_normal() {
             window.refresh();
@@ -7218,11 +6695,6 @@ impl AppWindow {
                 .detach();
             return;
         }
-        if id == "core-update-error" {
-            self.core_update_error_dismissed = crate::update::core().error;
-            cx.notify();
-            return;
-        }
         if let Some(k) = self
             .overlays
             .iter()
@@ -7269,7 +6741,7 @@ impl AppWindow {
         }
     }
 
-    /// The escape hatch: set the files aside and go back to the default screen.
+    /// An explicit app.reset preserves a backup of the workspace and key file.
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
@@ -7278,7 +6750,7 @@ impl AppWindow {
             }
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
-        tracing::warn!("escape hatch: {layout} and keys.json set aside as *.reset-<time>");
+        tracing::warn!("app.reset saved {layout} and keys.json as *.reset-<time>");
         self.watched.keys = None;
         install_layouts();
         self.drop_layout_copies(window, cx);
@@ -7434,30 +6906,12 @@ impl AppWindow {
 
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_documents(false, window, cx);
-        let ready = Self::update_label();
-        if ready != self.update_ready {
-            self.update_ready = ready;
-            cx.notify();
-        }
-        // The settings screen shows versions and progress: redraw mods when they move.
-        let status = crate::update::status().to_string();
-        if status != self.update_status {
-            reconcile_core_update_error(
-                &mut self.core_update_error_dismissed,
-                &crate::update::core(),
-            );
-            self.update_status = status;
-            self.refresh_mods(cx);
-        }
         if let Some(r) = &self.runtime {
             crate::bench::note_mods(&r.read_metrics());
         }
         // With file events the disk is only checked now and then, in case one
         // was missed.
         self.polls += 1;
-        if self.polls.is_multiple_of(25) {
-            self.observe();
-        }
         if self.file_events.is_none() || self.polls.is_multiple_of(25) {
             self.reload_config(window, cx);
             self.check_layout_file(window, cx);
@@ -7488,11 +6942,6 @@ impl AppWindow {
                 self.refresh_snapshot_mods(cx);
             }
         }
-        let dark = is_dark(window.appearance());
-        if dark != self.system_dark {
-            self.system_dark = dark;
-            self.apply_look(window, cx);
-        }
     }
 
     /// Files people or agents edited: apply what they change.
@@ -7514,25 +6963,13 @@ impl AppWindow {
         if changed.iter().any(|p| {
             matches!(
                 top(p).as_str(),
-                "settings.json" | "keys.json" | "programs.json" | "themes"
+                "settings.json" | "keys.json" | "programs.json"
             )
         }) {
             self.reload_config(window, cx);
         }
-        // The theme showing may be the file that changed.
-        if changed.iter().any(|p| top(p) == "themes") {
-            self.apply_look(window, cx);
-        }
         if changed.iter().any(|p| top(p) == "layouts") {
             self.check_layout_file(window, cx);
-        }
-        // The View menu lists the layouts (not their saved clicks in layouts/.state).
-        #[cfg(target_os = "macos")]
-        if changed
-            .iter()
-            .any(|p| p.parent() == Some(std::path::Path::new("layouts")))
-        {
-            crate::macos::refresh_menus(cx);
         }
         let changed_mods: BTreeSet<String> = changed
             .iter()
@@ -8892,10 +8329,12 @@ impl AppWindow {
             let body = div()
                 .id(SharedString::from(format!("ov-{}", o.id)))
                 .track_focus(&o.focus)
-                // Esc stays with terminals (agents use it to interrupt) and windows.
-                .when(o.layout.is_none() && o.kind.modal_keys(), |d| {
-                    d.key_context("Overlay")
-                })
+                // In TYPE, Esc must reach the program inside a terminal peek.
+                .when(
+                    (o.layout.is_none() && o.kind.modal_keys())
+                        || (o.id == "terminal-peek" && mods::whistle_normal()),
+                    |d| d.key_context("Overlay"),
+                )
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| {
                     if o.fit { d.max_h(h) } else { d.h(h) }
@@ -8987,63 +8426,6 @@ impl AppWindow {
                 }
             }
         }
-        let core = crate::update::core();
-        let update_error = core
-            .error
-            .filter(|error| {
-                core.managed.is_none() && self.core_update_error_dismissed.as_ref() != Some(error)
-            })
-            .map(|error| {
-                div()
-                    .flex_none()
-                    .max_w(settings::z(540.0))
-                    .p(settings::z(12.0))
-                    .rounded_lg()
-                    .bg(c("popover"))
-                    .border_1()
-                    .border_color(c("border"))
-                    .text_size(settings::z(13.0))
-                    .text_color(c("foreground"))
-                    .occlude()
-                    .flex()
-                    .items_center()
-                    .gap(settings::z(8.0))
-                    .child(
-                        div()
-                            .id("core-update-error")
-                            .flex_1()
-                            .min_w_0()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.run("app.settings", json!({ "section": "updates" }), w, cx)
-                            }))
-                            .child(format!("herdr-core update failed: {error} · Open Updates")),
-                    )
-                    .child(
-                        div()
-                            .id("core-update-error-dismiss")
-                            .size(settings::z(24.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .text_color(c("dim"))
-                            .hover(|s| s.bg(c("raised")).text_color(c("foreground")))
-                            .child("×")
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.close_overlay("core-update-error", w, cx)
-                            })),
-                    )
-            });
-        let (update_error_slot, update_error) = update_error
-            .map(|body| OverlaySlot::new(body, None))
-            .unzip();
-        let (update_pill_slot, update_pill) = self
-            .render_update_pill(cx)
-            .map(|body| OverlaySlot::new(body, None))
-            .unzip();
         // The padding gives the cards' shadows room while keeping their positions.
         let shadow = px(16.0);
         windows.push(
@@ -9056,7 +8438,6 @@ impl AppWindow {
                 .flex_col()
                 .items_end()
                 .gap(gap)
-                .children(update_error_slot)
                 .when(!toasts.is_empty(), |layer| {
                     layer.child(
                         div()
@@ -9074,12 +8455,9 @@ impl AppWindow {
                             .children(toasts.into_iter().rev()),
                     )
                 })
-                .children(update_pill_slot)
                 .into_any_element(),
         );
         windows.extend(overlays);
-        windows.extend(update_error);
-        windows.extend(update_pill);
         windows
     }
 }
@@ -9190,119 +8568,6 @@ impl Element for OverlaySlot {
         _: &mut Window,
         _: &mut App,
     ) {
-    }
-}
-
-const UPDATE_PILL_HEIGHT: f32 = 34.0;
-
-impl AppWindow {
-    /// "Herdr 0.2.0 is ready · Restart": the frame's, so no layout or mod can hide it.
-    /// What's waiting, in words: the pill shows it until clicked or dismissed.
-    fn update_label() -> Option<String> {
-        let core = crate::update::core();
-        let core = core
-            .ready
-            .filter(|_| !core.updating && core.managed.is_none());
-        let ready = crate::update::ready();
-        let available = crate::update::available_for_notification();
-        match (ready, available, core) {
-            (Some(a), _, Some(c)) => {
-                Some(format!("Herdr {a} is ready · herdr-core {c} is available"))
-            }
-            (Some(a), _, None) => Some(format!("Herdr {a} is ready")),
-            (None, Some(a), Some(c)) => Some(format!("Herdr {a} and herdr-core {c} are available")),
-            (None, Some(a), None) => Some(format!("Herdr {a} is available")),
-            (None, None, Some(c)) => Some(format!("herdr-core {c} is available")),
-            (None, None, None) => None,
-        }
-    }
-
-    fn render_update_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let app_version = crate::update::ready();
-        let app_ready = app_version.is_some();
-        let success = self.update_ready.is_none() && self.update_success;
-        let label = self
-            .update_ready
-            .clone()
-            .or_else(|| success.then(|| format!("Updated to {}", env!("CARGO_PKG_VERSION"))))?;
-        let dismissal = app_version
-            .map(|v| format!("app:{v}"))
-            .unwrap_or_else(|| label.clone());
-        if self.update_dismissed.as_ref() == Some(&dismissal) {
-            return None;
-        }
-        let pill = div()
-            .flex_none()
-            .h(settings::z(UPDATE_PILL_HEIGHT))
-            .pl(settings::z(14.0))
-            .pr(settings::z(6.0))
-            .flex()
-            .items_center()
-            .gap(settings::z(10.0))
-            .bg(c("popover"))
-            .border_1()
-            .border_color(c("border"))
-            .rounded_full()
-            .shadow_lg()
-            .occlude()
-            .text_size(settings::z(13.0))
-            .child(div().text_color(c("foreground")).child(label.clone()))
-            .when(app_ready, |pill| {
-                pill.child(
-                    div()
-                        .id("update-restart")
-                        .h(settings::z(24.0))
-                        .px(settings::z(10.0))
-                        .flex()
-                        .items_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .bg(c("accent"))
-                        .text_color(c("accent_foreground"))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .hover(|s| s.opacity(0.9))
-                        .child("Restart")
-                        .on_click(
-                            cx.listener(|this, _, w, cx| this.run("app.update", json!({}), w, cx)),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .id("update-notes")
-                    .px(settings::z(6.0))
-                    .cursor_pointer()
-                    .text_color(c("accent"))
-                    .child(if app_ready || success {
-                        "What changed"
-                    } else {
-                        "Open Updates"
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if success {
-                            this.update_success = false;
-                        }
-                        this.run("app.settings", json!({ "section": "updates" }), w, cx);
-                    })),
-            )
-            .child(
-                div()
-                    .id("update-dismiss")
-                    .size(settings::z(24.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_color(c("dim"))
-                    .hover(|s| s.bg(c("raised")).text_color(c("foreground")))
-                    .child("×")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.update_dismissed = Some(dismissal.clone());
-                        cx.notify();
-                    })),
-            );
-        Some(pill.into_any_element())
     }
 }
 
@@ -10282,17 +9547,6 @@ fn changed_asset_paths(
     paths.into_iter().collect()
 }
 
-fn reconcile_core_update_error(dismissed: &mut Option<String>, core: &crate::update::CoreInfo) {
-    if core
-        .error
-        .as_ref()
-        .is_some_and(|error| dismissed.as_ref() != Some(error))
-        || (!core.updating && core.error.is_none())
-    {
-        *dismissed = None;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -10391,31 +9645,6 @@ mod tests {
                 "new/t3", "old/t1", "old/t2", "old/t3", "old/t4", "old/t5", "old/t6"
             ]
         );
-    }
-
-    #[test]
-    fn core_error_dismissal_survives_failed_retries_but_resets_after_recovery() {
-        let mut dismissed = Some("connection closed".to_owned());
-        let mut core = crate::update::CoreInfo {
-            updating: true,
-            ..Default::default()
-        };
-        super::reconcile_core_update_error(&mut dismissed, &core);
-        assert!(dismissed.is_some());
-        core.updating = false;
-        core.error = Some("connection closed".into());
-        super::reconcile_core_update_error(&mut dismissed, &core);
-        assert_eq!(dismissed, core.error);
-        core.error = None;
-        super::reconcile_core_update_error(&mut dismissed, &core);
-        assert!(dismissed.is_none());
-        core.error = Some("connection closed".into());
-        super::reconcile_core_update_error(&mut dismissed, &core);
-        assert_ne!(dismissed, core.error);
-        dismissed = core.error.clone();
-        core.error = Some("checksum mismatch".into());
-        super::reconcile_core_update_error(&mut dismissed, &core);
-        assert!(dismissed.is_none());
     }
 
     #[test]
@@ -11586,12 +10815,33 @@ mod tests {
                 crate::hc::offline(),
                 requests,
                 Some(crate::files::FileEvents::for_test(home.clone())),
+                "test",
                 window,
                 cx,
             )
         });
         assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
         (view, cx)
+    }
+
+    // Reload hand-authored test fixtures without exposing a layout switch
+    // through the app or running arbitrary mods from a retired layout.
+    fn show_fixture(
+        this: &mut super::AppWindow,
+        name: &str,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<super::AppWindow>,
+    ) {
+        this.save();
+        if this.layout_name != name {
+            this.drop_layout_copies(window, cx);
+        }
+        this.load_layout(name);
+        this.apply_look(window, cx);
+        this.focused_pane = None;
+        this.agent_focused = None;
+        this.sync(window, cx);
+        this.open_kept_windows(window, cx);
     }
 
     #[test]
@@ -11642,7 +10892,7 @@ mod tests {
                 this.written_state.clear();
                 this.watched.settings = None;
                 crate::mods::set_shared("layout".into(), json!("main"));
-                assert!(this.load_initial_layout(window, cx).is_none());
+                this.load_initial_layout(window, cx);
                 assert_eq!(
                     this.shown_chrome().find("sidebar").unwrap().size,
                     Some(super::Span::Px { px: 44.0 })
@@ -11667,7 +10917,7 @@ mod tests {
         std::fs::create_dir_all(crate::mods::app_dir()).unwrap();
         std::fs::write(
             crate::settings::path(),
-            r#"{"layouts":{"test":{"compact":true}}}"#,
+            r#"{"layouts":{"test":{"compact":true}},"telemetry":true,"updates":"auto","appearance":"light","theme":"paper"}"#,
         )
         .unwrap();
         std::fs::write(
@@ -11682,13 +10932,18 @@ mod tests {
         });
         let probe = r#"
 import { View } from "gpui-kit";
-import { keys, layoutOptions, machines, setShared } from "herdr";
+import { keys, layoutOptions, machines, setShared, themes, telemetry, feedbackPreview, updates } from "herdr";
 export default class Probe extends View {
   init() {
+    const status = updates();
     setShared("init.inputs", {
       compact: layoutOptions().compact,
       shortcut: keys().find(binding => binding.keys === "ctrl-shift-f8")?.action,
       local: machines().some(machine => machine.name === null),
+      themes: themes().map(({name, light}) => [name, light]),
+      telemetry: telemetry(),
+      feedback: feedbackPreview("fixture", "", 0),
+      updates: [status.app.version, status.mode, status.checks, status.checking],
     });
   }
   render() { return null; }
@@ -11699,119 +10954,13 @@ export default class Probe extends View {
         assert_eq!(
             crate::mods::shared("init.inputs"),
             Some(json!({
-                "compact": true, "shortcut": "app.settings", "local": true
+                "compact": true, "shortcut": "app.settings", "local": true,
+                "themes": [["graphite", false]],
+                "telemetry": null,
+                "feedback": {"available": false, "body": null},
+                "updates": [env!("CARGO_PKG_VERSION"), "off", false, false]
             }))
         );
-    }
-
-    #[test]
-    fn cloning_copies_choices_or_keeps_a_broken_settings_file() {
-        use serde_json::{Value, json};
-        let home =
-            crate::test_tmp().join(format!("herdr-layout-option-clone-{}", std::process::id()));
-        let dir = home.join("layouts");
-        let path = home.join("settings.json");
-        std::fs::create_dir_all(dir.join(".state")).unwrap();
-        std::fs::write(dir.join("source.json"), r#"{"type":"row","children":[]}"#).unwrap();
-        std::fs::write(dir.join(".state/source.json"), "{}").unwrap();
-
-        assert!(
-            super::clone_layout(&home, "source", "missing")
-                .unwrap()
-                .is_none()
-        );
-        assert!(!path.exists());
-        for (name, broken) in [
-            ("broken", "{"),
-            ("wrong_type", r#"{"zoom":"bad"}"#),
-            ("array", "[]"),
-        ] {
-            std::fs::write(&path, broken).unwrap();
-            assert_eq!(
-                super::clone_layout(&home, "source", name)
-                    .unwrap()
-                    .unwrap()
-                    .has_choices,
-                None
-            );
-            assert!(dir.join(format!("{name}.json")).exists());
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
-        }
-
-        let dormant = r#"{"layouts":{"reused":{"compact":true}},"extra":"keep"}"#;
-        std::fs::write(&path, dormant).unwrap();
-        std::fs::write(dir.join(".state/reused.json"), "dormant clicks").unwrap();
-        let error = super::clone_layout(&home, "source", "reused").unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
-        assert!(!dir.join("reused.json").exists());
-        assert_eq!(
-            std::fs::read_to_string(dir.join(".state/reused.json")).unwrap(),
-            "dormant clicks"
-        );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), dormant);
-
-        let reserved = json!({"layouts":{"source-copy":{"compact":true},"matching":{"compact":true},"source":{"compact":true}}});
-        std::fs::write(&path, reserved.to_string()).unwrap();
-        std::fs::write(dir.join("source-copy-2.json"), "{}").unwrap();
-        assert_eq!(
-            super::clone_destination(&home, "source", None, &Value::Null).unwrap(),
-            "source-copy-3"
-        );
-        assert_eq!(
-            super::clone_destination(&home, "source", Some("matching".into()), &Value::Null)
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::AlreadyExists
-        );
-        assert_eq!(
-            super::clone_layout(&home, "source", "matching")
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::AlreadyExists
-        );
-        std::fs::write(&path, "{").unwrap();
-        let cached = &reserved["layouts"];
-        assert_eq!(
-            super::clone_destination(&home, "source", None, cached).unwrap(),
-            "source-copy-3"
-        );
-        assert_eq!(
-            super::clone_destination(&home, "source", Some("matching".into()), cached)
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::AlreadyExists
-        );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
-
-        let raw = json!({"layouts":{"source":{"compact":true,"retired":1},"reused":{"compact":true}},"extra":"keep"});
-        std::fs::write(&path, raw.to_string()).unwrap();
-        assert!(
-            super::clone_layout(&home, "source", "fresh")
-                .unwrap()
-                .is_none()
-        );
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(saved["extra"], raw["extra"]);
-        assert_eq!(saved["layouts"]["reused"], raw["layouts"]["reused"]);
-        assert_eq!(saved["layouts"]["fresh"], raw["layouts"]["source"]);
-
-        let too_large = json!({"layouts":{"source":{"retired":"x".repeat(crate::mod_files::LIMIT as usize * 3 / 4)}}}).to_string();
-        std::fs::write(&path, &too_large).unwrap();
-        assert_eq!(
-            super::clone_layout(&home, "source", "default-options")
-                .unwrap()
-                .unwrap()
-                .has_choices,
-            Some(true)
-        );
-        assert!(dir.join("default-options.json").exists());
-        assert_eq!(
-            std::fs::read_to_string(dir.join(".state/default-options.json")).unwrap(),
-            "{}"
-        );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), too_large);
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -11948,7 +11097,7 @@ export default class Probe extends View {
         let path = super::layout_path("alternate");
         std::fs::write(&path, alternate.to_string()).unwrap();
         view.update_in(cx, |this, window, cx| {
-            this.switch_layout(Some("alternate"), window, cx)
+            show_fixture(this, "alternate", window, cx)
         });
         cx.run_until_parked();
         assert_eq!(
@@ -11989,10 +11138,9 @@ export default class Probe extends View {
         const command = await nextCommand();
         const tree = layout();
         setShared("roundtrip.input", tree);
-        if (command === "background") tree.background = "accent";
+        if (command === "resize") tree.children[2].size = {px: 300};
         if (command === "hide-detail") tree.children[2].children[0].hidden = true;
         if (command === "remove-pane") {
-          run("app.zoom_in");
           delete tree.children[0].content.pane;
           delete tree.options.gap;
         }
@@ -12091,7 +11239,7 @@ export default class Probe extends View {
         for name in ["test", "main"] {
             for gap in ["off", "4", "6"] {
                 for meter in [false, true] {
-                    for command in ["unchanged", "background", "hide-detail"] {
+                    for command in ["unchanged", "resize", "hide-detail"] {
                         seed(cx, name, false, gap, meter);
                         send(cx, command);
                         let expected = persisted(name);
@@ -12125,59 +11273,36 @@ export default class Probe extends View {
                             };
                             assert_eq!(hidden, true);
                         }
-                        if command == "background" {
-                            let background = if name == "test" {
-                                &file["background"]
+                        if command == "resize" {
+                            let width = if name == "test" {
+                                &file["children"][2]["size"]["px"]
                             } else {
-                                &clicks["nodes"]["root"]["background"]
+                                &clicks["nodes"]["panel"]["size"]["px"]
                             };
-                            assert_eq!(background, "accent");
+                            assert_eq!(width.as_f64(), Some(300.0));
                         }
                     }
                 }
             }
         }
 
-        // A queued edit can remove a pane and its binding without saving the
-        // selected option's width, even if settings change first.
+        // A file-based preference change before an edit must not persist the
+        // old selected width when removing a pane and its binding.
         seed(cx, "test", true, "4", true);
         std::fs::write(
             crate::settings::path(),
             r#"{"layouts":{"test":{"gap":"off"}}}"#,
         )
         .unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.watched.settings = None;
+            this.reload_config(window, cx);
+        });
         send(cx, "remove-pane");
         let (file, clicks) = persisted("test");
         assert_eq!(file["children"][0]["content"]["pane"], Value::Null);
         assert_eq!(file["children"][0]["size"]["px"], 160);
         assert!(clicks.is_null());
-
-        seed(cx, "test", true, "6", true);
-        std::fs::write(
-            crate::settings::path(),
-            r#"{"layouts":{"test":{"gap":"6","meter":true}}}"#,
-        )
-        .unwrap();
-        view.update_in(cx, |this, window, cx| {
-            this.run(
-                "layout.clone",
-                json!({"name":"test","as":"copy"}),
-                window,
-                cx,
-            )
-        });
-        let (file, clicks) = persisted("copy");
-        assert_eq!(file["children"], source["children"]);
-        assert_eq!(clicks["nodes"]["meter"]["hidden"], false);
-        assert_eq!(clicks["nodes"]["meter"]["size"]["px"], 180.0);
-        view.update(cx, |this, _| {
-            assert_eq!(this.layout_name, "copy");
-            assert_eq!(
-                serde_json::to_value(this.shown_chrome()).unwrap()["children"][0]["content"]["pane"]
-                    ["gap"],
-                6.0
-            );
-        });
 
         seed(cx, "main", true, "6", true);
         view.update_in(cx, |this, window, cx| {
@@ -12253,10 +11378,7 @@ export default class Probe extends View {
         select(cx, true);
         view.update(cx, |this, _| {
             let p = this.option_projection.as_ref().unwrap();
-            assert_eq!(
-                p.unavailable["owner"]["blocked"]["on"],
-                json!(["optional-float"])
-            );
+            assert!(p.tree.find("owner").unwrap().hidden);
             assert!(!this.copies.contains_key(&slot));
         });
         select(cx, false);
@@ -12298,10 +11420,11 @@ export default class Probe extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "read") setShared("probe.options", [this.initial, this.latest]);
+        if (command === "keys") setShared("probe.keys", Object.keys(layout().options));
         if (command === "round-trip") {
           const shown = layout();
           setShared("probe.keys", Object.keys(shown.options));
-          shown.background = "accent";
+          shown.size = {px: 300};
           run("layout.set", {layout: shown});
         }
       }
@@ -12331,66 +11454,17 @@ export default class Probe extends View {
             crate::mods::shared("probe.options").unwrap()
         };
         assert_eq!(read(cx), serde_json::json!([false, false]));
-        let frame = crate::mods::app_dir().join("frame/settings");
-        std::fs::rename(frame.join("main.js"), frame.join("settings.js")).unwrap();
-        std::fs::write(
-            frame.join("main.js"),
-            r#"
-import Settings from "./settings.js";
-export default class TestSettings extends Settings {
-  async load() {}
-  loadPreviews(names) { this.previewsOf = names.join("\\n"); }
-}
-"#,
-        )
-        .unwrap();
-        cx.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.run("app.settings", serde_json::json!({}), window, cx);
-            })
-        });
-        let settings_tree = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                view.read(cx).copies["overlay:settings"]
-                    .root
-                    .as_ref()
-                    .unwrap()
-                    .read(cx)
-                    .content()
-                    .clone()
-                    .downcast::<herdr_shell::ScriptView>()
-                    .unwrap()
-                    .read(cx)
-                    .snapshot()
-                    .unwrap()
-                    .debug_tree()
-            })
-        };
-        let selection = |cx: &mut gpui::VisualTestContext| {
-            settings_tree(cx)
-                .lines()
-                .find(|line| line.contains("st-opt-compact"))
-                .unwrap()
-                .contains(".justify_end")
-        };
-        let settings_order = |cx: &mut gpui::VisualTestContext| {
-            let tree = settings_tree(cx);
-            assert!(!tree.contains("Future control"));
-            tree.find("First written").unwrap() < tree.find("Second written").unwrap()
-        };
-        assert!(settings_order(cx));
-        assert!(!selection(cx));
+        // A personal mod can still read its declared options. The workspace
+        // has no Look page or global zoom commands to drive this reload.
         let path = crate::settings::path();
-        let text = r#"{"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
+        let text = r#"{"zoom":1.1,"layouts":{"test":{"compact":true,"unused":"preserved"}}}"#;
         std::fs::write(&path, text).unwrap();
-        cx.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.run("app.zoom_in", serde_json::json!({}), window, cx);
-            })
+        view.update_in(cx, |this, window, cx| {
+            this.watched.settings = None;
+            this.reload_config(window, cx);
+            assert!((this.person.zoom - 1.1).abs() < 1e-5);
         });
         assert_eq!(read(cx), serde_json::json!([false, true]));
-        assert!(selection(cx));
         assert_eq!(
             view.update(cx, |this, _| serde_json::to_value(this.shown_chrome())
                 .unwrap())["padding"],
@@ -12417,13 +11491,12 @@ export default class TestSettings extends Settings {
                 crate::mods::shared("probe.keys").unwrap(),
                 serde_json::json!(["compact", "zebra", "future", "apple"])
             );
-            assert!(settings_order(cx));
         };
         round_trip(cx);
         let path = super::layout_path("test");
         let mut written: Value =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(written["background"], "accent");
+        assert_eq!(written["size"]["px"], 300);
         assert!(written.get("padding").is_none());
         assert_eq!(
             view.update(cx, |this, _| serde_json::to_value(this.shown_chrome())
@@ -12441,14 +11514,20 @@ export default class TestSettings extends Settings {
         options.insert("zebra".into(), zebra);
         std::fs::write(&path, written.to_string()).unwrap();
         cx.update(|window, cx| view.update(cx, |this, cx| this.check_layout_file(window, cx)));
-        assert!(!settings_order(cx));
+        cx.run_until_parked();
+        assert!(crate::mods::send_command("probe", "keys"));
+        cx.run_until_parked();
+        assert_eq!(
+            crate::mods::shared("probe.keys").unwrap(),
+            serde_json::json!(["compact", "future", "apple", "zebra"])
+        );
 
         let shipped = super::layout_path("main");
         let shipped_text = source.replace(r#""default":false,"set""#, r#""default":true,"set""#);
         std::fs::write(&shipped, &shipped_text).unwrap();
         cx.update(|window, cx| {
             view.update(cx, |this, cx| {
-                this.switch_layout(Some("main"), window, cx);
+                show_fixture(this, "main", window, cx);
                 assert_eq!(
                     serde_json::to_value(this.shown_chrome()).unwrap()["padding"],
                     6.0
@@ -12457,8 +11536,9 @@ export default class TestSettings extends Settings {
         });
         round_trip(cx);
         assert_eq!(
-            view.update(cx, |this, _| serde_json::to_value(&this.chrome).unwrap())["background"],
-            "accent"
+            view.update(cx, |this, _| serde_json::to_value(&this.chrome).unwrap())["size"]["px"]
+                .as_f64(),
+            Some(300.0)
         );
         assert_eq!(std::fs::read_to_string(shipped).unwrap(), shipped_text);
 
@@ -12468,9 +11548,7 @@ export default class TestSettings extends Settings {
         )
         .unwrap();
         cx.update(|window, cx| {
-            view.update(cx, |this, cx| {
-                this.switch_layout(Some("no-options"), window, cx)
-            })
+            view.update(cx, |this, cx| show_fixture(this, "no-options", window, cx))
         });
         assert_eq!(read(cx), serde_json::json!([null, null]));
     }
@@ -12878,7 +11956,7 @@ export default class TestSettings extends Settings {
         cx.update(|window, cx| {
             view.update(cx, |this, cx| {
                 this.sync_folders(window, cx);
-                this.switch_layout(Some("bad-a"), window, cx);
+                show_fixture(this, "bad-a", window, cx);
             })
         });
         cx.run_until_parked();
@@ -12906,7 +11984,7 @@ export default class TestSettings extends Settings {
             }
             cx.update(|window, cx| {
                 view.update(cx, |this, cx| {
-                    this.switch_layout(Some(layout), window, cx);
+                    show_fixture(this, layout, window, cx);
                     this.files_changed(vec!["layouts/.state/bad-a.json".into()], window, cx);
                     this.files_changed(vec!["mods/heavy".into()], window, cx);
                 })
@@ -15529,17 +14607,12 @@ export default class Probe extends View {
                 assert!(this.terms[expected].focus.is_focused(window));
             });
         }
-        // Linux users can still bind direct pane navigation in keys.json.
-        #[cfg(target_os = "linux")]
+        // A user can opt into direct pane navigation on any platform.
         cx.update(|_, app| {
             let keys = r#"{"global":{"alt-h":"pane.go:left","alt-l":"pane.go:right"}}"#;
             app.bind_keys(crate::keys::parse(keys, app).unwrap());
         });
-        let (left, right) = if cfg!(target_os = "macos") {
-            ("cmd-alt-left", "cmd-alt-right")
-        } else {
-            ("alt-h", "alt-l")
-        };
+        let (left, right) = ("alt-h", "alt-l");
         cx.simulate_keystrokes(left);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         view.update_in(cx, |this, window, cx| {
@@ -16398,12 +15471,12 @@ export default class Probe extends View { render() { return div().child("probe")
                 .iter()
                 .any(|n| matches!(n.content(), Some(super::Content::Context { .. })))
         );
-        let terminals = super::default_layout("terminals");
-        assert!(terminals.find("tabs").is_some());
-        assert!(matches!(
-            terminals.find("main").and_then(|n| n.content()),
-            Some(super::Content::Context { .. })
-        ));
+        assert_eq!(super::shipped_layouts(), ["main"]);
+        assert!(main.find("files").is_none());
+        assert!(main.find("changes").is_none());
+        assert!(main.find("prs").is_some());
+        assert!(main.find("automations").is_some());
+        assert!(main.find("tasks").is_some());
     }
 
     #[test]

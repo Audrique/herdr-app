@@ -22,7 +22,7 @@ test_reopen() {
   await ended "$split"
   await ended "$(jq -er .terminal <<<"$second")"
   await status '.space == null'
-  key ctrl+shift+z
+  action app.history >/dev/null
   opened frame-history
   key Tab
   shot closed-session
@@ -116,7 +116,7 @@ test_reopen() {
   await status ".agent == \"$agent\""
   await shared_state '."nix-whistle.agent-rows" == true'
   key a
-  await shared_state '.whistle.field == "agents"'
+  await shared_state ".whistle.field == \"agents\" and .\"nix-whistle.selected-agent\" == \"$agent\""
   key x
   opened confirm
   key Return

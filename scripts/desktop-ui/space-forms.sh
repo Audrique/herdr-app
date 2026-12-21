@@ -4,9 +4,11 @@
 # Verify the title, both horizontal edges of the focused control, and the mode
 # strip in the same frame. A selected index alone doesn't mean it's on screen.
 form_shot() {
-  sleep .2 # scroll_to_item runs after layout, on the next frame.
+  await painted_form "$@" || { cat "$root/form-error" >&2; return 1; }
+}
+painted_form() {
   shot "$1"
-  python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" <<'PY'
+  python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" 2>"$root/form-error" <<'PY'
 import json, subprocess, sys
 
 path, colors, mode, control = sys.argv[1:]
@@ -27,6 +29,9 @@ assert all(row(y).count(ink) > 480 for y in (h-top-21, h-top-4)), (path, "missin
 x, span = {"field": (125, 380), "left": (125, 160), "right": (345, 160), "save": (505, 20)}[control]
 edges = [y for y in range(top+40, h-top-24) if row(y, x, span) == ink * span]
 assert len(edges) == 4 and 30 <= edges[-1] - edges[0] <= 40, (path, control, edges)
+if control == "save":
+    # A full-width menu choice can span the button's x range as well.
+    assert edges[0] >= h-top-78 and row(edges[0], 125, 380) != ink * 380, (path, edges)
 if control in ("left", "right"):
     # The *other* radio must still be filled (lighter selected background).
     y = (edges[0] + edges[-1]) // 2
@@ -40,12 +45,12 @@ test_space_forms() {
   opened frame-welcome
   resize 780 390
   shot welcome-short
-  click 665 352 # Next
+  click 665 330 # Next, above the mode bar.
   sleep .2
   shot welcome-next
   # Page indicator advances from the first dot to the second.
-  [[ $(magick "$evidence/welcome-short.png" -format '%[pixel:p{87,353}]' info:) != \
-     "$(magick "$evidence/welcome-next.png" -format '%[pixel:p{87,353}]' info:)" ]]
+  [[ $(magick "$evidence/welcome-short.png" -format '%[pixel:p{87,331}]' info:) != \
+     "$(magick "$evidence/welcome-next.png" -format '%[pixel:p{87,331}]' info:)" ]]
   key Escape
   closed
 

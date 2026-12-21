@@ -2,7 +2,13 @@
 
 ## Shipped Defaults
 
-Edit the built-in [defaults](../defaults/), not installed copies. On startup:
+Use [TypeScript](../DEVELOPMENT.md#typescript-frontend) for shipped views and helpers.
+Edit `main.ts`, `link.ts` or the corresponding module in [defaults](../defaults/).
+Keep runtime imports local with `.js` extensions and use `import type` for
+types outside that directory. Run `just typecheck` and `just build-frontend`.
+The native build embeds JavaScript, and personal mods can still use it directly.
+
+On startup:
 
 - Herdr replaces shipped [mods](../defaults/mods/) and [layouts](../defaults/layouts/),
   moving edited versions to personal copies. Layout clicks are stored separately.

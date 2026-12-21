@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const data = readFileSync("live.jpg").toString("base64");
+const unavailableOnce = new Set(["Page.captureScreenshot", "Page.getNavigationHistory"]);
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -29,6 +30,21 @@ const server = Bun.serve({
       } else if (sessionId !== "new-tab" || !/^(Page|Input|Emulation)\./.test(method)) {
         writeFileSync("unexpected-command", method);
         socket.close();
+      } else if (unavailableOnce.delete(method)) {
+        const error = { code: -32000, message: "Not attached to an active page" };
+        socket.send(JSON.stringify({ id, error }));
+        if (method === "Page.captureScreenshot") event("Page.loadEventFired", {});
+      } else if (method === "Page.getNavigationHistory") {
+        reply({
+          currentIndex: 1,
+          entries: [
+            { id: 1, url: "https://site.test/start" },
+            { id: 2, url: "https://site.test/inbox" },
+          ],
+        });
+      } else if (method === "Page.navigateToHistoryEntry") {
+        if (params.entryId === 1) writeFileSync("went-back", "1", { flag: "wx" });
+        reply();
       } else {
         reply(method === "Page.captureScreenshot" ? { data } : {});
         if (method === "Page.navigate" && params.url === "https://site.test") {

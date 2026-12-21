@@ -1,0 +1,125 @@
+export interface Pull {
+  number: number;
+  title: string;
+  author?: { login: string };
+  isDraft: boolean;
+  headRefName: string;
+  baseRefName: string;
+  headRepository?: { nameWithOwner?: string };
+  url: string;
+}
+
+export interface Detail extends Pull {
+  updatedAt?: string;
+  stack?: GitHubStack | null;
+  state: string;
+  body?: string;
+  headRefOid: string;
+  baseRefOid: string;
+  changedFiles: number;
+  additions: number;
+  deletions: number;
+}
+export interface FileChange {
+  filename: string;
+  previous_filename?: string;
+  status: string;
+  patch?: string;
+  additions: number;
+  deletions: number;
+}
+export interface Comment {
+  id: number;
+  in_reply_to_id?: number;
+  commit_id?: string;
+  side?: string;
+  user?: { login: string };
+  created_at: string;
+  path?: string;
+  line?: number;
+  body: string;
+}
+export interface Anchor {
+  head: string;
+  base: string;
+  path: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+}
+export interface Draft {
+  id: string;
+  body: string;
+  anchor?: Anchor | null;
+}
+export interface Tracking {
+  reason?: "Branch" | "Reported" | "Pinned" | "Hidden";
+  drafts?: Draft[];
+}
+
+export interface GitHubStack {
+  number: number;
+  size: number;
+  position: number;
+  base: { ref: string };
+}
+export interface Layer {
+  pr: Detail;
+  position: number;
+}
+export interface Stack {
+  key: string;
+  number: number | null;
+  size: number;
+  base: string;
+  layers: (Layer & { above: boolean; below: boolean })[];
+}
+export interface Check {
+  name?: string;
+  context?: string;
+  conclusion?: string;
+  state?: string;
+  status?: string;
+}
+export interface Activity {
+  number: number;
+  url: string;
+  headRefOid: string;
+  baseRefOid: string;
+  reviewDecision?: string;
+  reviews?: { author?: { login?: string }; state: string; body?: string }[];
+  statusCheckRollup?: Check[];
+}
+export interface PullRow {
+  count?: number;
+  id?: string;
+  title?: string;
+  subtitle?: string | null;
+  tag?: string | null;
+  action?: ((cx: import("gpui-kit").Context) => void) | null;
+  text?: string;
+  heading?: string;
+  pr?: Detail;
+  number?: number;
+  file?: FileChange;
+  status?: "Passed" | "Skipped" | "Failed" | "Pending";
+  compact?: boolean;
+  mono?: string;
+  summary?: string;
+  reply?: boolean;
+  author?: string;
+  code?: string;
+  anchor?: Anchor;
+  line?: Anchor;
+  threads?: Comment[][];
+  additions?: number;
+  deletions?: number;
+  oldLine?: number | null;
+  newLine?: number | null;
+  tabs?: boolean;
+  banner?: Stack;
+  current?: boolean;
+  position?: number;
+  above?: boolean;
+  below?: boolean;
+  trunk?: string;
+}

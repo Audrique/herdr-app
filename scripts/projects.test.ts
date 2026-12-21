@@ -1,10 +1,11 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { start, step } from "../defaults/addons/nix-whistle/step.js";
+import { start, step } from "../defaults/addons/nix-whistle/step.ts";
 
 // Exercise the exact local modules embedded in each project dialog. Don't run
 // real helpers (in particular, never approve hooks in a developer checkout).
 async function load(file: string, names: string[], host: Record<string, unknown>) {
-  const source = await Bun.file(new URL(`../defaults/shared/${file}.js`, import.meta.url)).text();
+  const source = frontend(`shared/${file}.ts`);
   const body = source.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "");
   return new Function(...Object.keys(host), `${body}\nreturn {${names.join(",")}};`)(...Object.values(host));
 }

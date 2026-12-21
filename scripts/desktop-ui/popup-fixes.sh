@@ -7,18 +7,22 @@ test_popup_fixes() {
   [[ -n ${left:-} ]] || split_fixture
   original=$(app status | jq -er .tab)
   tabs=("$original")
+  # Append in order without moving focus while earlier shells are starting.
+  # The overflow menu under test is the one to the left of the last tab.
   for i in {2..11}; do
-    id=$(action tab.new --name "Tab number $i" --argv '["sleep","300"]' | jq -er .tab)
+    id=$(action tab.new --focus false --name "Tab number $i" --argv '["sleep","300"]' | jq -er .tab)
     tabs+=("$id")
   done
-  active=$(action tab.new --name 'Tab number 12' --argv "$(argv popup 'Popup dismissal target')" | jq -er .tab)
+  active=$(action tab.new --focus false --name 'Tab number 12' --argv "$(argv popup 'Popup dismissal target')" | jq -er .tab)
+  action tab.select --id "$active" >/dev/null
+  app ls | jq -e --arg id "$active" 'any(.spaces[]; (.tabs | length) == 12 and .tabs[-1].id == $id)' >/dev/null
   await test -f "$HOME/popup.input"
   await status ".tab == \"$active\""
   resize 800 520
 
   # Only Synthetic split matches. While folded, j must stay on Earlier;
   # reopening it exposes a selectable tab, not a creation action.
-  key ctrl+shift+k
+  action mod.open --name picker >/dev/null
   opened picker
   text Synthetic
   sleep .25
@@ -41,7 +45,28 @@ test_popup_fixes() {
   await status ".tab == \"$active\""
   key ctrl+space t
   await shared_state '.whistle.field == "tabs"'
-  sleep .3 # Let the strip measure and scroll its last tab into view.
+  # Scrolling to the last tab can take several layout passes. A click at
+  # this position before the overflow counter is drawn selects a tab instead.
+  overflow_ready() {
+    shot overflow-button
+    python3 - "$evidence/overflow-button.png" "$root/outline-colors.json" "$helpers" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[3])
+from dialog_pixels import rows
+
+ink = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+strip = rows(sys.argv[1], "220x36+270+10")
+# The counter has solid padding above and below its label, with the
+# selected tab outlined to its right.
+pad = strip[10][16*3:33*3]
+visible = pad == pad[:3] * 17 and strip[24][16*3:33*3] == pad and pad != strip[4][16*3:33*3]
+sys.exit(not (visible and any(ink * 40 in row[42*3:] for row in strip)))
+PYTHON
+  }
+  await overflow_ready
   click 294 28
   opened sheet-tabs
   sleep .25
@@ -65,26 +90,24 @@ test_popup_fixes() {
   await grep -qx marker "$HOME/popup.input"
 
   # Crop out the underlying tab and pane outlines and the main mode bar.
-  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
+  python3 - "$evidence" "$root/outline-colors.json" "$helpers" <<'PY'
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 root = Path(sys.argv[1])
 colors = json.loads(Path(sys.argv[2]).read_text())
 
 
+sys.path.insert(0, sys.argv[3])
+from dialog_pixels import selection
+
+
 def outline(name, mode="whistle"):
-    crop, span = ("208x310+300+34", 175) if name.startswith("overflow") else ("620x230+90+50", 440)
+    overflow = name.startswith("overflow")
+    crop, span = ("208x355+300+34", 175) if overflow else ("620x438+90+50", 440)
     rgb = bytes.fromhex(colors[mode].lstrip("#"))
-    raw = subprocess.check_output(["magick", str(root / (name + ".png")), "-crop", crop, "-depth", "8", "rgb:-"])
-    stride = int(crop.split("x")[0]) * 3
-    lines = [raw[i:i+stride] for i in range(0, len(raw), stride)]
-    edges = [i for i, line in enumerate(lines) if rgb * span in line]
-    assert len(edges) >= 4 and edges[-1] - edges[0] >= 24, (name, edges)
-    assert sum(line.count(rgb) >= 20 for line in lines[:edges[0]]) >= 12, (name, "missing badge")
-    return edges[0]
+    return selection(root / (name + ".png"), crop, rgb, 208 if overflow else 610, span)
 
 
 earlier = outline("picker-earlier")

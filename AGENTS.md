@@ -10,6 +10,9 @@ that match the task. This file is for contributors, not installed app users.
 
 - Preserve released behavior, mod compatibility and installed user data.
   Discuss breaking changes or removing compatibility code with the maintainer first.
+- [TypeScript is the frontend default](DEVELOPMENT.md#typescript-frontend).
+  Edit bundled `.ts` and `.mts` sources. Run `just typecheck` and
+  `just build-frontend` before the relevant behavior checks.
 - Prefer mods. Before growing the app model, machine layout documents, commands
   or shared mod APIs, answer: Does the app act on it? Can only the app see it?
   Can mods not do it correctly? If all three are no, keep it in mods, even at

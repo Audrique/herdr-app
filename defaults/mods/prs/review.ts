@@ -1,0 +1,215 @@
+import type { Storage } from "gpui-kit";
+import type { SpaceInfo, PaneInfo } from "herdr";
+import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack } from "../../types/pulls.js";
+
+type Confirmed = Detail & { stack: GitHubStack };
+
+import { urlFor } from "./github.js";
+
+// A Desktop session is the machine-qualified space, not a tab, cwd, or
+// saved project. A helper belongs to the nearest placed ancestor only.
+export function reported(
+  space: SpaceInfo,
+  panes: PaneInfo[],
+  terminals: ReturnType<typeof import("herdr").terminals>,
+  repo: string,
+) {
+  const tabs = new Set(space.tabs.map((t) => t.id));
+  const placed = new Map(panes.filter((p) => p.terminal).map((p) => [p.terminal, tabs.has(p.tab)]));
+  const byId = new Map(terminals.map((t) => [t.address, t]));
+  const numbers = new Set<number>();
+  for (const terminal of terminals) {
+    for (const [key, url] of Object.entries(terminal.labels ?? {})) {
+      const match = /^herdr\.pr\.([1-9]\d*)$/.exec(key);
+      if (!match) continue;
+      const number = Number(match[1]);
+      if (!Number.isSafeInteger(number) || String(url).toLowerCase() !== urlFor(repo, number).toLowerCase()) continue;
+      let address: string | null | undefined = terminal.address;
+      const seen = new Set<string>();
+      while (address && !placed.has(address) && !seen.has(address)) {
+        seen.add(address);
+        address = byId.get(address)?.parent;
+      }
+      if (placed.get(address!)) numbers.add(number);
+    }
+  }
+  return numbers;
+}
+
+const sameRepo = (pr: Detail, repo: string) => pr.headRepository?.nameWithOwner?.toLowerCase() === repo.toLowerCase();
+
+// Only same-repo head branches can be another PR's base in this repo.
+export function neighbors(pr: Detail, pulls: Detail[], repo: string) {
+  return pulls.flatMap((other) => {
+    if (other.number === pr.number) return [];
+    if (sameRepo(other, repo) && other.headRefName === pr.baseRefName) return [{ label: "Base", pr: other }];
+    if (sameRepo(pr, repo) && other.baseRefName === pr.headRefName) return [{ label: "Next", pr: other }];
+    return [];
+  });
+}
+
+// A stack only annotates the PRs already visible to this session. Keep
+// GitHub's positions even when some layers aren't linked or loaded here.
+export function sessionStacks(pulls: Detail[], repo: string) {
+  const result = new Map<number, Stack>(),
+    confirmed = new Map<number, Confirmed[]>(),
+    heads = new Map<string, Detail | null>(),
+    bases = new Map<string, Detail | null>();
+  function record(number: number | null, size: number, base: string, layers: Layer[]) {
+    const key = JSON.stringify([number, size, base, layers.map(({ pr, position }) => [pr.number, position])]);
+    // A session can see positions 4 and 2 without position 3. Do not
+    // connect across the gap or look up the missing PR.
+    const stack = {
+      key,
+      number,
+      size,
+      base,
+      layers: layers.map(({ pr, position }, i) => ({
+        pr,
+        position,
+        above: layers[i - 1]?.position === position + 1,
+        below: layers[i + 1]?.position === position - 1,
+      })),
+    };
+    for (const { pr } of layers) result.set(pr.number, stack);
+  }
+  for (const pr of pulls) {
+    // GitHub retains merged layers even after their head branch goes away.
+    // Only inferred relationships require two open, same-origin PRs.
+    if (pr.stack != null) {
+      const { number } = pr.stack;
+      if (!Number.isSafeInteger(number) || number < 1) continue;
+      if (!confirmed.has(number)) confirmed.set(number, []);
+      confirmed.get(number)!.push(pr as Confirmed);
+      continue;
+    }
+    if (pr.state !== "OPEN" || !sameRepo(pr, repo) || !pr.headRefName || !pr.baseRefName) continue;
+    // A duplicated branch is ambiguous. Never pick a parent or next
+    // layer by arrival order.
+    heads.set(pr.headRefName, heads.has(pr.headRefName) ? null : pr);
+    bases.set(pr.baseRefName, bases.has(pr.baseRefName) ? null : pr);
+  }
+  for (const [number, members] of confirmed) {
+    const { size, base } = members[0].stack;
+    if (!Number.isSafeInteger(size) || size < 1 || typeof base?.ref !== "string" || !base.ref) continue;
+    const layers = members.map((pr) => ({ pr, position: pr.stack.position })).sort((a, b) => b.position - a.position);
+    if (
+      layers.some(
+        ({ pr, position }, i) =>
+          pr.stack.size !== size ||
+          pr.stack.base?.ref !== base.ref ||
+          !Number.isSafeInteger(position) ||
+          position < 1 ||
+          position > size ||
+          position === layers[i - 1]?.position,
+      )
+    )
+      continue;
+    record(number, size, base.ref, layers);
+  }
+
+  // Start at the trunk so a cycle has no starting point. Ref names must
+  // line up and the snapshots must agree on the shared branch revision.
+  roots: for (const root of heads.values()) {
+    if (!root || heads.has(root.baseRefName)) continue;
+    const layers: Layer[] = [];
+    let pr: Detail | null | undefined = root;
+    while (pr) {
+      if (heads.get(pr.headRefName) !== pr || layers.length >= 100) continue roots;
+      layers.push({ pr, position: layers.length + 1 });
+      const next = bases.get(pr.headRefName);
+      if (next === null || (next && (!pr.headRefOid || next.baseRefOid !== pr.headRefOid))) continue roots;
+      pr = next;
+    }
+    if (layers.length > 1) record(null, layers.length, root.baseRefName, layers.reverse());
+  }
+  return result;
+}
+
+export class Review {
+  declare store: Storage;
+  declare repo: string;
+  declare key: string;
+
+  constructor(store: Storage, space: string, repo: string) {
+    this.store = store;
+    this.repo = repo;
+    this.key = JSON.stringify([space, repo.toLowerCase()]);
+  }
+
+  read(): Record<number, Tracking> {
+    return JSON.parse(this.store.getItem(this.key) ?? "{}");
+  }
+
+  update(number: number, change: (item: Tracking) => void) {
+    const data = this.read();
+    data[number] ??= {};
+    const item = data[number];
+    change(item);
+    if (!item.reason && !item.drafts?.length) delete data[number];
+    this.store.setItem(this.key, JSON.stringify(data));
+  }
+
+  // Preserve the installed store, including old Branch entries and drafts.
+  // Only an explicit link or an exact report establishes membership.
+  associate(reports: Iterable<number>) {
+    const data = this.read();
+    let changed = false;
+    for (const number of reports) {
+      data[number] ??= {};
+      const item = data[number];
+      if (!item.reason || item.reason === "Branch") {
+        item.reason = "Reported";
+        changed = true;
+      }
+    }
+    if (changed) this.store.setItem(this.key, JSON.stringify(data));
+  }
+
+  rows(pulls: Detail[]) {
+    const byNumber = new Map(pulls.map((pr) => [pr.number, pr]));
+    return Object.entries(this.read()).flatMap(([key, item]) => {
+      const number = Number(key);
+      const reason = trackedBy(item);
+      if (!reason || !Number.isSafeInteger(number) || number < 1 || String(number) !== key) return [];
+      return [{ number, pr: byNumber.get(number), reason, count: item.drafts?.length ?? 0 }];
+    });
+  }
+
+  drafts(number: number) {
+    return this.read()[number]?.drafts ?? [];
+  }
+
+  save(number: number, draft: Draft) {
+    this.update(number, (item) => {
+      item.drafts ??= [];
+      const drafts = item.drafts;
+      const at = drafts.findIndex((d) => d.id === draft.id);
+      if (at >= 0) drafts.splice(at, 1, ...(draft.body ? [draft] : []));
+      else if (draft.body) drafts.push(draft);
+    });
+  }
+
+  remove(number: number, draft: Draft) {
+    this.update(number, (item) => {
+      item.drafts = item.drafts?.filter((d) => d.id !== draft.id || d.body !== draft.body);
+    });
+  }
+}
+
+export function trackedBy(item: Tracking | undefined) {
+  return item?.reason === "Pinned" ? "Linked" : item?.reason === "Reported" ? "Reported" : null;
+}
+
+export function location(anchor: Anchor | null | undefined) {
+  return anchor ? `${anchor.path}:${anchor.line} (${anchor.side}, ${anchor.head.slice(0, 7)})` : "PR conversation";
+}
+
+export function handoff(pr: Detail, drafts: Draft[]) {
+  // No GitHub prose, patch text or third-party comments in the agent task.
+  const notes = drafts.map((draft, i) => `${i + 1}. ${location(draft.anchor)}\n${draft.body}`);
+  return [
+    `Review my notes for ${pr.url} (head ${pr.headRefOid}). Verify the checkout and revision before making changes. Do not publish comments or push without asking.`,
+    ...notes,
+  ].join("\n\n");
+}

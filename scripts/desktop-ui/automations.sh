@@ -28,15 +28,14 @@ GH
   await whistle_pane "$left"
   key shift+u t
   field panel
-  shot tasks-frame
+  await utility_outline tasks-frame 700 730
   key Return
   field tasks
   key k k
-  shot tasks-list
+  await utility_outline tasks-list 48 65
   [[ ! -e $file && ! -e $HOME/runs && ! -e $HOME/polls ]]
   key Return
-  sleep .3
-  shot tasks-form
+  await utility_outline tasks-form 62 72
   key i
   typing tasks
   text prices
@@ -44,13 +43,13 @@ GH
   field tasks
   click 1020 222
   typing tasks
-  key ctrl+shift+p
-  opened frame-palette
+  action mod.open --name picker >/dev/null
+  opened picker
   key Escape
   closed
   typing tasks
   text 'compare prices hjklx'
-  shot tasks-typing
+  await utility_outline tasks-typing 0 0
   key Escape
   field tasks
   key j j i
@@ -60,53 +59,71 @@ GH
   key j j j j i
   typing tasks
   text example
-  key Escape j i
+  # The editor releases native focus asynchronously. Check the transition
+  # out of TYPE so typing() cannot match the previous input.
+  key Escape
+  field tasks
+  key j i
   typing tasks
   text high
-  key Escape shift+g j
+  key Escape
   field tasks
-  shot tasks-save
+  key shift+g j
+  await utility_outline tasks-save 48 65
   key Return
   await saved '.rules[0].trigger.every == 2 and .rules[0].prompt == "compare prices hjklx"'
-  sleep .4
-  shot tasks-detail
+  # Writing the rule can precede both leaving the form and painting Edit.
+  await utility_outline tasks-detail 48 65 90
   key j Return
   await test -s "$HOME/runs"
   jq -e --arg cwd "$folder" '.cwd==$cwd and .args==["--no-daemon","exec","--model","example","-c","model_reasoning_effort=\"high\"","--","compare prices hjklx"]' "$HOME/runs"
   await saved '.rules[0].history[0].status == "Finished"'
-  sleep .8
-  key shift+g Return
-  sleep .5
-  shot tasks-output
+  # The panel refreshes the history separately from the runner's write.
+  # Only activate the finished run once its row replaces the empty state.
+  latest_run() {
+    key shift+g
+    utility_outline tasks-history 48 65 423
+  }
+  await latest_run
+  key Return
+  await utility_outline tasks-output 30 40 90
   key Escape x
   await whistle_pane "$left"
   key shift+u a
   field panel
+  await utility_outline automations-frame 700 730
   key Return
   field automations
-  sleep .7
-  shot all-rules
+  await utility_outline all-rules 48 65
   [[ ! -e $HOME/polls ]]
   # A schedule edited through Automations is the same record.
   key shift+g Return
-  sleep .3
+  await utility_outline rule-detail 48 65 90
   key j j Return
   await saved '.rules | length == 1 and (.[0].enabled | not)'
-  sleep .3
+  await utility_outline rule-paused 48 65 90
   key j j Return
   await saved '.rules[0].enabled'
-  sleep .3
+  await utility_outline rule-resumed 48 65 90
   key Escape g g Return
-  sleep .6
-  shot pr-form
+  # The branch lookup runs asynchronously. Wait for the Name editor,
+  # which is taller than the launch row, before requesting TYPE.
+  await utility_outline pr-form 62 72 90
   key i
   typing automations
   text reviews
-  key Escape j i
+  key Escape
+  field automations
+  key j i
   typing automations
   text review
-  key Escape shift+g Return
+  key Escape
+  field automations
+  key shift+g
+  await utility_outline pr-save 48 65
+  key Return
   await saved '.rules[1].trigger.branch == "review"'
+  await utility_outline pr-detail 48 65 90
   key x
   await whistle_pane "$left"
   await saved '.rules[1].history[0].status == "Finished"'
@@ -124,18 +141,4 @@ GH
   sleep 6
   [[ $(wc -l < "$HOME/runs") == 3 && ! -s $HOME/left.input ]]
   saved '.rules[0].history | length == 2'
-  python3 - "$evidence" "$root/outline-colors.json" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
-for name, lo, hi in [("tasks-frame", 700, 730), ("tasks-list", 48, 65),
-                     ("tasks-form", 62, 72), ("tasks-typing", 0, 0),
-                     ("tasks-save", 48, 65), ("all-rules", 48, 65)]:
-    rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
-    edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
-    if name == "tasks-typing":
-        assert not edges, (name, edges)
-    else:
-        assert len(edges) == 4 and lo <= edges[-1] - edges[0] <= hi, (name, edges)
-PY
 }

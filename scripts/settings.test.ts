@@ -14,7 +14,6 @@ const disk: {
 
 function resetDisk(raw: string | null, { fail, readFail, race }: Pick<typeof disk, "fail" | "readFail" | "race"> = {}) {
   Object.assign(disk, { raw, writes: 0, fail, readFail, race, beforeWrite: undefined, toasts: [] });
-  shown.name = "example";
 }
 
 function delayNextWrite() {
@@ -33,22 +32,6 @@ function delayNextWrite() {
   };
   return { started, release };
 }
-const shown = {
-  name: "example",
-  options: {
-    zebra: { kind: "switch", label: "Zebra", default: false },
-    apple: { kind: "switch", label: "Apple", default: true },
-    mode: {
-      kind: "choice",
-      label: "Sidebar button",
-      default: "rail",
-      choices: [
-        { value: "rail", label: "Rail" },
-        { value: "hide", label: "Hide" },
-      ],
-    },
-  },
-};
 const element: any = new Proxy(
   {},
   {
@@ -59,6 +42,7 @@ type Rendered = {
   items: (Rendered | string)[];
   id?: string;
   click?: (event: unknown, cx: unknown) => void;
+  key?: (event: unknown, cx: unknown) => void;
 };
 
 function recordElement() {
@@ -83,9 +67,15 @@ function recordElement() {
           node.items.push(...items);
           return proxy;
         };
+      if (method === "map") return (transform: (el: Rendered) => Rendered) => transform(proxy);
       if (method === "when")
         return (yes: boolean, build: (el: Rendered) => void) => {
           if (yes) build(proxy);
+          return proxy;
+        };
+      if (method === "on_key_down")
+        return (action: Rendered["key"]) => {
+          node.key = action;
           return proxy;
         };
       if (method === "on_click")
@@ -108,22 +98,15 @@ function control(tree: Rendered | string, id: string) {
   return Array.from(renderedItems(tree)).find((item): item is Rendered => typeof item !== "string" && item.id === id);
 }
 
-function activeLayout(tree: Rendered, name: string) {
-  const tile = `st-l-${name}`;
-  const section = tree.items.find((item) => control(item, tile));
-  expect(section).toBeDefined();
-  return section!;
-}
-
 let record = false;
+let whistle = false;
+const sounds: string[] = [];
 let platform = "linux";
 let herdEnabled = true;
 const overlayChanges: unknown[][] = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
 const commands: string[] = [];
-let otherLayouts: Record<string, { title?: string }> = {};
 const makeElement = () => (record ? recordElement() : element);
-let unavailable: Record<string, unknown> = {};
 let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
 mock.module("gpui-kit", () => ({
   View: class {},
@@ -144,31 +127,27 @@ mock.module("gpui-base", () => ({
 }));
 mock.module("herdr", () => ({
   theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }),
-  themes: () => [],
-  fonts: () => [],
   settings: () => ({ zoom: 1 }),
-  telemetry: () => ({}),
-  playSound: () => {},
+  layout: () => null,
+  machines: () => [{ name: null, layout: "ready" }],
+  playSound: (name: string) => sounds.push(name),
   props: () => ({ overlay: "settings" }),
   closeOverlay: (id: string) => overlayChanges.push(["close", id]),
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
   nextCommand: () => new Promise(() => {}),
   window: () => ({ platform }),
-  updates: () => ({ app: {}, core: { version: "0.1.22" } }),
   hc: async (args: string[]) => (herdHc ? herdHc(args) : { code: 0, stdout: '{"machines":[]}', stderr: "" }),
   exec: async () => {
     if (wslList instanceof Error) throw wslList;
     return wslList;
   },
-  layout: () => otherLayouts[shown.name] ?? shown,
-  layouts: () => ["example", ...Object.keys(otherLayouts)],
-  run: (cmd: string, args: { name: string }) => {
-    commands.push(cmd);
-    if (cmd === "layout.switch") shown.name = args.name;
+  run: (cmd: string) => commands.push(cmd),
+  shared: (key: string) => {
+    if (key === "herd.enabled") return herdEnabled;
+    if (key === "whistle") return { sticky: whistle, enabled: true };
+    if (key === "layout" && whistle) return "main";
+    return null;
   },
-  layoutOptions: () => ({}),
-  unavailableLayoutOptions: () => unavailable,
-  shared: (key: string) => (key === "herd.enabled" ? herdEnabled : shown.name),
   home: () => "/home",
   appHome: () => "/home",
   setShared: () => {},
@@ -198,21 +177,25 @@ Bun.plugin({
     const defaults = (file: string) => Bun.fileURLToPath(new URL(`../defaults/${file}`, import.meta.url));
     build.onResolve({ filter: /^\.\.?\/dialog-keys\.js$/ }, ({ importer }) => {
       if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
-        return { path: defaults("shared/dialog-keys.js") };
+        return { path: defaults("shared/dialog-keys.ts") };
+      }
+    });
+    build.onResolve({ filter: /^\.\/surfaces\.js$/ }, ({ importer }) => {
+      if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
+        return { path: defaults("shared/surfaces.ts") };
       }
     });
     build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.js")) return { path: defaults("addons/nix-whistle-ui/bar.js") };
+      if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle-ui/bar.ts") };
     });
   },
 });
-const { DialogKeys } = await import("../defaults/shared/dialog-keys.js");
-const { default: SettingsView } = await import("../defaults/frame/settings/main.js");
+const { DialogKeys } = await import("../defaults/shared/dialog-keys.ts");
+const { default: SettingsView } = await import("../defaults/frame/settings/main.ts");
 class Settings extends SettingsView {
   keys = new DialogKeys({ focus_handle: () => ({ focus() {} }) }, "section");
 }
-const { palette } = await import("../defaults/frame/settings/ui.js");
-const { surfaces } = await import("../defaults/mods/machine-add/main.js");
+const { surfaces } = await import("../defaults/shared/surfaces.ts");
 
 function contrastRatio(a: string, b: string) {
   const luminance = (hex: string) =>
@@ -225,45 +208,11 @@ function contrastRatio(a: string, b: string) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-const win98 = (await Bun.file(new URL("../defaults/themes/win98.json", import.meta.url)).json()).colors;
-test.each([
-  [
-    "Graphite",
-    {
-      background: "#17191d",
-      popover: "#25272b",
-      foreground: "#eeeeef",
-      muted: "#98999b",
-      border: "#ffffff18",
-      blocked: "#f0705f",
-    },
-  ],
-  [
-    "Paper",
-    {
-      background: "#ffffff",
-      popover: "#ffffff",
-      foreground: "#1b1b1e",
-      muted: "#69696b",
-      border: "#00000017",
-      blocked: "#c93c2c",
-    },
-  ],
-  ["Win98", win98],
-])("%s keeps Settings and Add a machine readable", (name, theme) => {
-  const settingsColors = palette(theme);
-  const addColors = surfaces(theme);
-  for (const colors of [settingsColors, addColors]) {
-    for (const surface of [colors.canvas, colors.card]) {
-      for (const text of [colors.foreground, colors.muted, colors.dim, colors.danger]) {
-        expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
-      }
+test("Settings and machine dialogs use readable text on Graphite", () => {
+  for (const surface of [surfaces.canvas, surfaces.card, surfaces.rail]) {
+    for (const ink of [surfaces.foreground, surfaces.muted, surfaces.dim, surfaces.danger]) {
+      expect(contrastRatio(surface, ink)).toBeGreaterThanOrEqual(4.5);
     }
-  }
-  expect(settingsColors).toMatchObject(addColors);
-  if (name === "Win98") {
-    expect(settingsColors.card).toBe(theme.popover);
-    expect(settingsColors.canvas).not.toBe(settingsColors.card);
   }
 });
 
@@ -280,27 +229,28 @@ async function change(raw: string | null, edit: (q: Record<string, any>) => void
   return { view, toasts: disk.toasts };
 }
 
-test("unavailable positions keep their row, explain why, and cannot be clicked", () => {
+test("links to retired settings pages open Alerts and expose only Alerts and machines", async () => {
+  const view = new Settings();
+  const previous = globalThis.window;
+  Object.assign(globalThis, { window: { viewport_size: () => ({ width: 1180, height: 820 }) } });
+  view.stack = [];
+  view.handle = view.keys.handle;
+  const cx = { notify() {}, spawn() {} };
   record = true;
-  unavailable = {
-    zebra: { blocked: { off: ["usage"] }, active: "on" },
-    mode: { blocked: { hide: ["panel"] }, active: "rail" },
-  };
   try {
-    const view = new Settings();
-    const tree = view.layoutOptionRows({});
-    const strings = [...renderedItems(tree)].filter((item) => typeof item === "string");
-    expect(strings).toContain("Zebra");
-    expect(strings).toContain("Requires mod: usage.");
-    expect(strings).toContain("Requires mod: panel.");
-    expect(control(tree, "st-opt-zebra-0")).toBeDefined();
-    expect(control(tree, "st-opt-zebra-0")?.click).toBeUndefined();
-    expect(control(tree, "st-opt-zebra-1")?.click).toBeFunction();
-    expect(control(tree, "st-opt-mode-0")?.click).toBeFunction();
-    expect(control(tree, "st-opt-mode-1")?.click).toBeUndefined();
+    resetDisk('{"theme":"light","updates":true,"telemetry":true}');
+    await view.load();
+    for (const old of ["look", "updates", "privacy", "keyboard"]) {
+      view.selectSection(old, cx);
+      expect(view.section).toBe("alerts");
+      const labels = [...renderedItems(view.render(cx))].filter((item) => typeof item === "string");
+      for (const label of ["Alerts", "Your herd"]) expect(labels).toContain(label);
+      for (const label of ["Look", "Updates", "Privacy", "Keyboard", "Layout"]) expect(labels).not.toContain(label);
+    }
+    expect(disk.writes).toBe(0);
   } finally {
     record = false;
-    unavailable = {};
+    Object.assign(globalThis, { window: previous });
   }
 });
 
@@ -313,127 +263,63 @@ test("a change writes settings.json, keeping what else it holds", async () => {
   expect(toasts).toEqual([]);
 });
 
-type Choice = (value: string, cx: unknown) => void;
-
-function captureChoice(view: InstanceType<typeof Settings>, render: () => void) {
-  let choose!: Choice;
-  view.layoutOptionPicker = (_t: unknown, _id: string, _options: unknown, _selected: unknown, action: Choice) => {
-    choose = action;
-    return element;
-  };
-  render();
-  return (value: string) => settled((cx) => choose(value, cx));
-}
-
-async function clickFirstOption(raw: string, race?: string, clicks = 1) {
+async function alertControls(raw: string | null, race?: string) {
   resetDisk(raw, { race });
   const view = new Settings();
-  const labels: string[] = [];
-  const actions: ((event: unknown, cx: unknown) => void)[] = [];
-  view.row = (_t: unknown, label: string) => {
-    labels.push(label);
-    return element;
-  };
-  view.toggle = (_t: unknown, _id: string, _on: boolean, action: (event: unknown, cx: unknown) => void) => {
-    actions.push(action);
-    return element;
-  };
-  captureChoice(view, () => view.layoutOptionRows({}));
-  expect(labels).toEqual(["Zebra", "Apple", "Sidebar button"]);
-  await Promise.all(Array.from({ length: clicks }, () => settled((cx) => actions[0](null, cx))));
-  return view;
-}
-
-function layoutChoice(view: InstanceType<typeof Settings>) {
-  view.row = () => element;
-  view.toggle = () => element;
-  return captureChoice(view, () => view.layoutOptionRows({}));
-}
-
-test("the Layout card follows a pick and brings its options with it", () => {
-  resetDisk(null);
-  otherLayouts = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`other-${i}`, { title: `Other ${i}` }]));
+  await view.load();
   record = true;
   try {
-    const view = new Settings();
-    view.previews = {};
-    view.layoutTitles = Object.fromEntries(Object.entries(otherLayouts).map(([name, { title }]) => [name, title]));
-    const cx = { spawn() {}, notify() {} };
-    const first = view.layoutPicker({}, cx);
-    const firstActive = activeLayout(first, "example");
-    expect(Array.from(renderedItems(firstActive))).toContain("Zebra");
-    expect(control(firstActive, "st-opt-zebra")).toBeDefined();
-    expect(control(firstActive, "st-l-other-0")).toBeUndefined();
-    expect(Array.from(renderedItems(first))).toContain("11");
-    const next = control(first, "st-l-other-0");
-    expect(next).toBeDefined();
-    next!.click!(null, cx);
-
-    const second = view.layoutPicker({}, cx);
-    const active = activeLayout(second, "other-0");
-    expect(Array.from(renderedItems(active))).toContain("Other 0");
-    expect(Array.from(renderedItems(active))).toContain("This layout has no options.");
-    expect(control(second, "st-opt-zebra")).toBeUndefined();
-    expect(control(active, "st-l-example")).toBeUndefined();
-    expect(Array.from(renderedItems(second))).toContain("11");
-
-    otherLayouts = { "other-0": otherLayouts["other-0"], "other-1": otherLayouts["other-1"] };
-    const third = Array.from(renderedItems(view.layoutPicker({}, cx)));
-    expect(third).toContain("2");
+    const click = (id: string) => {
+      const button = control(view.alerts(surfaces), id);
+      expect(button?.click).toBeFunction();
+      return () => settled((cx) => button!.click!(null, cx));
+    };
+    return { toggle: click("st-sounds"), system: click("st-notifications-System"), view };
   } finally {
     record = false;
-    otherLayouts = {};
   }
+}
+
+test("an alert click saves when settings.json is empty", async () => {
+  const { toggle } = await alertControls(null);
+  await toggle();
+  expect(JSON.parse(disk.raw!)).toEqual({ sounds: { enabled: false } });
 });
 
-test("an option click can save when settings.json is empty", async () => {
-  resetDisk("");
-  await layoutChoice(new Settings())("hide");
-  expect(JSON.parse(disk.raw!)).toEqual({ layouts: { example: { mode: "hide" } } });
+test("overlapping alert edits keep both values and any declarative terminal settings", async () => {
+  const { toggle, system } = await alertControls('{"font_size": 16}');
+  const wait = delayNextWrite();
+  const one = toggle();
+  await wait.started;
+  const two = system();
+  wait.release();
+  await Promise.all([one, two]);
+  expect(JSON.parse(disk.raw!)).toEqual({ font_size: 16, sounds: { enabled: false }, notifications: "system" });
   expect(disk.toasts).toEqual([]);
 });
 
-test("overlapping clicks keep the layout each control was rendered for", async () => {
-  resetDisk('{"layouts":{"example":{"mode":"rail"},"other":{"mode":"hide"}},"keep":1}');
-  const view = new Settings();
-  const example = layoutChoice(view);
-  const write = delayNextWrite();
-  const pending = example("hide");
-  await write.started;
-  shown.name = "other";
-  const other = layoutChoice(view);
-  const second = other("rail");
-  write.release();
-  await Promise.all([pending, second]);
-  expect(JSON.parse(disk.raw!)).toEqual({ layouts: { example: { mode: "hide" }, other: { mode: "rail" } }, keep: 1 });
-  expect(disk.toasts).toEqual([]);
-});
-
-test("an option click retries a conflict and preserves unrelated choices", async () => {
-  const raw = '{"layouts":{"example":{"retired":"keep"},"other":{"mode":"full"}},"outside":1}';
-  const raced = '{"layouts":{"example":{"retired":"keep"},"other":{"mode":"full"}},"outside":2}';
-  await clickFirstOption(raw, raced);
+test("an alert edit retries a conflicting write and preserves unrelated choices", async () => {
+  const { toggle } = await alertControls("{}", '{"font_size": 14, "sounds":{"done":"custom.mp3"}}');
+  await toggle();
+  expect(JSON.parse(disk.raw!)).toEqual({ font_size: 14, sounds: { enabled: false, done: "custom.mp3" } });
   expect(disk.writes).toBe(2);
-  expect(JSON.parse(disk.raw!)).toEqual({
-    layouts: { example: { retired: "keep", zebra: true }, other: { mode: "full" } },
-    outside: 2,
-  });
   expect(disk.toasts).toEqual([]);
 });
 
-test("two switch clicks before reload flip the latest saved value twice", async () => {
-  await clickFirstOption('{"layouts":{"example":{"zebra":"retired","keep":1}}}', undefined, 2);
-  expect(JSON.parse(disk.raw!)).toEqual({ layouts: { example: { zebra: false, keep: 1 } } });
-  expect(disk.writes).toBeGreaterThanOrEqual(2);
-  expect(disk.toasts).toEqual([]);
+test("two sound clicks before reload toggle the latest saved value twice", async () => {
+  const { toggle } = await alertControls("{}");
+  await Promise.all([toggle(), toggle()]);
+  expect(JSON.parse(disk.raw!)).toEqual({ sounds: { enabled: true } });
+  expect(disk.writes).toBe(2);
 });
 
-test("an option click leaves malformed settings maps alone", async () => {
-  for (const raw of ['{"layouts":[]}', '{"layouts":{"example":[]}}']) {
-    const view = await clickFirstOption(raw);
+test("malformed alert settings are reported without overwriting them", async () => {
+  for (const raw of ['{"sounds":[]}', '{"sounds":42}']) {
+    const { toggle, view } = await alertControls(raw);
+    await toggle();
     expect(disk.raw).toBe(raw);
     expect(disk.writes).toBe(0);
-    expect(view.settingsErrors["layout:example:zebra"]).toContain("must be an object");
+    expect(view.settingsErrors.sounds).toContain("must be an object");
   }
 });
 
@@ -780,6 +666,51 @@ test("Add a machine closes Settings before opening the settings hand-off", () =>
       ],
     ]);
   } finally {
+    Object.assign(globalThis, { window: previous });
+  }
+});
+
+test("Settings keeps the mode below both panes, l enters the controls and h returns to the sections", async () => {
+  const view = new Settings();
+  const previous = globalThis.window;
+  Object.assign(globalThis, { window: { viewport_size: () => ({ width: 1180, height: 820 }) } });
+  view.stack = [];
+  view.section = "alerts";
+  view.handle = view.keys.handle;
+  const cx = { notify() {}, stop_propagation() {} };
+  record = true;
+  whistle = true;
+  sounds.length = 0;
+  try {
+    resetDisk("{}");
+    await view.load();
+    const render = () => {
+      const tree = view.render(cx) as unknown as Rendered;
+      expect((tree.items[0] as Rendered).id).toBe("settings");
+      expect(control(tree.items[0], "whistle-ui-mode")).toBeUndefined();
+      expect(control(tree.items.at(-1)!, "whistle-ui-mode")?.items).toEqual(["WHISTLE"]);
+      return control(tree, "settings")!.key!;
+    };
+    const press = (key: string) => render()({ key, modifiers: {} }, cx);
+    press("l");
+    expect(view.keys.field).toBe("st-sounds");
+    press("j");
+    expect(view.keys.field).toBe("st-play-blocked");
+    press("enter");
+    expect(sounds).toEqual(["blocked"]);
+    press("k");
+    expect(view.keys.field).toBe("st-sounds");
+    press("h");
+    expect(view.keys.field).toBe("section");
+    expect(view.section).toBe("alerts");
+    press("right");
+    expect(view.keys.field).toBe("st-sounds");
+    press("left");
+    expect(view.keys.field).toBe("section");
+    expect(disk.writes).toBe(0);
+  } finally {
+    record = false;
+    whistle = false;
     Object.assign(globalThis, { window: previous });
   }
 });

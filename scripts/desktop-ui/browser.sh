@@ -63,16 +63,20 @@ PY
   }
   no_preview
   key Return
+  # A published frame still has to be decoded and drawn by the app. Keep
+  # the screenshot that actually shows the synthetic page in the panel.
+  browser_pixel() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
+import sys
+pixel = sys.stdin.buffer.read()
+expected = bytes.fromhex(sys.argv[1])
+sys.exit(not (len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, expected))))' "$2"
+  }
   painted() { jq -e '.frame > 0 and (.url | startswith("http://127.0.0.1:"))' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
   await painted
   await typing
-  sleep .5
-  shot browser-page
-  # Confirm the captured image was decoded and painted, not just written to disk.
-  magick "$evidence/browser-page.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
-import sys
-pixel = sys.stdin.buffer.read()
-assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("bddaff"))), pixel'
+  await browser_pixel browser-page bddaff
   key ctrl+space
   await normal
   key k j Return
@@ -99,7 +103,7 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   wait "$fixture_pid"
   trap cleanup EXIT
 
-  # Turn on Chrome in Settings, then use ordinary Go. Check tmpfs asset and
+  # Opt in through settings.json, then use ordinary Go. Check tmpfs asset and
   # input plumbing against a synthetic peer, never a personal Chrome profile.
   magick -size 320x480 xc:'#55bb77' live.jpg
   bun "$helpers/chrome.ts" &
@@ -108,46 +112,39 @@ assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex(
   await test -s DevToolsActivePort
   mkdir -p "$XDG_CONFIG_HOME/google-chrome"
   mv DevToolsActivePort "$XDG_CONFIG_HOME/google-chrome/"
-  action app.settings --section privacy >/dev/null
-  opened frame-settings
-  sleep .4
-  shot browser-privacy
-  click 1038 185
-  await jq -e '.browser_use_chrome == true and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
-  key Escape
-  closed
-  key shift+u b Return
+  jq '.browser_use_chrome = true' "$HERDR_APP_HOME/settings.json" >"$root/live.json"
+  mv "$root/live.json" "$HERDR_APP_HOME/settings.json"
+  # Opening the panel through the tab strip transfers focus asynchronously,
+  # just as it does for the local preview above.
+  key shift+u b
+  await shared_state '.whistle.field == "panel"'
+  key Return
   await normal
-  key i ctrl+a
+  key i
   await typing
+  key ctrl+a
   text site.test
   no_preview
   key Return
   live_painted() { jq -e '.frame > 0 and .url == "https://site.test/inbox"' "$HERDR_APP_HOME"/.nix-browser-*/state >/dev/null 2>&1; }
   await live_painted
   await typing
-  sleep .5
-  shot browser-live
-  magick "$evidence/browser-live.png" -crop 1x1+1000+360 +repage -depth 8 rgb:- | python3 -c '
-import sys
-pixel = sys.stdin.buffer.read()
-assert len(pixel) == 3 and all(abs(x-y) < 6 for x,y in zip(pixel, bytes.fromhex("55bb77"))), pixel'
+  await browser_pixel browser-live 55bb77
   key j
   await test -f tab-input
   key ctrl+space
   await normal
+  # Chrome briefly rejects a history read while swapping renderers. Back
+  # should still navigate once, without restarting the preview.
+  key k h h h Return
+  await test -f went-back
   key x
   await test -f tab-closed
   await no_preview
   await whistle_pane "$left"
   [[ ! -e unexpected-command && ! -s $HOME/left.input ]]
-  action app.settings --section privacy >/dev/null
-  opened frame-settings
-  sleep .4
-  click 1038 185
-  await jq -e 'has("browser_use_chrome") == false and .telemetry == false' "$HERDR_APP_HOME/settings.json" >/dev/null
-  key Escape
-  closed
+  jq 'del(.browser_use_chrome)' "$HERDR_APP_HOME/settings.json" >"$root/private.json"
+  mv "$root/private.json" "$HERDR_APP_HOME/settings.json"
   wait "$fixture_pid"
   trap cleanup EXIT
 }

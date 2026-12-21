@@ -1,5 +1,5 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
 
 // Exercise the shipped view and its event handlers without a window or a core.
 // Size callbacks use physical pixels, while element dimensions use zoomed units.
@@ -25,7 +25,7 @@ class Element {
     return proxy;
   }
 }
-const source = await readFile(new URL("../defaults/mods/picker/main.js", import.meta.url), "utf8");
+const source = frontend("mods/picker/main.ts");
 const element = () => new Element();
 const commands: unknown[][] = [];
 let testSpaces: any[] = [];
@@ -55,7 +55,7 @@ const values: Record<string, any> = {
   props: () => ({}),
   shared: (key: string) => (key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true } : {}),
   dialogMode: () => ({}),
-  renderDialogBadge: element,
+  renderBar: element,
   setShared() {},
   closeOverlay() {
     closed++;
@@ -67,7 +67,7 @@ const values: Record<string, any> = {
   hc() {},
 };
 // Use the shipped navigation logic, including selection at list boundaries.
-const dialog = (await readFile(new URL("../defaults/shared/dialog-keys.js", import.meta.url), "utf8"))
+const dialog = frontend("shared/dialog-keys.ts")
   .replace(/^import [^;]+;/gm, "")
   .replace(/^export /gm, "");
 const Picker = new Function(
@@ -112,7 +112,7 @@ test("picker reveals keyboard selection in its measured, constrained list", () =
     const view = picker(machines);
     measure(view, height);
     let tree = view.render();
-    tree.calls.on_key_down[0]({ key: "up" }, cx);
+    find(tree, "picker").calls.on_key_down[0]({ key: "up" }, cx);
     tree = view.render();
     const selected = find(tree, machines ? `pk-space-machine-${machines - 1}` : "pk-space-here");
     expect(selected.calls.top[0]).toBe(height - 32);
@@ -121,7 +121,7 @@ test("picker reveals keyboard selection in its measured, constrained list", () =
     expect(list.calls.h[0]).toBeLessThanOrEqual(320);
     list.calls.on_scroll_wheel[0]({ delta: { y: -1000 } }, cx);
     expect(find(view.render(), selected.calls.id[0])).toBeDefined();
-    tree.calls.on_key_down[0]({ key: "down" }, cx);
+    find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
     const first = find(view.render(), "pk-new");
     expect(first.calls.top[0]).toBeGreaterThanOrEqual(0);
     expect(first.calls.bottom[0]).toBeGreaterThanOrEqual(0);
@@ -131,7 +131,7 @@ test("picker reveals keyboard selection in its measured, constrained list", () =
 test("picker: Type keeps text and native submit; only physical arrows wrap in Normal", () => {
   const view = picker(1, true);
   commands.length = 0;
-  const key = (key: string, extra = {}) => view.render().calls.on_key_down[0]({ key, ...extra }, cx);
+  const key = (key: string, extra = {}) => find(view.render(), "picker").calls.on_key_down[0]({ key, ...extra }, cx);
   for (const k of ["j", "g", "g", "$", "enter"]) key(k);
   expect(view.at).toBe(0);
   expect(commands).toEqual([]);
@@ -160,7 +160,7 @@ test("picker: status changes cannot redirect activation or close to the replacem
     if (action !== "submit") view.keys.move("filter", cx);
     view.render();
     testSpaces = [space("one"), space("two", "blocked")];
-    const key = view.render().calls.on_key_down[0];
+    const key = find(view.render(), "picker").calls.on_key_down[0];
     expect(view.at).toBe(1);
     if (action === "submit") view.input.handlers.submit({}, cx);
     else if (action === "enter") key({ key: "enter" }, cx);
@@ -175,13 +175,13 @@ test("picker: losing a result cannot select or create something else until the c
   testSpaces = [{ id: "s", name: "s", status: "working", tabs: [{ id: "t", name: "t" }] }];
   const before = view.render();
   testSpaces = [];
-  before.calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+  find(before, "picker").calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
   view.input.handlers.submit({}, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([]);
   expect(closed).toBe(0);
-  view.render().calls.on_key_down[0]({ key: "down" }, cx);
+  find(view.render(), "picker").calls.on_key_down[0]({ key: "down" }, cx);
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([["tab.new"]]);
 });
@@ -190,17 +190,18 @@ test("picker: Ctrl+D is local to tab results and never closes a creation row", (
   const view = picker(0);
   testSpaces = [{ id: "s", name: "s", status: "working", tabs: [{ id: "t", name: "t" }] }];
   commands.length = 0;
-  const close = () => view.render().calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
-  view.render().calls.on_key_down[0]({ key: "down" }, cx);
+  const close = () =>
+    find(view.render(), "picker").calls.on_key_down[0]({ key: "d", modifiers: { control: true } }, cx);
+  find(view.render(), "picker").calls.on_key_down[0]({ key: "down" }, cx);
   close();
   expect(closed).toBe(0);
-  view.render().calls.on_key_down[0]({ key: "up" }, cx);
+  find(view.render(), "picker").calls.on_key_down[0]({ key: "up" }, cx);
   for (const extra of [
     { is_held: true },
     { modifiers: { control: true, shift: true } },
     { modifiers: { control: true, alt: true } },
   ]) {
-    view.render().calls.on_key_down[0]({ key: "d", modifiers: { control: true }, ...extra }, cx);
+    find(view.render(), "picker").calls.on_key_down[0]({ key: "d", modifiers: { control: true }, ...extra }, cx);
   }
   expect(commands).toEqual([]);
   expect(closed).toBe(0);
@@ -235,7 +236,7 @@ test("picker arrows reach earlier and Enter unfolds without closing or losing se
   commands.length = 0;
   let tree = view.render();
   expect(view.at).toBe(0);
-  tree.calls.on_key_down[0]({ key: "down" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
   expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(find(tree, "pk-quiet-tab")).toBeUndefined();
@@ -245,17 +246,17 @@ test("picker arrows reach earlier and Enter unfolds without closing or losing se
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
   expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
-  tree.calls.on_key_down[0]({ key: "down" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
   expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
-  tree.calls.on_key_down[0]({ key: "up" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "up" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   tree = view.render();
   expect(view.showEarlier).toBe(false);
   expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(find(tree, "pk-quiet-tab")).toBeUndefined();
-  tree.calls.on_key_down[0]({ key: "down" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([["tab.new"]]);
@@ -272,7 +273,7 @@ test("picker clicking earlier keeps selection on the toggle when rows shift", ()
   expect(view.showEarlier).toBe(true);
   expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(closed).toBe(0);
-  tree.calls.on_key_down[0]({ key: "down" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
   tree = view.render();
   expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
 });
@@ -285,7 +286,7 @@ test("an unmatched search never launches a tab or session; clearing restores cre
   view.input.handlers.change({}, cx);
   view.input.handlers.submit({}, cx);
   view.keys.typing = false;
-  for (const key of ["down", "up", "enter"]) view.render().calls.on_key_down[0]({ key }, cx);
+  for (const key of ["down", "up", "enter"]) find(view.render(), "picker").calls.on_key_down[0]({ key }, cx);
   expect(commands).toEqual([]);
   expect(closed).toBe(0);
   expect(find(view.render(), "pk-empty")).toBeDefined();
@@ -329,7 +330,7 @@ test("filtered Earlier shows its actual fold and toggles matching rows without l
   let tree = view.render();
   expect(find(tree, "pk-quiet-tab").calls.bg).toEqual(["selected"]);
   expect(find(tree, "pk-earlier").nodes).toContain("earlier: 1 quiet session ▴");
-  tree.calls.on_key_down[0]({ key: "up" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "up" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   tree = view.render();
@@ -344,7 +345,7 @@ test("filtered Earlier shows its actual fold and toggles matching rows without l
   expect(find(tree, "pk-earlier").calls.bg).toEqual(["selected"]);
   expect(closed).toBe(0);
   expect(commands).toEqual([]);
-  tree.calls.on_key_down[0]({ key: "down" }, cx);
+  find(tree, "picker").calls.on_key_down[0]({ key: "down" }, cx);
   view.render();
   view.input.handlers.submit({}, cx);
   expect(commands).toEqual([["tab.select", { id: "quiet-tab" }]]);
@@ -380,7 +381,7 @@ test("picker preserves small pixel touchpad deltas", () => {
   }
 });
 
-test("picker heads use the complete emoji in the colored avatar and keep the space label", () => {
+test("picker heads use the complete emoji without a color marker and keep the space label", () => {
   const view = picker(0);
   testSpaces = [
     { id: "gear", name: "⚙️ ops", status: "working", tabs: [{ id: "gear-tab", name: "notes" }] },
@@ -398,11 +399,11 @@ test("picker heads use the complete emoji in the colored avatar and keep the spa
   const gear = head("⚙️ ops")!;
   expect(gear).toBeDefined();
   expect(gear.nodes[0].nodes).toEqual(["⚙️"]);
-  expect(gear.nodes[0].calls.bg).toBeDefined();
+  expect(gear.nodes[0].calls.bg).toBeUndefined();
   const peace = head("✌🏻 peace")!;
   expect(peace.nodes[0].nodes).toEqual(["✌🏻"]);
-  expect(peace.nodes[0].calls.bg).toBeDefined();
+  expect(peace.nodes[0].calls.bg).toBeUndefined();
   const plain = head("plain")!;
   expect(plain.nodes[0].nodes).toEqual(["P"]);
-  expect(plain.nodes[0].calls.bg).toBeDefined();
+  expect(plain.nodes[0].calls.bg).toBeUndefined();
 });

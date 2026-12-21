@@ -1,10 +1,11 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
-import { stackActive } from "../defaults/addons/nix-whistle/utilities.js";
+import { stackActive } from "../defaults/addons/nix-whistle/utilities.ts";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
-  const url = new URL("../defaults/mods/" + mod + "/" + file, import.meta.url);
-  const source = (await readFile(url, "utf8")).replace(/^import [^;]+;/gm, "").replace(/^export (default )?/gm, "");
+  const source = frontend(`mods/${mod}/${file}`)
+    .replace(/^import [^;]+;/gm, "")
+    .replace(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), source + "\nreturn " + name)(...Object.values(bindings));
 }
 
@@ -43,8 +44,8 @@ async function harness() {
       },
     },
   };
-  const AgentList = await load("sheet-side", "agents.js", "AgentList", globals);
-  const Tabs = await load("sheet-tabs", "main.js", "Tabs", { ...globals, stackActive });
+  const AgentList = await load("sheet-side", "agents.ts", "AgentList", globals);
+  const Tabs = await load("sheet-tabs", "main.ts", "Tabs", { ...globals, stackActive });
   return {
     data,
     labels,
@@ -69,7 +70,7 @@ async function harness() {
 }
 
 test("the sidebar formats shortcut chords and secondary modifiers like the key guide", async () => {
-  const formatShortcut = await load("sheet-side", "menus.js", "formatShortcut");
+  const formatShortcut = await load("sheet-side", "menus.ts", "formatShortcut");
   const chord = "secondary-shift-PageDown ctrl--";
   expect(formatShortcut(chord, false)).toBe("Ctrl ⇧ Page Down, Ctrl -");
   expect(formatShortcut(chord, true)).toBe("⇧⌘Page Down, ⌃-");
@@ -77,22 +78,22 @@ test("the sidebar formats shortcut chords and secondary modifiers like the key g
 
 test("the first space uses layout clicks over a previously saved panel", async () => {
   const h = await harness();
-  h.data.set("panels", '{"s1":"files","s2":"changes"}');
-  h.tabs().syncPanel({ id: "s1" }, { hidden: true }, {}, ["files", "changes"], h.cx);
+  h.data.set("panels", '{"s1":"tasks","s2":"automations"}');
+  h.tabs().syncPanel({ id: "s1" }, { hidden: true }, {}, ["tasks", "automations"], h.cx);
   expect(h.actions).toEqual([]);
-  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: null, s2: "changes" });
+  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: null, s2: "automations" });
 });
 
 test("a reset that interrupts panel restoration records the final closed state", async () => {
   const h = await harness();
-  h.data.set("panels", '{"s2":"files"}');
+  h.data.set("panels", '{"s2":"tasks"}');
   const tabs = h.tabs();
-  tabs.syncPanel({ id: "s1" }, { hidden: true }, {}, ["files"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["files"], h.cx);
+  tabs.syncPanel({ id: "s1" }, { hidden: true }, {}, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
   expect(h.actions.at(-1)).toEqual(["layout.show", { id: "panel" }]);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["files"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
   h.expire(1000);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["files"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
   expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: null, s2: null });
 });
 
@@ -100,12 +101,12 @@ test("closing a panel that is unavailable in this layout preserves its saved cho
   const h = await harness();
   h.data.set("panels", '{"s2":"prs"}');
   const tabs = h.tabs();
-  const body = { active: "files", children: [{ id: "files" }] };
-  tabs.syncPanel({ id: "s1" }, { hidden: false }, body, ["files"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { hidden: false }, body, ["files"], h.cx);
+  const body = { active: "tasks", children: [{ id: "tasks" }] };
+  tabs.syncPanel({ id: "s1" }, { hidden: false }, body, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { hidden: false }, body, ["tasks"], h.cx);
   expect(h.actions).toEqual([["layout.hide", { id: "panel" }]]);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["files"], h.cx);
-  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: "files", s2: "prs" });
+  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
+  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: "tasks", s2: "prs" });
 });
 
 test("expiring optimistic feedback cannot drop an unpin queued behind a slow pin", async () => {

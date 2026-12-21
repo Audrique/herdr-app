@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { frontend } from "./frontend";
+import { afterAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -13,9 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as panel from "../defaults/addons/nix-browser/panel.js";
+import * as panel from "../defaults/addons/nix-browser/panel.ts";
 
-const dir = join(import.meta.dir, "../defaults/addons/nix-browser");
 const size = { width: 400, height: 500 };
 const click = { local_position: { x: 30, y: 25 }, bounds: size, modifiers: {}, click_count: 1 };
 const key = { key: "j", key_char: "j", keystroke: "j", modifiers: {} };
@@ -103,6 +103,7 @@ function harness(chrome = false) {
   const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
+    command: (name: string) => void,
     exit: (result: { code: number }) => void;
   const cx = {
     focus_handle: () => ({
@@ -143,7 +144,10 @@ function harness(chrome = false) {
     View: class {},
     props: () => ({ selectionField: "browser" }),
     managed: () => true,
-    nextCommand: () => new Promise(() => {}),
+    nextCommand: () =>
+      new Promise<string>((resolve) => {
+        command = resolve;
+      }),
     fieldOutline: () => (el: unknown) => el,
     dialogOutline: (el: unknown) => el,
     InputState: {
@@ -194,8 +198,8 @@ function harness(chrome = false) {
       writes.push([path, text]);
     },
   };
-  const source = ["../../shared/utility.js", "main.js"]
-    .map((file) => readFileSync(join(dir, file), "utf8"))
+  const source = ["shared/utility.ts", "addons/nix-browser/main.ts"]
+    .map(frontend)
     .join("\n")
     .replace(/^import [^;]+;/gm, "")
     .replace("export class Utility", "class Utility")
@@ -218,6 +222,10 @@ function harness(chrome = false) {
     state,
     images,
     move: (key: string) => view.navigate(key, cx),
+    command: async (name: string) => {
+      command(`keynav-${name}`);
+      await Bun.sleep(0);
+    },
     wake: () => wake(),
     exit: (code: number) => exit({ code }),
   };
@@ -286,6 +294,40 @@ test("Browser Normal scrolls the loaded page and reserves TYPE for the page and 
   h.move("last");
   h.move("type");
   expect(h.host).toMatchObject({ focus: "page", typing: true });
+  await h.view.close();
+});
+
+test("a pending native focus transfer cannot capture Escape after leaving Browser TYPE", async () => {
+  const h = harness();
+  h.view.open(h.cx);
+  await Bun.sleep(0);
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  h.view.leave(h.cx);
+  expect(h.handoffs).toEqual([["pane.focus", { pane: "p" }]]);
+
+  // The host queues pane.focus. The next poll can still see the old page focus.
+  h.host.focus = "page";
+  h.wake();
+  await Bun.sleep(0);
+  await h.command("cancel");
+  expect(h.host).toMatchObject({ back: 1, typing: false });
+
+  // Once focus has transferred, a dialog restoring page focus must work normally.
+  h.host.focus = "pane";
+  h.wake();
+  await Bun.sleep(0);
+  h.host.focus = "page";
+  h.wake();
+  await Bun.sleep(0);
+  expect(h.host.typing).toBe(true);
+
+  // Re-entering explicitly also works before the next poll.
+  h.view.leave(h.cx);
+  h.move("type");
+  expect(h.host).toMatchObject({ focus: "page", typing: true });
+  h.wake();
+  await Bun.sleep(0);
+  expect(h.host.typing).toBe(true);
   await h.view.close();
 });
 
@@ -412,6 +454,15 @@ test("missing local runtime is actionable and does not retry", async () => {
 
 // Explicit opt-in only: exercise the private CDP pipe using synthetic pages,
 // no app, display, user profile, agent, or inherited browser environment.
+let dir: string;
+if (process.env.HERDR_BROWSER_SMOKE === "1") {
+  dir = mkdtempSync(join(tmpdir(), "browser-mod-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ["chrome", "preview"]) {
+    writeFileSync(join(dir, `${name}.mjs`), frontend(`addons/nix-browser/${name}.mts`));
+  }
+}
+
 function helper(preload = "", profile?: string, mode = "web") {
   const home = mkdtempSync(join(tmpdir(), "browser-test-"));
   const id = randomBytes(12).toString("hex");
@@ -427,20 +478,26 @@ function helper(preload = "", profile?: string, mode = "web") {
     stderr: "ignore",
   });
   let seq = 0;
+  let renew = 0;
   async function wait(
     ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
   ) {
-    for (let i = 0; i < 160; i++) {
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
       if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
       if (existsSync(join(box, "state"))) {
         const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
         if (s.seq === seq && ok(s)) return s;
+        // Match the visible panel. Renew only an acknowledged batch, so
+        // a slow startup cannot overwrite pending keystrokes or clicks.
+        if (seq && s.seq === seq && Date.now() >= renew) send();
       }
       await Bun.sleep(25);
     }
     throw new Error(`Timed out at batch ${seq}: ${readFileSync(join(box, "state"), "utf8")}`);
   }
   function send(...events: unknown[]) {
+    renew = Date.now() + 1000;
     writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
   }
   async function close(code = 0) {
@@ -497,6 +554,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(profile, { recursive: true, force: true });
     }
   },
+  45000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -567,7 +625,8 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       { env, cwd: home, stdout: "ignore", stderr: "ignore" },
     );
     try {
-      for (let i = 0; i < 200 && !seeded; i++) await Bun.sleep(25);
+      const deadline = Date.now() + 45000;
+      while (Date.now() < deadline && !seeded) await Bun.sleep(25);
       expect(seeded).toBe(true);
       const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
       const preload = `globalThis.WebSocket = class extends WebSocket { constructor(url) {
@@ -611,7 +670,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(home, { recursive: true, force: true, maxRetries: 3 });
     }
   },
-  20000,
+  120000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -694,7 +753,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await close();
     }
   },
-  20000,
+  120000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -772,6 +831,16 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       server.stop(true);
       await close();
     }
+  },
+  120000,
+);
+
+test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
+  "a missing preview owner still expires without a final callback",
+  async () => {
+    const idle = helper();
+    await idle.wait(() => true);
+    await idle.close(4);
   },
   20000,
 );

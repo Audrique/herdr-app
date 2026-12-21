@@ -8,6 +8,14 @@ setup:
     git submodule update --init --depth 1 -- vendor/ghostty
     bun install --frozen-lockfile
 
+# Check all shipped views against the pinned GPUI and Herdr declarations.
+typecheck:
+    bun run typecheck
+
+# Compile the QuickJS views and Node helpers without the native build.
+build-frontend:
+    bun run build:frontend
+
 # Opt in after reviewing the shared pre-push hook.
 [unix]
 install-hooks:
@@ -112,6 +120,7 @@ test-base *args:
 [linux]
 test:
     bun install --frozen-lockfile
+    bun run typecheck
     bun run test:scripts
     cargo test --locked -p herdr-app -p herdr-shell -- --test-threads 4
     bash scripts/test-base -- --test-threads 4
@@ -120,6 +129,7 @@ test:
 [windows]
 test:
     bun install --frozen-lockfile
+    bun run typecheck
     bun run test:scripts
     cargo test --locked -p herdr-app -p herdr-shell
 

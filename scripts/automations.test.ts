@@ -1,17 +1,17 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import * as github from "../defaults/mods/prs/github.js";
-import * as rules from "../defaults/shared/rules.js";
+import { frontend } from "./frontend";
+import * as github from "../defaults/mods/prs/github.ts";
+import * as rules from "../defaults/shared/automations/rules.ts";
 
 // build.rs installs both helpers beside the runner. Exercise the shipped
 // sources without running a shell, Core, Git, gh or any agent.
 function load(file: string, bindings: object, names: string) {
-  const code = readFileSync(new URL("../defaults/mods/automation-runner/" + file, import.meta.url), "utf8")
+  const code = frontend(file)
     .replace(/^import [^;]+;/gm, "")
     .replace(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
 }
-const { Runner, ready } = load("runner.js", { ...rules, ...github }, "Runner, ready");
+const { Runner, ready } = load("mods/automation-runner/runner.ts", { ...rules, ...github }, "Runner, ready");
 const { Rules, schedule, validate, command } = rules;
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86400000;
 const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
@@ -82,7 +82,7 @@ test("local clock time survives DST, including the missing and repeated hour", (
     [{ ...daily, time: "01:30" }, before, null, Date.parse("2026-11-01T01:30:00-04:00")],
     [{ ...daily, time: "01:30" }, before, day("2026-11-01"), Date.parse("2026-11-01T01:30:00-05:00")],
   ];
-  const url = new URL("../defaults/shared/rules.js", import.meta.url);
+  const url = new URL("../defaults/shared/automations/rules.ts", import.meta.url);
   const code =
     "import {schedule} from " +
     JSON.stringify(url.href) +
@@ -604,7 +604,7 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
   ]) {
     const instance = { ...host, checking: () => checking, props: () => ({ background }) };
     const { AutomationRunner } = load(
-      "main.js",
+      "mods/automation-runner/main.ts",
       { View: class {}, host: instance, Rules, Runner, ready },
       "AutomationRunner",
     );
@@ -673,7 +673,7 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
 
 function panel(host: object) {
   const { Panel } = load(
-    "../../shared/automation-panel.js",
+    "shared/automations/panel.ts",
     { View: class {}, ListSelection: class {}, host, ...github, ...rules },
     "Panel",
   );

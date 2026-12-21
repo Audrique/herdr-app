@@ -1,12 +1,10 @@
+import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const source = (await readFile(new URL("../defaults/mods/machine-add/main.js", import.meta.url), "utf8")).replace(
-  "export function surfaces",
-  "function surfaces",
-);
+const source = frontend("mods/machine-add/main.ts").replace("export function surfaces", "function surfaces");
 
 function setup(result: any) {
   const calls: string[][] = [];
@@ -217,7 +215,7 @@ test("a wildcard Include is listed under a home with a space", async () => {
   ]);
 });
 
-const herdSource = await readFile(new URL("../defaults/mods/machine-add/herd.js", import.meta.url), "utf8");
+const herdSource = frontend("mods/machine-add/herd.ts");
 
 function herdSetup(
   respond: (args: string[], options: { on?: string }) => unknown,
@@ -252,6 +250,7 @@ function herdSetup(
       {},
       {
         get: (_, method) => {
+          if (method === "map") return (transform: (el: unknown) => unknown) => transform(el);
           if (method === "id")
             return (value: string) => {
               id = value;
@@ -320,6 +319,10 @@ function herdSetup(
     (command: string, args: unknown) => returned.push([command, args]),
   );
   const view = new MachineAdd();
+  view.keys = {
+    registerInputs() {},
+    control: (_id: string, action: unknown) => (el: any) => el.on_click(action),
+  };
   view.herd = new HerdAdd(view, {}, cx);
   async function settled() {
     while (tasks.length) await Promise.all(tasks.splice(0));

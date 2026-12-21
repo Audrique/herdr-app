@@ -1,6 +1,6 @@
 {
   "files": {
-    "includes": ["defaults/**/*.{js,ts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
+    "includes": ["defaults/**/*.{js,ts,mts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
   },
   "formatter": {
     "indentStyle": "space",

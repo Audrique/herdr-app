@@ -1,6 +1,6 @@
 ---
 name: herdr-review
-description: Review a Herdr Desktop diff for behavioral regressions across the Rust window, JS mods, Core and installed user data. Use for code and PR reviews in this fork.
+description: Review a Herdr Desktop diff for behavioral regressions across the Rust window, TypeScript mods, Core and installed user data. Use for code and PR reviews in this fork.
 metadata:
   scope: repository
 ---

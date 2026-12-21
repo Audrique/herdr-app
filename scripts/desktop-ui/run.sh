@@ -24,17 +24,21 @@ source scripts/desktop-ui/upgrade.sh
 suite=$1
 helpers=$PWD/scripts/desktop-ui
 require Xvfb xauth python3 magick git
-if [[ $suite == spaces ]]; then require wt nvim; fi
 python3 -c 'from Xlib.ext import xtest'
 umask 077
 isolate
 bin=$PWD/$bin
-export SHELL=$BASH TMPDIR=$root HERDR_NOTES_MEDIA_DIR=$root/no-notes-media
+export SHELL=$BASH TMPDIR=$root HERDR_NOTES_MEDIA_DIR=$root/no-notes-media PYTHONDONTWRITEBYTECODE=1
 # A terminal's interactive shell can reset PATH (e.g. /etc/bashrc on NixOS).
 python=$(command -v python3)
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 export HERDR_APP_ID=herdr-ui-$name
 cd "$HOME"
+if [[ $suite == spaces ]]; then
+  require wt nvim
+  wt config approvals list --help >/dev/null 2>&1 ||
+    fail 'The Spaces suite needs wt config approvals list --format json (tested with Worktrunk 0.85.1).'
+fi
 mkdir "$root/bin"
 export PATH="$root/bin:$PATH"
 for cmd in gh curl claude codex pi herdr-recap xdg-open open; do
@@ -157,22 +161,25 @@ printf '%s\n' '{"state":"windowed","bounds":[0,0,1280,800]}' >"$HERDR_APP_HOME/w
 if [[ $suite != first-session ]]; then
   printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"
 fi
-printf '%s\n' '{"appearance":"dark","zoom":1,"telemetry":false}' >"$HERDR_APP_HOME/settings.json"
-# Skipping Welcome makes this look like an upgrade; suppress What's New too.
-version=$(app --version)
-jq -cn --arg version "${version##* }" '{last_run:$version}' >"$HERDR_APP_HOME/update-notes.json"
+printf '%s\n' '{"zoom":1}' >"$HERDR_APP_HOME/settings.json"
 keys=$HERDR_APP_HOME/keys.json
 case $suite in
   spaces) prepare_spaces ;;
+  upgrade)
+    # An untouched previous keymap should upgrade before the personal
+    # binding checks. A retired layout selection must never open its mods.
+    cp "$helpers/../../src/keys/shipped/desktop-whistle-keys.json" "$keys"
+    printf '%s\n' '{"frame.welcomed":"skipped","layout":"win98"}' >"$HERDR_APP_HOME/shared.json" ;;
   targets)
     # Exercise optional native navigation without relying on removed Linux defaults.
     printf '%s\n' '{"global":{"alt-l":"pane.go:right","ctrl-1":"tab.select:1","alt-1":"space.select:1","alt-2":"space.select:2","alt-9":"space.select:9"}}' >"$keys" ;;
   dialogs)
     # Occupy the default, forcing the layout fallback. An explicit binding must work too.
-    printf '%s\n' '{"global":{"ctrl-space":"pane.go:right","ctrl-alt-r":"pane.resize:right","ctrl-shift-t":"tab.rename","alt-l":"pane.go:right"},
+    printf '%s\n' '{"global":{"ctrl-space":"pane.go:right","ctrl-alt-r":"pane.resize:right","ctrl-alt-t":"tab.rename","alt-l":"pane.go:right"},
       "layout:main":{"ctrl-g":"nix-whistle.mode:whistle"},"terminal":{"ctrl-shift-f":"terminal.search"}}' >"$keys" ;;
   keyboard-only)
-    printf '%s\n' '{"global":{"ctrl-shift-z":"pane.zoom"},"terminal":{"ctrl-right":"send:\u001bf"},"mod:nix-whistle":{"y":"nix-whistle.focus:spaces"}}' >"$keys" ;;
+    # Provide an explicit Undo binding. The app must leave this and Ctrl+Z alone.
+    printf '%s\n' '{"global":{"ctrl-shift-z":"app.undo"},"terminal":{"ctrl-right":"send:\u001bf"},"mod:nix-whistle":{"y":"nix-whistle.focus:spaces"}}' >"$keys" ;;
 esac
 if [[ -f $keys ]]; then cp "$keys" "$root/original-keys.json"; fi
 
@@ -252,14 +259,7 @@ case $suite in
     esac ;;
 esac
 closed
-if [[ $suite == upgrade && -n $3 ]]; then
-  # Only the explicitly activated legacy copy writes its own claims.
-  jq -e --slurpfile before "$root/original-keys.json" '
-    del(.["mod:whistle"]) == $before[0] and
-    (.["mod:whistle"] | to_entries | all(.value == ("whistle.key-" + .key)))' "$keys" >/dev/null
-else
-  cmp "$keys" "$root/original-keys.json"
-fi
+cmp "$keys" "$root/original-keys.json"
 exec {input_fd}>&-
 wait "$driver_pid"
 stop_desktop

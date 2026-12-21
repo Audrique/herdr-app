@@ -277,16 +277,6 @@ pub const COMMANDS: &[Command] = &[
         "Show an agent by position (1 = first), in the same navigation order as `agent.next`.",
     ),
     cmd(
-        "layout.switch",
-        &[opt("name")],
-        "Show a layout (layouts/<name>.json), or the next one.",
-    ),
-    cmd(
-        "layout.clone",
-        &[req("name"), opt("as")],
-        "Duplicate and show a layout, using the requested destination or the next available copy name.",
-    ),
-    cmd(
         "mod.clone",
         &[req("name"), opt("as")],
         "Duplicate a mod as <name>-copy (or as).",
@@ -294,7 +284,7 @@ pub const COMMANDS: &[Command] = &[
     cmd(
         "layout.set",
         &[req("layout")],
-        "Replace a personal layout tree; shipped layouts accept only click/look fields (not structure).",
+        "Apply click state to the layout, such as a sidebar width or active utility.",
     ),
     cmd("layout.toggle", &[req("id")], "Hide or show a layout node."),
     cmd("layout.show", &[req("id")], "Show a layout node."),
@@ -328,16 +318,6 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.help", &[], "Toggle the keys dialog."),
     cmd("app.welcome", &[], "Show the welcome again."),
     cmd(
-        "app.whats_new",
-        &[],
-        "Show what this release brought (it opens once by itself after an update).",
-    ),
-    cmd(
-        "app.feedback",
-        &[opt("message"), opt("from")],
-        "Draft feedback for the person to review and send (from: person or agent).",
-    ),
-    cmd(
         "app.history",
         &[],
         "Show recent management actions and available undo choices.",
@@ -363,24 +343,9 @@ pub const COMMANDS: &[Command] = &[
         "Undo a selected or the latest available management action (interactive only).",
     ),
     cmd(
-        "app.palette",
-        &[],
-        "Toggle the command palette: every command by name, with its key; calling again closes it.",
-    ),
-    cmd(
         "app.settings",
         &[opt("section")],
-        "Open Settings. Sections are look, machines, alerts, updates, privacy, and keyboard (macOS only).",
-    ),
-    cmd(
-        "app.check_updates",
-        &[],
-        "Look for a newer Herdr and herdr-core now, even when automatic checks are off.",
-    ),
-    cmd(
-        "app.download_update",
-        &[],
-        "Download an available Herdr update and stage it for restart.",
+        "Open Settings. Choose alerts or machines.",
     ),
     cmd(
         "app.test_notification",
@@ -388,32 +353,14 @@ pub const COMMANDS: &[Command] = &[
         "Send a test system notification now (macOS asks for permission the first time).",
     ),
     cmd(
-        "app.update_core",
-        &[],
-        "Update herdr-core to its latest release of this generation; terminals keep running.",
-    ),
-    cmd(
         "app.reset",
         &[],
-        "The escape hatch: set the shown layout and keys aside, back to the default screen.",
-    ),
-    cmd(
-        "app.theme",
-        &[req("name")],
-        "Use a theme (a preset or themes/<name>.json).",
-    ),
-    cmd("app.zoom_in", &[], "Make everything bigger."),
-    cmd("app.zoom_out", &[], "Make everything smaller."),
-    cmd("app.zoom_reset", &[], "Back to normal size."),
-    cmd(
-        "app.update",
-        &[],
-        "Restart into the update Herdr downloaded (your terminals keep running).",
+        "Set the current layout and keys aside and restore the defaults.",
     ),
     cmd(
         "app.restart",
         &[],
-        "Restart Herdr without requiring a downloaded update (your terminals keep running).",
+        "Restart Herdr and keep your terminals running.",
     ),
     cmd("app.quit", &[], "Quit (macOS)."),
     cmd("app.hide", &[], "Hide the app (macOS)."),
@@ -520,6 +467,30 @@ pub fn listing() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_desktop_actions_are_absent_from_the_command_catalog() {
+        for name in [
+            "app.palette",
+            "app.feedback",
+            "app.whats_new",
+            "app.check_updates",
+            "app.download_update",
+            "app.update",
+            "app.update_core",
+            "app.theme",
+            "app.zoom_in",
+            "app.zoom_out",
+            "app.zoom_reset",
+            "layout.switch",
+            "layout.clone",
+        ] {
+            assert!(find(name).is_none(), "{name} is still callable");
+        }
+        for name in ["app.settings", "mod.open", "terminal.search", "pane.zoom"] {
+            assert!(find(name).is_some(), "{name} must remain available");
+        }
+    }
 
     /// The guide agents read (written to the home folder) names every command.
     #[test]
