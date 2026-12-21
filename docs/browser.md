@@ -71,11 +71,24 @@ If the profile is busy, close the other browser using the same Herdr home.
 The native panel uses AppKit and WKWebView with a named website data store
 on macOS 14 or newer. No additional browser runtime is required. Building
 from source needs a current macOS SDK. The native macOS UI has not been
-verified on a Mac. Windows has no persistent browser in this version.
+verified on a Mac.
+
+### Windows
+
+Use a current [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download).
+It comes with Windows 11 and many Windows 10 installations. If Desktop
+asks for WebView2, install or update the Evergreen Runtime and reopen
+Browser. The Windows build includes the SDK loader. It uses a separate
+native child window in the panel. You do not need to start Edge or sign
+in to an Edge profile. If the Herdr profile is busy, close the other
+Browser panel using the same app home first.
+
+The Windows Rust code has been cross-checked against the MSVC target.
+The native Windows UI still needs verification on a Windows desktop.
 
 ## Controls
 
-| Action | Linux | macOS |
+| Action | Linux and Windows | macOS |
 | --- | --- | --- |
 | Focus the address | Ctrl+L | ⌘L |
 | Back / forward | Alt+Left / Alt+Right | ⌘[ / ⌘] |
@@ -90,7 +103,9 @@ Hiding the panel or switching spaces closes the page.
 On narrow panels, the toolbar moves under the address. Enlarge the
 panel if it is too small to display the browser.
 
-Use **⋯** then **Clear** to remove site data from this Herdr profile,
+On Windows press **Ctrl+F** with the page focused to use WebView2 Find.
+Use **Clear** on Windows or **⋯** then **Clear** on Linux and macOS.
+Confirm to remove site data from this Herdr profile,
 including cookies, cache and local storage. Wait for confirmation. This
 signs you out across all local spaces that share this app home. Other
 profiles and external browsers are unaffected.
@@ -115,6 +130,10 @@ setting to `settings.json` and reopen the persistent browser.
 | `edge` | `microsoft-edge` | Microsoft Edge |
 | `safari` | Unavailable | Safari |
 
+On Windows, `system` uses the default browser. The named choices above
+except `safari` look for standard installations under Program Files,
+Program Files (x86) or Local AppData. Choose `system` for custom locations.
+
 The other application opens with its own sign-ins, settings and extensions.
 This shares the full address, including any query or fragment. No Herdr
 cookies are transferred. The Linux `browser_use_chrome` preview setting
@@ -127,7 +146,7 @@ signing in. HTTP is unencrypted. Some sites reject embedded browsers or
 need features such as popup windows, downloads, file pickers, media
 permissions or HTTP authentication. Use an external browser for those.
 
-WebKit owns the page, input and site data. Herdr doesn't expose the page
+WebKit or WebView2 owns page input and site data. Herdr doesn't expose the page
 or address to the control socket, GPUI snapshots or mod input APIs. A
 desktop screenshot can still show the page. A site can store sensitive
 data and trusted local programs can read files as you. Review the
@@ -136,6 +155,8 @@ data and trusted local programs can read files as you. Review the
 On Linux the private profile is under
 `$XDG_DATA_HOME/herdr-app/browser/<id>/` (normally
 `~/.local/share/herdr-app/browser/<id>/`). On macOS WebKit manages its
-named store. The identifier depends on the app home. Moving or replacing
+named store. On Windows WebView2 stores its profile under
+`%LOCALAPPDATA%\Herdr\Browser\<id>\`.
+The identifier depends on the app home. Moving or replacing
 that home can select a different profile. Treat this storage as sensitive
 and keep it out of support bundles.

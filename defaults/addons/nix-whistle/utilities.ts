@@ -18,7 +18,7 @@ export const utilities = [
     key: "b",
     title: "Browser",
     width: 86,
-    platforms: ["linux", "macos"],
+    platforms: ["linux", "macos", "windows"],
     icon: "mods/workspace-chrome/browser.svg",
     about: "Browse with a separate Herdr profile on X11 or macOS. Linux also offers temporary Chrome previews.",
     hint: "Enter to choose  ·  i to interact  ·  Ctrl+Space to leave",

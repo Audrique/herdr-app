@@ -131,7 +131,12 @@ Only the app window can place a native view, clip it against the layout
 and keep page input away from mod key handling. Keep `browser.open`
 argument-free and interactive. Its native lifecycle notifications carry
 focus and visibility only. No address, input, page data or profile paths
-belong in mod state. Exercise this path with the
+belong in mod state. On Linux and Windows, keep the native helper's
+[placement pipe](../src/window/browser/child.rs) limited to geometry,
+focus and teardown. An in-process Windows view on the GPUI thread would
+pass page key events through its
+[dead-key handling](../vendor/gpui-pre-windows/src/platform.rs).
+Exercise the shared lifecycle with the Linux
 [private browser scenario](../scripts/desktop-ui/native-browser.sh).
 
 The Linux **Preview** action uses a per-session mailbox. Give each JPEG a unique

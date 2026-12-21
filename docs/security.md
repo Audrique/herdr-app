@@ -69,8 +69,8 @@ Remote connections use SSH through the core.
 
 ## Persistent browser
 
-The [native browser](browser.md) uses WebKit's sandbox and a dedicated
-profile for each app home. Its cookies, cache and website storage are
+The [native browser](browser.md) uses sandboxed WebKit or WebView2 with a
+dedicated profile for each app home. Its cookies, cache and website storage are
 sensitive. A persistent cookie can keep a site signed in until it expires,
 the site revokes it or you clear data. Sites decide how to use their storage.
 Herdr provides no password manager, cookie importer, DOM inspection,
@@ -80,7 +80,11 @@ has opened and check the address before signing in. HTTP is unencrypted.
 The page and toolbar use native input. Herdr receives focus and lifecycle
 events. A Herdr window snapshot excludes their pixels. The desktop, OS
 screenshots, accessibility software and other X11 clients can still see
-content or input. Trusted mods can run arbitrary programs as you. Keep
+content or input. On Windows, the native helper starts with a restricted
+environment, checks the WebView2 profile location and verifies that
+password saving and form autofill are disabled. OS or enterprise browser
+policies can affect the runtime. Protect the Windows account and use a
+trusted installation. Trusted mods can run arbitrary programs as you. Keep
 untrusted code away from the session and profile. Clipboard contents you
 copy yourself can also be available to other programs.
 

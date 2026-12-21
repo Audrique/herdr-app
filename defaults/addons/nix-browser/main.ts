@@ -56,10 +56,12 @@ function send(s: Session, file: string, text: string) {
   return s.live ? writeTextFile(path, text, "") : writeFile(path, text);
 }
 
+const nativeOnly = (platform = window()?.platform) => platform === "macos" || platform === "windows";
+
 function context(native = false) {
   if (checking()) return;
   const host = window();
-  if (!host?.visible || (host.platform !== "linux" && !(native && host.platform === "macos")) || !shown(layout()))
+  if (!host?.visible || (host.platform !== "linux" && !(native && nativeOnly(host.platform))) || !shown(layout()))
     return;
   const space = spaces().find((s) => s.active);
   if (space && !space.machine) return `${shared("layout")}:${space.id}`;
@@ -104,8 +106,7 @@ export default class Browser extends View {
 
   init(_props: unknown, cx: AsyncContext) {
     this.page = cx.focus_handle();
-    this.selected =
-      window()?.platform === "macos" || localStorage.getItem("launchMode") === "persistent" ? "persistent" : "address";
+    this.selected = nativeOnly() || localStorage.getItem("launchMode") === "persistent" ? "persistent" : "address";
     this.input = InputState.new({ placeholder: "Preview a site or localhost:3000" });
     this.input.on("focus", (_e, cx) => {
       this.selected = "address";
@@ -150,7 +151,7 @@ export default class Browser extends View {
 
   navigate(key: string, cx: Context) {
     if (key === "cancel") return this.nav.back();
-    if (this.native || window()?.platform === "macos") {
+    if (this.native || nativeOnly()) {
       if (key === "pick" || key === "type") this.persistent();
       return;
     }
@@ -392,7 +393,6 @@ export default class Browser extends View {
     const owner = context();
     const s = owner && owner === this.session?.owner ? this.session : null;
     const available = !!owner;
-    const mac = window()?.platform === "macos";
     const nativeAvailable = !!context(true);
     const go = (cx: Context) => this.open(cx);
     const normal = (_e: unknown, cx: Context) => this.leave(cx);
@@ -480,7 +480,8 @@ export default class Browser extends View {
           ),
         ),
       );
-    if (mac) return this.nav.frame(v_flex().size_full().text_size(12).text_color(t.foreground).child(persistent));
+    if (nativeOnly())
+      return this.nav.frame(v_flex().size_full().text_size(12).text_color(t.foreground).child(persistent));
     const page = div()
       .id("browser-page")
       .relative()

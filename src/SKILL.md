@@ -234,9 +234,9 @@ those files or the generated guide. The app rewrites them on start.
   of selected pane. TYPE sends text to the focused editor or page.
   Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
   for buttons and `i` on the address or page to type.
-  Leave the persistent Browser (X11 and macOS 14+) to the person at the
-  keyboard. The interactive `browser.open` command accepts no arguments,
-  and control requests cannot invoke it directly. The native page, address
+  Leave the persistent Browser (X11, macOS 14+ or Windows with WebView2) to
+  the person at the keyboard. The interactive `browser.open` command accepts
+  no arguments. Control requests cannot invoke it directly. The native page, address
   and form contents aren't in `shot`, `ls` or `status`. Never inspect a
   profile, automate login or try to capture its contents by another route.
   Linux also supports public sites and isolated loopback previews. Don't

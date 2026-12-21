@@ -1460,7 +1460,7 @@ pub fn send_command_to(copy: u64, command: &str) -> bool {
 
 /// A hidden utility can keep the same JS instance. Release its editor guard
 /// even if this session ended because another panel replaced it.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub fn browser_closed(copy: u64) {
     send_to_copy(copy, "native-closed");
 }

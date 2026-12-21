@@ -121,8 +121,9 @@ Linux and Windows keep Ctrl+A for the shell. You can bind `terminal.select_all` 
 ### Browser
 
 Open **Browser** in a local space and choose **Open persistent browser**.
-On Linux X11 and macOS 14+, WebKit keeps site sessions in a separate
-Herdr profile. The external button opens a page in your chosen browser.
+Site sessions stay in a separate Herdr profile. Desktop uses WebKit on
+Linux X11 and macOS 14+ and WebView2 on Windows. The external button
+opens the current page in your chosen browser.
 Linux also retains disposable Chrome previews. See [setup, shortcuts and
 profile controls](docs/browser.md).
 

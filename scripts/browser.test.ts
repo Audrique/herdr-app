@@ -277,27 +277,29 @@ test("native browsing launches only on activation and never hands the preview ad
   expect(restored.calls).toHaveLength(1);
 });
 
-test("macOS offers only explicit native browsing and hidden, checked or remote panels do not launch", () => {
-  const h = harness(false, "macos");
-  h.view.render();
-  expect(h.native).toEqual([]);
-  h.view.open(h.cx);
-  expect(h.calls).toEqual([]);
-  h.move("pick");
-  expect(h.native).toHaveLength(1);
-  h.host.checking = true;
-  h.move("type");
-  h.host.checking = false;
-  h.root.hidden = true;
-  h.view.persistent();
-  h.root.hidden = false;
-  h.space.machine = "remote";
-  h.view.persistent();
-  h.space.machine = null;
-  h.host.platform = "windows";
-  h.view.persistent();
-  expect(h.native).toHaveLength(1);
-});
+for (const platform of ["macos", "windows"]) {
+  test(`${platform} offers only explicit native browsing and hidden, checked or remote panels do not launch`, () => {
+    const h = harness(false, platform);
+    h.view.render();
+    expect(h.native).toEqual([]);
+    h.view.open(h.cx);
+    expect(h.calls).toEqual([]);
+    h.move("pick");
+    expect(h.native).toHaveLength(1);
+    h.host.checking = true;
+    h.move("type");
+    h.host.checking = false;
+    h.root.hidden = true;
+    h.view.persistent();
+    h.root.hidden = false;
+    h.space.machine = "remote";
+    h.view.persistent();
+    h.space.machine = null;
+    h.host.platform = "unsupported";
+    h.view.persistent();
+    expect(h.native).toHaveLength(1);
+  });
+}
 
 test("Whistle selects controls without editing; checks, hidden copies and remote spaces never launch", () => {
   const h = harness();

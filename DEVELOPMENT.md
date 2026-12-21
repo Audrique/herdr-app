@@ -169,6 +169,17 @@ and checks an expiring cookie and local storage after a full app restart.
 The [test](scripts/desktop-ui/native-browser.sh) uses a stub Firefox,
 checks the focus handoff and compares native pixels with a GPUI snapshot.
 
+This suite covers the X11 host. On Windows the MSVC build links the
+WebView2 SDK loader. The [Evergreen Runtime](docs/browser.md#windows)
+is a separate requirement for interactive testing. The
+[address and handoff tests](src/window/browser/navigation.rs) run on
+every OS without launching a browser. For Windows UI verification, use a
+disposable Windows VM with a fresh test user, app home and separate Core.
+Use synthetic loopback data only. Check keyboard focus, a narrow panel,
+redirects, Find, masking during a dialog, persistence across a full restart,
+clear-data confirmation and the absence of page content in Herdr snapshots.
+Never point the helper at an existing profile or use a debugging port.
+
 `scripts/test-desktop-ui --help` lists the suites. The optional
 `--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked
 `whistle/` and `whistle-ui/` pair (the previous opt-in installer payload,

@@ -6,7 +6,7 @@
 
 use crate::hc::Core;
 mod actions;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod browser;
 mod project;
 mod reopen;
@@ -539,7 +539,7 @@ pub struct AppWindow {
     terms: HashMap<String, Term>,
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     browser: Option<browser::Session>,
     overlays: Vec<Overlay>,
     /// A mod editor underneath the modal stack, not a second owner of its input.
@@ -699,7 +699,7 @@ impl AppWindow {
             model: Model::default(),
             terms: HashMap::new(),
             copies: HashMap::new(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             browser: None,
             overlays: Vec::new(),
             inline_focus: None,
@@ -4829,13 +4829,13 @@ impl AppWindow {
             if !person {
                 return json!({"error":"Open the persistent browser from the Browser panel."});
             }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             return match self.open_browser(window, cx) {
                 Ok(()) => json!({"ok":true}),
                 Err(error) => json!({"error":error}),
             };
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            return json!({"error":"The persistent browser needs Linux X11 or macOS."});
+            #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+            return json!({"error":"The persistent browser needs Linux X11, macOS or Windows."});
         }
         if person && name.ends_with(".rename") && args.get("name").is_none_or(Value::is_null) {
             self.ask_name(name, args, window, cx);
@@ -7957,7 +7957,7 @@ impl AppWindow {
     }
 
     fn render_slot(&self, slot: &str, cx: &mut Context<Self>) -> AnyElement {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         if slot == "browser"
             && let Some(browser) = &self.browser
         {
@@ -9358,7 +9358,7 @@ impl Render for AppWindow {
         self.tick_floats(window);
         self.apply_titlebar(window);
         self.apply_blur(window);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         self.sync_browser();
         if mods::publish_window(self.window_json(window)) {
             self.refresh_snapshot_mods(cx);
@@ -9475,7 +9475,7 @@ impl Render for AppWindow {
             }))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
                 this.pointer = ev.position;
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if let Some(browser) = &this.browser {
                     browser.return_keyboard();
                 }

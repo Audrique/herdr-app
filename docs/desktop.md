@@ -348,7 +348,7 @@ with **h/l** without opening them. **Enter** does the same thing as clicking
 the outlined icon. **j** selects the open utility frame, or the top-right
 visible pane if no utility is open. **p** returns directly to the selected terminal. **Shift+U** opens the
 Utilities menu. Choose **p** for PRs, **t** for Scheduled Tasks,
-**a** for Automations, **r** for Artifacts or **b** for Browser on Linux and macOS. The menu also works
+**a** for Automations, **r** for Artifacts or **b** for Browser. The menu also works
 when the window is too narrow for icons. When both columns won't fit,
 the utility moves below the terminal. Making the window wider restores the
 side-by-side layout. Dismissing the picker over a draft returns typing
@@ -482,12 +482,12 @@ See [Overview](images/prs/overview.png),
 [a stacked file list](images/prs/stacked.png) and
 [a wider diff](images/prs/wide.png) when resizing the utility.
 
-**Browser (Linux and macOS).** In a local session, press **Shift+U b**
+**Browser.** In a local session, press **Shift+U b**
 or click **Browser**. Choose **Open persistent browser** for a separate
-Herdr profile. This uses native WebKit on X11 or macOS 14+ and needs no
-Chrome connection. See [setup and profile controls](browser.md).
+Herdr profile. Desktop uses WebKit on X11 or macOS 14+ and WebView2 on
+Windows. Neither needs a Chrome connection. See [setup and profile controls](browser.md).
 In Whistle, **Enter** from the frame selects the last used mode. From the
-preview address press **j** to select the persistent browser and **Enter**
+Linux preview address press **j** to select the persistent browser and **Enter**
 to launch it. **Ctrl+Space** hands the keyboard back to Whistle.
 
 **Chrome preview (Linux).** Use **k** to return to the preview address

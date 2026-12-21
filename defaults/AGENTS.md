@@ -49,7 +49,7 @@ In Normal, `u` selects the utility strip. Use `h/l` to choose a tool and
 Enter to toggle it. Enter on its open frame navigates inside.
 `U p` toggles PRs, `U t` opens Scheduled Tasks, `U a` opens Automations
 and `U r` opens Artifacts.
-On Linux and macOS, `U b` toggles Browser. Use `j/k` to move through rows and
+`U b` toggles Browser. Use `j/k` to move through rows and
 `gg` / `G` to jump to the ends. Esc steps back one level without
 closing. `p` returns directly to the terminal. In Whistle, `x` closes the
 active utility from its icon, frame or contents. In TYPE, `x` is text.
@@ -258,7 +258,7 @@ The only workspace layout is `layouts/main.json`. Its active tab joins
 the terminal surface, with utilities beside the panes when open.
 `sheet-side` groups spaces by machine and shows agents and their helpers.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the selected
-panel per space. Available utilities are PRs, Browser on Linux and macOS, Scheduled
+panel per space. Available utilities are PRs, Browser, Scheduled
 Tasks, Automations and Artifacts. Old `workspace.panels` values are ignored.
 `mods/tasks` shows schedules. `mods/automations` shows those same rules and
 PR triggers for a local session's GitHub branch. Create a PR rule from
@@ -304,14 +304,16 @@ On nested pages `k` above the first row or `gg` selects Back. Enter follows it.
 Press `i` on a PR or diff line to draft locally. Posting needs confirmation.
 Send starts a chosen agent in a new tab with local notes.
 In `nix-browser`, Enter from the frame selects the last used mode without
-starting it. **Open persistent browser** (Linux X11 or macOS 14+) uses a
-separate Herdr profile shared across local spaces. On Linux, `j` from the
-preview address selects this button and `k` returns to the preview address.
+starting it. **Open persistent browser** (Linux X11, macOS 14+ or Windows
+with WebView2) uses a separate Herdr profile shared across local spaces.
+On Linux, `j` from the preview address selects this button and `k` returns
+to the preview address.
 Only the person at the keyboard should interact with the native browser.
 Ctrl+Space returns to Whistle and Done closes the page. Cookies with
-lifetimes and site storage can survive restarts. The **⋯** menu clears
-this profile after confirmation. The external button opens a page with
-the chosen browser's own profile. Native page content is absent from
+lifetimes and site storage can survive restarts. Use **Clear** on Windows
+or the **⋯** menu on Linux and macOS to clear this profile after confirmation.
+The external button opens a page with the chosen browser's own profile.
+Native page content is absent from
 Herdr snapshots. Don't automate sign-in or inspect the profile files.
 
 The Linux **Preview** address keeps the existing Chrome workflow.

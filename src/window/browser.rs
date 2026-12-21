@@ -4,10 +4,12 @@
 
 use super::*;
 
+#[cfg(any(target_os = "linux", windows))]
+mod child;
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(target_os = "linux")]
-use linux::Host;
+#[cfg(any(target_os = "linux", windows))]
+use child::Host;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -19,7 +21,7 @@ enum Event {
     Close,
     #[cfg(target_os = "macos")]
     Release,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Failed(&'static str),
 }
 
@@ -43,7 +45,7 @@ impl Drop for Session {
 }
 
 impl Session {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn return_keyboard(&self) {
         self.host.blur();
     }
@@ -177,7 +179,7 @@ impl AppWindow {
                             Event::Close => this.close_browser(window, cx),
                             #[cfg(target_os = "macos")]
                             Event::Release => this.restore_focus(window, cx),
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             Event::Failed(reason) => {
                                 this.close_browser(window, cx);
                                 this.command_error("Browser", reason, window, cx);
