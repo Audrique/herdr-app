@@ -310,9 +310,10 @@ After creating a PR, report it from the agent's terminal or helper with
 Replace the number and URL. The visible list refreshes on reports, when
 work finishes and every 30 seconds. Use the header icon or `G` then Enter
 to refresh immediately. **Recent** means the same checkout and session
-reused a list loaded less than 30 seconds ago. Reopening Overview and
-Changes reuses recent reads
-in memory. A manual refresh bypasses them and writing to GitHub always
+reused a list loaded less than 30 seconds ago. GitHub returns stack
+positions with open PRs when available. Herdr checks missing details
+separately. Reopening Overview and Changes reuses recent reads in
+memory. A manual refresh bypasses them and writing to GitHub always
 checks the current revision.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **View stack** shows GitHub's existing layers. In either map,

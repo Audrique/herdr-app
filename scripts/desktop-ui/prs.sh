@@ -48,6 +48,20 @@ case "$*" in
     echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"fixture","state":"COMMENTED"}}}}'
     echo review >>"$HOME/reviews"; exit ;;
   'api --hostname github.com graphql '*)
+    if [[ -f $HOME/long-stack ]]; then
+      [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
+      jq '{data:{repository:{pullRequests:{
+        nodes:[range(16;0;-1) as $i | {
+          number:(200+$i),url:"https://github.com/example/project/pull/\(200+$i)",
+          title:"Search rollout, part \($i)",author,headRepository,state,
+          headRefName:(if $i==16 then "review" else "rollout-\($i)" end),
+          baseRefName:(if $i==1 then "main" else "rollout-\($i-1)" end),
+          headRefOid:"commit-\($i)",baseRefOid:"commit-\($i-1)",
+          stackEntry:(if $i<=14 then {position:$i,stack:{number:20,size:14,baseRefName:"main"}} else null end),
+          mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
+        }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
+      exit
+    fi
     jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
     echo list >>"$HOME/lists"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
@@ -751,6 +765,28 @@ PY
   cmp <(printf 'post\n') "$HOME/posts"
   cleared() { stored Reported && ! stored reviewnote; }
   await cleared
+  # Cold load on a different session. The checkout already has 14
+  # GitHub layers plus two proposals. Opening the preview costs one query.
+  local rollout
+  touch "$HOME/long-stack"
+  requests=$(wc -l <"$HOME/requests")
+  action space.new --name Rollout --folder "$folder" --argv "$(argv rollout 'Search rollout')" >/dev/null
+  await test -f "$HOME/rollout.input"
+  rollout=$(app status | jq -er .focused_pane)
+  await whistle_pane "$rollout"
+  key shift+u p
+  field panel
+  key Return
+  field prs
+  await stored Checkout
+  await stack_ready
+  key g g j
+  await outlined rollout-list 130 225 200 905 1280 45
+  key Return
+  await shared_state '."nix-whistle.pr-view".action == "extend"'
+  await outlined rollout-preview 140 320 200 905 1280 90
+  [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
+  [[ ! -s $HOME/rollout.input ]]
   # Confirm the drawn selection changes from frame to row to patch, and
   # disappears while the native editor owns input.
   python3 - "$evidence" "$root/outline-colors.json" <<'PY'

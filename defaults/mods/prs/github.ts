@@ -12,6 +12,7 @@ import type {
 
 // Request only card fields so a page stays well below the host output limit
 // even when every PR has a long body. GitHub includes drafts in OPEN.
+const membership = "stackEntry { position stack { number size baseRefName } }";
 const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: [OPEN], first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
@@ -19,20 +20,45 @@ const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
         number url title author { login } isDraft state updatedAt mergeable mergeStateStatus
         headRepository { nameWithOwner } headRefName headRefOid baseRefName baseRefOid
         changedFiles additions deletions
+        ${membership}
       }
       pageInfo { hasNextPage endCursor }
     }
   }
 }`;
+interface OpenCard extends Detail {
+  stackEntry?: { position: number; stack: { number: number; size: number; baseRefName: string } } | null;
+}
 interface OpenResponse {
   data: {
     repository: {
       pullRequests: {
-        nodes: Detail[];
+        nodes: OpenCard[];
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
       };
     };
   };
+}
+
+// Explicit null means GitHub verified that a PR isn't in a stack. Keep
+// undefined distinct so older or incomplete replies still get a REST read.
+function card({ stackEntry, ...pr }: OpenCard): Detail {
+  if (stackEntry === null) pr.stack = null;
+  else if (stackEntry) {
+    const { position, stack } = stackEntry;
+    if (
+      Number.isSafeInteger(position) &&
+      position > 0 &&
+      Number.isSafeInteger(stack?.number) &&
+      stack.number > 0 &&
+      Number.isSafeInteger(stack.size) &&
+      stack.size >= position &&
+      typeof stack.baseRefName === "string" &&
+      stack.baseRefName
+    )
+      pr.stack = { number: stack.number, size: stack.size, position, base: { ref: stack.baseRefName } };
+  }
+  return pr;
 }
 
 interface PullResponse {
@@ -183,6 +209,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     const [owner, name] = repo.split("/");
     const pulls = new Map<number, Detail>();
     let cursor: string | null = null;
+    let query = openQuery;
     for (;;) {
       const args = [
         "api",
@@ -190,17 +217,31 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
         "github.com",
         "graphql",
         "-f",
-        `query=${openQuery}`,
+        `query=${query}`,
         "-f",
         `owner=${owner}`,
         "-f",
         `name=${name}`,
       ];
       if (cursor) args.push("-f", `cursor=${cursor}`);
-      const response = await gh<OpenResponse>(args);
+      let response: OpenResponse;
+      try {
+        response = await gh<OpenResponse>(args);
+      } catch (error) {
+        // Only retry a missing stack field on the first page. Auth,
+        // connection and rate-limit failures belong to the normal error UI.
+        if (
+          cursor ||
+          query !== openQuery ||
+          !/Field 'stackEntry' doesn't exist on type 'PullRequest'/i.test(String(error))
+        )
+          throw error;
+        query = openQuery.replace(membership, "");
+        continue;
+      }
       const { nodes, pageInfo } = response.data.repository.pullRequests;
       for (const pr of nodes) {
-        if (pr.state === "OPEN") pulls.set(pr.number, check(pr, repo, pr.number));
+        if (pr.state === "OPEN") pulls.set(pr.number, check(card(pr), repo, pr.number));
       }
       if (!pageInfo.hasNextPage) return [...pulls.values()];
       if (!pageInfo.endCursor || pageInfo.endCursor === cursor) throw new Error("Missing GitHub page cursor.");
