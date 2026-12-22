@@ -334,7 +334,9 @@ prompt. Write concisely and use ASD-STE100 principles for technical text.
 `mods/prs` uses authenticated `gh` for a local checkout's github.com origin.
 It reads both commit IDs through `gh api graphql`. File and review checks
 also work with versions of `gh pr view` that lack `baseRefOid`.
-Opening PRs loads all open PRs, including drafts. Press Enter on **This session**
+Opening PRs loads all open PRs, including drafts. The toolbar and header
+icons use the last loaded session links, in priority order: open (green),
+draft (gray), closed (red), merged (purple). Press Enter on **This session**
 to fold or expand linked PRs, including closed and merged ones. The list
 remembers a unique same-repository head matching the checkout branch and
 its matching base chain. Use **Link to session** in Overview or **Link a

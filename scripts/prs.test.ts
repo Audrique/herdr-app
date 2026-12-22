@@ -63,6 +63,41 @@ test("only GitHub.com origins with unambiguous owner/repo paths", () => {
     expect(() => github.origin(url)).toThrow();
 });
 
+test("session icons prioritize linked open, draft, closed, then merged regardless of list order", () => {
+  const sharedState: Record<string, unknown> = {};
+  const { panel } = view({
+    shared: (key: string) => sharedState[key],
+    setShared: (key: string, value: unknown) => {
+      sharedState[key] = value;
+    },
+  });
+  panel.page.kind = "list";
+  panel.review = new review.Review(store(), "s", repo);
+  panel.review.associate([10, 11, 12, 14]);
+  panel.pulls = [
+    { ...parent, state: "MERGED" },
+    { ...pr, state: "CLOSED", isDraft: true },
+    { ...child, state: "OPEN", isDraft: true },
+    { ...pr, number: 14, state: "OPEN", mergeable: "CONFLICTING" },
+    { ...fork, state: "OPEN" },
+  ];
+  for (const [number, color] of [
+    [14, "ansi2"],
+    [12, "muted"],
+    [11, "ansi1"],
+    [10, "ansi5"],
+  ]) {
+    expect(panel.sessionColor()).toBe(color);
+    expect(sharedState["prs.session-colors"]).toEqual({ s: color });
+    panel.pulls.reverse();
+    panel.review.update(number, (entry) => {
+      entry.reason = "Hidden";
+    });
+  }
+  expect(panel.sessionColor()).toBeUndefined();
+  expect(sharedState["prs.session-colors"]).toEqual({});
+});
+
 test("reported PRs belong to the closest session pane, not a parent in another session", () => {
   const terminals = [
     { address: "a", labels: { "herdr.pr.10": parent.url } },

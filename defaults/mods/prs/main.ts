@@ -2286,6 +2286,34 @@ export default class PullRequests extends View {
     );
   }
 
+  // Keep the last known tint while the panel is closed. Share no PR data or paths.
+  sessionColor() {
+    if (!this.visit) return;
+    const id = this.visit.space.id;
+    const colors = shared("prs.session-colors") ?? {};
+    const page = this.page;
+    if (!this.review || !page || page.loading || (page.kind !== "list" && page.kind !== "detail")) return colors[id];
+    const linked = this.review.read();
+    const priority = ["ansi2", "muted", "ansi1", "ansi5"] as const;
+    const seen = new Set<string>();
+    for (const pr of this.pulls) {
+      if (!trackedBy(linked[pr.number])) continue;
+      if (pr.state === "OPEN") seen.add(pr.isDraft ? "muted" : "ansi2");
+      else if (pr.state === "CLOSED") seen.add("ansi1");
+      else if (pr.state === "MERGED") seen.add("ansi5");
+    }
+    const color = priority.find((value) => seen.has(value));
+    if (color !== colors[id]) {
+      const next = { ...colors };
+      const live = new Set(spaces().map((space) => space.id));
+      for (const key of Object.keys(next)) if (!live.has(key)) delete next[key];
+      if (color) next[id] = color;
+      else delete next[id];
+      setShared("prs.session-colors", next);
+    }
+    return color;
+  }
+
   // Only publish navigation context, never the path, diff, PR or local draft.
   viewContext(page: Page, rows: PullRow[] = []): Shared["nix-whistle.pr-view"] {
     if (page.kind === "detail" && rows.some((row) => row.id === "merge-options"))
@@ -2322,6 +2350,7 @@ export default class PullRequests extends View {
       page.browsing = undefined;
     }
     const rows = page ? this.rows(page) : [];
+    const sessionColor = this.sessionColor();
     const whistle = shared("whistle");
     const keys = whistle?.field === "prs" ? whistle.navigation : undefined;
     if (this.nav.enabled) {
@@ -2403,7 +2432,13 @@ export default class PullRequests extends View {
               ),
             ),
           )
-          .when(!this.narrow, (el) => el.child(svg("mods/workspace-chrome/prs.svg").size(14).text_color(t.muted)))
+          .when(!this.narrow, (el) =>
+            el.child(
+              svg("mods/workspace-chrome/prs.svg")
+                .size(14)
+                .text_color(t[sessionColor ?? "muted"]),
+            ),
+          )
           .child(
             div()
               .flex_1()
