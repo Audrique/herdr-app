@@ -125,7 +125,7 @@ function where(state: State, world: UiWorld) {
   if (state.field === "prs") {
     const view = world.shared["nix-whistle.pr-view"];
     if (view?.page === "diff") return "PR diff  ·  [ / ] files  ·  f browse  ·  { / } hunks  ·  v select  ·  r review";
-    if (view?.page === "browse") return "Changed files  ·  j/k move  ·  Enter open  ·  Esc cancel";
+    if (view?.page === "browse") return "Changed files  ·  j/k move  ·  i filter  ·  Enter open  ·  Esc cancel";
   }
   const tool = utilityFor(state.field);
   if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;

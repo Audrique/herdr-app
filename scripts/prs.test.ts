@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "../defaults/mods/prs/cache.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
+import * as browser from "../defaults/mods/prs/file-browser.ts";
 import * as github from "../defaults/mods/prs/github.ts";
 import * as review from "../defaults/mods/prs/review.ts";
 
@@ -221,6 +222,7 @@ function view(overrides = {}) {
     ...github,
     ...operations,
     ...diff,
+    ...browser,
     ...visual,
     recipient: () => null,
     sendNotes: () => {
@@ -252,6 +254,7 @@ function view(overrides = {}) {
   );
   const { panel, visit } = create(...Object.values(bindings));
   panel.nav = { select() {} };
+  panel.fileInput = { set_value() {}, focus() {} };
   panel.reset(visit);
   return {
     panel,
@@ -2063,7 +2066,7 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   expect(panel.fileCount(original)).toBe(0);
   for (const key of ["browse-files", "down", "page-down"]) panel.navigate(key, cx);
   expect(panel.fileCount(original)).toBe(3);
-  expect(original.browsing).toBe(6);
+  expect(original.browsing.at).toBe(6);
   expect(original.visual).toBeUndefined();
   panel.navigate("cancel", cx);
   expect(panel.page).toBe(original);
@@ -2082,6 +2085,98 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   switchSession();
   panel.chooseFile(panel.page, files[5].filename, cx);
   expect(panel.page.file).toBe(files[2]);
+});
+
+test("path filtering includes previous names, preserves matches and never treats the query as a pattern", async () => {
+  const files = [
+    { ...file, filename: "lib/input.test.ts" },
+    { ...file, filename: "lib/input.ts", previous_filename: "source/[old].ts" },
+  ];
+  const chooser = new browser.FileBrowser(1, files, files[1]);
+  chooser.filter(" LIB input ");
+  expect(chooser.at).toBe(1);
+  chooser.filter("[old] input");
+  expect(chooser.matches).toEqual([files[1]]);
+  expect(chooser.at).toBe(0);
+  chooser.filter("nothing");
+  expect(chooser.matches).toEqual([]);
+  chooser.filter("");
+  expect(chooser.matches).toEqual(files);
+  const failed = async () => {
+    throw Error("diff changed");
+  };
+  await chooser.turn(1, 2, failed);
+  expect(chooser.error).toContain("diff changed");
+  expect(chooser.files).toBe(files);
+  expect(chooser.n).toBe(1);
+  expect(chooser.pending).toBeUndefined();
+  expect(browser.fileBatches(3003)).toBe(30);
+  expect(browser.fileBatches(100)).toBe(1);
+});
+
+test("browsing across batches keeps the patch in place until selection and ignores abandoned results", async () => {
+  for (const action of ["cancel", "select", "return", "session"]) {
+    const { panel, switchSession } = view();
+    const { cx, done } = tasks();
+    const changed = { ...pr, changedFiles: 101 };
+    const overview = panel.page;
+    const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: `folder/${i}.ts` }));
+    const last = { ...file, filename: "folder/last.ts" };
+    const request = Promise.withResolvers<object[]>();
+    const reads: number[] = [];
+    panel.client = () => ({
+      files: async (target, n) => {
+        expect(target).toBe(changed);
+        reads.push(n);
+        return request.promise;
+      },
+    });
+    panel.review = new review.Review(store(), "s", repo);
+    panel.page = { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4, selection: new ListSelection() };
+    panel.navigate("browse-files", cx);
+    const original = panel.page;
+    expect(original.file).toBe(files[2]);
+    original.browsing.filter("last");
+    panel.navigate("pick", cx);
+    expect(panel.page).toBe(original);
+    panel.navigate("right", cx);
+    panel.navigate("right", cx);
+    panel.navigate("pick", cx);
+    expect(panel.page).toBe(original);
+    if (action === "cancel") panel.navigate("cancel", cx);
+    if (action === "session") switchSession();
+    request.resolve([last]);
+    await done();
+    expect(reads).toEqual([2]);
+    expect(panel.page).toBe(original);
+    expect(panel.page.file).toBe(files[2]);
+    if (action === "cancel") {
+      expect(panel.page.browsing).toBeUndefined();
+      continue;
+    }
+    if (action === "session") {
+      panel.chooseFile(original, last.filename, cx);
+      expect(panel.page).toBe(original);
+      continue;
+    }
+    expect(original.browsing.matches).toEqual([last]);
+    expect(original.browsing.query).toBe("last");
+    if (action === "return") {
+      panel.navigate("left", cx);
+      await done();
+      expect(original.browsing.n).toBe(1);
+      expect(original.browsing.matches).toEqual([]);
+      expect(reads).toEqual([2]);
+      continue;
+    }
+    panel.navigate("pick", cx);
+    expect(panel.page.file).toBe(last);
+    panel.navigate("back", cx);
+    expect(panel.page.n).toBe(2);
+    expect(panel.rows(panel.page)[panel.page.at].file).toBe(last);
+    panel.navigate("back", cx);
+    expect(panel.page).toBe(overview);
+  }
 });
 
 test("file navigation crosses a verified page boundary, and leaving during the read cancels the transition", async () => {

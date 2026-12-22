@@ -62,7 +62,7 @@ type NewPage = PageState &
         columns: number;
         pan: number;
         top?: number;
-        browsing?: number;
+        browsing?: FileBrowser;
         revealFile?: boolean;
       }
     | { kind: "edit"; pr: Detail; draft: Draft }
@@ -113,6 +113,7 @@ import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, pub
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
+import { FileBrowser, fileBatches } from "./file-browser.js";
 import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
 import {
@@ -232,6 +233,7 @@ export default class PullRequests extends View {
   declare patchWidth?: number;
   declare input: TextareaState;
   declare linkInput: InputState;
+  declare fileInput: InputState;
   declare review: Review | null;
   declare visit?: Visit | null;
   declare pulls: Detail[];
@@ -248,12 +250,15 @@ export default class PullRequests extends View {
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
+    this.fileInput = InputState.new({ placeholder: "i  Filter paths in this batch" });
     for (const [editor, kind] of [
       [this.input, "edit"],
       [this.linkInput, "link"],
+      [this.fileInput, "diff"],
     ] as const) {
       editor.on("focus", (_e, cx) => {
-        if (this.page?.kind !== kind || !this.current(this.page)) return editor.blur();
+        if (this.page?.kind !== kind || !this.current(this.page) || (this.page.kind === "diff" && !this.page.browsing))
+          return editor.blur();
         this.typing = true;
         this.nav.input(true);
         cx.notify();
@@ -265,6 +270,17 @@ export default class PullRequests extends View {
         cx.notify();
       });
     }
+    this.fileInput.on("change", (_e, cx) => {
+      const page = this.page;
+      if (page?.kind !== "diff" || !page.browsing || !this.current(page)) return;
+      page.browsing.filter(this.fileInput.value());
+      page.revealFile = true;
+      cx.notify();
+    });
+    this.fileInput.on("submit", (_e, cx) => {
+      const page = this.page;
+      if (page?.kind === "diff" && page.browsing && this.typing) this.browse(page, "pick", cx);
+    });
     this.linkInput.on("submit", (_e, cx) => {
       if (this.page?.kind === "link") this.link(this.page, cx);
     });
@@ -309,7 +325,7 @@ export default class PullRequests extends View {
 
   reset(visit: Visit | null | undefined) {
     this.cache = new ReviewCache();
-    if (this.typing) (this.page?.kind === "link" ? this.linkInput : this.input).blur();
+    if (this.typing) this.editor().blur();
     this.visit = visit;
     this.review = null;
     this.pulls = [];
@@ -325,6 +341,7 @@ export default class PullRequests extends View {
   show(page: NewPage, cx: Context) {
     if (this.page?.kind === "diff" && this.page.file) {
       const current = this.page;
+      if (this.typing) this.leaveInput(cx);
       current.visual = undefined;
       current.browsing = undefined;
       current.note = undefined;
@@ -652,31 +669,59 @@ export default class PullRequests extends View {
   // must leave the patch's cursor and horizontal scroll untouched.
   browse(page: PageOf<"diff">, key: string, cx: Context) {
     if (!this.current(page)) return;
-    const files = page.parent.files!;
-    const at = page.browsing;
-    if (at === undefined) {
+    const browser = page.browsing;
+    if (!browser) {
       if (key !== "browse-files") return;
       this.nav.select();
-      page.browsing = files.indexOf(page.file);
+      this.fileInput.set_value("");
+      page.browsing = new FileBrowser(page.parent.n, page.parent.files!, page.file);
       page.onBack = false;
       page.visual = undefined;
       page.note = undefined;
     } else if (key === "pick") {
-      return this.chooseFile(page, files[at].filename, cx);
+      const file = browser.matches[browser.at];
+      if (file) this.chooseFile(page, file.filename, cx);
+      return;
     } else if (key === "cancel" || key === "back" || key === "browse-files") {
+      if (this.typing) this.leaveInput(cx);
       page.browsing = undefined;
-    } else {
+    } else if (key === "type") {
+      this.fileInput.focus();
+    } else if (key === "left" || key === "right") {
+      return this.turnFiles(page, key === "left" ? -1 : 1, cx);
+    } else if (browser.matches.length) {
       const step = key === "page-down" ? 1 : key === "page-up" ? -1 : 0;
-      page.browsing = listIndex(at + step * this.fileCount(page), key, files.length);
+      browser.at = listIndex(browser.at + step * this.fileCount(page), key, browser.matches.length);
     }
     page.revealFile = true;
     cx.notify();
   }
 
+  turnFiles(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    const browser = page.browsing;
+    if (!browser || browser.pending || !this.current(page)) return;
+    if (this.typing) this.leaveInput(cx);
+    const active = () => this.current(page) && page.browsing === browser;
+    cx.spawn(async (cx) => {
+      if (!active()) return;
+      await browser.turn(by, fileBatches(page.pr.changedFiles), (n) => {
+        cx.notify();
+        if (n === page.parent.n) return Promise.resolve(page.parent.files!);
+        const api = this.cache.forPage(this.client(page), active);
+        return api.files(page.pr, n);
+      });
+      if (!active()) return;
+      page.revealFile = true;
+      cx.notify();
+    });
+  }
+
   chooseFile(page: PageOf<"diff">, filename: string, cx: Context) {
     if (!this.current(page)) return;
-    const next = page.parent.files!.find((file) => file.filename === filename);
-    if (!next) return;
+    const browser = page.browsing;
+    const next = (browser?.matches ?? page.parent.files!).find((file) => file.filename === filename);
+    if (!next || browser?.pending) return;
+    if (this.typing) this.leaveInput(cx);
     this.nav.select();
     if (next === page.file) {
       page.browsing = undefined;
@@ -684,7 +729,11 @@ export default class PullRequests extends View {
       cx.notify();
       return;
     }
-    this.goToFile(page.parent, next, cx);
+    const list =
+      browser && browser.n !== page.parent.n
+        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>() }
+        : page.parent;
+    this.goToFile(list, next, cx);
   }
 
   goToFile(list: PageOf<"files">, file: FileChange, cx: Context) {
@@ -733,10 +782,14 @@ export default class PullRequests extends View {
     this.input.focus();
   }
 
+  editor() {
+    return this.page?.kind === "diff" ? this.fileInput : this.page?.kind === "link" ? this.linkInput : this.input;
+  }
+
   leaveInput(cx: Context) {
     this.typing = false;
     this.nav.normal();
-    this.nav.restoreFocus(this.page?.kind === "link" ? this.linkInput : this.input);
+    this.nav.restoreFocus(this.editor());
     cx.notify();
   }
 
@@ -1622,6 +1675,7 @@ export default class PullRequests extends View {
       return;
     }
     if (this.typing) this.leaveInput(cx);
+    if (page.kind === "diff") page.browsing = undefined;
     this.nav.select();
     page.onBack = false;
     page.at = page.kind === "diff" ? index : (page.selection.listIds?.indexOf(rowId(item)) ?? index);
@@ -1647,6 +1701,14 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
+    if (page && key === "browse-files" && this.current(page) && !page.loading && !page.error) {
+      if (page.kind === "detail" && page.pr) return this.files(page.pr, 1, cx);
+      if (page.kind === "files" && page.files?.length) {
+        this.goToFile(page, this.rows(page)[page.at]?.file ?? page.files[0], cx);
+        if (this.page?.kind === "diff") this.browse(this.page, key, cx);
+        return;
+      }
+    }
     if (page?.kind === "diff") {
       if (key === "previous-file" || key === "next-file") return this.stepFile(page, key === "next-file" ? 1 : -1, cx);
       if (key === "previous-hunk" || key === "next-hunk") return this.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
@@ -1816,6 +1878,7 @@ export default class PullRequests extends View {
 
   stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
     if (!this.current(page)) return;
+    if (this.typing) this.leaveInput(cx);
     const here = page.hunks.filter((start) => start <= page.at).length - 1;
     const start = page.hunks[here + by];
     if (start === undefined) return;
@@ -1831,15 +1894,67 @@ export default class PullRequests extends View {
   }
 
   fileCount(page: PageOf<"diff">) {
-    const count = page.parent.files!.length;
+    const count = (page.browsing?.matches ?? page.parent.files!).length;
     if (page.browsing !== undefined) return Math.min(count, this.short ? 3 : 8);
     return count < 2 || this.short ? 0 : Math.min(count, 3);
   }
 
+  fileFilter(page: PageOf<"diff">, t: Theme) {
+    const browser = page.browsing!;
+    const total = fileBatches(page.pr.changedFiles);
+    const step = (by: -1 | 1, title: string) =>
+      browser.pending || browser.n + by < 1 || browser.n + by > total
+        ? div().px(6).text_color(t.dim).child(title)
+        : this.button(`pr-batch-${by}`, title, (cx) => this.turnFiles(page, by, cx), t);
+    return v_flex()
+      .flex_none()
+      .px(8)
+      .py(4)
+      .text_size(11)
+      .text_color(t.muted)
+      .child(
+        h_flex()
+          .h(30)
+          .items_center()
+          .gap(6)
+          .px(7)
+          .rounded(5)
+          .border_1()
+          .border_color(this.typing ? t.accent : t.border)
+          .bg(t.input)
+          .child(
+            div().min_w(0).flex_1().child(Input.new(this.fileInput).w_full().text_size(12).text_color(t.foreground)),
+          )
+          .child(
+            div()
+              .flex_none()
+              .text_color(browser.matches.length ? t.muted : t.ansi3)
+              .child(browser.matches.length ? `${browser.matches.length} of ${browser.files.length}` : "No matches"),
+          ),
+      )
+      .when(total > 1, (el) =>
+        el.child(
+          h_flex()
+            .items_center()
+            .justify_between()
+            .child(step(-1, "h  Prev"))
+            .child(
+              div()
+                .truncate()
+                .child(browser.pending ? `Loading batch ${browser.pending}…` : `Batch ${browser.n} of ${total}`),
+            )
+            .child(step(1, "Next  l")),
+        ),
+      )
+      .when(!!browser.error, (el) =>
+        el.child(div().truncate().tooltip(browser.error!).text_color(t.ansi3).child(browser.error!)),
+      );
+  }
+
   fileList(page: PageOf<"diff">, t: Theme) {
-    const files = page.parent.files!;
+    const files = page.browsing?.matches ?? page.parent.files!;
     const height = 24;
-    const cursor = page.browsing;
+    const cursor = page.browsing?.at;
     const active = files.indexOf(page.file);
     const mark = fieldOutline("prs", true);
     if (page.revealFile) {
@@ -1869,7 +1984,8 @@ export default class PullRequests extends View {
             .hover((el) => el.bg(t.hover))
             .border_l(3)
             .border_color(open ? t.accent : t.canvas)
-            .when(at === cursor, (el) => mark(el, true, 4))
+            .tooltip(file.previous_filename ? `${file.previous_filename} → ${file.filename}` : file.filename)
+            .when(at === cursor && !this.typing, (el) => mark(el, true, 4))
             .child(div().w(14).text_size(10).font_bold().text_color(color).child(status))
             .child(
               div()
@@ -2268,6 +2384,7 @@ export default class PullRequests extends View {
       );
     if (page.kind === "diff") {
       root.child(this.fileStrip(page, t));
+      if (page.browsing) root.child(this.fileFilter(page, t));
       if (this.fileCount(page)) root.child(this.fileList(page, t));
     } else if (this.review)
       root.child(
@@ -2374,7 +2491,9 @@ export default class PullRequests extends View {
                 .truncate()
                 .child(
                   page.browsing !== undefined
-                    ? "j/k  Move  ·  Enter  Open  ·  Esc  Cancel"
+                    ? this.typing
+                      ? "Enter  Open  ·  Esc  Navigate"
+                      : "j/k  Move  ·  i  Filter  ·  Enter  Open  ·  Esc  Cancel"
                     : visual
                       ? "j / k  Extend  ·  Esc  Cancel"
                       : "v  Select  ·  h / l  Pan",
