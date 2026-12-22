@@ -37,6 +37,7 @@ function harness(
   const tracked: unknown[] = [];
   const labels: string[] = [];
   const fills: string[] = [];
+  const outlines: [string, string][] = [];
   const element: any = new Proxy(
     {},
     {
@@ -111,7 +112,12 @@ function harness(
     () => {},
     () => true,
     () => "/home",
-    () => (el: unknown) => el,
+    (_field: string, cursor: string, accent: string) =>
+      (el: unknown, id: string, _radius: number, secondary?: string) => {
+        const color = id === cursor ? accent : secondary;
+        if (color) outlines.push([id, color]);
+        return el;
+      },
     () => ({}),
   );
   const cx = {
@@ -144,6 +150,7 @@ function harness(
     tracked,
     labels,
     fills,
+    outlines,
   };
 }
 
@@ -749,7 +756,10 @@ test("Visual Line paints both endpoints and reveals the cursor, then restores th
     h.env.visual = { kind: "session", project: null, rows, anchor: 2, cursor: 1 };
     h.render();
     expect(h.fills.filter((color) => color === "#494d64")).toHaveLength(2);
-    expect(h.fills.filter((color) => color === "#c6a0f6")).toHaveLength(2);
+    expect(h.outlines).toEqual([
+      ["b", "#c6a0f6"],
+      ["c", "#9079b2"],
+    ]);
     h.env.visual = null;
     h.render();
     expect(h.sidebar.scroll.calls).toEqual([2, 3]);

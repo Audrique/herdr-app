@@ -5,7 +5,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window } from "herdr";
 import { fieldOutline } from "./field-outline.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 import { announce, isActive, move, toTerminal } from "./keynav.js";
 
 interface Options {
@@ -721,8 +721,11 @@ export class AgentList {
     const outline = fieldOutline(this.props?.selectionField, rows[this.selectedAt]?.id, visual && VISUAL_ACCENT);
     return rows.map((row) =>
       row.draw(
-        (el, id, radius) =>
-          outline(row.terminal && marked?.has(row.terminal) ? el.bg(VISUAL_BACKGROUND) : el, id, radius),
+        (el, id, radius) => {
+          const included = row.terminal && marked?.has(row.terminal);
+          if (included) el.bg(VISUAL_BACKGROUND);
+          return outline(el, id, radius, included ? VISUAL_SECONDARY : undefined);
+        },
         (_e, cx) => this.activate(row, cx),
       ),
     );

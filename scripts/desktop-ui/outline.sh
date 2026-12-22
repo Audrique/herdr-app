@@ -17,6 +17,20 @@ test_outline() {
   sleep 1.2
   whistle_pane "$right"
   shot 03-whistle-right
+  # Wait for the pane frames themselves; the published range can lead paint.
+  # shellcheck disable=SC2329
+  pane_visual() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 1010x1+268+400 -depth 8 -format '%c' histogram:info: |
+      awk -v marked="$2" '/#C6A0F6/ { cursor += $1 } /#9079B2/ { other += $1 }
+        END { exit !(cursor == 4 && other+0 == marked) }'
+  }
+  key shift+v space h
+  await pane_visual pane-skipped 0
+  key l space h
+  await pane_visual pane-visual 4
+  key Escape
+  await whistle_pane "$right"
   key r
   await shared_state '.whistle.mode == "whistle" and .whistle.resize == "pane"'
   shot pane-resize

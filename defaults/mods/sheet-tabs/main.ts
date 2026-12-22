@@ -20,7 +20,7 @@ import {
   settings,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 import { availableUtilities, stackActive } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
@@ -647,7 +647,7 @@ export default class Tabs extends View {
             }
             this.measure(cx);
           })
-          .child(outline(tab, c.id, 9))
+          .child(outline(tab, c.id, 9, marked?.has(c.id) ? VISUAL_SECONDARY : undefined))
           .when(c.active && !compact, (el) => el.child(foot("left").left(0)))
           .when(c.active && !compact, (el) => el.child(foot("right").right(0)))
       );

@@ -1,5 +1,6 @@
 // Catppuccin Macchiato Visual mode and selected rows.
 export const VISUAL_ACCENT = "#c6a0f6";
+export const VISUAL_SECONDARY = "#9079b2";
 export const VISUAL_BACKGROUND = "#494d64";
 
 // Pin identities when the list can change while a range is selected.

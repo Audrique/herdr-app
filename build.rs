@@ -109,7 +109,10 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     match folder {
         "defaults/mods" => alias("sheet-tabs", "utilities.js", registry),
         "defaults/frame" => alias("welcome", "utilities.js", registry),
-        "defaults/addons" => alias("nix-whistle-ui", "utilities.js", registry),
+        "defaults/addons" => {
+            alias("nix-whistle-ui", "utilities.js", registry);
+            alias("nix-whistle", "visual-lines.js", "shared/visual-lines.js");
+        }
         _ => {}
     }
     let dialogs: &[&str] = match folder {

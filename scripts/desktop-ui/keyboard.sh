@@ -343,6 +343,12 @@ TOML
   key n
   await status ".tab != null and .tab != \"$new_tab\" and .focused_pane != null"
   disposable_tab=$(app status | jq -er .tab)
+  # Check the cursor and secondary borders inside the field, not the mode bar.
+  visual_borders() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop "$2" -depth 8 -format '%c' histogram:info: |
+      awk '/#C6A0F6/ { cursor += $1 } /#9079B2/ { marked += $1 } END { exit !(cursor > 100 && marked > 100) }'
+  }
   # Select two new tabs backwards without switching to either neighbor.
   local extra last_tab
   key n
@@ -354,6 +360,7 @@ TOML
   key shift+v h
   await shared_state ".whistle.visual | .kind == \"tab\" and .rows[.cursor] == \"$extra\""
   status ".tab == \"$last_tab\""
+  await visual_borders visual-line-tabs 1000x46+268+0
   key x
   opened confirm
   key Return
@@ -371,7 +378,7 @@ TOML
   key shift+v k
   await shared_state ".whistle.visual | .kind == \"pane\" and .rows[.cursor] == \"$middle\""
   whistle_pane "$last"
-  shot visual-line-panes
+  await visual_borders visual-line-panes 1000x720+268+46
   key x
   opened confirm
   key Return
@@ -702,6 +709,7 @@ TOML
   await shared_state '.["nix-whistle.selected-agent"] != null'
   key v j
   await shared_state '.whistle.visual | .kind == "agent" and .cursor == 1 and .anchor == 0'
+  await visual_borders visual-line-agents 268x320+0+435
   status '.errors == []'
   key x
   opened confirm
@@ -740,7 +748,7 @@ TOML
   key shift+g shift+v k
   await shared_state ".whistle.visual | .rows[.anchor] == \"$newer\" and .rows[.cursor] == \"$older\""
   status ".space == \"$newer\""
-  shot visual-line-sessions
+  await visual_borders visual-line-sessions 268x280+0+85
   key Escape
   await shared_state '.whistle.visual == null and .whistle.field == "spaces"'
   key shift+v k x
