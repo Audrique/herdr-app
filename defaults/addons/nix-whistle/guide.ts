@@ -28,15 +28,18 @@ export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
         .join(" / "),
     ]),
   ) as Record<keyof typeof desktopActions, string>;
+  const submit = keys?.find((key) => key.section === "widgets.input" && key.action === "submit");
   return {
     ...labels,
     dialog,
+    cancel: dialog.cancel?.[0] ? keyLabel(dialog.cancel[0]) : "",
+    submit: submit ? keyLabel(canonicalKey(submit.keys, platform) ?? submit.keys) : "",
     entryKeys: bindings(desktopActions.entry).flatMap((keys) => (keys.length === 1 ? keys : [])),
   };
 }
 
 export function welcomeKeys(config: Config, world: World) {
-  const { bound } = shortcuts(config, null, world);
+  const { bound, primary: action } = shortcuts(config, null, world);
   const primary = (name: string) => bound(name).slice(0, 1).map(keyLabel).join("");
   const picker = config.bindings.normal.picker.find((key) => {
     const binding = config.map[key];
@@ -52,6 +55,8 @@ export function welcomeKeys(config: Config, world: World) {
     pick: primary("pick"),
     type: primary("type"),
     picker: picker ? keyLabel(picker) : "",
+    fold: action("fold"),
+    expand: action("expand"),
   };
 }
 

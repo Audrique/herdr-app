@@ -51,7 +51,8 @@ The `dialog` section covers popups, including `edit`, `pick`, `cancel`,
 `agent-1` through `agent-9` in the New menu.
 Terminal Find uses the same dialog shortcuts in Whistle. Its text field
 uses `widgets.input.submit` and `widgets.input.shift-submit` for matches.
-Use `dialog.cancel` to close Find or cancel a drag.
+Use `dialog.cancel` to close Find, cancel a drag or leave a PR or task
+editor. In the PR filter, `widgets.input.submit` opens the selected file.
 Native controls have their own `widgets` section. For example,
 `widgets.input.submit` acts on a focused text field and `dialog.pick`
 activates the highlighted Whistle control. Keep plain text available

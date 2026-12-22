@@ -17,7 +17,7 @@ export function readState(value: Published["whistle"]) {
     onTerminal,
     field,
     inert,
-    ...(utilityInput ? { utilityInput, entry: value.desktop?.entry } : {}),
+    ...(utilityInput ? { utilityInput, entry: value.desktop?.entry, cancel: value.desktop?.cancel } : {}),
   };
 }
 

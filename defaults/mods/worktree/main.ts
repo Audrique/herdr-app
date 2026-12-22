@@ -378,7 +378,7 @@ export default class Worktree extends View {
       this.closingTerminals?.size &&
       terminals().some((t) => t.state === "live" && this.closingTerminals!.has(t.address))
     ) {
-      if (Date.now() >= deadline) return "The session's terminals haven't stopped yet. Press Enter to check again.";
+      if (Date.now() >= deadline) return "The session's terminals haven't stopped yet. Try again after they exit.";
       await cx.sleep(50);
     }
     const force = this.dirty || mods.length > 0;

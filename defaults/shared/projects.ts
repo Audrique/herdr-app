@@ -165,6 +165,8 @@ export function projectHeader(group: Group<unknown>, t: Theme, collapsed: boolea
   const { path, name, folded, sessions } = group;
   const key = path ?? STANDALONE;
   const label = path ? `${name} · ${path}` : "Standalone sessions";
+  const shortcuts = shared("whistle")?.welcome;
+  const toggle = shortcuts?.fold || (folded && shortcuts?.expand);
   const header = h_flex()
     .id(path ? `project:${path}` : "standalone-sessions")
     .h(path ? 26 : 30)
@@ -176,7 +178,7 @@ export function projectHeader(group: Group<unknown>, t: Theme, collapsed: boolea
     .when(collapsed, (el) => el.justify_center())
     .text_size(11.5)
     .text_color(selected ? t.accent : t.muted)
-    .tooltip(`${label} · Click or Tab to ${folded ? "expand" : "collapse"}`)
+    .tooltip(`${label} · Click${toggle ? " or " + toggle : ""} to ${folded ? "expand" : "collapse"}`)
     .cursor_pointer()
     .hover((s) => s.bg(t.hover))
     .on_click(() => {

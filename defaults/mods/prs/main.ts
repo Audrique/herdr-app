@@ -111,7 +111,7 @@ import {
   theme,
   window,
 } from "herdr";
-import { listIndex, ListSelection } from "./dialog-keys.js";
+import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
 import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
@@ -220,6 +220,10 @@ function commentRows(id: string, author: string | undefined, tag: string, body: 
 
 const summary = (pr: Detail) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
 const label = (pr: Detail) => `#${pr.number}  ${pr.title}`;
+function editHint(text: string) {
+  const key = shared("whistle")?.welcome?.type ?? "i";
+  return key ? `${text} · ${key} to edit` : text;
+}
 const shortcut = (key: string | undefined, action: string) => (key ? `${key}  ${action}` : "");
 const tooltip = (action: string, key?: string) => (key ? `${action} · ${key}` : action);
 const hints = (...actions: string[]) => actions.filter(Boolean).join("  ·  ");
@@ -1553,7 +1557,7 @@ export default class PullRequests extends View {
       case "link": {
         const saved = Object.entries(this.review!.read()).filter(([, item]) => !trackedBy(item) && item.drafts?.length);
         return [
-          row("Link to this session", (cx) => this.link(page, cx), "Enter a number or URL · i to edit"),
+          row("Link to this session", (cx) => this.link(page, cx), editHint("Enter a number or URL")),
           ...(saved.length ? [{ heading: "Unlinked drafts" }] : []),
           ...saved.map(([number, item]) =>
             row(`Relink #${number}`, (cx) => this.link(page, cx, number), null, `${item.drafts!.length} local`),
@@ -1603,7 +1607,7 @@ export default class PullRequests extends View {
       case "edit": {
         const stale = draft.anchor && !matches(draft.anchor, pr);
         return [
-          row("Done", (cx) => this.back(cx), page.error ? "Not saved" : "Auto-saved locally · i to edit"),
+          row("Done", (cx) => this.back(cx), page.error ? "Not saved" : editHint("Auto-saved locally")),
           ...(stale
             ? [prose("Older diff · review this line again before posting.")]
             : draft.body.trim() && !page.error
@@ -2443,7 +2447,7 @@ export default class PullRequests extends View {
       .text_color(t.foreground)
       .when(this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) {
+        if (this.typing && dialogShortcut(e, "cancel", "escape")) {
           normal(e, cx);
           cx.stop_propagation();
         }
@@ -2686,7 +2690,10 @@ export default class PullRequests extends View {
                 .child(
                   page.browsing !== undefined
                     ? this.typing
-                      ? "Enter  Open  ·  Esc  Navigate"
+                      ? hints(
+                          shortcut(whistle?.desktop?.submit ?? "Enter", "Open"),
+                          shortcut(whistle?.desktop?.cancel ?? "Esc", "Navigate"),
+                        )
                       : this.narrow
                         ? hints(
                             shortcut(keys?.type, "Filter"),

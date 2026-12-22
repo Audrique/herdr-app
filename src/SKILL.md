@@ -224,7 +224,8 @@ those files or the generated guide. The app rewrites them on start.
   Look under `widgets.input` for editing shortcuts, including `select-all`,
   `submit` and `shift-submit`. Each native control has a separate scope.
   In terminal Find use `dialog` keys for navigation and `widgets.input`
-  for typing. Use `dialog.cancel` to close Find or cancel a drag.
+  for typing. Use `dialog.cancel` to close Find, cancel a drag or leave
+  a utility editor. In PR file filters, `widgets.input.submit` opens a match.
   The guide groups these by control and labels text editing as TYPE.
 - In the main Whistle view, press `?` or click **? Shortcuts** in the
   bottom bar for the current view's shortcuts. A PR diff shows hunk

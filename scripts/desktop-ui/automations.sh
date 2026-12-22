@@ -69,9 +69,16 @@ GH
   closed
   typing tasks
   text 'compare prices hjklx'
+  local editor_keys="$HERDR_APP_HOME/keybindings.toml"
+  printf '%s\n' '[dialog]' 'cancel = ["f5"]' >"$editor_keys"
+  await shared_state '.whistle.desktop.cancel == "F5"'
   await utility_outline tasks-typing 0 0
   key Escape
+  typing tasks
+  key F5
   field tasks
+  unlink "$editor_keys"
+  await shared_state '.whistle.desktop.cancel == "Esc"'
   key j j i
   typing tasks
   key ctrl+a BackSpace 2 Escape

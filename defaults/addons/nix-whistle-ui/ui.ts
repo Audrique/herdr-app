@@ -119,7 +119,7 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
   if (state.utilityInput)
     return hints(
       utilityFor(state.utilityInput)?.title ?? "Utility",
-      hint(["Esc", state.entry ?? "Ctrl+Space"].filter(Boolean).join(" or "), "to navigate"),
+      hint([state.cancel ?? "Esc", state.entry ?? "Ctrl+Space"].filter(Boolean).join(" or "), "to navigate"),
     );
   if (state.mode !== "whistle") return world.focused?.pane ? "Terminal" : "";
   if (state.onTerminal) {
