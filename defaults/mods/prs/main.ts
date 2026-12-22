@@ -116,7 +116,7 @@ import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, pub
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { cardSizes, cardStep } from "./card-list.js";
-import { emphasize, firstLine, type PatchLine } from "./diff.js";
+import { emphasize, readingCenter, type PatchLine } from "./diff.js";
 import { commonDirectory, FileBrowser, fileBatches } from "./file-browser.js";
 import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
@@ -357,7 +357,7 @@ export default class PullRequests extends View {
       current.browsing = undefined;
       current.note = undefined;
       const saved = (current.parent.positions ??= new Map());
-      const top = current.top ?? Math.floor(this.lines.offset().y / patchHeight());
+      const top = current.top ?? this.lines.offset().y / patchHeight();
       saved.set(current.file.filename, { at: current.at, top, pan: current.pan });
       current.top = top;
     }
@@ -2612,9 +2612,19 @@ export default class PullRequests extends View {
       const diff = page.kind === "diff";
       const reveal = !onRefresh && page.at >= 0 && (this.reveal || previous !== page.at);
       if (reveal && diff) {
-        const height = patchHeight();
-        const top = page.top ?? Math.floor(this.lines.offset().y / height);
-        this.lines.scroll_to_item(firstLine(page.at, top, this.lines.viewport_size().height || 400, height));
+        // The native default scrolls just far enough to reveal its target.
+        // Request the cursor directly for motion, including G and paging.
+        if (page.top === undefined) this.lines.scroll_to_item(page.at);
+        else {
+          const center = readingCenter(
+            page.at,
+            page.top,
+            page.rows.length,
+            this.lines.viewport_size().height,
+            patchHeight(),
+          );
+          this.lines.scroll_to_item(center, "center");
+        }
         page.top = undefined;
       }
       this.reveal = false;

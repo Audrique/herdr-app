@@ -639,8 +639,9 @@ move among matches. When a PR spans several batches of 100 files,
 ![The file browser above a diff, with the first 100 of 103 paths loaded](images/prs/file-browser.png)
 
 In a file with several hunks, press `{` or `}`
-or click **↑** or **↓** to jump between them. Herdr remembers
-your place in each file while you review that revision. The **← Files**
+or click **↑** or **↓** to jump between them. **Ctrl+D** and **Ctrl+U**
+move the selection by a page of code. Switching files on the same revision
+restores the selected line and its surrounding code. The **← Files**
 button returns to the current file in Changes. **G** goes to the last row. In Overview,
 **G** then **Enter** refreshes the PR. On nested pages,
 the back arrow takes you to the previous screen. In a narrow panel the

@@ -138,7 +138,14 @@ case "$*" in
          | ["analyze","compile","format","highlight","index","match","normalize","parse","rank","render"][] as $verb
          | "src/search/filters/\($name)/\($verb).ts")
        else "tests/search/parser.test.ts","tests/search/ranking.test.ts","tests/search/results.test.ts"
-       end | {filename: .,status:"modified",additions:1,deletions:1,patch:"@@ -1,3 +1,3 @@\n export function matches(value: string) {\n-  return value.length > 0;\n+  return value.trim().length > 0;\n }"}]' ;;
+       end | {filename: .,status:"modified",additions:1,deletions:1,patch:"@@ -1,3 +1,3 @@\n export function matches(value: string) {\n-  return value.length > 0;\n+  return value.trim().length > 0;\n }"}]
+      | map(if .filename == "src/search/filters/author/compile.ts" then
+          .patch = (["@@ -1,60 +1,60 @@", (range(1;60) | " const row\(.) = source.at(\(.));"),
+                     "-return rows;","+return rows.sort();",
+                     "@@ -201,60 +201,60 @@", (range(201;259) | " const line\(.) = buffer.at(\(.));"),
+                     "-return result;","+return result.sort();"," }"] | join("\n"))
+          | .additions = 2 | .deletions = 2
+        else . end)' ;;
   'api --hostname github.com repos/example/project/issues/99/comments?per_page=100'|\
   'api --hostname github.com repos/example/project/pulls/99/comments?per_page=100'|\
   'api --hostname github.com repos/example/project/issues/68/comments?per_page=100'|\
@@ -759,6 +766,57 @@ PY
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "diff"'
   await outlined side-diff 96 752 390 800 1280 550
+  # The gutter stays put when code scrolls horizontally. Use the first
+  # selection as the color reference so this follows the bundled theme.
+  patch_cursor() {
+    shot "$1"
+    python3 - "$evidence/side-diff.png" "$evidence/$1.png" "$2" "$3" <<'PY'
+import subprocess, sys
+from pathlib import Path
+def gutter(path):
+    return subprocess.check_output(["magick", str(path), "-crop", "64x800+810+0", "+repage", "-depth", "8", "rgb:-"])
+stride = 64 * 3
+first = gutter(sys.argv[1])
+selected = first[153*stride:153*stride+3]
+assert selected != first[213*stride:213*stride+3]
+path = Path(sys.argv[2])
+now = gutter(path)
+start, end = map(int, sys.argv[3:])
+if selected * 16 not in b"".join(now[y*stride:y*stride+3] for y in range(start, end)):
+    sys.exit(1)
+# The same line numbers and highlight must return at the bottom of the
+# patch. The next hunk has a similar highlight but different line numbers.
+band = slice(125*stride, 725*stride)
+if path.stem == "long-back":
+    sys.exit(now[band] != gutter(path.with_name("long-mark.png"))[band])
+if path.stem == "long-next":
+    sys.exit(now[band] == gutter(path.with_name("long-previous.png"))[band])
+PY
+  }
+  key bracketright
+  await shared_state '."nix-whistle.pr-view".hunks == true'
+  await patch_cursor long-start 128 181
+  key ctrl+d
+  await patch_cursor long-page 660 735
+  key ctrl+u
+  await patch_cursor long-up 117 166
+  key shift+g
+  await patch_cursor long-end 683 735
+  key k k k k k
+  await patch_cursor long-mark 548 627
+  key bracketleft
+  await shared_state '."nix-whistle.pr-view".hunks == false'
+  await patch_cursor long-leave 128 181
+  key bracketright
+  await shared_state '."nix-whistle.pr-view".hunks == true'
+  await patch_cursor long-back 548 627
+  key braceleft
+  await patch_cursor long-previous 128 181
+  key braceright
+  await patch_cursor long-next 128 181
+  key bracketleft
+  await shared_state '."nix-whistle.pr-view".hunks == false'
+  await patch_cursor long-reset 128 181
   key f
   await outlined side-reopen 185 247 215 525 1280 16
   action layout.resize --id panel --px 368 >/dev/null

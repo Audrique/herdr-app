@@ -38,8 +38,13 @@ export function emphasize(rows: PatchLine[]) {
   return rows;
 }
 
-// Keep the cursor in view without moving the entire patch on every j/k.
-export function firstLine(at: number, top: number, viewport: number, height: number) {
-  const count = Math.max(1, Math.floor(viewport / height));
-  return Math.min(at, Math.max(top, at - count + 1));
+// Recover the saved top line with a centered request. After a resize the
+// old viewport may be too tall. Always fit the selected line first.
+export function readingCenter(at: number, top: number, count: number, viewport: number, height: number) {
+  const visible = viewport / height;
+  // A bottom-aligned viewport usually starts partway through a row.
+  // Center the last row to let native clamping restore that exact edge.
+  if (count - top <= Math.ceil(visible) && count - at <= visible) return count - 1;
+  const radius = Math.max(0, Math.floor((visible - 1) / 2));
+  return Math.min(count - 1, Math.max(at - radius, Math.min(at, Math.round(top)) + radius));
 }

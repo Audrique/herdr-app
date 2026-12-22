@@ -2214,11 +2214,16 @@ test("paired patches emphasize only the changed span and leave unpaired and over
   expect(rows.map((r) => r.text).join("\n")).toBe(input.patch);
 });
 
-test("cursor motions retain nearby context and move only far enough for a full new row", () => {
-  expect(diff.firstLine(12, 10, 78, 24)).toBe(10);
-  expect(diff.firstLine(13, 10, 78, 24)).toBe(11);
-  expect(diff.firstLine(7, 10, 78, 24)).toBe(7);
-  expect(diff.firstLine(10, 0, 15, 24)).toBe(10);
+test("returning to a file restores the saved viewport with the cursor on screen even after resizing", () => {
+  expect(diff.readingCenter(37, 32, 200, 21 * 24, 24)).toBe(42);
+  expect(diff.readingCenter(37, 32, 200, 3 * 24, 24)).toBe(36);
+  expect(diff.readingCenter(37, 63, 200, 7 * 24, 24)).toBe(40);
+  expect(diff.readingCenter(190, 188, 200, 25 * 24, 24)).toBe(199);
+  expect(diff.readingCenter(118, 98.5, 124, 612, 24)).toBe(123);
+  expect(diff.readingCenter(118, 98, 124, 617, 24)).toBe(123);
+  expect(diff.readingCenter(99, 98.5, 124, 312, 24)).toBe(105);
+  expect(diff.readingCenter(10, 0, 32, 15, 24)).toBe(10);
+  expect(diff.readingCenter(1, 0, 2, 0, 24)).toBe(1);
 });
 
 test("previous and next files share one Changes page and retain the cursor, scroll and pan per file", () => {

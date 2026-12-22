@@ -344,7 +344,9 @@ browse files, move with `j/k` and press Enter. Widening the panel moves
 the list from above the code to a full-height column beside it. Use `i` to
 filter paths and Esc to navigate matches. Use `h/l` to browse batches of
 100 files. Esc cancels browsing. Use `{` and `}` to jump between
-hunks. Pan code with `h/l`. Line numbers stay in place.
+hunks. Ctrl+D and Ctrl+U move the selection by a page. Returning to
+a file restores the selected line. Pan code with `h/l`. Line numbers
+stay in place.
 In a narrow panel the header shows the filename. Hover for the full path.
 The left arrow returns to the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
