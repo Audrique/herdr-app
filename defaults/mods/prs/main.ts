@@ -237,7 +237,7 @@ export default class PullRequests extends View {
   declare review: Review | null;
   declare visit?: Visit | null;
   declare pulls: Detail[];
-  declare collapsed: boolean;
+  folded = new Set<"session" | "repository">();
   declare reveal: boolean;
   declare short?: boolean;
   declare narrow?: boolean;
@@ -332,7 +332,7 @@ export default class PullRequests extends View {
     this.visit = visit;
     this.review = null;
     this.pulls = [];
-    this.collapsed = false;
+    this.folded.clear();
     this.page = visit ? { kind: "ready", at: 0, selection: new ListSelection() } : null;
     this.reveal = true;
     if (this.typing) {
@@ -444,7 +444,7 @@ export default class PullRequests extends View {
       else this.cache.reset();
       if (this.review?.repo !== repo) {
         this.pulls = [];
-        this.collapsed = false;
+        this.folded.clear();
         page.selection!.resetList();
         page.at = 0;
       }
@@ -554,7 +554,7 @@ export default class PullRequests extends View {
       this.cache.remember(pr);
       this.remember(pr);
       const list = page.parent!;
-      this.collapsed = false;
+      this.folded.delete("session");
       list.selection.resetList();
       list.at = this.listRows().findIndex((r) => r.id === `pr:${number}`);
       this.show(list, task);
@@ -1249,18 +1249,20 @@ export default class PullRequests extends View {
       ]),
     );
     const rows: PullRow[] = [];
-    if (linked.length)
+    const section = (id: "session" | "repository", heading: string, count: number) => {
       rows.push({
-        id: "session",
-        heading: "This session",
-        tag: String(linked.length),
-        collapsed: this.collapsed,
+        id,
+        heading,
+        tag: String(count),
+        collapsed: this.folded.has(id),
         action: (cx) => {
-          this.collapsed = !this.collapsed;
+          if (!this.folded.delete(id)) this.folded.add(id);
           cx.notify();
         },
       });
-    if (!this.collapsed) {
+    };
+    if (linked.length) section("session", "This session", linked.length);
+    if (!this.folded.has("session")) {
       const shown = new Set<Stack>();
       for (const [number, card] of cards) {
         const stack = stacks.get(number);
@@ -1278,18 +1280,20 @@ export default class PullRequests extends View {
       }
     }
     const others = this.pulls.filter((pr) => pr.state === "OPEN" && !cards.has(pr.number));
-    const saved = this.review!.read();
-    rows.push({ id: "repository", heading: linked.length ? "Other open PRs" : "Open PRs", tag: String(others.length) });
-    for (const pr of others) {
-      rows.push({
-        ...row(pr.title, (cx) => this.open(pr.number, cx), null, null, `pr:${pr.number}`),
-        number: pr.number,
-        pr,
-        count: saved[pr.number]?.drafts?.length,
-      });
+    section("repository", linked.length ? "Other open PRs" : "Open PRs", others.length);
+    if (!this.folded.has("repository")) {
+      const saved = this.review!.read();
+      for (const pr of others) {
+        rows.push({
+          ...row(pr.title, (cx) => this.open(pr.number, cx), null, null, `pr:${pr.number}`),
+          number: pr.number,
+          pr,
+          count: saved[pr.number]?.drafts?.length,
+        });
+      }
+      if (!others.length && !this.page?.refreshing && !this.page?.note)
+        rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
     }
-    if (!others.length && !this.page?.refreshing && !this.page?.note)
-      rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
     return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), this.refreshControl()];
   }
 
@@ -1448,7 +1452,7 @@ export default class PullRequests extends View {
         (cx) => {
           this.review!.update(pr.number, (entry) => {
             entry.reason = tracked ? "Hidden" : "Pinned";
-            if (!tracked) this.collapsed = false;
+            if (!tracked) this.folded.delete("session");
           });
           // Removing a layer invalidates all previews in the history.
           // Returning to a cached Overview could expose the removed PR.

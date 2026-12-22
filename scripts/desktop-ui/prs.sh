@@ -219,6 +219,9 @@ PY
   field prs
   # The field can become active before the first GitHub page arrives.
   await outlined repository-heading 95 160 200
+  key Return j
+  await outlined folded-link 135 205 200
+  key k Return
   key g g j
   await outlined prs-ready 125 320 200 905 1280 85
   [[ ! -e $HOME/views && ! -e $HOME/links ]]

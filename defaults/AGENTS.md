@@ -336,8 +336,9 @@ It reads both commit IDs through `gh api graphql`. File and review checks
 also work with versions of `gh pr view` that lack `baseRefOid`.
 Opening PRs loads all open PRs, including drafts. The toolbar and header
 icons use the last loaded session links, in priority order: open (green),
-draft (gray), closed (red), merged (purple). Press Enter on **This session**
-to fold or expand linked PRs, including closed and merged ones. The list
+draft (gray), closed (red), merged (purple). Click or press Enter on
+**This session** or **Other open PRs** to fold either group independently.
+Linked PRs include closed and merged ones. The list
 remembers a unique same-repository head matching the checkout branch and
 its matching base chain. Use **Link to session** in Overview or **Link a
 pull request** with a number or URL for the origin. Relinking restores drafts.
