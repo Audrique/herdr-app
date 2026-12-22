@@ -5,6 +5,7 @@ import type { PullRow } from "../../types/pulls.js";
 export function cardSizes(rows: PullRow[]) {
   if (rows.length < 16) return;
   return rows.map((item) => {
+    if (item.tabs || item.id === "summary") return 0; // pinned above Changes
     if (item.banner) return 68;
     if (item.heading || item.trunk) return 38;
     if (item.pr) return item.position && item.number ? 122 : 158;
@@ -21,7 +22,7 @@ export function cardStep(sizes: number[], at: number, height: number, direction:
   let index = at;
   while (distance < height) {
     const size = sizes[direction === 1 ? index : index - 1];
-    if (!size) break;
+    if (size === undefined) break;
     distance += size;
     index += direction;
   }

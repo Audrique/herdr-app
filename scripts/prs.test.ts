@@ -226,6 +226,8 @@ function view(overrides = {}) {
     ...operations,
     ...diff,
     ...browser,
+    cardSizes,
+    cardStep,
     ...visual,
     recipient: () => null,
     sendNotes: () => {
@@ -781,6 +783,42 @@ test("page movement counts the actual card heights, including from the pinned re
   expect(cardStep(sizes, 3, 228, -1)).toBe(-3);
   expect(cardStep(sizes, sizes.length, 250, -1)).toBe(-3);
   expect(cardStep(sizes, 2, 80, 1)).toBe(1);
+});
+
+test("long Changes lists page by file height and preserve file identity below the pinned tabs", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: `batch-${i}.ts`, status: "modified" }));
+  panel.page = {
+    kind: "files",
+    files,
+    parent: panel.page,
+    n: 1,
+    selection: new ListSelection(),
+    pr: { ...pr, changedFiles: 103 },
+    at: 2,
+  };
+  const page = panel.page;
+  const rows = panel.rows(page);
+  page.selection.reconcile(rows, page.at, (row: { id: string }) => row.id);
+  page.cardSizes = cardSizes(rows);
+  expect(page.cardSizes.slice(0, 4)).toEqual([0, 0, 62, 62]);
+  panel.cards = { viewport_size: () => ({ height: 5 * 62 }) };
+  panel.navigate("page-down", cx);
+  expect(rows[page.at].file).toBe(files[5]);
+  panel.navigate("page-up", cx);
+  expect(page.at).toBe(2);
+  panel.navigate("left", cx);
+  expect(rows[page.at].tabs).toBeTruthy();
+  panel.navigate("page-down", cx);
+  expect(rows[page.at].file).toBe(files[5]);
+  panel.navigate("last", cx);
+  panel.navigate("up", cx);
+  expect(rows[page.at].file).toBe(files.at(-1));
+  const last = files.at(-1);
+  files.reverse();
+  panel.pick(page, page.at, cx, rows[page.at].id);
+  expect(panel.page.file).toBe(last);
 });
 
 test("one list query covers 16 linked open PRs and proposes the two layers above the GitHub tip", async () => {

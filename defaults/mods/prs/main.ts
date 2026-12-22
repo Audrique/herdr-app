@@ -1828,16 +1828,16 @@ export default class PullRequests extends View {
       .child(title);
   }
 
-  cardList(page: Page, rows: PullRow[], sizes: number[], t: Theme, active: number) {
+  cardList(page: Page, rows: PullRow[], sizes: number[], t: Theme, active: number, pinned: number) {
     const mark = fieldOutline("prs", true);
     const list = v_virtual_list(
       "pr-cards",
-      rows.length,
-      sizes,
-      (i) => rowId(rows[i]),
+      rows.length - pinned,
+      sizes.slice(pinned),
+      (i) => rowId(rows[pinned + i]),
       (range) =>
-        rows.slice(range.start, range.end).map((item, i) => {
-          const index = range.start + i;
+        rows.slice(pinned + range.start, pinned + range.end).map((item, i) => {
+          const index = pinned + range.start + i;
           const selected = index === active;
           const line = v_flex()
             .h(sizes[index] - 3)
@@ -1866,11 +1866,95 @@ export default class PullRequests extends View {
       .child(Scrollbar.vertical("pr-cards").absolute().inset_0());
   }
 
+  listRow(page: Page, item: PullRow, index: number, t: Theme, selected: boolean) {
+    if (item.tabs) {
+      const active = page.kind === "files" ? 1 : 0;
+      return h_flex()
+        .flex_none()
+        .gap(4)
+        .border_b(1)
+        .border_color(t.border)
+        .children(
+          ["Overview", `Changes  ${page.pr!.changedFiles}`].map((name, tab) =>
+            this.nav.mark(
+              div()
+                .id(`pr-tab-${tab}`)
+                .flex_1()
+                .min_w(0)
+                .py(8)
+                .text_center()
+                .truncate()
+                .cursor_pointer()
+                .font_medium()
+                .text_color(tab === active ? t.accent : t.muted)
+                .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
+                .border_b(2)
+                .border_color(tab === active ? t.accent : t.border)
+                .hover((el) => el.bg(t.hover))
+                .on_click((_e, cx) => {
+                  if (!this.current(page)) return;
+                  this.nav.select();
+                  page.onBack = false;
+                  page.at = index;
+                  page.tab = tab;
+                  this.switchTab(page, tab, cx);
+                  cx.notify();
+                })
+                .child(name),
+              selected && (page.tab ?? 1 - active) === tab,
+              5,
+            ),
+          ),
+        );
+    }
+    const line = paintRow(
+      v_flex()
+        .id(`pr-${item.id ?? index}`)
+        .flex_none()
+        .rounded(7)
+        .px(10)
+        .py(7)
+        .gap(4)
+        .when(selected, (el) => el.bg(t.selected))
+        .when(!!item.action, (el) =>
+          el
+            .cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.pick(page, index, cx, rowId(item))),
+        ),
+      item,
+      t,
+    );
+    return this.nav.mark(line, selected);
+  }
+
   list(page: Page, rows: PullRow[], t: Theme, reveal: boolean) {
     const active = this.nav.inside && !this.typing && !page.onBack ? page.at : -1;
-    page.cardSizes = page.kind === "list" || page.kind === "stack" ? cardSizes(rows) : undefined;
-    if (reveal) (page.cardSizes ? this.cards : this.scroll).scroll_to_item(page.at);
-    if (page.cardSizes) return this.cardList(page, rows, page.cardSizes, t, active);
+    const paint = (item: PullRow, i: number) => this.listRow(page, item, i, t, active === i);
+    const files = page.kind === "files" && rows[1]?.tabs;
+    page.cardSizes = page.kind === "list" || page.kind === "stack" || files ? cardSizes(rows) : undefined;
+    if (page.cardSizes) {
+      // A lazy row can only receive one click action. Keep the two tab
+      // targets and the PR title above the scrolling file list.
+      const pinned = files ? 2 : 0;
+      if (reveal) this.cards.scroll_to_item(Math.max(page.at - pinned, 0));
+      const list = this.cardList(page, rows, page.cardSizes, t, active, pinned);
+      if (!files) return list;
+      return v_flex()
+        .flex_1()
+        .min_h(0)
+        .child(
+          v_flex()
+            .flex_none()
+            .pt(7)
+            .px(7)
+            .gap(3)
+            .child(paint({ ...rows[0], compact: true }, 0))
+            .child(paint(rows[1], 1)),
+        )
+        .child(list);
+    }
+    if (reveal) this.scroll.scroll_to_item(page.at);
     return div()
       .flex_1()
       .min_h(0)
@@ -1884,70 +1968,7 @@ export default class PullRequests extends View {
           .track_scroll(this.scroll)
           .p(7)
           .gap(3)
-          .children(
-            rows.map((item, index) => {
-              const selected = active === index;
-              if (item.tabs) {
-                const active = page.kind === "files" ? 1 : 0;
-                return h_flex()
-                  .flex_none()
-                  .gap(4)
-                  .border_b(1)
-                  .border_color(t.border)
-                  .children(
-                    ["Overview", `Changes  ${page.pr!.changedFiles}`].map((name, tab) =>
-                      this.nav.mark(
-                        div()
-                          .id(`pr-tab-${tab}`)
-                          .flex_1()
-                          .min_w(0)
-                          .py(8)
-                          .text_center()
-                          .truncate()
-                          .cursor_pointer()
-                          .font_medium()
-                          .text_color(tab === active ? t.accent : t.muted)
-                          .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
-                          .border_b(2)
-                          .border_color(tab === active ? t.accent : t.border)
-                          .hover((el) => el.bg(t.hover))
-                          .on_click((_e, cx) => {
-                            if (!this.current(page)) return;
-                            this.nav.select();
-                            page.onBack = false;
-                            page.at = index;
-                            page.tab = tab;
-                            this.switchTab(page, tab, cx);
-                            cx.notify();
-                          })
-                          .child(name),
-                        selected && (page.tab ?? 1 - active) === tab,
-                        5,
-                      ),
-                    ),
-                  );
-              }
-              const line = paintRow(
-                v_flex()
-                  .id(`pr-${item.id ?? index}`)
-                  .flex_none()
-                  .rounded(7)
-                  .px(10)
-                  .py(7)
-                  .gap(4)
-                  .when(selected, (el) => el.bg(t.selected))
-                  .when(!!item.action, (el) =>
-                    el
-                      .cursor_pointer()
-                      .hover((s) => s.bg(t.hover))
-                      .on_click((_e, cx) => this.pick(page, index, cx, rowId(item))),
-                  ),
-                item,
-                t,
-              );
-              return this.nav.mark(line, selected);
-            }),
-          ),
+          .children(rows.map(paint)),
       )
       .child(Scrollbar.vertical("pr-list").absolute().inset_0());
   }
