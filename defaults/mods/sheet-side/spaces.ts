@@ -504,7 +504,7 @@ export class SpaceList {
     if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
     const selection = this.managed ? shared("whistle")?.visual : undefined;
     const visual =
-      (!selection?.kind || selection.kind === "session") && selection?.project === (project ?? undefined)
+      (!selection?.kind || selection.kind === "session") && (selection?.project ?? null) === (project ?? null)
         ? selection
         : undefined;
     // Keep the header as the logical target so cancelling restores it.

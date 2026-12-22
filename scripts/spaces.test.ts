@@ -745,7 +745,8 @@ test("Visual Line paints both endpoints and reveals the cursor, then restores th
     h.view.managed = true;
     h.view.hover = { retain() {}, track: (el: unknown) => el };
     h.env.layout = narrow;
-    h.env.visual = { rows, anchor: 2, cursor: 1 };
+    // Native shared state encodes an undefined project as null.
+    h.env.visual = { kind: "session", project: null, rows, anchor: 2, cursor: 1 };
     h.render();
     expect(h.fills.filter((color) => color === "#494d64")).toHaveLength(2);
     expect(h.fills.filter((color) => color === "#c6a0f6")).toHaveLength(2);

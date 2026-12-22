@@ -212,7 +212,26 @@ test_spaces() {
     action space.new --name "$name" --folder "$HOME/dotfiles" --argv '["bash","--norc"]' >/dev/null
   done
   await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
-  key ctrl+space shift+s n
+  # Reopen with two existing sessions. Starting on a row (not its header)
+  # must paint both rows, not just increment the count in the mode bar.
+  exec {input_fd}>&-
+  wait "$driver_pid"
+  stop_desktop
+  start_desktop
+  start_input
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [2,0,0]'
+  key ctrl+space s g g j j
+  await shared_state '."nix-whistle.project" == null'
+  key v k
+  await shared_state '.whistle.visual | .kind == "session" and .anchor == 1 and .cursor == 0'
+  # Sample the clear right side of each session row in the fixed-size fixture.
+  # shellcheck disable=SC2329
+  session_highlights() {
+    shot existing-sessions
+    [[ $(magick "$evidence/existing-sessions.png" -format '%[hex:p{235,118}] %[hex:p{235,148}]' info:) == '494D64FF 494D64FF' ]]
+  }
+  await session_highlights
+  key Escape shift+s n
   opened nix-space-create
   sleep .3
   text Notes
