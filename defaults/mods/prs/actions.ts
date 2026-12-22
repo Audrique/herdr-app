@@ -10,6 +10,7 @@ export const mergeMethods = {
 };
 export type PullAction =
   | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods }
+  | { kind: "append"; stack: number; layers: Detail[] }
   | { kind: "create"; layers: Detail[] };
 
 // GitHub also merges every open lower layer of a native stack. Require the
@@ -59,8 +60,10 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
   const target = layers.at(-1);
   if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1)))
     throw new Error("Review all lower layers before merging.");
-  // Layers are in GitHub's bottom-to-top order. Check the target last.
-  for (const pr of layers) {
+  // Check the current tip last when appending, or the target last when
+  // merging. Never use an Overview or list cache for this preflight.
+  const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;
+  for (const pr of checks) {
     const live = await client.pull(pr.number);
     if (
       pr.url !== live.url ||
@@ -80,16 +83,56 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
     )
       throw new Error(`#${pr.number} changed. Refresh and review it again.`);
   }
-  if (action.kind === "create") {
-    if (layers.length < 2 || layers.some((pr) => pr.stack || pr.state !== "OPEN"))
-      throw new Error("Only open, unstacked pull requests can form a stack.");
-    const stack = await client.pullApi<{ number: number }>(
-      "stacks",
+  if (action.kind !== "merge") {
+    // For an append, the first layer pins the *existing* tip. It must
+    // still be the tip when checked and must never appear in the POST.
+    const tip = layers[0];
+    const append = action.kind === "append";
+    const additions = append ? layers.slice(1) : layers;
+    if (
+      layers.length < 2 ||
+      new Set(layers.map((pr) => pr.number)).size !== layers.length ||
+      new Set(layers.map((pr) => pr.headRefName)).size !== layers.length ||
+      additions.some((pr) => pr.stack) ||
+      layers.some(
+        (pr, i) =>
+          pr.state !== "OPEN" ||
+          pr.headRepository?.nameWithOwner?.toLowerCase() !== client.repo.toLowerCase() ||
+          (i > 0 && (pr.baseRefName !== layers[i - 1].headRefName || pr.baseRefOid !== layers[i - 1].headRefOid)),
+      )
+    )
+      throw new Error("Review the open PRs and their branch order again.");
+    if (
+      append &&
+      (!Number.isSafeInteger(action.stack) ||
+        action.stack < 1 ||
+        tip.stack?.number !== action.stack ||
+        tip.stack.position !== tip.stack.size)
+    )
+      throw new Error("The current stack tip changed. Refresh and review it again.");
+    const stack = await client.pullApi<{ number: number; pull_requests?: { number: number }[] }>(
+      append ? `stacks/${action.stack}/add` : "stacks",
       "--method",
       "POST",
-      ...layers.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
+      ...additions.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
     );
     if (!Number.isSafeInteger(stack.number) || stack.number < 1) throw new Error("Missing GitHub stack number.");
+    if (append) {
+      const offset = tip.stack!.position - 1;
+      if (
+        stack.number !== action.stack ||
+        stack.pull_requests?.length !== offset + layers.length ||
+        layers.some((layer, i) => stack.pull_requests?.[offset + i]?.number !== layer.number)
+      )
+        throw new Error("GitHub did not confirm the expected stack order.");
+      return `Added ${additions.length} PR${additions.length === 1 ? "" : "s"} to GitHub stack #${stack.number}.`;
+    }
+    if (
+      stack.pull_requests &&
+      (stack.pull_requests.length !== layers.length ||
+        layers.some((layer, i) => stack.pull_requests?.[i]?.number !== layer.number))
+    )
+      throw new Error("GitHub did not confirm the expected stack order.");
     return `Created GitHub stack #${stack.number}.`;
   }
   const pr = target;

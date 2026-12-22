@@ -286,6 +286,8 @@ those files or the generated guide. The app rewrites them on start.
   open session PRs. View stack shows GitHub's existing stack positions.
   Opening either view only uses loaded session PRs. Create stack on GitHub
   in the preview and Merge pull request in Overview require confirmation.
+  A matching chain above the current tip appears in the same preview.
+  Use Add to stack to confirm just the new layers from bottom to top.
   A merge in a GitHub stack includes all open lower layers. Check the full
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move

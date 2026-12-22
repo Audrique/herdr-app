@@ -72,6 +72,8 @@ export interface Stack {
   key: string;
   number: number | null;
   size: number;
+  /** Proposed layers above a real GitHub stack, included in preview size. */
+  proposed?: number;
   base: string;
   layers: (Layer & { above: boolean; below: boolean })[];
 }
@@ -92,6 +94,7 @@ export interface Activity {
   statusCheckRollup?: Check[];
 }
 export interface PullRow {
+  proposed?: boolean;
   count?: number;
   id?: string;
   title?: string;

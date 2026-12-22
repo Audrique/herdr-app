@@ -53,16 +53,31 @@ export function neighbors(pr: Detail, pulls: Detail[], repo: string) {
 export function sessionStacks(pulls: Detail[], repo: string) {
   const result = new Map<number, Stack>(),
     confirmed = new Map<number, Confirmed[]>(),
+    nativeHeads = new Map<string, Detail | null>(),
     heads = new Map<string, Detail | null>(),
     bases = new Map<string, Detail | null>();
-  function record(number: number | null, size: number, base: string, layers: Layer[]) {
-    const key = JSON.stringify([number, size, base, layers.map(({ pr, position }) => [pr.number, position])]);
+  function record(number: number | null, size: number, base: string, layers: Layer[], proposed = 0) {
+    const key = JSON.stringify([
+      number,
+      size,
+      base,
+      proposed,
+      layers.map(({ pr, position }) => [
+        pr.number,
+        position,
+        pr.headRefOid,
+        pr.baseRefOid,
+        pr.headRefName,
+        pr.baseRefName,
+      ]),
+    ]);
     // A session can see positions 4 and 2 without position 3. Do not
     // connect across the gap or look up the missing PR.
     const stack = {
       key,
       number,
       size,
+      proposed,
       base,
       layers: layers.map(({ pr, position }, i) => ({
         pr,
@@ -77,6 +92,8 @@ export function sessionStacks(pulls: Detail[], repo: string) {
     // GitHub retains merged layers even after their head branch goes away.
     // Only inferred relationships require two open, same-origin PRs.
     if (pr.stack != null) {
+      if (pr.state === "OPEN" && sameRepo(pr, repo) && pr.headRefName)
+        nativeHeads.set(pr.headRefName, nativeHeads.has(pr.headRefName) ? null : pr);
       const { number } = pr.stack;
       if (!Number.isSafeInteger(number) || number < 1) continue;
       if (!confirmed.has(number)) confirmed.set(number, []);
@@ -115,13 +132,35 @@ export function sessionStacks(pulls: Detail[], repo: string) {
     const layers: Layer[] = [];
     let pr: Detail | null | undefined = root;
     while (pr) {
-      if (heads.get(pr.headRefName) !== pr || layers.length >= 100) continue roots;
+      if (heads.get(pr.headRefName) !== pr || nativeHeads.has(pr.headRefName) || layers.length >= 100) continue roots;
       layers.push({ pr, position: layers.length + 1 });
       const next = bases.get(pr.headRefName);
       if (next === null || (next && (!pr.headRefOid || next.baseRefOid !== pr.headRefOid))) continue roots;
       pr = next;
     }
-    if (layers.length > 1) record(null, layers.length, root.baseRefName, layers.reverse());
+    if (nativeHeads.has(root.baseRefName)) {
+      // Only a unique, live tip can accept the new chain. Keep GitHub's
+      // numbering and any gaps in the already linked layers below it.
+      const tip = nativeHeads.get(root.baseRefName);
+      if (!tip || bases.get(root.baseRefName) !== root || !tip.headRefOid || root.baseRefOid !== tip.headRefOid)
+        continue;
+      const stack = result.get(tip.number);
+      if (
+        !stack ||
+        !stack.number ||
+        tip.stack?.position !== stack.size ||
+        layers.some((l) => l.pr.headRefName === stack.base)
+      )
+        continue;
+      const additions = layers.reverse().map(({ pr, position }) => ({ pr, position: position + stack.size }));
+      record(
+        stack.number,
+        stack.size + additions.length,
+        stack.base,
+        [...additions, ...stack.layers],
+        additions.length,
+      );
+    } else if (layers.length > 1) record(null, layers.length, root.baseRefName, layers.reverse());
   }
   return result;
 }

@@ -945,7 +945,12 @@ export default class PullRequests extends View {
     this.show(
       {
         kind: "confirm-action",
-        title: operation.kind === "create" ? "Create GitHub stack?" : `${mergeMethods[operation.method]}?`,
+        title:
+          operation.kind === "create"
+            ? "Create GitHub stack?"
+            : operation.kind === "append"
+              ? `Add to stack #${operation.stack}?`
+              : `${mergeMethods[operation.method]}?`,
         parent: this.page,
         operation,
       },
@@ -1000,6 +1005,20 @@ export default class PullRequests extends View {
 
   actionRows(page: PageOf<"confirm-action">): PullRow[] {
     const { operation } = page;
+    if (operation.kind === "append") {
+      const [tip, ...additions] = operation.layers;
+      return [
+        row("Cancel", (cx) => this.back(cx)),
+        prose(
+          `Add PRs above #${tip.number} (${tip.headRefName}) in GitHub stack #${operation.stack}. Existing layers and branches stay unchanged.`,
+        ),
+        { heading: "New layers · bottom to top" },
+        ...additions.map((pr) =>
+          prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
+        ),
+        row(`Add to stack #${operation.stack}`, (cx) => this.publish(page, cx)),
+      ];
+    }
     const target = operation.layers.at(-1)!;
     const active = operation.layers.filter((pr) => pr.state === "OPEN");
     const create = operation.kind === "create";
@@ -1025,14 +1044,14 @@ export default class PullRequests extends View {
   }
 
   stackBanner(stack: Stack, current?: number) {
-    const title = stack.number ? "View stack" : "Preview stack";
+    const title = stack.number && !stack.proposed ? "View stack" : "Preview stack";
     const index = stack.layers.findIndex(({ pr }) => pr.number === current);
     const position = stack.layers[index]?.position;
     const action = (cx: Context) =>
       this.show(
         {
           kind: "stack",
-          title: stack.number ? `Stack #${stack.number}` : title,
+          title: stack.number ? `${stack.proposed ? "Preview · " : ""}Stack #${stack.number}` : title,
           parent: this.page,
           key: stack.key,
           member: current ?? stack.layers[0].pr.number,
@@ -1046,7 +1065,7 @@ export default class PullRequests extends View {
         title,
         action,
         stack.base,
-        position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
+        stack.proposed ? `+${stack.proposed} new` : position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
         `stack:${stack.key}`,
       ),
       banner: stack,
@@ -1093,7 +1112,12 @@ export default class PullRequests extends View {
         else if (!shown.has(stack)) {
           shown.add(stack);
           rows.push(this.stackBanner(stack));
-          for (const layer of stack.layers) rows.push({ ...cards.get(layer.pr.number), ...layer });
+          for (const layer of stack.layers)
+            rows.push({
+              ...cards.get(layer.pr.number),
+              ...layer,
+              proposed: !!stack.proposed && !layer.pr.stack,
+            });
         }
       }
     }
@@ -1129,10 +1153,26 @@ export default class PullRequests extends View {
         row("Go back", (cx) => this.back(cx)),
       ];
     const visible = stack.layers.length;
+    const operation: PullAction | null = !stack.number
+      ? { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() }
+      : stack.proposed
+        ? {
+            kind: "append",
+            stack: stack.number,
+            layers: stack.layers
+              .slice(0, stack.proposed + 1)
+              .map(({ pr }) => pr)
+              .reverse(),
+          }
+        : null;
     return [
       {
         id: "stack-info",
-        heading: stack.number ? "GitHub stack" : "Suggested stack",
+        heading: stack.proposed
+          ? `Add ${stack.proposed} to stack #${stack.number}`
+          : stack.number
+            ? "GitHub stack"
+            : "Suggested stack",
         tag: stackCount(stack, "pull request"),
       },
       ...stack.layers.map(({ pr, position, above, below }) => ({
@@ -1147,27 +1187,25 @@ export default class PullRequests extends View {
         position,
         above,
         below: below || position === 1,
+        proposed: !!stack.proposed && !pr.stack,
+        tag: stack.proposed && pr.stack ? `In #${stack.number}` : undefined,
         current: page.current === pr.number,
       })),
       { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
-      ...(!stack.number
+      ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+      ...(operation
         ? [
             row(
-              "Create stack on GitHub…",
-              (cx) =>
-                this.confirmAction(
-                  {
-                    kind: "create",
-                    layers: stack.layers.map(({ pr }) => pr).reverse(),
-                  },
-                  cx,
-                ),
-              "Review the order before confirming",
+              stack.number ? `Add to stack #${stack.number}…` : "Create stack on GitHub…",
+              (cx) => this.confirmAction(operation, cx),
+              stack.number
+                ? `Review ${stack.proposed} proposed layer${stack.proposed === 1 ? "" : "s"}`
+                : "Review the order before confirming",
+              null,
+              stack.number ? "extend-stack" : "create-stack",
             ),
           ]
-        : visible < stack.size
-          ? [prose("Only pull requests loaded in this session are shown.")]
-          : []),
+        : []),
     ];
   }
 
@@ -1944,6 +1982,7 @@ export default class PullRequests extends View {
     const previous = page?.at;
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
+    const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
     const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
     const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
     const root = v_flex()
@@ -1996,6 +2035,18 @@ export default class PullRequests extends View {
               .font_semibold()
               .when(page?.kind === "diff", (el) => el.text_ellipsis_middle().tooltip(page!.title!))
               .child(page?.title ?? "Pull requests"),
+          )
+          .when(stackAction === "create-stack" || stackAction === "extend-stack", (el) =>
+            el.child(
+              this.button(
+                "pr-stack-action",
+                stackAction === "extend-stack" ? "Add to stack…" : "Create stack…",
+                (cx) => this.pick(page!, rows.length - 1, cx, String(stackAction)),
+                t,
+              )
+                .text_color(t.accent)
+                .tooltip("Review order · G then Enter"),
+            ),
           )
           .when(!!reviewable, (el) =>
             el.child(

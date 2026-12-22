@@ -505,6 +505,14 @@ link each PR in an existing branch chain. In **Preview stack** choose
 This groups the PRs without pushing, rebasing or retargeting branches.
 If GitHub stacks are unavailable, the branch chain still works in Preview.
 
+To [extend an existing stack](https://docs.github.com/en/rest/pulls/stacks#add-pull-requests-to-a-pull-request-stack),
+link its current top PR and the new PRs. The first new PR must target
+the top branch, and each next PR must target the previous one. **Preview
+stack** marks proposed layers above the existing stack. Click **Add to
+stack** or press **G** then **Enter**. Review the current tip and the new
+layers in order, then confirm. Only the additions go to GitHub. If a
+branch or membership changed, refresh and check the new preview.
+
 To merge an open, ready PR, choose **Merge pull request** in Overview.
 Choose a merge commit, squash, rebase or the merge queue. Check the
 destination branch and revisions, then confirm. GitHub enforces permissions,

@@ -177,6 +177,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     return live;
   }
   return {
+    repo,
     pullApi,
     openPulls,
     pull,

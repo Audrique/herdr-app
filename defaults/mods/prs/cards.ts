@@ -97,7 +97,7 @@ function summary(line: Element, item: PullRow, t: Theme, grouped = false) {
 
 function banner(line: Element, item: PullRow, t: Theme) {
   const suggested = !item.banner!.number;
-  const color = suggested ? t.accent : t.ansi5;
+  const color = suggested || item.banner!.proposed ? t.accent : t.ansi5;
   return line
     .py(10)
     .border_1()
@@ -168,12 +168,12 @@ function layer(line: Element, item: PullRow, t: Theme) {
     {
       ...item,
       number: item.pr!.number,
-      tag: current ? "Viewing" : (item.tag ?? ""),
+      tag: item.proposed ? (current ? "Viewing · New" : "Proposed") : current ? "Viewing" : (item.tag ?? ""),
     },
     t,
     !!item.number,
   ).bg(current ? `${t.accent}10` : t.canvas);
-  if (current) card.border_color(t.accent);
+  if (current || item.proposed) card.border_color(t.accent);
   return line.child(h_flex().gap(9).child(node).child(card));
 }
 
