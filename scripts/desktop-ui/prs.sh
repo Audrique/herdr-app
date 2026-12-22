@@ -113,7 +113,7 @@ case "$*" in
   'api --hostname github.com repos/example/project/pulls/42/comments?per_page=100')
     echo '[{"id":11,"user":{"login":"alex"},"created_at":"2026-09-23","body":"Can we skip tokenization for whitespace too?","path":"src/parser.js","line":2,"side":"RIGHT","commit_id":"1234567"},{"id":12,"in_reply_to_id":11,"user":{"login":"maya"},"created_at":"2026-09-23","body":"Yes, the early return covers both cases now.","path":"src/parser.js","line":2,"side":"RIGHT","commit_id":"1234567"}]' ;;
   'api --hostname github.com repos/example/project/pulls/42/files?per_page=100&page=1')
-    echo '[{"filename":"src/parser.js","status":"modified","additions":5,"deletions":2,"patch":"@@ -1,6 +1,9 @@\n export function parse(input) {\n-  const tokens = tokenize(input);\n-  return tokens;\n+  const query = input.trim();\n+  if (!query) {\n+    return [];\n+  }\n+  return tokenize(query);\n }\n \n // Search helpers"},{"filename":"src/search/index.js","status":"modified","additions":6,"deletions":6,"patch":"@@ -1 +1 @@\n-parse(raw);\n+parse(input);"},{"filename":"tests/parser.test.js","status":"added","additions":21,"deletions":0,"patch":"@@ -0,0 +1 @@\n+testEmptyQuery();"}]' ;;
+    echo '[{"filename":"src/parser.js","status":"modified","additions":5,"deletions":2,"patch":"@@ -1,6 +1,9 @@\n export function parse(input) {\n-  const tokens = tokenize(input);\n-  return tokens;\n+  const query = input.trim();\n+  if (!query) {\n+    return [];\n+  }\n+  return tokenize(query);\n }\n \n // Search helpers"},{"filename":"src/search/index.js","status":"modified","additions":6,"deletions":6,"patch":"@@ -1 +1 @@\n-parse(raw);\n+parse(input);\n@@ -21 +21 @@\n-search(raw);\n+search(input);"},{"filename":"tests/parser.test.js","status":"added","additions":21,"deletions":0,"patch":"@@ -0,0 +1 @@\n+testEmptyQuery();"}]' ;;
   'api --hostname github.com repos/example/project/pulls/42/comments --method POST -f body=reviewnotehjklx -f commit_id=1234567 -f path=src/parser.js -f side=RIGHT -F line=5')
     echo '{}' ; echo post >>"$HOME/posts" ;;
   *) echo "$*" >>"$TMPDIR/unexpected-helper"; exit 97 ;;
@@ -283,6 +283,33 @@ PY
   }
   key bracketright
   await file_changed next-file
+  resize 520 640
+  await outlined narrow-diff 350 610 160 269 520 0
+  # Both hunks fit on screen. Check that the selected line actually
+  # changes with } and returns to the same place with {.
+  hunk_cursor() {
+    local changed
+    shot "$1"
+    changed=$(magick "$evidence/narrow-diff.png" "$evidence/$1.png" -crop 200x138+280+405 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:)
+    if [[ $1 == narrow-hunk ]]; then (( changed > 500 )); else (( changed == 0 )); fi
+  }
+  key braceright
+  await hunk_cursor narrow-hunk
+  key braceleft
+  await hunk_cursor narrow-reset
+  key f
+  await shared_state '."nix-whistle.pr-view".page == "browse"'
+  await outlined narrow-browser 363 606 150 269 520 0
+  key question
+  opened help
+  shot narrow-guide
+  key Escape
+  closed
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  resize 1280 800
+  await outlined restored-diff 705 749 200
   key bracketleft
   await file_changed first-file
   key f shift+g
@@ -597,8 +624,14 @@ PY
   await outlined merge-methods 110 155 200
   key Return # default Cancel
   await shared_state '."nix-whistle.pr-view".page == "detail"'
-  click 1095 62 # Merge in the sticky header
+  # At this width the header must keep Merge, Review, Refresh and Close
+  # inside the panel. Use Merge while stacked under the terminal.
+  resize 520 640
+  await outlined narrow-overview 330 613 80 269 520 0
+  click 380 345
   await shared_state '."nix-whistle.pr-view".page == "merge"'
+  await outlined narrow-methods 369 509 150 269 520 18
+  resize 1280 800
   await outlined merge-header 110 155 200
   # Cleanup is its own confirmation with Cancel selected. A successful
   # setting change returns to Merge without starting the merge.
@@ -648,6 +681,10 @@ PY
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   await outlined large-browser 150 220 200
   await shared_state '."nix-whistle.pr-view".action == "batches"'
+  resize 520 640
+  await outlined narrow-batches 370 608 160 269 520 0
+  resize 1280 800
+  await outlined browser-restored 150 220 200
   key question
   opened help
   shot file-guide
