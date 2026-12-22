@@ -144,6 +144,7 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
+import { guide, hasGuide } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -1136,8 +1137,21 @@ function menuAction(model: Model, world: World, target: Target, binding: Mapping
 // A key pressed in WHISTLE.
 function key(model: Model, world: World, name: string): Step {
   const ready = fieldsChecked(model, world) as Model & { config: Config };
-  if (ready.resize) return resizeKey(ready, world, name);
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
+  if (name === "?" && hasGuide(ready, field, world)) {
+    const groups = guide(
+      ready,
+      field,
+      managedTarget(field, world),
+      world,
+      configured({ ...ready, field: "tabs" }, world).config!,
+      configured({ ...ready, field: "main" }, world).config!,
+    );
+    return held(ready, world, [
+      { overlay: { kind: "dialog", mod: "help", width: 620, height: 560, props: { whistleGuide: groups } } },
+    ]);
+  }
+  if (ready.resize) return resizeKey(ready, world, name);
   // Don't turn the first key after a utility disappears into a pane command.
   if (world.sticky && ready.field && !field) return held(stillThere(ready, world), world, []);
   if (
@@ -1424,6 +1438,7 @@ export function state(model: Model, world: World): WhistleState {
     mode,
     enabled,
     ...(world.sticky ? { sticky: true } : {}),
+    ...(mode === "whistle" && hasGuide(model, f, world) ? { shortcuts: true } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
     ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),

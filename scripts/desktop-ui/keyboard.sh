@@ -256,7 +256,16 @@ test_keyboard() {
     key p
     await whistle_pane "$new_pane"
   done
-  key slash backslash question comma b shift+l f
+  key question
+  opened help
+  shot whistle-guide
+  key Next slash
+  text split
+  shot whistle-filter
+  key ctrl+space question
+  closed
+  await whistle_pane "$new_pane"
+  key slash backslash comma b shift+l f
   closed
   await whistle_pane "$new_pane"
   key colon
@@ -456,6 +465,12 @@ test_keyboard() {
   await shared_state ".whistle.visual | .project == \"@standalone\" and .skipped == [\"$older\"] and .rows[.cursor] == \"$newer\""
   status ".space == \"$newer\""
   shot visual-line-group
+  key question
+  opened help
+  shot visual-line-help
+  key Escape
+  closed
+  await shared_state ".whistle.visual.skipped == [\"$older\"]"
   key x
   opened confirm
   shot visual-line-subset

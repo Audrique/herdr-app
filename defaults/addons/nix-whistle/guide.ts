@@ -1,0 +1,215 @@
+// Built only on demand. Share display strings with the Help dialog, never
+// command arguments, draft text, repository data or terminal contents.
+import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
+import { reviewKeys, targetKeys } from "./capabilities.js";
+import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
+import { declaredKeys, KEYNAV } from "./fields.js";
+import { keyLabel } from "./keynames.js";
+
+export function hasGuide(model: Model, field: Field | null, world: World) {
+  const config = model.config;
+  if (!world.sticky || !config || model.sequence || model.utilityInput) return false;
+  if (config.map["?"] || config.own["?"] || config.disabledActions.includes("?")) return false;
+  return field?.kind !== KEYNAV || !declaredKeys(field, config.own, world.platform).keys["?"];
+}
+
+export function guide(
+  model: Model & { config: Config },
+  field: Field | null,
+  target: Target | null,
+  world: World,
+  list: Config,
+  terminal: Config,
+) {
+  const { config } = model;
+  const groups: ShortcutGroup[] = [];
+  const group = (title: string, here = false) => {
+    const rows: ShortcutGroup["rows"] = [];
+    groups.push({ title, rows, here });
+    return (shortcut: string, label: string) => {
+      if (shortcut) rows.push({ shortcut, label });
+    };
+  };
+  const declared = field?.kind === KEYNAV ? declaredKeys(field, config.own, world.platform).keys : {};
+  const labels = (keys: string[]) =>
+    keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
+  const own = (...actions: string[]) =>
+    labels(
+      actions.flatMap((action) =>
+        (config.keys[action] ?? []).filter((k) => config.own[k] === action && !config.map[k]),
+      ),
+    );
+  // Match the router's precedence. Only PRs can repurpose a default
+  // mapping (r for review). A personal mapping or an explicit null wins.
+  const available = (key: string, review = false) => {
+    const binding = config.map[key];
+    return (
+      !config.disabledActions.includes(key) &&
+      !config.own[key] &&
+      !declared[key] &&
+      (!binding || (review && !isGroup(binding) && binding.source === DEFAULTS))
+    );
+  };
+  const keys = (...names: string[]) => labels(names.filter((k) => available(k)));
+  const action = (name: string) => keys(...Object.keys(targetKeys).filter((k) => targetKeys[k] === name));
+  const pr = (...commands: string[]) =>
+    labels(Object.keys(reviewKeys).filter((k) => commands.includes(reviewKeys[k]) && available(k, true)));
+  const vertical = own("down", "up");
+  const horizontal = own("left", "right");
+  const cancel = own("cancel");
+  const pick = own("pick");
+  const view = world.prView;
+  const inPR = field?.block === "prs";
+  const selecting = !!model.visual;
+  const resizing = !!model.resize;
+  const here = (...kinds: Target["kind"][]) => !selecting && !resizing && !!target && kinds.includes(target.kind);
+
+  const movement = group("Movement and modes");
+  movement(keys("?"), "Show or hide this guide");
+  for (const [name, { label, kind }] of Object.entries(ACTIONS)) {
+    if (kind === "field" || kind === "move") movement(own(name), label);
+  }
+  movement(cancel, "Cancel a sequence or go back inside a utility");
+  const focus = group("Jump to a view");
+  const edges = group("List navigation");
+  const sessions = group("Spaces · Visual Line", selecting);
+  sessions(vertical, "Extend or shrink the selection");
+  // The shipped defaults for g and G differ between a terminal and a list.
+  // Read the same composed maps that are used for routing in both places.
+  const navigation = (map: Bindings, prefix: string[] = []) => {
+    for (const [k, item] of Object.entries(map)) {
+      const path = [...prefix, keyLabel(k)];
+      if (isGroup(item)) navigation(item.map, path);
+      else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
+        const horizontal = ["0", "^", "$"].includes(k);
+        edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
+        if (!horizontal)
+          sessions(
+            path.join(" "),
+            item.run === "whistle.first" ? "Extend to the first session" : "Extend to the last session",
+          );
+      }
+    }
+  };
+  navigation(list.map);
+  sessions(keys("space"), "Skip or restore the current session");
+  sessions(action("close"), "Review and close selected sessions");
+  sessions(cancel, "Cancel without closing anything");
+
+  const diff = group("Pull requests · Diff", inPR && view?.page === "diff");
+  diff(pr("previous-file"), "Previous file");
+  diff(pr("next-file"), "Next file");
+  diff(pr("browse-files"), "Browse files above the code");
+  diff(pr("previous-hunk"), "Previous hunk");
+  diff(pr("next-hunk"), "Next hunk");
+  diff(horizontal, "Pan left / right");
+  diff(vertical, view?.lines ? "Extend selection within this hunk" : "Move between lines and threads");
+  diff(action("visual"), "Start or cancel Visual Line");
+  diff(pick, view?.lines ? "Comment on the selection" : "Open a thread or comment on a line");
+  diff(pr("comment"), "Comment on the line or selection");
+  diff(pr("review"), "Review local comments");
+  diff(cancel, view?.lines ? "Cancel selection" : "Back to the previous view");
+
+  const files = group("Pull requests · File browser", inPR && view?.page === "browse");
+  files(vertical, "Choose a changed file");
+  files(pick, "Open selected file");
+  files(cancel, "Keep reading the current file");
+  files(pr("browse-files"), "Close the file browser");
+
+  const review = group("Pull requests · Overview and changes", inPR && ["detail", "files"].includes(view?.page ?? ""));
+  review(horizontal, "Select Overview or Changes");
+  review(pick, "Activate tab, open a file or choose an action");
+  review(own("type"), "Draft a comment or edit a field");
+  review(pr("review"), "Review local comments");
+  review(pr("back"), "Go back one level");
+
+  const other = group(
+    "Pull requests · Lists, drafts and actions",
+    inPR && !["detail", "files", "diff", "browse"].includes(view?.page ?? ""),
+  );
+  other(vertical, "Select a row or action");
+  other(pick, "Open a PR, inspect a stack or activate a button");
+  other(own("type"), "Type in a link or comment field");
+  other(pr("back"), "Go back one level");
+  other(cancel, "Return to the parent or leave the panel");
+
+  const spaces = group("Spaces · Headers and sessions", here("session", "project"));
+  spaces(action("visual"), "Select sessions · start on a header to stay in that Space");
+  spaces(keys("tab", "shift-tab"), "Toggle / expand a Space");
+  spaces(action("create"), "New session");
+  spaces(action("edit"), "Edit Space or session");
+  spaces(action("close"), "Close a session");
+
+  const pane = group("Panes", here("pane"));
+  pane(own("type"), "Type in the terminal");
+  pane(action("create"), "Split right");
+  pane(action("close"), "Close pane");
+
+  const agents = group("Agents", here("agents"));
+  agents(keys("tab", "shift-tab"), "Toggle / expand helpers");
+  agents(pick, "Focus agent or peek at a helper");
+  agents(action("create"), "Start agent");
+  agents(action("close"), "Review and close agent");
+
+  const tabs = group("Tabs", here("tab"));
+  tabs(horizontal, "Previous / next tab");
+  tabs(action("create"), "New tab");
+  tabs(action("close"), "Close tab");
+
+  const tool = group("Utilities · Strip, frame and contents", here("frame", "utilities") || (here("utility") && !inPR));
+  tool(pick, "Toggle from strip · enter frame · activate row");
+  tool(own("type"), "Edit the selected input inside a utility");
+  tool(cancel, "Back one level");
+  tool(action("close"), "Close the selected open utility");
+
+  const resize = group("Resize · Panes and sidebar", resizing);
+  resize("h / l", "Move a vertical divider or resize the sidebar");
+  resize("j / k", "Move a horizontal pane divider");
+  resize(own("type"), "Resume typing in the terminal");
+
+  const dialog = group("Dialogs · Whistle");
+  dialog("h j k l", "Move through controls");
+  dialog("g g / G", "First / last choice");
+  dialog("0 / ^ / $", "Start / end of a row");
+  dialog("i", "Edit the selected input");
+  dialog("Enter", "Activate the selected control");
+  dialog("Esc", "Close a dialog or go back");
+
+  const custom = group("Personal, layout and mod mappings");
+  const mapped = (map: Bindings, prefix: string[], add: ReturnType<typeof group>) => {
+    for (const [key, binding] of Object.entries(map)) {
+      if (!prefix.length && declared[key]) continue;
+      const path = [...prefix, keyLabel(key)];
+      if (isGroup(binding)) {
+        const name = binding.name ?? path.join(" ");
+        mapped(binding.map, path, group(name === "Go to" ? "List navigation" : `${name} · Menu`));
+        continue;
+      }
+      const shortcut = path.join(" ");
+      if (binding.source === DEFAULTS && ["whistle.first", "whistle.last"].includes(binding.run)) continue;
+      if (prefix.length) add(shortcut, binding.label);
+      else if (binding.source !== DEFAULTS) custom(shortcut, binding.label);
+      else if (binding.run === "terminal.scroll" && key !== "g" && key !== "G")
+        movement(
+          shortcut,
+          key === "ctrl-u"
+            ? "Page up in a terminal or utility"
+            : key === "ctrl-d"
+              ? "Page down in a terminal or utility"
+              : binding.label,
+        );
+      else if (binding.run.startsWith("whistle.resize")) resize(shortcut, "Enter Resize on a pane or sidebar");
+      else if (binding.run === "terminal.scroll") continue;
+      else focus(shortcut, binding.label);
+    }
+  };
+  for (const key of ["g", "G"]) {
+    const binding = terminal.map[key];
+    if (binding && !isGroup(binding) && binding.run === "terminal.scroll" && binding.source === DEFAULTS)
+      pane(keyLabel(key), binding.label);
+  }
+  mapped(config.map, [], focus);
+  const local = group(field?.label ?? "Current view", true);
+  for (const [key, written] of Object.entries(declared)) local(keyLabel(key), field?.keys?.[written] ?? written);
+  return groups.filter((g) => g.rows.length).sort((a, b) => Number(b.here) - Number(a.here));
+}

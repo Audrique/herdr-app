@@ -244,6 +244,19 @@ clicking, creating, splitting or closing panes does not start typing. Normal
 blocks ordinary local terminal keystrokes; explicit paste and scripted terminal
 input still work.
 
+### Finding shortcuts
+
+Press **?** in the main Whistle view. The guide puts the active view or
+selection first, then groups movement, menus and other shortcuts by where
+they work. For example, open it in a PR diff to see how to jump between
+files or hunks. The list includes personal Whistle mappings and Desktop
+key bindings.
+
+Use **j/k** or **Page Up/Down** to browse. Press **/** or **i** to search
+by shortcut, action or view. **Esc** returns to the same selection. You
+can also press **?** again outside the filter. In TYPE, **?** is literal.
+A personal binding or `null` for `?` in `whistle.json` takes precedence.
+
 ### Dialog keys
 
 Read the mode bar at the **bottom of the popup**. It stays below the choices
