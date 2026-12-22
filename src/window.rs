@@ -9469,7 +9469,9 @@ impl Render for AppWindow {
                 }
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if ev.keystroke.key == "escape" {
+                if (this.pane_drag.is_some() || cx.has_active_drag())
+                    && crate::keys::dialog::action(cx, &ev.keystroke) == Some("cancel")
+                {
                     if this.pane_drag.is_some() {
                         this.cancel_pane_drag(cx);
                         cx.stop_propagation();

@@ -158,6 +158,27 @@ JSON
   key F5
   closed
   unchanged
+  # The native terminal Find bar uses widget shortcuts for editing and
+  # dialog shortcuts while its row of controls owns Whistle.
+  key ctrl+shift+f
+  sleep .3
+  text 'left'
+  key F9
+  shot client-find-input
+  key ctrl+g w h q F10 BackSpace
+  key ctrl+g w w w
+  shot client-find-close
+  key F8 l
+  await whistle_pane "$right"
+  key h
+  await whistle_pane "$left"
+  key ctrl+shift+f
+  sleep .3
+  key F5 l
+  await whistle_pane "$right"
+  key h
+  await whistle_pane "$left"
+  unchanged
   ln -s "$TMPDIR/stock-keys.json" "$bindings.next"
   mv -Tf "$bindings.next" "$bindings"
   await shared_state '.whistle.desktop.dialog.previous == ["shift-tab"]'

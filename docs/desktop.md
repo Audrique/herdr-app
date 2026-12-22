@@ -380,8 +380,11 @@ The shortcuts below are defaults. The `dialog` section controls navigation
 inside popups independently of the main view. For example, to edit a
 selected field with **q**, use **F6** to cycle and **F5** to dismiss, set
 
-```json
-{ "dialog": { "edit": ["q"], "next": ["f6"], "cancel": ["f5"] } }
+```toml
+[dialog]
+edit = ["q"]
+next = ["f6"]
+cancel = ["f5"]
 ```
 
 `first` repeats the same key twice. `filter` focuses the guide's search
@@ -389,6 +392,12 @@ box. `agent-1` through `agent-9` launch the corresponding installed agent
 in the New menu. `close-tab` closes the selected tab in the picker.
 Use a chord or a non-printing key for `cancel`, `next`, `previous` and
 `close-tab` because those shortcuts also work during text entry.
+
+Terminal Find uses `dialog.cancel` to close and the same dialog keys
+to move, pick and edit in Whistle. In TYPE use `widgets.input.submit`
+and `widgets.input.shift-submit` for the next and previous matches.
+The Find bar shows the first active aliases. `dialog.cancel` also stops
+a drag in progress.
 
 Read the mode bar at the **bottom of the popup**. It stays below the choices
 while they scroll. The main bar shows where you'll return.

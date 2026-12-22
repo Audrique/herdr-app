@@ -267,7 +267,7 @@ pub struct TerminalView {
     search_open: bool,
     search_nav: FocusHandle,
     search_control: Option<usize>,
-    search_pending_g: bool,
+    search_first: Option<Keystroke>,
     pub(crate) search_outline: Option<(f32, crate::layout::SelectionOutline)>,
     /// Restore the last keyboard target when returning to this pane.
     search_keys: bool,
@@ -542,7 +542,7 @@ impl TerminalView {
             search_open: false,
             search_nav: cx.focus_handle(),
             search_control: None,
-            search_pending_g: false,
+            search_first: None,
             search_outline: None,
             search_keys: false,
             search_query: String::new(),
@@ -1349,7 +1349,7 @@ impl TerminalView {
                 InputEvent::Focus => {
                     this.search_keys = true;
                     this.search_control = None;
-                    this.search_pending_g = false;
+                    this.search_first = None;
                     cx.notify();
                 }
                 _ => {}
@@ -1385,7 +1385,7 @@ impl TerminalView {
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_open = false;
         self.search_control = None;
-        self.search_pending_g = false;
+        self.search_first = None;
         self.pending_search_nav = None;
         self.search_task.take();
         self.grid.borrow_mut().vt.clear_search();
@@ -1467,48 +1467,41 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find_field_focused(window, cx) && ev.keystroke.key == "escape" {
-            self.close_search(window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.search_nav.is_focused(window) {
-            let stroke = &ev.keystroke;
-            let plain = stroke.modifiers == Modifiers::default();
-            let shifted = stroke.modifiers
-                == (Modifiers {
-                    shift: true,
-                    ..Default::default()
-                });
-            let key = stroke.key_char.as_deref().unwrap_or(&stroke.key);
-            let pending = std::mem::take(&mut self.search_pending_g);
-            if (plain || shifted) && matches!(key, "$" | "G") {
-                self.search_control = Some(3);
-            } else if (plain || shifted) && matches!(key, "0" | "^") {
-                self.search_control = Some(0);
-            } else if plain {
-                let at = self.search_control.unwrap_or_default();
-                match stroke.key.as_str() {
-                    "g" if ev.is_held => self.search_pending_g = pending,
-                    "g" if pending => self.search_control = Some(0),
-                    "g" => self.search_pending_g = true,
-                    "h" | "left" => self.search_control = Some(at.saturating_sub(1)),
-                    "l" | "right" => self.search_control = Some((at + 1).min(3)),
-                    "i" if at == 0 && !ev.is_held => self.focus_search_input(window, cx),
-                    "enter" if at == 3 && !ev.is_held => self.close_search(window, cx),
-                    "enter" if at != 3 => self.queue_search_navigation(at == 2, cx),
-                    "k" | "up" => self.queue_search_navigation(false, cx),
-                    "j" | "down" => self.queue_search_navigation(true, cx),
-                    _ => {}
+        if self.find_field_focused(window, cx) {
+            let action = crate::keys::dialog::action(cx, &ev.keystroke);
+            if action == Some("cancel") {
+                self.close_search(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if !self.search_nav.is_focused(window) {
+                // A focused editor handles text and submissions. Keep its
+                // keystrokes out of the shell running in this terminal.
+                return;
+            }
+            let pending = self.search_first.take();
+            let at = self.search_control.unwrap_or_default();
+            match action {
+                Some("row-end" | "last") => self.search_control = Some(3),
+                Some("row-start") => self.search_control = Some(0),
+                Some("first") if ev.is_held => self.search_first = pending,
+                Some("first") if pending.as_ref() == Some(&ev.keystroke) => {
+                    self.search_control = Some(0)
                 }
+                Some("first") => self.search_first = Some(ev.keystroke.clone()),
+                Some("left") => self.search_control = Some(at.saturating_sub(1)),
+                Some("right") => self.search_control = Some((at + 1).min(3)),
+                Some("next") => self.search_control = Some((at + 1) % 4),
+                Some("previous") => self.search_control = Some((at + 3) % 4),
+                Some("edit") if at == 0 && !ev.is_held => self.focus_search_input(window, cx),
+                Some("pick") if at == 3 && !ev.is_held => self.close_search(window, cx),
+                Some("pick") if at != 3 => self.queue_search_navigation(at == 2, cx),
+                Some("up") => self.queue_search_navigation(false, cx),
+                Some("down") => self.queue_search_navigation(true, cx),
+                _ => {}
             }
             cx.notify();
             cx.stop_propagation();
-            return;
-        }
-        if self.find_field_focused(window, cx) {
-            // The input entity owns text editing and Enter navigation; never
-            // leak its keystrokes into the shell running in this terminal.
             return;
         }
         if crate::mods::whistle_normal() || self.send_key_event(ev, false, cx) {
@@ -4452,7 +4445,7 @@ impl Render for TerminalView {
                             "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
                         ) && crate::mods::whistle_owner().is_some()
                         {
-                            this.search_pending_g = false;
+                            this.search_first = None;
                             this.search_control.get_or_insert(0);
                             this.search_nav.focus(window, cx);
                             cx.notify();
@@ -4980,11 +4973,12 @@ impl Render for TerminalView {
                                             if control.is_some() { "WHISTLE" } else { "TYPE" },
                                         ),
                                     )
-                                    .child(div().min_w_0().truncate().child(match control {
-                                        None => "Enter  Next · Esc  Close",
-                                        Some(0) => "i  Edit · h/l  Move · j/k  Match",
-                                        _ => "h/l  Move · j/k  Match · Enter  Select",
-                                    })),
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(crate::keys::dialog::find_hint(cx, control)),
+                                    ),
                             )
                         }),
                 )
