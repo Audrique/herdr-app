@@ -289,7 +289,7 @@ export default class Agents extends View {
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
-      .pl(39)
+      .pl(44)
       .pr(8)
       .rounded(8)
       .h(26)
@@ -541,7 +541,8 @@ export default class Agents extends View {
         : (more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a)));
       return h_flex()
         .id(`ag-${a.address}`)
-        .px(8)
+        .pl(37)
+        .pr(8)
         .h(30)
         .flex_none()
         .rounded(8)

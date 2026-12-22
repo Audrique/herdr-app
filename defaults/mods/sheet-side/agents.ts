@@ -318,10 +318,13 @@ export class AgentList {
       (top, kid) => (urgency(kid.status) > urgency(top) ? kid.status : top),
       null,
     );
+    // Match the session content inset (8 + 29). Keep disclosure in the gutter.
     return h_flex()
       .id(`agent-${a.address}`)
+      .relative()
       .h(30)
-      .px(8)
+      .pl(37)
+      .pr(8)
       .gap(7)
       .rounded(7)
       .flex_none()
@@ -340,10 +343,10 @@ export class AgentList {
         el.child(
           h_flex()
             .id(`helper-fold-${a.address}`)
-            .gap(2)
-            .flex_none()
+            .absolute()
+            .left(13)
+            .top(6)
             .items_center()
-            .text_size(11.5)
             .text_color(t.dim)
             .h(18)
             .px(3)
@@ -352,14 +355,7 @@ export class AgentList {
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click(toggle as Click)
             .tooltip(folded ? "Show helpers" : "Hide helpers")
-            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
-            .when(folded, (btn) =>
-              btn.child(
-                div()
-                  .text_color(t[String(helperStatus)] ?? t.dim)
-                  .child(String(members.length)),
-              ),
-            ),
+            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11)),
         ),
       )
       .when(Boolean(pic), (el) =>
@@ -388,6 +384,18 @@ export class AgentList {
           .when(full && Boolean(detail), (el) =>
             el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`)),
           ),
+      )
+      .when(folded, (el) =>
+        el.child(
+          div()
+            .id(`helper-count-${a.address}`)
+            .flex_none()
+            .text_size(11.5)
+            .text_color(t[String(helperStatus)] ?? t.dim)
+            .tooltip("Show helpers")
+            .on_click(toggle as Click)
+            .child(String(members.length)),
+        ),
       )
       .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine!)))
       .when(this.hovered === a.address, (el) =>
@@ -426,7 +434,7 @@ export class AgentList {
     return h_flex()
       .id(`helper-${parent}-${k.address}`)
       .h(26)
-      .pl(28)
+      .pl(44)
       .pr(8)
       .rounded(7)
       .flex_none()
