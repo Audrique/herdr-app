@@ -1,9 +1,10 @@
 // Client preferences change keys, never commands, their arguments or the
 // identities captured by a menu. Read this file independently of whistle.json
 // so the settings dialog never rewrites a file managed by the client.
+import type { World } from "../../types/whistle.js";
 import { isObject, SAFETY } from "./config.js";
 import { utilities } from "./utilities.js";
-import { canonicalKey, keyParts } from "./keynames.js";
+import { canonicalKey, keyLabel, keyParts } from "./keynames.js";
 
 export const KEYBINDINGS = "keybindings.json";
 export const defaults = {
@@ -135,13 +136,72 @@ function parse(text: string, platform: string | null): ClientFile {
   return { text, keys };
 }
 
-export function readBindings(good: ClientFile | null, text: string | null | undefined, platform: string | null) {
-  if (text === null) return { good: null };
-  if (text === undefined || good?.text === text) return { good };
+// A broken native section can leave the old Desktop shortcuts active.
+// Keep only first strokes here. Never copy a personal command into a diagnostic.
+export function nativeStrokes(keys: NonNullable<World["keys"]>, platform: string | null) {
+  return keys.flatMap(({ section, keys, action }) => {
+    if (!["global", "layout:main", "mod:nix-whistle", "terminal"].includes(section)) return [];
+    if (["terminal", "nix-whistle.mode:type", "nix-whistle.switch-mode"].includes(action)) return [];
+    const key = canonicalKey(keys.trim().split(/\s+/)[0], platform);
+    return key ? [key] : [];
+  });
+}
+
+// The converse can happen too. Desktop installed a new entry shortcut
+// but a malformed Whistle section kept the old, now shadowed TYPE key.
+// Reuse the full parser so a temporary exit cannot steal another action.
+function recoverTyping(keys: ClientKeys, text: string, platform: string | null, taken: string[], previous?: string[]) {
+  const available = (key: string) => !taken.includes(key);
+  const remaining = keys.movement.type.filter(available);
+  if (remaining.length) return { ...keys, movement: { ...keys.movement, type: remaining } };
+  let requested: unknown;
   try {
-    return { good: parse(text, platform) };
+    requested = JSON.parse(text)?.movement?.type;
+  } catch {
+    // Invalid JSON has no new aliases to try.
+  }
+  // A second incomplete save should not change an already working exit.
+  for (const type of [previous, requested, defaults.movement.type]) {
+    if (!Array.isArray(type)) continue;
+    try {
+      const proposed = { ...keys, movement: { ...keys.movement, type } };
+      const recovered = parse(JSON.stringify(proposed), platform).keys;
+      const free = recovered.movement.type.filter(available);
+      if (free.length) return { ...recovered, movement: { ...recovered.movement, type: free } };
+    } catch {
+      // The requested aliases are invalid or clash with retained keys.
+    }
+  }
+}
+
+export function readBindings(
+  good: ClientFile | null,
+  text: string | null | undefined,
+  platform: string | null,
+  { nativeStrokes: taken = [], bindingsProblem: problem }: World["configFiles"] = {},
+  previous?: string[],
+) {
+  if (text === null) return { good: null };
+  try {
+    if (problem) throw new Error(problem);
+    if (text === undefined) return { good };
+    const next = good?.text === text ? good : parse(text, platform);
+    if (next.keys.movement.type.some((key) => taken.includes(key)))
+      throw new Error("An active Desktop shortcut would block movement.type");
+    return { good: next };
   } catch (error) {
     const reason = error instanceof SyntaxError ? "invalid JSON" : (error as Error).message;
-    return { good, broken: `${reason}. Using ${good ? "the last good version" : "the defaults"}.` };
+    let broken = `${reason}. Using ${good ? "the last good version" : "the defaults"}.`;
+    const keys = good?.keys ?? defaults;
+    if (!keys.movement.type.some((key) => taken.includes(key))) return { good, broken };
+    const recovery = recoverTyping(keys, text ?? "{}", platform, taken, previous);
+    if (recovery) {
+      broken += ` Use ${recovery.movement.type.map(keyLabel).join(" / ")} for TYPE until you repair the file.`;
+      return { good, broken, recovery };
+    }
+    // Never advertise a blocked key, capture a different action or
+    // silently switch modes. The terminal bar can offer an explicit exit.
+    broken += " Free a movement.type shortcut or click Resume typing under the terminal.";
+    return { good, broken, recovery: { ...keys, movement: { ...keys.movement, type: [] } } };
   }
 }

@@ -325,6 +325,13 @@ if an active Desktop or terminal shortcut would block `movement.type`,
 both layers reject the edit. Check `keys.error` or Whistle settings for
 the conflict. A personal chord reserves its first stroke too.
 
+If only one layer accepted a change, Whistle checks which keys Desktop
+actually installed. It keeps any working typing aliases. If they are
+all taken, it tries the requested typing keys and then the default **i**.
+Check Whistle settings for the temporary shortcut. If no key is free, select
+the terminal and click **Resume typing** in the bottom bar. Correct the
+file to restore normal shortcuts.
+
 | Section | Actions |
 | --- | --- |
 | `desktop` | `whistle`, `undo`, `history` |

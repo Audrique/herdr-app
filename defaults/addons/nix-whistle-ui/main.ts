@@ -31,7 +31,7 @@ import {
   props,
 } from "herdr";
 import * as herdr from "herdr";
-import { ui, command, isCorner, SEEN } from "./ui.js";
+import { ui, command, isCorner, SEEN, canResumeTyping } from "./ui.js";
 import { hintsOf, configOf } from "./read.js";
 import { renderBar } from "./bar.js";
 import { renderHints } from "./hints.js";
@@ -180,6 +180,11 @@ export default class WhistleUi extends View {
       },
       !!this.size && this.size.width < 420,
       () => call(() => run("nix-whistle.shortcuts", {})),
+      canResumeTyping(published)
+        ? () => {
+            if (canResumeTyping(this.published())) this.carry({ run: "whistle.mode:type" });
+          }
+        : undefined,
     );
   }
 }

@@ -315,6 +315,21 @@ function box(published: Published, state: State | null, world: UiWorld): Overlay
   };
 }
 
+// A broken shortcut file must not turn a mode change into an implicit
+// keystroke. Recheck the selected terminal when the user clicks.
+export function canResumeTyping({ whistle, config }: Published) {
+  return (
+    whistle?.v === 1 &&
+    whistle.sticky &&
+    whistle.mode === "whistle" &&
+    whistle.onTerminal &&
+    !whistle.resize &&
+    !whistle.sequence &&
+    whistle.welcome?.type === "" &&
+    configOf(config)?.problems?.some(({ source }) => source === "keybindings.toml" || source === "keybindings.json")
+  );
+}
+
 export function ui(published: Published, world: UiWorld) {
   const state = readState(published.whistle);
   const { last, flash } = flashed(published, state, world);

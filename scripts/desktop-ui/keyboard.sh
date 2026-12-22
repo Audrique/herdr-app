@@ -208,6 +208,70 @@ PYTHON
   input clipboard "$HERDR_APP_HOME/keybindings.toml"
   key F5
   closed
+  # Desktop kept its old Ctrl+G after rejecting a misspelled terminal
+  # action. Whistle cannot use that same key to leave Normal.
+  cat >"$toml" <<'TOML'
+[terminal]
+find = ["f2"]
+[movement]
+type = ["secondary-g"]
+[actions]
+guide = ["B"]
+TOML
+  await shared_state '."whistle.config".problems | any(.detail | contains("active Desktop"))'
+  grep -q 'terminal.find' "$HERDR_APP_HOME/keys.error"
+  await shared_state '.whistle | .shortcutLabel == "Q" and .welcome.type == "w" and .desktop.entry == "Ctrl+G"'
+  key w
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  await shared_state '.whistle.mode == "whistle"'
+  # Reverse the roles. Desktop has applied the new Ctrl+G entry but
+  # Whistle rejects review.next and needs a free way back to TYPE.
+  printf '%s\n' '[actions]' 'guide = ["Q"]' '[movement]' 'type = ["ctrl-g"]' >"$toml"
+  await shared_state '.whistle | .welcome.type == "Ctrl+G" and .desktop.entry == "Ctrl+Space"'
+  cat >"$toml" <<'TOML'
+[desktop]
+whistle = ["ctrl-g"]
+[review]
+next = ["f2"]
+[movement]
+type = ["w"]
+[actions]
+guide = ["B"]
+TOML
+  await shared_state '."whistle.config".problems | any(.detail | contains("Use w for TYPE"))'
+  await shared_state '.whistle | .shortcutLabel == "Q" and .welcome.type == "w" and .desktop.entry == "Ctrl+G"'
+  key w
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  await shared_state '.whistle.mode == "whistle"'
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+  # The last good guide owns i. A malformed edit takes Ctrl+G for
+  # Desktop and asks for h, already assigned to movement. There is no
+  # safe keyboard substitute. The terminal must offer a deliberate exit.
+  printf '%s\n' '[actions]' 'guide = ["i"]' '[movement]' 'type = ["ctrl-g"]' >"$toml"
+  await shared_state '.whistle | .welcome.type == "Ctrl+G" and .desktop.entry == "Ctrl+Space" and .shortcutLabel == "i"'
+  printf '%s\n' '[desktop]' 'whistle = ["ctrl-g"]' '[movement]' 'type = ["h"]' >"$toml"
+  await shared_state '."whistle.config".problems | any(.detail | contains("Resume typing"))'
+  await shared_state '.whistle | .mode == "whistle" and .welcome.type == "" and .desktop.entry == "Ctrl+G"'
+  # Wait for the contrasting button background before sending a click.
+  recovery_drawn() {
+    shot typing-recovery
+    python3 - "$evidence/typing-recovery.png" <<'PYTHON'
+import subprocess, sys
+rgb = subprocess.check_output(["magick", sys.argv[1], "-crop", "90x20+346+779", "-depth", "8", "rgb:-"])
+sys.exit(sum(rgb[i:i+3] in (b"\x00"*3, b"\xff"*3) for i in range(0, len(rgb), 3)) < 800)
+PYTHON
+  }
+  await recovery_drawn
+  click 396 789
+  await shared_state '.whistle.mode == "type"'
+  key ctrl+g
+  await shared_state '.whistle.mode == "whistle"'
+  [[ ! -s $HOME/left.input && ! -s $HOME/right.input ]]
+  # Repair the edit before trying a direct collision and a syntax error.
+  printf '%s\n' '[desktop]' 'whistle = ["ctrl-g"]' '[movement]' 'type = ["w"]' '[actions]' 'guide = ["Q"]' >"$toml"
+  await shared_state '."whistle.config".problems | all(.source != "keybindings.toml")'
   # A new entry key must not also take over the only way back to TYPE.
   # Reject both parts of the edit, including an equivalent modifier alias.
   cat >"$toml" <<'TOML'
