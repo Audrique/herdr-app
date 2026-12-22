@@ -45,7 +45,11 @@ leaves a Visual Line selection intact. These are defaults.
 Read `keybindings.toml` (or `keybindings.json` when absent) for the client's
 movement, menu, action and review aliases. Keep a `movement.type` key
 for returning to typing. Avoid reusing a Desktop or terminal shortcut
-for `movement.type`. Shift with Caps Lock still counts as Shift for that shortcut. Check `desktop` for `whistle`, `undo`, `history` and
+for `movement.type`. Shift with Caps Lock still counts as Shift for that
+shortcut. If a partial edit blocks an old typing key, follow the temporary
+key in Whistle settings or click **Resume typing** under the selected
+terminal. Repair the file to restore the usual shortcuts.
+Check `desktop` for `whistle`, `undo`, `history` and
 `terminal` for `search`, clipboard and word movement. Desktop preserves personal
 `keys.json` bindings. Check `keys.error` if a change did not take effect.
 The `dialog` section covers popups, including `edit`, `pick`, `cancel`,

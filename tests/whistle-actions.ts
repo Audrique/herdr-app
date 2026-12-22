@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryKey, fieldKey } from "../defaults/addons/nix-whistle/fields.ts";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
-import { defaults as keyDefaults, readBindings } from "../defaults/addons/nix-whistle/bindings.ts";
+import { defaults as keyDefaults, nativeStrokes, readBindings } from "../defaults/addons/nix-whistle/bindings.ts";
 import { desktopKeys } from "../defaults/addons/nix-whistle/guide.ts";
 import { selectedRows, visualLines } from "../defaults/shared/visual-lines.ts";
 
@@ -243,6 +243,75 @@ const invalidToml = step(
 assert.equal(invalidToml.model.problems[0].source, "keybindings.toml");
 assert.match(invalidToml.model.problems[0].detail, /line 12.*last good/);
 assert.ok(invalidToml.effects.some((e) => e.overlay?.mod === "help"));
+// A failed native reload leaves its previous shortcuts in place. Check
+// effective first strokes without exposing personal commands in shared state.
+const reserved = nativeStrokes(
+  [
+    { section: "layout:main", keys: "secondary-g", action: "nix-whistle.mode:whistle" },
+    { section: "global", keys: "ctrl-X p", action: "send:private" },
+    { section: "mod:nix-whistle", keys: "ctrl-z", action: "app.undo" },
+    { section: "terminal", keys: "f4", action: "terminal.search" },
+    { section: "terminal", keys: "f5", action: "terminal" },
+    { section: "dialog", keys: "w", action: "dialog.pick" },
+    { section: "layout:elsewhere", keys: "i", action: "app.history" },
+    { section: "global", keys: "b", action: "nix-whistle.mode:type" },
+    { section: "global", keys: "a", action: "nix-whistle.switch-mode" },
+  ],
+  "linux",
+);
+assert.deepEqual(reserved, ["ctrl-g", "ctrl-shift-x", "ctrl-z", "f4"]);
+const reload = (model, bindings, nativeStrokes) =>
+  step(
+    model,
+    { tick: true },
+    {
+      ...world,
+      configFiles: { ...client, bindings, bindingsSource: "keybindings.toml", nativeStrokes },
+    },
+  );
+const typeWith = (type: string[]) => JSON.stringify({ movement: { type }, actions: { guide: ["Q"] } });
+const usable = reload(primary, typeWith(["w"]), reserved);
+const caught = reload(usable.model, typeWith(["ctrl-g"]), reserved);
+assert.equal(caught.model.config.own.w, "type");
+assert.match(caught.model.problems[0].detail, /active Desktop.*movement.type.*last good/);
+assert.ok(!JSON.stringify(caught.effects).includes("private"));
+// An edit to the active native shortcuts alone must invalidate the cache.
+const released = reload(caught.model, typeWith(["ctrl-g"]), []);
+assert.equal(released.model.config.own["ctrl-g"], "type");
+assert.equal(released.model.problems.length, 0);
+
+// If Whistle rejected the edit instead, Desktop may have taken its
+// last good TYPE key. Only restore an alias free in both layers.
+const typo = JSON.stringify({ review: { next: ["k"] }, movement: { type: ["w"] }, actions: { guide: ["B"] } });
+const temporary = reload(released.model, typo, reserved);
+assert.equal(temporary.model.config.own.w, "type");
+assert.equal(temporary.model.config.own["ctrl-g"], undefined);
+assert.deepEqual(temporary.model.config.bindings.actions.guide, ["Q"]);
+assert.match(temporary.model.problems[0].detail, /review.next.*Use w for TYPE/);
+assert.equal(temporary.model.files.bindings, released.model.files.bindings);
+assert.equal(reload(temporary.model, typo, []).model.config.own["ctrl-g"], "type");
+const restored = reload(temporary.model, typeWith(["ctrl-g"]), []);
+assert.equal(restored.model.problems.length, 0);
+assert.equal(restored.model.config.own["ctrl-g"], "type");
+const incomplete = { nativeStrokes: reserved, bindingsProblem: "invalid TOML at line 9" };
+const incompleteBinding = readBindings(released.model.files.bindings, undefined, "linux", incomplete);
+const stillTyping = step(temporary.model, { tick: true }, { ...world, configFiles: { defaults, ...incomplete } });
+assert.equal(stillTyping.model.config.own.w, "type");
+assert.match(stillTyping.model.problems[0].detail, /line 9.*Use w/);
+assert.deepEqual(incompleteBinding.recovery?.movement.type, ["i"]);
+assert.match(incompleteBinding.broken, /line 9.*Use i/);
+const two = reload(primary, typeWith(["ctrl-g", "f2"]), []);
+assert.deepEqual(reload(two.model, typo, reserved).model.config.keys.type, ["f2"]);
+const wouldSteal = JSON.stringify({ movement: { type: ["x"] }, review: { next: ["g"] } });
+assert.deepEqual(reload(released.model, wouldSteal, reserved).model.config.keys.type, ["i"]);
+const bothTaken = reload(released.model, wouldSteal, [...reserved, "i"]);
+assert.match(bothTaken.model.problems[0].detail, /Free a movement.type shortcut/);
+assert.equal(bothTaken.model.config.own.x, undefined);
+assert.deepEqual(bothTaken.model.config.keys.type, []);
+const repaired = reload(bothTaken.model, typeWith(["w"]), reserved);
+assert.equal(repaired.model.config.own.w, "type");
+assert.equal(repaired.model.problems.length, 0);
+
 const remaps = {
   movement: { type: ["w"], down: ["d", "down"] },
   normal: {

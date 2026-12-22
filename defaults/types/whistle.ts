@@ -203,6 +203,7 @@ export interface World {
     bindings?: string | null;
     bindingsSource?: string;
     bindingsProblem?: string;
+    nativeStrokes?: string[];
   };
   commands: Commands;
   modMappings: Record<string, { v: number; map: Record<string, unknown> }>;

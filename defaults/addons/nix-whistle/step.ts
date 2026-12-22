@@ -442,6 +442,7 @@ function configured(model: Model, world: World) {
     texts.bindings,
     texts.bindingsSource,
     texts.bindingsProblem,
+    texts.nativeStrokes,
     props,
     block.problems,
     axis,
@@ -455,12 +456,16 @@ function configured(model: Model, world: World) {
   const files = model.files ?? {};
   const defaults = readFile(files.defaults, texts.defaults),
     user = readFile(files.user, texts.user);
-  const bindings = readBindings(files.bindings, world.sticky ? texts.bindings : null, world.platform);
+  const bindings = readBindings(
+    files.bindings,
+    world.sticky ? texts.bindings : null,
+    world.platform,
+    texts,
+    model.config?.bindings.movement.type,
+  );
   const fileProblems = [];
-  const problem = texts.bindingsProblem
-    ? `${texts.bindingsProblem}. Using ${bindings.good ? "the last good version" : "the defaults"}.`
-    : bindings.broken;
-  if (world.sticky && problem) fileProblems.push({ source: texts.bindingsSource ?? KEYBINDINGS, detail: problem });
+  if (world.sticky && bindings.broken)
+    fileProblems.push({ source: texts.bindingsSource ?? KEYBINDINGS, detail: bindings.broken });
   const why = (read: ReturnType<typeof readFile>) => (read.missing ? "is missing" : read.broken);
   if ((defaults.missing || defaults.broken) && defaults.good)
     fileProblems.push({ source: DEFAULTS, detail: `${why(defaults)}; whistle runs on its last good version` });
@@ -477,7 +482,7 @@ function configured(model: Model, world: World) {
   const userGood = user.missing ? null : user.good;
   const chosen = blockSettings(props, userGood?.json);
   const shipped = defaults.good?.json ?? SAFETY;
-  const keys = bindings.good?.keys ?? defaultKeys;
+  const keys = bindings.recovery ?? bindings.good?.keys ?? defaultKeys;
   const composed = compose(
     [
       { source: DEFAULTS, ...(world.sticky ? stickyDefaults(shipped, axis, tools, keys) : shipped) },

@@ -45,6 +45,17 @@ For wrapped prose or rows of unknown heights, use `list` with a
 a stable key and keep multi-button rows outside the lazy renderer. Test
 jumps over unmeasured rows and back to the start.
 
+## Client shortcut recovery
+
+The native and Whistle sections can fail independently. When changing
+[shortcut validation](../defaults/addons/nix-whistle/bindings.ts), compare
+the proposed return to typing with the first strokes in `herdr.keys()`.
+Read that list alongside the client document in one synchronous step and
+keep private command arguments out of diagnostics. The
+[keyboard scenario](../scripts/desktop-ui/keyboard.sh) covers partial
+reloads in both directions. Check the actual return to TYPE and empty
+terminal input, since a correct-looking hint alone can hide a captured key.
+
 ## Mod API Lock
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.

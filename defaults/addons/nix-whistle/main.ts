@@ -36,7 +36,7 @@ import {
 import * as herdr from "herdr";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
 import { DEFAULTS, KEYS, USER } from "./config.js";
-import { KEYBINDINGS } from "./bindings.js";
+import { KEYBINDINGS, nativeStrokes } from "./bindings.js";
 import { desktopKeys } from "./guide.js";
 import { keyName, hcKey } from "./keynames.js";
 import { renderAnchor } from "./anchor.js";
@@ -80,7 +80,7 @@ export default class Whistle extends View {
     if (herdr.checking?.()) return;
     cx.spawn(async (cx) => {
       for (;;) {
-        await Promise.all([this.readKeys(), this.readConfig()]);
+        await this.readConfig();
         await cx.sleep(CONFIG_MS);
       }
     });
@@ -98,26 +98,31 @@ export default class Whistle extends View {
     });
   }
 
-  // Diagnostics use the raw file, not Desktop's in-memory shortcut defaults.
-  async readKeys() {
-    this.keysText = await readTextFile(home(KEYS));
-    const keys = call(() => herdr.keys());
-    if (keys)
-      this.desktop = desktopKeys(
-        keys,
-        call(() => herdr.window()!.platform),
-      );
-  }
-
-  // whistle's config files as last read (null: no file).
+  // Read the active keys and the host's document together. A failed
+  // native reload can leave different keys installed than the file asks for.
   async readConfig() {
-    const [defaults, user] = await Promise.all([readTextFile(home(`${HOME}${DEFAULTS}`)), readTextFile(home(USER))]);
+    const [defaults, user, rawKeys] = await Promise.all([
+      readTextFile(home(`${HOME}${DEFAULTS}`)),
+      readTextFile(home(USER)),
+      readTextFile(home(KEYS)),
+    ]);
     // Older hosts only have the JSON reader. A present but broken TOML
     // file must keep the previous bindings, even when JSON also exists.
     const source = herdr.whistleKeybindings?.();
     const bindings =
       source === undefined ? await readTextFile(home(KEYBINDINGS)) : source === null ? null : source.text;
-    this.configFiles = { defaults, user, bindings, bindingsSource: source?.file, bindingsProblem: source?.problem };
+    const keys = call(() => herdr.keys());
+    const platform = call(() => herdr.window()!.platform);
+    this.keysText = rawKeys;
+    if (keys) this.desktop = desktopKeys(keys, platform);
+    this.configFiles = {
+      defaults,
+      user,
+      bindings,
+      bindingsSource: source?.file,
+      bindingsProblem: source?.problem,
+      nativeStrokes: source && keys ? nativeStrokes(keys, platform) : undefined,
+    };
   }
 
   // The shared state keynav needs (docs/contracts/keynav.md): the driver entry and
@@ -217,7 +222,7 @@ export default class Whistle extends View {
     else if ("write" in e && e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok: boolean, error: string | null) =>
-        Promise.all([this.readKeys(), this.readConfig()])
+        this.readConfig()
           .catch(() => {})
           .then(() => this.feed({ wrote: USER, ok, error }));
       writeTextFile(home(USER), e.text, e.expected).then(

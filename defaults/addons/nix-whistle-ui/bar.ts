@@ -18,7 +18,14 @@ function contrastingInk(color: Color | undefined) {
 }
 
 // onSize reports the bar's drawn size so the hints box can dock on it.
-export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compact = false, openGuide?: () => void) {
+export function renderBar(
+  vm: Bar,
+  t: Theme,
+  onSize: (size: Size) => void,
+  compact = false,
+  openGuide?: () => void,
+  resumeTyping?: () => void,
+) {
   const fill = vm.color && (t[vm.color] ?? vm.color);
   const ink = contrastingInk(fill);
   const row = h_flex()
@@ -58,6 +65,23 @@ export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compa
   return (
     row
       .child(badgeStyle.child(vm.badge))
+      .when(!!resumeTyping, (el) =>
+        el.child(
+          div()
+            .id("whistle-resume-typing")
+            .flex_none()
+            .cursor_pointer()
+            .px(6)
+            .py(2)
+            .rounded(4)
+            .bg(ink ?? t.accent)
+            .text_color(ink && fill ? fill : t.accent_foreground)
+            .font_semibold()
+            .tooltip("Your typing shortcut is unavailable. Return to the selected terminal.")
+            .on_click(() => resumeTyping?.())
+            .child("Resume typing"),
+        ),
+      )
       .child(
         div()
           .flex_1()
