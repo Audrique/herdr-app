@@ -103,7 +103,7 @@ if [[ -n ${number:-} ]]; then
       pr=$(jq --argjson pos "$position" '.stack={number:5,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
     fi
   elif [[ -f $HOME/stacked && -n ${position:-} ]]; then
-    pr=$(jq --argjson pos "$position" '.stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
+    pr=$(jq --argjson pos "$position" '.isDraft=false | .stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
   elif [[ -f $HOME/extend && ! -f $HOME/stacked ]]; then
     case $number in
       57) pr=$(jq '.headRefOid="abcdef0" | .baseRefOid="1111111" | .isDraft=false' <<<"$pr"); position=1 ;;
@@ -688,9 +688,18 @@ TOML
   requests=$(wc -l <"$HOME/requests")
   click 981 175
   await outlined confirmed-stack 140 320 200 905 1280 90
+  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
+  await shared_state '."nix-whistle.pr-view".action == "merge"'
+  key m
+  await outlined stack-methods 110 155 200
+  key shift+g k Return
+  await shared_state '."nix-whistle.pr-view".page == "confirm-action"'
+  await outlined stack-squash 110 155 200
+  key Return Escape
+  await opened_preview
+  [[ ! -e $HOME/merged ]]
   key Escape
   await outlined confirmed-return 130 225 200 905 1280 45
-  [[ $(wc -l <"$HOME/requests") == "$requests" ]]
 
   # Unlink the middle PR from its Overview inside the map. A new
   # preview must leave its layer out even while the label is still live.
@@ -755,8 +764,8 @@ TOML
   await test -f "$HOME/merge-read-back"
   await stack_ready
   cmp <(printf 'merge\n') "$HOME/merged"
-  cmp <(printf 'policy\npolicy\npolicy\n') "$HOME/policy"
-  cmp <(printf 'queue\nqueue\nqueue\n') "$HOME/queue"
+  cmp <(printf 'policy\npolicy\npolicy\npolicy\n') "$HOME/policy"
+  cmp <(printf 'queue\nqueue\nqueue\nqueue\n') "$HOME/queue"
   shot merged
 
   # Browse and filter a 103-file PR. Preview the next batch without

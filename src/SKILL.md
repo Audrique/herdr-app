@@ -328,8 +328,9 @@ those files or the generated guide. The app rewrites them on start.
   Press ? in a stack preview, Overview or a diff for its own shortcuts.
   Merge checks repository methods and the target branch's queue. GitHub
   enforces checks, reviews, branch rules and automatic branch deletion.
-  A merge in a GitHub stack includes all open lower layers. Check the full
-  list and target branch before confirming.
+  A merge in a GitHub stack includes all open lower layers. Use m in
+  View stack for the entire stack. Squash creates one commit per PR.
+  Check the full list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
   between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
   pages of code. Returning to a file restores the selected line.
