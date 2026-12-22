@@ -228,7 +228,8 @@ those files or the generated guide. The app rewrites them on start.
   a utility editor. In PR file filters, `widgets.input.submit` opens a match.
   The guide groups these by control and labels text editing as TYPE.
 - In the main Whistle view, press `?` or click **? Shortcuts** in the
-  bottom bar for the current view's shortcuts. A PR diff shows hunk
+  bottom bar for the current view's shortcuts. Use **Copy path** in the
+  guide for the client file location, even in a custom app home. A PR diff shows hunk
   navigation when there are several hunks and comment keys on code lines.
   Press `/` or `i` to filter. Esc returns to the previous selection.
   In TYPE, `?` stays literal. The guide, Space and PR mode hints and PR

@@ -183,7 +183,27 @@ TOML
   await shared_state '.whistle | .shortcutLabel == "Q" and .desktop.entry == "Ctrl+G" and .desktop.dialog.cancel == ["f5"]'
   key shift+q
   opened help
-  shot toml-guide
+  # Hundreds of shortcuts. Follow the focus outline all the way down
+  # and back, then check the exact config path on the private clipboard.
+  guide_selection() {
+    shot "$1"
+    python3 - "$evidence/$1.png" "$root/outline-colors.json" "$2" "$3" <<'PYTHON'
+import json, subprocess, sys
+from pathlib import Path
+color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
+rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
+edges = [y for y in range(int(sys.argv[3]), int(sys.argv[4])) if color * 400 in rgb[(1280*y+340)*3:(1280*y+940)*3]]
+sys.exit(not edges or edges[-1] - edges[0] < 25)
+PYTHON
+  }
+  await guide_selection toml-guide 235 315
+  key shift+g
+  await guide_selection guide-end 580 665
+  key g g
+  await guide_selection guide-start 235 315
+  click 801 150
+  shot guide-copy
+  input clipboard "$HERDR_APP_HOME/keybindings.toml"
   key F5
   closed
   printf '%s\n' '[actions]' 'guide = [' >"$toml"

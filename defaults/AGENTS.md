@@ -39,8 +39,9 @@ In the main Whistle view, press `?` or click **? Shortcuts** in the
 bottom bar for grouped shortcuts. The active view comes first. The Space
 and PR hints use your active key bindings. In a diff, the guide follows
 the code line, thread or heading you select. Press `/` or `i` to filter
-by key, action or view. Esc closes
-the guide and leaves a Visual Line selection intact. These are defaults.
+by key, action or view. Use `G` and `gg` for the last and first shortcuts.
+**Copy path** copies the client file location. Esc closes the guide and
+leaves a Visual Line selection intact. These are defaults.
 Read `keybindings.toml` (or `keybindings.json` when absent) for the client's
 movement, menu, action and review
 aliases. Also check `desktop` for `whistle`, `undo`, `history` and `terminal`

@@ -2,6 +2,7 @@
 // Combine the active native shortcuts and the current Whistle commands.
 
 import type { Context, AsyncContext } from "gpui-kit";
+import type { Theme } from "../../frontend.js";
 import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
 import {
@@ -13,8 +14,8 @@ import {
   listIndex,
   listMotion,
 } from "./dialog-keys.js";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { keys, props, closeOverlay, theme, window } from "herdr";
+import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
+import { appHome, keys, props, closeOverlay, theme, window } from "herdr";
 import { desktopBinding, keyLabel, keyName } from "./keynames.js";
 
 const GROUPS: [string, RegExp][] = [
@@ -102,13 +103,50 @@ function label(action: string) {
   return arg ? `${words} ${arg}` : words;
 }
 
+type Line = { id: string; item: string | ShortcutGroup["rows"][number] };
+
+function shortcutLine(k: Line["item"], t: Theme, guide: boolean, selected: boolean) {
+  return (
+    typeof k === "string"
+      ? div()
+          .h(28)
+          .pt(8)
+          .px(8)
+          .pb(2)
+          .truncate()
+          .text_size(11.5)
+          .font_semibold()
+          .text_color(k.startsWith("Here  ·") ? t.accent : t.muted)
+          .child(k)
+      : h_flex()
+          .h(32)
+          .px(8)
+          .rounded(7)
+          .items_center()
+          .child(
+            div()
+              .w(guide ? 145 : 190)
+              .min_w(0)
+              .truncate()
+              .text_color(t.accent)
+              .tooltip(k.shortcut)
+              .child(k.shortcut),
+          )
+          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).tooltip(k.label).child(k.label))
+  )
+    .flex_none()
+    .w_full()
+    .when(selected, (el) => dialogOutline(el.bg(t.selected)));
+}
+
 export default class Help extends View {
   declare guide?: ShortcutGroup[];
   declare guideKeys: string[];
   declare filter: string;
   declare input: InputState;
   declare at: number;
-  declare scroll: ScrollHandle;
+  declare scroll: VirtualListScrollHandle;
+  declare copied?: boolean;
   declare keys: DialogKeys;
 
   init(_props: unknown, cx: AsyncContext) {
@@ -126,7 +164,7 @@ export default class Help extends View {
       cx.notify();
     });
     this.at = 0;
-    this.scroll = ScrollHandle.new();
+    this.scroll = VirtualListScrollHandle.new();
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     if (this.guide) this.keys.move("filter", cx);
     else {
@@ -138,6 +176,7 @@ export default class Help extends View {
   render(cx: Context) {
     const t = theme();
     const f = this.filter.toLowerCase();
+    const file = props()?.clientFile === "keybindings.json" ? "keybindings.json" : "keybindings.toml";
     const mac = window()?.platform === "macos";
     const bindings = keys();
     const widgets = new Map<string, Map<string, string[]>>();
@@ -176,19 +215,21 @@ export default class Help extends View {
         }));
       return { title: name, rows };
     });
-    const lines = [...(this.guide ?? []), ...groups, ...controls].flatMap((g) => {
-      const found = g.rows.filter(
-        (k) =>
-          !f ||
-          [g.title, k.shortcut, k.label, "keys" in k ? k.keys : ""].some((value) =>
-            String(value).toLowerCase().includes(f),
-          ),
+    // Index within the unfiltered group so a search keeps each row's identity.
+    const lines = [...(this.guide ?? []), ...groups, ...controls].flatMap<Line>((g, group) => {
+      const found = g.rows.flatMap((k, row) =>
+        !f ||
+        [g.title, k.shortcut, k.label, "keys" in k ? k.keys : ""].some((value) =>
+          String(value).toLowerCase().includes(f),
+        )
+          ? [{ id: `${group}-${row}`, item: k }]
+          : [],
       );
       const here = "here" in g && g.here;
-      return found.length ? [(here ? "Here  ·  " : "") + g.title, ...found] : [];
+      return found.length ? [{ id: String(group), item: (here ? "Here  ·  " : "") + g.title }, ...found] : [];
     });
     // Headers label groups. Keep the keyboard outline on an actual shortcut.
-    const choices = lines.flatMap((line, i) => (typeof line === "string" ? [] : [i]));
+    const choices = lines.flatMap((line, i) => (typeof line.item === "string" ? [] : [i]));
     this.at = Math.max(0, Math.min(this.at, choices.length - 1));
     const body = this.keys
       .bind(v_flex().id("help"), (key, cx, event) => {
@@ -213,7 +254,9 @@ export default class Help extends View {
         );
         const line = choices[this.at];
         if (line !== undefined)
-          this.scroll.scroll_to_item(this.at <= previous && typeof lines[line - 1] === "string" ? line - 1 : line);
+          this.scroll.scroll_to_item(
+            this.at <= previous && typeof lines[line - 1]?.item === "string" ? line - 1 : line,
+          );
         cx.notify();
       })
       .size_full()
@@ -226,13 +269,38 @@ export default class Help extends View {
         h_flex()
           .h(22)
           .items_center()
-          .justify_between()
+          .gap(8)
           .child(
             div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
               .text_size(15)
               .font_semibold()
               .text_color(t.foreground)
               .child(this.guide ? "Whistle shortcuts" : "Keybinds"),
+          )
+          .when(!!this.guide, (el) =>
+            el.child(
+              div()
+                .id("help-copy-path")
+                .px(7)
+                .py(3)
+                .rounded(5)
+                .min_w(0)
+                .truncate()
+                .text_size(11)
+                .text_color(t.muted)
+                .tooltip(`Copy ${appHome()}/${file} · Save edits to reload`)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => {
+                  cx.write_to_clipboard(`${appHome()}/${file}`);
+                  this.copied = true;
+                  cx.notify();
+                })
+                .child(file + (this.copied ? " · Copied" : " · Copy path")),
+            ),
           )
           .child(
             div()
@@ -265,46 +333,29 @@ export default class Help extends View {
         ),
       )
       .child(
-        v_flex()
-          .flex_1()
-          .min_h(0)
-          .overflow_y_scrollbar()
-          .track_scroll(this.scroll)
-          .when(!lines.length, (el) => el.child(div().py(12).text_color(t.muted).child("No matching shortcuts")))
-          .py(2)
-          .gap(2)
-          .children(
-            lines.map((k, i) =>
-              (typeof k === "string"
-                ? div()
-                    .pt(8)
-                    .px(8)
-                    .pb(2)
-                    .truncate()
-                    .text_size(11.5)
-                    .font_semibold()
-                    .text_color(k.startsWith("Here  ·") ? t.accent : t.muted)
-                    .child(k)
-                : h_flex()
-                    .h(32)
-                    .px(8)
-                    .rounded(7)
-                    .items_center()
-                    .child(
-                      div()
-                        .w(this.guide ? 145 : 190)
-                        .min_w(0)
-                        .truncate()
-                        .text_color(t.accent)
-                        .tooltip(k.shortcut)
-                        .child(k.shortcut),
-                    )
-                    .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).tooltip(k.label).child(k.label))
+        !lines.length
+          ? div().flex_1().py(12).text_color(t.muted).child("No matching shortcuts")
+          : div()
+              .flex_1()
+              .relative()
+              .min_h(0)
+              .child(
+                v_virtual_list(
+                  "help-keys",
+                  lines.length,
+                  lines.map(({ item }) => (typeof item === "string" ? 30 : 34)),
+                  (i) => lines[i].id,
+                  (range) =>
+                    lines
+                      .slice(range.start, range.end)
+                      .map(({ item: k }, i) =>
+                        shortcutLine(k, t, !!this.guide, !this.keys.typing && choices[this.at] === range.start + i),
+                      ),
+                )
+                  .size_full()
+                  .track_scroll(this.scroll),
               )
-                .flex_none()
-                .when(!this.keys.typing && choices[this.at] === i, (el) => dialogOutline(el.bg(t.selected))),
-            ),
-          ),
+              .child(Scrollbar.vertical("help-keys").absolute().inset_0()),
       );
     const close = [
       !this.keys.typing && this.guide && this.guideKeys[0] && keyLabel(this.guideKeys[0]),
