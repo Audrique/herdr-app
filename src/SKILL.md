@@ -271,7 +271,8 @@ those files or the generated guide. The app rewrites them on start.
 - `U p` loads all open PRs and drafts from the local github.com origin
   using `gh`. Enter on This session folds or expands its linked PRs, including
   closed and merged PRs. The header refresh icon or `G` then Enter refreshes
-  the list or Overview, bypassing cached answers. Verified file pages
+  the list or Overview, bypassing cached answers. **Recent** indicates
+  reuse within 30 seconds after checkout and session validation. Verified file pages
   are keyed to both revisions. Publishing always rechecks GitHub.
   In a nested PR view, `gg` selects Back and Enter
   follows it. Backspace returns directly. After creating a PR, report its URL from your own

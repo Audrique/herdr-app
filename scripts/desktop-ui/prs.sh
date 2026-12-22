@@ -123,6 +123,9 @@ PY
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
   shot repository
+  # Three entrances to this panel, including the toolbar and Shift+U p,
+  # share the same fresh list after rediscovering the local checkout.
+  [[ $(wc -l <"$HOME/lists") -eq 1 ]]
   if stored Branch; then return 1; fi
   # The link form owns TYPE. Back via arrows and a click must not fetch details.
   key shift+g k Return

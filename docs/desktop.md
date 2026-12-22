@@ -446,6 +446,12 @@ refresh icon or **G** then **Enter** refreshes the list or Overview. The
 visible list also updates when an agent finishes work, a PR report arrives
 or 30 seconds pass.
 
+**Recent** means Herdr reused a list from the last 30 seconds after
+checking the terminal, repository, branch, session and reports. The
+original refresh time still applies. An older list may appear while
+GitHub updates. If that update fails, the panel flags the previous
+results and retries on the next poll.
+
 Revisiting Overview can reuse details, checks and comments for up to
 20 seconds. Verified changes stay in a bounded memory cache for up to
 five minutes, keyed to the PR, head and base commits, and page. Refresh
