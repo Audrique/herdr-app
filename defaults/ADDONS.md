@@ -45,6 +45,8 @@ The [close review](mods/confirm/main.ts) checks the entire batch before
 dispatch. Pin agent trees as in `AppWindow::kill_tree`. Close tabs from the
 right because unnamed tabs use their position; review all tabs as one
 session because Desktop promotes the last tab close to a session close.
+Likewise review all panes as one tab. Close partial pane ranges in reverse
+split order because the first terminal can supply the session name.
 Keep the scopes in sync with `AppWindow::ask_close`
 in [the window](../src/window.rs) so native validation and Recently Closed
 still apply to each session. The [keyboard scenario](../scripts/desktop-ui/keyboard.sh)

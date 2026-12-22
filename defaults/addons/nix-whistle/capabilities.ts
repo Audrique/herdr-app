@@ -11,19 +11,21 @@ function reviewClose(selection: Selection) {
   const props = selection.kind === "session" ? { sessions: selection } : { selection };
   return { overlay: { mod: "confirm", kind: "dialog" as const, width: 460, height: 340, props } };
 }
+const vertical: Record<string, number> = { down: 1, up: -1 };
+const horizontal: Record<string, number> = { left: -1, right: 1 };
 export const visualBlocks = {
   session: {
     block: "spaces",
     label: "Spaces",
-    before: "up",
-    after: "down",
+    motion: vertical,
     close: (selection: Selection) =>
       selection.anchor === selection.cursor
         ? run("space.close", { id: selection.rows[selection.cursor] })
         : reviewClose(selection),
   },
-  agent: { block: "agents", label: "Agents", before: "up", after: "down", close: reviewClose },
-  tab: { block: "tabs", label: "Tabs", before: "left", after: "right", close: reviewClose },
+  agent: { block: "agents", label: "Agents", motion: vertical, close: reviewClose },
+  tab: { block: "tabs", label: "Tabs", motion: horizontal, close: reviewClose },
+  pane: { block: "main", label: "Panes", motion: { ...horizontal, ...vertical }, close: reviewClose },
 } as const;
 const select = (kind: ListKind, id: string, project?: string) => ({ range: { kind, id, project } });
 export function hasSelection({ rows, anchor, cursor, skipped }: Selection) {
@@ -101,6 +103,7 @@ export function capabilities(target: Target | null, prView?: World["prView"]) {
         move: "spatial",
         input: "terminal",
         resize: "pane",
+        visual: id && select("pane", id),
         create: id && run("pane.split", { pane: id, direction: "right" }),
         close: id && run("pane.close", { pane: id }),
       };

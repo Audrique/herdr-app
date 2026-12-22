@@ -81,8 +81,9 @@ Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
-In Agents, Tabs, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
-On an agent or helper, extend with `j/k`; in Tabs use `h/l`. `gg` / `G`
+In Agents, Tabs, Panes, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
+On an agent or helper, extend with `j/k`; in Tabs use `h/l`. In Panes,
+either pair steps through visible splits in the active tab. `gg` / `G`
 reach the ends. Space skips/restores an item; `x` reviews the batch without
 switching terminals. Closing every tab closes the session. Agent trees
 include descendants, so skip the parent too to keep a helper.
@@ -90,7 +91,8 @@ In Spaces, start on an expanded header and press `G` to select just
 that Space’s visible sessions. Press `?` on that
 header for the full selection sequence. A folded header shows how to
 expand it. From a session,
-`j/k` or `gg` / `G` extends across visible groups. Press Space to skip or
+`j/k` or `gg` / `G` extends across visible groups. Highlighted rows show
+which sessions are selected. Press Space to skip or
 restore the cursor row. `x` opens one close confirmation. In batch review,
 `j/k` and Page Up/Down scroll through the sessions. `h/l` selects Cancel
 or Close sessions. Esc cancels. Saved Spaces and files stay in place.

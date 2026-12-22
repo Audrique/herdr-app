@@ -3,7 +3,8 @@ import type { Theme } from "../../frontend.js";
 import type { Program } from "herdr";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home } from "herdr";
+import { panes, props, run, theme, home, shared } from "herdr";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function icon(p: Program, size: number, color: Color) {
   if (!p?.icon) return null;
@@ -76,7 +77,10 @@ export default class Pane extends View {
     const p = all.find((p) => p.pane === pane);
     if (!p) return div();
     const base = theme();
-    const background = p.program_background;
+    const selection = shared("whistle")?.visual;
+    const visual = selection?.kind === "pane" && selection.tab === p.tab ? selection : undefined;
+    const marked = visual && selectedRows(visual).includes(pane);
+    const background = marked ? VISUAL_BACKGROUND : p.program_background;
     const t = background ? programInk(base, background) : base;
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
@@ -91,6 +95,8 @@ export default class Pane extends View {
       .gap(8)
       .items_center()
       .when(!background, (el) => el.bg(t.background))
+      .when(!!marked, (el) => el.bg(VISUAL_BACKGROUND))
+      .when(visual?.rows[visual.cursor] === pane, (el) => el.border_2().border_color(VISUAL_ACCENT))
       .text_size(12.5)
       .on_hover((hovered, cx) => {
         this.hovered = hovered;

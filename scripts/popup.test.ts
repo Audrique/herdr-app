@@ -11,6 +11,7 @@ function sessions() {
       cursor: number;
       kind?: string;
       focused?: string;
+      tab?: string;
       skipped?: string[];
     },
     terminals: [] as { address: string; parent?: string; state: string }[],
@@ -293,6 +294,55 @@ test("agent review deduplicates selected subtrees, checks every descendant and h
     ["close", "confirm"],
     ["notify", "No agents closed"],
   ]);
+});
+
+test("pane review respects skips, rechecks every terminal and promotes only a complete tab", () => {
+  const batch = sessions();
+  const tab = { id: "a", name: "Work", active: true, panes: 3 };
+  const space = { ...batch.spaces[0], active: true, tabs: [tab, { id: "other", panes: 1 }] };
+  batch.spaces = [space];
+  batch.panes.push({ tab: "a", pane: "z", terminal: "t3" }, { tab: "other", pane: "keep", terminal: "t4" });
+  batch.selection = {
+    kind: "pane",
+    focused: "local",
+    tab: "a",
+    rows: ["p", "q", "z"],
+    anchor: 2,
+    cursor: 0,
+    skipped: ["q"],
+  };
+  const show = () => popup("confirm", true, "tab", batch);
+  const review = show();
+  review.key("enter");
+  expect(review.calls.slice(1)).toEqual(
+    [
+      ["z", "t3"],
+      ["p", "t1"],
+    ].map(([pane, term]) => [
+      "pane.close",
+      {
+        pane,
+        confirmed: [
+          "pane.close",
+          pane,
+          "local",
+          `One · tab Work · ${term}\nPanes: 1 · Terminals to end: 1`,
+          [["a", pane, term]],
+        ],
+      },
+    ]),
+  );
+  const stale = show();
+  batch.panes[0].terminal = "different";
+  stale.key("enter");
+  expect(stale.calls).toEqual([
+    ["close", "confirm"],
+    ["notify", "No panes closed"],
+  ]);
+  batch.selection.skipped = [];
+  expect(show().view.review.commands.map((c) => c.name)).toEqual(["tab.close"]);
+  space.tabs.pop();
+  expect(show().view.review.commands.map((c) => c.name)).toEqual(["space.close"]);
 });
 
 test("tab review closes right-to-left, checks pane scope and escalates all tabs to one session", () => {
