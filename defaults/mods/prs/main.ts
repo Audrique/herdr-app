@@ -2148,6 +2148,7 @@ export default class PullRequests extends View {
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
     const selection = page.visual === undefined ? null : visualLines(page.visual, page.at);
+    const cursorColor = selection ? VISUAL_ACCENT : t.accent;
     const notes = new Set(
       this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
         anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
@@ -2179,6 +2180,7 @@ export default class PullRequests extends View {
           const { text, anchor, threads, oldLine, newLine, emphasis } = r;
           const sign = anchor ? text[0] : "";
           const color = sign === "+" ? t.ansi2 : sign === "-" ? t.ansi1 : null;
+          const highlighted = anchor && selection?.includes(index);
           const line = h_flex()
             .h(height)
             .px(5)
@@ -2190,7 +2192,7 @@ export default class PullRequests extends View {
             .border_l(3)
             .border_color(current ? t.accent : (color ?? t.canvas))
             .when(current && !color, (el) => el.bg(`${t.accent}26`));
-          if (anchor && selection?.includes(index)) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
+          if (highlighted) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
           if (!anchor) {
             const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
             return line
@@ -2216,13 +2218,13 @@ export default class PullRequests extends View {
             code.child(
               div()
                 .flex_none()
-                .when(part === 1, (el) => el.bg(`${color!}55`))
+                .when(part === 1 && !highlighted, (el) => el.bg(`${color!}55`))
                 .child(value.replaceAll("\t", "    ")),
             );
           }
           return line
-            .child(gutter(oldLine, current ? t.accent : color))
-            .child(gutter(newLine, current ? t.accent : color))
+            .child(gutter(oldLine, current ? cursorColor : color))
+            .child(gutter(newLine, current ? cursorColor : color))
             .child(
               div()
                 .flex_none()
@@ -2239,7 +2241,8 @@ export default class PullRequests extends View {
       .size_full()
       .track_scroll(this.lines)
       .on_item_click((id, cx) => this.pick(page, Number(id), cx));
-    return this.nav.mark(
+    const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);
+    return mark(
       v_flex()
         .id("pr-patch")
         .flex_1()
@@ -2287,6 +2290,7 @@ export default class PullRequests extends View {
           );
         }),
       selected >= 0,
+      6,
     );
   }
 

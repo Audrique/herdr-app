@@ -425,12 +425,13 @@ TOML
   # Include context and a removed line. The selected range must be
   # saved on the old side without posting or typing into the terminal.
   key g g j j # Return to the first line after revisiting the header.
-  key v j
+  key shift+v j
   await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
   visual_painted() {
     shot visual-lines
-    magick "$evidence/visual-lines.png" -crop 350x28+910+742 -depth 8 -format '%c' histogram:info: |
-      grep -i '#c6a0f6' >/dev/null
+    # The patch border, not just the mode bar below it, turns purple.
+    magick "$evidence/visual-lines.png" -crop 350x25+910+715 -depth 8 -format '%c' histogram:info: |
+      grep -Ei '^ *[0-9]{3,}:.*#c6a0f6' >/dev/null
   }
   await visual_painted
   # Opening the mode-bar guide should leave the selected lines intact.
