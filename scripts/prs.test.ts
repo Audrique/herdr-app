@@ -1287,12 +1287,41 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   expect(panel.review.drafts(11)).toEqual([draft]);
 });
 
-function actionPanel(response: (args: string[]) => object) {
+const repository = {
+  id: 123,
+  full_name: repo,
+  archived: false,
+  default_branch: "master",
+  permissions: { admin: false, push: true },
+  allow_merge_commit: true,
+  allow_squash_merge: true,
+  allow_rebase_merge: true,
+  delete_branch_on_merge: false,
+};
+function queueResponse(enabled: boolean) {
+  return { data: { repository: { nameWithOwner: repo, mergeQueue: enabled ? { id: "queue" } : null } } };
+}
+
+function actionPanel(
+  response: (args: string[]) => object,
+  settings = (_args: string[]): object => repository,
+  queue = (_args: string[]): object => queueResponse(false),
+) {
   const calls: string[][] = [];
+  const policyCalls: string[][] = [];
+  const queueCalls: string[][] = [];
   const { panel, switchSession } = view({
     exec: async (cmd: string, args: string[]) => {
       expect(cmd).toBe("gh");
       expect(args.slice(0, 3)).toEqual(["api", "--hostname", "github.com"]);
+      if (args[3] === `repos/${repo}`) {
+        policyCalls.push(args);
+        return result(settings(args));
+      }
+      if (args[3] === "graphql") {
+        queueCalls.push(args);
+        return result(queue(args));
+      }
       calls.push(args);
       return result(response(args));
     },
@@ -1315,8 +1344,125 @@ function actionPanel(response: (args: string[]) => object) {
     page.at = page.selection.reconcile(rows, at, (row) => row.id);
     panel.navigate("pick", cx);
   }
-  return { calls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };
+  return { calls, policyCalls, queueCalls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };
 }
+
+test("Merge loads the branch queue and repository settings on demand, then filters disallowed methods", async () => {
+  for (const [changes, queued, titles] of [
+    [{ allow_merge_commit: false, allow_rebase_merge: false }, false, ["Squash and merge…"]],
+    [{ allow_squash_merge: false }, false, ["Create a merge commit…", "Rebase and merge…"]],
+    [{ permissions: { push: false } }, true, []],
+    [{ archived: true }, false, []],
+    [{}, true, ["Add to merge queue…"]],
+    [{ allow_merge_commit: false, allow_rebase_merge: false, allow_squash_merge: false }, false, []],
+  ] as const) {
+    const { panel, pick, done, calls, policyCalls, queueCalls } = actionPanel(
+      () => {
+        throw Error("unexpected PR request");
+      },
+      () => ({ ...repository, ...changes }),
+      () => queueResponse(queued),
+    );
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    panel.rows(panel.page);
+    expect(policyCalls).toHaveLength(0);
+    expect(queueCalls).toHaveLength(0);
+    pick("Merge pull request…");
+    expect(panel.rows(panel.page)).toEqual([]);
+    await done();
+    expect(policyCalls.map((args) => args.slice(3))).toEqual([
+      [`repos/${repo}`, "-H", "X-GitHub-Api-Version: 2026-03-10"],
+    ]);
+    expect(queueCalls[0].slice(-6)).toEqual(["-f", "owner=Owner", "-f", "name=Repo", "-f", "branch=parent"]);
+    expect(
+      panel
+        .rows(panel.page)
+        .filter((row) => row.action)
+        .map((row) => row.title),
+    ).toEqual(["Cancel", ...titles]);
+    pick("Cancel");
+    expect(calls).toHaveLength(0);
+  }
+});
+
+test("unknown queue status is explicit and a different or incomplete repository cannot open merge options", async () => {
+  for (const bad of [false, { id: 0 }, { default_branch: "" }, { full_name: "Someone/Else" }]) {
+    const { panel, pick, done } = actionPanel(
+      () => ({}),
+      () => ({ ...repository, ...bad }),
+      () => {
+        throw Error("access denied");
+      },
+    );
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    const rows = panel.rows(panel.page);
+    if (bad) {
+      expect(panel.page.error).toContain("Cannot verify repository settings");
+      expect(rows.map((row) => row.title)).toEqual(["Go back"]);
+    } else {
+      expect(rows.some((row) => row.text?.includes("queue status unavailable"))).toBeTrue();
+      expect(rows.some((row) => row.title === "Add to merge queue…")).toBeFalse();
+      expect(rows.some((row) => row.title === "Squash and merge…")).toBeTrue();
+    }
+  }
+});
+
+test("branch cleanup is visible twice and distinguishes forks, the default branch and missing information", async () => {
+  for (const [pr, setting, text] of [
+    [middle, false, "keeps remote branches"],
+    [middle, true, "auto-deletes eligible remote branches"],
+    [middle, undefined, "setting unavailable"],
+    [{ ...middle, headRepository: fork.headRepository }, true, "source repository"],
+    [{ ...middle, headRefName: "master" }, true, "keeps the default branch"],
+  ] as const) {
+    const { panel, pick, done, calls } = actionPanel(
+      () => ({}),
+      () => ({ ...repository, delete_branch_on_merge: setting }),
+    );
+    Object.assign(panel.page, { kind: "detail", pr });
+    pick("Merge pull request…");
+    await done();
+    expect(panel.rows(panel.page).some((row) => row.text?.includes(text))).toBeTrue();
+    pick("Squash and merge…");
+    expect(panel.rows(panel.page).some((row) => row.text?.includes(text))).toBeTrue();
+    pick("Cancel");
+    expect(calls).toHaveLength(0);
+  }
+});
+
+test("a policy change between selection and confirmation stops the write even with an unchanged PR", async () => {
+  for (const change of [
+    { id: 999 },
+    { default_branch: "another" },
+    { archived: true },
+    { delete_branch_on_merge: true },
+    { permissions: { push: false } },
+    { allow_squash_merge: false },
+    { queue: true },
+  ]) {
+    let confirmed = false;
+    const { panel, pick, done, calls, policyCalls, queueCalls } = actionPanel(
+      () => {
+        throw Error("a write was attempted");
+      },
+      () => (confirmed ? { ...repository, ...change } : repository),
+      () => queueResponse(confirmed && !!change.queue),
+    );
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    pick("Squash and merge…");
+    confirmed = true;
+    pick("Merge #11");
+    await done();
+    expect(policyCalls).toHaveLength(2);
+    expect(queueCalls).toHaveLength(2);
+    expect(calls).toHaveLength(0);
+    expect(panel.page.error).toContain("settings changed");
+  }
+});
 
 test("REST conflict detection is independent of merge restrictions, checks, reviews and draft state", async () => {
   for (const [mergeable, mergeable_state, label, methods] of [
@@ -1382,10 +1528,14 @@ test("Overview updates a clean REST badge when newer activity reports a blocker 
   expect(panel.rows(panel.page).find((row) => row.id === "merge-options").tag).toBe("Queue only");
 });
 
-test("blocked rules leave a queue route while conflicts and unknown lower layers prevent merging", () => {
-  const { panel, pick, calls } = actionPanel(() => {
-    throw Error("unexpected request");
-  });
+test("blocked rules leave a queue route while conflicts and unknown lower layers prevent merging", async () => {
+  const { panel, pick, calls, done } = actionPanel(
+    () => {
+      throw Error("unexpected request");
+    },
+    undefined,
+    () => queueResponse(true),
+  );
   Object.assign(panel.page, { kind: "detail", pr: liveTip });
   for (const mergeable of ["UNKNOWN", "CONFLICTING"]) {
     panel.pulls = [{ ...baseLayer, mergeable }, liveTip];
@@ -1394,6 +1544,7 @@ test("blocked rules leave a queue route while conflicts and unknown lower layers
   }
   panel.pulls = [{ ...baseLayer, mergeStateStatus: "BLOCKED" }, liveTip];
   pick("Merge pull request…");
+  await done();
   expect(
     panel
       .rows(panel.page)
@@ -1413,6 +1564,7 @@ test("a changed merge status invalidates an otherwise identical confirmation bef
     const { panel, pick, calls, done, refreshed } = actionPanel(() => ({ ...rest(middle), ...change }));
     Object.assign(panel.page, { kind: "detail", pr: middle });
     pick("Merge pull request…");
+    await done();
     pick("Squash and merge…");
     pick("Merge #11");
     await done();
@@ -1436,6 +1588,7 @@ test("Overview requires method and confirmation, pins the head and preserves dra
   }
   page.pr = middle;
   pick("Merge pull request…");
+  await done();
   pick("Squash and merge…");
   expect(panel.page.at).toBe(0);
   expect(panel.rows(panel.page)[0].title).toBe("Cancel");
@@ -1645,6 +1798,7 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
     } else {
       Object.assign(panel.page, { kind: "detail", pr: foundation });
       pick("Merge pull request…");
+      await done();
       pick("Rebase and merge…");
       pick("Merge #10");
     }
@@ -1660,12 +1814,16 @@ test("native stack merges require every lower layer, show the full impact and po
   const lower = { ...foundation, stack: { ...stack, position: 1 } };
   const upper = { ...middle, stack: { ...stack, position: 2 } };
   const uuid = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
-  const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) => {
-    if (args.includes("PUT")) return { status: "pending", details: { uuid } };
-    if (args[3].endsWith(uuid)) return { status: "enqueued" };
-    const pr = args[3].endsWith("/10") ? lower : upper;
-    return { ...rest(pr), stack: pr.stack };
-  });
+  const { panel, calls, pick, done, refreshed, cx } = actionPanel(
+    (args) => {
+      if (args.includes("PUT")) return { status: "pending", details: { uuid } };
+      if (args[3].endsWith(uuid)) return { status: "enqueued" };
+      const pr = args[3].endsWith("/10") ? lower : upper;
+      return { ...rest(pr), stack: pr.stack };
+    },
+    undefined,
+    () => queueResponse(true),
+  );
   cx.sleep = async () => {};
   Object.assign(panel.page, { kind: "detail", pr: upper });
   for (const members of [[upper], [upper, { ...lower, isDraft: true }]]) {
@@ -1674,6 +1832,7 @@ test("native stack merges require every lower layer, show the full impact and po
   }
   panel.pulls = [upper, lower];
   pick("Merge pull request…");
+  await done();
   pick("Add to merge queue…");
   expect(panel.rows(panel.page)[1].text).toContain("every open lower layer");
   pick("Queue 2 PRs");
@@ -1695,6 +1854,7 @@ test("a refused merge stays on the error page and cannot be retried by a late ac
   );
   Object.assign(panel.page, { kind: "detail", pr: foundation });
   pick("Merge pull request…");
+  await done();
   pick("Create a merge commit…");
   pick("Merge #10");
   await done();

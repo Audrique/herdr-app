@@ -1,4 +1,14 @@
-import type { Detail, FileChange, Comment, Anchor, Draft, Check, GitHubStack, Activity } from "../../types/pulls.js";
+import type {
+  Detail,
+  FileChange,
+  Comment,
+  Anchor,
+  Draft,
+  Check,
+  GitHubStack,
+  Activity,
+  MergePolicy,
+} from "../../types/pulls.js";
 
 // Request only card fields so a page stays well below the host output limit
 // even when every PR has a long body. GitHub includes drafts in OPEN.
@@ -101,10 +111,48 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     return JSON.parse(result.stdout);
   }
   const api = <T>(path: string, ...args: string[]) =>
-    gh<T>(["api", "--hostname", "github.com", `repos/${repo}/${path}`, ...args]);
+    gh<T>(["api", "--hostname", "github.com", path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args]);
   // Use one REST version for stack membership, creation and merge checks.
   const pullApi = <T>(path: string, ...args: string[]) =>
     api<T>(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args);
+  async function policy() {
+    const data = await pullApi<MergePolicy>("");
+    if (
+      !Number.isSafeInteger(data?.id) ||
+      data.id < 1 ||
+      data.full_name?.toLowerCase() !== repo.toLowerCase() ||
+      !data.default_branch ||
+      typeof data.archived !== "boolean"
+    )
+      throw new Error("Cannot verify repository settings. Check the GitHub origin and refresh.");
+    return data;
+  }
+  async function queue(branch: string) {
+    const [owner, name] = repo.split("/");
+    const query = `query($owner: String!, $name: String!, $branch: String!) {
+      repository(owner: $owner, name: $name) {
+        nameWithOwner mergeQueue(branch: $branch) { id }
+      }
+    }`;
+    const result = await gh<{ data: { repository: { nameWithOwner: string; mergeQueue: { id: string } | null } } }>([
+      "api",
+      "--hostname",
+      "github.com",
+      "graphql",
+      "-f",
+      `query=${query}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+      "-f",
+      `branch=${branch}`,
+    ]);
+    const repository = result.data.repository;
+    if (repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase() || repository.mergeQueue === undefined)
+      throw new Error("Cannot verify merge queue.");
+    return repository.mergeQueue !== null;
+  }
   async function openPulls() {
     const [owner, name] = repo.split("/");
     const pulls = new Map<number, Detail>();
@@ -185,6 +233,8 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   return {
     repo,
     pullApi,
+    policy,
+    queue,
     openPulls,
     pull,
     async activity(pr: Detail) {
