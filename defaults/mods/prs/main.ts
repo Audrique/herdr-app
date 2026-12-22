@@ -49,6 +49,8 @@ type NewPage = PageState &
         columns: number;
         pan: number;
         top?: number;
+        browsing?: number;
+        revealFile?: boolean;
       }
     | { kind: "edit"; pr: Detail; draft: Draft }
     | { kind: "confirm"; pr: Detail; draft: Draft; parent: PageOf<"edit"> }
@@ -97,6 +99,7 @@ import { mergeLayers, mergeMethods, publishAction } from "./actions.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
+import { fieldOutline } from "./field-outline.js";
 import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
 import {
   Review,
@@ -198,6 +201,7 @@ export default class PullRequests extends View {
   declare typing?: boolean;
   declare scroll: ScrollHandle;
   declare lines: VirtualListScrollHandle;
+  declare fileScroll: VirtualListScrollHandle;
   declare patchWidth?: number;
   declare input: TextareaState;
   declare linkInput: InputState;
@@ -214,6 +218,7 @@ export default class PullRequests extends View {
     if (!checking()) cx.timer.every(200, (cx) => this.tick(cx));
     this.scroll = ScrollHandle.new();
     this.lines = VirtualListScrollHandle.new();
+    this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
     for (const [editor, kind] of [
@@ -293,6 +298,7 @@ export default class PullRequests extends View {
     if (this.page?.kind === "diff" && this.page.file) {
       const current = this.page;
       current.visual = undefined;
+      current.browsing = undefined;
       current.note = undefined;
       const saved = (current.parent.positions ??= new Map());
       const top = current.top ?? Math.floor(this.lines.offset().y / patchHeight());
@@ -539,6 +545,7 @@ export default class PullRequests extends View {
         parent,
         file,
         title: file.filename,
+        revealFile: true,
         pr,
         rows,
         hunks: rows.flatMap((r, i) => (r.text.startsWith("@@ ") && !r.threads && rows[i + 1]?.anchor ? [i] : [])),
@@ -557,6 +564,51 @@ export default class PullRequests extends View {
     );
   }
 
+  // The compact list has its own cursor. Looking around, then cancelling,
+  // must leave the patch's cursor and horizontal scroll untouched.
+  browse(page: PageOf<"diff">, key: string, cx: Context) {
+    if (!this.current(page)) return;
+    const files = page.parent.files!;
+    const at = page.browsing;
+    if (at === undefined) {
+      if (key !== "browse-files") return;
+      this.nav.select();
+      page.browsing = files.indexOf(page.file);
+      page.onBack = false;
+      page.visual = undefined;
+      page.note = undefined;
+    } else if (key === "pick") {
+      return this.chooseFile(page, files[at].filename, cx);
+    } else if (key === "cancel" || key === "back" || key === "browse-files") {
+      page.browsing = undefined;
+    } else {
+      const step = key === "page-down" ? 1 : key === "page-up" ? -1 : 0;
+      page.browsing = listIndex(at + step * this.fileCount(page), key, files.length);
+    }
+    page.revealFile = true;
+    cx.notify();
+  }
+
+  chooseFile(page: PageOf<"diff">, filename: string, cx: Context) {
+    if (!this.current(page)) return;
+    const next = page.parent.files!.find((file) => file.filename === filename);
+    if (!next) return;
+    this.nav.select();
+    if (next === page.file) {
+      page.browsing = undefined;
+      page.revealFile = true;
+      cx.notify();
+      return;
+    }
+    this.goToFile(page.parent, next, cx);
+  }
+
+  goToFile(list: PageOf<"files">, file: FileChange, cx: Context) {
+    list.at = this.rows(list).findIndex((r) => r.file === file);
+    list.selection.resetList();
+    this.diff(list.pr, file, cx, list);
+  }
+
   // Keep the file list as the single Back destination. Even across a
   // GitHub page boundary, reveal the file currently being read on return.
   stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
@@ -567,12 +619,8 @@ export default class PullRequests extends View {
     if (index < 0) return;
     const position = (parent.n - 1) * 100 + index + by;
     if (position < 0 || position >= Math.min(3000, pr.changedFiles)) return;
-    const open = (list: PageOf<"files">, next: FileChange) => {
-      list.at = this.rows(list).findIndex((r) => r.file === next);
-      list.selection.resetList();
-      this.diff(pr, next, cx, list);
-    };
-    if (files[index + by]) return open(parent, files[index + by]);
+    this.nav.select();
+    if (files[index + by]) return this.goToFile(parent, files[index + by], cx);
     const n = parent.n + by;
     const loading: NewPage = {
       kind: "files",
@@ -590,7 +638,7 @@ export default class PullRequests extends View {
       loading.parent = parent.parent;
       loading.files = batch;
       loading.loading = false;
-      open(loading as PageOf<"files">, next);
+      this.goToFile(loading as PageOf<"files">, next, cx);
     });
   }
 
@@ -1228,7 +1276,7 @@ export default class PullRequests extends View {
             file,
             ...row(
               file.filename,
-              file.patch ? (cx) => this.diff(pr, file, cx) : null,
+              (cx) => this.diff(pr, file, cx),
               file.patch ? (file.previous_filename ?? file.status) : "No patch provided · binary or too large",
               null,
               `file:${file.filename}`,
@@ -1365,19 +1413,24 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
+    if (page?.kind === "diff") {
+      if (key === "previous-file" || key === "next-file") return this.stepFile(page, key === "next-file" ? 1 : -1, cx);
+      if (key === "previous-hunk" || key === "next-hunk") return this.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
+      if (key === "browse-files" || page.browsing !== undefined) return this.browse(page, key, cx);
+    }
     if (
       page?.kind === "diff" &&
       this.current(page) &&
       (key === "visual" ||
         key === "comment" ||
-        (page.visual !== undefined && !["left", "right", "previous-file", "next-file", "review"].includes(key)))
+        (page.visual !== undefined && !["left", "right", "review"].includes(key)))
     )
       return this.visual(page, key, cx);
     if (page && key === "review") return this.reviewPage(page, cx);
     if (key === "cancel" || key === "back") return this.back(cx);
     if (!page || !this.current(page)) return;
-    if (page.kind === "diff" && (key === "previous-file" || key === "next-file"))
-      return this.stepFile(page, key === "next-file" ? 1 : -1, cx);
+    if (["previous-file", "next-file", "previous-hunk", "next-hunk", "browse-files", "visual", "comment"].includes(key))
+      return;
     // The header stays mounted while a child loads. Keep its selection
     // separate so a response or a reordered list cannot redirect Enter.
     if (page.parent && (key === "first" || (["up", "page-up"].includes(key) && (page.loading || page.at <= 0)))) {
@@ -1537,9 +1590,78 @@ export default class PullRequests extends View {
     page.visual = undefined;
     page.note = undefined;
     page.at = start + 1;
+    page.browsing = undefined;
     page.top = start;
     this.reveal = true;
     cx.notify();
+  }
+
+  fileCount(page: PageOf<"diff">) {
+    const count = page.parent.files!.length;
+    if (page.browsing !== undefined) return Math.min(count, this.short ? 3 : 8);
+    return count < 2 || this.short ? 0 : Math.min(count, 3);
+  }
+
+  fileList(page: PageOf<"diff">, t: Theme) {
+    const files = page.parent.files!;
+    const height = 24;
+    const cursor = page.browsing;
+    const active = files.indexOf(page.file);
+    const mark = fieldOutline("prs", true);
+    if (page.revealFile) {
+      this.fileScroll.scroll_to_item(cursor ?? active, "center");
+      page.revealFile = false;
+    }
+    const list = v_virtual_list(
+      "pr-file-list",
+      files.length,
+      height,
+      (i) => files[i].filename,
+      (range) =>
+        files.slice(range.start, range.end).map((file, i) => {
+          const at = range.start + i;
+          const open = active === at;
+          const status = file.status === "removed" ? "D" : file.status[0]?.toUpperCase();
+          const color = status === "D" ? t.ansi1 : status === "A" ? t.ansi2 : t.muted;
+          return h_flex()
+            .h(height)
+            .px(9)
+            .pr(14)
+            .gap(7)
+            .items_center()
+            .cursor_pointer()
+            .text_size(12)
+            .bg(open ? `${t.accent}18` : t.canvas)
+            .hover((el) => el.bg(t.hover))
+            .border_l(3)
+            .border_color(open ? t.accent : t.canvas)
+            .when(at === cursor, (el) => mark(el, true, 4))
+            .child(div().w(14).text_size(10).font_bold().text_color(color).child(status))
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .truncate()
+                .text_ellipsis_middle()
+                .text_color(open ? t.accent : t.foreground)
+                .when(open, (el) => el.font_semibold())
+                .child(file.filename),
+            )
+            .when(!file.patch, (el) => el.child(div().text_size(10).text_color(t.muted).child("No patch")))
+            .child(div().text_size(11).text_color(t.ansi2).child(`+${file.additions}`))
+            .child(div().text_size(11).text_color(t.ansi1).child(`−${file.deletions}`));
+        }),
+    )
+      .size_full()
+      .track_scroll(this.fileScroll)
+      .on_item_click((filename, cx) => this.chooseFile(page, filename, cx));
+    return div()
+      .relative()
+      .flex_none()
+      .h(this.fileCount(page) * height)
+      .overflow_hidden()
+      .child(list)
+      .child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
   }
 
   fileStrip(page: PageOf<"diff">, t: Theme) {
@@ -1553,25 +1675,35 @@ export default class PullRequests extends View {
           )
         : div().px(6).text_color(t.dim).child(title);
     return h_flex()
-      .px(8)
+      .px(5)
       .py(2)
       .items_center()
       .flex_none()
-      .gap(4)
+      .gap(2)
       .text_size(11)
       .border_b(1)
       .border_color(t.border)
-      .child(step(-1, "‹ Prev", position > 1))
-      .child(div().text_color(t.muted).child(`${position} / ${total}`))
-      .child(step(1, "Next ›", position < total))
+      .child(
+        this.button(
+          "pr-browse-files",
+          `f  Files  ${position}/${total}`,
+          (cx) => this.browse(page, "browse-files", cx),
+          t,
+        )
+          .font_semibold()
+          .text_color(page.browsing !== undefined ? t.accent : t.foreground)
+          .tooltip("Browse changed files · f"),
+      )
+      .child(step(-1, "[  Prev", position > 1))
+      .child(step(1, "Next  ]", position < total))
+      .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
       .when(page.hunks.length > 1, (el) =>
         el
-          .child(this.button("pr-prev-hunk", "↑", (cx) => this.stepHunk(page, -1, cx), t).tooltip("Previous hunk"))
-          .child(this.button("pr-next-hunk", "↓", (cx) => this.stepHunk(page, 1, cx), t).tooltip("Next hunk")),
-      )
-      .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
-      .child(div().text_color(t.ansi2).child(`+${file.additions}`))
-      .child(div().text_color(t.ansi1).child(`−${file.deletions}`));
+          .child(
+            this.button("pr-prev-hunk", "{ ↑", (cx) => this.stepHunk(page, -1, cx), t).tooltip("Previous hunk · {"),
+          )
+          .child(this.button("pr-next-hunk", "↓ }", (cx) => this.stepHunk(page, 1, cx), t).tooltip("Next hunk · }")),
+      );
   }
 
   pan(page: PageOf<"diff">, x: number, cx: Context) {
@@ -1589,7 +1721,7 @@ export default class PullRequests extends View {
   patch(page: PageOf<"diff">, t: Theme) {
     const size = Math.max(12, settings().font_size - 1);
     const mono = settings().font_family ?? "JetBrains Mono";
-    const selected = this.nav.inside && !page.onBack ? page.at : -1;
+    const selected = this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
     const selection = page.visual === undefined ? null : visualLines(page.visual, page.at);
     const notes = new Set(
       this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
@@ -1737,7 +1869,10 @@ export default class PullRequests extends View {
     if (visit?.key !== this.visit?.key) this.reset(visit);
     const t = theme(),
       page = this.page;
-    if (page?.kind === "diff" && !this.nav.inside) page.visual = undefined;
+    if (page?.kind === "diff" && !this.nav.inside) {
+      page.visual = undefined;
+      page.browsing = undefined;
+    }
     const reviewable =
       page?.pr &&
       !page.error &&
@@ -1850,8 +1985,10 @@ export default class PullRequests extends View {
           div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
         ),
       );
-    if (page.kind === "diff") root.child(this.fileStrip(page, t));
-    else if (this.review)
+    if (page.kind === "diff") {
+      root.child(this.fileStrip(page, t));
+      if (this.fileCount(page)) root.child(this.fileList(page, t));
+    } else if (this.review)
       root.child(
         div()
           .px(12)
@@ -1954,17 +2091,25 @@ export default class PullRequests extends View {
                 .min_w(0)
                 .flex_1()
                 .truncate()
-                .child(visual ? "j / k  Extend  ·  Esc  Cancel" : "Shift+V  Select  ·  h / l  Pan"),
+                .child(
+                  page.browsing !== undefined
+                    ? "j/k  Move  ·  Enter  Open  ·  Esc  Cancel"
+                    : visual
+                      ? "j / k  Extend  ·  Esc  Cancel"
+                      : "Shift+V  Select  ·  h / l  Pan",
+                ),
             )
-            .child(
-              this.button(
-                "pr-comment",
-                "C  Comment",
-                (cx) => {
-                  if (this.current(page)) this.visual(page, "comment", cx);
-                },
-                t,
-              ).text_color(visual ? VISUAL_ACCENT : t.accent),
+            .when(page.browsing === undefined, (el) =>
+              el.child(
+                this.button(
+                  "pr-comment",
+                  "C  Comment",
+                  (cx) => {
+                    if (this.current(page)) this.visual(page, "comment", cx);
+                  },
+                  t,
+                ).text_color(visual ? VISUAL_ACCENT : t.accent),
+              ),
             ),
         );
       }

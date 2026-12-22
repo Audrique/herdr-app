@@ -1258,6 +1258,43 @@ test("previous and next files share one Changes page and retain the cursor, scro
   expect(panel.rows(panel.page)[panel.page.at].file.filename).toBe("next");
 });
 
+test("the diff file browser is a reversible second cursor, even when compact or invoked by a late click", () => {
+  const { panel, switchSession } = view();
+  const { cx } = tasks();
+  const files = Array.from({ length: 10 }, (_, n) => ({ ...file, filename: `dir-${n}/index.ts` }));
+  const changed = { ...pr, changedFiles: files.length };
+  panel.page = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
+  panel.diff(changed, files[2], cx);
+  const original = panel.page;
+  original.at = 4;
+  original.pan = 80;
+  original.visual = 2;
+  expect(panel.fileCount(original)).toBe(3);
+  panel.short = true;
+  expect(panel.fileCount(original)).toBe(0);
+  for (const key of ["browse-files", "down", "page-down"]) panel.navigate(key, cx);
+  expect(panel.fileCount(original)).toBe(3);
+  expect(original.browsing).toBe(6);
+  expect(original.visual).toBeUndefined();
+  panel.navigate("cancel", cx);
+  expect(panel.page).toBe(original);
+  expect(original).toMatchObject({ at: 4, pan: 80 });
+  expect(original.browsing).toBeUndefined();
+  for (const key of ["browse-files", "first", "up", "last", "down", "pick"]) panel.navigate(key, cx);
+  expect(panel.page.file).toBe(files[9]);
+  panel.chooseFile(original, files[0].filename, cx);
+  expect(panel.page.file).toBe(files[9]);
+  panel.chooseFile(panel.page, files[2].filename, cx);
+  expect(panel.page).toMatchObject({ file: files[2], at: 4, pan: 80 });
+  panel.navigate("next-hunk", cx);
+  expect(panel.page.rows[panel.page.at].oldLine).toBe(30);
+  panel.navigate("previous-hunk", cx);
+  expect(panel.page.at).toBe(1);
+  switchSession();
+  panel.chooseFile(panel.page, files[5].filename, cx);
+  expect(panel.page.file).toBe(files[2]);
+});
+
 test("file navigation crosses a verified page boundary, and leaving during the read cancels the transition", async () => {
   for (const canceled of [true, false]) {
     const { panel } = view();
