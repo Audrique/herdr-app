@@ -1464,6 +1464,139 @@ test("a policy change between selection and confirmation stops the write even wi
   }
 });
 
+const admin = { ...repository, permissions: { admin: true, push: true } };
+
+test("only admins with a known setting on the head repository can configure cleanup", async () => {
+  for (const [changes, pr] of [
+    [{ permissions: repository.permissions }, middle],
+    [{ permissions: undefined }, middle],
+    [{ delete_branch_on_merge: undefined }, middle],
+    [{ archived: true }, middle],
+    [{}, { ...middle, headRepository: fork.headRepository }],
+    [{}, { ...middle, headRepository: undefined }],
+  ] as const) {
+    const { panel, pick, done, calls, policyCalls } = actionPanel(
+      () => ({}),
+      () => ({ ...admin, ...changes }),
+    );
+    Object.assign(panel.page, { kind: "detail", pr });
+    pick("Merge pull request…");
+    await done();
+    expect(panel.rows(panel.page).some((row) => row.title === "Configure branch cleanup…")).toBeFalse();
+    expect(calls).toHaveLength(0);
+    expect(policyCalls).toHaveLength(1);
+    expect(policyCalls[0].includes("PATCH")).toBeFalse();
+  }
+});
+
+test("enabling or disabling cleanup has a separate cancel-first confirmation and a single scoped PATCH", async () => {
+  for (const initial of [false, true]) {
+    const { panel, pick, cx, done, calls, policyCalls, queueCalls, refreshed } = actionPanel(
+      () => {
+        throw Error("unexpected PR or ref mutation");
+      },
+      (args) => ({ ...admin, delete_branch_on_merge: args.includes("PATCH") ? !initial : initial }),
+    );
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    const options = panel.page;
+    pick("Configure branch cleanup…");
+    expect(panel.page.at).toBe(0);
+    const rows = panel.rows(panel.page);
+    expect(rows[0].title).toBe("Cancel");
+    expect(rows[2].text).toContain(`every future merge in ${repo}`);
+    expect(rows[4].text).toContain("does not merge");
+    pick("Cancel");
+    expect(panel.page).toBe(options);
+    expect(policyCalls).toHaveLength(1);
+    pick("Configure branch cleanup…");
+    const confirmation = panel.page;
+    pick(`${initial ? "Disable" : "Enable"} for ${repo}`);
+    panel.configureCleanup(confirmation, cx);
+    await done();
+    panel.configureCleanup(confirmation, cx);
+    expect(policyCalls.map((args) => args.slice(3))).toEqual([
+      [`repos/${repo}`, "-H", "X-GitHub-Api-Version: 2026-03-10"],
+      [`repos/${repo}`, "-H", "X-GitHub-Api-Version: 2026-03-10"],
+      [
+        `repos/${repo}`,
+        "-H",
+        "X-GitHub-Api-Version: 2026-03-10",
+        "--method",
+        "PATCH",
+        "-F",
+        `delete_branch_on_merge=${!initial}`,
+      ],
+    ]);
+    expect(queueCalls).toHaveLength(1);
+    expect(calls).toHaveLength(0);
+    expect(refreshed()).toBeUndefined();
+    expect(panel.page).toBe(options);
+    expect(panel.page.at).toBe(0);
+    expect(panel.page.note).toContain(initial ? "disabled" : "enabled");
+    expect(panel.rows(panel.page).find((row) => row.title === "Configure branch cleanup…").tag).toBe(
+      initial ? "Off" : "On",
+    );
+    pick("Squash and merge…");
+    expect(
+      panel
+        .rows(panel.page)
+        .some((row) => row.text?.includes(initial ? "keeps remote branches" : "auto-deletes eligible")),
+    ).toBeTrue();
+  }
+});
+
+test("stale, hidden, unauthorized or ambiguous cleanup changes cannot be retried by a late activation", async () => {
+  for (const cause of [
+    "session",
+    "admin",
+    "identity",
+    "transfer",
+    "archived",
+    "already on",
+    "denied",
+    "unconfirmed",
+    "wrong response",
+  ]) {
+    let prompted = false;
+    const { panel, pick, done, cx, switchSession, calls, policyCalls } = actionPanel(
+      () => ({}),
+      (args) => {
+        if (!prompted) return admin;
+        if (args.includes("PATCH")) {
+          if (cause === "denied") throw Error("403 Forbidden");
+          if (cause === "wrong response") return { ...admin, id: 321, delete_branch_on_merge: true };
+          return admin;
+        }
+        if (cause === "session") switchSession();
+        if (cause === "admin") return repository;
+        if (cause === "identity") return { ...admin, id: 321 };
+        if (cause === "transfer") return { ...admin, full_name: "Another/Owner" };
+        if (cause === "archived") return { ...admin, archived: true };
+        if (cause === "already on") return { ...admin, delete_branch_on_merge: true };
+        return admin;
+      },
+    );
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    pick("Configure branch cleanup…");
+    const confirmation = panel.page;
+    prompted = true;
+    pick(`Enable for ${repo}`);
+    await done();
+    panel.configureCleanup(confirmation, cx);
+    await done();
+    const attempted = ["denied", "unconfirmed", "wrong response"].includes(cause);
+    expect(policyCalls.filter((args) => args.includes("PATCH"))).toHaveLength(attempted ? 1 : 0);
+    expect(policyCalls).toHaveLength(attempted ? 3 : 2);
+    expect(calls).toHaveLength(0);
+    expect(panel.page).toBe(confirmation);
+    if (cause !== "session") expect(panel.page.error).toContain("Check the repository settings");
+  }
+});
+
 test("REST conflict detection is independent of merge restrictions, checks, reviews and draft state", async () => {
   for (const [mergeable, mergeable_state, label, methods] of [
     [true, "clean", "Mergeable", "all"],

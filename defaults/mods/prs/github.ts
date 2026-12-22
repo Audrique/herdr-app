@@ -102,6 +102,10 @@ export async function discoverCheckout(exec: typeof import("herdr").exec, cwd: s
   return { repo, branch: branch.code ? null : branch.stdout.trim() };
 }
 
+export function canConfigureCleanup(policy: MergePolicy) {
+  return !policy.archived && policy.permissions?.admin === true && typeof policy.delete_branch_on_merge === "boolean";
+}
+
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
 export function github(exec: typeof import("herdr").exec, repo: string) {
@@ -115,8 +119,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   // Use one REST version for stack membership, creation and merge checks.
   const pullApi = <T>(path: string, ...args: string[]) =>
     api<T>(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args);
-  async function policy() {
-    const data = await pullApi<MergePolicy>("");
+  function verifyRepository(data: MergePolicy) {
     if (
       !Number.isSafeInteger(data?.id) ||
       data.id < 1 ||
@@ -126,6 +129,29 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     )
       throw new Error("Cannot verify repository settings. Check the GitHub origin and refresh.");
     return data;
+  }
+  async function policy() {
+    return verifyRepository(await pullApi<MergePolicy>(""));
+  }
+  // This is a separate, explicitly confirmed change to GitHub's repository
+  // policy. We never delete refs ourselves, even after a successful merge.
+  async function setCleanup(expected: MergePolicy) {
+    if (!canConfigureCleanup(verifyRepository(expected)))
+      throw new Error("You need repository admin access to configure remote branch cleanup.");
+    const current = await policy();
+    if (
+      !canConfigureCleanup(current) ||
+      current.id !== expected.id ||
+      current.delete_branch_on_merge !== expected.delete_branch_on_merge
+    )
+      throw new Error("Repository settings or access changed. Reopen Merge and review them again.");
+    const enabled = !expected.delete_branch_on_merge;
+    const changed = verifyRepository(
+      await pullApi<MergePolicy>("", "--method", "PATCH", "-F", `delete_branch_on_merge=${enabled}`),
+    );
+    if (changed.id !== current.id || changed.delete_branch_on_merge !== enabled)
+      throw new Error("GitHub did not confirm the requested branch cleanup setting.");
+    return changed;
   }
   async function queue(branch: string) {
     const [owner, name] = repo.split("/");
@@ -234,6 +260,7 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
     repo,
     pullApi,
     policy,
+    setCleanup,
     queue,
     openPulls,
     pull,
