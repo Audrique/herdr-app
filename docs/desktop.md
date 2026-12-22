@@ -446,6 +446,12 @@ refresh icon or **G** then **Enter** refreshes the list or Overview. The
 visible list also updates when an agent finishes work, a PR report arrives
 or 30 seconds pass.
 
+Revisiting Overview can reuse details, checks and comments for up to
+20 seconds. Verified changes stay in a bounded memory cache for up to
+five minutes, keyed to the PR, head and base commits, and page. Refresh
+to bypass the cache. Posting a review, stacking and merging always check
+GitHub again. Cached patches and comments never go in the local draft store.
+
 **This session** appears above the other open PRs. Click it or press **Enter**
 to collapse or expand the group. Links stay here across branch switches,
 closure and merge. The list remembers a unique open PR whose head matches

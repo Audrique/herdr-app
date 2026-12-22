@@ -2,6 +2,7 @@ import { frontend } from "./frontend";
 import * as visual from "../defaults/shared/visual-lines.ts";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
+import { ReviewCache } from "../defaults/mods/prs/cache.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
 import * as github from "../defaults/mods/prs/github.ts";
 import * as review from "../defaults/mods/prs/review.ts";
@@ -212,6 +213,7 @@ function view(overrides = {}) {
   let id = "s";
   const actions: unknown[] = [];
   const bindings = {
+    ReviewCache,
     ...github,
     ...operations,
     ...diff,
@@ -508,6 +510,147 @@ function feed(nodes: unknown[], endCursor: string | null = null) {
   const pageInfo = { hasNextPage: !!endCursor, endCursor };
   return result({ data: { repository: { pullRequests: { nodes, pageInfo } } } });
 }
+
+test("revisiting Overview, Changes and a file uses successful reads, while Refresh rechecks everything", async () => {
+  const calls: string[] = [];
+  const { panel } = view({
+    exec: async (_program: string, args: string[]) => {
+      if (args[0] === "pr") {
+        calls.push(args.at(-1)!.includes("reviews") ? "checks" : "verify");
+        return result(pr);
+      }
+      const path = args[3];
+      calls.push(path);
+      if (path.includes("/files?")) return result([file]);
+      if (path.includes("/comments?")) return result([]);
+      return result(rest(pr));
+    },
+  });
+  const { cx, done } = tasks();
+  panel.review = new review.Review(store(), "s", repo);
+  const visit = panel.visit;
+  const open = async () => {
+    panel.open(11, cx);
+    await done();
+    expect(panel.page.pr.number).toBe(11);
+    panel.files(panel.page.pr, 1, cx);
+    await done();
+    expect(panel.page.files).toEqual([file]);
+    panel.back(cx);
+  };
+  await open();
+  expect(calls).toHaveLength(6);
+  expect(calls.at(-1)).toBe("verify");
+  panel.back(cx);
+  await open();
+  expect(calls).toHaveLength(6);
+  panel.refreshControl(panel.page.pr).action(cx);
+  await done();
+  expect(calls).toHaveLength(10);
+  panel.files(panel.page.pr, 1, cx);
+  await done();
+  expect(calls).toHaveLength(12);
+  panel.reset(null);
+  panel.reset(visit);
+  panel.review = new review.Review(store(), "s", repo);
+  await open();
+  expect(calls).toHaveLength(18);
+});
+
+test("review cache keys include both revisions, the PR, and the page, and expire without a sliding deadline", async () => {
+  const real = Date.now;
+  let now = 1_000;
+  Date.now = () => now;
+  try {
+    const calls: string[] = [];
+    const buffer = new ReviewCache();
+    const api = buffer.forPage(
+      {
+        files: async (target, page) => {
+          calls.push(`${target.number}.${page}`);
+          return [file];
+        },
+        activity: async (target) => {
+          calls.push("activity");
+          return target;
+        },
+      },
+      () => true,
+    );
+    await api.files(pr, 1);
+    await api.files(pr, 1);
+    await api.files(parent, 1);
+    await api.files(pr, 2);
+    await api.files({ ...pr, baseRefOid: "another-base" }, 1);
+    await api.files({ ...pr, headRefOid: "another-head" }, 1);
+    expect(calls).toEqual(["11.1", "10.1", "11.2", "11.1", "11.1"]);
+    await api.activity(pr);
+    now += 19_999;
+    await api.activity(pr);
+    expect(calls).toHaveLength(6);
+    now++;
+    await api.activity(pr);
+    await api.activity({ ...pr, updatedAt: "changed" });
+    expect(calls).toHaveLength(8);
+    buffer.reset();
+    await api.files(pr, 1);
+    expect(calls).toHaveLength(8);
+    now += 280_000;
+    await api.files(pr, 1);
+    expect(calls).toHaveLength(9);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("failed, abandoned, oversized and evicted responses are never served from the review cache", async () => {
+  let current = true;
+  const calls: number[] = [];
+  const api = new ReviewCache().forPage(
+    {
+      files: async (_target, page) => {
+        calls.push(page);
+        if (calls.length === 1) throw new Error("offline");
+        if (calls.length === 2) current = false;
+        return [{ ...file, patch: page === 30 ? "x".repeat(3_000_001) : patch }];
+      },
+    },
+    () => current,
+  );
+  await expect(api.files(pr, 1)).rejects.toThrow("offline");
+  await api.files(pr, 1);
+  current = true;
+  await api.files(pr, 1);
+  await api.files(pr, 1);
+  expect(calls).toEqual([1, 1, 1]);
+  for (let i = 2; i <= 24; i++) await api.files(pr, i);
+  await api.files(pr, 1);
+  await api.files(pr, 25);
+  await api.files(pr, 2);
+  await api.files(pr, 30);
+  await api.files(pr, 30);
+  expect(calls.slice(-5)).toEqual([24, 25, 2, 30, 30]);
+});
+
+test("a cached review does not satisfy a write preflight, even within its freshness window", async () => {
+  const calls: string[][] = [];
+  const { panel } = view({
+    exec: async (_program: string, args: string[]) => {
+      calls.push(args);
+      if (args[0] === "pr") return result({ ...pr, headRefOid: "changed" });
+      return result(rest(pr));
+    },
+  });
+  panel.review = new review.Review(store(), "s", repo);
+  const raw = panel.client(panel.page);
+  const cached = panel.cache.forPage(raw, () => true);
+  await cached.pull(pr.number);
+  await cached.pull(pr.number);
+  expect(calls).toHaveLength(1);
+  await expect(raw.post(pr, draft)).rejects.toThrow("diff changed");
+  expect(calls).toHaveLength(2);
+  expect(calls[1].slice(0, 3)).toEqual(["pr", "view", "11"]);
+});
 
 test("all open pages include drafts and fork PRs, deduplicate numbers and verify the destination", async () => {
   const calls: string[][] = [];
