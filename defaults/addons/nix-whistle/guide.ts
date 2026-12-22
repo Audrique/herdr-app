@@ -338,7 +338,7 @@ export function guide(
   const parent = [pr("back"), cancel].filter(Boolean).join(" / ");
   const listKeys = group("Pull requests · Session list", (!screen && inPR) || screen === "list" || screen === "ready");
   listKeys(vertical, "Choose a PR, stack or section");
-  listKeys(pick, "Open a PR, preview a stack or toggle the session group");
+  listKeys(pick, "Open a PR, preview a stack or toggle a PR group");
   listKeys(activateLast, "Refresh the list from GitHub");
   listKeys(parent, "Return to the panel frame");
 

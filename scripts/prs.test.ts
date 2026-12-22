@@ -993,6 +993,23 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
 });
 
+test("repository folding survives a late session link without hiding either header or the actions", async () => {
+  const { panel, host, tick, rows, ids, cx } = listing();
+  await tick();
+  const select = () => panel.page.selection.reconcile(rows(), 0, (r: { id: string }) => r.id);
+  select();
+  panel.navigate("pick", cx);
+  expect(ids()).toEqual(["repository", "action:Link a pull request", "refresh"]);
+  host.labels = { "herdr.pr.11": pr.url };
+  await tick();
+  expect(rows()[2]).toMatchObject({ heading: "Other open PRs", tag: "1", collapsed: true });
+  select();
+  panel.pick(panel.page, 0, cx, "session");
+  expect(ids()).toEqual(["session", "repository", "action:Link a pull request", "refresh"]);
+  panel.pick(panel.page, 2, cx, "repository");
+  expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
+});
+
 test("returning to one checkout reuses the list until its original deadline and always rediscovers origin", async () => {
   const { host, panel, tick, ids, calls, cx } = listing();
   await tick();

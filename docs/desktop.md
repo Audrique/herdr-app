@@ -666,8 +666,10 @@ five minutes, keyed to the PR, head and base commits, and page. Refresh
 to bypass the cache. Posting a review, stacking and merging always check
 GitHub again. Cached patches and comments never go in the local draft store.
 
-**This session** appears above the other open PRs. Click it or press **Enter**
-to collapse or expand the group. Links stay here across branch switches,
+Click or press **Enter** on **This session** or **Other open PRs** to fold
+or expand each group independently. Without links the second heading reads
+**Open PRs**. Counts, linking and refresh stay available while folded.
+Links stay here across branch switches,
 closure and merge. The list remembers a unique open PR whose head matches
 the checked-out branch in this repository. For a series created with
 `gh pr create --head feature-b --base feature-a`, it also follows the
