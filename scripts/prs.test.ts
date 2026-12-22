@@ -1711,6 +1711,34 @@ test("a changed merge status invalidates an otherwise identical confirmation bef
   }
 });
 
+test("the merge shortcut opens only visible options and never submits a confirmation", async () => {
+  const { panel, cx, done, policyCalls, calls } = actionPanel(() => ({}));
+  Object.assign(panel.page, { kind: "detail", pr: middle });
+  const detail = panel.page;
+  const draw = () => {
+    const rows = panel.rows(detail);
+    detail.selection.reconcile(rows, 1, (row) => row.id);
+    return panel.viewContext(detail, rows);
+  };
+  panel.navigate("merge-options", cx);
+  expect(panel.page).toBe(detail);
+  expect(draw()).toEqual({ page: "detail", lines: 0, action: "merge" });
+  detail.pr = { ...middle, isDraft: true };
+  panel.navigate("merge-options", cx);
+  expect(panel.page).toBe(detail);
+  expect(draw()).toEqual({ page: "detail", lines: 0 });
+  expect(policyCalls).toHaveLength(0);
+  detail.pr = middle;
+  draw();
+  panel.navigate("merge-options", cx);
+  await done();
+  expect(panel.page.kind).toBe("merge");
+  expect(panel.rows(panel.page)[panel.page.at].title).toBe("Cancel");
+  panel.navigate("merge-options", cx);
+  expect(policyCalls).toHaveLength(1);
+  expect(calls).toHaveLength(0);
+});
+
 test("Overview requires method and confirmation, pins the head and preserves drafts on merge", async () => {
   const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) =>
     args.includes("PUT") ? { merged: true } : rest(middle),

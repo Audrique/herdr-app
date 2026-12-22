@@ -317,10 +317,11 @@ the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to
 stack** confirms only the proposed layers, in order above the current tip.
 Cards show GitHub merge status. **Checking** or **Conflicts** offers a
-refresh instead of a merge. In Overview, **Merge** opens the available
-methods. Herdr reads repository settings and checks for a merge queue
-on the target branch. Check that branch, remote branch cleanup and every
-listed PR before confirming.
+refresh instead of a merge. Press `m` or click **Merge** in Overview to
+review merge options. Press `?` for shortcuts specific to the current
+screen, including stack previews and confirmations. Herdr reads repository
+settings and checks for a merge queue on the target branch. Check that
+branch, remote branch cleanup and every listed PR before confirming.
 Admins can use **Configure branch cleanup** on a PR from the same
 repository. The separate confirmation changes GitHub's automatic deletion
 of eligible remote branches for all future merges in that repository.

@@ -289,7 +289,8 @@ those files or the generated guide. The app rewrites them on start.
   A matching chain above the current tip appears in the same preview.
   Use Add to stack to confirm just the new layers from bottom to top.
   Cards show merge status. Refresh if GitHub is still checking or reports
-  conflicts. The Overview header has Merge when a route is available.
+  conflicts. Press m or use Merge in Overview to review available methods.
+  Press ? in a stack preview, Overview or a diff for its own shortcuts.
   Merge checks repository methods, the target branch's queue and remote
   branch cleanup. GitHub enforces checks, reviews and branch rules.
   On a same-repository PR, admins can choose Configure branch cleanup.

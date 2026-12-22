@@ -521,6 +521,12 @@ PY
   requests=$(wc -l <"$HOME/requests")
   key Return
   await outlined addition-preview 140 320 200 905 1280 90
+  await shared_state '."nix-whistle.pr-view".action == "extend"'
+  key question
+  opened help
+  shot stack-guide
+  key question
+  closed
   click 1200 62 # Add to stack in the sticky header
   await outlined addition-confirm 110 155 200
   key Return
@@ -578,7 +584,13 @@ PY
   await outlined merge-stack 140 320 200 905 1280 90
   key j Return
   await outlined merge-overview 230 292 110
-  key j j Return
+  await shared_state '."nix-whistle.pr-view".action == "merge"'
+  key question
+  opened help
+  shot overview-guide
+  key Escape
+  closed
+  key m
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   await outlined merge-methods 110 155 200
   key Return # default Cancel
@@ -625,11 +637,20 @@ PY
   # committing the selection, then reopen it from cache and choose a file.
   key shift+g k k Return
   await outlined large-overview 230 292 110
+  # The draft has no merge action and ignores m.
+  key m
+  await shared_state '."nix-whistle.pr-view" == {"page":"detail","lines":0}'
   key f
   await outlined large-changes 270 330 200
   key f
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   await outlined large-browser 150 220 200
+  await shared_state '."nix-whistle.pr-view".action == "batches"'
+  key question
+  opened help
+  shot file-guide
+  key Escape
+  closed
   key i
   typing
   text ranking

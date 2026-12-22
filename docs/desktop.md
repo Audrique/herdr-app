@@ -249,8 +249,10 @@ input still work.
 Press **?** in the main Whistle view. The guide puts the active view or
 selection first, then groups movement, menus and other shortcuts by where
 they work. For example, open it in a PR diff to see how to jump between
-files or hunks. The list includes personal Whistle mappings and Desktop
-key bindings.
+files or hunks. In a stack preview, the guide explains how to review
+the proposed layers. In Overview, it shows the merge shortcut when a
+method can be reviewed. The list includes personal Whistle mappings
+and Desktop key bindings.
 
 Use **j/k** or **Page Up/Down** to browse. Press **/** or **i** to search
 by shortcut, action or view. **Esc** returns to the same selection. You
@@ -520,11 +522,11 @@ finishes computing or you resolve a conflict. **Blocked** or **Behind**
 can require a branch update, review or merge queue. Overview also calls
 out pending or failed checks, including optional ones.
 
-To merge an open PR, click **Merge** in the header or choose **Merge
-pull request** in Overview. Herdr checks the repository's merge methods,
-your access and the target branch's merge queue when you open this page.
-For stacked PRs it checks the queue on the stack's base. Pick a method,
-then review the destination branch, revisions and remote branch cleanup
+To merge an open PR, press **m** in Overview, click **Merge** in the
+header or choose **Merge pull request**. Herdr checks the repository's
+merge methods, your access and the target branch's merge queue when you
+open this page. For stacked PRs it checks the queue on the stack's base.
+Pick a method, then review the destination, revisions and branch cleanup
 before you confirm. Herdr rechecks these settings before merging. GitHub
 enforces permissions, required checks and reviews. A queued or pending
 request can still fail. Check GitHub for its final status.

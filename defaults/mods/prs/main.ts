@@ -1,5 +1,5 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
-import type { Theme, LayoutNode } from "../../frontend.js";
+import type { Theme, LayoutNode, Shared } from "../../frontend.js";
 import type {
   Detail,
   FileChange,
@@ -1701,6 +1701,12 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
+    if (key === "merge-options") {
+      if (page?.kind !== "detail" || !this.current(page)) return;
+      const index = page.selection.listIds?.indexOf(key) ?? -1;
+      if (index >= 0) this.pick(page, index, cx, key);
+      return;
+    }
     if (page && key === "browse-files" && this.current(page) && !page.loading && !page.error) {
       if (page.kind === "detail" && page.pr) return this.files(page.pr, 1, cx);
       if (page.kind === "files" && page.files?.length) {
@@ -2215,9 +2221,17 @@ export default class PullRequests extends View {
   }
 
   // Only publish navigation context, never the path, diff, PR or local draft.
-  viewContext(page: Page) {
+  viewContext(page: Page, rows: PullRow[] = []): Shared["nix-whistle.pr-view"] {
+    if (page.kind === "detail" && rows.some((row) => row.id === "merge-options"))
+      return { page: "detail", lines: 0, action: "merge" };
+    if (page.kind === "stack") {
+      const action = rows.at(-1)?.id;
+      if (action === "extend-stack" || action === "create-stack")
+        return { page: "stack", lines: 0, action: action === "extend-stack" ? "extend" : "create" };
+    }
     if (page.kind !== "diff") return { page: page.kind, lines: 0 };
-    if (page.browsing !== undefined) return { page: "browse", lines: 0 };
+    if (page.browsing !== undefined)
+      return { page: "browse", lines: 0, action: fileBatches(page.pr.changedFiles) > 1 ? "batches" : undefined };
     let lines = 0;
     if (page.visual !== undefined) {
       const { from, to } = visualLines(page.visual, page.at);
@@ -2235,17 +2249,18 @@ export default class PullRequests extends View {
       page.visual = undefined;
       page.browsing = undefined;
     }
+    const rows = page ? this.rows(page) : [];
     if (this.nav.enabled) {
-      const view = page && this.nav.inside ? this.viewContext(page) : null;
+      const view = page && this.nav.inside ? this.viewContext(page, rows) : null;
       const previous = shared("nix-whistle.pr-view");
-      if (view?.page !== previous?.page || view?.lines !== previous?.lines) setShared("nix-whistle.pr-view", view);
+      if (view?.page !== previous?.page || view?.lines !== previous?.lines || view?.action !== previous?.action)
+        setShared("nix-whistle.pr-view", view);
     }
     const reviewable =
       page?.pr &&
       !page.error &&
       !page.loading &&
       ["detail", "conversation", "diff", "files", "edit"].includes(page.kind);
-    const rows = page ? this.rows(page) : [];
     const previous = page?.at;
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
@@ -2320,7 +2335,7 @@ export default class PullRequests extends View {
             el.child(
               this.button("pr-merge", "Merge…", (cx) => this.pick(page!, mergeAt, cx, "merge-options"), t)
                 .text_color(t.accent)
-                .tooltip("Review merge options"),
+                .tooltip("Review merge options · m"),
             ),
           )
           .when(!!reviewable, (el) =>

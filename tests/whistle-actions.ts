@@ -205,7 +205,7 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   assert.equal(move("utilities", "j"), "panel");
   assert.equal(move("panel", "enter"), child);
   assert.equal(move(child, "p"), "main");
-  const review = ["V", "C", "c", "[", "]", "{", "}", "f", "r", "backspace"];
+  const review = ["V", "C", "c", "[", "]", "{", "}", "f", "m", "r", "backspace"];
   assert.deepEqual(
     runs(child, review, { layout }).map((e) => e.run),
     child === "prs"
@@ -218,6 +218,7 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
           "previous-hunk",
           "next-hunk",
           "browse-files",
+          "merge-options",
           "review",
           "back",
         ].map((key) => `prs.keynav-${key}`)
@@ -235,6 +236,34 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       "Pull requests · File browser",
     );
     assert.equal(shortcutGuide("prs", { layout, prView }, { utilityInput: "prs" }), undefined);
+    const section = (page: string, action?: string, user?: string) =>
+      shortcutGuide("prs", { layout, prView: { page, action, lines: 0 }, configFiles: { defaults, user } })[0];
+    for (const [page, name] of [
+      ["list", "Session list"],
+      ["files", "Changes"],
+      ["detail", "Overview"],
+      ["merge", "Merge options"],
+      ["stack", "Stack"],
+      ["cleanup", "Confirmations"],
+      ["edit", "Links and comments"],
+      ["review", "Review and handoff"],
+    ]) {
+      const current = section(page);
+      assert.equal(current.title, `Pull requests · ${name}`);
+      assert.equal(current.here, true);
+    }
+    const offers = (page: string, action: string | undefined, key: string, user?: string) =>
+      section(page, action, user).rows.some((row) => row.shortcut === key);
+    assert.ok(offers("detail", "merge", "m"));
+    assert.ok(!offers("detail", undefined, "m"));
+    assert.ok(!offers("detail", "merge", "m", '{"map":{"m":null}}'));
+    assert.ok(offers("stack", "extend", "G Enter"));
+    assert.ok(!offers("stack", "extend", "G Enter", '{"map":{"G":null}}'));
+    assert.ok(!offers("stack", undefined, "G Enter"));
+    assert.ok(section("stack", "extend").rows.some((row) => row.label.includes("additions")));
+    assert.ok(section("stack", "create").rows.some((row) => row.label.includes("creating")));
+    assert.ok(section("browse", "batches").rows.some((row) => row.label.includes("batch")));
+    assert.ok(!section("browse").rows.some((row) => row.label.includes("batch")));
     const configFiles = {
       defaults,
       user: '{"map":{"]":null,"f":["Find help","app.help",{"text":"private argument"}]},"keys":{"down":["z"]}}',

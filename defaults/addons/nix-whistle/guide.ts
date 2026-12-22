@@ -40,7 +40,7 @@ export function guide(
       ),
     );
   // Match the router's precedence. Only PRs can repurpose a default
-  // mapping (r for review). A personal mapping or an explicit null wins.
+  // mapping (f for files, r for review). Personal bindings and explicit nulls win.
   const available = (key: string, review = false) => {
     const binding = config.map[key];
     return (
@@ -72,6 +72,7 @@ export function guide(
   movement(cancel, "Cancel a sequence or go back inside a utility");
   const focus = group("Jump to a view");
   const edges = group("List navigation");
+  const last: string[] = [];
   const sessions = group("Spaces · Visual Line", selecting);
   sessions(vertical, "Extend or shrink the selection");
   // The shipped defaults for g and G differ between a terminal and a list.
@@ -82,6 +83,7 @@ export function guide(
       if (isGroup(item)) navigation(item.map, path);
       else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
         const horizontal = ["0", "^", "$"].includes(k);
+        if (!horizontal && item.run === "whistle.last") last.push(path.join(" "));
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
         if (!horizontal)
           sessions(
@@ -92,8 +94,10 @@ export function guide(
     }
   };
   navigation(list.map);
+  const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
   sessions(keys("space"), "Skip or restore the current session");
   sessions(action("close"), "Review and close selected sessions");
+  sessions(action("visual"), "Leave Visual Line");
   sessions(cancel, "Cancel without closing anything");
 
   const diff = group("Pull requests · Diff", inPR && view?.page === "diff");
@@ -113,28 +117,79 @@ export function guide(
   const files = group("Pull requests · File browser", inPR && view?.page === "browse");
   files(vertical, "Choose a changed file");
   files(own("type"), "Filter by current or previous path");
-  files(horizontal, "Previous / next batch on PRs with over 100 files");
+  if (!inPR || view?.page !== "browse" || view.action === "batches")
+    files(horizontal, "Previous / next batch on PRs with over 100 files");
   files(pick, "Open selected file");
   files(cancel, "Keep reading the current file");
   files(pr("browse-files"), "Close the file browser");
 
-  const review = group("Pull requests · Overview and changes", inPR && ["detail", "files"].includes(view?.page ?? ""));
-  review(horizontal, "Select Overview or Changes");
-  review(pr("browse-files"), "Jump to Changes or browse changed files");
-  review(pick, "Activate tab, open a file or choose an action");
-  review(own("type"), "Draft a comment or edit a field");
-  review(pr("review"), "Review local comments");
-  review(pr("back"), "Go back one level");
+  const screen = inPR ? view?.page : undefined;
+  const parent = [pr("back"), cancel].filter(Boolean).join(" / ");
+  const listKeys = group("Pull requests · Session list", (!screen && inPR) || screen === "list" || screen === "ready");
+  listKeys(vertical, "Choose a PR, stack or section");
+  listKeys(pick, "Open a PR, preview a stack or toggle the session group");
+  listKeys(activateLast, "Refresh the list from GitHub");
+  listKeys(parent, "Return to the panel frame");
 
-  const other = group(
-    "Pull requests · Lists, drafts and actions",
-    inPR && !["detail", "files", "diff", "browse"].includes(view?.page ?? ""),
+  const overview = group("Pull requests · Overview", screen === "detail");
+  overview(pr("browse-files"), "Jump to Changes");
+  if (screen !== "detail" || view?.action === "merge")
+    overview(pr("merge-options"), "Review merge options when available");
+  overview(vertical, "Move between actions, checks and reviews");
+  overview(horizontal, "Select Overview or Changes");
+  overview(pick, "Activate the selected tab or action");
+  overview(own("type"), "Draft a comment");
+  overview(pr("review"), "Review local comments");
+  overview(activateLast, "Refresh this PR from GitHub");
+  overview(parent, "Return to the previous view");
+
+  const changes = group("Pull requests · Changes", screen === "files");
+  changes(vertical, "Choose a file or another batch");
+  changes(pr("browse-files"), "Open the file browser above the diff");
+  changes(horizontal, "Select Overview or Changes");
+  changes(pick, "Open a file or activate the selected tab");
+  changes(pr("review"), "Review local comments");
+  changes(own("type"), "Draft a comment on the PR");
+  changes(parent, "Return to Overview");
+
+  const stack = group("Pull requests · Stack", screen === "stack");
+  stack(vertical, "Move between layers");
+  stack(pick, "Open a layer or review the selected action");
+  if (screen !== "stack" || view?.action === "extend" || view?.action === "create")
+    stack(
+      activateLast,
+      screen !== "stack"
+        ? "Review creating or extending a stack"
+        : view?.action === "extend"
+          ? "Review additions to this stack"
+          : "Review creating a GitHub stack",
+    );
+  stack(parent, "Return without changing the stack");
+
+  const merge = group("Pull requests · Merge options", screen === "merge");
+  merge(vertical, "Choose a method or repository setting");
+  merge(pick, "Review the choice before confirming");
+  merge(parent, "Return to Overview");
+
+  const confirm = group(
+    "Pull requests · Confirmations",
+    ["cleanup", "confirm", "confirm-action", "deliver"].includes(screen ?? ""),
   );
-  other(vertical, "Select a row or action");
-  other(pick, "Open a PR, inspect a stack or activate a button");
-  other(own("type"), "Type in a link or comment field");
-  other(pr("back"), "Go back one level");
-  other(cancel, "Return to the parent or leave the panel");
+  confirm(vertical, "Move from Cancel to the action");
+  confirm(pick, "Activate the selected choice");
+  confirm(parent, "Cancel and go back");
+
+  const compose = group("Pull requests · Links and comments", ["link", "edit", "conversation"].includes(screen ?? ""));
+  compose(own("type"), "Enter a link or edit a comment");
+  compose(vertical, "Move through comments and actions");
+  compose(pick, "Choose an action");
+  if (screen !== "link") compose(pr("review"), "Review local comments");
+  compose(parent, "Return to the previous view");
+
+  const drafts = group("Pull requests · Review and handoff", ["review", "agents"].includes(screen ?? ""));
+  drafts(vertical, "Select a draft, agent or action");
+  drafts(pick, "Open a draft or review a delivery");
+  drafts(parent, "Return to the previous view");
 
   const spaces = group("Spaces · Headers and sessions", here("session", "project"));
   spaces(action("visual"), "Select sessions · start on a header to stay in that Space");
@@ -202,6 +257,7 @@ export function guide(
               : binding.label,
         );
       else if (binding.run.startsWith("whistle.resize")) resize(shortcut, "Enter Resize on a pane or sidebar");
+      else if (binding.run === "terminal.search") pane(shortcut, binding.label);
       else if (binding.run === "terminal.scroll") continue;
       else focus(shortcut, binding.label);
     }
