@@ -81,8 +81,9 @@ Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
-In Agents, Tabs, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
-On an agent or helper, extend with `j/k`; in Tabs use `h/l`. `gg` / `G`
+In Agents, Tabs, Panes, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
+On an agent or helper, extend with `j/k`; in Tabs use `h/l`. In Panes,
+either pair steps through visible splits in the active tab. `gg` / `G`
 reach the ends. Space skips/restores an item; `x` reviews the batch without
 switching terminals. Closing every tab closes the session. Agent trees
 include descendants, so skip the parent too to keep a helper.

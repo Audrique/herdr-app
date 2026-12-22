@@ -713,6 +713,33 @@ for (const field of ["agents", "tabs"]) {
     false,
   );
 }
+{
+  const ids = ["left", "p", "below"];
+  const panes = ids.map((pane) => ({ tab: "t", pane, terminal: `term-${pane}` }));
+  const current = { ...world, panes, paneNavigation: { pane: "p", visible: ids, hover: "left" } };
+  const startPane = step({ ...normal, field: "main" }, { key: "V" }, current);
+  assert.equal(startPane.effects.find((e) => e.setShared === "whistle").value.navigation.close, "x");
+  const startRange = startPane.model;
+  assert.deepEqual(selectedRows(startRange.visual), ["p"]);
+  let range = step(startRange, { tick: true }, { ...current, paneNavigation: null }).model;
+  for (const key of ["j", "space", "k", "g", "g"]) {
+    const result = step(range, { key }, current);
+    assert.ok(!result.effects.some((e) => e.run));
+    range = result.model;
+  }
+  assert.deepEqual(selectedRows(range.visual), ["left", "p"]);
+  const end = step(range, { key: "G" }, current).model;
+  assert.deepEqual(selectedRows(end.visual), ["p"]);
+  assert.equal(step(end, { key: "escape" }, current).model.visual, undefined);
+  for (const change of [
+    { paneNavigation: { pane: "p", visible: ["p"] } },
+    { focused: { ...world.focused, pane: "left" } },
+  ]) {
+    const stale = step(range, { key: "x" }, { ...current, ...change });
+    assert.equal(stale.model.visual, undefined);
+    assert.ok(!stale.effects.some((e) => e.run || e.overlay));
+  }
+}
 const visual = step(normal, { key: "V" }, sessions).model;
 assert.deepEqual(selectedRows(visual.visual), ["s"]);
 const guideSelection = step(visual, { key: "?" }, sessions);

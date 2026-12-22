@@ -359,6 +359,27 @@ TOML
   key Return
   await status ".tab == \"$disposable_tab\" and .errors == []"
   app ls | jq -e --arg a "$extra" --arg b "$last_tab" 'all(.spaces[].tabs[]; .id != $a and .id != $b)' >/dev/null
+
+  # Review two splits backwards without moving focus or closing the first.
+  local survivor middle last
+  survivor=$(app status | jq -er .focused_pane)
+  key p
+  await whistle_pane "$survivor"
+  middle=$(action pane.split --pane "$survivor" --direction right --argv "$(argv middle Middle)" | jq -er .pane)
+  last=$(action pane.split --pane "$middle" --direction down --argv "$(argv last Last)" | jq -er .pane)
+  await whistle_pane "$last"
+  key shift+v k
+  await shared_state ".whistle.visual | .kind == \"pane\" and .rows[.cursor] == \"$middle\""
+  whistle_pane "$last"
+  shot visual-line-panes
+  key x
+  opened confirm
+  key Return
+  closed
+  await whistle_pane "$survivor"
+  app ls | jq -e --arg id "$disposable_tab" --arg keep "$survivor" 'any(.spaces[].tabs[]; .id == $id and [.terminals[].pane] == [$keep])' >/dev/null
+  key t
+  await shared_state "$tabs_field"
   key x
   opened confirm
   key Return

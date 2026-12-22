@@ -521,7 +521,7 @@ terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
 
-#### Select agents and tabs
+#### Select agents, tabs and panes
 
 In Whistle, outline an agent or helper and press **v** or **Shift+V**.
 Use **j/k** to extend the selection across visible agents, skipping section
@@ -529,8 +529,12 @@ headers. In Tabs, use **h/l** instead. The cursor moves without switching
 terminals. **gg** and **G** reach the ends of the list. **Space** skips or
 restores one row. **Esc** cancels.
 
-Press **x** to inspect the batch, then **Enter** to close. Closing every tab
-also closes the session. Agent review counts each selected tree once and
+In Panes, press **v** or **Shift+V**. Use **h/k** for the previous pane or
+**l/j** for the next in split order. The highlighted headers show which
+panes are selected. Only visible panes in the current tab participate.
+
+Press **x** to inspect the batch, then **Enter** to close. Closing every pane
+closes its tab. Closing every tab also closes the session. Agent review counts each selected tree once and
 includes descendants even in other tabs. To keep a helper, exclude its
 parent too. If the order changes during selection, start a new range.
 

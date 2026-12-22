@@ -435,7 +435,8 @@ function configured(model: Model, world: World) {
     world.sticky &&
     model.field &&
     capabilities(targetKind(fieldAt(world.layout, model.field, model.recent, world.shared))).move;
-  const axis = motion === "horizontal" || motion === "vertical" ? motion : null;
+  const axis =
+    model.visual?.kind === "pane" ? "horizontal" : motion === "horizontal" || motion === "vertical" ? motion : null;
   let body: LayoutNode | undefined;
   if (world.sticky)
     eachNode(world.layout, (node) => {
@@ -864,6 +865,13 @@ function rangeRows(world: World, kind: ListKind, project?: string) {
       return visibleSessions(world, project);
     case "tab":
       return openTabs(world);
+    case "pane": {
+      // Ticks don't have paneNavigation. panes() follows the same split order.
+      if (world.paneNavigation?.visible) return world.paneNavigation.visible;
+      const panes = world.panes.filter((p) => p.tab === world.focused?.tab);
+      const zoomed = panes.find((p) => p.zoomed);
+      return zoomed ? [zoomed.pane] : panes.map((p) => p.pane);
+    }
     case "agent":
       return world.visibleAgents ?? [];
   }
@@ -1266,7 +1274,7 @@ function key(model: Model, world: World, name: string): Step {
   const { sequence, act } = resolve(ready.config, ready.sequence, name, declared);
   if (ready.visual) {
     const { kind, cursor, rows } = ready.visual;
-    const { before, after, close } = visualBlocks[kind];
+    const { motion, close } = visualBlocks[kind];
     const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
     const available = !act && !ready.config.disabledActions.includes(name);
     if (ready.config.own[name] === "cancel" || (available && action === "visual")) return held(normal, world, []);
@@ -1275,8 +1283,7 @@ function key(model: Model, world: World, name: string): Step {
       if (!skipped.delete(rows[cursor])) skipped.add(rows[cursor]);
       return held({ ...ready, visual: { ...ready.visual, skipped: [...skipped] } }, world, []);
     }
-    if (act?.own === before || act?.own === after)
-      return extendSelection(ready, world, cursor + (act.own === before ? -1 : 1));
+    if (act?.own && motion[act.own]) return extendSelection(ready, world, cursor + motion[act.own]);
     if (available && action === "close") {
       if (!hasSelection(ready.visual)) return held(ready, world, []);
       return held(normal, world, [close(ready.visual)]);
@@ -1555,7 +1562,7 @@ export function state(model: Model, world: World): WhistleState {
     ...(world.sticky &&
     model.config &&
     f &&
-    (["spaces", "tabs", "agents", "prs"].includes(f.block) || f.kind === PANEL || f.utility || resize)
+    (["spaces", "tabs", "agents", "prs"].includes(f.block) || f.kind === PANEL || f.utility || resize || model.visual)
       ? { navigation: navigationKeys(model.config, f, world) }
       : {}),
     ...(model.visual && f?.block === visualBlocks[model.visual.kind].block ? { visual: model.visual } : {}),
@@ -1688,7 +1695,8 @@ function running(model: Model, input: Input, world: World): Step {
         model.field !== block ||
         !showing(world.layout, block) ||
         (kind === "session" && (world.project ?? undefined) !== project) ||
-        (kind === "tab" && world.focused?.tab !== tab) ||
+        ((kind === "tab" || kind === "pane") && world.focused?.tab !== tab) ||
+        (kind === "pane" && selectedPane(world)?.pane !== rows[anchor]) ||
         (kind === "agent" && world.selectedAgent !== rows[anchor]) ||
         world.focused?.space !== focused ||
         current.length !== rows.length ||

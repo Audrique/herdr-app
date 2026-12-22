@@ -3,7 +3,7 @@ export const VISUAL_ACCENT = "#c6a0f6";
 export const VISUAL_BACKGROUND = "#494d64";
 
 // Pin identities when the list can change while a range is selected.
-export type VisualKind = "session" | "agent" | "tab" | "pull";
+export type VisualKind = "session" | "agent" | "tab" | "pane" | "pull";
 export interface VisualSelection<K extends VisualKind = VisualKind> {
   kind: K;
   rows: string[];

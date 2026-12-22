@@ -17,6 +17,7 @@ type Review = {
   rows: { id: string; name: string; machine?: string | null; tabs?: number; panes?: number; terminals: number }[];
   total: number;
   closesSession?: boolean;
+  closesTab?: boolean;
 };
 
 // Match kill_tree(include_placed=true). A child selected alongside a parent
@@ -79,6 +80,36 @@ function reviewSelection(selection: Selection): Review | undefined {
   const commands: Review["commands"] = [];
   const rows: Review["rows"] = [];
   let total = 0;
+  if (selection.kind === "pane") {
+    if (!selection.focused) return;
+    const space = live.get(selection.focused);
+    const tab = space?.tabs.find((t) => t.id === selection.tab && t.active && !t.settled);
+    if (!space?.active || !ready.has(space.machine) || !tab) return;
+    const members = all.filter((p) => p.tab === tab.id);
+    const visible = members.filter((p) => !tab.zoomed || p.zoomed);
+    if (
+      members.length !== tab.panes ||
+      visible.length !== selection.rows.length ||
+      visible.some((p, i) => p.pane !== selection.rows[i])
+    )
+      return;
+    for (const p of visible) {
+      if (!ids.includes(p.pane)) continue;
+      const name = p.name ?? p.terminal ?? "mod pane";
+      const terminals = p.terminal === null ? 0 : 1;
+      const detail = `${space.name} · tab ${tab.name} · ${name}\nPanes: 1 · Terminals to end: ${terminals}`;
+      const confirmed = ["pane.close", p.pane, space.id, detail, [[tab.id, p.pane, p.terminal]]];
+      commands.push({ name: "pane.close", args: { pane: p.pane, confirmed } });
+      rows.push({ id: p.pane, name, machine: space.machine, terminals });
+      total += terminals;
+    }
+    if (ids.length === tab.panes) {
+      const whole = reviewSelection({ kind: "tab", focused: space.id, rows: [tab.id], anchor: 0, cursor: 0 });
+      return whole && { ...whole, rows, closesTab: true };
+    }
+    // The first terminal can supply the session name in every native scope.
+    return { commands: commands.reverse(), rows, total };
+  }
   for (const id of ids) {
     const space = live.get(tabRange ? selection.focused! : id);
     if (!space || !ready.has(space.machine)) return;
@@ -165,6 +196,8 @@ export default class Confirm extends View {
     const name = (label: string) => div().flex_1().min_w(0).truncate().child(label);
     const row = () => h_flex().h(26).px(8).items_center().flex_none();
     const active = rows[this.at];
+    const showPanes = this.noun === "session" || this.noun === "tab";
+    const heading = { agent: "Agent tree", tab: "Tab", pane: "Pane" }[this.noun] ?? "Session";
     return v_flex()
       .flex_1()
       .min_h(0)
@@ -177,17 +210,19 @@ export default class Confirm extends View {
             `${total} terminal${total === 1 ? "" : "s"} will end. ` +
               (this.noun === "agent"
                 ? "Includes descendants in other panes and tabs."
-                : review.closesSession
-                  ? "Closing all tabs closes this session."
-                  : "Saved Spaces and files stay in place."),
+                : review.closesTab
+                  ? `Closing all panes closes this ${review.closesSession ? "session" : "tab"}.`
+                  : review.closesSession
+                    ? "Closing all tabs closes this session."
+                    : "Saved Spaces and files stay in place."),
           ),
       )
       .child(
         row()
           .text_color(t.muted)
-          .child(name(this.noun === "agent" ? "Agent tree" : this.noun === "tab" ? "Tab" : "Session"))
+          .child(name(heading))
           .when(this.noun === "session", (el) => el.child(column("Tabs", 45)))
-          .when(this.noun !== "agent", (el) => el.child(column("Panes", 50)))
+          .when(showPanes, (el) => el.child(column("Panes", 50)))
           .child(column("Terminals", 74)),
       )
       .child(
@@ -207,7 +242,7 @@ export default class Confirm extends View {
                 .tooltip(`${item.name} · ${item.id}`)
                 .child(name(JSON.stringify(item.name).slice(1, -1)))
                 .when(this.noun === "session", (el) => el.child(column(item.tabs!, 45)))
-                .when(this.noun !== "agent", (el) => el.child(column(item.panes!, 50)))
+                .when(showPanes, (el) => el.child(column(item.panes!, 50)))
                 .child(column(item.terminals, 74)),
             ),
           ),

@@ -58,7 +58,7 @@ export interface WhistleState {
   field: string | null;
   utilityInput?: string | null;
   resize?: string | null;
-  visual?: import("./shared/visual-lines.js").VisualSelection<"session" | "agent" | "tab">;
+  visual?: import("./shared/visual-lines.js").VisualSelection<"session" | "agent" | "tab" | "pane">;
   inert?: { problem: string; fix: string } | null;
   sequence?: { keys: string[]; group: string | null } | null;
   pane?: string | null;

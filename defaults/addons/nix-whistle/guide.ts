@@ -279,7 +279,7 @@ export function guide(
   const last: string[] = [];
   const kind = model.visual?.kind ?? "session";
   const sessions = group(`${visualBlocks[kind].label} · Visual Line`, selecting);
-  sessions(kind === "tab" ? horizontal : vertical, "Extend or shrink the selection");
+  sessions(own(...Object.keys(visualBlocks[kind].motion)), "Extend or shrink the selection");
   // The shipped defaults for g and G differ between a terminal and a list.
   // Read the same composed maps that are used for routing in both places.
   const navigation = (map: Bindings, prefix: string[] = []) => {
@@ -292,7 +292,7 @@ export function guide(
           (list.bindings.normal["row-start"].includes(k) || list.bindings.normal["row-end"].includes(k));
         if (!horizontal && item.run === "whistle.last") last.push(path.join(" "));
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
-        if (!horizontal || kind === "tab")
+        if (!horizontal || kind === "tab" || kind === "pane")
           sessions(path.join(" "), `Extend to the ${item.run === "whistle.first" ? "first" : "last"} ${kind}`);
       }
     }
@@ -454,6 +454,7 @@ export function guide(
 
   const pane = group("Panes", here("pane"));
   pane(own("type"), "Type in the terminal");
+  pane(action("visual"), "Select visible panes in split order");
   pane(action("create"), "Split right");
   pane(action("close"), "Close pane");
 

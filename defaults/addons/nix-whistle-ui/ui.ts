@@ -293,7 +293,7 @@ function bar(state: State | null, published: Published, flash: Flash | null, wor
     const label = hints(
       `${count} ${noun}${count === 1 ? "" : "s"}`,
       count ? "" : hint(k?.skip, "restore"),
-      hint(noun === "tab" ? k?.pan : k?.move, "extend"),
+      hint(noun === "pane" ? [k?.pan, k?.move].filter(Boolean).join("/") : noun === "tab" ? k?.pan : k?.move, "extend"),
       count && pulls != null ? hint(k?.merge, "merge") : "",
       count ? hint(k?.close, "close") : "",
       count ? hint(k?.skip, "toggle") : "",
