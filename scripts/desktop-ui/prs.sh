@@ -56,13 +56,13 @@ case "$*" in
     if [[ -f $HOME/long-stack ]]; then
       [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
       jq '{data:{repository:{pullRequests:{
-        nodes:[range(16;0;-1) as $i | {
+        nodes:[range(100;0;-1) as $i | {
           number:(200+$i),url:"https://github.com/example/project/pull/\(200+$i)",
           title:"Search rollout, part \($i)",author,headRepository,state,
-          headRefName:(if $i==16 then "review" else "rollout-\($i)" end),
+          headRefName:(if $i==100 then "review" else "rollout-\($i)" end),
           baseRefName:(if $i==1 then "main" else "rollout-\($i-1)" end),
           headRefOid:"commit-\($i)",baseRefOid:"commit-\($i-1)",
-          stackEntry:(if $i<=14 then {position:$i,stack:{number:20,size:14,baseRefName:"main"}} else null end),
+          stackEntry:(if $i<=98 then {position:$i,stack:{number:20,size:98,baseRefName:"main"}} else null end),
           mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
         }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
       exit
@@ -811,7 +811,7 @@ PY
   cmp <(printf 'post\n') "$HOME/posts"
   cleared() { stored Reported && ! stored reviewnote; }
   await cleared
-  # Cold load on a different session. The checkout already has 14
+  # Cold load on a different session. The checkout already has 98
   # GitHub layers plus two proposals. Opening the preview costs one query.
   local rollout
   touch "$HOME/long-stack"
@@ -831,6 +831,25 @@ PY
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
   await outlined rollout-preview 140 320 200 905 1280 90
+  # The panel may still publish its cursor if a render runs out of time.
+  # Check the selection in the actual frame at both ends of a full page.
+  key ctrl+d
+  await outlined rollout-page 525 765 200 905 1280 100
+  key shift+g
+  await outlined rollout-add 675 765 200 905 1280 40
+  key Return
+  await outlined rollout-confirm 110 155 200
+  key Escape
+  await outlined rollout-return 675 765 200 905 1280 40
+  key ctrl+u
+  await outlined rollout-up 110 345 200 905 1280 100
+  key g g j j
+  await outlined rollout-first 110 320 200 905 1280 90
+  key Escape
+  await outlined rollout-back 110 230 200 905 1280 45
+  click 1050 168
+  await opened_preview
+  await outlined rollout-click 110 320 200 905 1280 90
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
   # Confirm the drawn selection changes from frame to row to patch, and

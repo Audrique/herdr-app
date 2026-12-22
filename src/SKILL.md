@@ -291,6 +291,7 @@ those files or the generated guide. The app rewrites them on start.
   under Link a pull request.
   Relinking restores local drafts. Preview stack shows a possible chain of
   open session PRs. View stack shows GitHub's existing stack positions.
+  Ctrl+D and Ctrl+U page through long lists and stack previews.
   Opening either view only uses loaded session PRs. Create stack on GitHub
   in the preview and Merge pull request in Overview require confirmation.
   A matching chain above the current tip appears in the same preview.

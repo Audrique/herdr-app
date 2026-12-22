@@ -546,6 +546,9 @@ The [preview](images/prs/stack-preview.png) shows the top PR first and the
 base branch at the bottom. Layer 1 is closest to the base. Click a layer
 or press **Enter** to review it. **← Stack** returns to the preview. Your
 selection stays visible in a [narrow window](images/prs/stack-narrow.png).
+On long lists and [stack previews](images/prs/stack-long.png), **Ctrl+D**
+and **Ctrl+U** page through the cards. Hover over a two-line title to read
+the full text.
 
 **View stack** uses GitHub's layer numbers for an
 [existing stack](images/prs/stack-existing.png), including merged PRs.

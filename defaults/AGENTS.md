@@ -322,7 +322,8 @@ memory. A manual refresh bypasses them and writing to GitHub always
 checks the current revision.
 **Preview stack** groups open session PRs whose branches and revisions
 line up. **View stack** shows GitHub's existing layers. In either map,
-select a PR and press Enter to open it. **Create stack on GitHub** in
+select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
+through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to
 stack** confirms only the proposed layers, in order above the current tip.

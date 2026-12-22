@@ -19,7 +19,7 @@ function stats(item: { additions: number; deletions: number }, t: Theme) {
     .child(div().text_color(t.ansi1).child(`−${item.deletions}`));
 }
 
-function summary(line: Element, item: PullRow, t: Theme, grouped = false) {
+function summary(line: Element, item: PullRow, t: Theme, grouped = false, bounded = false) {
   const { pr, number, tag, count } = item;
   if (item.compact) return line.tooltip(pr!.title).child(div().truncate().font_semibold().child(pr!.title));
   const readiness = pr && mergeStatus(pr, item.activity);
@@ -61,6 +61,7 @@ function summary(line: Element, item: PullRow, t: Theme, grouped = false) {
         .font_semibold()
         .text_size(number ? 14 : 16)
         .whitespace_normal()
+        .when(bounded, (el) => el.line_height("20px").max_h(40).overflow_hidden().tooltip(pr.title))
         .child(pr.title),
     )
     .when(!grouped, (el) =>
@@ -130,7 +131,7 @@ function banner(line: Element, item: PullRow, t: Theme) {
     );
 }
 
-function layer(line: Element, item: PullRow, t: Theme) {
+function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
   const { position, current, trunk } = item;
   const rail = () => div().absolute().left(18).w(2).bg(`${t.accent}55`);
   const node = h_flex()
@@ -167,15 +168,16 @@ function layer(line: Element, item: PullRow, t: Theme) {
     },
     t,
     !!item.number,
+    bounded,
   ).bg(current ? `${t.accent}10` : t.canvas);
   if (current || item.proposed) card.border_color(t.accent);
   return line.child(h_flex().gap(9).child(node).child(card));
 }
 
-export function paintRow(line: Element, item: PullRow, t: Theme) {
+export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false) {
   if (item.banner) return banner(line, item, t);
-  if (item.position || item.trunk) return layer(line, item, t);
-  if (item.pr || item.number) return summary(line, item, t);
+  if (item.position || item.trunk) return layer(line, item, t, bounded);
+  if (item.pr || item.number) return summary(line, item, t, false, bounded);
   if (item.code) {
     const tint = item.code[0] === "-" ? t.ansi1 : item.code[0] === "+" ? t.ansi2 : t.accent;
     return line
