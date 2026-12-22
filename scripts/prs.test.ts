@@ -2478,9 +2478,13 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
   for (const key of ["visual", "down", "down", "comment"]) panel.navigate(key, cx);
   expect(panel.page).toMatchObject({
     kind: "edit",
+    range: { from: 2, to: 5 },
     draft: { anchor: { path: "test.ts", side: "RIGHT", startLine: 2, line: 4 } },
   });
   expect(page.visual).toBeUndefined();
+  const popup = panel.page;
+  panel.pick(page, 1, cx); // A click through the popup cannot retarget the draft.
+  expect(panel.page).toBe(popup);
   expect(actions).toEqual([]);
   panel.back(cx);
   expect(panel.page).toBe(page);

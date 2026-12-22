@@ -57,7 +57,7 @@ type NewPage = PageState &
         browsing?: FileBrowser;
         revealFile?: boolean;
       }
-    | { kind: "edit"; pr: Detail; draft: Draft }
+    | { kind: "edit"; pr: Detail; draft: Draft; range?: ReturnType<typeof visualLines> }
     | { kind: "confirm"; pr: Detail; draft: Draft; parent: PageOf<"edit"> }
     | { kind: "agents"; pr: Detail; drafts: Draft[]; agents?: Agent[] }
     | { kind: "review"; pr: Detail }
@@ -783,7 +783,9 @@ export default class PullRequests extends View {
 
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
     const draft = existing ? { ...existing } : { body: "", anchor, id: `${Date.now()}-${Math.random()}` };
-    const page: NewPage = { kind: "edit", title: `#${pr.number} · Local draft`, parent: this.page, pr, draft };
+    const parent = this.page;
+    const range = parent?.kind === "diff" ? visualLines(parent.visual ?? parent.at, parent.at) : undefined;
+    const page: NewPage = { kind: "edit", title: `#${pr.number} · Local draft`, parent, pr, draft, range };
     this.show(page, cx);
     this.input.focus();
   }
@@ -2143,11 +2145,82 @@ export default class PullRequests extends View {
     return Math.max(0, Math.ceil(page.columns * size * 0.72) + 2 * gutter + 55 - (this.patchWidth ?? 300));
   }
 
-  patch(page: PageOf<"diff">, t: Theme) {
+  // Keep the patch mounted behind the draft, with the original lines marked.
+  // Reuse edit actions so saving, confirmation and keyboard routing stay identical.
+  commentPopup(page: PageOf<"edit">, diff: PageOf<"diff">, rows: PullRow[], t: Theme) {
+    const anchor = location(page.draft.anchor);
+    const above = (diff.at - (diff.top ?? 0)) * patchHeight() > this.lines.viewport_size().height / 2;
+    const actions = h_flex().flex_none().flex_wrap().gap(6).items_center();
+    for (const [index, item] of rows.entries()) {
+      if (!item.action) continue;
+      const title = item.title!;
+      const label = this.narrow ? title.replace(" to GitHub", "").replace(" draft", "") : title;
+      const button = this.button(`pr-comment-${index}`, label, (cx) => this.pick(page, index, cx, rowId(item)), t)
+        .tooltip(item.subtitle ?? title)
+        .text_size(12)
+        .font_medium()
+        .bg(index === 0 ? t.ansi2 : t.selected)
+        .text_color(index === 0 ? t.canvas : title === "Discard draft" ? t.ansi1 : t.foreground);
+      actions.child(this.nav.mark(button, !this.typing && !page.onBack && page.at === index));
+    }
+    const popup = v_flex()
+      .id("pr-comment-popup")
+      .w_full()
+      .max_w(530)
+      .max_h_full()
+      .rounded(9)
+      .shadow_lg()
+      .border_1()
+      .border_color(t.border)
+      .bg(t.raised)
+      .p(10)
+      .gap(8)
+      .child(div().flex_none().font_semibold().truncate().child("Add a comment"))
+      .child(
+        div()
+          .flex_none()
+          .text_size(11)
+          .text_color(t.muted)
+          .truncate()
+          .text_ellipsis_middle()
+          .tooltip(anchor)
+          .child(anchor),
+      )
+      .child(this.draftEditor(t))
+      .child(actions);
+    return v_flex()
+      .relative()
+      .flex_1()
+      .min_h(0)
+      .child(this.patch(diff, t, page.range))
+      .child(
+        v_flex()
+          .absolute()
+          .inset_0()
+          .p(10)
+          .items_center()
+          .when(!above, (el) => el.justify_end())
+          .child(popup),
+      );
+  }
+
+  draftEditor(t: Theme) {
+    return div()
+      .p(7)
+      .rounded(7)
+      .h(this.short ? 68 : 105)
+      .min_h(42)
+      .border_1()
+      .border_color(this.typing ? t.accent : t.border)
+      .bg(t.input)
+      .child(Textarea.new(this.input).size_full().text_size(13).text_color(t.foreground));
+  }
+
+  patch(page: PageOf<"diff">, t: Theme, preview?: ReturnType<typeof visualLines>) {
     const size = Math.max(12, settings().font_size - 1);
     const mono = settings().font_family ?? "JetBrains Mono";
-    const selected = this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
-    const selection = page.visual === undefined ? null : visualLines(page.visual, page.at);
+    const selected = !preview && this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
+    const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
     const notes = new Set(
       this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
         anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
@@ -2533,8 +2606,9 @@ export default class PullRequests extends View {
           div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
         ),
       );
+    const composing = page.kind === "edit" && page.parent?.kind === "diff";
     if (page.kind === "diff") root.child(this.fileStrip(page, t, keys));
-    else if (this.review)
+    else if (this.review && !composing)
       root.child(
         div()
           .px(12)
@@ -2583,18 +2657,11 @@ export default class PullRequests extends View {
       );
     }
     if (page.kind === "edit") {
-      root.child(div().px(12).py(4).truncate().text_color(t.muted).child(location(page.draft.anchor))).child(
-        div()
-          .mx(10)
-          .p(7)
-          .rounded(7)
-          .h(105)
-          .min_h(42)
-          .border_1()
-          .border_color(this.typing ? t.accent : t.border)
-          .bg(t.input)
-          .child(Textarea.new(this.input).size_full().text_size(13).text_color(t.foreground)),
-      );
+      if (page.parent?.kind === "diff")
+        return this.nav.frame(root.child(this.commentPopup(page, page.parent, rows, t)));
+      root
+        .child(div().px(12).py(4).truncate().text_color(t.muted).child(location(page.draft.anchor)))
+        .child(this.draftEditor(t).mx(10));
     }
     if (rows.length) {
       const diff = page.kind === "diff";

@@ -342,7 +342,8 @@ those files or the generated guide. The app rewrites them on start.
   or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
   returns to the current file in Changes. In narrow panels, hover over the
   filename for its full path. Use the arrows in the file strip to step files.
-  v or Shift+V starts Visual Line. Extend with j/k and press C to comment.
+  v or Shift+V starts Visual Line. Extend with j/k and press c to open
+  the comment popup over the diff. Done keeps the draft locally.
   Review (r) collects local comments for this PR. A person can send the
   whole review to a new agent or the idle agent beside the utility.
   Verify the checkout and revision before addressing each note. Report
