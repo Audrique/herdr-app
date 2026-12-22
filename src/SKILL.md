@@ -210,6 +210,9 @@ those files or the generated guide. The app rewrites them on start.
   (Cmd+F on macOS). In Whistle only, Ctrl+Z undoes the latest available
   management action and Ctrl+Shift+Z opens history. Preserve personal
   bindings in `keys.json`.
+- Check the client’s optional `keybindings.json` for changes to Whistle
+  `actions` and PR `review` keys. Each list replaces one action's aliases,
+  with `[]` disabling it. Keep personal `whistle.json` overrides intact.
 - In the main Whistle view, press `?` or click **? Shortcuts** in the
   bottom bar for the current view's shortcuts. A PR diff shows hunk
   navigation when there are several hunks and comment keys on code lines.

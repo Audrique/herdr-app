@@ -1,32 +1,33 @@
 // Share display strings with the Help dialog and mode bar, never
 // command arguments, draft text, repository data or terminal contents.
 import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
-import { hasSelectedSessions, reviewKeys, STANDALONE, targetKeys } from "./capabilities.js";
+import { hasSelectedSessions, STANDALONE } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
 import { keyLabel } from "./keynames.js";
 
-export function hasGuide(model: Model, field: Field | null, world: World) {
+export function guideKeys(model: Model, field: Field | null, world: World) {
   const config = model.config;
-  if (!world.sticky || !config || model.sequence || model.utilityInput) return false;
-  if (config.map["?"] || config.own["?"] || config.disabledActions.includes("?")) return false;
-  return field?.kind !== KEYNAV || !declaredKeys(field, config.own, world.platform).keys["?"];
+  if (!world.sticky || !config || model.sequence || model.utilityInput) return [];
+  return config.bindings.actions.guide.filter((key) => shortcuts(config, field, world).available(key));
 }
 
 // An expanded Space, a folded Space and a session row have different
 // actions. Resolve the whole sequence before advertising a batch close.
 export function spaceHeader(config: Config, world: World, count: number) {
-  const available = (key: string) => !config.map[key] && !config.own[key] && !config.disabledActions.includes(key);
+  const { primary } = shortcuts(config, null, world);
   const folded = !!world.project && !!world.foldedProjects?.includes(world.project);
-  const select = !folded && count ? ["v", "V"].find(available) : undefined;
+  const select = !folded && count ? primary("visual") || undefined : undefined;
   const end = config.map.G;
   const all = end && !isGroup(end) && end.run === "whistle.last";
-  const batch = select && available("x") && (count === 1 || all) ? `${select} ${count === 1 ? "" : "G "}x` : undefined;
-  const toggle = available("tab") ? "Tab" : folded && available("shift-tab") ? "Shift+Tab" : undefined;
+  const close = primary("close");
+  const batch = select && close && (count === 1 || all) ? `${select} ${count === 1 ? "" : "G "}${close}` : undefined;
+  const toggle = primary("fold") || (folded && primary("expand"));
+  const create = primary("create");
   const hint = [
     batch ? `${batch} review ${count} session${count === 1 ? "" : "s"}` : select && `${select} select sessions`,
     toggle && `${toggle} ${folded ? "expand" : "fold"}`,
-    available("n") && "n new session",
+    create && `${create} new session`,
   ].filter(Boolean);
   return { folded, count, select, batch, hint: ["Space", ...hint].join("  ·  ") };
 }
@@ -49,18 +50,22 @@ function shortcuts(config: Config, field: Field | null, world: World) {
       (!binding || (review && !isGroup(binding) && binding.source === DEFAULTS))
     );
   };
-  const keys = (...names: string[]) => labels(names.filter((k) => available(k)));
-  const action = (name: string) => keys(...Object.keys(targetKeys).filter((k) => targetKeys[k] === name));
-  const pr = (...commands: string[]) =>
-    labels(Object.keys(reviewKeys).filter((k) => commands.includes(reviewKeys[k]) && available(k, true)));
-  return { declared, keys, own, action, pr, available, bound };
+  const { actions, review } = config.bindings;
+  const active = (name: keyof typeof actions) => actions[name].filter((k) => available(k));
+  const action = (...names: (keyof typeof actions)[]) => labels(names.flatMap(active));
+  const primary = (name: keyof typeof actions) => labels(active(name).slice(0, 1));
+  const pr = (name: keyof typeof review, first = false) => {
+    const keys = review[name].filter((k) => available(k, true));
+    return labels(first ? keys.slice(0, 1) : keys);
+  };
+  return { declared, own, action, pr, available, bound, primary };
 }
 
 // The bar and PR toolbar have room for one binding per action. Use
 // exactly the same precedence as the guide, including explicit unbinds.
 // Only key labels leave the router, never command names or arguments.
 export function navigationKeys(config: Config, field: Field, world: World) {
-  const { available, keys, pr, bound } = shortcuts(config, field, world);
+  const { primary: button, pr, bound } = shortcuts(config, field, world);
   const primary = (action: string) => {
     const key = bound(action)[0];
     return key ? keyLabel(key) : "";
@@ -80,10 +85,10 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     cancel: primary("cancel"),
     end,
     activateLast: end && pick ? `${end} ${pick}` : "",
-    visual: keys("v") || keys("V"),
-    skip: keys("space"),
-    close: keys("x"),
-    edit: keys("e") || keys("E"),
+    visual: button("visual"),
+    skip: button("skip"),
+    close: button("close"),
+    edit: button("edit"),
     previous: pr("previous-file"),
     next: pr("next-file"),
     before: pr("previous-hunk"),
@@ -91,7 +96,7 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     files: pr("browse-files"),
     review: pr("review"),
     merge: pr("merge-options"),
-    comment: available("c", true) ? "c" : pr("comment"),
+    comment: pr("comment", true),
     back: pr("back"),
   };
 }
@@ -114,7 +119,7 @@ export function guide(
       if (shortcut) rows.push({ shortcut, label });
     };
   };
-  const { declared, keys, own, action, pr } = shortcuts(config, field, world);
+  const { declared, own, action, pr } = shortcuts(config, field, world);
   const vertical = own("down", "up");
   const horizontal = own("left", "right");
   const cancel = own("cancel");
@@ -126,7 +131,7 @@ export function guide(
   const here = (...kinds: Target["kind"][]) => !selecting && !resizing && !!target && kinds.includes(target.kind);
 
   const movement = group("Movement and modes");
-  movement(keys("?"), "Show or hide this guide");
+  movement(action("guide"), "Show or hide this guide");
   for (const [name, { label, kind }] of Object.entries(ACTIONS)) {
     if (kind === "field" || kind === "move") movement(own(name), label);
   }
@@ -156,7 +161,7 @@ export function guide(
   };
   navigation(list.map);
   const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
-  sessions(keys("space"), "Skip or restore the current session");
+  sessions(action("skip"), "Skip or restore the current session");
   if (!model.visual || hasSelectedSessions(model.visual))
     sessions(action("close"), "Review and close selected sessions");
   sessions(action("visual"), "Leave Visual Line");
@@ -276,8 +281,8 @@ export function guide(
       header.count === 1 ? "Review closing this session" : `Review closing all ${header.count} visible sessions`,
     );
   if (!header || header.select) headers(action("visual"), "Select sessions within this expanded Space");
-  headers(keys("tab"), header?.folded ? "Expand this Space" : header ? "Fold this Space" : "Toggle a Space");
-  if (!header || header.folded) headers(keys("shift-tab"), "Expand a Space");
+  headers(action("fold"), header?.folded ? "Expand this Space" : header ? "Fold this Space" : "Toggle a Space");
+  if (!header || header.folded) headers(action("expand"), "Expand a Space");
   if (!header || target?.firstSession) headers(pick, "Focus the first session");
   headers(action("create"), "New session");
   if (!header || target?.id !== STANDALONE) headers(action("edit"), "Edit saved Space");
@@ -287,6 +292,7 @@ export function guide(
   spaces(pick, "Focus this session's terminal");
   spaces(action("create"), "New session");
   spaces(action("edit"), "Edit session");
+  spaces(action("rename"), "Rename session");
   spaces(action("close"), "Review closing this session");
 
   const pane = group("Panes", here("pane"));
@@ -295,9 +301,10 @@ export function guide(
   pane(action("close"), "Close pane");
 
   const agents = group("Agents", here("agents"));
-  agents(keys("tab", "shift-tab"), "Toggle / expand helpers");
+  agents(action("fold", "expand"), "Toggle / expand helpers");
   agents(pick, "Focus agent or peek at a helper");
   agents(action("create"), "Start agent");
+  agents(action("rename"), "Rename agent");
   agents(action("close"), "Review and close agent");
 
   const tabs = group("Tabs", here("tab"));

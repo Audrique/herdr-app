@@ -904,6 +904,25 @@ PY
   shot personal-guide
   key Escape
   closed
+  # The client overlay is read live. Exercise the real key events, guide
+  # and selection, while the independent personal layer remains in place.
+  local bindings="$HERDR_APP_HOME/keybindings.json"
+  printf '%s\n' '{"actions":{"guide":["Q"],"visual":["w"]},"review":{"browse-files":["b"],"next-file":["."]}}' >"$bindings"
+  await shared_state '.whistle.shortcutLabel == "Q" and (.whistle.navigation | .files == "b" and .next == "." and .visual == "w" and .move == "z/k")'
+  key question shift+q
+  opened help
+  shot client-guide
+  key shift+q
+  closed
+  key b
+  await shared_state '."nix-whistle.pr-view".page == "browse"'
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  printf '%s\n' '{"actions":{"close":["c"]}}' >"$bindings"
+  await shared_state '."whistle.config".problems | any(.source == "keybindings.json")'
+  await shared_state '.whistle.shortcutLabel == "Q"'
+  printf '%s\n' '{}' >"$bindings"
+  await shared_state '.whistle.shortcutLabel == "?" and .whistle.navigation.files == ""'
   printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
   await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
   key Escape

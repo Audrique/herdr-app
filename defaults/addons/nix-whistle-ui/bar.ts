@@ -79,8 +79,8 @@ export function renderBar(vm: Bar, t: Theme, onSize: (size: Size) => void, compa
             .hover((el) => el.bg(t.hover).text_color(t.foreground))
             .font_semibold()
             .text_color(ink ?? t.accent)
-            .tooltip("Show Whistle shortcuts · ?")
-            .child(compact ? "?" : "?  Shortcuts"),
+            .tooltip(`Show Whistle shortcuts · ${vm.shortcutLabel ?? "?"}`)
+            .child(compact ? (vm.shortcutLabel ?? "?") : `${vm.shortcutLabel ?? "?"}  Shortcuts`),
         ),
       )
       // Config problems: a short marker at the end; the settings list them.

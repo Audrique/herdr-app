@@ -47,7 +47,7 @@
 //          keysText: keys.json for diagnostics (null: no file, undefined: not read yet),
 //          folder: this copy's folder, copies: shared("whistle.copies") (inert.js),
 //          platform: "macos" | "linux" | "windows", herdr: Herdr's version,
-//          configFiles: { defaults: mappings.json, user: whistle.json } as texts (null: no
+//          configFiles: { defaults: mappings.json, user: whistle.json, bindings: keybindings.json } as texts (null: no
 //                         file, undefined: not read yet),
 //          commands: Herdr's commands [{ name, args }] | null (unknown: not checked),
 //          shared: keynav's shared state by key ("keynav", and each shown
@@ -121,7 +121,7 @@ import {
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
 import { availableUtilities } from "./utilities.js";
-import { capabilities, hasSelectedSessions, listStep, spaceDialog, STANDALONE, targetKeys } from "./capabilities.js";
+import { capabilities, hasSelectedSessions, listStep, spaceDialog, STANDALONE } from "./capabilities.js";
 import {
   compose,
   readFile,
@@ -144,7 +144,8 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
-import { guide, hasGuide, navigationKeys, spaceHeader } from "./guide.js";
+import { actionFor, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
+import { guide, guideKeys, navigationKeys, spaceHeader } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -172,7 +173,7 @@ export const start = (): Model => ({
   pane: null,
   holdUntil: 0,
   told: null,
-  files: { defaults: null, user: null },
+  files: { defaults: null, user: null, bindings: null },
   config: null,
   problems: [],
   conflicts: [],
@@ -419,6 +420,7 @@ function configured(model: Model, world: World) {
     tools.map(({ id }) => id),
     texts.defaults,
     texts.user,
+    texts.bindings,
     props,
     block.problems,
     axis,
@@ -432,7 +434,9 @@ function configured(model: Model, world: World) {
   const files = model.files ?? {};
   const defaults = readFile(files.defaults, texts.defaults),
     user = readFile(files.user, texts.user);
+  const bindings = readBindings(files.bindings, world.sticky ? texts.bindings : null, world.platform);
   const fileProblems = [];
+  if (bindings.broken) fileProblems.push({ source: KEYBINDINGS, detail: bindings.broken });
   const why = (read: ReturnType<typeof readFile>) => (read.missing ? "is missing" : read.broken);
   if ((defaults.missing || defaults.broken) && defaults.good)
     fileProblems.push({ source: DEFAULTS, detail: `${why(defaults)}; whistle runs on its last good version` });
@@ -477,8 +481,9 @@ function configured(model: Model, world: World) {
   const withEvents = events.reduce(raised, model);
   return {
     ...withEvents,
-    files: { defaults: defaults.good, user: userGood },
+    files: { defaults: defaults.good, user: userGood, bindings: bindings.good },
     config: {
+      bindings: bindings.good?.keys ?? defaultKeys,
       sig,
       map: composed.map,
       keys: composed.keys,
@@ -1147,7 +1152,8 @@ function menuAction(model: Model, world: World, target: Target, binding: Mapping
 }
 
 function openGuide(model: Model, world: World, field: Field | null) {
-  if (!model.config || !hasGuide(model, field, world)) return;
+  const keys = guideKeys(model, field, world);
+  if (!model.config || !keys.length) return;
   const groups = guide(
     { ...model, config: model.config },
     field,
@@ -1158,7 +1164,15 @@ function openGuide(model: Model, world: World, field: Field | null) {
     headerFor(model, field, world),
   );
   return held(model, world, [
-    { overlay: { kind: "dialog", mod: "help", width: 620, height: 560, props: { whistleGuide: groups } } },
+    {
+      overlay: {
+        kind: "dialog",
+        mod: "help",
+        width: 620,
+        height: 560,
+        props: { whistleGuide: groups, guideKeys: keys },
+      },
+    },
   ]);
 }
 
@@ -1166,7 +1180,9 @@ function openGuide(model: Model, world: World, field: Field | null) {
 function key(model: Model, world: World, name: string): Step {
   const ready = fieldsChecked(model, world) as Model & { config: Config };
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
-  if (name === "?") {
+  const { actions, review } = ready.config.bindings;
+  const action = actionFor(actions, name);
+  if (action === "guide" && guideKeys(ready, field, world).includes(name)) {
     const show = openGuide(ready, world, field);
     if (show) return show;
   }
@@ -1188,16 +1204,15 @@ function key(model: Model, world: World, name: string): Step {
     const { anchor, cursor, rows } = ready.visual;
     const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
     const available = !act && !ready.config.disabledActions.includes(name);
-    if (ready.config.own[name] === "cancel" || (available && (name === "V" || name === "v")))
-      return held(normal, world, []);
-    if (available && name === "space") {
+    if (ready.config.own[name] === "cancel" || (available && action === "visual")) return held(normal, world, []);
+    if (available && action === "skip") {
       const skipped = new Set(ready.visual.skipped);
       if (!skipped.delete(rows[cursor])) skipped.add(rows[cursor]);
       return held({ ...ready, visual: { ...ready.visual, skipped: [...skipped] } }, world, []);
     }
     if (act?.own === "up" || act?.own === "down")
       return extendSelection(ready, world, cursor + (act.own === "up" ? -1 : 1));
-    if (available && name === "x") {
+    if (available && action === "close") {
       if (!hasSelectedSessions(ready.visual)) return held(ready, world, []);
       if (anchor === cursor) return held(normal, world, [{ run: "space.close", args: { id: rows[anchor] } }]);
       return held(normal, world, [
@@ -1213,29 +1228,37 @@ function key(model: Model, world: World, name: string): Step {
   // An active utility can use a shipped default such as r (no divider
   // inside the panel). Keep personal mappings and explicit unbinds intact.
   if (world.sticky && field?.utility && !ready.sequence && (!act || act.run?.source === DEFAULTS)) {
-    const shortcuts = capabilities(targetKind(field)).shortcuts;
-    if (shortcuts && Object.hasOwn(shortcuts, name) && !ready.config.disabledActions.includes(name))
-      return toField(ready, world, field, shortcuts[name]);
+    const shortcut = capabilities(targetKind(field)).review && actionFor(review, name);
+    if (shortcut && !ready.config.disabledActions.includes(name)) return toField(ready, world, field, shortcut);
   }
   if (
     !act &&
     world.sticky &&
-    (name === "tab" || name === "shift-tab") &&
+    (action === "fold" || action === "expand") &&
     !ready.config.disabledActions.includes(name)
   ) {
     const target = managedTarget(field, world);
     if (target?.kind === "agents")
-      return perform(ready, world, field, capabilities(target)[name === "tab" ? "toggleFold" : "expand"]);
+      return perform(ready, world, field, capabilities(target)[action === "fold" ? "toggleFold" : "expand"]);
     if (target?.kind === "project" && target.id) {
       const folded = new Set(world.foldedProjects);
-      if (name === "shift-tab" || folded.has(target.id)) folded.delete(target.id);
+      if (action === "expand" || folded.has(target.id)) folded.delete(target.id);
       else folded.add(target.id);
       return held(ready, world, [{ setShared: "nix-whistle.folded-projects", value: [...folded] }]);
     }
   }
-  if (!act && world.sticky && Object.hasOwn(targetKeys, name) && !ready.config.disabledActions.includes(name)) {
-    const target = targetKeys[name] === "visual" ? managedTarget(field, world) : actionTarget(field, world);
-    if (target) return perform(ready, world, field, capabilities(target)[targetKeys[name]]);
+  if (
+    !act &&
+    world.sticky &&
+    action &&
+    action !== "guide" &&
+    action !== "skip" &&
+    action !== "fold" &&
+    action !== "expand" &&
+    !ready.config.disabledActions.includes(name)
+  ) {
+    const target = action === "visual" ? managedTarget(field, world) : actionTarget(field, world);
+    if (target) return perform(ready, world, field, capabilities(target)[action]);
   }
   let m: Model = act?.flash
     ? raised(ready, { kind: "key-unmapped", keys: [...(ready.sequence ?? []), name], text: act.flash })
@@ -1451,12 +1474,13 @@ export function state(model: Model, world: World): WhistleState {
   const f = mode === "whistle" ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
   const resize = mode === "whistle" && model.resize ? model.resize.kind : null;
   const header = headerFor(model, f, world);
+  const shortcut = mode === "whistle" && guideKeys(model, f, world)[0];
   return {
     v: 1,
     mode,
     enabled,
     ...(world.sticky ? { sticky: true } : {}),
-    ...(mode === "whistle" && hasGuide(model, f, world) ? { shortcuts: true } : {}),
+    ...(shortcut ? { shortcuts: true, shortcutLabel: keyLabel(shortcut) } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
     ...(header ? { spaceHint: header.hint } : {}),

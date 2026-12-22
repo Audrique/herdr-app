@@ -7,6 +7,7 @@ import { View, div } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
+import { keyLabel, keyName } from "./keynames.js";
 
 const GROUPS: [string, RegExp][] = [
   ["spaces", /^space\./],
@@ -95,6 +96,7 @@ function label(action: string) {
 
 export default class Help extends View {
   declare guide?: ShortcutGroup[];
+  declare guideKeys: string[];
   declare filter: string;
   declare input: InputState;
   declare at: number;
@@ -103,6 +105,7 @@ export default class Help extends View {
 
   init(_props: unknown, cx: AsyncContext) {
     this.guide = props()?.whistleGuide;
+    this.guideKeys = props()?.guideKeys ?? ["?"];
     this.filter = "";
     this.input = InputState.new({
       placeholder: this.guide ? "Press / or i to find a key, action or view" : "Type to filter…",
@@ -156,14 +159,7 @@ export default class Help extends View {
     const body = this.keys
       .bind(v_flex().id("help"), (key, cx, event) => {
         if (this.keys.typing) return;
-        if (
-          this.guide &&
-          event?.key_char === "?" &&
-          !event.is_held &&
-          !event.modifiers.control &&
-          !event.modifiers.alt &&
-          !event.modifiers.platform
-        ) {
+        if (this.guide && event && !event.is_held && this.guideKeys.includes(keyName(event))) {
           closeOverlay(props().overlay);
           cx.stop_propagation();
           return;
@@ -281,7 +277,7 @@ export default class Help extends View {
       label: this.keys.typing
         ? "Esc  Close"
         : this.guide
-          ? "j/k  Move · /  Filter · ? or Esc  Close"
+          ? `j/k  Move · /  Filter · ${keyLabel(this.guideKeys[0])} or Esc  Close`
           : "j/k  Move · i  Filter · Esc  Close",
     });
   }
