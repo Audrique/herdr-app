@@ -1217,8 +1217,9 @@ impl AppWindow {
         let k_time = mtime(&crate::keys::path());
         let client = crate::keys::source::read();
         if k_time.is_none() || k_time != self.watched.keys || client != self.watched.client_keys {
-            let document = crate::keys::source::prepare(client.as_ref());
-            let loaded = crate::keys::load(cx, document.as_ref());
+            let mut document = crate::keys::source::prepare(client.as_ref());
+            let loaded = crate::keys::load(cx, document.as_mut());
+            crate::keys::source::publish(document.as_ref());
             match loaded {
                 Ok(bindings) => {
                     crate::keys::install(bindings, cx);

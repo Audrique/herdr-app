@@ -320,7 +320,10 @@ take priority. Changing a terminal action replaces the shipped shortcuts
 for it. Desktop leaves your `keys.json` alone. With the default Whistle
 entry, Desktop tries **Ctrl+Shift+Space** if **Ctrl+Space** is taken.
 Native errors appear in `keys.error`. Desktop and Whistle validate their
-own sections independently and keep their last working shortcuts.
+own sections independently and keep their last working shortcuts. On Linux,
+if an active Desktop or terminal shortcut would block `movement.type`,
+both layers reject the edit. Check `keys.error` or Whistle settings for
+the conflict. A personal chord reserves its first stroke too.
 
 | Section | Actions |
 | --- | --- |
@@ -355,8 +358,9 @@ prs = ["q"]
 
 Keep at least one key for `movement.type` to get back to typing. If you
 choose a lowercase letter, holding Shift with Caps Lock on still counts as
-the uppercase shortcut. Pick a key that Desktop leaves free. Native
-shortcuts run before Whistle handles a key.
+the uppercase shortcut. Use different keys for entering Whistle and returning
+to typing. For example, with `desktop.whistle = ["ctrl-g"]`, keep `i` or
+choose another free key for `movement.type`. Native shortcuts run first.
 
 Use distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens

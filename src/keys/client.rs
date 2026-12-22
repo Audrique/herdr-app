@@ -9,6 +9,8 @@ pub(super) type Aliases = BTreeMap<String, Vec<String>>;
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub(super) struct Client {
+    #[cfg(target_os = "linux")]
+    movement: serde_json::Value,
     desktop: Aliases,
     terminal: Aliases,
     pub(super) dialog: Aliases,
@@ -149,6 +151,57 @@ impl Client {
         Ok(client)
     }
 
+    // Native shortcuts run before Whistle, even with Normal active on a
+    // terminal. Check the actual first strokes, including personal chords
+    // and the optional entry fallback. Never put a personal command in an error.
+    #[cfg(target_os = "linux")]
+    pub(super) fn typing_conflict(&self, native: &[(String, String, String)]) -> Option<String> {
+        let os = OperatingSystem::Linux;
+        let aliases: Vec<_> = match self.movement["type"].as_array() {
+            Some(keys) => keys.iter().filter_map(serde_json::Value::as_str).collect(),
+            None => vec!["i"],
+        };
+        let typing: Vec<_> = aliases
+            .into_iter()
+            .filter_map(|key| stroke(key, os).ok())
+            .collect();
+        for (section, keys, action) in native {
+            if !matches!(
+                section.as_str(),
+                "global" | "layout:main" | "terminal" | "mod:nix-whistle"
+            ) || matches!(
+                action.as_str(),
+                "terminal" | "nix-whistle.mode:type" | "nix-whistle.switch-mode"
+            ) {
+                continue;
+            }
+            let Some(first) = keys
+                .split_whitespace()
+                .next()
+                .and_then(|key| stroke(key, os).ok())
+            else {
+                continue;
+            };
+            if typing.iter().any(|key| same(key, &first)) {
+                let owner = DESKTOP
+                    .iter()
+                    .find(|(_, scope, command, _)| *scope == section && *command == action)
+                    .map(|(name, ..)| format!("desktop.{name}"))
+                    .or_else(|| {
+                        TERMINAL
+                            .iter()
+                            .find(|(_, command)| section == "terminal" && *command == action)
+                            .map(|(name, _)| format!("terminal.{name}"))
+                    })
+                    .unwrap_or_else(|| format!("A {section} shortcut from keys.json"));
+                return Some(format!(
+                    "{owner} would block movement.type. Choose different keys"
+                ));
+            }
+        }
+        None
+    }
+
     pub(super) fn apply(
         &self,
         mut sections: Sections,
@@ -260,6 +313,42 @@ mod tests {
                 .apply(super::super::defaults(), false, LINUX)
                 .contains_key("layout:main")
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn typing_conflicts_follow_actual_native_shortcuts_and_personal_chord_prefixes() {
+        let conflict = |client: &str, section: &str, key: &str, action: &str| {
+            Client::parse(Some(client), LINUX)
+                .unwrap()
+                .typing_conflict(&[(section.into(), key.into(), action.into())])
+        };
+        for (section, key, action, owner) in [
+            (
+                "layout:main",
+                "ctrl-g",
+                "nix-whistle.mode:whistle",
+                "desktop.whistle",
+            ),
+            ("mod:nix-whistle", "ctrl-g", "app.undo", "desktop.undo"),
+            ("terminal", "ctrl-g", "terminal.search", "terminal.search"),
+            ("global", "ctrl-g y", "send:private", "keys.json"),
+        ] {
+            let error = conflict(
+                r#"{"movement":{"type":["secondary-g","w"]}}"#,
+                section,
+                key,
+                action,
+            )
+            .unwrap();
+            assert!(error.contains(owner) && error.contains("movement.type"));
+            assert!(!error.contains("private"));
+        }
+        assert!(conflict("{}", "mod:nix-whistle", "i", "app.history").is_some());
+        assert!(conflict("{}", "terminal", "i", "terminal").is_none());
+        assert!(conflict("{}", "layout:other", "i", "app.undo").is_none());
+        assert!(conflict("{}", "global", "ctrl-g i", "app.help").is_none());
+        assert!(conflict(r#"{"movement":{"type":["w"]}}"#, "global", "i", "app.help").is_none());
     }
 
     #[cfg(not(target_os = "macos"))]
