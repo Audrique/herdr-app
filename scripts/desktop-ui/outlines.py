@@ -56,6 +56,11 @@ left = edges("01-type-left", type_color)
 right = edges("03-whistle-right", whistle_color)
 assert left and right and left[2] < right[0]
 assert left == edges("02-whistle-left", whistle_color)
+assert left == edges("pane-skipped", bytes.fromhex("c6a0f6"))
+assert edges("pane-skipped", whistle_color) is None
+assert left == edges("pane-visual", bytes.fromhex("c6a0f6"))
+assert right == edges("pane-visual", bytes.fromhex("9079b2"))
+assert edges("pane-visual", whistle_color) is None
 assert right == edges("type-right", type_color)
 assert right == edges("pane-resize", resize_color)
 assert right == edges("pane-normal-restored", whistle_color)

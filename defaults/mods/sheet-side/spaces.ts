@@ -26,7 +26,7 @@ import {
   props,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 import { groupSessions, loadProjects, projectHeader, STANDALONE } from "./projects.js";
 
 interface Row extends Session {
@@ -513,11 +513,9 @@ export class SpaceList {
     const cursor = visual?.rows[visual.cursor] ?? active?.id;
     const mark = fieldOutline(props()?.selectionField, project ?? cursor, visual && VISUAL_ACCENT);
     const outline = (el: Element, id: string | boolean | null, radius: number) => {
-      if (typeof id === "string" && selectedRowsById?.has(id))
-        el = el
-          .bg(VISUAL_BACKGROUND)
-          .child(div().absolute().left(0).top(3).bottom(3).w(3).rounded(2).bg(VISUAL_ACCENT));
-      return mark(el, id, radius);
+      const marked = typeof id === "string" && selectedRowsById?.has(id);
+      if (marked) el.bg(VISUAL_BACKGROUND);
+      return mark(el, id, radius, marked ? VISUAL_SECONDARY : undefined);
     };
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
     const draw = (r: Row, branch?: string | null) => {

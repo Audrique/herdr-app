@@ -1064,8 +1064,10 @@ Before the first session opens, the empty main area takes the same outline as a 
 On `main`, the selected terminal has a green outline in TYPE, matching Neovim's
 Catppuccin Macchiato Insert color. In Normal (WHISTLE), the blue outline follows
 the active field and its selection. Resize turns that outline amber, whether
-resizing panes or the sidebar. The status bar uses the same mode color across
-the full width of the work area.
+resizing panes or the sidebar. In Visual Line, a bright purple border follows
+the cursor and softer purple borders mark the rest of the selection. Skipping
+the item under the cursor removes its fill but leaves the cursor visible.
+The status bar uses the same mode color across the full width of the work area.
 
 In Panes, **h/l** move between side-by-side panes. Press **t** to outline the
 current tab, then **h/l** to move the outline between tabs. Press **p** from
@@ -1089,7 +1091,8 @@ To opt in a view, bundle [the field-outline helper](../defaults/shared/field-out
 with the mod and call `fieldOutline(fieldId, selectedItemKey)` once per render.
 Pass the layout block ID Whistle publishes as its `field`, and get the selected
 key from the view's own model. Decorate each candidate item using
-`outline(element, itemKey, cornerRadius)`; only the matching key paints. Supply
-that key to a folded header instead of its hidden item, never to both. The
+`outline(element, itemKey, cornerRadius)`; only the matching key paints by default.
+Pass a color as the fourth argument to outline other items in a range.
+Supply the selected key to a folded header or its hidden item, never both. The
 bundled views get their block IDs from the layout's `selectionField` prop; no
 registry or change to Whistle is needed for additional views.

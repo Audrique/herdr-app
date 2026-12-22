@@ -301,7 +301,8 @@ PY
   selection_painted() {
     shot "$1"
     magick "$evidence/$1.png" -crop 350x640+910+110 -depth 8 -format '%c' histogram:info: |
-      awk 'tolower($0) ~ /#494d64/ && $1+0 > 10000 { fill=1 } tolower($0) ~ /#c6a0f6/ && $1+0 > 100 { edge=1 } END { exit !(fill && edge) }'
+      awk '/#494D64/ { fill += $1 } /#C6A0F6/ { cursor += $1 } /#9079B2/ { marked += $1 }
+        END { exit !(fill > 10000 && cursor > 100 && marked > 100) }'
   }
   await selection_painted pr-selection
   key Escape
@@ -464,7 +465,9 @@ TOML
     shot visual-lines
     # The patch border, not just the mode bar below it, turns purple.
     magick "$evidence/visual-lines.png" -crop 350x25+910+715 -depth 8 -format '%c' histogram:info: |
-      grep -Ei '^ *[0-9]{3,}:.*#c6a0f6' >/dev/null
+      grep -Ei '^ *[0-9]{3,}:.*#c6a0f6' >/dev/null || return 1
+    magick "$evidence/visual-lines.png" -crop 350x550+910+160 -depth 8 -format '%c' histogram:info: |
+      grep -Ei '^ *[0-9]{3,}:.*#9079b2' >/dev/null
   }
   await visual_painted
   # Opening the mode-bar guide should leave the selected lines intact.

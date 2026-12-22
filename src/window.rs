@@ -7322,26 +7322,38 @@ impl AppWindow {
         out
     }
 
-    fn selection_outline_color<'a>(
+    fn selection_outline<'a>(
         &self,
         block: &str,
         outline: &'a crate::layout::SelectionOutline,
-    ) -> Option<&'a str> {
+        tab: Option<&Tab>,
+    ) -> Option<pane_size::Outline<'a>> {
         // The outline describes selection, even under a modal. Whistle can
         // change its published mode when the keyboard leaves its anchor.
         // TYPE in a utility belongs to its editor, not to the underlying pane.
         // A saved publication can outlive its mod. Only use it when the layout
-        // has a live anchor. The active tab, not Whistle, chooses the pane.
+        // has a live anchor. A visual range must belong to the active tab.
         let has_anchor = outline.whistle_anchor.as_deref().is_some_and(|id| {
             self.mod_block_shown(id) && self.copies.get(id).is_some_and(|copy| copy.root.is_some())
         });
         if has_anchor
-            && let Some(state) = mods::shared("whistle")
+            && let Some(mut state) = mods::shared("whistle")
             && state["v"].as_u64() == Some(1)
             && (state["mode"].as_str() == Some("whistle") || state["utilityInput"].is_string())
             && state["enabled"].as_bool() == Some(true)
             && state["inert"].is_null()
         {
+            if state["onTerminal"].as_bool() != Some(true) || state["field"].as_str() != Some(block)
+            {
+                return None;
+            }
+            if let Some(tab) = tab
+                && state["visual"]["kind"] == "pane"
+                && state["visual"]["tab"] == tab.id
+                && state["paneOutlines"].is_object()
+            {
+                return Some(pane_size::Outline::Panes(state["paneOutlines"].take()));
+            }
             let color = if state["resize"].as_str() == Some("pane") {
                 outline
                     .resize_color
@@ -7350,11 +7362,9 @@ impl AppWindow {
             } else {
                 outline.whistle_color.as_str()
             };
-            return (state["onTerminal"].as_bool() == Some(true)
-                && state["field"].as_str() == Some(block))
-            .then_some(color);
+            return Some(pane_size::Outline::Single(color));
         }
-        Some(outline.type_color.as_str())
+        Some(pane_size::Outline::Single(&outline.type_color))
     }
 
     fn pane_style(&self) -> Option<&PaneFrame> {
@@ -7858,16 +7868,12 @@ impl AppWindow {
                         let style = self.pane_style();
                         let frame =
                             style.and_then(|style| pane_size::TabFrame::for_tab(style, tab));
-                        let selected = frame
+                        let outline = frame
                             .and_then(pane_size::TabFrame::selection_outline)
-                            .and_then(|_| tab.focused_pane());
+                            .and_then(|style| self.selection_outline(&n.id, style, Some(tab)));
+                        let selected = outline.as_ref().and_then(|_| tab.focused_pane());
                         let frame = frame.map(|frame| {
-                            let selection = selected.as_deref().and_then(|id| {
-                                let outline = frame.selection_outline()?;
-                                let color = self.selection_outline_color(&n.id, outline)?;
-                                Some((id, color))
-                            });
-                            frame.with_selection(selection)
+                            frame.with_selection(selected.as_deref().zip(outline.as_ref()))
                         });
                         let tab_scope = match (pane.as_ref(), style) {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => {
@@ -7906,10 +7912,14 @@ impl AppWindow {
                         // Before the first session there is no tab frame to paint the selection.
                         let selection = pane.as_ref().and_then(|style| {
                             let line = style.border.as_ref().filter(|l| l.width > 0.)?;
-                            let color = self.selection_outline_color(
+                            let pane_size::Outline::Single(color) = self.selection_outline(
                                 &n.id,
                                 style.selection_outline.as_ref()?,
-                            )?;
+                                None,
+                            )?
+                            else {
+                                return None;
+                            };
                             Some((line.width, color))
                         });
                         let surface = c("surface");

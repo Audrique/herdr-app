@@ -143,7 +143,7 @@ import {
   trackedBy,
 } from "./review.js";
 import { recipient, sendNotes, type Recipient } from "./delivery.js";
-import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 
 function visible(node: LayoutNode | undefined): boolean {
   if (!node || node.hidden) return false;
@@ -1970,16 +1970,17 @@ export default class PullRequests extends View {
     const paint = (index: number) => {
       const item = rows[index];
       const selected = index === active;
+      const included = !!marked && marked.has(rowId(item));
       const line = v_flex()
         .rounded(7)
         .px(10)
         .py(7)
         .gap(4)
         .when(selected && !range, (el) => el.bg(t.selected))
-        .when(!!marked && marked.has(rowId(item)), (el) => el.bg(VISUAL_BACKGROUND))
+        .when(included, (el) => el.bg(VISUAL_BACKGROUND))
         .when(!!item.action && !range, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
       if (sizes) line.h(sizes[index] - 3).justify_center();
-      const card = mark(paintRow(line, item, t, !!sizes), selected, 6);
+      const card = mark(paintRow(line, item, t, !!sizes), selected, 6, included ? VISUAL_SECONDARY : undefined);
       return sizes ? card : div().pb(3).child(card);
     };
     const id = sizes ? "pr-cards" : "pr-activity";
@@ -2040,6 +2041,7 @@ export default class PullRequests extends View {
     }
     // Short lists use natural-height rows, not the virtual card renderer.
     const range = page.kind === "list" && page.range;
+    const included = !!range && selectedRows(range).includes(rowId(item));
     const line = paintRow(
       v_flex()
         .id(`pr-${item.id ?? index}`)
@@ -2049,7 +2051,7 @@ export default class PullRequests extends View {
         .py(7)
         .gap(4)
         .when(selected && !range, (el) => el.bg(t.selected))
-        .when(!!range && selectedRows(range).includes(rowId(item)), (el) => el.bg(VISUAL_BACKGROUND))
+        .when(included, (el) => el.bg(VISUAL_BACKGROUND))
         .when(!!item.action && !range, (el) =>
           el
             .cursor_pointer()
@@ -2060,7 +2062,8 @@ export default class PullRequests extends View {
       t,
       pinned,
     );
-    if (range && selected) return fieldOutline("prs", true, VISUAL_ACCENT)(line, true, 6);
+    if (range && (selected || included))
+      return fieldOutline("prs", true, VISUAL_ACCENT)(line, selected, 6, VISUAL_SECONDARY);
     return this.nav.mark(line, selected);
   }
 
@@ -2427,6 +2430,7 @@ export default class PullRequests extends View {
     const selected = !preview && this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
     const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
     const cursorColor = selection ? VISUAL_ACCENT : t.accent;
+    const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);
     const notes = new Set(
       this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
         anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
@@ -2470,7 +2474,7 @@ export default class PullRequests extends View {
             .border_l(3)
             .border_color(current ? t.accent : (color ?? t.canvas))
             .when(current && !color, (el) => el.bg(`${t.accent}26`));
-          if (highlighted) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
+          if (highlighted) line.bg(VISUAL_BACKGROUND).border_color(current ? VISUAL_ACCENT : VISUAL_SECONDARY);
           if (!anchor) {
             const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
             return line
@@ -2500,7 +2504,7 @@ export default class PullRequests extends View {
                 .child(value.replaceAll("\t", "    ")),
             );
           }
-          return line
+          line
             .child(gutter(oldLine, current ? cursorColor : color))
             .child(gutter(newLine, current ? cursorColor : color))
             .child(
@@ -2514,12 +2518,12 @@ export default class PullRequests extends View {
             .when(notes.has(`LEFT:${oldLine}`) || notes.has(`RIGHT:${newLine}`), (el) =>
               el.child(div().flex_none().text_size(10).text_color(VISUAL_ACCENT).child("Draft")),
             );
+          return highlighted && !preview ? mark(line, current, 0, VISUAL_SECONDARY) : line;
         }),
     )
       .size_full()
       .track_scroll(this.lines)
       .on_item_click((id, cx) => this.pick(page, Number(id), cx));
-    const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);
     return mark(
       v_flex()
         .id("pr-patch")

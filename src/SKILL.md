@@ -262,9 +262,11 @@ those files or the generated guide. The app rewrites them on start.
   reaches the terminal program in TYPE.
 - On an agent or helper, `v` or Shift+V then `j/k` selects visible agents.
   In Tabs, use `v` then `h/l`. In Panes, `v` then `h/l` or `k/j` selects
-  visible splits in the current tab. Space skips or restores a row, `x` opens
-  one review and Esc cancels. Closing all tabs closes the session; agent
-  closes include descendants even in other tabs.
+  visible splits in the current tab. In Visual Line the bright purple border
+  follows the cursor, not terminal focus; other selected items have softer
+  borders. Space skips or restores a row, `x` opens one review and Esc
+  cancels. Closing all tabs closes the session; agent closes include
+  descendants even in other tabs.
 - In Spaces, v or Shift+V starts Visual Line. Use `j/k` or `gg` / `G` to
   extend the selection without changing the active terminal. From an
   expanded header, selection stays in that Space. Press ? on the header

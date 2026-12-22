@@ -17,11 +17,16 @@ pub(super) fn padding(n: &Node) -> (f32, f32) {
     n.padding.map_or((0.0, 0.0), |p| p.axes())
 }
 
+pub(super) enum Outline<'a> {
+    Single(&'a str),
+    Panes(Value),
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct TabFrame<'a> {
     pub(super) style: &'a PaneFrame,
     show_focus: bool,
-    selected_outline: Option<(&'a str, &'a str)>,
+    selected_outline: Option<(&'a str, &'a Outline<'a>)>,
 }
 
 impl<'a> TabFrame<'a> {
@@ -38,7 +43,7 @@ impl<'a> TabFrame<'a> {
         })
     }
 
-    pub(super) fn with_selection(mut self, selection: Option<(&'a str, &'a str)>) -> Self {
+    pub(super) fn with_selection(mut self, selection: Option<(&'a str, &'a Outline<'a>)>) -> Self {
         self.selected_outline = selection;
         self
     }
@@ -49,18 +54,25 @@ impl<'a> TabFrame<'a> {
     }
 
     pub(super) fn pane_border(self, pane: &Node, focused: bool) -> Option<Cow<'a, Line>> {
-        if pane.terminal().is_some() && self.selection_outline().is_some() {
-            let resting = self.style.border.as_ref()?;
-            // Focus and mode can only recolor the resting border, never resize it.
-            return Some(match self.selected_outline {
-                Some((id, color)) if id == pane.id => Cow::Owned(Line {
-                    width: resting.width,
-                    color: color.into(),
-                }),
-                _ => Cow::Borrowed(resting),
-            });
-        }
-        self.border(focused).map(Cow::Borrowed)
+        // Focus and mode can only recolor the resting border, never resize it.
+        let terminal = pane.terminal().is_some() && self.selection_outline().is_some();
+        let resting = if terminal {
+            self.style.border.as_ref()
+        } else {
+            self.border(focused)
+        }?;
+        let color = match self.selected_outline {
+            Some((_, Outline::Panes(colors))) => colors.get(&pane.id).and_then(Value::as_str),
+            Some((id, Outline::Single(color))) if terminal && id == pane.id => Some(*color),
+            _ => None,
+        };
+        Some(match color {
+            Some(color) => Cow::Owned(Line {
+                width: resting.width,
+                color: color.into(),
+            }),
+            None => Cow::Borrowed(resting),
+        })
     }
 
     fn border(self, focused: bool) -> Option<&'a Line> {

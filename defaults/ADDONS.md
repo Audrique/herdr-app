@@ -34,6 +34,9 @@ through native confirmation. Exercise direct keys, menus, invalidated rows
 and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
 
 Use [Visual Line](shared/visual-lines.ts) to mark inclusive row ranges.
+Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items
+use `VISUAL_SECONDARY`. Whistle publishes `paneOutlines` with the selection
+so native pane frames can use the same colors without moving terminal focus.
 Pin the IDs of changing lists and cancel if a refresh would retarget the
 selection. Declare the range kind and motion axis in [capabilities](addons/nix-whistle/capabilities.ts).
 The PR utility owns its own cards and diff lines. Publish only the selected

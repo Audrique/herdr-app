@@ -88,8 +88,10 @@ export function fieldOutline(field: string | undefined, selected: string | boole
 
   const color = accent ?? (state.resize === "sidebar" ? (style.resize ?? style.whistle) : style.whistle);
   // Paint inside the resting bounds; a border on the item would change its layout.
-  return (el: Element, item: string | boolean | null, radius: number) =>
-    item === selected
-      ? el.relative().child(div().absolute().inset_0().rounded(radius).border(width!).border_color(color))
+  return (el: Element, item: string | boolean | null, radius: number, secondary?: Color) => {
+    const stroke = item === selected ? color : secondary;
+    return stroke
+      ? el.relative().child(div().absolute().inset_0().rounded(radius).border(width!).border_color(stroke))
       : el;
+  };
 }

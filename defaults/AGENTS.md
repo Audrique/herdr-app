@@ -82,6 +82,8 @@ Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
 In Agents, Tabs, Panes, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
+A bright purple border follows the cursor. Other selected items have softer
+purple borders. Skipping the item under the cursor removes its selection fill.
 On an agent or helper, extend with `j/k`; in Tabs use `h/l`. In Panes,
 either pair steps through visible splits in the active tab. `gg` / `G`
 reach the ends. Space skips/restores an item; `x` reviews the batch without

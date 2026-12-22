@@ -4,7 +4,7 @@ import type { Program } from "herdr";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, shared } from "herdr";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function icon(p: Program, size: number, color: Color) {
   if (!p?.icon) return null;
@@ -96,7 +96,6 @@ export default class Pane extends View {
       .items_center()
       .when(!background, (el) => el.bg(t.background))
       .when(!!marked, (el) => el.bg(VISUAL_BACKGROUND))
-      .when(visual?.rows[visual.cursor] === pane, (el) => el.border_2().border_color(VISUAL_ACCENT))
       .text_size(12.5)
       .on_hover((hovered, cx) => {
         this.hovered = hovered;

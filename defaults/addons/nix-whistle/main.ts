@@ -15,7 +15,8 @@
 // shared keys (docs/contracts/) and clients such as whistle-ui show them.
 
 import type { Context, AsyncContext, KeyEvent, FocusHandle } from "gpui-kit";
-import type { LayoutNode } from "../../frontend.js";
+import type { LayoutNode, WhistleState } from "../../frontend.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "./visual-lines.js";
 import type { Effect, Input, Model, Commands, World, Keynav } from "../../types/whistle.js";
 import { View } from "gpui-kit";
 import {
@@ -218,8 +219,17 @@ export default class Whistle extends View {
       }
     } else if ("focusAnchor" in e) {
       if (!this.sticky) this.handle.focus();
-    } else if ("setShared" in e) setShared(e.setShared, e.value);
-    else if ("overlay" in e) herdr.openOverlay(e.overlay);
+    } else if ("setShared" in e) {
+      // Native pane frames paint the same range as the headers. The cursor
+      // stays visible even when Space excludes it from the close selection.
+      const state = e.setShared === STATE ? (e.value as WhistleState) : undefined;
+      const visual = state?.visual;
+      if (visual?.kind === "pane") {
+        const paneOutlines = Object.fromEntries(selectedRows(visual).map((id) => [id, VISUAL_SECONDARY]));
+        paneOutlines[visual.rows[visual.cursor]] = VISUAL_ACCENT;
+        setShared(STATE, { ...state, paneOutlines });
+      } else setShared(e.setShared, e.value);
+    } else if ("overlay" in e) herdr.openOverlay(e.overlay);
     else if ("write" in e && e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok: boolean, error: string | null) =>
