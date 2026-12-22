@@ -1,7 +1,8 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode, Shared } from "../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
-import type { MergeOptions, PullAction } from "./actions.js";
+import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "./actions.js";
+import type { VisualSelection } from "./visual-lines.js";
 
 type Visit = NonNullable<ReturnType<typeof context>>;
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
@@ -34,7 +35,9 @@ interface PageState {
 }
 type NewPage = PageState &
   (
-    | { kind: "ready" | "list" }
+    | { kind: "ready" }
+    | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Detail[] } }
+    | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done?: number; result?: string }
     | { kind: "link" }
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
@@ -101,7 +104,15 @@ import {
   window,
 } from "herdr";
 import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
-import { mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
+import {
+  mergeLayers,
+  mergeMethods,
+  mergeOptions,
+  methodsFor,
+  planBatch,
+  publishAction,
+  publishBatch,
+} from "./actions.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { cardSizes, cardStep } from "./card-list.js";
@@ -132,7 +143,7 @@ import {
   trackedBy,
 } from "./review.js";
 import { recipient, sendNotes, type Recipient } from "./delivery.js";
-import { visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function visible(node: LayoutNode | undefined): boolean {
   if (!node || node.hidden) return false;
@@ -406,7 +417,7 @@ export default class PullRequests extends View {
       return;
     }
     if (page.kind === "ready") return this.refresh(cx);
-    if (page.kind !== "list" || page.loading || page.refreshing || page.error || !this.review) return;
+    if (page.kind !== "list" || page.range || page.loading || page.refreshing || page.error || !this.review) return;
     const working = visit.space.status === "working";
     const finished = page.working && !working;
     page.working = working;
@@ -807,6 +818,7 @@ export default class PullRequests extends View {
     if (page && !this.current(page)) return;
     if (page?.posting || (page?.kind === "edit" && page.error)) return;
     if (this.typing) this.leaveInput(cx);
+    if (page?.kind === "batch" && page.result) return this.refresh(cx, false, page.result);
     if (page?.parent) this.show(previousPage(page)!, cx);
     else this.nav.back();
   }
@@ -1043,6 +1055,142 @@ export default class PullRequests extends View {
       page.error = String(error);
       cx.notify();
     }
+  }
+
+  // Recheck on paint and on delivery: a late report can change the list
+  // before the next frame, even when automatic refresh is paused.
+  rangeCards(page: PageOf<"list">, rows: PullRow[]) {
+    const cards = rows.flatMap((row) => (row.pr?.state === "OPEN" ? [row.pr] : []));
+    const pinned = page.range?.cards;
+    if (pinned && (cards.length !== pinned.length || cards.some((pr, i) => pr !== pinned[i]))) {
+      page.range = undefined;
+      page.note = "PR list changed. Select again.";
+      page.warning = true;
+      return;
+    }
+    return cards;
+  }
+
+  selectPulls(page: PageOf<"list">, key: string, cx: Context) {
+    if (page.loading || page.error || !page.selection.listIds) return;
+    const rows = this.listRows();
+    const cards = this.rangeCards(page, rows);
+    if (!cards) return cx.notify();
+    const ids = cards.map((pr) => `pr:${pr.number}`);
+    const range = page.range;
+    if (!range) {
+      if (key !== "visual" || !cards.length || rows.some((row, i) => rowId(row) !== page.selection.listIds![i])) return;
+      const at = page.selection.chosen(rows, page.at);
+      if (!at) return;
+      // Starting on a group heading makes v G useful from the top of the list.
+      const start = at.heading ? rows.slice(page.at + 1).find((row) => row.pr?.state === "OPEN") : at;
+      const anchor = start ? ids.indexOf(rowId(start)) : -1;
+      if (anchor < 0) return;
+      page.range = { kind: "pull", rows: ids, cards, anchor, cursor: anchor };
+    } else if (["visual", "cancel", "back"].includes(key)) {
+      page.range = undefined;
+    } else if (key === "skip") {
+      const skip = new Set(range.skipped);
+      const id = ids[range.cursor];
+      if (!skip.delete(id)) skip.add(id);
+      range.skipped = [...skip];
+    } else if (key === "merge-options" || key === "close-selection") {
+      const selected = new Set(selectedRows(range));
+      if (!selected.size) return;
+      const pulls = cards.filter((_, i) => selected.has(ids[i]));
+      page.range = undefined;
+      const merge = key === "merge-options";
+      return this.load(
+        {
+          kind: "batch",
+          title: merge ? "Merge selected PRs" : "Close PRs on GitHub?",
+          parent: page,
+          method: merge ? undefined : "close",
+        },
+        cx,
+        async (api) => ({ plan: await planBatch(api!, pulls, merge) }),
+      );
+    } else {
+      range.cursor = listIndex(range.cursor, key, ids.length);
+    }
+    if (page.range) {
+      page.at = page.selection.listIds.indexOf(ids[page.range.cursor]);
+      this.reveal = true;
+    }
+    cx.notify();
+  }
+
+  batchRows(page: PageOf<"batch">): PullRow[] {
+    const { plan, method, result } = page;
+    if (!plan) return [];
+    const close = method === "close";
+    const count = plan.pulls.length;
+    const label = `${close ? "Close" : "Merge"} ${count} PR${count === 1 ? "" : "s"}`;
+    const items = plan.pulls.map((pr, i) =>
+      prose(
+        `${result ? (i < page.done! ? "✓ " : i === page.done ? "Check GitHub · " : "Not attempted · ") : ""}#${pr.number} ${pr.title}\n${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName} (${pr.baseRefOid.slice(0, 7)})`,
+      ),
+    );
+    if (result) return [row("Refresh pull requests", (cx) => this.back(cx)), ...items];
+    return [
+      row("Cancel", (cx) => this.back(cx)),
+      ...(close ? [prose("Close on GitHub without merging. Local drafts stay here.")] : []),
+      prose("In list order. Stops at the first problem; completed actions cannot be undone here."),
+      ...items,
+      ...(method
+        ? [row(label, (cx) => this.submitBatch(page, cx), close ? "On GitHub" : mergeMethods[method])]
+        : plan.methods
+            .filter((choice) => choice !== "close")
+            .map((choice) =>
+              row(`${mergeMethods[choice]}…`, (cx) =>
+                this.show({ kind: "batch", parent: page, plan, method: choice, title: `${label}?` }, cx),
+              ),
+            )),
+    ];
+  }
+
+  submitBatch(page: PageOf<"batch">, cx: Context) {
+    if (!this.current(page) || !page.plan || !page.method || page.posting || page.result) return;
+    const { plan, method } = page;
+    const keys = plan.pulls.map((pr) => `pull:${this.review!.repo.toLowerCase()}:${pr.number}`);
+    if (plan.options) keys.push(`settings:${plan.options.policy.id}`);
+    if (keys.some((key) => this.sending.has(key))) return;
+    for (const key of keys) this.sending.add(key);
+    page.posting = true;
+    page.done = 0;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const count = plan.pulls.length;
+      const verb = method === "close" ? "Closed" : "Merged";
+      try {
+        await publishBatch(
+          this.client(page),
+          plan,
+          method,
+          (index) => {
+            page.done = index;
+            page.note = `${method === "close" ? "Closing" : "Merging"} #${plan.pulls[index].number} · ${index + 1} / ${count}`;
+            cx.notify();
+          },
+          (ms) => cx.sleep(ms),
+        );
+        page.done = count;
+        page.result = `${verb} ${count} of ${count} PRs.`;
+      } catch (error) {
+        page.warning = true;
+        page.result = `${verb} ${page.done} of ${count}. Stopped at #${plan.pulls[page.done!].number}. ${error} Check GitHub before retrying.`;
+      } finally {
+        this.invalidateReads();
+        for (const key of keys) this.sending.delete(key);
+        page.title = "Batch result";
+        page.note = page.result;
+        page.posting = false;
+        page.at = 0;
+        page.selection.resetList();
+        this.reveal = true;
+        cx.notify();
+      }
+    });
   }
 
   confirmAction(operation: PullAction, cx: Context) {
@@ -1517,6 +1665,8 @@ export default class PullRequests extends View {
         return [];
       case "list":
         return this.listRows();
+      case "batch":
+        return this.batchRows(page);
       case "detail":
         return this.detailRows(page);
       case "stack":
@@ -1656,6 +1806,7 @@ export default class PullRequests extends View {
 
   pick(page: Page, index: number, cx: Context, clickedId?: string) {
     if (!this.current(page) || page.posting || page.loading) return;
+    if (page.kind === "list" && page.range) return;
     if (page.kind !== "diff" && !page.selection.listIds) return;
     const rows = this.rows(page);
     // A report can insert a row and a draft can disappear. Resolve
@@ -1701,6 +1852,14 @@ export default class PullRequests extends View {
   navigate(key: string, cx: Context) {
     const page = this.page;
     if (this.typing || page?.posting) return;
+    if (key === "close-list") {
+      if (page?.kind !== "list" || !this.current(page)) return;
+      if (!page.range) return this.nav.close();
+      key = "close-selection";
+    }
+    if (page?.kind === "list" && this.current(page) && (key === "visual" || page.range))
+      return this.selectPulls(page, key, cx);
+    if (key === "skip" || key === "close-selection") return;
     if (key === "merge-options") {
       if ((page?.kind !== "detail" && page?.kind !== "stack") || !this.current(page)) return;
       const index = page.selection.listIds?.indexOf(key) ?? -1;
@@ -1805,7 +1964,9 @@ export default class PullRequests extends View {
 
   lazyList(page: Page, rows: PullRow[], t: Theme, active: number, pinned: number) {
     const { cardSizes: sizes } = page;
-    const mark = fieldOutline("prs", true);
+    const range = page.kind === "list" && page.range;
+    const marked = range && new Set(selectedRows(range));
+    const mark = fieldOutline("prs", true, range ? VISUAL_ACCENT : undefined);
     const paint = (index: number) => {
       const item = rows[index];
       const selected = index === active;
@@ -1814,8 +1975,9 @@ export default class PullRequests extends View {
         .px(10)
         .py(7)
         .gap(4)
-        .when(selected, (el) => el.bg(t.selected))
-        .when(!!item.action, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
+        .when(selected && !range, (el) => el.bg(t.selected))
+        .when(!!marked && marked.has(rowId(item)), (el) => el.bg(VISUAL_BACKGROUND))
+        .when(!!item.action && !range, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
       if (sizes) line.h(sizes[index] - 3).justify_center();
       const card = mark(paintRow(line, item, t, !!sizes), selected, 6);
       return sizes ? card : div().pb(3).child(card);
@@ -1876,6 +2038,8 @@ export default class PullRequests extends View {
           ),
         );
     }
+    // Short lists use natural-height rows, not the virtual card renderer.
+    const range = page.kind === "list" && page.range;
     const line = paintRow(
       v_flex()
         .id(`pr-${item.id ?? index}`)
@@ -1884,8 +2048,9 @@ export default class PullRequests extends View {
         .px(10)
         .py(7)
         .gap(4)
-        .when(selected, (el) => el.bg(t.selected))
-        .when(!!item.action, (el) =>
+        .when(selected && !range, (el) => el.bg(t.selected))
+        .when(!!range && selectedRows(range).includes(rowId(item)), (el) => el.bg(VISUAL_BACKGROUND))
+        .when(!!item.action && !range, (el) =>
           el
             .cursor_pointer()
             .hover((s) => s.bg(t.hover))
@@ -1895,6 +2060,7 @@ export default class PullRequests extends View {
       t,
       pinned,
     );
+    if (range && selected) return fieldOutline("prs", true, VISUAL_ACCENT)(line, true, 6);
     return this.nav.mark(line, selected);
   }
 
@@ -1905,7 +2071,7 @@ export default class PullRequests extends View {
     page.cardSizes = page.kind === "list" || page.kind === "stack" || files ? cardSizes(rows) : undefined;
     // Checks, comments and reviews wrap to different heights. Let GPUI
     // measure only the visible rows and the small band beside them.
-    const activity = rows.length >= 24 && ["detail", "conversation", "review", "deliver"].includes(page.kind);
+    const activity = rows.length >= 24 && ["detail", "conversation", "review", "deliver", "batch"].includes(page.kind);
     if (page.cardSizes || activity) {
       // A lazy row can only receive one click action. Keep the two tab
       // targets and title above the scrolling rows.
@@ -2260,6 +2426,7 @@ export default class PullRequests extends View {
     const mono = settings().font_family ?? "JetBrains Mono";
     const selected = !preview && this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
     const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
+    const cursorColor = selection ? VISUAL_ACCENT : t.accent;
     const notes = new Set(
       this.review!.drafts(page.pr.number).flatMap(({ anchor }) =>
         anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
@@ -2291,6 +2458,7 @@ export default class PullRequests extends View {
           const { text, anchor, threads, oldLine, newLine, emphasis } = r;
           const sign = anchor ? text[0] : "";
           const color = sign === "+" ? t.ansi2 : sign === "-" ? t.ansi1 : null;
+          const highlighted = anchor && selection?.includes(index);
           const line = h_flex()
             .h(height)
             .px(5)
@@ -2302,7 +2470,7 @@ export default class PullRequests extends View {
             .border_l(3)
             .border_color(current ? t.accent : (color ?? t.canvas))
             .when(current && !color, (el) => el.bg(`${t.accent}26`));
-          if (anchor && selection?.includes(index)) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
+          if (highlighted) line.bg(VISUAL_BACKGROUND).border_color(VISUAL_ACCENT);
           if (!anchor) {
             const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
             return line
@@ -2328,13 +2496,13 @@ export default class PullRequests extends View {
             code.child(
               div()
                 .flex_none()
-                .when(part === 1, (el) => el.bg(`${color!}55`))
+                .when(part === 1 && !highlighted, (el) => el.bg(`${color!}55`))
                 .child(value.replaceAll("\t", "    ")),
             );
           }
           return line
-            .child(gutter(oldLine, current ? t.accent : color))
-            .child(gutter(newLine, current ? t.accent : color))
+            .child(gutter(oldLine, current ? cursorColor : color))
+            .child(gutter(newLine, current ? cursorColor : color))
             .child(
               div()
                 .flex_none()
@@ -2351,7 +2519,8 @@ export default class PullRequests extends View {
       .size_full()
       .track_scroll(this.lines)
       .on_item_click((id, cx) => this.pick(page, Number(id), cx));
-    return this.nav.mark(
+    const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);
+    return mark(
       v_flex()
         .id("pr-patch")
         .flex_1()
@@ -2399,6 +2568,7 @@ export default class PullRequests extends View {
           );
         }),
       selected >= 0,
+      6,
     );
   }
 
@@ -2439,6 +2609,13 @@ export default class PullRequests extends View {
       if (action === "extend-stack" || action === "create-stack")
         return { page: "stack", lines: 0, action: action === "extend-stack" ? "extend" : "create" };
     }
+    if (page.kind === "list" && page.range) return { page: "list", lines: 0, pulls: selectedRows(page.range).length };
+    if (page.kind === "batch" && page.plan)
+      return {
+        page: "batch",
+        lines: 0,
+        action: page.result ? "result" : page.posting ? "progress" : page.method ? "confirm" : "methods",
+      };
     if (page.kind !== "diff") return { page: page.kind, lines: 0 };
     if (page.browsing !== undefined)
       return fileBatches(page.pr.changedFiles) > 1
@@ -2461,12 +2638,14 @@ export default class PullRequests extends View {
     if (visit?.key !== this.visit?.key) this.reset(visit);
     const t = theme(),
       page = this.page;
+    if (page?.kind === "list" && !this.nav.inside) page.range = undefined;
     if (page?.kind === "diff" && !this.nav.inside) {
       page.visual = undefined;
       page.browsing = undefined;
     }
     const rows = page ? this.rows(page) : [];
     const sessionColor = this.sessionColor();
+    if (page?.kind === "list" && page.range) this.rangeCards(page, rows);
     const whistle = shared("whistle");
     const keys = whistle?.field === "prs" ? whistle.navigation : undefined;
     if (this.nav.enabled) {
@@ -2475,6 +2654,7 @@ export default class PullRequests extends View {
       if (
         view?.page !== previous?.page ||
         view?.lines !== previous?.lines ||
+        view?.pulls !== previous?.pulls ||
         view?.action !== previous?.action ||
         view?.row !== previous?.row ||
         view?.hunks !== previous?.hunks
@@ -2672,7 +2852,7 @@ export default class PullRequests extends View {
           .child(
             !page.posting
               ? "Loading…"
-              : page.kind === "confirm-action"
+              : page.kind === "batch" || page.kind === "confirm-action"
                 ? "Updating GitHub…"
                 : page.kind === "deliver" && page.target
                   ? "Sending…"

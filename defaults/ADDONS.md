@@ -35,8 +35,17 @@ and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts
 
 Use [Visual Line](shared/visual-lines.ts) to mark inclusive row ranges.
 Pin the IDs of changing lists and cancel if a refresh would retarget the
-selection. The [session review](mods/confirm/main.ts) checks the entire
-batch before dispatch. Keep its scope in sync with `AppWindow::ask_close`
+selection. Declare the range kind and motion axis in [capabilities](addons/nix-whistle/capabilities.ts).
+The PR utility owns its own cards and diff lines. Publish only the selected
+count, not repository data, and recheck the cards on delivery as well as paint.
+Exercise [short and virtual lists](../scripts/desktop-ui/prs.sh) separately:
+[cardSizes](mods/prs/card-list.ts) keeps small lists on a different renderer,
+so a correct count in the mode bar does not guarantee highlighted rows.
+The [close review](mods/confirm/main.ts) checks the entire batch before
+dispatch. Pin agent trees as in `AppWindow::kill_tree`. Close tabs from the
+right because unnamed tabs use their position; review all tabs as one
+session because Desktop promotes the last tab close to a session close.
+Keep the scopes in sync with `AppWindow::ask_close`
 in [the window](../src/window.rs) so native validation and Recently Closed
 still apply to each session. The [keyboard scenario](../scripts/desktop-ui/keyboard.sh)
 exercises a reversed range and confirms both sessions together. The

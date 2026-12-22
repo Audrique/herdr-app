@@ -1,7 +1,7 @@
 // Share display strings with the Help dialog and mode bar, never
 // command arguments, draft text, repository data or terminal contents.
 import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
-import { hasSelectedSessions, STANDALONE } from "./capabilities.js";
+import { hasSelection, visualBlocks, STANDALONE } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
 import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynames.js";
@@ -272,8 +272,9 @@ export function guide(
   const focus = group("Jump to a view");
   const edges = group("List navigation");
   const last: string[] = [];
-  const sessions = group("Spaces · Visual Line", selecting);
-  sessions(vertical, "Extend or shrink the selection");
+  const kind = model.visual?.kind ?? "session";
+  const sessions = group(`${visualBlocks[kind].label} · Visual Line`, selecting);
+  sessions(kind === "tab" ? horizontal : vertical, "Extend or shrink the selection");
   // The shipped defaults for g and G differ between a terminal and a list.
   // Read the same composed maps that are used for routing in both places.
   const navigation = (map: Bindings, prefix: string[] = []) => {
@@ -286,19 +287,15 @@ export function guide(
           (list.bindings.normal["row-start"].includes(k) || list.bindings.normal["row-end"].includes(k));
         if (!horizontal && item.run === "whistle.last") last.push(path.join(" "));
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
-        if (!horizontal)
-          sessions(
-            path.join(" "),
-            item.run === "whistle.first" ? "Extend to the first session" : "Extend to the last session",
-          );
+        if (!horizontal || kind === "tab")
+          sessions(path.join(" "), `Extend to the ${item.run === "whistle.first" ? "first" : "last"} ${kind}`);
       }
     }
   };
   navigation(list.map);
   const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
-  sessions(action("skip"), "Skip or restore the current session");
-  if (!model.visual || hasSelectedSessions(model.visual))
-    sessions(action("close"), "Review and close selected sessions");
+  sessions(action("skip"), `Skip or restore the current ${kind}`);
+  if (!model.visual || hasSelection(model.visual)) sessions(action("close"), `Review and close selected ${kind}s`);
   sessions(action("visual"), "Leave Visual Line");
   sessions(cancel, "Cancel without closing anything");
 
@@ -336,11 +333,30 @@ export function guide(
 
   const screen = inPR ? view?.page : undefined;
   const parent = [pr("back"), cancel].filter(Boolean).join(" / ");
-  const listKeys = group("Pull requests · Session list", (!screen && inPR) || screen === "list" || screen === "ready");
+  const range = group("Pull requests · Visual Line", inPR && view?.pulls != null);
+  range(vertical, "Extend or shrink the PR selection");
+  range(action("skip"), "Skip or restore the current PR");
+  if (view?.pulls !== 0) {
+    range(pr("merge-options"), "Review merging selected PRs in list order");
+    range(action("close"), "Review closing selected PRs on GitHub");
+  }
+  range(cancel, "Cancel selection");
+  const listKeys = group(
+    "Pull requests · Session list",
+    (!screen && inPR) || (screen === "list" && view?.pulls == null) || screen === "ready",
+  );
+  listKeys(action("visual"), "Select open PRs");
   listKeys(vertical, "Choose a PR, stack or section");
   listKeys(pick, "Open a PR, preview a stack or toggle a PR group");
   listKeys(activateLast, "Refresh the list from GitHub");
   listKeys(parent, "Return to the panel frame");
+
+  const batch = group("Pull requests · Selected PRs", screen === "batch");
+  if (view?.action !== "progress") {
+    batch(vertical, "Inspect selected PRs and actions");
+    batch(pick, view?.action === "result" ? "Refresh pull requests" : "Activate the selected action");
+    batch(parent, view?.action === "result" ? "Refresh pull requests" : "Go back without submitting");
+  } else batch(action("guide"), "Close this guide to see progress");
 
   const overview = group("Pull requests · Overview", screen === "detail");
   overview(pr("browse-files"), "Jump to Changes");
@@ -437,6 +453,7 @@ export function guide(
   pane(action("close"), "Close pane");
 
   const agents = group("Agents", here("agents"));
+  agents(action("visual"), "Select visible agents and helpers");
   agents(action("fold", "expand"), "Toggle / expand helpers");
   agents(pick, "Focus agent or peek at a helper");
   agents(action("create"), "Start agent");
@@ -444,6 +461,7 @@ export function guide(
   agents(action("close"), "Review and close agent");
 
   const tabs = group("Tabs", here("tab"));
+  tabs(action("visual"), "Select tabs in this session");
   tabs(horizontal, "Previous / next tab");
   tabs(action("create"), "New tab");
   tabs(action("close"), "Close tab");

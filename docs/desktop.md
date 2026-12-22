@@ -500,7 +500,9 @@ Movement and folding still start at the outline.
 | Tabs | Create and select a tab | Ask to close the tab |
 | Panes | Split right | Ask to close the pane |
 
-**x** closes the selected utility without closing the terminal. It does nothing on a section header. **Shift+S x** removes a saved
+Outside [PR selection](#select-several-pull-requests), **x** closes the
+selected utility without closing the terminal. It does nothing on a section
+header. **Shift+S x** removes a saved
 Space entry, not its sessions. In `main`, closing a session, tab or pane asks
 for confirmation once, whether the terminal holds an idle shell, a running
 command or an agent. Closing the last pane closes its tab; closing the last tab closes its
@@ -508,6 +510,19 @@ session. The dialog names what will close and counts the affected panes and
 terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
+
+#### Select agents and tabs
+
+In Whistle, outline an agent or helper and press **v** or **Shift+V**.
+Use **j/k** to extend the selection across visible agents, skipping section
+headers. In Tabs, use **h/l** instead. The cursor moves without switching
+terminals. **gg** and **G** reach the ends of the list. **Space** skips or
+restores one row. **Esc** cancels.
+
+Press **x** to inspect the batch, then **Enter** to close. Closing every tab
+also closes the session. Agent review counts each selected tree once and
+includes descendants even in other tabs. To keep a helper, exclude its
+parent too. If the order changes during selection, start a new range.
 
 #### Close several sessions
 
@@ -641,6 +656,7 @@ You can also click **PRs** in the top bar and then click a PR.
 | Changes or a diff | **f** then **i** | [Browse files](images/prs/file-browser.png) and filter paths |
 | Diff | `[` and `]` | Open the previous or next file |
 | Diff with multiple hunks | `{` and `}` | Jump to the previous or next hunk |
+| [PR list](#select-several-pull-requests) | **v**, **j/k**, **m** or **x** | Review merging or closing selected PRs |
 | Code line | **v**, **j/k**, **c** | Select lines and draft a comment |
 | [Stack preview](#create-or-extend-a-github-stack) | **G** then **Enter** | Review the PRs to create or extend a stack |
 | [Overview with merge options](#merge-options) | **m** | Check available merge methods |
@@ -742,6 +758,25 @@ In the sample stack, `#42` is the current top PR. The two new PRs target
 the branch below them. The preview shows `#71` at the top. The confirmation
 lists `#68` first and `#71` second, the order GitHub adds them.
 
+#### Select several pull requests
+
+On an open PR, press **v** or **Shift+V** and extend with **j/k**, **gg**
+or **G**. Selection skips closed PRs and headings. **Space** skips or
+restores a card. **Esc** cancels. For example, **v G** selects all visible
+open PRs from the current card to the end of the list.
+
+- **m** checks that all selected PRs are clean and offers the repository’s
+  direct merge methods. Choose a method, review the revisions and order,
+  then confirm. Use Overview for GitHub stacks and merge queues.
+- **x** reviews closing the selected PRs **on GitHub without merging**.
+  This does not discard local review drafts.
+
+Keep the panel open. It shows the current PR and processes one at a time
+in list order. A shared base can advance to the result of the preceding
+merge. A conflict, unexpected revision or failed request stops the batch;
+earlier writes are not rolled back. Check the result before retrying.
+Hiding the panel prevents further requests but cannot cancel one already sent.
+
 #### Merge options
 
 The list and Overview show GitHub's merge status. **Mergeable** means
@@ -828,7 +863,8 @@ arrow, then **Enter** to return.
 #### Comments and reviews
 
 Press **i** on a PR or click a diff line to draft a comment. For a range,
-press **v** or **Shift+V**, move with **j/k** and press **c**. Use lines on one
+press **v** or **Shift+V**. The diff outline turns purple. Move with
+**j/k** and press lowercase **c**. Use lines on one
 side of a single hunk. **Esc** cancels the selection. The
 [comment popup](images/prs/comment-popup.png) keeps the selected lines
 highlighted behind your draft. In the editor,

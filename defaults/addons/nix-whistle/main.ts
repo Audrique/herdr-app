@@ -171,6 +171,7 @@ export default class Whistle extends View {
             spaceRows: shared("nix-whistle.spaces"),
             prView: shared("nix-whistle.pr-view"),
             agentRows: shared("nix-whistle.agent-rows"),
+            visibleAgents: shared("nix-whistle.visible-agents"),
             selectedAgent: shared("nix-whistle.selected-agent"),
             selectedAgentRow: shared("nix-whistle.selected-agent-row"),
             selectedUtility: shared("nix-whistle.selected-utility"),

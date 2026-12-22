@@ -1,10 +1,32 @@
-import type { Model, Target } from "../../types/whistle.js";
+import type { Model, Target, World } from "../../types/whistle.js";
 // Private interaction contract for managed Normal. Resolve an identity first,
 // then ask what it can do. Missing operations never act on the pane behind it.
 // A recipe is data: only the router executes it. Owners of dynamic rows (e.g.
 // agents) revalidate the visible item when they receive a delegated command.
 export const STANDALONE = "@standalone";
-export function hasSelectedSessions({ rows, anchor, cursor, skipped }: NonNullable<Model["visual"]>) {
+type Selection = NonNullable<Model["visual"]>;
+export type ListKind = Selection["kind"];
+function reviewClose(selection: Selection) {
+  // Retain the shipped session dialog contract for older copies.
+  const props = selection.kind === "session" ? { sessions: selection } : { selection };
+  return { overlay: { mod: "confirm", kind: "dialog" as const, width: 460, height: 340, props } };
+}
+export const visualBlocks = {
+  session: {
+    block: "spaces",
+    label: "Spaces",
+    before: "up",
+    after: "down",
+    close: (selection: Selection) =>
+      selection.anchor === selection.cursor
+        ? run("space.close", { id: selection.rows[selection.cursor] })
+        : reviewClose(selection),
+  },
+  agent: { block: "agents", label: "Agents", before: "up", after: "down", close: reviewClose },
+  tab: { block: "tabs", label: "Tabs", before: "left", after: "right", close: reviewClose },
+} as const;
+const select = (kind: ListKind, id: string, project?: string) => ({ range: { kind, id, project } });
+export function hasSelection({ rows, anchor, cursor, skipped }: Selection) {
   const omit = new Set(skipped);
   return rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !omit.has(id));
 }
@@ -29,7 +51,7 @@ const agentRow = (row: string | null | undefined, action: string) =>
   row && { keynav: `${action}:${encodeURIComponent(row)}` };
 const closeTool = ({ id, space }: Target) =>
   id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
-export function capabilities(target: Target | null) {
+export function capabilities(target: Target | null, prView?: World["prView"]) {
   const id = target?.id;
   switch (target?.kind) {
     case "agents":
@@ -41,6 +63,7 @@ export function capabilities(target: Target | null) {
         toggleFold: agentRow(target.row, "toggle-fold"),
         expand: agentRow(target.row, "expand"),
         create: run("mod.open", { name: "new-menu" }),
+        visual: id && select("agent", id),
         close: id && run(`sheet-side.close-agent:${encodeURIComponent(id)}`),
         rename: id && run(`sheet-side.rename-agent:${encodeURIComponent(id)}`),
       };
@@ -59,7 +82,9 @@ export function capabilities(target: Target | null) {
             : run("mod.open", { name: "nix-space-session" }),
         edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
         close: session && run("space.close", { id }),
-        visual: session ? { selectLines: id } : id && target.firstSession && { selectGroup: id },
+        visual: session
+          ? select("session", session)
+          : id && target.firstSession && select("session", target.firstSession, id),
         rename: session && run("space.rename", { id }),
       };
     }
@@ -68,6 +93,7 @@ export function capabilities(target: Target | null) {
         move: "horizontal",
         input: "terminal",
         create: run("tab.new", target.space ? { space: target.space } : {}),
+        visual: id && select("tab", id),
         close: id && run("tab.close", { id }),
       };
     case "pane":
@@ -92,8 +118,14 @@ export function capabilities(target: Target | null) {
         input: "owner",
         open: pick,
         cancel: { keynav: "cancel" },
-        close: closeTool(target),
+        // Let the list owner resolve a rapid v x in order, even before paint.
+        // A close meant for a published range must never close the panel.
+        close:
+          id === "prs" && prView?.page === "list"
+            ? { keynav: prView.pulls != null ? "close-selection" : "close-list" }
+            : closeTool(target),
         visual: id === "prs" && { keynav: "visual" },
+        skip: id === "prs" && prView?.page === "list" && { keynav: "skip" },
         review: id === "prs",
       };
     default:

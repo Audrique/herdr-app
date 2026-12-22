@@ -133,6 +133,8 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
     return (
       spaceHint ?? hints("Session", hint(k?.visual, "select sessions"), hint(k?.close, "close"), hint(k?.edit, "edit"))
     );
+  if (state.field === "tabs" || state.field === "agents")
+    return hints(STOCK[state.field], hint(k?.visual, "select"), hint(k?.close, "close"));
   if (state.field === "prs") {
     const view = world.shared["nix-whistle.pr-view"];
     const compact = !!world.size && world.size.width < 420;
@@ -177,7 +179,13 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
       if (compact && review) return review;
       return label("Stack", move, enter, review, back);
     }
-    if (view?.page === "list") return label("Pull requests", move, enter, hint(k?.activateLast, "refresh"));
+    if (view?.page === "list")
+      return label("Pull requests", move, enter, hint(k?.visual, "select"), hint(k?.activateLast, "refresh"));
+    if (view?.page === "batch") {
+      if (view.action === "progress") return "Updating selected PRs on GitHub…";
+      if (view.action === "result") return label("Batch result", move, hint(k?.pick, "refresh"));
+      return label("Selected PRs", move, hint(k?.pick, "choose"), hint(k?.cancel, "cancel"));
+    }
     if (view?.page === "merge") return label("Merge options", move, hint(k?.pick, "review"), back);
     if (view?.page === "confirm-action" || view?.page === "confirm" || view?.page === "deliver")
       return label("Confirmation", move, hint(k?.pick, "choose"), hint(k?.cancel, "cancel"));
@@ -240,14 +248,17 @@ function bar(
     );
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
-  if (mode === "whistle" && state.field === "spaces" && visual) {
-    const count = selectedRows(visual).length;
+  const pulls = state.field === "prs" ? world.shared["nix-whistle.pr-view"]?.pulls : undefined;
+  if (mode === "whistle" && (visual || pulls != null)) {
+    const count = pulls ?? selectedRows(visual!).length;
+    const noun = pulls != null ? "PR" : (visual?.kind ?? "session");
     const label = hints(
-      `${count} session${count === 1 ? "" : "s"}${visual.project ? " in this Space" : ""}`,
-      hint(k?.move, "extend"),
+      `${count} ${noun}${count === 1 ? "" : "s"}${visual?.project ? " in this Space" : ""}`,
+      hint(noun === "tab" ? k?.pan : k?.move, "extend"),
       hint(k?.end, "to end"),
       hint(k?.skip, "skip/restore"),
-      count ? hint(k?.close, "close") : "",
+      count && pulls != null ? hint(k?.merge, "merge") : "",
+      count ? hint(k?.close, pulls != null ? "close PRs" : "close") : "",
       hint(k?.cancel, "cancel"),
     );
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };

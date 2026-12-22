@@ -44,7 +44,27 @@ case "$*" in
     number=${!#}
     number=${number#number=}
     [[ $number == 99 || $number == 42 || $number == 68 ]] || exit 98 ;;
+  'api --hostname github.com repos/example/project/pulls/50'[12]"$version")
+    number=${4##*/}
+    base=abcdef0
+    if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
+    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title,draft:false,state:"open",mergeable:true,mergeable_state:"clean",head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
+    exit ;;
+  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
+    number=${4%/merge}; number=${number##*/}
+    [[ $* == *"sha=head$number "* && -f $HOME/batch ]] || exit 98
+    echo "$number" >>"$HOME/batch-writes"
+    sleep .5
+    printf '{"merged":true,"sha":"merged%s"}\n' "$number"; exit ;;
   'api --hostname github.com graphql '*)
+    if [[ -f $HOME/batch ]]; then
+      jq '{data:{repository:{pullRequests:{nodes:[(501,502) as $n | {
+        number:$n,url:"https://github.com/example/project/pull/\($n)",title,author,headRepository,state,
+        headRefName:"batch-\($n)",headRefOid:"head\($n)",baseRefName,baseRefOid,stackEntry:null,
+        mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
+      }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
+      exit
+    fi
     if [[ -f $HOME/long-stack ]]; then
       [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
       jq '{data:{repository:{pullRequests:{
@@ -273,7 +293,20 @@ PY
   await session_fold collapsed
   key Return
   await session_fold expanded-again
-  key j
+  # Select across This session and Other open PRs without activating cards.
+  key j shift+v shift+g
+  await shared_state '.["nix-whistle.pr-view"].pulls == 3'
+  key space
+  await shared_state '.["nix-whistle.pr-view"].pulls == 2'
+  selection_painted() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop 350x640+910+110 -depth 8 -format '%c' histogram:info: |
+      awk 'tolower($0) ~ /#494d64/ && $1+0 > 10000 { fill=1 } tolower($0) ~ /#c6a0f6/ && $1+0 > 100 { edge=1 } END { exit !(fill && edge) }'
+  }
+  await selection_painted pr-selection
+  key Escape
+  await shared_state '.["nix-whistle.pr-view"].pulls == null and .whistle.field == "prs"'
+  key g g j
   await outlined prs 135 310 200 905 1280 85
   key Return
   await files_verified 3
@@ -425,12 +458,13 @@ TOML
   # Include context and a removed line. The selected range must be
   # saved on the old side without posting or typing into the terminal.
   key g g j j # Return to the first line after revisiting the header.
-  key v j
+  key shift+v j
   await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
   visual_painted() {
     shot visual-lines
-    magick "$evidence/visual-lines.png" -crop 350x28+910+742 -depth 8 -format '%c' histogram:info: |
-      grep -i '#c6a0f6' >/dev/null
+    # The patch border, not just the mode bar below it, turns purple.
+    magick "$evidence/visual-lines.png" -crop 350x25+910+715 -depth 8 -format '%c' histogram:info: |
+      grep -Ei '^ *[0-9]{3,}:.*#c6a0f6' >/dev/null
   }
   await visual_painted
   # Opening the mode-bar guide should leave the selected lines intact.
@@ -440,7 +474,7 @@ TOML
   key Escape
   closed
   await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
-  key shift+c
+  key c
   typing
   text "test whitespace only input"
   await stored "test whitespace only input"
@@ -969,6 +1003,11 @@ PY
   field prs
   await stored Checkout
   await stack_ready
+  # Long lists use a separate virtual renderer. Check the fill and cursor there too.
+  key g g v shift+g
+  await shared_state '.["nix-whistle.pr-view"].pulls == 100'
+  await selection_painted rollout-selection
+  key Escape
   key g g j
   await outlined rollout-list 130 225 200 905 1280 45
   key Return
@@ -1001,6 +1040,32 @@ PY
   await outlined rollout-click 110 320 200 905 1280 90
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
+  # Two independent changes to the same base. The fake server advances it
+  # only after the first write, and a second Enter cannot resubmit a batch.
+  key x
+  await whistle_pane "$rollout"
+  touch "$HOME/batch"
+  action space.new --name Batch --folder "$folder" --argv "$(argv batchpr 'Selected PRs')" >/dev/null
+  await test -f "$HOME/batchpr.input"
+  key shift+u p
+  field panel
+  key Return
+  field prs
+  await outlined batch-ready 95 160 200
+  key v shift+g
+  await shared_state '.["nix-whistle.pr-view"].pulls == 2'
+  key m
+  await shared_state '.["nix-whistle.pr-view"].action == "methods"'
+  key shift+g Return
+  await shared_state '.["nix-whistle.pr-view"].action == "confirm"'
+  [[ ! -e $HOME/batch-writes ]]
+  key shift+g Return Return
+  await shared_state '.["nix-whistle.pr-view"].action == "progress"'
+  shot batch-progress
+  await shared_state '.["nix-whistle.pr-view"].action == "result"'
+  cmp <(printf '501\n502\n') "$HOME/batch-writes"
+  [[ ! -s $HOME/batchpr.input ]]
+  status '.errors == []'
   # Confirm the drawn selection changes from frame to row to patch, and
   # disappears while the native editor owns input.
   python3 - "$evidence" "$root/outline-colors.json" <<'PY'
