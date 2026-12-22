@@ -11,7 +11,6 @@ interface Options {
   selectionField?: string;
 }
 interface Caption {
-  label: string;
   detail: string | null;
   key: string;
 }
@@ -56,6 +55,20 @@ const clean = (s: string | null | undefined) =>
     )
     .trim();
 
+// Pi supplies “π - task - session” or just “π - session”. The icon and session are already visible.
+function caption(text: string, a: AgentInfo) {
+  const session = a.space_name?.trim().toLowerCase();
+  const harness = [a.program?.name, a.program?.key, a.app].map((s) => s?.toLowerCase());
+  if (harness.includes("pi")) harness.push("π");
+  const parts = text.trim().split(" - ");
+  if (harness.includes(parts[0].toLowerCase())) {
+    parts.shift();
+    if (parts.at(-1)?.toLowerCase() === session) parts.pop();
+  }
+  const label = parts.join(" - ");
+  return label.toLowerCase() === session ? "" : label;
+}
+
 function labelsFor(list: Agent[]) {
   const leads = new Map<string, PaneInfo>();
   for (const pane of panes()) {
@@ -78,30 +91,25 @@ function labelsFor(list: Agent[]) {
     const many = counts.get(a.tab)! > 1;
     const lead: { program: Program; title: string; terminal?: string | null; address?: string } | undefined = many
       ? a
-      : leads.get(a.tab);
-    const program = lead?.program?.name;
-    const live = clean(lead?.title);
+      : (leads.get(a.tab) ?? a);
+    const live = caption(clean(lead?.title), a);
     const path = /^[~/]|^[A-Za-z]:\\/.test((lead?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
     const telling =
       live &&
       live !== (lead?.terminal ?? lead?.address) &&
-      live !== program &&
       !path &&
       !live.includes("@") &&
       live.toLowerCase() !== lead?.program?.key;
-    const fallback = tab
-      ? (tab.name === program || !tab.named || many) && telling
-        ? live
-        : tab.name
-      : a.title || a.program?.name || "";
-    const label = a.displayName || fallback;
-    const detail = !a.displayName && /^\d+$/.test(label) ? null : label;
-    const key = JSON.stringify([a.space_name, detail]);
+    // A deliberately named tab takes precedence even if we only display its name once.
+    const named = tab?.named && (tab.name === a.space_name || caption(tab.name, a)) ? tab.name : null;
+    const label = telling && (many || !named) ? live : named;
+    const detail = a.displayName || (label === a.space_name ? null : label);
+    const key = JSON.stringify([a.space_name, a.program?.icon || a.program?.key, detail]);
     seen.set(key, (seen.get(key) ?? 0) + 1);
-    labels.set(a.address, { label, detail, key });
+    labels.set(a.address, { detail, key });
   }
-  for (const entry of labels.values()) {
-    if (entry.detail === null && seen.get(entry.key)! > 1) entry.detail = entry.label;
+  for (const [address, entry] of labels) {
+    if (seen.get(entry.key)! > 1) entry.detail = entry.detail ? `${entry.detail} · ${address}` : address;
   }
   return labels;
 }
@@ -301,7 +309,7 @@ export class AgentList {
   row(
     t: Theme,
     a: Agent,
-    { label, detail }: Caption,
+    { detail }: Caption,
     members: Child[],
     now: number,
     byPriority: boolean,
@@ -313,7 +321,7 @@ export class AgentList {
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const pic = appIcon(a.program, 15, t);
     const full = byPriority || a.pinned;
-    const title = full ? a.space_name || label : (detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label));
+    const title = (full && a.space_name) || detail || a.space_name || a.address;
     const helperStatus = members.reduce<Status | null>(
       (top, kid) => (urgency(kid.status) > urgency(top) ? kid.status : top),
       null,
@@ -381,7 +389,7 @@ export class AgentList {
               .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground)
               .child(title),
           )
-          .when(full && Boolean(detail), (el) =>
+          .when(full && Boolean(a.space_name && detail), (el) =>
             el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`)),
           ),
       )

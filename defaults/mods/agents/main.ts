@@ -83,9 +83,28 @@ function leadPanes(all: PaneInfo[]) {
   return leads;
 }
 
-function title(tab: TabInfo, l: (Partial<PaneInfo> & { address?: string }) | undefined) {
+// Pi supplies “π - task - session” or just “π - session”. The icon and session are already visible.
+function caption(text: string, a: AgentInfo) {
+  const session = a.space_name?.trim().toLowerCase();
+  const harness = [a.program?.name, a.program?.key, a.app].map((s) => s?.toLowerCase());
+  if (harness.includes("pi")) harness.push("π");
+  const parts = text.trim().split(" - ");
+  if (harness.includes(parts[0].toLowerCase())) {
+    parts.shift();
+    if (parts.at(-1)?.toLowerCase() === session) parts.pop();
+  }
+  const label = parts.join(" - ");
+  return label.toLowerCase() === session ? "" : label;
+}
+
+function title(
+  tab: Pick<TabInfo, "name" | "named">,
+  l: (Partial<PaneInfo> & { address?: string }) | undefined,
+  a?: AgentInfo,
+) {
   const prog = l?.program?.name;
-  const live = clean(l?.title);
+  const raw = clean(l?.title);
+  const live = a ? caption(raw, a) : raw;
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling =
@@ -444,9 +463,7 @@ export default class Agents extends View {
         .when(!open, (el) => el.child(String(subs.length)));
     };
 
-    // A row reads "space \u00b7 detail": the detail is a tab someone named or the
-    // agent's own title, never an automatic tab number unless two rows would
-    // otherwise read the same.
+    // Keep caption rules in sync with sheet-side/agents.ts.
     // Read the pane snapshot once: every host read copies the whole list into JS.
     const leads = leadPanes(panes());
     const tabs = new Map(
@@ -454,32 +471,27 @@ export default class Agents extends View {
         .flatMap((s) => s.tabs)
         .map((tab) => [tab.id, tab]),
     );
-    const labels = new Map(
-      list.map((a) => {
-        const tab = tabs.get(a.tab);
-        const many = tabCounts.get(a.tab)! > 1;
-        return [
-          a.address,
-          tab
-            ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab))
-            : a.title || a.program?.name || "",
-        ];
-      }),
-    );
-    const label = (a: AgentInfo) => labels.get(a.address)!;
-    const detail = new Map(list.map((a) => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
-    const seen: Record<string, number> = {};
+    const names = new Map(all.map((t) => [t.address, t.labels?.["herdr.agent_name"]]));
+    const labels = new Map<string, { detail: string | null; key: string }>();
+    const seen = new Map<string, number>();
     for (const a of list) {
-      const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`;
-      seen[k] = (seen[k] ?? 0) + 1;
+      const tab = tabs.get(a.tab);
+      const many = tabCounts.get(a.tab)! > 1;
+      // A deliberately named tab takes precedence even if we only display its name once.
+      const name = tab?.named && (tab.name === a.space_name || caption(tab.name, a)) ? tab.name : "";
+      const label = title({ name, named: !!name && !many }, many ? a : (leads.get(a.tab) ?? a), a);
+      const detail = names.get(a.address) || (label === a.space_name ? null : label || null);
+      const key = JSON.stringify([a.space_name, a.program?.icon || a.program?.key, detail]);
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+      labels.set(a.address, { detail, key });
     }
-    for (const a of list) {
-      if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
+    for (const [address, entry] of labels) {
+      if (seen.get(entry.key)! > 1) entry.detail = entry.detail ? `${entry.detail} · ${address}` : address;
     }
 
     const row = (a: AgentInfo, i: number, subs: Child[] = []) => {
       const pic = icon(a.program, 16, t.foreground);
-      const more = detail.get(a.address);
+      const more = labels.get(a.address)!.detail;
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
@@ -536,9 +548,7 @@ export default class Agents extends View {
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
-      const name = full
-        ? a.space_name || label(a)
-        : (more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a)));
+      const name = (full && a.space_name) || more || a.space_name || a.address;
       return h_flex()
         .id(`ag-${a.address}`)
         .pl(37)
@@ -585,7 +595,7 @@ export default class Agents extends View {
                 .text_color(idle ? t.muted : t.foreground)
                 .child(name),
             )
-            .when(full && Boolean(more), (el) =>
+            .when(full && Boolean(a.space_name && more), (el) =>
               el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`)),
             ),
         )

@@ -139,6 +139,35 @@ test("saved Space click selects its header and toggles only its sessions; Shift-
   expect(host.data[folds]).toEqual(["/other"]);
 });
 
+test("agent captions keep names and tasks, adding addresses only for matching session, icon and detail", () => {
+  const program = { key: "pi", name: "Pi", icon: "pi.svg", agent: true };
+  const list = ["π - cleanupthings", "pi - cleanupthings", "Fix tabs", "cleanupthings", "Pi", "Pi"].map((title, i) => ({
+    address: `t${i}`,
+    tab: `tab${i}`,
+    title,
+    program,
+    space_name: "cleanupthings",
+  }));
+  const { labelsFor } = load(agents, "labelsFor", {
+    panes: () => list.map((a) => ({ ...a, terminal: a.address })),
+    spaces: () => [{ tabs: list.map((a, i) => ({ id: a.tab, named: true, name: i === 3 ? "Review" : "Pi" })) }],
+  });
+  const captions = (rows: Array<(typeof list)[number] & { displayName?: string }>) =>
+    [...labelsFor(rows).values()].map((row) => row.detail);
+  expect(captions(list.slice(0, 1))).toEqual([null]);
+  expect(
+    captions([
+      ...list.slice(0, 4),
+      { ...list[4], displayName: "Reviewer" },
+      { ...list[5], program: { ...program, icon: "other.svg" } },
+    ]),
+  ).toEqual(["t0", "t1", "Fix tabs", "Review", "Reviewer", null]);
+  list[0].title = "π - Fix tabs - cleanupthings";
+  expect(captions(list.slice(0, 1))).toEqual(["Fix tabs"]);
+  list[0].title = list[1].title = "Same task";
+  expect(captions(list.slice(0, 2))).toEqual(["Same task · t0", "Same task · t1"]);
+});
+
 function agentList() {
   const host = store();
   const storage = new Map<string, string>();
