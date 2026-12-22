@@ -158,11 +158,13 @@ test("old/new side line numbers reset at each hunk and skip metadata", () => {
 });
 
 const result = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: "" });
+const readPull = (args: string[]) => args[3] === "graphql" && args[5]?.startsWith("query=query HerdrPull(");
+const snapshotResult = (pullRequest: unknown) => result({ data: { repository: { pullRequest } } });
 function service(snapshot = pr) {
   const calls: string[][] = [];
   const api = github.github(async (cmd: string, args: string[]) => {
     calls.push([cmd, ...args]);
-    return result(args[0] === "pr" ? snapshot : []);
+    return readPull(args) ? snapshotResult(snapshot) : result([]);
   }, repo);
   return { api, calls };
 }
@@ -362,14 +364,15 @@ test("a hidden PR cannot publish after async SHA verification", async () => {
     exec: async (_program: string, args: string[]) => {
       calls.push(args);
       block.hidden = true;
-      return result(pr);
+      return snapshotResult(pr);
     },
   });
   panel.review = new review.Review(store(), "s", repo);
   const api = panel.client(panel.page);
   await expect(api.post(pr, draft)).rejects.toThrow("no longer visible");
   expect(calls).toHaveLength(1);
-  expect(calls[0].slice(0, 3)).toEqual(["pr", "view", "11"]);
+  expect(readPull(calls[0])).toBeTrue();
+  expect(calls[0].at(-1)).toBe("number=11");
 });
 
 test("a report moving another PR ahead of the selected one cannot redirect Enter or a click", () => {
@@ -502,6 +505,59 @@ test("check runs and status contexts handle pending, neutral, failed and success
   await expect(service({ ...pr, headRefOid: "other" }).api.activity(pr)).rejects.toThrow("diff changed");
 });
 
+test("revision and activity queries work without the gh pr view baseRefOid export", async () => {
+  const calls: string[][] = [];
+  const checks = [
+    { name: "Build", conclusion: "SUCCESS" },
+    { context: "Deploy", state: "PENDING" },
+  ];
+  const reviews = [{ author: { login: "rory" }, state: "APPROVED", body: "Ready" }];
+  let oid = pr.headRefOid;
+  const api = github.github(async (cmd, args) => {
+    calls.push(args);
+    expect(cmd).toBe("gh");
+    if (args[0] === "pr") return { code: 1, stderr: 'Unknown JSON field: "baseRefOid"' };
+    if (args[3].includes("/files?")) return result([file]);
+    expect(readPull(args)).toBeTrue();
+    expect(args[5]).toContain("number url id headRefOid baseRefOid");
+    expect(args.slice(6)).toEqual(["-f", "owner=Owner", "-f", "name=Repo", "-F", "number=11"]);
+    if (!args[5].includes("reviewDecision")) return snapshotResult(pr);
+    return snapshotResult({
+      ...pr,
+      reviewDecision: "APPROVED",
+      reviews: { totalCount: 1, nodes: reviews },
+      commits: {
+        nodes: [
+          {
+            commit: {
+              oid,
+              statusCheckRollup: { state: "FAILURE", contexts: { totalCount: 101, nodes: checks } },
+            },
+          },
+        ],
+      },
+    });
+  }, repo);
+  const activity = await api.activity(pr);
+  expect(activity).toMatchObject({
+    reviews,
+    reviewCount: 1,
+    reviewDecision: "APPROVED",
+    checkCount: 101,
+    checkState: "FAILURE",
+    statusCheckRollup: checks,
+  });
+  const clean = { ...pr, mergeable: "MERGEABLE" as const, mergeStateStatus: "CLEAN", state: "OPEN" };
+  expect(github.mergeStatus(clean, activity).label).toBe("Checks failed");
+  expect(calls[0][5]).toContain("... on StatusContext");
+  expect(calls[0][5]).toContain("... on CheckRun");
+  await expect(api.files(pr, 1)).resolves.toEqual([file]);
+  expect(calls[2][5]).not.toContain("statusCheckRollup");
+  expect(calls).toHaveLength(3);
+  oid = "different";
+  await expect(api.activity(pr)).rejects.toThrow("diff changed");
+});
+
 function tasks() {
   const pending: Promise<void>[] = [];
   const cx = {
@@ -522,9 +578,9 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
   const calls: string[] = [];
   const { panel } = view({
     exec: async (_program: string, args: string[]) => {
-      if (args[0] === "pr") {
-        calls.push(args.at(-1)!.includes("reviews") ? "checks" : "verify");
-        return result(pr);
+      if (readPull(args)) {
+        calls.push(args[5].includes("reviews") ? "checks" : "verify");
+        return snapshotResult(pr);
       }
       const path = args[3];
       calls.push(path);
@@ -644,7 +700,7 @@ test("a cached review does not satisfy a write preflight, even within its freshn
   const { panel } = view({
     exec: async (_program: string, args: string[]) => {
       calls.push(args);
-      if (args[0] === "pr") return result({ ...pr, headRefOid: "changed" });
+      if (readPull(args)) return snapshotResult({ ...pr, headRefOid: "changed" });
       return result(rest(pr));
     },
   });
@@ -656,7 +712,8 @@ test("a cached review does not satisfy a write preflight, even within its freshn
   expect(calls).toHaveLength(1);
   await expect(raw.post(pr, draft)).rejects.toThrow("diff changed");
   expect(calls).toHaveLength(2);
-  expect(calls[1].slice(0, 3)).toEqual(["pr", "view", "11"]);
+  expect(readPull(calls[1])).toBeTrue();
+  expect(calls[1].at(-1)).toBe("number=11");
 });
 
 test("all open pages include drafts and fork PRs, deduplicate numbers and verify the destination", async () => {
@@ -1738,7 +1795,7 @@ test("when GitHub resolves mergeability between reads, only activity for the sam
   for (const moved of [false, true]) {
     const { panel } = view({
       exec: async (_, args) => {
-        if (args[0] === "pr") return result({ ...middle, headRefOid: moved ? "moved" : middle.headRefOid });
+        if (readPull(args)) return snapshotResult({ ...middle, headRefOid: moved ? "moved" : middle.headRefOid });
         return result(
           args[3].includes("/comments?") ? [] : { ...rest(middle), mergeable: null, mergeable_state: "unknown" },
         );
@@ -1757,7 +1814,7 @@ test("when GitHub resolves mergeability between reads, only activity for the sam
 test("Overview updates a clean REST badge when newer activity reports a blocker on the same revision", async () => {
   const { panel } = view({
     exec: async (_, args) => {
-      if (args[0] === "pr") return result({ ...middle, mergeStateStatus: "BLOCKED" });
+      if (readPull(args)) return snapshotResult({ ...middle, mergeStateStatus: "BLOCKED" });
       return result(args[3].includes("/comments?") ? [] : rest(middle));
     },
   });

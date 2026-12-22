@@ -23,8 +23,9 @@ function service(live = pr, published = { id: "R", state: "COMMENTED" }) {
   const calls: string[][] = [];
   const api = github(async (cmd: string, args: string[]) => {
     calls.push([cmd, ...args]);
-    const result =
-      args[0] === "pr" ? { id: "PR_7", ...live } : { data: { addPullRequestReview: { pullRequestReview: published } } };
+    const result = args[5]?.startsWith("query=query HerdrPull(")
+      ? { data: { repository: { pullRequest: { id: "PR_7", ...live } } } }
+      : { data: { addPullRequestReview: { pullRequestReview: published } } };
     return { code: 0, stdout: JSON.stringify(result), stderr: "" };
   }, "acme/app");
   return { api, calls };
@@ -55,7 +56,9 @@ test("one COMMENT review submits general and inline notes with raw variables in 
   await api.postReview(pr, [draft, general, second, { id: "other", body: "General too" }], () => checked++);
   expect(checked).toBe(1);
   expect(calls).toHaveLength(2);
-  expect(calls[0].at(-1)).toBe("number,url,headRefOid,baseRefOid,id");
+  expect(calls[0][6]).toContain("number url id headRefOid baseRefOid");
+  expect(calls[0][6]).not.toContain("statusCheckRollup");
+  expect(calls[0].at(-1)).toBe("number=7");
   const args = calls[1];
   expect(args.slice(0, 6)).toEqual(["gh", "api", "--hostname", "github.com", "graphql", "-f"]);
   const query = args[6];

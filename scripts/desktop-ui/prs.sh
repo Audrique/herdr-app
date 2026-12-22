@@ -47,6 +47,11 @@ case "$*" in
        $* == *'line: 2, side: LEFT'* && $* == *'note0=test whitespace only input'* ]] || exit 98
     echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"fixture","state":"COMMENTED"}}}}'
     echo review >>"$HOME/reviews"; exit ;;
+  'api --hostname github.com graphql -f query=query HerdrPull('*)
+    [[ $* == *'number url id headRefOid baseRefOid'* && $* == *' -f owner=example -f name=project -F number='* ]] || exit 98
+    number=${!#}
+    number=${number#number=}
+    [[ $number == 99 || $number == 42 || $number == 68 ]] || exit 98 ;;
   'api --hostname github.com graphql '*)
     if [[ -f $HOME/long-stack ]]; then
       [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
@@ -67,8 +72,6 @@ case "$*" in
   'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
   'api --hostname github.com repos/example/project/pulls/99'"$version"|'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")
     number=${4##*/} ;;
-  'pr view 99 --repo github.com/example/project '*|'pr view 42 --repo github.com/example/project '*|'pr view 68 --repo github.com/example/project '*)
-    number=$3 ;;
 esac
 if [[ -n ${number:-} ]]; then
   case $number in
@@ -86,7 +89,16 @@ if [[ -n ${number:-} ]]; then
       position=3 ;;
   esac
   pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
-  if [[ $1 == pr ]]; then jq '.id="pr-id"' <<<"$pr"; exit; fi
+  if [[ $4 == graphql ]]; then
+    jq '{data:{repository:{pullRequest:{
+      number,url,headRefOid,baseRefOid,id:"pr-id",reviewDecision,
+      reviews:{totalCount:(.reviews|length),nodes:.reviews},
+      commits:{nodes:[{commit:{oid:.headRefOid,statusCheckRollup:{
+        contexts:{nodes:.statusCheckRollup,totalCount:(.statusCheckRollup|length)}
+      }}}]}
+    }}}}' <<<"$pr"
+    exit
+  fi
   if [[ -f $HOME/created && ! -f $HOME/extend ]]; then
     echo "$number" >>"$HOME/create-read-back"
     if [[ -n ${position:-} ]]; then
