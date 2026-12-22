@@ -446,6 +446,7 @@ TOML
   await stored "test whitespace only input"
   await stored startLine
   await stored LEFT
+  shot comment-popup
   key Escape
   field prs
   key r
@@ -507,7 +508,8 @@ TOML
   await stored reviewnote
   key ctrl+space
   field prs
-  click 1010 180 # Native draft editor
+  await outlined popup-done 685 767 20
+  click 1010 643 # Native editor in the popup over the diff
   typing
   key End
   action mod.open --name picker >/dev/null
@@ -520,7 +522,7 @@ TOML
   shot draft
   key Escape
   field prs
-  await outlined edit-done 244 313 200 905 1280 45
+  await outlined edit-done 685 767 20 905 1280 16
   key g g
   await outlined edit-back 46 80 20
   key Return

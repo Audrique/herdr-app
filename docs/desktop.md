@@ -816,9 +816,12 @@ arrow, then **Enter** to return.
 #### Comments and reviews
 
 Press **i** on a PR or click a diff line to draft a comment. For a range,
-press **v** or **Shift+V**, move with **j/k** and press **C** or **c**. Use lines on one
-side of a single hunk. **Esc** cancels the selection. In the editor,
-**Esc** or **Ctrl+Space** returns to navigation. **Done** keeps your draft.
+press **v** or **Shift+V**, move with **j/k** and press **c**. Use lines on one
+side of a single hunk. **Esc** cancels the selection. The
+[comment popup](images/prs/comment-popup.png) keeps the selected lines
+highlighted behind your draft. In the editor,
+**Esc** or **Ctrl+Space** returns to navigation. **Done** keeps your draft
+and returns to the diff.
 **Post to GitHub** in the editor publishes just that comment after confirmation.
 
 Open **Review** or press **r** to read, edit or discard local comments and
