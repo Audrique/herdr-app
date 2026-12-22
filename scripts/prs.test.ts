@@ -2143,6 +2143,23 @@ test("the native stack map offers one atomic merge through the tip for every dir
   }
 });
 
+test("restacking opens the linked PR on GitHub without merging or changing the checkout", () => {
+  const { panel, pick, cx, calls, policyCalls, switchSession } = actionPanel(() => ({}));
+  const opened: string[] = [];
+  cx.open_url = (url: string) => opened.push(url);
+  panel.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
+  pick("View stack");
+  const map = panel.page;
+  pick("Rebase stack on GitHub ↗");
+  expect(panel.page).toBe(map);
+  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+  switchSession();
+  panel.pick(map, map.at, cx, "rebase-stack:11");
+  expect(opened).toHaveLength(1);
+  expect(calls).toHaveLength(0);
+  expect(policyCalls).toHaveLength(0);
+});
+
 test("a partial stack or one with a draft cannot be merged from its map", () => {
   for (const members of [
     [liveTip],

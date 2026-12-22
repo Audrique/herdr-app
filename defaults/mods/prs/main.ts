@@ -118,6 +118,7 @@ import {
   matches,
   mergeStatus,
   patchRows,
+  urlFor,
 } from "./github.js";
 import {
   Review,
@@ -1377,6 +1378,19 @@ export default class PullRequests extends View {
       })),
       { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
       ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+      // Restacking is a separate GitHub merge-box action, not rebase-and-merge.
+      // Do not run a local rebase or force-push the session checkout.
+      ...(!operation && tip.state === "OPEN"
+        ? [
+            row(
+              "Rebase stack on GitHub ↗",
+              (cx) => cx.open_url(urlFor(this.review!.repo, tip.number)),
+              `Open #${tip.number} · choose Rebase stack if shown`,
+              null,
+              `rebase-stack:${tip.number}`,
+            ),
+          ]
+        : []),
       ...(!operation && visible === stack.size && tip.state === "OPEN" && !tip.isDraft
         ? [this.mergeControl(tip, stack)]
         : []),

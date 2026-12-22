@@ -771,6 +771,11 @@ merge** creates one commit per PR, **Create a merge commit** preserves
 commits with one merge commit per PR, and **Rebase and merge** replays
 the individual commits. Availability depends on repository rules.
 
+If the base has moved, choose **Rebase stack on GitHub ↗** in the stack
+view. This opens the PR in your browser. Use GitHub's [Rebase stack](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests)
+button if it appears, then refresh in Herdr and review the new revisions.
+This updates the stack without merging it. Herdr does not rewrite your checkout.
+
 To merge part of a stack, open a layer's Overview. Merging it includes
 **every open layer below it**. Link the selected and lower PRs to see them
 before merging. To merge only the bottom PR, open its Overview. For a **suggested stack**, each PR

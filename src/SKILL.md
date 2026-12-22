@@ -330,7 +330,9 @@ those files or the generated guide. The app rewrites them on start.
   enforces checks, reviews, branch rules and automatic branch deletion.
   A merge in a GitHub stack includes all open lower layers. Use m in
   View stack for the entire stack. Squash creates one commit per PR.
-  Check the full list and target branch before confirming.
+  Check the full list and target branch before confirming. Rebase stack
+  on GitHub opens the PR in a browser; GitHub offers the rebase when
+  needed. Refresh before reviewing the updated stack.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
   between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
   pages of code. Returning to a file restores the selected line.
