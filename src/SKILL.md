@@ -231,13 +231,15 @@ those files or the generated guide. The app rewrites them on start.
   for typing. Use `dialog.cancel` to close Find, cancel a drag or leave
   a utility editor. In PR file filters, `widgets.input.submit` opens a match.
   The guide groups these by control and labels text editing as TYPE.
-- In the main Whistle view, press `?` or click **? Shortcuts** in the
-  bottom bar for the current view's shortcuts. Use **Copy path** in the
+- The bottom bar follows the focused view and mode. Spaces and Agents
+  also show row actions below the focused list. Terminal TYPE has no
+  shortcut hints. In Whistle, press `?` or click **? Shortcuts** in the
+  bottom bar for the full guide. Use **Copy path** in the
   guide for the client file location, even in a custom app home. A PR diff shows hunk
   navigation when there are several hunks and comment keys on code lines.
   Press `/` or `i` to filter. Esc returns to the previous selection.
-  In TYPE, `?` stays literal. The guide, Space and PR mode hints and PR
-  toolbar respect personal Whistle mappings and explicit unbinds. For
+  In TYPE, `?` stays literal. The guide, mode hints and PR toolbar
+  respect personal Whistle mappings and explicit unbinds. For
   multiple bindings, the PR toolbar and Resize bar show the first
   available shortcut per action. The guide lists all active aliases.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.

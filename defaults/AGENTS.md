@@ -33,11 +33,15 @@ splits don't rerun Worktrunk. Once setup is verified, **Open worktree** reuses
 an existing checkout without rerunning saved startup.
 
 On Linux, Ctrl+Space enters Whistle (Ctrl+Shift+Space if occupied). `i` returns
-to typing. `:` opens the tab and space picker. Ctrl+Shift+F opens terminal find.
+to typing. `:` opens the tab and space picker, including in the fallback
+Whistle profile. Ctrl+Shift+F opens terminal find.
 There are no other global shortcuts by default.
-In the main Whistle view, press `?` or click **? Shortcuts** in the
-bottom bar for grouped shortcuts. The active view comes first. The Space
-and PR hints use your active key bindings. In a diff, the guide follows
+The bottom bar shows a few active shortcuts for the focused pane, list or
+utility. It follows the selected row in PR Changes and diffs. The focused
+Spaces or Agents list also has a footer for row actions. Resize and Visual
+Line replace the normal hints. Terminal TYPE shows no shortcuts.
+Press `?` in Whistle or click **? Shortcuts** in the bottom bar for the
+full guide. The active view comes first. In a diff, the guide follows
 the code line, thread or heading you select. Press `/` or `i` to filter
 by key, action or view. Use `G` and `gg` for the last and first shortcuts.
 **Copy path** copies the client file location. Esc closes the guide and

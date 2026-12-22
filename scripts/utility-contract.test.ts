@@ -1,7 +1,7 @@
-import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { frontend } from "./frontend";
 
 const defaults = join(import.meta.dir, "../defaults");
 const { utilities } = await import(join(defaults, "addons/nix-whistle/utilities.ts"));
@@ -422,4 +422,106 @@ test("Browser TYPE suspends navigation without arming terminal input; blur resto
   const hidden = step(typing.model, { tick: true }, w);
   expect(state(hidden.model, w)).toMatchObject({ mode: "whistle", field: "main" });
   expect(actions(hidden)).toEqual([]);
+});
+
+// build.rs installs both helpers next to the bar's pure UI module.
+const barSource = join(defaults, "addons/nix-whistle-ui/ui.ts");
+Bun.plugin({
+  name: "whistle-bar-imports",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/(utilities|visual-lines)\.js$/ }, ({ importer, path }) => {
+      if (importer === barSource)
+        return {
+          path: join(
+            defaults,
+            path === "./utilities.js" ? "addons/nix-whistle/utilities.ts" : "shared/visual-lines.ts",
+          ),
+        };
+    });
+  },
+});
+const { ui } = await import(barSource);
+
+function barLabel(field: string, context = {}, model = {}, prView = {}) {
+  const w = {
+    ...split(),
+    desktop: { cancel: "Esc", entry: "Ctrl+Space" },
+    spaces: [
+      { id: "s", tabs: [{ id: "t" }] },
+      { id: "s2", tabs: [{ id: "t2" }] },
+    ],
+    spaceRows: ["s", "s2"],
+    spaceGroups: [{ path: "/project", sessions: ["s", "s2"] }],
+    ...context,
+  };
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "prs";
+  const configured = step(normal(field), { tick: true }, w).model;
+  const whistle = state({ ...configured, field, ...model }, w);
+  const world = { ...w, size: { width: 380, height: 22 }, shared: { "nix-whistle.pr-view": prView } };
+  const label = ui({ whistle }, world).model.bar.label;
+  expect(label.length).toBeLessThanOrEqual(36);
+  return label;
+}
+
+test("the bar distinguishes panes, lists, utility frames and borrowed input", () => {
+  expect(barLabel("main", {}, { mode: "type" })).toBe("Terminal");
+  expect(barLabel("main")).toBe("i type · h j k l move · : go to");
+  expect(barLabel("agents")).toBe("j/k agents · n new");
+  expect(barLabel("agents", { selectedAgentRow: "group" })).toBe("j/k agents · Enter open · n new");
+  expect(barLabel("agents", { selectedAgentRow: "row", selectedAgent: "t1" })).toBe("j/k agents · Enter open · n new");
+  expect(barLabel("tabs")).toBe("h/l tabs · n new · v select");
+  expect(barLabel("spaces")).toBe("j/k sessions · n new · e edit");
+  expect(barLabel("spaces", { project: "/project" })).toContain("v G x review 2 sessions");
+  expect(barLabel("spaces", { project: "/project", foldedProjects: ["/project"] })).toBe("Tab expand · n new session");
+  expect(barLabel("utilities")).toBe("h/l tools · Enter toggle");
+  expect(barLabel("panel")).toBe("Enter browse · x close · p return");
+  const desktop = { cancel: "F5", entry: "Ctrl+G" };
+  expect(barLabel("prs", { desktop }, { utilityInput: "prs" })).toContain("F5 or Ctrl+G to navigate");
+});
+
+const prLabel = (page: string, view = {}, context = {}) => barLabel("prs", context, {}, { page, lines: 0, ...view });
+
+test("PR hints follow the current page, file browser and selected diff row", () => {
+  expect(prLabel("list")).toBe("j/k PRs · Enter open · v select");
+  expect(prLabel("detail")).toBe("f Changes · r review · i comment");
+  expect(prLabel("detail", { action: "merge" })).toContain("m merge");
+  expect(prLabel("files", { row: "file" })).toBe("j/k files · Enter diff · f browse");
+  expect(prLabel("files", { row: "tabs" })).toContain("h/l tabs · Enter switch");
+  expect(prLabel("files", { row: "back" })).toContain("Enter Overview");
+  expect(prLabel("files", { row: "heading" })).not.toContain("Enter diff");
+  expect(prLabel("browse")).toBe("j/k files · i filter · Enter open");
+  expect(prLabel("browse", { action: "batches" })).toContain("h/l batch");
+  expect(prLabel("diff")).toBe("[ ] files · v select · f browse");
+  expect(prLabel("diff", { hunks: true })).toContain("{ } hunks");
+  expect(prLabel("diff", { row: "thread" })).toContain("Enter thread");
+  expect(prLabel("diff", { row: "back" })).toContain("Enter back");
+  expect(prLabel("diff", { row: "heading" })).not.toContain("select");
+  expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
+  expect(prLabel("confirm-action")).toContain("Esc cancel");
+});
+
+test("Resize, Visual Line and PR hints honor remaps, fallback aliases and unbinds", () => {
+  const bindings = JSON.stringify({
+    movement: { type: ["w"] },
+    actions: { create: ["q"] },
+    resize: { left: [",", "h"], right: [".", "l"] },
+    review: { "next-file": [".", "]"], comment: ["y"] },
+  });
+  const configFiles = { defaults: mappings, bindings, user: '{"map":{".":null,"f":null,"v":null}}' };
+  const keys = { configFiles };
+  expect(barLabel("main", keys)).toContain("w type");
+  const blocked = { defaults: mappings, bindings: "{", nativeStrokes: ["i"] };
+  expect(barLabel("main", { configFiles: blocked })).not.toContain("i type");
+  const flash = { text: "Key unavailable", until: 10, sequence: "null" };
+  expect(barLabel("main", { last: 0, flash })).toBe(flash.text);
+  expect(barLabel("tabs", keys)).toBe("h/l tabs · q new · V select");
+  expect(barLabel("main", keys, { resize: { kind: "pane" } })).toBe(",/j/k/. dividers · w type");
+  expect(barLabel("spaces", keys, { resize: { kind: "sidebar" } })).toBe(",/. sidebar · w type");
+  const visual = { kind: "tab", rows: ["a", "b"], anchor: 0, cursor: 1 };
+  expect(barLabel("tabs", keys, { visual })).toBe("2 tabs · h/l extend · x close");
+  expect(prLabel("diff", {}, keys)).toBe("[ ] files · V select · r review");
+  expect(prLabel("diff", { lines: 2 }, keys)).toBe("2 lines · j/k extend · y comment");
+  expect(prLabel("list", { pulls: 2 })).toContain("m merge");
+  expect(prLabel("list", { pulls: 0 })).toContain("Space restore");
 });

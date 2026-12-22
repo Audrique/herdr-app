@@ -2616,6 +2616,11 @@ export default class PullRequests extends View {
         lines: 0,
         action: page.result ? "result" : page.posting ? "progress" : page.method ? "confirm" : "methods",
       };
+    if (page.kind === "files") {
+      const selected = rows[page.at];
+      const row = page.onBack ? "back" : selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
+      return { page: "files", lines: 0, row };
+    }
     if (page.kind !== "diff") return { page: page.kind, lines: 0 };
     if (page.browsing !== undefined)
       return fileBatches(page.pr.changedFiles) > 1
@@ -2648,6 +2653,9 @@ export default class PullRequests extends View {
     if (page?.kind === "list" && page.range) this.rangeCards(page, rows);
     const whistle = shared("whistle");
     const keys = whistle?.field === "prs" ? whistle.navigation : undefined;
+    // Publish hints for the same row we draw, including after a refresh or reorder.
+    const previous = page?.at;
+    if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     if (this.nav.enabled) {
       const view = page && this.nav.inside ? this.viewContext(page, rows) : null;
       const previous = shared("nix-whistle.pr-view");
@@ -2669,8 +2677,6 @@ export default class PullRequests extends View {
     const reviewCount = reviewable ? this.review!.drafts(page!.pr!.number).filter((d) => d.body.trim()).length : 0;
     const title = page?.title ?? "Pull requests";
     const caption = this.narrow && page?.kind === "diff" ? title.split("/").at(-1)! : title;
-    const previous = page?.at;
-    if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
     const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
     const mergeAt =

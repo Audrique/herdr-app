@@ -86,7 +86,7 @@ export interface Shared {
     pulls?: number;
     action?: "merge" | "extend" | "create" | "batches" | "methods" | "confirm" | "progress" | "result";
     hunks?: boolean;
-    row?: "back" | "heading" | "thread";
+    row?: "back" | "heading" | "thread" | "tabs" | "file";
   };
   keynav: { v: number; active: string | null };
   "nix-whistle.projects": Project[];

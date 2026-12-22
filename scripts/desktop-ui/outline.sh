@@ -70,10 +70,37 @@ test_outline() {
   whistle_pane "$right"
   key s
   await shared_state '.whistle.mode == "whistle" and .whistle.onTerminal == false and .whistle.field == "spaces"'
-  shot spaces-whistle
-  key r
+  # The shared selection can advance a frame ahead of the footer. Check
+  # its fill above and below the text, and ink to the right of the badge.
+  # shellcheck disable=SC2329
+  list_footer() {
+    shot "$1"
+    python3 - "$evidence/$1.png" "$2" "$3" <<'PY'
+import subprocess, sys
+path, y, color = sys.argv[1:]
+fill = bytes.fromhex(color.lstrip("#"))
+strip = subprocess.check_output(["magick", path, "-crop", f"260x18+4+{y}", "-depth", "8", "rgb:-"])
+assert len(strip) == 260*18*3
+if not (strip.startswith(fill*260) and strip.endswith(fill*260)):
+    sys.exit(1)
+# The longest badge is VISUAL LINE. The label starts before x=100.
+if not any(strip[(row*260+95)*3:(row+1)*260*3] != fill*165 for row in range(4, 14)):
+    sys.exit(1)
+PY
+  }
+  local normal resize_color
+  normal=$(jq -r .whistle "$root/outline-colors.json")
+  resize_color=$(jq -r .resize "$root/outline-colors.json")
+  await list_footer spaces-whistle 386 "$normal"
+  key v
+  await shared_state '.whistle.visual.kind == "session"'
+  await list_footer spaces-visual 386 c6a0f6
+  key Escape a
+  await shared_state '.whistle.field == "agents" and .whistle.visual == null'
+  await list_footer agents-whistle 748 "$normal"
+  key s r
   await shared_state '.whistle.mode == "whistle" and .whistle.resize == "sidebar"'
-  shot spaces-resize
+  await list_footer spaces-resize 386 "$resize_color"
   key ctrl+space
   await shared_state '.whistle.mode == "whistle" and .whistle.resize == null'
   key i

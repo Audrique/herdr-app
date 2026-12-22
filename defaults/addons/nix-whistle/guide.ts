@@ -1,7 +1,7 @@
 // Share display strings with the Help dialog and mode bar, never
 // command arguments, draft text, repository data or terminal contents.
 import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
-import { hasSelection, visualBlocks, STANDALONE } from "./capabilities.js";
+import { hasSelection, STANDALONE, visualBlocks } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
 import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynames.js";
@@ -56,6 +56,7 @@ export function welcomeKeys(config: Config, world: World) {
   });
   return {
     move: ["left", "down", "up", "right"].map(primary).filter(Boolean).join(" "),
+    pan: ["left", "right"].map(primary).filter(Boolean).join("/"),
     pick: primary("pick"),
     type: primary("type"),
     picker: picker ? keyLabel(picker) : "",
@@ -96,11 +97,11 @@ export function spaceHeader(config: Config, world: World, count: number) {
   const toggle = primary("fold") || (folded && primary("expand"));
   const create = primary("create");
   const hint = [
-    batch ? `${batch} review ${count} session${count === 1 ? "" : "s"}` : select && `${select} select sessions`,
     toggle && `${toggle} ${folded ? "expand" : "fold"}`,
-    create && `${create} new session`,
+    batch ? `${batch} review ${count} session${count === 1 ? "" : "s"}` : select && `${select} select sessions`,
+    !select && create && `${create} new session`,
   ].filter(Boolean);
-  return { folded, count, select, batch, hint: ["Space", ...hint].join("  ·  ") };
+  return { folded, count, select, batch, hint: hint.join(" · ") || "Space" };
 }
 
 function shortcuts(config: Config, field: Field | null, world: World) {
@@ -164,7 +165,10 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     return key ? keyLabel(key) : "";
   };
   const end = lastKey(config);
-  const pick = primary("pick");
+  // An Agents group has a row to open, but no terminal to select or close.
+  const agents = field.block === "agents";
+  const terminalAction = !agents || !!world.selectedAgent;
+  const pick = agents && !world.selectedAgentRow ? "" : primary("pick");
   const left = primary("left"),
     right = primary("right");
   return {
@@ -186,9 +190,10 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     cancel: primary("cancel"),
     end,
     activateLast: end && pick ? `${end} ${pick}` : "",
-    visual: button("visual"),
+    visual: terminalAction ? button("visual") : "",
     skip: button("skip"),
-    close: button("close"),
+    close: terminalAction ? button("close") : "",
+    create: button("create"),
     edit: button("edit"),
     previous: pr("previous-file"),
     next: pr("next-file"),

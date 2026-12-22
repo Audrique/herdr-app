@@ -1,5 +1,5 @@
 import type { Element, Context, AsyncContext } from "gpui-kit";
-import type { Theme, Click } from "../../frontend.js";
+import type { Theme, Click, LayoutNode } from "../../frontend.js";
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
@@ -18,6 +18,8 @@ import {
   window,
 } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
+import { renderBar } from "./bar.js";
+import { VISUAL_ACCENT } from "./visual-lines.js";
 import { SidebarMenu, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
@@ -348,6 +350,9 @@ export default class SheetSide extends View {
           .overflow_y_scrollbar()
           .mode("hover")
           .track_scroll(this.agentScroll)
+          .on_size_change(() => {
+            if (this.agents.selectedAt >= 0) this.agentScroll.scroll_to_item(this.agents.selectedAt);
+          })
           .children(rows),
       )
       .when(!narrow && this.unpaired && !shared("herd.discoveryDismissed"), (el) => el.child(this.herdDiscovery(t)))
@@ -371,6 +376,49 @@ export default class SheetSide extends View {
       );
   }
 
+  // Keep the footer outside the scroll handle. The wide bar shows movement
+  // and counts; use the list's own strip for actions on the highlighted row.
+  withModeBar(list: Element, root: LayoutNode, t: Theme, narrow: boolean) {
+    const state = shared("whistle");
+    if (
+      state?.v !== 1 ||
+      !state.sticky ||
+      !state.enabled ||
+      state.inert ||
+      state.mode !== "whistle" ||
+      state.onTerminal ||
+      state.field !== this.part ||
+      props()?.selectionField !== this.part
+    )
+      return list;
+    const bar = findNode(root, "whistle-bar");
+    if (bar?.hidden || bar?.content?.mod !== "nix-whistle-ui") return list;
+    const style = findNode(root, "main")?.content?.pane?.selection_outline;
+    const { visual, resize, navigation: k } = state;
+    const badge = resize ? "RESIZE" : visual ? "VISUAL LINE" : "WHISTLE";
+    const color = resize ? (style?.resize ?? style?.whistle) : visual ? VISUAL_ACCENT : style?.whistle;
+    const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
+    let actions: string[];
+    if (resize) actions = [hint(k?.resizeSidebar, "resize"), hint(state.desktop?.entry, "done")];
+    else if (visual) {
+      const skipped = visual.skipped?.includes(visual.rows[visual.cursor]);
+      actions = [hint(k?.skip, skipped ? "restore" : "skip"), hint(k?.cancel, "exit")];
+    } else if (state.sequence) actions = [state.sequence.group ?? "", hint(k?.cancel, "cancel")];
+    else if (state.spaceHint) actions = [hint(k?.create, "new session")];
+    else if (this.part === "agents" && !shared("nix-whistle.selected-agent"))
+      actions = [k?.pick ? hint(state.welcome?.fold, "toggle") : hint(k?.create, "new agent")];
+    else actions = [hint(k?.visual, "select"), hint(k?.close, "close")];
+    const label = actions.filter(Boolean).join(" · ");
+    return list.child(
+      div()
+        .h(bar.size?.px ?? 22)
+        .flex_none()
+        .overflow_hidden()
+        .tooltip(`${badge}  ${label}`)
+        .child(renderBar({ badge: narrow ? badge[0] : badge, color, label: narrow ? "" : label }, t, () => {})),
+    );
+  }
+
   render() {
     const t = theme();
     if (this.menu) return this.menu.render(t);
@@ -385,9 +433,9 @@ export default class SheetSide extends View {
       case "foot":
         return this.footer(t, narrow);
       case "agents":
-        return this.agents ? this.agentList(t, narrow) : div().size_full();
+        return this.agents ? this.withModeBar(this.agentList(t, narrow), root, t, narrow) : div().size_full();
       default:
-        return this.spaces ? this.spaceList(t, narrow) : div().size_full();
+        return this.spaces ? this.withModeBar(this.spaceList(t, narrow), root, t, narrow) : div().size_full();
     }
   }
 }
