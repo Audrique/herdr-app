@@ -47,7 +47,7 @@
 //          keysText: keys.json for diagnostics (null: no file, undefined: not read yet),
 //          folder: this copy's folder, copies: shared("whistle.copies") (inert.js),
 //          platform: "macos" | "linux" | "windows", herdr: Herdr's version,
-//          configFiles: { defaults: mappings.json, user: whistle.json, bindings: keybindings.json } as texts (null: no
+//          configFiles: { defaults: mappings.json, user: whistle.json, bindings: decoded client keys } as texts (null: no
 //                         file, undefined: not read yet),
 //          commands: Herdr's commands [{ name, args }] | null (unknown: not checked),
 //          shared: keynav's shared state by key ("keynav", and each shown
@@ -440,6 +440,8 @@ function configured(model: Model, world: World) {
     texts.defaults,
     texts.user,
     texts.bindings,
+    texts.bindingsSource,
+    texts.bindingsProblem,
     props,
     block.problems,
     axis,
@@ -455,7 +457,10 @@ function configured(model: Model, world: World) {
     user = readFile(files.user, texts.user);
   const bindings = readBindings(files.bindings, world.sticky ? texts.bindings : null, world.platform);
   const fileProblems = [];
-  if (bindings.broken) fileProblems.push({ source: KEYBINDINGS, detail: bindings.broken });
+  const problem = texts.bindingsProblem
+    ? `${texts.bindingsProblem}. Using ${bindings.good ? "the last good version" : "the defaults"}.`
+    : bindings.broken;
+  if (world.sticky && problem) fileProblems.push({ source: texts.bindingsSource ?? KEYBINDINGS, detail: problem });
   const why = (read: ReturnType<typeof readFile>) => (read.missing ? "is missing" : read.broken);
   if ((defaults.missing || defaults.broken) && defaults.good)
     fileProblems.push({ source: DEFAULTS, detail: `${why(defaults)}; whistle runs on its last good version` });

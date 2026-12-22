@@ -17,6 +17,7 @@
 
 mod client;
 mod dialog;
+pub mod source;
 mod widgets;
 
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction};
@@ -258,18 +259,8 @@ fn valid_action(action: &str) -> bool {
             .is_some_and(|(m, c)| !m.is_empty() && !c.is_empty())
 }
 
-// Read the contents of the optional file. Managed symlinks can point
-// to different immutable files with exactly the same timestamp.
-pub fn client_text() -> Result<Option<String>, String> {
-    match std::fs::read_to_string(crate::mods::app_dir().join("keybindings.json")) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("keybindings.json: {error}")),
-    }
-}
-
 /// Read keys.json, migrate untouched defaults, and apply client shortcuts in memory.
-pub fn load(cx: &mut App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, String> {
+pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<KeyBinding>, String> {
     #[cfg(not(target_os = "macos"))]
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
@@ -277,18 +268,26 @@ pub fn load(cx: &mut App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, 
     let text = load_text(&path(), DEFAULTS, originals)?;
     let sections = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let os = cx.platform_info().os;
-    let client = client::Client::parse(client_text, os)
-        .map_err(|error| format!("keybindings.json: {error}"))?;
+    let file = document.map_or("keybindings.json", |doc| doc.name);
+    let client_text = document
+        .map(|doc| {
+            doc.json
+                .as_deref()
+                .map_err(|error| format!("{file}: {error}"))
+        })
+        .transpose()?;
+    let client =
+        client::Client::parse(client_text, os).map_err(|error| format!("{file}: {error}"))?;
     let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
     let sections = client.apply(sections, whistle, os);
     let loaded = bindings(&sections, cx)?;
-    let dialog = dialog::Dialog::compile(&client.dialog, os)
-        .map_err(|error| format!("keybindings.json: {error}"))?;
+    let dialog =
+        dialog::Dialog::compile(&client.dialog, os).map_err(|error| format!("{file}: {error}"))?;
     let mut listing = describe(sections);
     dialog.describe(&mut listing);
     widgets::KitKeys::get(cx)
         .apply(&client.widgets, os, &mut listing)
-        .map_err(|error| format!("keybindings.json: {error}"))?;
+        .map_err(|error| format!("{file}: {error}"))?;
     cx.set_global(dialog);
     *ACTIVE.write().unwrap() = Some(listing);
     Ok(loaded)

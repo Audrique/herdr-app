@@ -436,7 +436,7 @@ struct Drag {
 struct Watched {
     settings: Option<SystemTime>,
     keys: Option<SystemTime>,
-    client_keys: Option<Result<Option<String>, String>>,
+    client_keys: Option<crate::keys::source::Source>,
     programs: Option<SystemTime>,
 }
 
@@ -1215,15 +1215,10 @@ impl AppWindow {
             self.watched.settings = s_time;
         }
         let k_time = mtime(&crate::keys::path());
-        let client = crate::keys::client_text();
-        if k_time.is_none()
-            || k_time != self.watched.keys
-            || Some(&client) != self.watched.client_keys.as_ref()
-        {
-            let loaded = client
-                .as_ref()
-                .map_err(Clone::clone)
-                .and_then(|text| crate::keys::load(cx, text.as_deref()));
+        let client = crate::keys::source::read();
+        if k_time.is_none() || k_time != self.watched.keys || client != self.watched.client_keys {
+            let document = crate::keys::source::prepare(client.as_ref());
+            let loaded = crate::keys::load(cx, document.as_ref());
             match loaded {
                 Ok(bindings) => {
                     crate::keys::install(bindings, cx);
@@ -1240,7 +1235,7 @@ impl AppWindow {
                 }
             }
             self.watched.keys = mtime(&crate::keys::path());
-            self.watched.client_keys = Some(client);
+            self.watched.client_keys = client;
         }
         let p_time = mtime(&crate::programs::path());
         let programs_changed = p_time != self.watched.programs;
@@ -6947,6 +6942,11 @@ impl AppWindow {
             self.reload_config(window, cx);
             self.check_layout_file(window, cx);
             self.sync_folders(window, cx);
+        } else if self.polls.is_multiple_of(3)
+            && crate::keys::source::read() != self.watched.client_keys
+        {
+            // Editors may replace a linked dotfile outside the watched directory.
+            self.reload_config(window, cx);
         }
         let now = Instant::now();
         let expired: Vec<String> = self
@@ -6994,7 +6994,11 @@ impl AppWindow {
         if changed.iter().any(|p| {
             matches!(
                 top(p).as_str(),
-                "settings.json" | "keys.json" | "keybindings.json" | "programs.json"
+                "settings.json"
+                    | "keys.json"
+                    | "keybindings.json"
+                    | "keybindings.toml"
+                    | "programs.json"
             )
         }) {
             self.reload_config(window, cx);

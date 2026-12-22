@@ -197,7 +197,13 @@ export interface World {
   folder: string;
   copies: Record<string, string>;
   platform: string | null;
-  configFiles: { defaults?: string | null; user?: string | null; bindings?: string | null };
+  configFiles: {
+    defaults?: string | null;
+    user?: string | null;
+    bindings?: string | null;
+    bindingsSource?: string;
+    bindingsProblem?: string;
+  };
   commands: Commands;
   modMappings: Record<string, { v: number; map: Record<string, unknown> }>;
   props?: Record<string, unknown>;

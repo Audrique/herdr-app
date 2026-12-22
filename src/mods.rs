@@ -2149,6 +2149,14 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             crate::sound::play(a.string(0)?);
             Ok(HostValue::Null)
         })
+        .function("whistleKeybindings", move |_| {
+            if whistle_owner() != Some(copy) {
+                return Ok(HostValue::Null);
+            }
+            Ok(crate::keys::source::snapshot()
+                .map(|doc| to_host(&doc))
+                .unwrap_or(HostValue::Null))
+        })
         .function("whistleInputMode", move |a| {
             let mode = WHISTLE_OWNER.with(|owner| {
                 let (id, current) = owner.get().filter(|(id, _)| *id == copy)?;
