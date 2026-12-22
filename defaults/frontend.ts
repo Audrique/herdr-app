@@ -49,6 +49,7 @@ export interface WhistleState {
   sticky?: boolean;
   shortcuts?: boolean;
   shortcutLabel?: string;
+  utilityShortcuts?: Record<string, string>;
   spaceHint?: string;
   navigation?: ReturnType<typeof import("./addons/nix-whistle/guide.js").navigationKeys>;
   enabled: boolean;

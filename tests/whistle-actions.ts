@@ -172,6 +172,76 @@ for (const invalid of [
   assert.match(output.model.problems[0].detail, /last good/);
   assert.ok(output.effects.some((e) => e.overlay?.mod === "help"));
 }
+const remaps = {
+  movement: { type: ["w"], down: ["d", "down"] },
+  normal: {
+    "menu-tabs": ["B"],
+    "menu-spaces": ["Z"],
+    "menu-panes": ["W"],
+    "menu-agents": ["J"],
+    "menu-utilities": ["Y"],
+    "focus-spaces": ["o"],
+    "page-up": ["pageup"],
+    "page-down": ["pagedown"],
+    first: ["q"],
+    last: ["L"],
+    "row-start": ["1"],
+    "row-end": ["9"],
+    resize: ["b"],
+  },
+  resize: { left: [","], right: ["."] },
+  tabs: { close: ["d"] },
+  spaces: { create: ["c"] },
+  panes: { "split-down": ["D"] },
+  agents: { rename: ["e"] },
+  utilities: { prs: ["q"] },
+};
+const full = { ...world, configFiles: { defaults, user: null, bindings: JSON.stringify(remaps) } };
+const remappedGuide = shortcutGuide("main", full).flatMap((g) => g.rows);
+assert.ok(remappedGuide.some((r) => r.shortcut === "q q" && r.label.includes("First item")));
+assert.ok(remappedGuide.some((r) => r.shortcut === "q" && r.label.includes("top")));
+assert.ok(remappedGuide.some((r) => r.shortcut === "1" && r.label.includes("horizontal")));
+assert.ok(remappedGuide.some((r) => r.shortcut === "Y q" && r.label === "PRs"));
+assert.ok(!remappedGuide.some((r) => ["U p", "T x", "g g", "Ctrl+U"].includes(r.shortcut)));
+for (const [field, before, after] of [
+  ["main", "Tx", "Bd"],
+  ["spaces", "Sn", "Zc"],
+  ["main", "Ps", "WD"],
+  ["agents", "Ar", "Je"],
+  ["tabs", "Up", "Yq"],
+]) {
+  const commands = runs(field, before);
+  assert.ok(commands.length > 0);
+  assert.deepEqual(runs(field, after, full), commands);
+}
+assert.equal(step(primary, { key: "o" }, full).model.field, "spaces");
+assert.equal(step(primary, { key: "s" }, full).model.field, "main");
+assert.equal(step(primary, { key: "i" }, full).model.mode, "whistle");
+assert.equal(step(primary, { key: "w" }, full).model.mode, "type");
+const resize = step(primary, { key: "b" }, full).model;
+assert.equal(resize.resize?.kind, "pane");
+assert.equal(step(resize, { key: "," }, full).effects.find((e) => e.run === "pane.resize")?.args.direction, "left");
+assert.ok(!step(resize, { key: "h" }, full).effects.some((e) => e.run));
+const inMenu = step(primary, { key: "B" }, full).model;
+assert.equal(inMenu.sequence[0], "B");
+assert.ok(!step(inMenu, { key: "d" }, { ...full, spaces: [] }).effects.some((e) => e.run));
+const changedBindings = step(inMenu, { key: "x" }, { ...world, configFiles: { defaults, bindings: null } });
+assert.equal(changedBindings.model.sequence, null);
+assert.ok(!changedBindings.effects.some((e) => e.run));
+for (const config of [
+  { movement: { type: [] } },
+  { movement: { type: ["u"] } },
+  { tabs: { close: ["escape"] } },
+  { resize: { left: ["i"] } },
+]) {
+  const broken = step(
+    primary,
+    { tick: true },
+    { ...world, configFiles: { defaults, bindings: JSON.stringify(config) } },
+  );
+  assert.equal(broken.model.problems[0].source, "keybindings.json");
+}
+
 const removed = step(remapped.model, { key: "?" }, { ...world, configFiles: { ...client, bindings: null } });
 assert.ok(removed.effects.some((e) => e.overlay?.mod === "help"));
 assert.equal(removed.model.problems.length, 0);
@@ -273,6 +343,10 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   assert.deepEqual(runs("panel", review, { layout }), []);
   if (child === "prs") {
     const prView = { page: "diff", lines: 2 };
+    assert.deepEqual(
+      runs(child, ["pageup", "pagedown"], { ...full, layout }).map((e) => e.run),
+      ["prs.keynav-page-up", "prs.keynav-page-down"],
+    );
     const custom = { layout, prView, ...managed };
     assert.deepEqual(
       runs(child, "[],.cCymvVw", custom).map((e) => e.run),
@@ -447,6 +521,16 @@ const headerShortcuts = (project: string, user?: string, patch = {}) =>
     configFiles: { defaults, user },
     ...patch,
   })[0];
+const rebound = { ...header, configFiles: full.configFiles };
+const reboundRows = shortcutGuide("spaces", rebound)[0].rows;
+assert.ok(reboundRows.some((row) => row.shortcut === "v L x"));
+let reboundRange = step(normal, { key: "v" }, rebound).model;
+for (const key of ["G", "g", "g"]) reboundRange = step(reboundRange, { key }, rebound).model;
+assert.deepEqual(selectedRows(reboundRange.visual), ["a"]);
+reboundRange = step(reboundRange, { key: "L" }, rebound).model;
+assert.deepEqual(selectedRows(reboundRange.visual), ["a", "s"]);
+for (const key of ["q", "q"]) reboundRange = step(reboundRange, { key }, rebound).model;
+assert.deepEqual(selectedRows(reboundRange.visual), ["a"]);
 const configuredHeader = { ...header, ...managed };
 const customHeader = clickGuide({ field: "spaces" }, configuredHeader);
 assert.ok(

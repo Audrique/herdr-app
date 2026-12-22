@@ -310,6 +310,7 @@ export default class Welcome extends View {
   }
 
   pageThree(t: Theme) {
+    const shortcuts = shared("whistle")?.utilityShortcuts;
     return v_flex()
       .gap(14)
       .child(this.title(t, "Utilities", "Use the buttons beside your tabs to open or close a panel."))
@@ -330,7 +331,11 @@ export default class Welcome extends View {
                     .text_size(13.5)
                     .font_semibold()
                     .text_color(t.foreground)
-                    .child(window()?.platform === "linux" ? p.title + "  ·  U " + p.key : p.title),
+                    .child(
+                      window()?.platform === "linux" && shortcuts?.[p.id]
+                        ? p.title + "  ·  " + shortcuts[p.id]
+                        : p.title,
+                    ),
                 )
                 .child(this.para(t, p.about)),
             ),

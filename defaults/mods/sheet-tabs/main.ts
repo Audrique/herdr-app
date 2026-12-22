@@ -730,8 +730,10 @@ export default class Tabs extends View {
       setShared("keynav.field:utilities", this.iconsVisible ? { v: 3, label: "Utilities" } : null);
     }
     const highlight = fieldOutline("utilities", this.utility);
+    const shortcuts = shared("whistle")?.utilityShortcuts;
     const panelButton = (id: string, label: string, icon: string) => {
       const on = this.openUtility === id;
+      const shortcut = shortcuts?.[id];
       return highlight(
         h_flex()
           .id(`panel-${id}`)
@@ -742,7 +744,7 @@ export default class Tabs extends View {
           .items_center()
           .rounded(7)
           .accessibility_label(label)
-          .when(!panelLabels, (el) => el.tooltip(label))
+          .when(!!shortcut || !panelLabels, (el) => el.tooltip(shortcut ? `${label}  ·  ${shortcut}` : label))
           .text_size(12.5)
           .when(on, (el) => el.bg(t.selected))
           .text_color(on ? t.foreground : t.muted)

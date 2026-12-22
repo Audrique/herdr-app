@@ -126,14 +126,15 @@ test("the default stack and the shipped utility shortcuts agree", () => {
   expect(body.type).toBe("stack");
   expect(ids).toContain(body.active);
   expect(utilities.map(({ id }: { id: string }) => id)).toEqual(ids);
-  for (const { id, mod, title, hint, key } of utilities) {
-    expect(find<Block>(layout, id).content.mod).toBe(mod);
-    expect(title).not.toBeEmpty();
-    expect(hint).not.toBeEmpty();
-    expect(key).toMatch(/^[a-z]$/);
-  }
   const w = world();
   const menu = step(normal("main"), { key: "U" }, w);
+  const shortcuts = state(menu.model, w).utilityShortcuts;
+  for (const { id, mod, title, key } of utilities) {
+    expect(find<Block>(layout, id).content.mod).toBe(mod);
+    expect(title).not.toBeEmpty();
+    expect(shortcuts[id]).toBe(`U ${key}`);
+    expect(key).toMatch(/^[a-z]$/);
+  }
   const items = menu.effects.find((e: Effect) => e.setShared === "whistle.hints").value.items;
   const commands: Record<string, string> = {};
   for (const { key } of items) {
@@ -176,6 +177,22 @@ test("utility menus stay in the original session, including when icons are hidde
   expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-browser:remote%3As"]);
   w.focused.space = "other";
   expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
+});
+
+test("remapped utility prefixes and second keys stay pinned to the original session", () => {
+  const bindings = JSON.stringify({ normal: { "menu-utilities": ["Y"] }, utilities: { prs: ["q", "."], browser: [] } });
+  const w = { ...world(), configFiles: { defaults: mappings, user: null, bindings } };
+  const menu = step(normal("main"), { key: "Y" }, w);
+  const shortcuts = state(menu.model, w).utilityShortcuts;
+  expect(shortcuts.prs).toBe("Y q");
+  expect(shortcuts.browser).toBeUndefined();
+  expect(actions(step(menu.model, { key: "p" }, w))).toEqual([]);
+  expect(actions(step(menu.model, { key: "." }, w))).toEqual(["sheet-tabs.utility-prs:s"]);
+  expect(actions(step(menu.model, { key: "q" }, { ...w, focused: { ...w.focused, space: "other" } }))).toEqual([]);
+  const changed = { ...w, configFiles: { ...w.configFiles, user: '{"map":{"Y":{"map":{"q":null}}}}' } };
+  const custom = step(normal("main"), { key: "Y" }, changed);
+  expect(state(custom.model, changed).utilityShortcuts.prs).toBe("Y .");
+  expect(actions(step(custom.model, { key: "q" }, changed))).toEqual([]);
 });
 
 test("a custom utility mapping keeps its original command and targeting", () => {

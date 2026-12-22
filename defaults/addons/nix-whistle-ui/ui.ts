@@ -124,7 +124,8 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
     const name = (p?.title || p?.program?.name || "").slice(0, 40);
     return name ? `Terminal · ${name}` : "Terminal";
   }
-  if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  x close  ·  p to return";
+  if (state.field === "panel")
+    return hints("Utility pane", hint(k?.pick, "to browse"), hint(k?.close, "close"), hint(k?.panes, "to return"));
   if (state.field === "spaces")
     return (
       spaceHint ?? hints("Session", hint(k?.visual, "select sessions"), hint(k?.close, "close"), hint(k?.edit, "edit"))
@@ -189,7 +190,15 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
     return label("Pull requests", move, hint(k?.pick, "select"), back);
   }
   const tool = utilityFor(state.field);
-  if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;
+  if (tool)
+    return hints(
+      tool.title,
+      hint(k?.move, "move"),
+      hint(k?.pick, "open"),
+      tool.id === "artifacts" ? hint(k?.left, "return") : hint(k?.type, tool.id === "browser" ? "interact" : "edit"),
+      hint(k?.cancel, "back"),
+      hint(k?.close, "close"),
+    );
   const active = world.shared?.keynav?.active;
   if (typeof active === "string") {
     const label = world.shared?.[`keynav.field:${active}`]?.label;
@@ -221,7 +230,10 @@ function bar(
   const mode = state.mode === "whistle" ? "whistle" : "type";
   const outline = blocks(world.layout).find((b) => b.shown && b.outline)?.outline;
   if (mode === "whistle" && resize) {
-    const label = resize === "sidebar" ? "h/l · Resize sidebar" : "h/j/k/l · Move pane dividers";
+    const label =
+      resize === "sidebar"
+        ? hints(k?.resizeSidebar ?? "h/l", "Resize sidebar")
+        : hints(k?.resizePane ?? "h/j/k/l", "Move pane dividers");
     return { badge: "RESIZE", color: outline?.resize ?? outline?.whistle, label, marker };
   }
   const lines = world.shared["nix-whistle.pr-view"]?.lines;
