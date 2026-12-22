@@ -206,6 +206,9 @@ PY
   await test -f "$HOME/lists"
   key Return
   field prs
+  # The fake CLI can write its marker before Desktop has received the
+  # response. Only complete lists should be reused on the next visit.
+  await outlined first-list-loaded 95 160 200
   key Escape
   field panel
   key x
@@ -327,8 +330,26 @@ PY
     shot "$1"
     changed=$(magick "$evidence/patch.png" "$evidence/$1.png" -crop 135x24+1000+51 +repage \
       -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
-    if [[ $1 == first-file || $1 == clicked-file ]]; then (( changed == 0 )); else (( changed > 100 )); fi
+    if [[ $1 == first-file || $1 == clicked-file || $1 == alias-back ]]; then (( changed == 0 )); else (( changed > 100 )); fi
   }
+  local aliases="$HERDR_APP_HOME/keybindings.toml"
+  cat >"$aliases" <<'TOML'
+[review]
+previous-file = [",", "["]
+next-file = [".", "]"]
+TOML
+  await shared_state '.whistle.navigation | .previous == "," and .next == "."'
+  key period
+  await file_changed alias-next
+  key comma
+  await file_changed alias-back
+  # Both secondary aliases should still cycle files.
+  key bracketright
+  await file_changed alias-second
+  key bracketleft
+  await file_changed alias-back
+  unlink "$aliases"
+  await shared_state '.whistle.navigation | .previous == "[" and .next == "]"'
   key bracketright
   await file_changed next-file
   await shared_state '."nix-whistle.pr-view".hunks == true and .whistle.navigation.next == "]"'

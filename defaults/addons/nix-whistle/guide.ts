@@ -125,11 +125,10 @@ function shortcuts(config: Config, field: Field | null, world: World) {
   const active = (name: keyof typeof actions) => actions[name].filter((k) => available(k));
   const action = (...names: (keyof typeof actions)[]) => labels(names.flatMap(active));
   const primary = (name: keyof typeof actions) => labels(active(name).slice(0, 1));
-  const pr = (name: keyof typeof review, first = false) => {
-    const keys = review[name].filter((k) => available(k, true));
-    return labels(first ? keys.slice(0, 1) : keys);
-  };
-  return { declared, own, action, pr, available, bound, primary };
+  const reviewKeys = (name: keyof typeof review) => review[name].filter((k) => available(k, true));
+  const pr = (name: keyof typeof review) => labels(reviewKeys(name));
+  const primaryPr = (name: keyof typeof review) => labels(reviewKeys(name).slice(0, 1));
+  return { declared, own, action, pr, available, bound, primary, primaryPr };
 }
 
 // Only label menu entries which still point at that utility after
@@ -154,7 +153,12 @@ export function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own"
 // exactly the same precedence as the guide, including explicit unbinds.
 // Only key labels leave the router, never command names or arguments.
 export function navigationKeys(config: Config, field: Field, world: World) {
-  const { primary: button, pr, bound } = shortcuts(config, field, world);
+  const { primary: button, primaryPr: pr, bound } = shortcuts(config, field, world);
+  const resize = (...directions: (keyof Config["bindings"]["resize"])[]) =>
+    directions
+      .map((direction) => resizeKeys(config, direction)[0])
+      .filter(Boolean)
+      .join("/");
   const primary = (action: string) => {
     const key = bound(action)[0];
     return key ? keyLabel(key) : "";
@@ -164,8 +168,8 @@ export function navigationKeys(config: Config, field: Field, world: World) {
   const left = primary("left"),
     right = primary("right");
   return {
-    resizePane: resizeKeys(config, "left", "down", "up", "right").join("/"),
-    resizeSidebar: resizeKeys(config, "left", "right").join("/"),
+    resizePane: resize("left", "down", "up", "right"),
+    resizeSidebar: resize("left", "right"),
     panes:
       config.bindings.normal["focus-panes"]
         .filter((key) => {
@@ -193,7 +197,7 @@ export function navigationKeys(config: Config, field: Field, world: World) {
     files: pr("browse-files"),
     review: pr("review"),
     merge: pr("merge-options"),
-    comment: pr("comment", true),
+    comment: pr("comment"),
     back: pr("back"),
   };
 }

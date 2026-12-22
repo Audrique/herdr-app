@@ -61,7 +61,9 @@ activates the highlighted Whistle control. Keep plain text available
 when editing shortcuts in `widgets.input`.
 Look up both strokes of a menu. For example, `normal.menu-utilities`
 and `utilities.prs` give the shortcut for PRs. In a diff,
-`{"review":{"next-file":["."]}}` replaces `]` with `.`.
+`{"review":{"next-file":["."]}}` replaces `]` with `.`. With several
+keys, the PR toolbar and Resize bar show the first available key per
+action. The guide shows all active aliases.
 Edit managed files at their source. A personal binding or explicit
 unbinding of `?` takes precedence.
 `s/a/t/p/u` target Spaces, Agents, Tabs, Panes and
