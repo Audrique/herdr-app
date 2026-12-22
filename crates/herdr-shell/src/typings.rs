@@ -1751,10 +1751,11 @@ const ELEMENT_METHODS: &str = r#"    /**
      * the id it was built with — which is the same place a `Scrollbar` named
      * after that id looks, so the bar works either way.
      *
-     * `list` and `uniform_list` always keep their own position: a handle
-     * passed to them is ignored (the app logs a warning), so pair a
-     * `Scrollbar` of the same name instead. `v_virtual_list` and
-     * `h_virtual_list` use the handle.
+     * A measured `list` accepts a `ScrollHandle` for keyboard navigation.
+     * It shares the position kept under its id with a named `Scrollbar`.
+     * Its extent grows as items are measured. Read geometry after layout,
+     * since it returns zero inside lazy item renderers. `uniform_list`
+     * ignores handles. Pair it with a named `Scrollbar` instead.
      */
     track_scroll<Self extends Element>(this: Self, handle: import("gpui-base").VirtualListScrollHandle | import("gpui-base").ScrollHandle): Self;
     /**
@@ -3114,11 +3115,12 @@ const BASE: &str = r#"  /** A row. */
     viewport_size(): import("gpui-kit").Size;
   }
 
-  /** A plain scroll area's position. Create in init() and attach with track_scroll. */
+  /** A plain scroll area or measured list. Create in init() and attach with track_scroll. */
   export interface ScrollHandle extends ScrollPosition {
     /** Reveal the zero-based direct child with the smallest scroll needed.
-     * Works on plain overflow_*_scroll and overflow_*_scrollbar elements.
-     * Requests are consumed once, after layout; already visible children stay put.
+     * Works on plain overflow_*_scroll and overflow_*_scrollbar elements and on
+     * measured `list` rows. Requests are consumed once at layout. A jump across
+     * unmeasured rows starts at the target, subject to the end of the list.
      */
     scroll_to_item(index: number): void;
     /** Releases the handle. Using it afterwards throws. */

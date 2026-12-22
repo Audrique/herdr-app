@@ -40,6 +40,11 @@ because shared state can advance even when drawing fails. When two cards
 have the same outline at the same coordinates, wait for a distinct frame
 between them, such as the Back button or list heading after `gg`.
 
+For wrapped prose or rows of unknown heights, use `list` with a
+`ScrollHandle`. Give the list a definite height. Use `on_item_click` with
+a stable key and keep multi-button rows outside the lazy renderer. Test
+jumps over unmeasured rows and back to the start.
+
 ## Mod API Lock
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.

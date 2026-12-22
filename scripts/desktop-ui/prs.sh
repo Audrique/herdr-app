@@ -762,13 +762,14 @@ PY
   # committing the selection, then reopen it from cache and choose a file.
   key shift+g k k Return
   await outlined large-overview 230 292 110
-  # This PR also has a full page of checks and reviews.
+  # Page through wrapped activity below the pinned title and tabs. A
+  # jump to the last row skips checks and reviews we haven't measured.
   key ctrl+d
   await outlined large-check 470 770 200 905 1280 16
   key shift+g k
   await outlined large-footer 705 770 200 905 1280 27
   key ctrl+u
-  await outlined large-review 110 300 200 905 1280 55
+  await outlined large-review 265 420 200 905 1280 55
   key g g
   await outlined large-back 46 80 20
   key j

@@ -7747,7 +7747,9 @@ export default class FormWithTabs extends View {
   }
 }
 "#;
-    let view_type = runtime.load_source("tabs-not-tab-stop", source).expect("load");
+    let view_type = runtime
+        .load_source("tabs-not-tab-stop", source)
+        .expect("load");
     let runtime_for_view = Rc::clone(&runtime);
     let (root, context) = cx.add_window_view(move |window, cx| {
         let object = runtime_for_view
@@ -7851,7 +7853,9 @@ export default class Keys extends View {
   }
 }
 "#;
-    let view_type = runtime.load_source("dummy-mapper-keys", source).expect("load");
+    let view_type = runtime
+        .load_source("dummy-mapper-keys", source)
+        .expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let _view = context
@@ -10153,9 +10157,16 @@ fn a_click_cancels_the_pending_native_tooltip(cx: &mut TestAppContext) {
     }
     impl Render for Toggle {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let label = if self.folded { "Unfold sidebar" } else { "Fold sidebar" };
+            let label = if self.folded {
+                "Unfold sidebar"
+            } else {
+                "Fold sidebar"
+            };
             let labels = self.labels.clone();
-            div().id("fold").w(px(200.)).h(px(40.))
+            div()
+                .id("fold")
+                .w(px(200.))
+                .h(px(40.))
                 .tooltip(move |_, cx: &mut App| -> AnyView {
                     labels.borrow_mut().push(label);
                     cx.new(|_| Label).into()
@@ -10183,14 +10194,22 @@ fn a_click_cancels_the_pending_native_tooltip(cx: &mut TestAppContext) {
     context.update(|_, cx| {
         let toggle = toggle.read(cx);
         assert!(toggle.folded, "click should change the button state");
-        assert!(toggle.labels.borrow().is_empty(), "click should cancel the old label");
+        assert!(
+            toggle.labels.borrow().is_empty(),
+            "click should cancel the old label"
+        );
     });
 
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.simulate_mouse_move(outside, None, Modifiers::default());
     context.simulate_mouse_move(inside, None, Modifiers::default());
     rest(context);
-    context.update(|_, cx| assert_eq!(toggle.read(cx).labels.borrow().as_slice(), &["Unfold sidebar"]));
+    context.update(|_, cx| {
+        assert_eq!(
+            toggle.read(cx).labels.borrow().as_slice(),
+            &["Unfold sidebar"]
+        )
+    });
 }
 
 /// A tooltip that is not a string is refused where it was written.
@@ -11410,6 +11429,58 @@ fn a_list_measures_each_item_and_follows_the_scroll(cx: &mut TestAppContext) {
     assert!(
         scrolled_end > end,
         "the window must have moved down the collection: ends at {scrolled_end}, was {end}"
+    );
+}
+
+#[gpui::test]
+fn measured_list_reveals_across_unmeasured_rows_once_and_reports_its_viewport(
+    cx: &mut TestAppContext,
+) {
+    let source = measured_list_source()
+        .replace("{ v_flex }", "{ v_flex, ScrollHandle }")
+        .replace(
+            "this.clicked = -1;",
+            "this.clicked = -1; this.scroll = ScrollHandle.new(); this.scroll.scroll_to_item(499);",
+        )
+        .replace(
+            "}).on_item_click",
+            "}).track_scroll(this.scroll).on_item_click",
+        )
+        .replace(
+            "this.clicked = key;",
+            "this.clicked = key; this.scroll.scroll_to_item(0);",
+        )
+        .replace(
+            "if (this.lo < 0",
+            "if (this.scroll.offset().y !== 0) throw new Error('in layout'); if (this.lo < 0",
+        )
+        .replace(
+            "clicked ${this.clicked}",
+            "clicked ${this.clicked} height ${this.scroll.viewport_size().height}",
+        );
+    let (_runtime, _window, view, mut context) = mount_list_source(cx, &source);
+    let tree = redraw_and_read(&mut context, &view);
+    let (start, end) = reported_range(&tree);
+    assert!(
+        start > 470 && end == 500,
+        "must jump directly to the last row: {tree}"
+    );
+    assert!(tree.contains("height 200"), "{tree}");
+
+    scroll_by(&mut context, 600.);
+    let (moved, _) = reported_range(&redraw_and_read(&mut context, &view));
+    assert!(
+        moved < start,
+        "the reveal must not override later wheel input"
+    );
+
+    context.simulate_click(point(px(150.), px(100.)), Modifiers::default());
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = redraw_and_read(&mut context, &view);
+    assert_eq!(
+        reported_range(&tree).0,
+        0,
+        "return to the first row: {tree}"
     );
 }
 

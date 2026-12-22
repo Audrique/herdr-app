@@ -17,9 +17,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, Empty, IntoElement, ListAlignment, ListState, Refineable as _,
-    SharedString, StyleRefinement, Styled as _, UniformListScrollHandle, Window, list as gpui_list,
-    px, uniform_list,
+    AnyElement, App, ElementId, Empty, IntoElement, ListAlignment, ListOffset, ListState,
+    Refineable as _, SharedString, StyleRefinement, Styled as _, UniformListScrollHandle, Window,
+    list as gpui_list, px, uniform_list,
 };
 
 use crate::{
@@ -55,6 +55,32 @@ struct MeasuredItems {
     item_count: usize,
 }
 
+/// GPUI counts unmeasured rows as zero pixels when revealing an item.
+/// A jump across a gap must start at the requested index. For a nearby
+/// move keep the same context by scrolling only the missing distance.
+fn reveal(state: &ListState, index: usize) {
+    let top = state.logical_scroll_top().item_ix;
+    let viewport = state.viewport_bounds();
+    if index < top
+        || (top..=index).any(|i| {
+            state.bounds_for_item(i).is_none_or(|bounds| {
+                if i == index {
+                    bounds.size.height > viewport.size.height
+                } else {
+                    bounds.top() >= viewport.bottom()
+                }
+            })
+        })
+    {
+        state.scroll_to(ListOffset {
+            item_ix: index,
+            offset_in_item: px(0.),
+        });
+    } else {
+        state.scroll_to_reveal_item(index);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::materialize) fn list(
     runtime: &Rc<ShellRuntime>,
@@ -73,7 +99,7 @@ pub(in crate::materialize) fn list(
     warn_ignored_key(&behavior, name);
     warn_unhonoured_a11y(&behavior, name, &[]);
     warn_lazy_list_misuse(name, &children, &states);
-    if behavior.virtual_scroll.is_some() {
+    if spec.kind() == ListKind::Uniform && behavior.virtual_scroll.is_some() {
         tracing::warn!(
             "track_scroll is ignored on a {name}: its scroll position is GPUI's own, filed \
              under the id it was built with, which is where a Scrollbar of that name finds it"
@@ -141,6 +167,13 @@ pub(in crate::materialize) fn list(
                 }
                 retained.state.clone()
             });
+            if let Some(handle) = behavior.virtual_scroll
+                && !crate::materialize::checking()
+                && let Some(index) = runtime.entities().track_list(handle, &state)
+                && index < item_count
+            {
+                reveal(&state, index);
+            }
             shared_scroll_position(&identity.clone(), window, cx)
                 .update(cx, |shared, _| *shared = SharedScroll::List(state.clone()));
 

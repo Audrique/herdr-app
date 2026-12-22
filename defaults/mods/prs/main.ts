@@ -82,7 +82,7 @@ type Request = (
   task: AsyncContext,
 ) => Promise<void> | Promise<Partial<NewPage> | undefined>;
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, list as measuredList, svg } from "gpui-kit";
 import {
   h_flex,
   v_flex,
@@ -1832,45 +1832,39 @@ export default class PullRequests extends View {
       .child(title);
   }
 
-  cardList(page: Page, rows: PullRow[], sizes: number[], t: Theme, active: number, pinned: number) {
+  lazyList(page: Page, rows: PullRow[], t: Theme, active: number, pinned: number) {
+    const { cardSizes: sizes } = page;
     const mark = fieldOutline("prs", true);
-    const list = v_virtual_list(
-      "pr-cards",
-      rows.length - pinned,
-      sizes.slice(pinned),
-      (i) => rowId(rows[pinned + i]),
-      (range) =>
-        rows.slice(pinned + range.start, pinned + range.end).map((item, i) => {
-          const index = pinned + range.start + i;
-          const selected = index === active;
-          const line = v_flex()
-            .h(sizes[index] - 3)
-            .justify_center()
-            .rounded(7)
-            .px(10)
-            .py(7)
-            .gap(4)
-            .when(selected, (el) => el.bg(t.selected))
-            .when(!!item.action, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
-          return mark(paintRow(line, item, t, true), selected, 6);
-        }),
-    )
-      .size_full()
-      .track_scroll(this.cards)
-      .on_item_click((id, cx) => {
-        const index = rows.findIndex((item) => rowId(item) === id);
-        if (rows[index]?.action) this.pick(page, index, cx, id);
-      });
-    return div()
-      .relative()
-      .flex_1()
-      .min_h(0)
-      .m(7)
-      .child(list)
-      .child(Scrollbar.vertical("pr-cards").absolute().inset_0());
+    const paint = (index: number) => {
+      const item = rows[index];
+      const selected = index === active;
+      const line = v_flex()
+        .rounded(7)
+        .px(10)
+        .py(7)
+        .gap(4)
+        .when(selected, (el) => el.bg(t.selected))
+        .when(!!item.action, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
+      if (sizes) line.h(sizes[index] - 3).justify_center();
+      const card = mark(paintRow(line, item, t, !!sizes), selected, 6);
+      return sizes ? card : div().pb(3).child(card);
+    };
+    const id = sizes ? "pr-cards" : "pr-activity";
+    const count = rows.length - pinned;
+    const key = (i: number) => rowId(rows[pinned + i]);
+    const list = sizes
+      ? v_virtual_list(id, count, sizes.slice(pinned), key, (range) =>
+          Array.from({ length: range.end - range.start }, (_, i) => paint(pinned + range.start + i)),
+        ).track_scroll(this.cards)
+      : measuredList(id, count, key, (i) => paint(pinned + i)).track_scroll(this.scroll);
+    list.size_full().on_item_click((id, cx) => {
+      const index = rows.findIndex((item) => rowId(item) === id);
+      if (rows[index]?.action) this.pick(page, index, cx, id);
+    });
+    return div().relative().flex_1().min_h(0).m(7).child(list).child(Scrollbar.vertical(id).absolute().inset_0());
   }
 
-  listRow(page: Page, item: PullRow, index: number, t: Theme, selected: boolean) {
+  listRow(page: Page, item: PullRow, index: number, t: Theme, selected: boolean, pinned = false) {
     if (item.tabs) {
       const active = page.kind === "files" ? 1 : 0;
       return h_flex()
@@ -1928,6 +1922,7 @@ export default class PullRequests extends View {
         ),
       item,
       t,
+      pinned,
     );
     return this.nav.mark(line, selected);
   }
@@ -1937,13 +1932,16 @@ export default class PullRequests extends View {
     const paint = (item: PullRow, i: number) => this.listRow(page, item, i, t, active === i);
     const files = page.kind === "files" && rows[1]?.tabs;
     page.cardSizes = page.kind === "list" || page.kind === "stack" || files ? cardSizes(rows) : undefined;
-    if (page.cardSizes) {
+    // Checks, comments and reviews wrap to different heights. Let GPUI
+    // measure only the visible rows and the small band beside them.
+    const activity = rows.length >= 24 && ["detail", "conversation", "review", "deliver"].includes(page.kind);
+    if (page.cardSizes || activity) {
       // A lazy row can only receive one click action. Keep the two tab
-      // targets and the PR title above the scrolling file list.
-      const pinned = files ? 2 : 0;
-      if (reveal) this.cards.scroll_to_item(Math.max(page.at - pinned, 0));
-      const list = this.cardList(page, rows, page.cardSizes, t, active, pinned);
-      if (!files) return list;
+      // targets and title above the scrolling rows.
+      const pinned = rows[1]?.tabs ? 2 : 0;
+      if (reveal) (page.cardSizes ? this.cards : this.scroll).scroll_to_item(Math.max(page.at - pinned, 0));
+      const list = this.lazyList(page, rows, t, active, pinned);
+      if (!pinned) return list;
       return v_flex()
         .flex_1()
         .min_h(0)
@@ -1953,7 +1951,7 @@ export default class PullRequests extends View {
             .pt(7)
             .px(7)
             .gap(3)
-            .child(paint({ ...rows[0], compact: true }, 0))
+            .child(this.listRow(page, { ...rows[0], compact: !!files || this.short }, 0, t, active === 0, true))
             .child(paint(rows[1], 1)),
         )
         .child(list);
