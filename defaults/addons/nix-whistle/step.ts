@@ -121,7 +121,15 @@ import {
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
 import { availableUtilities } from "./utilities.js";
-import { capabilities, hasSelectedSessions, listStep, spaceDialog, STANDALONE } from "./capabilities.js";
+import {
+  capabilities,
+  hasSelection,
+  type ListKind,
+  visualBlocks,
+  listStep,
+  spaceDialog,
+  STANDALONE,
+} from "./capabilities.js";
 import {
   compose,
   readFile,
@@ -154,8 +162,7 @@ import { raised, changes, pushes, filterOf, sequenceStarted, sequenceEnded, ENDE
 
 type Recipe = Partial<Run> & {
   keynav?: string;
-  selectLines?: string;
-  selectGroup?: string;
+  range?: { kind: ListKind; id: string; project?: string };
   terminal?: boolean;
   focus?: string | null;
   session?: string;
@@ -851,6 +858,17 @@ function visibleSessions(world: World, project?: string) {
   return visibleSpaces(world).filter((id) => live.has(id) && (!members || members.has(id)));
 }
 
+function rangeRows(world: World, kind: ListKind, project?: string) {
+  switch (kind) {
+    case "session":
+      return visibleSessions(world, project);
+    case "tab":
+      return openTabs(world);
+    case "agent":
+      return world.visibleAgents ?? [];
+  }
+}
+
 function headerFor(model: Model, field: Field | null, world: World) {
   if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize)
     return;
@@ -932,12 +950,20 @@ function perform(
   action: Recipe | null | undefined | false | "",
 ): Step {
   if (!action) return held(model, world, []);
-  if (action.selectLines || action.selectGroup) {
-    const project = action.selectGroup;
-    const rows = visibleSessions(world, project);
-    const anchor = project ? 0 : rows.indexOf(action.selectLines!);
+  if (action.range) {
+    const { kind, id, project } = action.range;
+    const rows = rangeRows(world, kind, project);
+    const anchor = project ? 0 : rows.indexOf(id);
     if (anchor < 0 || !rows.length) return held(model, world, []);
-    const visual = { anchor, cursor: anchor, rows, project, focused: world.focused?.space };
+    const visual = {
+      kind,
+      anchor,
+      cursor: anchor,
+      rows,
+      project,
+      focused: world.focused?.space,
+      tab: world.focused?.tab,
+    };
     return held({ ...model, visual }, world, []);
   }
   if (action.keynav) return toField(model, world, field!, action.keynav);
@@ -1239,7 +1265,8 @@ function key(model: Model, world: World, name: string): Step {
   const declared = field?.kind === KEYNAV ? declaredKeys(field, ready.config.own, world.platform).keys : null;
   const { sequence, act } = resolve(ready.config, ready.sequence, name, declared);
   if (ready.visual) {
-    const { anchor, cursor, rows } = ready.visual;
+    const { kind, cursor, rows } = ready.visual;
+    const { before, after, close } = visualBlocks[kind];
     const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
     const available = !act && !ready.config.disabledActions.includes(name);
     if (ready.config.own[name] === "cancel" || (available && action === "visual")) return held(normal, world, []);
@@ -1248,14 +1275,11 @@ function key(model: Model, world: World, name: string): Step {
       if (!skipped.delete(rows[cursor])) skipped.add(rows[cursor]);
       return held({ ...ready, visual: { ...ready.visual, skipped: [...skipped] } }, world, []);
     }
-    if (act?.own === "up" || act?.own === "down")
-      return extendSelection(ready, world, cursor + (act.own === "up" ? -1 : 1));
+    if (act?.own === before || act?.own === after)
+      return extendSelection(ready, world, cursor + (act.own === before ? -1 : 1));
     if (available && action === "close") {
-      if (!hasSelectedSessions(ready.visual)) return held(ready, world, []);
-      if (anchor === cursor) return held(normal, world, [{ run: "space.close", args: { id: rows[anchor] } }]);
-      return held(normal, world, [
-        { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { sessions: ready.visual } } },
-      ]);
+      if (!hasSelection(ready.visual)) return held(ready, world, []);
+      return held(normal, world, [close(ready.visual)]);
     }
     // Let the regular gg / G mappings reach jumpToEdge. Other Normal
     // operations must never fall through to a single row behind the range.
@@ -1294,13 +1318,12 @@ function key(model: Model, world: World, name: string): Step {
     world.sticky &&
     action &&
     action !== "guide" &&
-    action !== "skip" &&
     action !== "fold" &&
     action !== "expand" &&
     !ready.config.disabledActions.includes(name)
   ) {
     const target = action === "visual" ? managedTarget(field, world) : actionTarget(field, world);
-    if (target) return perform(ready, world, field, capabilities(target)[action]);
+    if (target) return perform(ready, world, field, capabilities(target, world.prView)[action]);
   }
   let m: Model = act?.flash
     ? raised(ready, { kind: "key-unmapped", keys: [...(ready.sequence ?? []), name], text: act.flash })
@@ -1532,10 +1555,10 @@ export function state(model: Model, world: World): WhistleState {
     ...(world.sticky &&
     model.config &&
     f &&
-    (f.block === "spaces" || f.block === "prs" || f.kind === PANEL || f.utility || resize)
+    (["spaces", "tabs", "agents", "prs"].includes(f.block) || f.kind === PANEL || f.utility || resize)
       ? { navigation: navigationKeys(model.config, f, world) }
       : {}),
-    ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),
+    ...(model.visual && f?.block === visualBlocks[model.visual.kind].block ? { visual: model.visual } : {}),
     sequence: keys && keys.length ? { keys: [...keys], group: group?.name ?? null } : null,
     pane: model.pane ?? null,
     onTerminal: f?.kind === TERMINAL,
@@ -1658,12 +1681,15 @@ function running(model: Model, input: Input, world: World): Step {
     model = { ...model, utilityInput: null };
   if (world.sticky && model.mode === "whistle") {
     if (model.visual) {
-      const { rows, project, focused } = model.visual;
-      const current = visibleSessions(world, project);
+      const { rows, kind, project, focused, tab, anchor } = model.visual;
+      const { block } = visualBlocks[kind];
+      const current = rangeRows(world, kind, project);
       if (
-        model.field !== "spaces" ||
-        !showing(world.layout, "spaces") ||
-        (world.project ?? undefined) !== project ||
+        model.field !== block ||
+        !showing(world.layout, block) ||
+        (kind === "session" && (world.project ?? undefined) !== project) ||
+        (kind === "tab" && world.focused?.tab !== tab) ||
+        (kind === "agent" && world.selectedAgent !== rows[anchor]) ||
         world.focused?.space !== focused ||
         current.length !== rows.length ||
         current.some((id, i) => id !== rows[i])

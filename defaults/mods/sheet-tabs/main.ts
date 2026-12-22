@@ -20,6 +20,7 @@ import {
   settings,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { availableUtilities, stackActive } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
@@ -455,10 +456,13 @@ export default class Tabs extends View {
     if (this.menu) return this.renderMenu(t);
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
-    const active = shown.findIndex((tab) => tab.active);
-    const selected = shown[active]?.id;
+    const selection = props()?.selectionField === "tabs" ? shared("whistle")?.visual : undefined;
+    const visual = selection?.kind === "tab" && selection.focused === space?.id ? selection : undefined;
+    const marked = visual && new Set(selectedRows(visual));
+    const selected = visual?.rows[visual.cursor] ?? shown.find((tab) => tab.active)?.id;
+    const active = shown.findIndex((tab) => tab.id === selected);
     this.hover?.retain((id) => shown.some((c) => c.id === id && !c.settled));
-    const outline = fieldOutline(props()?.selectionField, selected);
+    const outline = fieldOutline(props()?.selectionField, selected, visual && VISUAL_ACCENT);
     const allPanes = panes();
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
@@ -529,7 +533,8 @@ export default class Tabs extends View {
         .child(icon);
     // A full-screen program that paints its own background (black, say) fills the sheet under the
     // active tab: the tab takes that color too, so it still reads as part of the sheet.
-    const onSheet = allPanes.filter((p) => p.tab === selected);
+    const currentTab = shown.find((tab) => tab.active)?.id;
+    const onSheet = allPanes.filter((p) => p.tab === currentTab);
     const sheetColor =
       ((onSheet.find((p) => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))
         ?.program_background as Color | null) ?? null;
@@ -565,6 +570,7 @@ export default class Tabs extends View {
               tab.max_w(Math.max(0, tabWidth - (compact ? 0 : 18))).tooltip(name),
             ),
         )
+        .when(!!marked?.has(c.id), (el) => el.bg(VISUAL_BACKGROUND))
         .when(!programSheet, (el) => el.hover((s) => s.bg(t.hover)))
         .when(!!this.hover, (el) => this.hover.track(el, c.id))
         .text_color(ink)

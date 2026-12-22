@@ -5,6 +5,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window } from "herdr";
 import { fieldOutline } from "./field-outline.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { announce, isActive, move, toTerminal } from "./keynav.js";
 
 interface Options {
@@ -703,12 +704,28 @@ export class AgentList {
     else this.topRows = this.sections(t, pinned, rest, helpers, now, byPriority);
     const rows = this.visibleRows();
     this.selectedAt = this.cursor(rows);
-    if (this.persist && this.props?.selectionField === "agents") {
+    const managed = this.persist && this.props?.selectionField === "agents";
+    if (managed) {
+      // A pinned helper can also be visible under its parent. Close it once.
+      const ids = [...new Set(rows.flatMap((row) => (row.terminal ? [row.terminal] : [])))];
+      const previous = shared("nix-whistle.visible-agents");
+      if (previous?.length !== ids.length || ids.some((id, i) => previous[i] !== id))
+        setShared("nix-whistle.visible-agents", ids);
       const hasRows = rows.length > 0;
       if (shared("nix-whistle.agent-rows") !== hasRows) setShared("nix-whistle.agent-rows", hasRows);
     }
-    const outline = fieldOutline(this.props?.selectionField, this.selected);
-    return rows.map((row) => row.draw(outline, (_e, cx) => this.activate(row, cx)));
+    const selection = managed ? shared("whistle")?.visual : undefined;
+    const visual = selection?.kind === "agent" ? selection : undefined;
+    if (visual) this.selectedAt = rows.findIndex((row) => row.terminal === visual.rows[visual.cursor]);
+    const marked = visual && new Set(selectedRows(visual));
+    const outline = fieldOutline(this.props?.selectionField, rows[this.selectedAt]?.id, visual && VISUAL_ACCENT);
+    return rows.map((row) =>
+      row.draw(
+        (el, id, radius) =>
+          outline(row.terminal && marked?.has(row.terminal) ? el.bg(VISUAL_BACKGROUND) : el, id, radius),
+        (_e, cx) => this.activate(row, cx),
+      ),
+    );
   }
 
   sections(t: Theme, pinned: Item[], rest: Item[], helpers: Map<string, Child[]>, now: number, byPriority: boolean) {

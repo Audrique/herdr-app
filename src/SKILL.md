@@ -258,6 +258,10 @@ those files or the generated guide. The app rewrites them on start.
   even without an agent status. Enter focuses its pane or opens Peek if
   it has no pane. In Peek, Escape closes the preview in Whistle mode and
   reaches the terminal program in TYPE.
+- On an agent or helper, `v` or Shift+V then `j/k` selects visible agents.
+  In Tabs, use `v` then `h/l`. Space skips or restores a row, `x` opens
+  one review and Esc cancels. Closing all tabs closes the session; agent
+  closes include descendants even in other tabs.
 - In Spaces, v or Shift+V starts Visual Line. Use `j/k` or `gg` / `G` to
   extend the selection without changing the active terminal. From an
   expanded header, selection stays in that Space. Press ? on the header
@@ -323,6 +327,11 @@ those files or the generated guide. The app rewrites them on start.
   in the preview and Merge pull request in Overview require confirmation.
   A matching chain above the current tip appears in the same preview.
   Use Add to stack to confirm just the new layers from bottom to top.
+  In the PR list `v` or Shift+V selects open cards. Extend with `j/k`, `gg`
+  or `G`, Space to skip/restore. `m` reviews merging clean PRs in list order;
+  `x` reviews closing them on GitHub. Both require confirmation, report
+  progress and stop on failure. Keep the panel open. Use Overview for
+  GitHub stacks and queues.
   Cards show merge status. Refresh if GitHub is still checking or reports
   conflicts. Press m or use Merge in Overview to review available methods.
   Press ? in a stack preview, Overview or a diff for its own shortcuts.

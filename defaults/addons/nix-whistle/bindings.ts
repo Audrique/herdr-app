@@ -57,7 +57,7 @@ export const defaults = {
     expand: ["shift-tab"],
   },
   review: {
-    comment: ["c", "C"],
+    comment: ["c"],
     "previous-file": ["["],
     "next-file": ["]"],
     "previous-hunk": ["{"],

@@ -81,44 +81,49 @@ async function mergeAsync(
   throw new Error(result.details.message || "GitHub could not merge this pull request.");
 }
 
+function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof typeof mergeMethods) {
+  const { policy } = options;
+  if (
+    policy.id !== current.policy.id ||
+    policy.default_branch !== current.policy.default_branch ||
+    !methodsFor(options).includes(method) ||
+    !methodsFor(current).includes(method)
+  )
+    throw new Error("GitHub merge settings changed. Review the available methods again.");
+}
+
+function checkPull(pr: Detail, live: Detail) {
+  if (
+    pr.url !== live.url ||
+    !pr.headRefOid ||
+    !pr.baseRefOid ||
+    live.headRefOid !== pr.headRefOid ||
+    live.baseRefOid !== pr.baseRefOid ||
+    live.headRefName !== pr.headRefName ||
+    live.baseRefName !== pr.baseRefName ||
+    live.headRepository?.nameWithOwner !== pr.headRepository?.nameWithOwner ||
+    live.stack?.number !== pr.stack?.number ||
+    live.stack?.position !== pr.stack?.position ||
+    live.stack?.size !== pr.stack?.size ||
+    live.stack?.base.ref !== pr.stack?.base.ref ||
+    live.state !== pr.state ||
+    live.isDraft !== pr.isDraft
+  )
+    throw new Error(`#${pr.number} changed. Refresh and review it again.`);
+}
+
 export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
   const { layers } = action;
   const target = layers.at(-1);
   if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1)))
     throw new Error("Review all lower layers before merging.");
-  if (action.kind === "merge") {
-    const current = await mergeOptions(client, target);
-    const { policy } = action.options;
-    if (
-      policy.id !== current.policy.id ||
-      policy.default_branch !== current.policy.default_branch ||
-      !methodsFor(action.options).includes(action.method) ||
-      !methodsFor(current).includes(action.method)
-    )
-      throw new Error("GitHub merge settings changed. Review the available methods again.");
-  }
+  if (action.kind === "merge") checkPolicy(action.options, await mergeOptions(client, target), action.method);
   // Check the current tip last when appending, or the target last when
   // merging. Never use an Overview or list cache for this preflight.
   const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;
   for (const pr of checks) {
     const live = await client.pull(pr.number);
-    if (
-      pr.url !== live.url ||
-      !pr.headRefOid ||
-      !pr.baseRefOid ||
-      live.headRefOid !== pr.headRefOid ||
-      live.baseRefOid !== pr.baseRefOid ||
-      live.headRefName !== pr.headRefName ||
-      live.baseRefName !== pr.baseRefName ||
-      live.headRepository.nameWithOwner !== pr.headRepository?.nameWithOwner ||
-      live.stack?.number !== pr.stack?.number ||
-      live.stack?.position !== pr.stack?.position ||
-      live.stack?.size !== pr.stack?.size ||
-      live.stack?.base.ref !== pr.stack?.base.ref ||
-      live.state !== pr.state ||
-      live.isDraft !== pr.isDraft
-    )
-      throw new Error(`#${pr.number} changed. Refresh and review it again.`);
+    checkPull(pr, live);
     if (action.kind === "merge" && live.state === "OPEN") {
       const status = mergeStatus(live);
       if (status.methods === "none" || (status.methods === "queue" && action.method !== "queue"))
@@ -186,15 +191,111 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
   )
     throw new Error("Every unmerged layer must be open and ready for review.");
   if (pr.stack || action.method === "queue") return mergeAsync(client, pr, action.method, sleep);
-  const result = await client.pullApi<{ merged: boolean; message?: string }>(
+  await mergeDirect(client, pr, action.method);
+  return `Merged #${pr.number} into ${pr.baseRefName}.`;
+}
+
+async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods) {
+  const result = await client.pullApi<{ merged: boolean; message?: string; sha?: string }>(
     `pulls/${pr.number}/merge`,
     "--method",
     "PUT",
     "-f",
     `sha=${pr.headRefOid}`,
     "-f",
-    `merge_method=${action.method}`,
+    `merge_method=${method}`,
   );
-  if (!result.merged) throw new Error(result.message || "GitHub could not merge this pull request.");
-  return `Merged #${pr.number} into ${pr.baseRefName}.`;
+  if (result.merged !== true) throw new Error(result.message || "GitHub could not merge this pull request.");
+  return result.sha;
+}
+
+export type BatchMethod = Exclude<keyof typeof mergeMethods, "queue"> | "close";
+export interface BatchPlan {
+  pulls: Detail[];
+  methods: BatchMethod[];
+  options?: MergeOptions;
+}
+
+function checkIndependent(pr: Detail, merge: boolean) {
+  if (pr.state !== "OPEN" || pr.stack)
+    throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Overview.`);
+  if (!merge) return;
+  const status = mergeStatus(pr);
+  if (status.methods !== "all" || pr.mergeStateStatus !== "CLEAN")
+    throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Overview.`);
+}
+
+// Read the complete batch before offering a confirmation. GitHub stacks can
+// merge unselected lower layers; queues don't establish a new base SHA.
+export async function planBatch(client: Client, selected: Detail[], merge: boolean): Promise<BatchPlan> {
+  if (!selected.length || new Set(selected.map((pr) => pr.number)).size !== selected.length)
+    throw new Error("Select distinct pull requests.");
+  const pulls = [];
+  const bases = new Map<string, string>();
+  for (const pr of selected) {
+    const live = await client.pull(pr.number);
+    checkPull(pr, live);
+    checkIndependent(live, merge);
+    if (bases.has(live.baseRefName) && bases.get(live.baseRefName) !== live.baseRefOid)
+      throw new Error("Base changed. Refresh and review the selection again.");
+    bases.set(live.baseRefName, live.baseRefOid);
+    pulls.push(live);
+  }
+  if (!merge) return { pulls, methods: ["close"] };
+  const policy = await client.policy();
+  for (const branch of bases.keys()) {
+    if ((await client.queue(branch)) !== false) throw new Error(`Review the merge queue for ${branch} in Overview.`);
+  }
+  const options = { policy, queue: false };
+  const methods = methodsFor(options).filter((method) => method !== "queue");
+  if (!methods.length) throw new Error("No direct merge method is available.");
+  return { pulls, options, methods };
+}
+
+export async function publishBatch(
+  client: Client,
+  plan: BatchPlan,
+  method: BatchMethod,
+  progress: (index: number) => void,
+  sleep: (ms: number) => Promise<void>,
+) {
+  if (!plan.methods.includes(method)) throw new Error("Review the available actions again.");
+  const advanced = new Map<string, string | undefined>();
+  for (const [index, pr] of plan.pulls.entries()) {
+    progress(index);
+    if (method === "close") {
+      const live = await client.pull(pr.number);
+      checkPull(pr, live);
+      checkIndependent(live, false);
+      const result = await client.pullApi<{ number: number; state: string; merged: boolean }>(
+        `pulls/${pr.number}`,
+        "--method",
+        "PATCH",
+        "-f",
+        "state=closed",
+      );
+      if (result.number !== pr.number || result.state !== "closed" || result.merged !== false)
+        throw new Error(`GitHub did not confirm closing #${pr.number}.`);
+      continue;
+    }
+    const current = await mergeOptions(client, pr);
+    if (!plan.options || current.queue !== false) throw new Error("Cannot verify direct merge availability.");
+    checkPolicy(plan.options, current, method);
+    // Only advance a reviewed base to the exact SHA returned by our own PUT.
+    const branch = pr.baseRefName;
+    const expected = advanced.has(branch) ? advanced.get(branch) : pr.baseRefOid;
+    if (!expected) throw new Error(`Missing merge SHA for ${branch}. Refresh and review again.`);
+    let live = await client.pull(pr.number);
+    for (
+      let retry = 0;
+      advanced.has(branch) && retry < 5 && (live.mergeable === "UNKNOWN" || live.baseRefOid === pr.baseRefOid);
+      retry++
+    ) {
+      await sleep(1000);
+      live = await client.pull(pr.number);
+    }
+    checkPull({ ...pr, baseRefOid: expected }, live);
+    checkIndependent(live, true);
+    advanced.set(branch, await mergeDirect(client, live, method));
+  }
 }

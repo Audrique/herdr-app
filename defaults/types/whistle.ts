@@ -216,6 +216,7 @@ export interface World {
   spaces?: host.SpaceInfo[];
   spaceRows?: string[] | null;
   agentRows?: boolean | null;
+  visibleAgents?: string[] | null;
   selectedAgent?: string | null;
   selectedAgentRow?: string | null;
   selectedUtility?: string | null;

@@ -5,7 +5,15 @@ import { expect, test } from "bun:test";
 
 function sessions() {
   return {
-    selection: { rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 },
+    selection: { rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 } as {
+      rows: string[];
+      anchor: number;
+      cursor: number;
+      kind?: string;
+      focused?: string;
+      skipped?: string[];
+    },
+    terminals: [] as { address: string; parent?: string; state: string }[],
     spaces: [
       { id: "local", name: "One", tabs: [{ id: "a", panes: 2 }], machine: null },
       { id: "cloud/one", name: "Two", tabs: [{ id: "b", panes: 1 }], machine: "cloud" },
@@ -103,6 +111,7 @@ function popup(
       key === "layout" ? "main" : key === "whistle" ? { sticky: managed, enabled: true, desktop: { dialog } } : null,
     spaces: () => batch?.spaces ?? [space],
     machines: () => batch?.machines ?? [],
+    terminals: () => batch?.terminals ?? [],
     panes: () => batch?.panes ?? [],
     notify: ({ title }: { title: string }) => calls.push(["notify", title]),
     place: () => null,
@@ -252,6 +261,75 @@ test("confirm: horizontal edges clamp, vertical motion and repeat cannot confirm
     ["close", "confirm"],
     ["command", { id: 1 }],
   ]);
+});
+
+test("agent review deduplicates selected subtrees, checks every descendant and honors skips", () => {
+  const batch = sessions();
+  batch.selection = { kind: "agent", rows: ["kid", "root", "other"], anchor: 2, cursor: 0 };
+  batch.terminals = [
+    { address: "root", state: "live" },
+    { address: "kid", parent: "root", state: "live" },
+    { address: "grandchild", parent: "kid", state: "live" },
+    { address: "other", state: "live" },
+  ];
+  const show = () => popup("confirm", true, "tab", batch);
+  const review = show();
+  expect(review.view.review.total).toBe(4);
+  review.key("enter");
+  expect(review.calls.slice(1)).toEqual([
+    [
+      "terminal.kill",
+      { terminal: "root", include_placed: true, confirmed: ["root", true, ["grandchild", "kid", "root"]] },
+    ],
+    ["terminal.kill", { terminal: "other", include_placed: true, confirmed: ["other", true, ["other"]] }],
+  ]);
+  batch.selection.skipped = ["kid"];
+  expect(show().view.review).toBeUndefined();
+  batch.selection.skipped = [];
+  const stale = show();
+  batch.terminals.push({ address: "new", state: "live", parent: "other" });
+  stale.key("enter");
+  expect(stale.calls).toEqual([
+    ["close", "confirm"],
+    ["notify", "No agents closed"],
+  ]);
+});
+
+test("tab review closes right-to-left, checks pane scope and escalates all tabs to one session", () => {
+  const batch = sessions();
+  const ids = ["a", "b", "c"];
+  batch.selection = { kind: "tab", focused: "local", rows: ids, anchor: 0, cursor: 1 };
+  batch.spaces = [
+    { ...batch.spaces[0], active: true, tabs: ids.map((id, i) => ({ id, name: String(i + 1), panes: 1 })) },
+  ];
+  batch.panes = ids.map((tab) => ({ tab, pane: `p${tab}`, terminal: `t${tab}` }));
+  const show = () => popup("confirm", true, "tab", batch);
+  const review = show();
+  review.key("enter");
+  expect(review.calls.slice(1)).toEqual(
+    ["b", "a"].map((id) => [
+      "tab.close",
+      {
+        id,
+        confirmed: [
+          "tab.close",
+          id,
+          "local",
+          `One · tab ${ids.indexOf(id) + 1}\nPanes: 1 · Terminals to end: 1`,
+          [[id, `p${id}`, `t${id}`]],
+        ],
+      },
+    ]),
+  );
+  const stale = show();
+  batch.panes[1].terminal = "different";
+  stale.key("enter");
+  expect(stale.calls.at(-1)).toEqual(["notify", "No tabs closed"]);
+  batch.selection.cursor = 2;
+  const all = show();
+  expect(all.view.review.closesSession).toBeTrue();
+  all.key("enter");
+  expect(all.calls.slice(1)).toEqual([["space.close", expect.objectContaining({ id: "local" })]]);
 });
 
 test("one session review sends only the pinned native close scopes, even after reordering", () => {

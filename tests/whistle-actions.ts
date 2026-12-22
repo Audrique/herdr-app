@@ -471,7 +471,6 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       ? [
           "visual",
           "comment",
-          "comment",
           "previous-file",
           "next-file",
           "previous-hunk",
@@ -485,7 +484,18 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
   );
   assert.deepEqual(runs("panel", review, { layout }), []);
   if (child === "prs") {
+    const selecting = { layout, prView: { page: "list", lines: 0, pulls: 2 } };
+    assert.deepEqual(
+      runs(child, ["space", "m", "x"], selecting).map((e) => e.run),
+      ["prs.keynav-skip", "prs.keynav-merge-options", "prs.keynav-close-selection"],
+    );
+    assert.equal(shortcutGuide(child, selecting)[0].title, "Pull requests · Visual Line");
     const prView = { page: "diff", lines: 2 };
+    assert.deepEqual(runs(child, "C", { layout, prView }), []);
+    assert.deepEqual(
+      runs(child, "c", { layout, prView }).map((e) => e.run),
+      ["prs.keynav-comment"],
+    );
     assert.deepEqual(
       runs(child, ["pageup", "pagedown"], { ...full, layout }).map((e) => e.run),
       ["prs.keynav-page-up", "prs.keynav-page-down"],
@@ -668,6 +678,40 @@ const sessions = {
   agentRows: true,
 };
 const normal = { ...start(), mode: "whistle", field: "spaces" };
+for (const field of ["agents", "tabs"]) {
+  const tab = field === "tabs";
+  const ids = tab ? ["a", "t", "b"] : ["parent", "kid", "other"];
+  const current = { ...world, visibleAgents: ids, spaces: [{ id: "s", tabs: ids.map((id) => ({ id })) }] };
+  const startRange = step({ ...normal, field }, { key: "v" }, current).model;
+  assert.equal(startRange.visual.kind, tab ? "tab" : "agent");
+  let range = startRange;
+  for (const [key, expected] of [
+    [tab ? "h" : "k", ids.slice(0, 2)],
+    [tab ? "j" : "l", ids.slice(0, 2)],
+    ["G", ids.slice(1)],
+    ["space", [ids[1]]],
+    ["space", ids.slice(1)],
+  ]) {
+    const result = step(range, { key }, current);
+    assert.equal(
+      result.effects.some((e) => e.run),
+      false,
+    );
+    range = result.model;
+    assert.deepEqual(selectedRows(range.visual), expected);
+  }
+  assert.equal(shortcutGuide(field, current, range)[0].title, `${tab ? "Tabs" : "Agents"} · Visual Line`);
+  const close = step(range, { key: "x" }, current);
+  assert.deepEqual(close.effects.find((e) => e.overlay).overlay.props.selection, range.visual);
+  assert.equal(close.model.visual, undefined);
+  const changed = tab ? { focused: { ...current.focused, tab: "a" } } : { visibleAgents: ids.toReversed() };
+  const stale = step(range, { key: "x" }, { ...current, ...changed });
+  assert.equal(stale.model.visual, undefined);
+  assert.equal(
+    stale.effects.some((e) => e.run || e.overlay),
+    false,
+  );
+}
 const visual = step(normal, { key: "V" }, sessions).model;
 assert.deepEqual(selectedRows(visual.visual), ["s"]);
 const guideSelection = step(visual, { key: "?" }, sessions);

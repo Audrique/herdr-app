@@ -58,7 +58,7 @@ export interface WhistleState {
   field: string | null;
   utilityInput?: string | null;
   resize?: string | null;
-  visual?: import("./shared/visual-lines.js").VisualSelection;
+  visual?: import("./shared/visual-lines.js").VisualSelection<"session" | "agent" | "tab">;
   inert?: { problem: string; fix: string } | null;
   sequence?: { keys: string[]; group: string | null } | null;
   pane?: string | null;
@@ -83,7 +83,8 @@ export interface Shared {
   "nix-whistle.pr-view": {
     page: string;
     lines: number;
-    action?: "merge" | "extend" | "create" | "batches";
+    pulls?: number;
+    action?: "merge" | "extend" | "create" | "batches" | "methods" | "confirm" | "progress" | "result";
     hunks?: boolean;
     row?: "back" | "heading" | "thread";
   };
@@ -96,6 +97,7 @@ export interface Shared {
   "nix-whistle.selected-agent-row": string;
   "nix-whistle.selected-utility": string;
   "nix-whistle.agent-rows": boolean;
+  "nix-whistle.visible-agents": string[];
   "nix-whistle.space-hover": string;
   "nix-whistle.tab-hover": string;
   "agents.sort": string;

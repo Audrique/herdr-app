@@ -343,6 +343,22 @@ TOML
   key n
   await status ".tab != null and .tab != \"$new_tab\" and .focused_pane != null"
   disposable_tab=$(app status | jq -er .tab)
+  # Select two new tabs backwards without switching to either neighbor.
+  local extra last_tab
+  key n
+  await status ".tab != null and .tab != \"$disposable_tab\""
+  extra=$(app status | jq -er .tab)
+  key n
+  await status ".tab != null and .tab != \"$extra\""
+  last_tab=$(app status | jq -er .tab)
+  key shift+v h
+  await shared_state ".whistle.visual | .kind == \"tab\" and .rows[.cursor] == \"$extra\""
+  status ".tab == \"$last_tab\""
+  key x
+  opened confirm
+  key Return
+  await status ".tab == \"$disposable_tab\" and .errors == []"
+  app ls | jq -e --arg a "$extra" --arg b "$last_tab" 'all(.spaces[].tabs[]; .id != $a and .id != $b)' >/dev/null
   key x
   opened confirm
   key Return
@@ -655,6 +671,23 @@ TOML
   key Return
   await ended "$idle"
   await shared_state '.whistle.mode == "whistle"'
+
+  # Two independent roots, one review, no terminal focus change while extending.
+  local first_agent second_agent
+  first_agent=$(action pane.split --direction right --argv "$(agent_argv working)" | jq -er .terminal)
+  second_agent=$(action pane.split --direction down --argv "$(agent_argv working)" | jq -er .terminal)
+  await shared_state '.["nix-whistle.visible-agents"] | length == 2'
+  key p a g g j
+  await shared_state '.["nix-whistle.selected-agent"] != null'
+  key v j
+  await shared_state '.whistle.visual | .kind == "agent" and .cursor == 1 and .anchor == 0'
+  status '.errors == []'
+  key x
+  opened confirm
+  key Return
+  closed
+  await ended "$first_agent"
+  await ended "$second_agent"
 
   # A reversed Visual Line range leaves the active terminal in place.
   # Escape cancels the range or the whole review. One Enter then closes

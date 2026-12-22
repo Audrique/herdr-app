@@ -8,12 +8,67 @@ import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, machines, notify } from "herdr";
+import { run, props, closeOverlay, theme, spaces, panes, machines, terminals, notify } from "herdr";
+import type { WhistleState } from "../../frontend.js";
 
-// Match AppWindow::ask_close's session scope. Keep the native check at
-// dispatch time and Recently Closed eligibility for each reviewed session.
-function reviewSessions(ids: string[]) {
+type Selection = NonNullable<WhistleState["visual"]>;
+type Review = {
+  commands: { name: string; args: Record<string, unknown> }[];
+  rows: { id: string; name: string; machine?: string | null; tabs?: number; panes?: number; terminals: number }[];
+  total: number;
+  closesSession?: boolean;
+};
+
+// Match kill_tree(include_placed=true). A child selected alongside a parent
+// belongs to that parent's native review scope, never a second kill request.
+function reviewAgents(ids: string[], skipped: string[] = []): Review | undefined {
+  const live = new Map(
+    terminals()
+      .filter((t) => t.state === "live")
+      .map((t) => [t.address, t]),
+  );
+  const children = new Map<string, string[]>();
+  for (const t of live.values()) {
+    if (!t.parent) continue;
+    if (!children.has(t.parent)) children.set(t.parent, []);
+    children.get(t.parent)!.push(t.address);
+  }
+  const selected = new Set(ids);
+  const review: Review = { commands: [], rows: [], total: 0 };
+  for (const id of ids) {
+    const terminal = live.get(id);
+    if (!terminal) return;
+    const ancestors = new Set<string>();
+    let parent = terminal.parent;
+    while (parent && live.has(parent)) {
+      if (ancestors.has(parent)) return;
+      ancestors.add(parent);
+      parent = live.get(parent)!.parent;
+    }
+    if ([...ancestors].some((a) => selected.has(a))) continue;
+    const tree = [id];
+    for (const address of tree) tree.push(...(children.get(address) ?? []));
+    if (tree.some((address) => skipped.includes(address))) return;
+    review.commands.push({
+      name: "terminal.kill",
+      args: { terminal: id, include_placed: true, confirmed: [id, true, tree.sort()] },
+    });
+    review.rows.push({
+      id,
+      name: terminal.labels?.["herdr.agent_name"] || terminal.name || terminal.program?.name || id,
+      terminals: tree.length,
+    });
+    review.total += tree.length;
+  }
+  return review;
+}
+
+// Match AppWindow::ask_close. Keep native scope checks and Recently Closed.
+function reviewSelection(selection: Selection): Review | undefined {
+  const ids = selectedRows(selection);
   if (!ids.length || new Set(ids).size !== ids.length) return;
+  if (selection.kind === "agent") return reviewAgents(ids, selection.skipped);
+  const tabRange = selection.kind === "tab";
   const live = new Map(spaces().map((s) => [s.id, s]));
   const ready = new Set(
     machines()
@@ -21,39 +76,67 @@ function reviewSessions(ids: string[]) {
       .map((m) => m.name),
   );
   const all = panes();
-  const commands = [];
-  const rows = [];
+  const commands: Review["commands"] = [];
+  const rows: Review["rows"] = [];
   let total = 0;
   for (const id of ids) {
-    const space = live.get(id);
+    const space = live.get(tabRange ? selection.focused! : id);
     if (!space || !ready.has(space.machine)) return;
-    const tabs = new Set(space.tabs.map((t) => t.id));
+    const tab = tabRange ? space.tabs.find((t) => t.id === id && !t.settled) : undefined;
+    if (tabRange && (!tab || !space.active)) return;
+    const scope = tab ? [tab] : space.tabs;
+    const tabs = new Set(scope.map((t) => t.id));
     const affected = all.filter((p) => tabs.has(p.tab)).map((p) => [p.tab, p.pane, p.terminal]);
-    if (!tabs.size || affected.length !== space.tabs.reduce((n, t) => n + t.panes, 0)) return;
+    if (!tabs.size || affected.length !== scope.reduce((n, t) => n + t.panes, 0)) return;
     const terminals = affected.filter(([, , address]) => address !== null).length;
-    const detail = `${space.name} · tabs: ${tabs.size}\nPanes: ${affected.length} · Terminals to end: ${terminals}`;
-    commands.push({ id, confirmed: ["space.close", id, id, detail, affected] });
-    rows.push({ id, name: space.name, machine: space.machine, tabs: tabs.size, panes: affected.length, terminals });
+    const label = tab ? `tab ${tab.name}` : `tabs: ${tabs.size}`;
+    const detail = `${space.name} · ${label}\nPanes: ${affected.length} · Terminals to end: ${terminals}`;
+    const name = tab ? "tab.close" : "space.close";
+    commands.push({ name, args: { id, confirmed: [name, id, space.id, detail, affected] } });
+    rows.push({
+      id,
+      name: tab?.name ?? space.name,
+      machine: space.machine,
+      tabs: tabs.size,
+      panes: affected.length,
+      terminals,
+    });
     total += terminals;
+  }
+  if (tabRange) {
+    const space = live.get(selection.focused!)!;
+    if (space.tabs.length === ids.length) {
+      // Closing the last tab is a session close. Review that exact scope once.
+      const whole = reviewSelection({ kind: "session", rows: [space.id], anchor: 0, cursor: 0 });
+      return whole && { ...whole, rows, closesSession: true };
+    }
+    // Unnamed tabs use their one-based position in the native scope.
+    const order = space.tabs.filter((t) => ids.includes(t.id)).map((t) => t.id);
+    if (order.some((id, i) => ids[i] !== id)) return;
+    commands.reverse();
   }
   return { commands, rows, total };
 }
 
-const changed = "A session changed or is unavailable. Select the sessions again.";
+const changed = "Selection changed or unavailable. Select again.";
 
 export default class Confirm extends View {
   declare keys: DialogKeys;
-  declare ids?: string[];
-  declare review?: ReturnType<typeof reviewSessions>;
+  declare selection?: Selection;
+  declare review?: Review;
+  noun = "session";
+  count = 0;
   declare scroll?: ScrollHandle;
   at = 0;
   declare submitted?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const selection = props()?.sessions;
+    const selection = props()?.sessions ?? props()?.selection;
     if (selection) {
-      this.ids = selectedRows(selection);
-      this.review = reviewSessions(this.ids);
+      this.selection = selection;
+      this.count = selectedRows(selection).length;
+      this.noun = selection.kind ?? "session";
+      this.review = reviewSelection(selection);
       if (this.review) this.scroll = ScrollHandle.new();
     }
     this.keys = new DialogKeys(cx, selection && !this.review ? "no" : "yes");
@@ -64,11 +147,11 @@ export default class Confirm extends View {
     this.submitted = true;
     const p = props();
     closeOverlay(p.overlay);
-    if (this.ids) {
+    if (this.selection) {
       // Check the whole batch before sending even the first close.
-      if (!this.review || JSON.stringify(this.review) !== JSON.stringify(reviewSessions(this.ids)))
-        return notify({ title: "No sessions closed", body: changed, level: "warning" });
-      for (const args of this.review.commands) run("space.close", args);
+      if (!this.review || JSON.stringify(this.review) !== JSON.stringify(reviewSelection(this.selection)))
+        return notify({ title: `No ${this.noun}s closed`, body: changed, level: "warning" });
+      for (const { name, args } of this.review.commands) run(name, args);
       return;
     }
     run(p.command.name, p.command.args ?? {});
@@ -90,14 +173,21 @@ export default class Confirm extends View {
       .child(
         div()
           .flex_none()
-          .child(`${total} terminal${total === 1 ? "" : "s"} will end. Saved Spaces and files stay in place.`),
+          .child(
+            `${total} terminal${total === 1 ? "" : "s"} will end. ` +
+              (this.noun === "agent"
+                ? "Includes descendants in other panes and tabs."
+                : review.closesSession
+                  ? "Closing all tabs closes this session."
+                  : "Saved Spaces and files stay in place."),
+          ),
       )
       .child(
         row()
           .text_color(t.muted)
-          .child(name("Session"))
-          .child(column("Tabs", 45))
-          .child(column("Panes", 50))
+          .child(name(this.noun === "agent" ? "Agent tree" : this.noun === "tab" ? "Tab" : "Session"))
+          .when(this.noun === "session", (el) => el.child(column("Tabs", 45)))
+          .when(this.noun !== "agent", (el) => el.child(column("Panes", 50)))
           .child(column("Terminals", 74)),
       )
       .child(
@@ -116,8 +206,8 @@ export default class Confirm extends View {
                 .when(index === this.at, (el) => el.bg(VISUAL_BACKGROUND))
                 .tooltip(`${item.name} · ${item.id}`)
                 .child(name(JSON.stringify(item.name).slice(1, -1)))
-                .child(column(item.tabs, 45))
-                .child(column(item.panes, 50))
+                .when(this.noun === "session", (el) => el.child(column(item.tabs!, 45)))
+                .when(this.noun !== "agent", (el) => el.child(column(item.panes!, 50)))
                 .child(column(item.terminals, 74)),
             ),
           ),
@@ -134,7 +224,7 @@ export default class Confirm extends View {
               .text_color(VISUAL_ACCENT)
               .child(`${this.at + 1} / ${rows.length}`),
           )
-          .child(name(`${active.machine || "This computer"} · ${active.id}`)),
+          .child(name(this.noun === "agent" ? active.id : `${active.machine || "This computer"} · ${active.id}`)),
       );
   }
 
@@ -142,7 +232,8 @@ export default class Confirm extends View {
     const t = theme();
     const p = props() ?? {};
     const cancel = () => closeOverlay(p.overlay);
-    const canConfirm = !this.ids || !!this.review;
+    const canConfirm = !this.selection || !!this.review;
+    const noun = `${this.noun}${this.count === 1 ? "" : "s"}`;
     const button = (id: string, label: string, bg: Color, fg: Color, onClick: Click) =>
       h_flex()
         .id(id)
@@ -189,11 +280,7 @@ export default class Confirm extends View {
               .text_size(15)
               .font_semibold()
               .text_color(t.foreground)
-              .child(
-                this.ids
-                  ? `Close ${this.ids.length} session${this.ids.length === 1 ? "" : "s"}?`
-                  : (p.title ?? "Are you sure?"),
-              ),
+              .child(this.selection ? `Close ${this.count} ${noun}?` : (p.title ?? "Are you sure?")),
           ),
       )
       .child(
@@ -204,7 +291,11 @@ export default class Confirm extends View {
               .min_h(0)
               .overflow_y_scrollbar()
               .text_color(t.muted)
-              .child(this.ids ? changed : (p.detail ?? "")),
+              .child(
+                this.selection
+                  ? changed + (this.noun === "agent" ? " To skip a helper, also skip its parent." : "")
+                  : (p.detail ?? ""),
+              ),
       )
       .child(
         h_flex()
@@ -214,12 +305,8 @@ export default class Confirm extends View {
           .child(button("no", "Cancel", t.raised, t.foreground, cancel))
           .when(canConfirm, (el) =>
             el.child(
-              button(
-                "yes",
-                this.ids ? (this.ids.length === 1 ? "Close session" : "Close sessions") : "Confirm",
-                t.solid,
-                t.solid_foreground,
-                () => this.yes(),
+              button("yes", this.selection ? `Close ${noun}` : "Confirm", t.solid, t.solid_foreground, () =>
+                this.yes(),
               ),
             ),
           ),

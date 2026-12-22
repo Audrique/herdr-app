@@ -77,8 +77,13 @@ Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
-In Spaces, `v` or **Shift+V** starts Visual Line. From an expanded Space
-header, `G` selects just that Space’s visible sessions. Press `?` on that
+In Agents, Tabs, Spaces and PRs, `v` or **Shift+V** starts Visual Line.
+On an agent or helper, extend with `j/k`; in Tabs use `h/l`. `gg` / `G`
+reach the ends. Space skips/restores an item; `x` reviews the batch without
+switching terminals. Closing every tab closes the session. Agent trees
+include descendants, so skip the parent too to keep a helper.
+In Spaces, start on an expanded header and press `G` to select just
+that Space’s visible sessions. Press `?` on that
 header for the full selection sequence. A folded header shows how to
 expand it. From a session,
 `j/k` or `gg` / `G` extends across visible groups. Press Space to skip or
@@ -359,6 +364,11 @@ through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to
 stack** confirms only the proposed layers, in order above the current tip.
+On an open PR card, `v` then `j/k` or `G` selects visible open PRs.
+Space skips/restores a card. `m` reviews a sequential merge of clean PRs;
+`x` reviews closing them **on GitHub** instead of closing the panel.
+Confirm the list and method. The panel shows progress and stops at the
+first problem. Use Overview for native stacks or merge queues.
 Cards show GitHub merge status. **Checking** or **Conflicts** offers a
 refresh instead of a merge. Press `m` or click **Merge** in Overview to
 review merge options. Press `?` for shortcuts specific to the current
@@ -389,7 +399,8 @@ In a narrow panel the header shows the filename. Hover for the full path.
 The left arrow returns to the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
 Press `i` on a PR or diff line to draft locally. For a line range, press
-`v` or `Shift+V`, extend with `j/k` and press `c`. Stay on one side of one hunk.
+`v` or `Shift+V`. The diff outline turns purple. Extend with `j/k` and
+press lowercase `c`. Stay on one side of one hunk.
 The comment popup keeps the selected lines marked behind the draft.
 **Done** returns to the diff without publishing.
 Press `r` or click **Review** to edit all local comments or send them together.
