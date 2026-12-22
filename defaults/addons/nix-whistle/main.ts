@@ -234,10 +234,11 @@ export default class Whistle extends View {
     const onKey = (e: KeyEvent, cx: Context) => {
       if (this.model.mode !== "whistle") return;
       const name = keyName(e);
-      // keyName normally infers Shift from the typed character. Do not treat
-      // Shift+i (including with Caps Lock) as the plain exit stroke.
-      const modifiedI = name === "i" && (e.modifiers.shift || e.modifiers.function);
-      const out = this.feed({ key: this.sticky && modifiedI ? "I" : name });
+      // Caps Lock can turn Shift+letter into the lowercase character. A
+      // modified press must not leave Whistle via a plain TYPE alias.
+      const exitLetter = this.sticky && this.model.config?.own[name] === "type" && /^[a-z]$/.test(name);
+      const modified = e.modifiers.shift || e.modifiers.function;
+      const out = this.feed({ key: exitLetter && modified ? name.toUpperCase() : name });
       if (out.handled) cx.stop_propagation();
       cx.notify();
     };

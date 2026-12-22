@@ -181,7 +181,9 @@ cancel = ["f5"]
 TOML
   ln -s "$toml" "$HERDR_APP_HOME/keybindings.toml"
   await shared_state '.whistle | .shortcutLabel == "Q" and .desktop.entry == "Ctrl+G" and .desktop.dialog.cancel == ["f5"]'
-  key shift+q
+  # A shifted exit key must stay in Whistle, even when Caps Lock makes
+  # its typed character lowercase. Do not send the next key to a shell.
+  key Caps_Lock shift+w Caps_Lock shift+q
   opened help
   # Hundreds of shortcuts. Follow the focus outline all the way down
   # and back, then check the exact config path on the private clipboard.
