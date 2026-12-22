@@ -104,6 +104,17 @@ function shortcutGuide(field: string, context = {}, state = {}) {
 }
 
 const paneKeys = shortcutGuide("main");
+const clickGuide = (state = {}, context = {}) =>
+  step({ ...start(), mode: "whistle", field: "main", ...state }, { command: "shortcuts" }, { ...world, ...context });
+assert.deepEqual(clickGuide().effects.find((e) => e.overlay)?.overlay.props.whistleGuide, paneKeys);
+for (const ignored of [
+  clickGuide({ mode: "type" }),
+  clickGuide({ sequence: ["U"] }),
+  clickGuide({}, { sticky: false }),
+  clickGuide({}, { configFiles: { defaults, user: '{"map":{"?":null}}' } }),
+  clickGuide({}, { configFiles: { defaults, user: '{"map":{"?":["Split","pane.split"]}}' } }),
+])
+  assert.ok(!ignored.effects.some((e) => e.overlay || e.run || e.typeKey));
 assert.equal(paneKeys[0].title, "Panes");
 assert.equal(paneKeys[0].here, true);
 assert.ok(paneKeys[0].rows.some((row) => row.shortcut === "G" && /bottom/.test(row.label)));
@@ -236,6 +247,8 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       "Pull requests · File browser",
     );
     assert.equal(shortcutGuide("prs", { layout, prView }, { utilityInput: "prs" }), undefined);
+    const delayed = clickGuide({ field: "prs", utilityInput: "prs" }, { layout, prView });
+    assert.ok(!delayed.effects.some((e) => e.overlay || e.run || e.typeKey));
     const section = (page: string, action?: string, user?: string) =>
       shortcutGuide("prs", { layout, prView: { page, action, lines: 0 }, configFiles: { defaults, user } })[0];
     for (const [page, name] of [

@@ -711,6 +711,12 @@ function command(model: Model, world: World, c: string): Step {
       return model.resize || model.visual ? normal : inWhistle ? type(model, world) : whistle(model, world);
     case "mode":
       return p.arg === "type" ? (inWhistle ? type(model, world) : none) : inWhistle ? normal : whistle(model, world);
+    case "shortcuts":
+      // Recheck the live mode and binding. A delayed click must never
+      // execute a remapped question mark or type into an editor.
+      return (
+        (inWhistle && openGuide(model, world, fieldAt(world.layout, model.field, model.recent, world.shared))) || none
+      );
     case "resize": {
       const target = world.sticky && inWhistle && resizeTarget(model, world);
       if (!target || model.visual) return none;
@@ -1140,23 +1146,29 @@ function menuAction(model: Model, world: World, target: Target, binding: Mapping
   return runMapping(model, world, binding);
 }
 
+function openGuide(model: Model, world: World, field: Field | null) {
+  if (!model.config || !hasGuide(model, field, world)) return;
+  const groups = guide(
+    { ...model, config: model.config },
+    field,
+    managedTarget(field, world),
+    world,
+    configured({ ...model, field: "tabs" }, world).config!,
+    configured({ ...model, field: "main" }, world).config!,
+    headerFor(model, field, world),
+  );
+  return held(model, world, [
+    { overlay: { kind: "dialog", mod: "help", width: 620, height: 560, props: { whistleGuide: groups } } },
+  ]);
+}
+
 // A key pressed in WHISTLE.
 function key(model: Model, world: World, name: string): Step {
   const ready = fieldsChecked(model, world) as Model & { config: Config };
   const field = fieldAt(world.layout, ready.field, ready.recent, world.shared);
-  if (name === "?" && hasGuide(ready, field, world)) {
-    const groups = guide(
-      ready,
-      field,
-      managedTarget(field, world),
-      world,
-      configured({ ...ready, field: "tabs" }, world).config!,
-      configured({ ...ready, field: "main" }, world).config!,
-      headerFor(ready, field, world),
-    );
-    return held(ready, world, [
-      { overlay: { kind: "dialog", mod: "help", width: 620, height: 560, props: { whistleGuide: groups } } },
-    ]);
+  if (name === "?") {
+    const show = openGuide(ready, world, field);
+    if (show) return show;
   }
   if (ready.resize) return resizeKey(ready, world, name);
   // Don't turn the first key after a utility disappears into a pane command.

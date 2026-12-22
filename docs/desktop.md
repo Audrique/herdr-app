@@ -246,7 +246,8 @@ input still work.
 
 ### Finding shortcuts
 
-Press **?** in the main Whistle view. The guide puts the active view or
+Press **?** in the main Whistle view or click **? Shortcuts** in the
+bottom bar. The guide puts the active view or
 selection first, then groups movement, menus and other shortcuts by where
 they work. For example, open it in a PR diff to see how to jump between
 files or hunks. In a stack preview, the guide explains how to review

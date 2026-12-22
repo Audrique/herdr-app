@@ -31,6 +31,7 @@ const COMMANDS = {
   "utilities-left": NONE,
   "utility-input": PLAIN,
   "utility-blur": PLAIN,
+  shortcuts: NONE,
   first: NONE,
   last: NONE,
   resize: { arg: "json", valid: (px): px is number => Number.isFinite(px) && (px as number) > 0 },

@@ -175,6 +175,7 @@ export default class WhistleUi extends View {
         this.size = { width: size.width, height: size.height };
       },
       !!this.size && this.size.width < 420,
+      () => call(() => run("nix-whistle.shortcuts", {})),
     );
   }
 }

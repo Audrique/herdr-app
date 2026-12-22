@@ -210,7 +210,8 @@ those files or the generated guide. The app rewrites them on start.
   (Cmd+F on macOS). In Whistle only, Ctrl+Z undoes the latest available
   management action and Ctrl+Shift+Z opens history. Preserve personal
   bindings in `keys.json`.
-- In the main Whistle view, `?` opens a shortcut guide with the current
+- In the main Whistle view, `?` or **? Shortcuts** in the bottom bar
+  opens a shortcut guide with the current
   view first, including file and hunk navigation in PR diffs. `/` or `i`
   filters it. Esc returns to the previous selection. In TYPE, `?` stays
   literal. Personal Whistle mappings and explicit unbinds take precedence.

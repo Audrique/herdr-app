@@ -378,7 +378,8 @@ PY
       grep -i '#c6a0f6' >/dev/null
   }
   await visual_painted
-  key question
+  # Opening the mode-bar guide should leave the selected lines intact.
+  click 1220 789
   opened help
   shot pr-diff-guide
   key Escape
