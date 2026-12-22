@@ -2100,6 +2100,63 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
   }
 });
 
+test("the native stack map offers one atomic merge through the tip for every direct method", async () => {
+  for (const [title, method] of [
+    ["Squash and merge…", "squash"],
+    ["Rebase and merge…", "rebase"],
+    ["Create a merge commit…", "merge"],
+  ]) {
+    const { panel, calls, pick, done, cx } = actionPanel((args) => {
+      if (args.includes("PUT")) return { status: "merged", details: {} };
+      const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
+      return { ...rest(layer), stack: layer.stack };
+    });
+    panel.pulls = [liveTip, baseLayer];
+    pick("View stack");
+    const map = panel.page;
+    const rows = panel.rows(map);
+    expect(rows.at(-1).title).toBe("Merge entire stack…");
+    expect(panel.viewContext(map, rows).action).toBe("merge");
+    map.selection.reconcile(rows, 1, (row) => row.id);
+    panel.navigate("merge-options", cx);
+    await done();
+    const methods = panel.rows(panel.page);
+    expect(methods[0].title).toBe("Cancel");
+    expect(methods.find((row) => row.title === "Squash and merge…").subtitle).toContain("One commit per PR");
+    pick(title);
+    expect(calls).toHaveLength(0);
+    pick("Merge 2 PRs");
+    await done();
+    expect(calls.map((args) => args[3])).toEqual([
+      `repos/${repo}/pulls/10`,
+      `repos/${repo}/pulls/11`,
+      `repos/${repo}/pulls/11/merge-async`,
+    ]);
+    expect(calls[2].slice(-6)).toEqual([
+      "-f",
+      "sha=b",
+      "-f",
+      "merge_action=direct_merge",
+      "-f",
+      `merge_method=${method}`,
+    ]);
+  }
+});
+
+test("a partial stack or one with a draft cannot be merged from its map", () => {
+  for (const members of [
+    [liveTip],
+    [baseLayer],
+    [baseLayer, { ...liveTip, isDraft: true }],
+    [{ ...baseLayer, isDraft: true }, liveTip],
+  ]) {
+    const { panel, pick } = actionPanel(() => ({}));
+    panel.pulls = members;
+    pick("View stack");
+    expect(panel.rows(panel.page).some((row) => row.id === "merge-options")).toBeFalse();
+  }
+});
+
 test("native stack merges require every lower layer, show the full impact and poll the accepted request only", async () => {
   const stack = { number: 34, size: 2, base: { ref: "master" } };
   const lower = { ...foundation, stack: { ...stack, position: 1 } };

@@ -175,6 +175,21 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
 }
 
 export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false) {
+  if (item.id?.startsWith("method:"))
+    return line
+      .border_1()
+      .border_color(t.border)
+      .py(10)
+      .gap(5)
+      .child(
+        h_flex()
+          .gap(7)
+          .items_center()
+          .child(icon(item.id === "method:queue" ? "clock" : "git-branch", t.ansi2))
+          .child(div().flex_1().min_w(0).font_semibold().whitespace_normal().child(item.title!))
+          .child(icon("chevron-right", t.dim)),
+      )
+      .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(item.subtitle!));
   if (item.banner) return banner(line, item, t);
   if (item.position || item.trunk) return layer(line, item, t, bounded);
   if (item.pr || item.number) return summary(line, item, t, false, bounded);

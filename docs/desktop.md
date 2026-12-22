@@ -764,9 +764,16 @@ request can still fail. Check GitHub for its final status.
 Manage automatic remote branch deletion in [GitHub repository settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 Herdr does not change this policy.
 
-For a **GitHub stack**, merging a layer includes **every open layer below it**.
-Link the selected and lower PRs to see them before merging. To merge only
-the bottom PR, open its Overview. For a **suggested stack**, each PR
+For a **GitHub stack**, open **View stack** and press **m** or choose
+**Merge stack** to review the whole stack at once. All layers must be
+linked and loaded. GitHub handles the stack in one request. **Squash and
+merge** creates one commit per PR, **Create a merge commit** preserves
+commits with one merge commit per PR, and **Rebase and merge** replays
+the individual commits. Availability depends on repository rules.
+
+To merge part of a stack, open a layer's Overview. Merging it includes
+**every open layer below it**. Link the selected and lower PRs to see them
+before merging. To merge only the bottom PR, open its Overview. For a **suggested stack**, each PR
 merges into its own base branch. Herdr checks the displayed revisions again
 before sending the request. Refresh after a push and review any changes.
 

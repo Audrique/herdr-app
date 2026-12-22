@@ -172,7 +172,8 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
     if (view?.page === "files") return label("Changes", hint(k?.files, "browse"), enter, hint(k?.cancel, "Overview"));
     if (view?.page === "stack") {
       const apply = view.action === "extend" ? "add to stack" : "create stack";
-      const review = view.action ? hint(k?.activateLast, apply) : "";
+      const review =
+        view.action === "merge" ? hint(k?.merge, "merge stack") : view.action ? hint(k?.activateLast, apply) : "";
       if (compact && review) return review;
       return label("Stack", move, enter, review, back);
     }

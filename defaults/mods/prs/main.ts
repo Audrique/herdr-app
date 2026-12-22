@@ -1109,13 +1109,14 @@ export default class PullRequests extends View {
     const queue = statuses.find((s) => s.methods === "queue");
     const warning = queue ?? statuses.find((s) => s.color !== "ansi2");
     const reason = warning && `#${warning.number} · ${warning.reason}`;
+    const whole = this.page?.kind === "stack";
     return row(
-      "Merge pull request…",
+      whole ? "Merge entire stack…" : "Merge pull request…",
       (cx) =>
         this.load(
           {
             kind: "merge",
-            title: `Merge #${pr.number}`,
+            title: whole ? `Merge stack #${stack!.number}` : `Merge #${pr.number}`,
             parent: this.page,
             layers,
             queueOnly: !!queue,
@@ -1136,6 +1137,18 @@ export default class PullRequests extends View {
     const methods = methodsFor(options, page.queueOnly);
     const target = page.layers.at(-1)!;
     const base = target.stack?.base.ref ?? target.baseRefName;
+    const open = page.layers.filter((layer) => layer.state === "OPEN");
+    const multiple = open.length > 1;
+    const descriptions = {
+      merge: multiple
+        ? "Keep all commits and create a merge commit per PR."
+        : "Keep all commits and add a merge commit.",
+      squash: multiple
+        ? `One commit per PR · ${open.length} commits in total.`
+        : "Combine all commits into one commit.",
+      rebase: "Replay individual commits without a merge commit.",
+      queue: "Let GitHub merge after the required checks pass.",
+    };
     const notice = policy.archived
       ? "Archived repositories are read-only."
       : policy.permissions?.push === false
@@ -1149,12 +1162,17 @@ export default class PullRequests extends View {
               : null;
     return [
       row("Cancel", (cx) => this.back(cx)),
-      { heading: `Into ${base}` },
+      { heading: `Into ${base}`, tag: multiple ? `${open.length} PRs` : `#${target.number}` },
+      ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
       ...(page.reason ? [prose(page.reason)] : []),
       ...(notice ? [prose(notice)] : []),
       ...methods.map((method) =>
-        row(`${mergeMethods[method]}…`, (cx) =>
-          this.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
+        row(
+          `${mergeMethods[method]}…`,
+          (cx) => this.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
+          descriptions[method],
+          null,
+          `method:${method}`,
         ),
       ),
       prose("GitHub enforces repository rules, permissions and required checks."),
@@ -1197,6 +1215,9 @@ export default class PullRequests extends View {
       ...active.map((pr) =>
         prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
       ),
+      ...(!create && operation.method === "squash" && active.length > 1
+        ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
+        : []),
       row(title, (cx) => this.publish(page, cx), create ? null : mergeMethods[operation.method]),
     ];
   }
@@ -1315,6 +1336,7 @@ export default class PullRequests extends View {
         row("Go back", (cx) => this.back(cx)),
       ];
     const visible = stack.layers.length;
+    const tip = stack.layers[0].pr;
     const operation: PullAction | null = !stack.number
       ? { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() }
       : stack.proposed
@@ -1355,6 +1377,9 @@ export default class PullRequests extends View {
       })),
       { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
       ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+      ...(!operation && visible === stack.size && tip.state === "OPEN" && !tip.isDraft
+        ? [this.mergeControl(tip, stack)]
+        : []),
       ...(operation
         ? [
             row(
@@ -1663,7 +1688,7 @@ export default class PullRequests extends View {
     const page = this.page;
     if (this.typing || page?.posting) return;
     if (key === "merge-options") {
-      if (page?.kind !== "detail" || !this.current(page)) return;
+      if ((page?.kind !== "detail" && page?.kind !== "stack") || !this.current(page)) return;
       const index = page.selection.listIds?.indexOf(key) ?? -1;
       if (index >= 0) this.pick(page, index, cx, key);
       return;
@@ -2393,8 +2418,8 @@ export default class PullRequests extends View {
 
   // Only publish navigation context, never the path, diff, PR or local draft.
   viewContext(page: Page, rows: PullRow[] = []): Shared["nix-whistle.pr-view"] {
-    if (page.kind === "detail" && rows.some((row) => row.id === "merge-options"))
-      return { page: "detail", lines: 0, action: "merge" };
+    if ((page.kind === "detail" || page.kind === "stack") && rows.some((row) => row.id === "merge-options"))
+      return { page: page.kind, lines: 0, action: "merge" };
     if (page.kind === "stack") {
       const action = rows.at(-1)?.id;
       if (action === "extend-stack" || action === "create-stack")
@@ -2454,7 +2479,8 @@ export default class PullRequests extends View {
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
     const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
-    const mergeAt = page?.kind === "detail" ? rows.findIndex((item) => item.id === "merge-options") : -1;
+    const mergeAt =
+      page?.kind === "detail" || page?.kind === "stack" ? rows.findIndex((item) => item.id === "merge-options") : -1;
     const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
     const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
     const root = v_flex()
@@ -2540,7 +2566,12 @@ export default class PullRequests extends View {
           )
           .when(mergeAt >= 0, (el) =>
             el.child(
-              this.button("pr-merge", "Merge…", (cx) => this.pick(page!, mergeAt, cx, "merge-options"), t)
+              this.button(
+                "pr-merge",
+                page?.kind === "stack" ? "Merge stack…" : "Merge…",
+                (cx) => this.pick(page!, mergeAt, cx, "merge-options"),
+                t,
+              )
                 .text_color(t.accent)
                 .tooltip(tooltip("Review merge options", keys?.merge)),
             ),

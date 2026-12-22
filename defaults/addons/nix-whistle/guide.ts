@@ -366,6 +366,7 @@ export function guide(
   const stack = group("Pull requests · Stack", screen === "stack");
   stack(vertical, "Move between layers");
   stack(pick, "Open a layer or review the selected action");
+  if (screen !== "stack" || view?.action === "merge") stack(pr("merge-options"), "Review merging the entire stack");
   if (screen !== "stack" || view?.action === "extend" || view?.action === "create")
     stack(
       activateLast,
@@ -380,7 +381,7 @@ export function guide(
   const merge = group("Pull requests · Merge options", screen === "merge");
   merge(vertical, "Choose a merge method");
   merge(pick, "Review the choice before confirming");
-  merge(parent, "Return to Overview");
+  merge(parent, "Return without merging");
 
   const confirm = group(
     "Pull requests · Confirmations",

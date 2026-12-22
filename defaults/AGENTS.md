@@ -366,7 +366,10 @@ screen, including stack previews and confirmations. Herdr reads repository
 settings and checks for a merge queue on the target branch. Check that
 branch and every listed PR before confirming. Manage automatic remote
 branch deletion in GitHub repository settings, not in the PRs panel.
-A GitHub stack merge includes all open lower layers.
+A GitHub stack merge includes all open lower layers. In **View stack**,
+press `m` or choose **Merge stack** to review all linked layers together.
+GitHub offers merge commits, squash (one commit per PR), rebase or a
+queue according to repository rules.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Overview for Changes. Long lists keep the PR title and tabs
