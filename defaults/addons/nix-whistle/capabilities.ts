@@ -11,6 +11,7 @@ export const targetKeys: Record<string, "create" | "close" | "rename" | "edit" |
   e: "edit",
   E: "edit",
   V: "visual",
+  v: "visual",
 };
 
 export function spaceDialog(action: string, selection: { target?: string; initial?: string }) {
@@ -76,7 +77,7 @@ export function capabilities(target: Target | null) {
             : run("mod.open", { name: "nix-space-session" }),
         edit: id && id !== STANDALONE && spaceDialog(session ? "Edit session" : "Edit", { target: id }),
         close: session && run("space.close", { id }),
-        visual: session && { selectLines: id },
+        visual: session ? { selectLines: id } : id && target.firstSession && { selectGroup: id },
         rename: session && run("space.rename", { id }),
       };
     }

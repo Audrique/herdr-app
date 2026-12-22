@@ -1,7 +1,7 @@
 // Private data exchanged between the managed Whistle anchor and its pure router.
 // All runtime imports must stay local to each installed mod.
 import type * as host from "herdr";
-import type { LayoutNode, WhistleState } from "../frontend.js";
+import type { LayoutNode, WhistleState, Shared } from "../frontend.js";
 
 export type Args = Record<string, unknown> & { name?: string; block?: string; pane?: string };
 export interface Run {
@@ -233,6 +233,7 @@ export interface UiWorld extends Kept, Pick<World, "folder" | "layout" | "focuse
   shared: {
     keynav: KeynavEntry | null;
     "whistle-ui.seen": number | null;
+    "nix-whistle.pr-view"?: Shared["nix-whistle.pr-view"] | null;
     [key: `keynav.field:${string}`]: KeynavEntry | null;
   };
   size: import("gpui-kit").Size | null;

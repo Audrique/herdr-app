@@ -153,6 +153,7 @@ import { raised, changes, pushes, filterOf, sequenceStarted, sequenceEnded, ENDE
 type Recipe = Partial<Run> & {
   keynav?: string;
   selectLines?: string;
+  selectGroup?: string;
   terminal?: boolean;
   focus?: string | null;
   session?: string;
@@ -799,9 +800,10 @@ function visibleSpaces(world: World) {
 
 // Visual Line moves its own cursor. Never select a different terminal just to
 // extend a range, or include saved Space headers and their hidden sessions.
-function visibleSessions(world: World) {
+function visibleSessions(world: World, project?: string) {
   const live = new Set(world.spaces?.map((space) => space.id));
-  return visibleSpaces(world).filter((id) => live.has(id));
+  const members = project && new Set(world.spaceGroups?.find((g) => headerKey(g) === project)?.sessions);
+  return visibleSpaces(world).filter((id) => live.has(id) && (!members || members.has(id)));
 }
 
 function extendSelection(model: Model, world: World, cursor: number) {
@@ -879,11 +881,13 @@ function perform(
   action: Recipe | null | undefined | false | "",
 ): Step {
   if (!action) return held(model, world, []);
-  if (action.selectLines) {
-    const rows = visibleSessions(world);
-    const anchor = rows.indexOf(action.selectLines);
-    if (anchor < 0) return held(model, world, []);
-    return held({ ...model, visual: { anchor, cursor: anchor, rows } }, world, []);
+  if (action.selectLines || action.selectGroup) {
+    const project = action.selectGroup;
+    const rows = visibleSessions(world, project);
+    const anchor = project ? 0 : rows.indexOf(action.selectLines!);
+    if (anchor < 0 || !rows.length) return held(model, world, []);
+    const visual = { anchor, cursor: anchor, rows, project, focused: world.focused?.space };
+    return held({ ...model, visual }, world, []);
   }
   if (action.keynav) return toField(model, world, field!, action.keynav);
   if (action.terminal) return toTerminal(model, world);
@@ -1150,10 +1154,20 @@ function key(model: Model, world: World, name: string): Step {
   if (ready.visual) {
     const { anchor, cursor, rows } = ready.visual;
     const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
-    if (ready.config.own[name] === "cancel" || (!act && name === "V")) return held(normal, world, []);
+    const available = !act && !ready.config.disabledActions.includes(name);
+    if (ready.config.own[name] === "cancel" || (available && (name === "V" || name === "v")))
+      return held(normal, world, []);
+    if (available && name === "space") {
+      const skipped = new Set(ready.visual.skipped);
+      if (!skipped.delete(rows[cursor])) skipped.add(rows[cursor]);
+      return held({ ...ready, visual: { ...ready.visual, skipped: [...skipped] } }, world, []);
+    }
     if (act?.own === "up" || act?.own === "down")
       return extendSelection(ready, world, cursor + (act.own === "up" ? -1 : 1));
-    if (!act && name === "x" && !ready.config.disabledActions.includes(name)) {
+    if (available && name === "x") {
+      const skipped = new Set(ready.visual.skipped);
+      if (!rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !skipped.has(id)))
+        return held(ready, world, []);
       if (anchor === cursor) return held(normal, world, [{ run: "space.close", args: { id: rows[anchor] } }]);
       return held(normal, world, [
         { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { sessions: ready.visual } } },
@@ -1189,7 +1203,7 @@ function key(model: Model, world: World, name: string): Step {
     }
   }
   if (!act && world.sticky && Object.hasOwn(targetKeys, name) && !ready.config.disabledActions.includes(name)) {
-    const target = name === "V" ? managedTarget(field, world) : actionTarget(field, world);
+    const target = targetKeys[name] === "visual" ? managedTarget(field, world) : actionTarget(field, world);
     if (target) return perform(ready, world, field, capabilities(target)[targetKeys[name]]);
   }
   let m: Model = act?.flash
@@ -1529,13 +1543,13 @@ function running(model: Model, input: Input, world: World): Step {
     model = { ...model, utilityInput: null };
   if (world.sticky && model.mode === "whistle") {
     if (model.visual) {
-      const { anchor, rows } = model.visual;
-      const current = visibleSessions(world);
+      const { rows, project, focused } = model.visual;
+      const current = visibleSessions(world, project);
       if (
         model.field !== "spaces" ||
         !showing(world.layout, "spaces") ||
-        world.project ||
-        world.focused?.space !== rows[anchor] ||
+        (world.project ?? undefined) !== project ||
+        world.focused?.space !== focused ||
         current.length !== rows.length ||
         current.some((id, i) => id !== rows[i])
       ) {

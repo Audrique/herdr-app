@@ -7,6 +7,10 @@ export interface VisualSelection {
   rows: string[];
   anchor: number;
   cursor: number;
+  // Starting at a Space header limits motion to its visible sessions.
+  project?: string;
+  focused?: string;
+  skipped?: string[];
 }
 
 // Both endpoints are included. Keep the anchor as the cursor crosses it.
@@ -16,7 +20,10 @@ export function visualLines(anchor: number, cursor: number) {
   return { from, to, count: to - from + 1, includes: (index: number) => index >= from && index <= to };
 }
 
-export function selectedRows({ rows, anchor, cursor }: VisualSelection) {
+export function selectedRows({ rows, anchor, cursor, skipped }: VisualSelection) {
   const { from, to } = visualLines(anchor, cursor);
-  return rows.slice(from, to + 1);
+  const selected = rows.slice(from, to + 1);
+  if (!skipped?.length) return selected;
+  const omit = new Set(skipped);
+  return selected.filter((id) => !omit.has(id));
 }

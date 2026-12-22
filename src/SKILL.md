@@ -228,9 +228,10 @@ those files or the generated guide. The app rewrites them on start.
   even without an agent status. Enter focuses its pane or opens Peek if
   it has no pane. In Peek, Escape closes the preview in Whistle mode and
   reaches the terminal program in TYPE.
-- On a session in Spaces, Shift+V starts Visual Line. Use `j/k` or
-  `gg` / `G` to extend the selection without changing the active terminal.
-  `x` reviews all selected sessions before closing. Esc cancels.
+- In Spaces, v or Shift+V starts Visual Line. Use `j/k` or `gg` / `G` to
+  extend the selection without changing the active terminal. From an
+  expanded header, selection stays in that Space. Press Space to skip or
+  restore a session. `x` reviews all selected sessions together. Esc cancels.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
@@ -284,7 +285,7 @@ those files or the generated guide. The app rewrites them on start.
   between files, { and } jump between hunks and f browses the file list
   with j/k, Enter or Esc. Use h/l to pan and i to draft a line comment. Back
   returns to the current file in Changes.
-  Shift+V starts Visual Line. Extend with j/k and press C to comment.
+  v or Shift+V starts Visual Line. Extend with j/k and press C to comment.
   Review (r) collects local comments for this PR. A person can send the
   whole review to a new agent or the idle agent beside the utility.
   Verify the checkout and revision before addressing each note. Report

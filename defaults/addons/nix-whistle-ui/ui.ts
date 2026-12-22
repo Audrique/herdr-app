@@ -30,7 +30,7 @@ import type { OverlaySpec } from "herdr";
 import { readState, hintsOf, eventsSince, configOf } from "./read.js";
 import { hintsBox } from "./box.js";
 import { utilityFor } from "./utilities.js";
-import { visualLines, VISUAL_ACCENT } from "./visual-lines.js";
+import { selectedRows, VISUAL_ACCENT } from "./visual-lines.js";
 
 type State = NonNullable<ReturnType<typeof readState>>;
 interface Block {
@@ -121,7 +121,12 @@ function where(state: State, world: UiWorld) {
     return name ? `Terminal · ${name}` : "Terminal";
   }
   if (state.field === "panel") return "Utility pane  ·  Enter to browse  ·  x close  ·  p to return";
-  if (state.field === "spaces") return "Spaces  ·  Shift+V to select sessions";
+  if (state.field === "spaces") return "Spaces  ·  v select sessions  ·  Tab fold  ·  x close";
+  if (state.field === "prs") {
+    const view = world.shared["nix-whistle.pr-view"];
+    if (view?.page === "diff") return "PR diff  ·  [ / ] files  ·  f browse  ·  { / } hunks  ·  v select  ·  r review";
+    if (view?.page === "browse") return "Changed files  ·  j/k move  ·  Enter open  ·  Esc cancel";
+  }
   const tool = utilityFor(state.field);
   if (tool) return `${tool.title}  ·  ${tool.hint}  ·  Esc back  ·  x close`;
   const active = world.shared?.keynav?.active;
@@ -156,9 +161,14 @@ function bar(
     const label = resize === "sidebar" ? "h/l · Resize sidebar" : "h/j/k/l · Move pane dividers";
     return { badge: "RESIZE", color: outline?.resize ?? outline?.whistle, label, marker };
   }
+  const lines = world.shared["nix-whistle.pr-view"]?.lines;
+  if (mode === "whistle" && state.field === "prs" && lines) {
+    const label = `${lines} line${lines === 1 ? "" : "s"}  ·  j/k extend  ·  c comment  ·  Esc cancel`;
+    return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
+  }
   if (mode === "whistle" && state.field === "spaces" && visual) {
-    const { count } = visualLines(visual.anchor, visual.cursor);
-    const label = `${count} session${count === 1 ? "" : "s"}  ·  j/k extend  ·  x close  ·  Esc cancel`;
+    const count = selectedRows(visual).length;
+    const label = `${count} session${count === 1 ? "" : "s"}${visual.project ? " in this Space" : ""}  ·  j/k extend  ·  G to end  ·  Space skip/restore  ·  x close  ·  Esc cancel`;
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
   return { badge: mode.toUpperCase(), color: outline?.[mode], label: flash?.text ?? where(state, world), marker };

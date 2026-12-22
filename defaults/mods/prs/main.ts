@@ -88,6 +88,7 @@ import {
   panes,
   run,
   settings,
+  setShared,
   shared,
   spaces,
   terminals,
@@ -1864,6 +1865,18 @@ export default class PullRequests extends View {
     );
   }
 
+  // Only publish navigation context, never the path, diff, PR or local draft.
+  viewContext(page: Page) {
+    if (page.kind !== "diff") return { page: page.kind, lines: 0 };
+    if (page.browsing !== undefined) return { page: "browse", lines: 0 };
+    let lines = 0;
+    if (page.visual !== undefined) {
+      const { from, to } = visualLines(page.visual, page.at);
+      for (let i = from; i <= to; i++) if (page.rows[i].anchor) lines++;
+    }
+    return { page: "diff", lines };
+  }
+
   render() {
     const visit = context();
     if (visit?.key !== this.visit?.key) this.reset(visit);
@@ -1872,6 +1885,11 @@ export default class PullRequests extends View {
     if (page?.kind === "diff" && !this.nav.inside) {
       page.visual = undefined;
       page.browsing = undefined;
+    }
+    if (this.nav.enabled) {
+      const view = page && this.nav.inside ? this.viewContext(page) : null;
+      const previous = shared("nix-whistle.pr-view");
+      if (view?.page !== previous?.page || view?.lines !== previous?.lines) setShared("nix-whistle.pr-view", view);
     }
     const reviewable =
       page?.pr &&
@@ -2096,7 +2114,7 @@ export default class PullRequests extends View {
                     ? "j/k  Move  ·  Enter  Open  ·  Esc  Cancel"
                     : visual
                       ? "j / k  Extend  ·  Esc  Cancel"
-                      : "Shift+V  Select  ·  h / l  Pan",
+                      : "v  Select  ·  h / l  Pan",
                 ),
             )
             .when(page.browsing === undefined, (el) =>

@@ -323,11 +323,14 @@ terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
 
-To close several sessions at once, outline a session in Spaces and press
-**Shift+V**. The **VISUAL LINE** bar shows the count. Use **j/k** or the
-arrow keys to extend or shrink the range in either direction. **gg** and
-**G** reach the first and last visible sessions. The active terminal stays
-in place. The range skips Space headers and folded sessions.
+To close sessions in one Space, outline its expanded header. Press **v**
+or **Shift+V** to select its first visible session, then **G** to select
+all visible sessions in that Space. Start on a session instead to extend
+across groups. **j/k** and the arrow keys extend or shrink the range.
+**gg** and **G** reach its first and last available sessions. Press **Space**
+to skip or restore the row under the cursor. The **VISUAL LINE** bar shows
+the selected count. Headers and folded sessions are excluded. Your active
+terminal stays in place.
 
 Press **x** to review the selected sessions and the terminals that will end.
 **Enter** confirms the close. **Esc** cancels the selection or the dialog.
@@ -507,7 +510,7 @@ to return directly, or **k** above the first row or **gg** to select the
 arrow, then **Enter** to return.
 
 Press **i** on a PR or click a diff line to draft a comment. For a range,
-press **Shift+V**, move with **j/k** and press **C** or **c**. Use lines on one
+press **v** or **Shift+V**, move with **j/k** and press **C** or **c**. Use lines on one
 side of a single hunk. **Esc** cancels the selection. In the editor,
 **Esc** or **Ctrl+Space** returns to navigation. **Done** keeps your draft.
 **Post to GitHub** in the editor publishes just that comment after confirmation.

@@ -502,7 +502,10 @@ export class SpaceList {
       this.activeRow = null;
     }
     if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
-    const visual = this.managed && !project ? shared("whistle")?.visual : undefined;
+    const selection = this.managed ? shared("whistle")?.visual : undefined;
+    const visual = selection?.project === (project ?? undefined) ? selection : undefined;
+    // Keep the header as the logical target so cancelling restores it.
+    if (visual) project = null;
     const selectedRowsById = visual && new Set(selectedRows(visual));
     const cursor = visual?.rows[visual.cursor] ?? active?.id;
     const mark = fieldOutline(props()?.selectionField, project ?? cursor, visual && VISUAL_ACCENT);

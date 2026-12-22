@@ -13,6 +13,7 @@ import { run, props, closeOverlay, theme, spaces, panes, machines, notify } from
 // Match AppWindow::ask_close's session scope. Keep the native check at
 // dispatch time and Recently Closed eligibility for each reviewed session.
 function reviewSessions(ids: string[]) {
+  if (!ids.length) return;
   const live = new Map(spaces().map((s) => [s.id, s]));
   const ready = new Set(
     machines()
@@ -116,7 +117,11 @@ export default class Confirm extends View {
               .text_size(15)
               .font_semibold()
               .text_color(t.foreground)
-              .child(this.ids ? `Close ${this.ids.length} sessions?` : (p.title ?? "Are you sure?")),
+              .child(
+                this.ids
+                  ? `Close ${this.ids.length} session${this.ids.length === 1 ? "" : "s"}?`
+                  : (p.title ?? "Are you sure?"),
+              ),
           ),
       )
       .child(
@@ -135,7 +140,13 @@ export default class Confirm extends View {
           .child(button("no", "Cancel", t.raised, t.foreground, cancel))
           .when(canConfirm, (el) =>
             el.child(
-              button("yes", this.ids ? "Close sessions" : "Confirm", t.solid, t.solid_foreground, () => this.yes()),
+              button(
+                "yes",
+                this.ids ? (this.ids.length === 1 ? "Close session" : "Close sessions") : "Confirm",
+                t.solid,
+                t.solid_foreground,
+                () => this.yes(),
+              ),
             ),
           ),
       );

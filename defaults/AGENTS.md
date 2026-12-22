@@ -42,9 +42,10 @@ Agent group or helpers; `Shift+Tab` expands. Use `e` to edit the targeted
 Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
-On a session in Spaces, **Shift+V** starts Visual Line. Use `j/k` or
-`gg` / `G` to select visible sessions in either direction. `x` opens one
-close confirmation. Esc cancels. Saved Spaces and files stay in place.
+In Spaces, `v` or **Shift+V** starts Visual Line. From an expanded Space
+header, `G` selects just that Space’s visible sessions. From a session,
+`j/k` or `gg` / `G` extends across visible groups. Press Space to skip or
+restore the cursor row. `x` opens one close confirmation. Esc cancels. Saved Spaces and files stay in place.
 The Shift menu keeps its original target. Reopen it if that target disappears.
 Enter on a helper focuses its pane or opens Peek if it has no pane.
 Agent close asks first, even when idle, and includes placed descendants.
@@ -316,7 +317,7 @@ hunks. Pan code with `h/l`. Line numbers stay in place.
 On nested pages the arrow names the previous screen. Press Backspace or
 Esc to return, or select the arrow with `k` above row one or `gg` and press Enter.
 Press `i` on a PR or diff line to draft locally. For a line range, press
-`Shift+V`, extend with `j/k` and press `C`. Stay on one side of one hunk.
+`v` or `Shift+V`, extend with `j/k` and press `C`. Stay on one side of one hunk.
 Press `r` or click **Review** to edit all local comments or send them together.
 Choose an installed agent in a new tab, the visible idle agent beside the
 utility, or a confirmed GitHub review. Agent handoffs keep the drafts.

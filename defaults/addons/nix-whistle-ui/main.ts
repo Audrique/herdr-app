@@ -111,7 +111,12 @@ export default class WhistleUi extends View {
       focused: focused(),
       panes: panes(),
       now: Date.now(),
-      shared: { keynav, ...(entry ? { [entry]: shared(entry) ?? null } : {}), [SEEN]: shared(SEEN) ?? null },
+      shared: {
+        keynav,
+        ...(entry ? { [entry]: shared(entry) ?? null } : {}),
+        [SEEN]: shared(SEEN) ?? null,
+        "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
+      },
       ...this.kept,
     };
   }

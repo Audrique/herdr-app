@@ -1382,6 +1382,7 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
   const page = panel.page;
   page.at = 5;
   for (const key of ["visual", "up", "up"]) panel.navigate(key, cx);
+  expect(panel.viewContext(page)).toEqual({ page: "diff", lines: 3 });
   expect(page.at).toBe(2);
   panel.navigate("cancel", cx);
   expect(panel.page).toBe(page);
