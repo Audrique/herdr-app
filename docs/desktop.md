@@ -338,7 +338,9 @@ terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
 
-To close sessions in one Space, outline its expanded header. Press **v**
+To close sessions in one Space, outline its expanded header. Press **?**
+to see the sequence for that Space and the number of sessions it covers.
+On a folded header the guide shows how to expand it. Press **v**
 or **Shift+V** to select its first visible session, then **G** to select
 all visible sessions in that Space. Start on a session instead to extend
 across groups. **j/k** and the arrow keys extend or shrink the range.

@@ -144,7 +144,7 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
-import { guide, hasGuide } from "./guide.js";
+import { guide, hasGuide, spaceHeader } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
 import { VERSION, FOLDER } from "./version.js";
@@ -807,6 +807,12 @@ function visibleSessions(world: World, project?: string) {
   return visibleSpaces(world).filter((id) => live.has(id) && (!members || members.has(id)));
 }
 
+function headerFor(model: Model, field: Field | null, world: World) {
+  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize)
+    return;
+  return spaceHeader(model.config, world, visibleSessions(world, world.project).length);
+}
+
 function extendSelection(model: Model, world: World, cursor: number) {
   const visual = model.visual!;
   const at = Math.max(0, Math.min(cursor, visual.rows.length - 1));
@@ -1146,6 +1152,7 @@ function key(model: Model, world: World, name: string): Step {
       world,
       configured({ ...ready, field: "tabs" }, world).config!,
       configured({ ...ready, field: "main" }, world).config!,
+      headerFor(ready, field, world),
     );
     return held(ready, world, [
       { overlay: { kind: "dialog", mod: "help", width: 620, height: 560, props: { whistleGuide: groups } } },
@@ -1433,6 +1440,7 @@ export function state(model: Model, world: World): WhistleState {
   const mode = !input && !why && enabled && model.mode === "whistle" ? "whistle" : "type";
   const f = mode === "whistle" ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
   const resize = mode === "whistle" && model.resize ? model.resize.kind : null;
+  const header = headerFor(model, f, world);
   return {
     v: 1,
     mode,
@@ -1441,6 +1449,7 @@ export function state(model: Model, world: World): WhistleState {
     ...(mode === "whistle" && hasGuide(model, f, world) ? { shortcuts: true } : {}),
     ...(input ? { utilityInput: input } : {}),
     ...(resize ? { resize } : {}),
+    ...(header ? { spaceHint: header.hint } : {}),
     ...(f?.block === "spaces" && model.visual ? { visual: model.visual } : {}),
     sequence: keys && keys.length ? { keys: [...keys], group: group?.name ?? null } : null,
     pane: model.pane ?? null,

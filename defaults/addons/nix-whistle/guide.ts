@@ -1,7 +1,7 @@
 // Built only on demand. Share display strings with the Help dialog, never
 // command arguments, draft text, repository data or terminal contents.
 import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../types/whistle.js";
-import { reviewKeys, targetKeys } from "./capabilities.js";
+import { reviewKeys, STANDALONE, targetKeys } from "./capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "./config.js";
 import { declaredKeys, KEYNAV } from "./fields.js";
 import { keyLabel } from "./keynames.js";
@@ -13,6 +13,24 @@ export function hasGuide(model: Model, field: Field | null, world: World) {
   return field?.kind !== KEYNAV || !declaredKeys(field, config.own, world.platform).keys["?"];
 }
 
+// An expanded Space, a folded Space and a session row have different
+// actions. Resolve the whole sequence before advertising a batch close.
+export function spaceHeader(config: Config, world: World, count: number) {
+  const available = (key: string) => !config.map[key] && !config.own[key] && !config.disabledActions.includes(key);
+  const folded = !!world.project && !!world.foldedProjects?.includes(world.project);
+  const select = !folded && count ? ["v", "V"].find(available) : undefined;
+  const end = config.map.G;
+  const all = end && !isGroup(end) && end.run === "whistle.last";
+  const batch = select && available("x") && (count === 1 || all) ? `${select} ${count === 1 ? "" : "G "}x` : undefined;
+  const toggle = available("tab") ? "Tab" : folded && available("shift-tab") ? "Shift+Tab" : undefined;
+  const hint = [
+    batch ? `${batch} review ${count} session${count === 1 ? "" : "s"}` : select && `${select} select sessions`,
+    toggle && `${toggle} ${folded ? "expand" : "fold"}`,
+    available("n") && "n new session",
+  ].filter(Boolean);
+  return { folded, count, select, batch, hint: ["Space", ...hint].join("  ·  ") };
+}
+
 export function guide(
   model: Model & { config: Config },
   field: Field | null,
@@ -20,6 +38,7 @@ export function guide(
   world: World,
   list: Config,
   terminal: Config,
+  header?: ReturnType<typeof spaceHeader>,
 ) {
   const { config } = model;
   const groups: ShortcutGroup[] = [];
@@ -110,6 +129,7 @@ export function guide(
   diff(vertical, view?.lines ? "Extend selection within this hunk" : "Move between lines and threads");
   diff(action("visual"), "Start or cancel Visual Line");
   diff(pick, view?.lines ? "Comment on the selection" : "Open a thread or comment on a line");
+  diff(own("type"), view?.lines ? "Draft a comment on the selection" : "Draft a comment or open a thread");
   diff(pr("comment"), "Comment on the line or selection");
   diff(pr("review"), "Review local comments");
   diff(cancel, view?.lines ? "Cancel selection" : "Back to the previous view");
@@ -191,12 +211,32 @@ export function guide(
   drafts(pick, "Open a draft or review a delivery");
   drafts(parent, "Return to the previous view");
 
-  const spaces = group("Spaces · Headers and sessions", here("session", "project"));
-  spaces(action("visual"), "Select sessions · start on a header to stay in that Space");
-  spaces(keys("tab", "shift-tab"), "Toggle / expand a Space");
+  const title = !header
+    ? "Space headers"
+    : header.folded
+      ? "Folded Space"
+      : header.count
+        ? "Expanded Space"
+        : "Empty Space";
+  const headers = group(`Spaces · ${title}`, here("project"));
+  if (header?.batch)
+    headers(
+      header.batch,
+      header.count === 1 ? "Review closing this session" : `Review closing all ${header.count} visible sessions`,
+    );
+  if (!header || header.select) headers(action("visual"), "Select sessions within this expanded Space");
+  headers(keys("tab"), header?.folded ? "Expand this Space" : header ? "Fold this Space" : "Toggle a Space");
+  if (!header || header.folded) headers(keys("shift-tab"), "Expand a Space");
+  if (!header || target?.firstSession) headers(pick, "Focus the first session");
+  headers(action("create"), "New session");
+  if (!header || target?.id !== STANDALONE) headers(action("edit"), "Edit saved Space");
+
+  const spaces = group("Spaces · Session rows", here("session"));
+  spaces(action("visual"), "Select sessions across visible Spaces");
+  spaces(pick, "Focus this session's terminal");
   spaces(action("create"), "New session");
-  spaces(action("edit"), "Edit Space or session");
-  spaces(action("close"), "Close a session");
+  spaces(action("edit"), "Edit session");
+  spaces(action("close"), "Review closing this session");
 
   const pane = group("Panes", here("pane"));
   pane(own("type"), "Type in the terminal");

@@ -47,7 +47,9 @@ Space or session, `n` to create, `x` to close. New session expands its
 Space and selects the new row so Enter focuses that session. On **Standalone**, `n` or
 its **+** starts a named local shell without a saved Space or startup plan.
 In Spaces, `v` or **Shift+V** starts Visual Line. From an expanded Space
-header, `G` selects just that Space’s visible sessions. From a session,
+header, `G` selects just that Space’s visible sessions. Press `?` on that
+header for the full selection sequence. A folded header shows how to
+expand it. From a session,
 `j/k` or `gg` / `G` extends across visible groups. Press Space to skip or
 restore the cursor row. `x` opens one close confirmation. In batch review,
 `j/k` and Page Up/Down scroll through the sessions. `h/l` selects Cancel

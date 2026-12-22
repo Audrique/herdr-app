@@ -48,6 +48,7 @@ export interface WhistleState {
   mode: "whistle" | "type";
   sticky?: boolean;
   shortcuts?: boolean;
+  spaceHint?: string;
   enabled: boolean;
   field: string | null;
   utilityInput?: string | null;
