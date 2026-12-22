@@ -247,13 +247,15 @@ input still work.
 ### Finding shortcuts
 
 Press **?** in the main Whistle view or click **? Shortcuts** in the
-bottom bar. The guide puts the active view or
-selection first, then groups movement, menus and other shortcuts by where
-they work. For example, open it in a PR diff to see how to jump between
-files or hunks. In a stack preview, the guide explains how to review
+bottom bar. The guide puts the active view or selection first, then
+groups movement, menus and other shortcuts by where they work. In a PR
+diff it shows file navigation, hunk jumps for multi-hunk files, and
+different actions for a code line and a discussion thread. In a stack
+preview, the guide explains how to review
 the proposed layers. In Overview, it shows the merge shortcut when a
 method can be reviewed. The list includes personal Whistle mappings
-and Desktop key bindings.
+and Desktop key bindings. The Space and PR hints and the PR toolbar
+also follow personal Whistle mappings.
 
 Use **j/k** or **Page Up/Down** to browse. Press **/** or **i** to search
 by shortcut, action or view. **Esc** returns to the same selection. You

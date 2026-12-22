@@ -49,6 +49,7 @@ export interface WhistleState {
   sticky?: boolean;
   shortcuts?: boolean;
   spaceHint?: string;
+  navigation?: ReturnType<typeof import("./addons/nix-whistle/guide.js").navigationKeys>;
   enabled: boolean;
   field: string | null;
   utilityInput?: string | null;
@@ -74,7 +75,13 @@ export interface Shared {
   "whistle.copies": Record<string, string>;
   "whistle.mappings": import("./types/whistle.js").World["modMappings"];
   "nix-whistle.spaces": string[];
-  "nix-whistle.pr-view": { page: string; lines: number; action?: "merge" | "extend" | "create" | "batches" };
+  "nix-whistle.pr-view": {
+    page: string;
+    lines: number;
+    action?: "merge" | "extend" | "create" | "batches";
+    hunks?: boolean;
+    row?: "back" | "heading" | "thread";
+  };
   keynav: { v: number; active: string | null };
   "nix-whistle.projects": Project[];
   "nix-whistle.project": string;

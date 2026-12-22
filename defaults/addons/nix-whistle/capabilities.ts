@@ -1,9 +1,13 @@
-import type { Target } from "../../types/whistle.js";
+import type { Model, Target } from "../../types/whistle.js";
 // Private interaction contract for managed Normal. Resolve an identity first,
 // then ask what it can do. Missing operations never act on the pane behind it.
 // A recipe is data: only the router executes it. Owners of dynamic rows (e.g.
 // agents) revalidate the visible item when they receive a delegated command.
 export const STANDALONE = "@standalone";
+export function hasSelectedSessions({ rows, anchor, cursor, skipped }: NonNullable<Model["visual"]>) {
+  const omit = new Set(skipped);
+  return rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !omit.has(id));
+}
 export const targetKeys: Record<string, "create" | "close" | "rename" | "edit" | "visual"> = {
   n: "create",
   x: "close",

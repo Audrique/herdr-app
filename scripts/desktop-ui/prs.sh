@@ -306,6 +306,12 @@ PY
   }
   key bracketright
   await file_changed next-file
+  await shared_state '."nix-whistle.pr-view".hunks == true and .whistle.navigation.next == "]"'
+  key question
+  opened help
+  shot hunk-guide
+  key Escape
+  closed
   resize 520 640
   await outlined narrow-diff 350 610 160 269 520 0
   # Both hunks fit on screen. Check that the selected line actually
@@ -371,7 +377,7 @@ PY
   # saved on the old side without posting or typing into the terminal.
   key g g j j # Return to the first line after revisiting the header.
   key v j
-  await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2}'
+  await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
   visual_painted() {
     shot visual-lines
     magick "$evidence/visual-lines.png" -crop 350x28+910+742 -depth 8 -format '%c' histogram:info: |
@@ -384,7 +390,7 @@ PY
   shot pr-diff-guide
   key Escape
   closed
-  await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2}'
+  await shared_state '."nix-whistle.pr-view" == {"page":"diff","lines":2,"hunks":false}'
   key shift+c
   typing
   text "test whitespace only input"
@@ -756,6 +762,20 @@ PY
   key j Return
   await shared_state '."nix-whistle.pr-view".page == "diff"'
   shot large-opened
+  # Resolve personal shortcuts again while this exact diff is open. An
+  # unbound ] cannot switch files and an unbound f cannot open the picker.
+  printf '%s\n' '{"keys":{"down":["z"]},"map":{"]":null,"f":null,"v":null}}' >"$HERDR_APP_HOME/whistle.json"
+  await shared_state '.whistle.navigation | .move == "z/k" and .files == "" and .next == "" and .visual == "V"'
+  key bracketright f
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  shot personal-diff
+  key question
+  opened help
+  shot personal-guide
+  key Escape
+  closed
+  printf '%s\n' '{}' >"$HERDR_APP_HOME/whistle.json"
+  await shared_state '.whistle.navigation | .move == "j/k" and .files == "f" and .next == "]" and .visual == "v"'
   key Escape
   await outlined large-return 360 485 200
   [[ $(grep -cF 'pulls/99/files?per_page=100&page=1' "$HOME/requests") -eq 1 ]]
