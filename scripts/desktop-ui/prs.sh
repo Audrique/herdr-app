@@ -738,6 +738,19 @@ PY
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   await outlined large-browser 150 220 200
   await shared_state '."nix-whistle.pr-view".action == "batches"'
+  # Widen while browsing. The files and code should now scroll side by
+  # side. Page through the large batch, then return to the same patch.
+  action layout.resize --id panel --px 736 >/dev/null
+  await outlined side-browser 185 247 215 525 1280 16
+  key ctrl+d
+  await outlined side-page 320 740 215 525 1280 16
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "diff"'
+  await outlined side-diff 96 752 390 800 1280 550
+  key f
+  await outlined side-reopen 185 247 215 525 1280 16
+  action layout.resize --id panel --px 368 >/dev/null
+  await outlined inline-reopen 150 220 200
   resize 520 640
   await outlined narrow-batches 370 608 160 269 520 0
   resize 1280 800

@@ -17,6 +17,7 @@ type Visit = NonNullable<ReturnType<typeof context>>;
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
 type Action = (cx: Context) => void;
 type Navigation = Shared["whistle"]["navigation"];
+const FILE_HEIGHT = 24;
 interface PageState {
   title?: string;
   parent?: Page | null;
@@ -114,7 +115,7 @@ import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, pub
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
-import { FileBrowser, fileBatches } from "./file-browser.js";
+import { commonDirectory, FileBrowser, fileBatches } from "./file-browser.js";
 import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
 import {
@@ -245,6 +246,7 @@ export default class PullRequests extends View {
   declare reveal: boolean;
   declare short?: boolean;
   declare narrow?: boolean;
+  declare columnWidth?: number;
 
   init(_props: unknown, cx: AsyncContext) {
     this.nav = new Utility("prs", cx, (key, cx) => this.navigate(key, cx));
@@ -1907,8 +1909,16 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
+  fileColumn(page: PageOf<"diff">) {
+    return this.columnWidth && (page.browsing || page.parent.files!.length > 1) ? this.columnWidth : 0;
+  }
+
   fileCount(page: PageOf<"diff">) {
     const count = (page.browsing?.matches ?? page.parent.files!).length;
+    if (this.fileColumn(page)) {
+      const height = this.fileScroll.viewport_size().height;
+      return Math.min(count, Math.max(1, Math.floor(height / FILE_HEIGHT)));
+    }
     if (page.browsing !== undefined) return Math.min(count, this.short ? 3 : 8);
     return count < 2 || this.short ? 0 : Math.min(count, 3);
   }
@@ -1965,9 +1975,9 @@ export default class PullRequests extends View {
       );
   }
 
-  fileList(page: PageOf<"diff">, t: Theme) {
+  fileList(page: PageOf<"diff">, t: Theme, directory: string) {
     const files = page.browsing?.matches ?? page.parent.files!;
-    const height = 24;
+    const height = FILE_HEIGHT;
     const cursor = page.browsing?.at;
     const active = files.indexOf(page.file);
     const mark = fieldOutline("prs", true);
@@ -2009,7 +2019,7 @@ export default class PullRequests extends View {
                 .text_ellipsis_middle()
                 .text_color(open ? t.accent : t.foreground)
                 .when(open, (el) => el.font_semibold())
-                .child(file.filename),
+                .child(file.filename.slice(directory.length)),
             )
             .when(!file.patch, (el) => el.child(div().text_size(10).text_color(t.muted).child("No patch")))
             .child(div().text_size(11).text_color(t.ansi2).child(`+${file.additions}`))
@@ -2019,13 +2029,36 @@ export default class PullRequests extends View {
       .size_full()
       .track_scroll(this.fileScroll)
       .on_item_click((filename, cx) => this.chooseFile(page, filename, cx));
-    return div()
-      .relative()
-      .flex_none()
-      .h(this.fileCount(page) * height)
-      .overflow_hidden()
-      .child(list)
-      .child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
+    const container = div().relative().overflow_hidden();
+    if (this.fileColumn(page)) container.flex_1().min_h(0);
+    else container.flex_none().h(this.fileCount(page) * height);
+    return container.child(list).child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
+  }
+
+  // Keep the entire height available to both virtual lists when there is
+  // room for a column. Resizing reuses the same file cursor and patch.
+  diffBody(page: PageOf<"diff">, t: Theme, keys: Navigation) {
+    const column = this.fileColumn(page);
+    const body = (column ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0).min_w(0);
+    const files = column ? v_flex().flex_none().w(column).min_h(0).border_r(1).border_color(t.border) : body;
+    const directory = column ? commonDirectory(page.browsing?.files ?? page.parent.files!) : "";
+    if (page.browsing) files.child(this.fileFilter(page, t, keys));
+    if (directory)
+      files.child(
+        div()
+          .flex_none()
+          .px(10)
+          .py(5)
+          .text_size(11)
+          .text_color(t.muted)
+          .truncate()
+          .text_ellipsis_middle()
+          .tooltip(directory)
+          .child(directory),
+      );
+    if (this.fileCount(page)) files.child(this.fileList(page, t, directory));
+    if (column) body.child(files);
+    return body.child(this.patch(page, t));
   }
 
   fileStrip(page: PageOf<"diff">, t: Theme, keys: Navigation) {
@@ -2198,6 +2231,7 @@ export default class PullRequests extends View {
         .id("pr-patch")
         .flex_1()
         .min_h(0)
+        .min_w(0)
         .m(6)
         .on_size_change(({ width }, cx) => {
           const logical = width / settings().zoom;
@@ -2313,8 +2347,12 @@ export default class PullRequests extends View {
       .on_size_change(({ width, height }, cx) => {
         // A utility can move below the terminal while a row is selected.
         // Width and height change independently on a stacked layout.
-        this.short = height < 410;
-        this.narrow = width < 330;
+        const zoom = settings().zoom;
+        const logical = width / zoom;
+        this.short = height / zoom < 410;
+        this.narrow = logical < 330;
+        this.columnWidth = logical >= 700 ? Math.min(300, Math.floor(logical * 0.36)) : 0;
+        if (this.page?.kind === "diff") this.page.revealFile = true;
         this.reveal = this.nav.inside;
         cx.notify();
       })
@@ -2447,11 +2485,8 @@ export default class PullRequests extends View {
           div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
         ),
       );
-    if (page.kind === "diff") {
-      root.child(this.fileStrip(page, t, keys));
-      if (page.browsing) root.child(this.fileFilter(page, t, keys));
-      if (this.fileCount(page)) root.child(this.fileList(page, t));
-    } else if (this.review)
+    if (page.kind === "diff") root.child(this.fileStrip(page, t, keys));
+    else if (this.review)
       root.child(
         div()
           .px(12)
@@ -2524,7 +2559,7 @@ export default class PullRequests extends View {
         } else this.scroll.scroll_to_item(page.at);
       }
       this.reveal = false;
-      root.child(diff ? this.patch(page, t) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
+      root.child(diff ? this.diffBody(page, t, keys) : this.list(page, refresh ? rows.slice(0, -1) : rows, t));
       if (diff) {
         const visual = page.visual !== undefined;
         const selected = page.rows[page.at];

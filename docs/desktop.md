@@ -611,10 +611,15 @@ Overview and Changes, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans the code while the old and new line numbers stay
 visible. Stronger shading marks the changed text in paired lines. Use
 **Prev** and **Next** or `[` and `]` to step between files. Click a file in
-the scrollable list above the code.
+the scrollable list above the code. Drag the divider to widen the panel
+and see [changed files beside the diff](images/prs/file-column.png).
+The list and code scroll independently. You can resize while choosing a
+file without losing the selection. If every file in a batch shares a
+directory, the column shows that directory once at the top. Filtering
+still matches the full path.
 
 Press **f** in Overview to jump to Changes. From Changes or a diff, **f**
-opens the file browser above the code, even in a short window. Use **j/k**,
+opens the file browser, even in a short window. Use **j/k**,
 **gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
 name or directory. The [filter](images/prs/file-filter.png) also matches
 old paths after a rename. Press **Enter** to open a match or **Esc** to

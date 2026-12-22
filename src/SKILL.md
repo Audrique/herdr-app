@@ -306,7 +306,8 @@ those files or the generated guide. The app rewrites them on start.
   list and target branch before confirming.
   Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
   between files, { and } jump between hunks. Press f for Changes from
-  Overview or the file browser from Changes or a diff. In the browser use
+  Overview or the file browser from Changes or a diff. Wider panels show
+  changed files beside the code. Resizing keeps your place. In the browser use
   i to filter paths, j/k to select, h/l for another batch and Enter to open
   or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
   returns to the current file in Changes. In narrow panels, hover over the

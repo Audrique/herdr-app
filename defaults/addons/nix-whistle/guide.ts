@@ -165,7 +165,7 @@ export function guide(
   const diff = group("Pull requests · Diff", inPR && view?.page === "diff");
   diff(pr("previous-file"), "Previous file");
   diff(pr("next-file"), "Next file");
-  diff(pr("browse-files"), "Browse files above the code");
+  diff(pr("browse-files"), "Browse files without leaving the diff");
   if (!inPR || view?.hunks !== false) {
     diff(pr("previous-hunk"), "Previous hunk");
     diff(pr("next-hunk"), "Next hunk");
@@ -216,7 +216,7 @@ export function guide(
 
   const changes = group("Pull requests · Changes", screen === "files");
   changes(vertical, "Choose a file or another batch");
-  changes(pr("browse-files"), "Open the file browser above the diff");
+  changes(pr("browse-files"), "Open the file browser and diff");
   changes(horizontal, "Select Overview or Changes");
   changes(pick, "Open a file or activate the selected tab");
   changes(pr("review"), "Review local comments");

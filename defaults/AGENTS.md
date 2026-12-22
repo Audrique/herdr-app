@@ -337,7 +337,8 @@ A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
 Press `f` in Overview for Changes. In Changes or a diff, press `f` to
-browse files above the code, move with `j/k` and press Enter. Use `i` to
+browse files, move with `j/k` and press Enter. Widening the panel moves
+the list from above the code to a full-height column beside it. Use `i` to
 filter paths and Esc to navigate matches. Use `h/l` to browse batches of
 100 files. Esc cancels browsing. Use `{` and `}` to jump between
 hunks. Pan code with `h/l`. Line numbers stay in place.
