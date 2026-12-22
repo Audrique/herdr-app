@@ -34,6 +34,10 @@ case "$*" in
     if [[ -f $HOME/cleanup ]]; then echo fix/empty-query >>"$HOME/deleted"; fi
     echo '{"status":"merged","details":{}}'
     echo merge >>"$HOME/merged"; exit ;;
+  'api --hostname github.com repos/example/project/stacks'"$version"' --method POST -F pull_requests[]=42 -F pull_requests[]=68 -F pull_requests[]=71')
+    [[ ! -f $HOME/created && ! -f $HOME/extend ]] || exit 98
+    echo '{"number":5,"pull_requests":[{"number":42},{"number":68},{"number":71}]}'
+    echo create >>"$HOME/created"; exit ;;
   'api --hostname github.com repos/example/project/stacks/7/add'"$version"' --method POST -F pull_requests[]=68 -F pull_requests[]=71')
     [[ -f $HOME/extend && ! -f $HOME/appended ]] || exit 98
     echo '{"number":7,"pull_requests":[{"number":57},{"number":42},{"number":68},{"number":71}]}'
@@ -69,7 +73,12 @@ if [[ -n ${number:-} ]]; then
   esac
   pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
   if [[ $1 == pr ]]; then jq '.id="pr-id"' <<<"$pr"; exit; fi
-  if [[ -f $HOME/stacked && -n ${position:-} ]]; then
+  if [[ -f $HOME/created && ! -f $HOME/extend ]]; then
+    echo "$number" >>"$HOME/create-read-back"
+    if [[ -n ${position:-} ]]; then
+      pr=$(jq --argjson pos "$position" '.stack={number:5,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
+    fi
+  elif [[ -f $HOME/stacked && -n ${position:-} ]]; then
     pr=$(jq --argjson pos "$position" '.stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
   elif [[ -f $HOME/extend && ! -f $HOME/stacked ]]; then
     case $number in
@@ -543,8 +552,36 @@ PY
   key Return
   await outlined stack-list-return 130 225 200 905 1280 45
 
-  # GitHub now has two existing layers. Previewing the combined four
-  # layers stays local. Only the two additions go to the fake API.
+  # Starting from the session list, create a native stack from the
+  # three-layer preview. Inspecting and cancelling must remain local.
+  key Return
+  await outlined creation-preview 140 320 200 905 1280 90
+  await shared_state '."nix-whistle.pr-view".action == "create"'
+  requests=$(wc -l <"$HOME/requests")
+  click 1200 62
+  await outlined creation-confirm 110 155 200
+  key Return
+  await shared_state '."nix-whistle.pr-view".page == "stack"'
+  [[ $(wc -l <"$HOME/requests") == "$requests" && ! -e $HOME/created ]]
+  key shift+g Return
+  await outlined create-recheck 110 155 200
+  key shift+g Return
+  await test -f "$HOME/created"
+  members_read() { [[ -s $1 && $(sort -u "$1" | wc -l) == 4 ]]; }
+  await members_read "$HOME/create-read-back"
+  await shared_state '."nix-whistle.pr-view".page == "list"'
+  await stack_ready
+  cmp <(printf 'create\n') "$HOME/created"
+  key g g j
+  await outlined creation-list 130 292 200 905 1280 45
+  key Return
+  await outlined creation-result 140 370 200 905 1280 90
+  await shared_state '."nix-whistle.pr-view" == {"page":"stack","lines":0}'
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "list"'
+
+  # Switch to an independent fixture with two existing layers. Previewing
+  # all four stays local. Only the two additions go to the fake API.
   touch "$HOME/extend"
   refresh_stack addition-list
   requests=$(wc -l <"$HOME/requests")
@@ -568,8 +605,7 @@ PY
   await test -f "$HOME/appended"
   # A list is visible before the first refreshed response. Finish reading
   # all four members before changing the fixture for the next scenario.
-  read_back() { [[ -s $HOME/append-read-back && $(sort -u "$HOME/append-read-back" | wc -l) == 4 ]]; }
-  await read_back
+  await members_read "$HOME/append-read-back"
   await shared_state '."nix-whistle.pr-view".page == "list"'
   await stack_ready
   cmp <(printf 'append\n') "$HOME/appended"
