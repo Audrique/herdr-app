@@ -42,7 +42,10 @@ the code line, thread or heading you select. Press `/` or `i` to filter
 by key, action or view. Esc closes
 the guide and leaves a Visual Line selection intact. These are defaults.
 Read `keybindings.json` for the client's movement, menu, action and review
-aliases. Look up both strokes of a menu. For example, `normal.menu-utilities`
+aliases. Also check `desktop` for `whistle`, `undo`, `history` and `terminal`
+for `search`, clipboard and word movement. Desktop preserves personal
+`keys.json` bindings. Check `keys.error` if a change did not take effect.
+Look up both strokes of a menu. For example, `normal.menu-utilities`
 and `utilities.prs` give the shortcut for PRs. In a diff,
 `{"review":{"next-file":["."]}}` replaces `]` with `.`.
 Edit managed files at their source. A personal binding or explicit

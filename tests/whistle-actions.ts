@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryKey, fieldKey } from "../defaults/addons/nix-whistle/fields.ts";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
+import { desktopKeys } from "../defaults/addons/nix-whistle/guide.ts";
 import { selectedRows, visualLines } from "../defaults/shared/visual-lines.ts";
 
 const read = (path: string) => readFileSync(new URL(`../defaults/${path}`, import.meta.url), "utf8");
@@ -104,6 +105,20 @@ function shortcutGuide(field: string, context = {}, state = {}) {
 }
 
 const paneKeys = shortcutGuide("main");
+const desktop = desktopKeys(
+  [
+    { section: "layout:main", keys: "secondary-g", action: "nix-whistle.mode:whistle" },
+    { section: "terminal", keys: "f4", action: "terminal.search" },
+    { section: "mod:nix-whistle", keys: "ctrl-Y", action: "app.history" },
+    { section: "global", keys: "f1", action: "send:private" },
+    { section: "layout:unrelated", keys: "f9", action: "terminal.search" },
+  ],
+  "linux",
+);
+assert.deepEqual(desktop.entryKeys, ["ctrl-g"]);
+const installed = JSON.stringify(shortcutGuide("main", { desktop }));
+for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4"]) assert.ok(installed.includes(label));
+for (const hidden of ["private", "F9", "Ctrl+Space"]) assert.ok(!installed.includes(hidden));
 const clickGuide = (state = {}, context = {}) =>
   step({ ...start(), mode: "whistle", field: "main", ...state }, { command: "shortcuts" }, { ...world, ...context });
 assert.deepEqual(clickGuide().effects.find((e) => e.overlay)?.overlay.props.whistleGuide, paneKeys);

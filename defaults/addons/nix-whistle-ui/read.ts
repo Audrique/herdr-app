@@ -9,7 +9,16 @@ import type { Published, EventFilter, WhistleEvent } from "../../types/whistle.j
 export function readState(value: Published["whistle"]) {
   if (!value || typeof value !== "object" || value.v !== 1) return null;
   const { mode, enabled, sequence, pane, onTerminal, field, inert, utilityInput } = value;
-  return { mode, enabled, sequence, pane, onTerminal, field, inert, ...(utilityInput ? { utilityInput } : {}) };
+  return {
+    mode,
+    enabled,
+    sequence,
+    pane,
+    onTerminal,
+    field,
+    inert,
+    ...(utilityInput ? { utilityInput, entry: value.desktop?.entry } : {}),
+  };
 }
 
 const v1 = (value: { v: number } | null): value is { v: number } =>

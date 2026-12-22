@@ -436,6 +436,7 @@ struct Drag {
 struct Watched {
     settings: Option<SystemTime>,
     keys: Option<SystemTime>,
+    client_keys: Option<Result<Option<String>, String>>,
     programs: Option<SystemTime>,
 }
 
@@ -1214,8 +1215,16 @@ impl AppWindow {
             self.watched.settings = s_time;
         }
         let k_time = mtime(&crate::keys::path());
-        if k_time.is_none() || k_time != self.watched.keys {
-            match crate::keys::load(cx) {
+        let client = crate::keys::client_text();
+        if k_time.is_none()
+            || k_time != self.watched.keys
+            || Some(&client) != self.watched.client_keys.as_ref()
+        {
+            let loaded = client
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|text| crate::keys::load(cx, text.as_deref()));
+            match loaded {
                 Ok(bindings) => {
                     crate::keys::install(bindings, cx);
                     let _ = std::fs::remove_file(file("keys.error"));
@@ -1223,11 +1232,15 @@ impl AppWindow {
                 Err(e) => {
                     self.report("keys", &e);
                     if self.watched.keys.is_none() {
-                        crate::keys::install(vec![], cx);
+                        // A bad client file on first launch must not disable
+                        // existing terminal shortcuts or entry into Whistle.
+                        let fallback = crate::keys::load(cx, None).unwrap_or_default();
+                        crate::keys::install(fallback, cx);
                     }
                 }
             }
             self.watched.keys = mtime(&crate::keys::path());
+            self.watched.client_keys = Some(client);
         }
         let p_time = mtime(&crate::programs::path());
         let programs_changed = p_time != self.watched.programs;
@@ -6981,7 +6994,7 @@ impl AppWindow {
         if changed.iter().any(|p| {
             matches!(
                 top(p).as_str(),
-                "settings.json" | "keys.json" | "programs.json"
+                "settings.json" | "keys.json" | "keybindings.json" | "programs.json"
             )
         }) {
             self.reload_config(window, cx);

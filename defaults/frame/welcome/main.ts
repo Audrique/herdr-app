@@ -345,26 +345,23 @@ export default class Welcome extends View {
 
   pageFour(t: Theme) {
     const linux = window()?.platform === "linux";
+    const state = shared("whistle");
+    const entry = state?.desktop?.entry ?? "Ctrl+Space";
+    const find = state?.desktop?.search ?? (window()?.platform === "macos" ? "⌘F" : "Ctrl+Shift+F");
+    const keys = state?.welcome ?? { move: "h j k l", pick: "Enter", type: "i", picker: ":" };
+    const instructions = [
+      entry && `Press ${entry} to navigate.`,
+      keys.move && `${keys.move} to move`,
+      keys.pick && `${keys.pick} to select`,
+      keys.type && `${keys.type} to type`,
+    ].filter(Boolean);
     return v_flex()
       .gap(16)
-      .when(linux, (el) =>
-        el.child(
-          this.title(
-            t,
-            "Whistle",
-            "Press Ctrl+Space to navigate. Use h, j, k and l to move, Enter to select and i to type.",
-          ),
-        ),
+      .when(linux && !!entry, (el) => el.child(this.title(t, "Whistle", instructions.join("  "))))
+      .when(linux && !!entry && !!keys.picker, (el) =>
+        el.child(this.para(t, `Press ${keys.picker} in Whistle to find a tab, space or agent.`)),
       )
-      .when(linux, (el) => el.child(this.para(t, "Press : in Whistle to find a tab, space or agent.")))
-      .child(
-        this.feature(
-          t,
-          "terminal",
-          "Find text in a terminal",
-          window()?.platform === "macos" ? "Press ⌘F." : "Press Ctrl+Shift+F.",
-        ),
-      )
+      .when(!!find, (el) => el.child(this.feature(t, "terminal", "Find text in a terminal", `Press ${find}.`)))
       .child(
         this.para(
           t,

@@ -50,6 +50,8 @@ export interface WhistleState {
   shortcuts?: boolean;
   shortcutLabel?: string;
   utilityShortcuts?: Record<string, string>;
+  desktop?: ReturnType<typeof import("./addons/nix-whistle/guide.js").desktopKeys>;
+  welcome?: ReturnType<typeof import("./addons/nix-whistle/guide.js").welcomeKeys>;
   spaceHint?: string;
   navigation?: ReturnType<typeof import("./addons/nix-whistle/guide.js").navigationKeys>;
   enabled: boolean;

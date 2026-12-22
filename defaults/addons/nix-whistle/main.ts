@@ -37,6 +37,7 @@ import * as herdr from "herdr";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
 import { DEFAULTS, KEYS, USER } from "./config.js";
 import { KEYBINDINGS } from "./bindings.js";
+import { desktopKeys } from "./guide.js";
 import { keyName, hcKey } from "./keynames.js";
 import { renderAnchor } from "./anchor.js";
 import { HOME } from "./version.js";
@@ -67,6 +68,7 @@ export default class Whistle extends View {
   declare commands: Commands;
   declare failed: Input[];
   declare keysText?: string | null;
+  declare desktop: World["desktop"];
   declare sticky: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
@@ -99,6 +101,12 @@ export default class Whistle extends View {
   // Diagnostics use the raw file, not Desktop's in-memory shortcut defaults.
   async readKeys() {
     this.keysText = await readTextFile(home(KEYS));
+    const keys = call(() => herdr.keys());
+    if (keys)
+      this.desktop = desktopKeys(
+        keys,
+        call(() => herdr.window()!.platform),
+      );
   }
 
   // whistle's config files as last read (null: no file).
@@ -133,8 +141,9 @@ export default class Whistle extends View {
       focused: focused(),
       panes: panes(),
       anchorFocused: this.handle.is_focused(),
-      // keys() reads and resolves the file synchronously. Only command
-      // passthrough while disabled or inert needs those effective bindings.
+      // Reuse the labels until the next poll. Only command passthrough
+      // needs the complete list of effective bindings.
+      desktop: this.desktop,
       keys: input.command ? call(() => herdr.keys()) : null,
       keysText: this.keysText,
       herdr: call(() => herdr.updates().app.version),

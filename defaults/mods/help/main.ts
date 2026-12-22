@@ -1,5 +1,5 @@
 // The keybind list (Herdr's prefix+?), grouped, filterable by typing.
-// Reads keys.json through keys(); edit keys.json to change any of them.
+// Combine the active native shortcuts and the current Whistle commands.
 
 import type { Context, AsyncContext } from "gpui-kit";
 import type { ShortcutGroup } from "../../types/whistle.js";
@@ -7,7 +7,7 @@ import { View, div } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
-import { keyLabel, keyName } from "./keynames.js";
+import { desktopBinding, keyLabel, keyName } from "./keynames.js";
 
 const GROUPS: [string, RegExp][] = [
   ["spaces", /^space\./],
@@ -130,7 +130,9 @@ export default class Help extends View {
     const t = theme();
     const f = this.filter.toLowerCase();
     const mac = window()?.platform === "macos";
-    const all = keys().map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
+    const all = keys()
+      .filter((k) => !this.guide || !desktopBinding(k))
+      .map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
     const seen = new Set();
     const groups = GROUPS.map(([name, re]) => {
       const rows = all

@@ -191,6 +191,7 @@ export interface World {
   now: number;
   anchorFocused: boolean;
   keys: ReturnType<typeof host.keys> | null;
+  desktop?: WhistleState["desktop"];
   keysText?: string | null;
   herdr?: string | null;
   folder: string;

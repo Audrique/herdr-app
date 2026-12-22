@@ -289,8 +289,28 @@ A bad edit keeps the last working shortcuts and puts a problem in Whistle
 settings. Removing the file restores the defaults. Personal `whistle.json`
 mappings, explicit unbinds and keys declared by a view still take precedence.
 
+Desktop reads `desktop` and `terminal` before passing keys to Whistle.
+For example, to enter Whistle with **Ctrl+G** or **F6** and open terminal
+Find with **F4**, use
+
+```json
+{
+  "desktop": { "whistle": ["ctrl-g", "f6"] },
+  "terminal": { "search": ["f4"] }
+}
+```
+
+Existing `keys.json` shortcuts and the first strokes of personal chords
+take priority. Changing a terminal action replaces the shipped shortcuts
+for it. Desktop leaves your `keys.json` alone. With the default Whistle
+entry, Desktop tries **Ctrl+Shift+Space** if **Ctrl+Space** is taken.
+Native errors appear in `keys.error`. Desktop and Whistle validate their
+own sections independently and keep their last working shortcuts.
+
 | Section | Actions |
 | --- | --- |
+| `desktop` | `whistle`, `undo`, `history` |
+| `terminal` | `copy`, `paste`, `paste-image`, `search`, `select-all`, `word-left`, `word-right`, `delete-word`, `line-start`, `line-end`, `delete-to-start` |
 | `movement` | `field-left`, `field-down`, `field-up`, `field-right`, `left`, `down`, `up`, `right`, `pick`, `type`, `cancel` |
 | `normal` | `picker`, `focus-spaces`, `focus-agents`, `focus-tabs`, `focus-panes`, `focus-utilities` and the same five names with `menu-` in place of `focus-` |
 | `normal` | `first`, `last`, `row-start`, `row-end`, `page-up`, `page-down`, `resize` |

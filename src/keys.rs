@@ -15,6 +15,8 @@
 //! (the program gets the key: the binding is switched off where this section
 //! applies).
 
+mod client;
+
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use herdr_shell::action::ShellAction;
 use std::collections::BTreeMap;
@@ -97,10 +99,21 @@ fn defaults() -> Sections {
     serde_json::from_str(DEFAULTS).expect("defaults/keys.json is valid")
 }
 
-/// Every binding as `(section, keys, action)`, for the keybind help.
-pub fn listing() -> Vec<(String, String, String)> {
-    let text = std::fs::read_to_string(path()).unwrap_or_default();
-    let sections = with_whistle(serde_json::from_str(&text).unwrap_or_else(|_| defaults()));
+type Listing = Vec<(String, String, String)>;
+
+// The mod bridge has no App handle. Keep the last successfully compiled
+// bindings here so Help never advertises an invalid or half-written edit.
+static ACTIVE: std::sync::RwLock<Option<Listing>> = std::sync::RwLock::new(None);
+
+pub fn listing() -> Listing {
+    ACTIVE
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| describe(defaults()))
+}
+
+fn describe(sections: Sections) -> Listing {
     let mut out = Vec::new();
     for (s, keys) in sections {
         for (k, a) in keys {
@@ -243,15 +256,32 @@ fn valid_action(action: &str) -> bool {
             .is_some_and(|(m, c)| !m.is_empty() && !c.is_empty())
 }
 
-/// Reads keys.json, installing or updating untouched defaults, or says what's wrong.
-pub fn load(cx: &App) -> Result<Vec<KeyBinding>, String> {
+// Read the contents of the optional file. Managed symlinks can point
+// to different immutable files with exactly the same timestamp.
+pub fn client_text() -> Result<Option<String>, String> {
+    match std::fs::read_to_string(crate::mods::app_dir().join("keybindings.json")) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("keybindings.json: {error}")),
+    }
+}
+
+/// Read keys.json, migrate untouched defaults, and apply client shortcuts in memory.
+pub fn load(cx: &App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, String> {
     #[cfg(not(target_os = "macos"))]
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
     let originals = SHIPPED_MACOS_KEYS;
     let text = load_text(&path(), DEFAULTS, originals)?;
     let sections = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    bindings(with_whistle(sections), cx)
+    let os = cx.platform_info().os;
+    let client = client::Client::parse(client_text, os)
+        .map_err(|error| format!("keybindings.json: {error}"))?;
+    let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
+    let sections = client.apply(sections, whistle, os);
+    let loaded = bindings(&sections, cx)?;
+    *ACTIVE.write().unwrap() = Some(describe(sections));
+    Ok(loaded)
 }
 
 fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
@@ -270,66 +300,21 @@ fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Resu
     Ok(text)
 }
 
-// Keep keys.json untouched. Compare parsed first strokes to protect aliases and chords.
-fn with_whistle(sections: Sections) -> Sections {
-    if !cfg!(target_os = "linux") || !crate::mods::mods_dir().join("nix-whistle").is_dir() {
-        return sections;
-    }
-    with_whistle_defaults(sections)
-}
-
-fn with_whistle_defaults(mut sections: Sections) -> Sections {
-    let parse = |s: &str| gpui::Keystroke::parse_with_os(s, gpui::OperatingSystem::Linux).ok();
-    let free = |sections: &Sections, key: &str| {
-        let key = parse(key).unwrap();
-        !["global", "layout:main", "terminal", "mod:nix-whistle"]
-            .iter()
-            .any(|section| {
-                sections
-                    .get(*section)
-                    .into_iter()
-                    .flatten()
-                    .any(|(binding, _)| {
-                        binding
-                            .split_whitespace()
-                            .next()
-                            .and_then(parse)
-                            .is_some_and(|other| {
-                                other.key == key.key && other.modifiers == key.modifiers
-                            })
-                    })
-            })
-    };
-    let enter_normal = ["ctrl-space", "ctrl-shift-space"]
-        .into_iter()
-        .find(|k| free(&sections, k));
-    if let Some(key) = enter_normal {
-        sections.entry("layout:main".into()).or_default().insert(
-            key.into(),
-            Binding::String("nix-whistle.mode:whistle".into()),
-        );
-    }
-    for (key, action) in [("ctrl-z", "app.undo"), ("ctrl-shift-z", "app.history")] {
-        if free(&sections, key) {
-            sections
-                .entry("mod:nix-whistle".into())
-                .or_default()
-                .insert(key.into(), Binding::String(action.into()));
-        }
-    }
-    sections
+#[cfg(test)]
+fn with_whistle_defaults(sections: Sections) -> Sections {
+    client::Client::default().apply(sections, true, gpui::OperatingSystem::Linux)
 }
 
 // Parse an explicit file independently of optional mods in the installed home.
 #[cfg(test)]
 pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
-    bindings(serde_json::from_str(text).map_err(|e| e.to_string())?, cx)
+    bindings(&serde_json::from_str(text).map_err(|e| e.to_string())?, cx)
 }
 
-fn bindings(sections: Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
+fn bindings(sections: &Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
     let mut out = Vec::new();
     let mut problems = Vec::new();
-    for (section, keys) in &sections {
+    for (section, keys) in sections {
         let predicate = match tab(section) {
             Ok(c) => Some(Rc::new(c)),
             Err(e) => {
