@@ -425,6 +425,7 @@ show their folder's git branch.
 
 The sidebar remembers its size. Machine groups and the Idle section
 remember folds. Other agent groups fold for the current session.
+Agents line up under their group even when you fold or expand helpers.
 
 **The shipped main layout and bundled mods are refreshed on startup.**
 Keep terminal preferences in `settings.json`. To edit a bundled mod, make

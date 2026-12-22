@@ -27,12 +27,13 @@ function press(field: string, key: string, world: Record<string, unknown>) {
 
 // Execute builders, retaining the icons and real click handlers.
 function element(icon?: string) {
-  const node = { icon, children: [] as any[], click: undefined as any };
+  const node = { icon, children: [] as any[], click: undefined as any, pl: 0 };
   const el: any = new Proxy(node, {
     get(_, key) {
       if (key === "node") return node;
       return (...args: any[]) => {
         if (key === "child") node.children.push(args[0]?.node ?? args[0]);
+        if (key === "pl") node.pl = args[0];
         if (key === "when" && args[0]) args[1](el);
         if (key === "on_click") node.click = args[0];
         return el;
@@ -181,6 +182,17 @@ function agentList() {
   const key = (name: string) => queue(name)();
   return { list, helper, panes, render, cx, key, queue, storage, run, shared: host.data };
 }
+
+test("section members keep the session inset with no helpers, a disclosure or a folded count", () => {
+  const { render, helper, shared, key, list } = agentList();
+  list.idleOpen = true;
+  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 44, 0, 37]);
+  key("tab");
+  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 0, 37]);
+  helper.status = "blocked";
+  shared["agents.sort"] = "grouped";
+  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 44, 37]);
+});
 
 test("Agent sections toggle on click, Tab and Enter, keep active focus and persist Idle", () => {
   const { list, render, cx, key, storage, run } = agentList();
