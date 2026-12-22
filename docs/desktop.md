@@ -643,7 +643,7 @@ You can also click **PRs** in the top bar and then click a PR.
 | Diff with multiple hunks | `{` and `}` | Jump to the previous or next hunk |
 | Code line | **v**, **j/k**, **c** | Select lines and draft a comment |
 | [Stack preview](#create-or-extend-a-github-stack) | **G** then **Enter** | Review the PRs to create or extend a stack |
-| [Overview with merge options](#merge-and-branch-cleanup) | **m** | Check merge methods and branch cleanup |
+| [Overview with merge options](#merge-options) | **m** | Check available merge methods |
 
 #### List and refresh
 
@@ -740,7 +740,7 @@ In the sample stack, `#42` is the current top PR. The two new PRs target
 the branch below them. The preview shows `#71` at the top. The confirmation
 lists `#68` first and `#71` second, the order GitHub adds them.
 
-#### Merge and branch cleanup
+#### Merge options
 
 The list and Overview show GitHub's merge status. **Mergeable** means
 GitHub reports a clean merge. **No conflicts** leaves other requirements
@@ -754,23 +754,13 @@ header or choose **Merge pull request**. Herdr checks the repository's
 [merge methods](images/prs/merge-methods.png), your access and the target
 branch's merge queue when you open this page. For stacked PRs it checks
 the queue on the stack's base.
-Pick a method, then review the destination, revisions and branch cleanup
-before you confirm. Herdr rechecks these settings before merging. GitHub
+Pick a method, then review the destination and revisions before you
+confirm. Herdr rechecks merge settings before merging. GitHub
 enforces permissions, required checks and reviews. A queued or pending
 request can still fail. Check GitHub for its final status.
 
-To automatically delete eligible **remote** branches after a merge, an
-admin can open **Merge → Configure branch cleanup** on a PR from this
-repository. Check the [repository name and scope](images/prs/branch-cleanup.png)
-and select **Enable** or **Disable**.
-This changes [GitHub's repository setting](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches)
-for future merges, including merges outside Herdr. The confirmation
-starts on **Cancel**. Changing the setting returns you to Merge and
-leaves the PR open.
-
-Branch rules or protections may keep a branch. For forks, cleanup depends
-on the source repository and write access there. GitHub handles cleanup
-after a successful merge. Herdr never deletes a branch directly.
+Manage automatic remote branch deletion in [GitHub repository settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
+Herdr does not change this policy.
 
 For a **GitHub stack**, merging a layer includes **every open layer below it**.
 Link the selected and lower PRs to see them before merging. To merge only

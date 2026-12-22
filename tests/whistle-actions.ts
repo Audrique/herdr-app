@@ -543,7 +543,6 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       ["detail", "Overview"],
       ["merge", "Merge options"],
       ["stack", "Stack"],
-      ["cleanup", "Confirmations"],
       ["edit", "Links and comments"],
       ["review", "Review and handoff"],
     ]) {

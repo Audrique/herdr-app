@@ -1,16 +1,6 @@
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode, Shared } from "../../frontend.js";
-import type {
-  Detail,
-  FileChange,
-  Comment,
-  Anchor,
-  Draft,
-  Stack,
-  Activity,
-  PullRow,
-  MergePolicy,
-} from "../../types/pulls.js";
+import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
 import type { MergeOptions, PullAction } from "./actions.js";
 
 type Visit = NonNullable<ReturnType<typeof context>>;
@@ -49,7 +39,6 @@ type NewPage = PageState &
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
     | { kind: "merge"; layers: Detail[]; options?: MergeOptions; queueOnly?: boolean; reason?: string }
-    | { kind: "cleanup"; policy: MergePolicy; parent: PageOf<"merge"> }
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; pr: Detail; n: number; files?: FileChange[] }
@@ -112,7 +101,7 @@ import {
   window,
 } from "herdr";
 import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
-import { branchCleanup, mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
+import { mergeLayers, mergeMethods, mergeOptions, methodsFor, publishAction } from "./actions.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
 import { paintRow } from "./cards.js";
 import { cardSizes, cardStep } from "./card-list.js";
@@ -121,7 +110,6 @@ import { commonDirectory, FileBrowser, fileBatches } from "./file-browser.js";
 import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
 import {
-  canConfigureCleanup,
   checkStatus,
   discoverCheckout,
   github,
@@ -1162,18 +1150,6 @@ export default class PullRequests extends View {
       { heading: `Into ${base}` },
       ...(page.reason ? [prose(page.reason)] : []),
       ...(notice ? [prose(notice)] : []),
-      prose(branchCleanup(policy, page.layers)),
-      ...(canConfigureCleanup(policy) &&
-      target.headRepository?.nameWithOwner?.toLowerCase() === policy.full_name.toLowerCase()
-        ? [
-            row(
-              "Configure branch cleanup…",
-              (cx) => this.show({ kind: "cleanup", title: "Branch cleanup", policy, parent: page }, cx),
-              `Repository setting · ${policy.full_name}`,
-              policy.delete_branch_on_merge ? "On" : "Off",
-            ),
-          ]
-        : []),
       ...methods.map((method) =>
         row(`${mergeMethods[method]}…`, (cx) =>
           this.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
@@ -1181,53 +1157,6 @@ export default class PullRequests extends View {
       ),
       prose("GitHub enforces repository rules, permissions and required checks."),
     ];
-  }
-
-  cleanupRows(page: PageOf<"cleanup">): PullRow[] {
-    const { policy } = page;
-    const enable = !policy.delete_branch_on_merge;
-    return [
-      row("Cancel", (cx) => this.back(cx)),
-      { heading: "Auto-delete remote branches", tag: enable ? "Off → On" : "On → Off" },
-      prose(
-        `This changes the GitHub setting for every future merge in ${policy.full_name}, including merges outside Herdr.`,
-      ),
-      prose(
-        enable
-          ? "GitHub will delete eligible head branches after merge. Rules or branch protections may keep them."
-          : "GitHub will keep head branches after merge. Previously deleted branches stay deleted.",
-      ),
-      prose("This setting leaves local branches and forks alone. Changing it does not merge this PR."),
-      row(`${enable ? "Enable" : "Disable"} for ${policy.full_name}`, (cx) => this.configureCleanup(page, cx)),
-    ];
-  }
-
-  configureCleanup(page: PageOf<"cleanup">, cx: Context) {
-    if (!this.current(page) || page.posting || page.error) return;
-    const key = `settings:${page.policy.id}`;
-    if (this.sending.has(key)) return;
-    this.sending.add(key);
-    page.posting = true;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const policy = await this.client(page).setCleanup(page.policy);
-        if (!this.current(page)) return;
-        const { parent } = page;
-        parent.options = { ...parent.options!, policy };
-        parent.note = `Remote branch cleanup ${policy.delete_branch_on_merge ? "enabled" : "disabled"} for ${policy.full_name}.`;
-        parent.selection.resetList();
-        parent.at = 0;
-        this.show(parent, cx);
-      } catch (error) {
-        if (this.current(page)) page.error = `${error} Check the repository settings before retrying.`;
-      } finally {
-        this.invalidateReads();
-        this.sending.delete(key);
-        page.posting = false;
-        cx.notify();
-      }
-    });
   }
 
   actionRows(page: PageOf<"confirm-action">): PullRow[] {
@@ -1266,7 +1195,6 @@ export default class PullRequests extends View {
       ...active.map((pr) =>
         prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
       ),
-      ...(create ? [] : [prose(branchCleanup(operation.options.policy, active))]),
       row(title, (cx) => this.publish(page, cx), create ? null : mergeMethods[operation.method]),
     ];
   }
@@ -1550,8 +1478,6 @@ export default class PullRequests extends View {
         return this.stackRows(page);
       case "merge":
         return this.mergeRows(page);
-      case "cleanup":
-        return this.cleanupRows(page);
       case "confirm-action":
         return this.actionRows(page);
       case "link": {
@@ -2588,7 +2514,7 @@ export default class PullRequests extends View {
           .child(
             !page.posting
               ? "Loading…"
-              : page.kind === "confirm-action" || page.kind === "cleanup"
+              : page.kind === "confirm-action"
                 ? "Updating GitHub…"
                 : page.kind === "deliver" && page.target
                   ? "Sending…"

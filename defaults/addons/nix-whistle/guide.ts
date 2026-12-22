@@ -378,13 +378,13 @@ export function guide(
   stack(parent, "Return without changing the stack");
 
   const merge = group("Pull requests · Merge options", screen === "merge");
-  merge(vertical, "Choose a method or repository setting");
+  merge(vertical, "Choose a merge method");
   merge(pick, "Review the choice before confirming");
   merge(parent, "Return to Overview");
 
   const confirm = group(
     "Pull requests · Confirmations",
-    ["cleanup", "confirm", "confirm-action", "deliver"].includes(screen ?? ""),
+    ["confirm", "confirm-action", "deliver"].includes(screen ?? ""),
   );
   confirm(vertical, "Move from Cancel to the action");
   confirm(pick, "Activate the selected choice");

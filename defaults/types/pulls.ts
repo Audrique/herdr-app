@@ -29,11 +29,10 @@ export interface MergePolicy {
   full_name: string;
   default_branch: string;
   archived: boolean;
-  permissions?: { admin?: boolean; push?: boolean };
+  permissions?: { push?: boolean };
   allow_merge_commit?: boolean;
   allow_squash_merge?: boolean;
   allow_rebase_merge?: boolean;
-  delete_branch_on_merge?: boolean;
 }
 
 export interface FileChange {
