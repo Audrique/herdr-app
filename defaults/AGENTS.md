@@ -361,10 +361,8 @@ refresh instead of a merge. Press `m` or click **Merge** in Overview to
 review merge options. Press `?` for shortcuts specific to the current
 screen, including stack previews and confirmations. Herdr reads repository
 settings and checks for a merge queue on the target branch. Check that
-branch, remote branch cleanup and every listed PR before confirming.
-Admins can use **Configure branch cleanup** on a PR from the same
-repository. The separate confirmation changes GitHub's automatic deletion
-of eligible remote branches for all future merges in that repository.
+branch and every listed PR before confirming. Manage automatic remote
+branch deletion in GitHub repository settings, not in the PRs panel.
 A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.

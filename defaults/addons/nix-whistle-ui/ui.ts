@@ -178,18 +178,8 @@ function where(state: State, world: UiWorld, spaceHint?: string, k?: Navigation)
     }
     if (view?.page === "list") return label("Pull requests", move, enter, hint(k?.activateLast, "refresh"));
     if (view?.page === "merge") return label("Merge options", move, hint(k?.pick, "review"), back);
-    if (
-      view?.page === "cleanup" ||
-      view?.page === "confirm-action" ||
-      view?.page === "confirm" ||
-      view?.page === "deliver"
-    )
-      return label(
-        view.page === "cleanup" ? "Repository setting" : "Confirmation",
-        move,
-        hint(k?.pick, "choose"),
-        hint(k?.cancel, "cancel"),
-      );
+    if (view?.page === "confirm-action" || view?.page === "confirm" || view?.page === "deliver")
+      return label("Confirmation", move, hint(k?.pick, "choose"), hint(k?.cancel, "cancel"));
     return label("Pull requests", move, hint(k?.pick, "select"), back);
   }
   const tool = utilityFor(state.field);
