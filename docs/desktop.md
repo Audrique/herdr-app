@@ -20,6 +20,10 @@ absolute folder or `~/…`. Select a header and use **Shift+S e** to edit or
 **Shift+S x** to remove the entry. Sessions and files stay in place.
 **Shift+S r** renames a session.
 
+To [close several sessions](#close-several-sessions) in one Space, select its
+expanded header in Whistle and press **v G x**. Check the names before
+confirming. **Esc** cancels.
+
 Press **s** in Normal, then **j/k** to move between Space headers and visible
 sessions. **gg** and **G** jump to the first and last visible rows. Click a
 Space or Agent group header or press **Tab** on it to toggle the fold.
@@ -251,11 +255,12 @@ bottom bar. The guide puts the active view or selection first, then
 groups movement, menus and other shortcuts by where they work. In a PR
 diff it shows file navigation, hunk jumps for multi-hunk files, and
 different actions for a code line and a discussion thread. In a stack
-preview, the guide explains how to review
-the proposed layers. In Overview, it shows the merge shortcut when a
-method can be reviewed. The list includes personal Whistle mappings
-and Desktop key bindings. The Space and PR hints and the PR toolbar
-also follow personal Whistle mappings.
+preview, the guide explains how to review the proposed layers. In Overview,
+it shows the merge shortcut when available. The list includes your Whistle
+mappings and Desktop key bindings. The Space and PR hints and the PR
+toolbar also follow your Whistle mappings. Compare the
+[guide for a diff](images/prs/hunk-guide.png) with the
+[guide for an expanded Space](images/whistle/space-guide.png).
 
 Use **j/k** or **Page Up/Down** to browse. Press **/** or **i** to search
 by shortcut, action or view. **Esc** returns to the same selection. You
@@ -293,8 +298,9 @@ view and mode.
   Your herd from the first SSH column. Use **Ctrl+Space** first when typing.
 - In History, **l** moves from Recent actions to Recently Closed. **h/l** move
   between actions on a closed entry. From Reopen, **h** returns to Recent actions.
-- In confirmations, **Enter** still confirms by default. **h Enter** cancels.
-  The Worktrunk approval screen starts on Back; **l** selects Approve.
+- In a close dialog, **Enter** confirms by default. **h Enter** cancels.
+  In the PR panel, confirmations for GitHub changes start on **Cancel**.
+  The Worktrunk approval screen starts on Back. **l** selects Approve.
 - Use **Ctrl+Space** then **j/k** to browse the Go to picker. Clear the
   search to see New tab and New session. For safety,
   pressing **Enter** on an unmatched search does nothing. If activity reorders
@@ -341,7 +347,9 @@ terminals. **Esc** cancels. **Enter** activates the selected button. If the set
 changes while the dialog is open, review the target again. Scripted Desktop
 commands keep their existing confirmation requirements.
 
-To close sessions in one Space, outline its expanded header. Press **?**
+#### Close several sessions
+
+Press **s** and use **j/k** to outline the Space header. Press **?**
 to see the sequence for that Space and the number of sessions it covers.
 On a folded header the guide shows how to expand it. Press **v**
 or **Shift+V** to select its first visible session, then **G** to select
@@ -352,14 +360,21 @@ to skip or restore the row under the cursor. The **VISUAL LINE** bar shows
 the selected count. Headers and folded sessions are excluded. Your active
 terminal stays in place.
 
+To keep one session open, press **v** on the expanded header, move to
+that session, press **Space**, then **G**. In [this example](images/whistle/selected.png),
+skipping Toolbar leaves 11 of the 12 sessions selected.
+
 Press **x** to review the selected sessions and the terminals that will end.
-In a batch review, use **j/k** or **Page Up/Down** to inspect the tabs,
-panes and terminal counts. The machine and session ID below the list
-identify the highlighted row, even when names repeat. **h/l** choose
+In the [batch review](images/whistle/batch-review.png), use **j/k** or
+**Page Up/Down** to inspect the tab, pane and terminal counts.
+The machine and session ID below the list identify the highlighted row,
+even when names repeat. **h/l** choose
 Cancel or Close sessions. **Enter** confirms the selected action.
 **Esc** cancels the selection or the dialog.
 If the session list changes during selection, start a new range. Saved Space
 entries, worktrees and files stay in place.
+
+#### Tabs and utilities
 
 In Tabs, **h/l** select the previous/next tab. Hold Shift with a jump key to
 open its action menu instead: **Shift+P** then **v** splits right and **Shift+P** then **s**
@@ -449,10 +464,28 @@ on a running or finished entry for a snapshot of the last 320 lines
 (up to 16,000 characters) while Core retains it. Deleting a rule leaves its Core terminals
 alone. See [security and privacy](security.md) before enabling a rule.
 
-**Pull requests.** In a
-local session, select a terminal in a checkout with a github.com `origin`
-and sign in with `gh auth login`. **Shift+U p** loads all open
-pull requests, including drafts and contributions from forks. The header
+### Pull requests
+
+In a local session, select a terminal in a checkout with a github.com
+`origin` and sign in with `gh auth login`. Press **Ctrl+Space** for Whistle,
+then **Shift+U p** to open PRs. Press **Enter** to move inside the panel.
+Use **j/k** to choose a PR and **Enter** to open its Overview.
+You can also click **PRs** in the top bar and then click a PR.
+
+| Where you are | Default keys | What happens |
+| --- | --- | --- |
+| Any main Whistle view | **?** then **/** | Search the shortcuts for this view |
+| Overview | **f** | Jump to Changes |
+| Changes or a diff | **f** then **i** | [Browse files](images/prs/file-browser.png) and filter paths |
+| Diff | `[` and `]` | Open the previous or next file |
+| Diff with multiple hunks | `{` and `}` | Jump to the previous or next hunk |
+| Code line | **v**, **j/k**, **c** | Select lines and draft a comment |
+| [Stack preview](#create-or-extend-a-github-stack) | **G** then **Enter** | Review the PRs to create or extend a stack |
+| [Overview with merge options](#merge-and-branch-cleanup) | **m** | Check merge methods and branch cleanup |
+
+#### List and refresh
+
+The list includes drafts and contributions from forks. The header
 refresh icon or **G** then **Enter** refreshes the list or Overview. The
 visible list also updates when an agent finishes work, a PR report arrives
 or 30 seconds pass. Herdr loads stack positions with each page of open
@@ -495,6 +528,8 @@ the branch. A thread preview opens the discussion on that revision.
 **Comments** also includes general comments and older threads. GitHub
 returns up to 100 general and 100 inline comments here.
 
+#### Create or extend a GitHub stack
+
 **Preview stack** appears in the [session list](images/prs/stack-list.png)
 and [Overview](images/prs/stack-overview.png) when open PRs from the same
 repository form a chain. Each PR targets the branch below it, and both
@@ -521,10 +556,17 @@ If GitHub stacks are unavailable, the branch chain still works in Preview.
 To [extend an existing stack](https://docs.github.com/en/rest/pulls/stacks#add-pull-requests-to-a-pull-request-stack),
 link its current top PR and the new PRs. The first new PR must target
 the top branch, and each next PR must target the previous one. **Preview
-stack** marks proposed layers above the existing stack. Click **Add to
-stack** or press **G** then **Enter**. Review the current tip and the new
-layers in order, then confirm. Only the additions go to GitHub. If a
-branch or membership changed, refresh and check the new preview.
+stack** marks [proposed layers above the existing stack](images/prs/stack-add.png).
+Click **Add to stack** or press **G** then **Enter**. Review the
+[current tip and new layers](images/prs/stack-confirm.png) in order, then
+confirm. Only the additions go to GitHub. If a branch or membership
+changed, refresh and check the new preview.
+
+In the sample stack, `#42` is the current top PR. The two new PRs target
+the branch below them. The preview shows `#71` at the top. The confirmation
+lists `#68` first and `#71` second, the order GitHub adds them.
+
+#### Merge and branch cleanup
 
 The list and Overview show GitHub's merge status. **Mergeable** means
 GitHub reports a clean merge. **No conflicts** leaves other requirements
@@ -535,8 +577,9 @@ out pending or failed checks, including optional ones.
 
 To merge an open PR, press **m** in Overview, click **Merge** in the
 header or choose **Merge pull request**. Herdr checks the repository's
-merge methods, your access and the target branch's merge queue when you
-open this page. For stacked PRs it checks the queue on the stack's base.
+[merge methods](images/prs/merge-methods.png), your access and the target
+branch's merge queue when you open this page. For stacked PRs it checks
+the queue on the stack's base.
 Pick a method, then review the destination, revisions and branch cleanup
 before you confirm. Herdr rechecks these settings before merging. GitHub
 enforces permissions, required checks and reviews. A queued or pending
@@ -544,7 +587,8 @@ request can still fail. Check GitHub for its final status.
 
 To automatically delete eligible **remote** branches after a merge, an
 admin can open **Merge → Configure branch cleanup** on a PR from this
-repository. Review the repository name and select **Enable** or **Disable**.
+repository. Check the [repository name and scope](images/prs/branch-cleanup.png)
+and select **Enable** or **Disable**.
 This changes [GitHub's repository setting](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches)
 for future merges, including merges outside Herdr. The confirmation
 starts on **Cancel**. Changing the setting returns you to Merge and
@@ -560,6 +604,8 @@ the bottom PR, open its Overview. For a **suggested stack**, each PR
 merges into its own base branch. Herdr checks the displayed revisions again
 before sending the request. Refresh after a push and review any changes.
 
+#### Navigate changed files
+
 Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
 Overview and Changes, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans the code while the old and new line numbers stay
@@ -570,11 +616,13 @@ the scrollable list above the code.
 Press **f** in Overview to jump to Changes. From Changes or a diff, **f**
 opens the file browser above the code, even in a short window. Use **j/k**,
 **gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
-name or directory. The filter also matches old paths after a rename. Press
-**Enter** to open a match or **Esc** to move among matches. When a PR
-spans several batches of 100 files, **h/l** loads the previous or next
-batch with the same filter. Press **Esc** in the browser to keep reading
-the original diff.
+name or directory. The [filter](images/prs/file-filter.png) also matches
+old paths after a rename. Press **Enter** to open a match or **Esc** to
+move among matches. When a PR spans several batches of 100 files,
+**h/l** loads the previous or next batch with the same filter. Press
+**Esc** in the browser to keep reading the original diff.
+
+![The file browser above a diff, with the first 100 of 103 paths loaded](images/prs/file-browser.png)
 
 In a file with several hunks, press `{` or `}`
 or click **↑** or **↓** to jump between them. Herdr remembers
@@ -586,6 +634,8 @@ header shows the filename. Hover for the full path. **←** and **→** in the
 file strip replace the Prev and Next labels. Press **Esc** or **Backspace**
 to return directly, or **k** above the first row or **gg** to select the
 arrow, then **Enter** to return.
+
+#### Comments and reviews
 
 Press **i** on a PR or click a diff line to draft a comment. For a range,
 press **v** or **Shift+V**, move with **j/k** and press **C** or **c**. Use lines on one
@@ -615,7 +665,9 @@ and [review thread](images/prs/thread.png) in a sample session. Compare
 [a stacked file list](images/prs/stacked.png) and
 [a wider diff](images/prs/wide.png) when resizing the utility.
 
-**Browser.** In a local session, press **Shift+U b**
+### Browser
+
+In a local session, press **Shift+U b**
 or click **Browser**. Choose **Open persistent browser** for a separate
 Herdr profile. Desktop uses WebKit on X11 or macOS 14+ and WebView2 on
 Windows. Neither needs a Chrome connection. See [setup and profile controls](browser.md).
@@ -662,6 +714,8 @@ minutes also ends the connection.
 
 Remove `browser_use_chrome` or set it to `false` to return to disposable
 profiles. Changes apply to the next preview session.
+
+### Movement, agents and resizing
 
 **Ctrl+U/D** scrolls the terminal when it is selected. Inside a utility the
 utility handles scrolling. Lists and the frame never scroll a pane behind them.
