@@ -99,6 +99,44 @@ test_dialogs() {
     closed
     unchanged
   done
+  # Override text-mode traversal and modal actions on a running desktop.
+  # The same letters remain literal in the input, including a held shortcut.
+  local bindings="$HERDR_APP_HOME/keybindings.json"
+  cat >"$bindings" <<'JSON'
+{
+  "dialog": {
+    "edit": ["q"], "down": ["d"], "right": ["w"], "pick": ["f8"],
+    "previous": ["f7"], "next": ["f6"], "cancel": ["f5"], "filter": ["."]
+  }
+}
+JSON
+  await shared_state '.whistle.desktop.dialog.previous == ["f7"]'
+  key shift+t r
+  opened prompt
+  key ctrl+g q ctrl+a
+  text "dqwww"
+  key F6 w
+  shot client-dialog
+  key F8
+  closed
+  await tab_named dqwww
+  key shift+t r
+  opened prompt
+  key ctrl+a
+  text "discard"
+  key F7 h F8
+  closed
+  tab_named dqwww
+  key question
+  opened help
+  key period
+  text "activate"
+  shot client-filter
+  key F5
+  closed
+  unchanged
+  printf '%s\n' '{}' >"$bindings"
+  await shared_state '.whistle.desktop.dialog.previous == ["shift-tab"]'
   key ctrl+shift+f
   sleep .3
   key ctrl+g l 0 '$' i r

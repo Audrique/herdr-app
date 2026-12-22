@@ -266,6 +266,11 @@ export default class Menu extends View {
             ),
         ),
       );
-    return this.keys.frame(body, { label: "j/k  Move · Enter  Select" });
+    return this.keys.frame(body, {
+      label: [
+        ["vertical", "Move"],
+        ["pick", "Select"],
+      ],
+    });
   }
 }

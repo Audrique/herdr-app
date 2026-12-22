@@ -9,6 +9,12 @@ import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynam
 // Only publish labels for a fixed set of actions. A personal keys.json
 // can contain arbitrary commands, arguments and text sent to the terminal.
 export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
+  const dialog: Record<string, string[]> = {};
+  for (const binding of keys ?? []) {
+    if (binding.section !== "dialog" || !binding.action.startsWith("dialog.")) continue;
+    const key = canonicalKey(binding.keys, platform);
+    if (key) (dialog[binding.action.slice("dialog.".length)] ??= []).push(key);
+  }
   const visible = (keys ?? []).filter(desktopBinding);
   const bindings = (action: string) =>
     visible
@@ -24,6 +30,7 @@ export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
   ) as Record<keyof typeof desktopActions, string>;
   return {
     ...labels,
+    dialog,
     entryKeys: bindings(desktopActions.entry).flatMap((keys) => (keys.length === 1 ? keys : [])),
   };
 }
@@ -425,12 +432,29 @@ export function guide(
   resize(own("type"), "Resume typing in the terminal");
 
   const dialog = group("Dialogs · Whistle");
-  dialog("h j k l", "Move through controls");
-  dialog("g g / G", "First / last choice");
-  dialog("0 / ^ / $", "Start / end of a row");
-  dialog("i", "Edit the selected input");
-  dialog("Enter", "Activate the selected control");
-  dialog("Esc", "Close a dialog or go back");
+  const aliases = world.desktop?.dialog;
+  const show = (name: string, fallback: string, label: string) => {
+    const keys = aliases ? (aliases[name] ?? []).map(keyLabel) : [fallback];
+    dialog(keys.map((k) => (name === "first" ? k + " " + k : k)).join(" / "), label);
+  };
+  show("left", "h / ←", "Move left");
+  show("down", "j / ↓", "Move down");
+  show("up", "k / ↑", "Move up");
+  show("right", "l / →", "Move right");
+  show("next", "Tab", "Next control");
+  show("previous", "Shift+Tab", "Previous control");
+  show("first", "g", "First choice");
+  show("last", "G", "Last choice");
+  show("row-start", "0 / ^", "Start of a row");
+  show("row-end", "$", "End of a row");
+  show("page-up", "Page Up", "Scroll up a page");
+  show("page-down", "Page Down", "Scroll down a page");
+  show("edit", "i", "Edit the selected input");
+  show("pick", "Enter", "Activate the selected control");
+  show("cancel", "Esc", "Close a dialog or go back");
+  show("filter", "/", "Filter this guide");
+  show("close-tab", "Ctrl+D", "Close the selected tab in the picker");
+  for (let n = 1; n <= 9; n++) show("agent-" + n, String(n), "New menu · launch installed agent " + n);
 
   const custom = group("Personal, layout and mod mappings");
   const mapped = (map: Bindings, prefix: string[], add: ReturnType<typeof group>) => {

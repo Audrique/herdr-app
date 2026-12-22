@@ -1,6 +1,6 @@
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import { View, div, svg, image } from "gpui-kit";
-import { DialogKeys, dialogOutline } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   theme,
@@ -179,8 +179,9 @@ export default class NewMenu extends View {
         activate: () => actions.get(this.keys.field!)?.(),
         cancel: () => closeOverlay(props().overlay),
         shortcut: (e) => {
-          if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt || !/^[1-9]$/.test(e.key)) return false;
-          const agent = installed[Number(e.key) - 1];
+          const at = installed.findIndex((_agent, i) => i < 9 && dialogShortcut(e, "agent-" + (i + 1), String(i + 1)));
+          if (at < 0) return false;
+          const agent = installed[at];
           if (agent && !e.is_held) actions.get(agentId(agent))?.();
           return true;
         },
@@ -224,7 +225,7 @@ export default class NewMenu extends View {
                 a.tint ? svg(a.icon!).size(14).text_color(t.foreground) : image(a.icon!).size(14),
                 a.name,
                 () => startAgent(a),
-                a.installed ? (i < 9 ? String(i + 1) : "") : "not installed",
+                a.installed ? (i < 9 ? dialogLabel("agent-" + (i + 1)) : "") : "not installed",
                 a.installed,
                 a,
               ),
@@ -279,6 +280,11 @@ export default class NewMenu extends View {
     // A cached agent can disappear or get a new launch command. Leave the
     // cursor empty until the user moves again, as in the other dynamic lists.
     if (!actions.has(this.keys.field!)) this.keys.field = null;
-    return this.keys.frame(root, { label: "j/k  Move · Enter  Select" });
+    return this.keys.frame(root, {
+      label: [
+        ["vertical", "Move"],
+        ["pick", "Select"],
+      ],
+    });
   }
 }

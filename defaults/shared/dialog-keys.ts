@@ -5,6 +5,7 @@ import { v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
 import { renderBar } from "./bar.js";
 import { dialogMode } from "./field-outline.js";
+import { keyLabel, keyName } from "./keynames.js";
 
 // Pointer and keyboard activation share the same action. Keyboard selection has no click event.
 export type ControlAction = (event: import("gpui-kit").ClickEvent | undefined, cx: Context) => void;
@@ -35,11 +36,61 @@ export function managed() {
   return shared("layout") === "main" && state?.sticky && state.enabled && !state.inert;
 }
 
+type Hint = [action: string, label: string];
+const fallback: Record<string, string> = {
+  left: "h",
+  down: "j",
+  up: "k",
+  right: "l",
+  cancel: "Esc",
+  next: "Tab",
+  previous: "Shift+Tab",
+  edit: "i",
+  pick: "Enter",
+  filter: "/",
+  "close-tab": "Ctrl+D",
+};
+
+function aliases() {
+  return managed() ? shared("whistle")?.desktop?.dialog : undefined;
+}
+
+export function dialogLabel(action: string, keys = aliases()) {
+  if (!keys) return fallback[action] ?? (action.startsWith("agent-") ? action.slice(6) : "");
+  const key = keys[action]?.[0];
+  return key ? keyLabel(key) : "";
+}
+
+export function dialogHints(...items: Hint[]) {
+  const bindings = aliases();
+  const groups: Record<string, string[]> = {
+    move: ["left", "down", "up", "right"],
+    horizontal: ["left", "right"],
+    vertical: ["down", "up"],
+  };
+  return items
+    .map(([name, label]) => {
+      const keys = (groups[name] ?? [name])
+        .map((action) => dialogLabel(action, bindings))
+        .filter(Boolean)
+        .join(name === "move" ? " " : "/");
+      return keys && keys + "  " + label;
+    })
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function dialogShortcut(e: KeyEvent, action: string, original: string) {
+  if (e.modifiers?.function) return false;
+  const keys = aliases();
+  return (keys ? (keys[action] ?? []) : [original]).includes(keyName(e));
+}
+
 interface DialogOptions {
   fill?: boolean;
   height?: number;
   editable?: boolean;
-  label?: string;
+  label?: string | Hint[];
 }
 
 // Keep the mode outside the body so padding and scrolling never move the bar.
@@ -47,11 +98,14 @@ interface DialogOptions {
 export function withDialogBar(body: Element, { fill, height, editable, label }: DialogOptions = {}, typing = false) {
   if (!managed()) return height ? body.h(height) : body;
   const mode = dialogMode(typing);
-  const hint = typing
-    ? "Esc  Close"
-    : editable
-      ? "i  Edit · h j k l  Move · Enter  Select"
-      : "h j k l  Move · Enter  Select";
+  const hint = Array.isArray(label)
+    ? dialogHints(...label)
+    : (label ??
+      (typing
+        ? dialogHints(["cancel", "Close"])
+        : editable
+          ? dialogHints(["edit", "Edit"], ["move", "Move"], ["pick", "Select"])
+          : dialogHints(["move", "Move"], ["pick", "Select"])));
   const root = v_flex().w_full().min_h(0);
   if (height) root.h(height);
   else if (fill) root.h_full();
@@ -59,7 +113,7 @@ export function withDialogBar(body: Element, { fill, height, editable, label }: 
     div()
       .h(mode.height)
       .flex_none()
-      .child(renderBar({ ...mode, label: label ?? hint }, theme(), () => {})),
+      .child(renderBar({ ...mode, label: hint }, theme(), () => {})),
   );
 }
 
@@ -78,15 +132,34 @@ export function dialogOutline(el: Element, typing = false) {
 
 const directions: Record<string, string> = { h: "left", j: "down", k: "up", l: "right" };
 
+const commands: Record<string, string> = {
+  edit: "i",
+  first: "g",
+  pick: "enter",
+  cancel: "escape",
+  filter: "/",
+  "page-up": "pageup",
+  "page-down": "pagedown",
+};
+
 export function dialogKey(
-  {
-    key,
-    key_char,
-    modifiers: m = {},
-    is_held,
-  }: Omit<KeyEvent, "modifiers"> & { modifiers?: Partial<KeyEvent["modifiers"]> },
+  event: Omit<KeyEvent, "modifiers"> & { modifiers?: Partial<KeyEvent["modifiers"]> },
   typing = false,
 ) {
+  const { key, key_char, modifiers: m = {}, is_held } = event;
+  const keys = aliases();
+  if (keys) {
+    if (m.function || !key || (typing && (key.length === 1 || key === "space") && !m.control && !m.alt && !m.platform))
+      return;
+    const stroke = keyName({
+      ...event,
+      key_char: key_char || (m.shift && key.length === 1 ? key.toUpperCase() : undefined),
+    } as KeyEvent);
+    const action = Object.keys(keys).find((name) => keys[name].includes(stroke));
+    if (!action || (is_held && ["pick", "edit", "filter"].includes(action))) return;
+    if (typing && ["edit", "filter", "first", "last", "row-start", "row-end", "left", "right"].includes(action)) return;
+    return commands[action] ?? action;
+  }
   if (m.control || m.alt || m.platform || m.function) return;
   if (key === "tab") return m.shift ? "previous" : "next";
   if (is_held && (key === "enter" || key === "i")) return;
@@ -166,7 +239,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   declare handle: FocusHandle;
   declare inputs: Inputs;
   declare typing: boolean;
-  declare pendingG: boolean;
+  declare pendingG: string | null;
   readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
@@ -185,7 +258,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
       input.on("focus", (_e, cx) => {
         this.field = name;
         this.typing = true;
-        this.pendingG = false;
+        this.pendingG = null;
         onFocus?.(name);
         cx.notify();
       });
@@ -230,7 +303,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   }
 
   move(field: string | Initial, cx: Context) {
-    this.pendingG = false;
+    this.pendingG = null;
     this.field = field;
     this.typing = false;
     this.handle.focus();
@@ -258,13 +331,14 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         if (key === "g") {
           cx.stop_propagation();
           if (e.is_held) return;
-          if (!this.pendingG) {
-            this.pendingG = true;
+          const stroke = e.keystroke ?? e.key;
+          if (this.pendingG !== stroke) {
+            this.pendingG = stroke;
             return;
           }
           key = "first";
         }
-        this.pendingG = false;
+        this.pendingG = null;
         if (key === "i" && this.inputs[this.field!] && editable()) {
           this.inputs[this.field!].focus();
           cx.stop_propagation();

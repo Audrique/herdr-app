@@ -16,6 +16,7 @@
 //! applies).
 
 mod client;
+mod dialog;
 
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use herdr_shell::action::ShellAction;
@@ -267,7 +268,7 @@ pub fn client_text() -> Result<Option<String>, String> {
 }
 
 /// Read keys.json, migrate untouched defaults, and apply client shortcuts in memory.
-pub fn load(cx: &App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, String> {
+pub fn load(cx: &mut App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, String> {
     #[cfg(not(target_os = "macos"))]
     let originals = SHIPPED_KEYS;
     #[cfg(target_os = "macos")]
@@ -280,7 +281,12 @@ pub fn load(cx: &App, client_text: Option<&str>) -> Result<Vec<KeyBinding>, Stri
     let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
     let sections = client.apply(sections, whistle, os);
     let loaded = bindings(&sections, cx)?;
-    *ACTIVE.write().unwrap() = Some(describe(sections));
+    let dialog = dialog::Dialog::compile(&client.dialog, os)
+        .map_err(|error| format!("keybindings.json: {error}"))?;
+    let mut listing = describe(sections);
+    dialog.describe(&mut listing);
+    cx.set_global(dialog);
+    *ACTIVE.write().unwrap() = Some(listing);
     Ok(loaded)
 }
 
@@ -390,20 +396,7 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
     cx.clear_key_bindings();
     cx.bind_keys(kit);
     cx.bind_keys(bindings);
-    cx.bind_keys([
-        KeyBinding::new("escape", ShellAction::new("overlay.close"), Some("Overlay")),
-        // ShellRoot's Tab actions would walk focus out of a scripted modal.
-        KeyBinding::new(
-            "tab",
-            ShellAction::new("dialog.next"),
-            Some("WhistleDialog"),
-        ),
-        KeyBinding::new(
-            "shift-tab",
-            ShellAction::new("dialog.previous"),
-            Some("WhistleDialog"),
-        ),
-    ]);
+    cx.bind_keys(dialog::Dialog::bindings(cx));
     // The menu bar shows the keys it finds when it's built.
     #[cfg(target_os = "macos")]
     crate::macos::refresh_menus(cx);

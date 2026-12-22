@@ -4,7 +4,15 @@
 import type { Context, AsyncContext } from "gpui-kit";
 import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import {
+  DialogKeys,
+  dialogHints,
+  dialogLabel,
+  dialogBorder,
+  dialogOutline,
+  listIndex,
+  listMotion,
+} from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { keys, props, closeOverlay, theme, window } from "herdr";
 import { desktopBinding, keyLabel, keyName } from "./keynames.js";
@@ -107,8 +115,9 @@ export default class Help extends View {
     this.guide = props()?.whistleGuide;
     this.guideKeys = props()?.guideKeys ?? ["?"];
     this.filter = "";
+    const filter = [dialogLabel("filter"), dialogLabel("edit")].filter(Boolean).join(" or ");
     this.input = InputState.new({
-      placeholder: this.guide ? "Press / or i to find a key, action or view" : "Type to filter…",
+      placeholder: this.guide && filter ? `Press ${filter} to find a key, action or view` : "Type to filter…",
     });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
@@ -131,7 +140,7 @@ export default class Help extends View {
     const f = this.filter.toLowerCase();
     const mac = window()?.platform === "macos";
     const all = keys()
-      .filter((k) => !this.guide || !desktopBinding(k))
+      .filter((k) => !this.guide || (k.section !== "dialog" && !desktopBinding(k)))
       .map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
     const seen = new Set();
     const groups = GROUPS.map(([name, re]) => {
@@ -213,7 +222,7 @@ export default class Help extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => closeOverlay(props().overlay))
-              .child("Esc"),
+              .child(dialogLabel("cancel") || "Close"),
           ),
       )
       .child(
@@ -274,13 +283,18 @@ export default class Help extends View {
             ),
           ),
       );
+    const close = [
+      !this.keys.typing && this.guide && this.guideKeys[0] && keyLabel(this.guideKeys[0]),
+      dialogLabel("cancel"),
+    ]
+      .filter(Boolean)
+      .join(" or ");
+    const filterKey = this.guide && dialogLabel("filter") ? "filter" : "edit";
     return this.keys.frame(body, {
       fill: true,
-      label: this.keys.typing
-        ? "Esc  Close"
-        : this.guide
-          ? `j/k  Move · /  Filter · ${keyLabel(this.guideKeys[0])} or Esc  Close`
-          : "j/k  Move · i  Filter · Esc  Close",
+      label: [!this.keys.typing && dialogHints(["vertical", "Move"], [filterKey, "Filter"]), close && close + "  Close"]
+        .filter(Boolean)
+        .join(" · "),
     });
   }
 }

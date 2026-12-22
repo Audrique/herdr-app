@@ -4,7 +4,7 @@
 
 import type { AsyncContext, Color } from "gpui-kit";
 import type { Click } from "../../frontend.js";
-import { DialogKeys, dialogOutline } from "./dialog-keys.js";
+import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -224,7 +224,8 @@ export default class Confirm extends View {
             ),
           ),
       );
-    const label = `${this.review ? "j/k  Review · " : ""}h/l  Move · Enter  Select · Esc  Cancel`;
+    const buttons = dialogHints(["horizontal", "Move"], ["pick", "Select"], ["cancel", "Cancel"]);
+    const label = [this.review && dialogHints(["vertical", "Review"]), buttons].filter(Boolean).join(" · ");
     return this.keys.frame(body, { fill: true, label });
   }
 }

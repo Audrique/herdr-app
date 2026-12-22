@@ -4,13 +4,14 @@ use super::{Binding, Sections};
 use gpui::{Keystroke, OperatingSystem};
 use std::collections::BTreeMap;
 
-type Aliases = BTreeMap<String, Vec<String>>;
+pub(super) type Aliases = BTreeMap<String, Vec<String>>;
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 pub(super) struct Client {
     desktop: Aliases,
     terminal: Aliases,
+    pub(super) dialog: Aliases,
 }
 
 const TERMINAL: &[(&str, &str)] = &[
@@ -39,11 +40,11 @@ const DESKTOP: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
-fn same(a: &Keystroke, b: &Keystroke) -> bool {
+pub(super) fn same(a: &Keystroke, b: &Keystroke) -> bool {
     a.key == b.key && a.modifiers == b.modifiers
 }
 
-fn stroke(key: &str, os: OperatingSystem) -> Result<Keystroke, String> {
+pub(super) fn stroke(key: &str, os: OperatingSystem) -> Result<Keystroke, String> {
     let stroke = Keystroke::parse_with_os(key, os).map_err(|e| e.to_string())?;
     let name = stroke.key.as_str();
     let function_key = name

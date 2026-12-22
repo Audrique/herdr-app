@@ -442,7 +442,12 @@ export default class Tabs extends View {
             );
         }),
       );
-    return menu.keys.frame(root.child(list), { label: "j/k  Move · Enter  Select" });
+    return menu.keys.frame(root.child(list), {
+      label: [
+        ["vertical", "Move"],
+        ["pick", "Select"],
+      ],
+    });
   }
 
   render(cx: Context) {

@@ -396,9 +396,7 @@ export default class Welcome extends View {
       .bg(t.popover)
       .on_key_down((e, cx) => {
         const k = dialogKey(e);
-        const m = e.modifiers;
         if (k === "escape") return this.done("skipped");
-        if (m.control || m.alt || m.platform) return;
         if (k === "enter" || k === "right") {
           if (this.page === PAGES) return k === "enter" ? this.start() : undefined;
           go(this.page + 1, cx);
@@ -510,6 +508,13 @@ export default class Welcome extends View {
                 ),
           ),
       );
-    return withDialogBar(body, { fill: true, label: "h/l  Page · Enter  Continue · Esc  Skip" });
+    return withDialogBar(body, {
+      fill: true,
+      label: [
+        ["horizontal", "Page"],
+        ["pick", "Continue"],
+        ["cancel", "Skip"],
+      ],
+    });
   }
 }

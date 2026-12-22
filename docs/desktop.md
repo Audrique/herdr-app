@@ -310,6 +310,8 @@ own sections independently and keep their last working shortcuts.
 | Section | Actions |
 | --- | --- |
 | `desktop` | `whistle`, `undo`, `history` |
+| `dialog` | `left`, `down`, `up`, `right`, `first`, `last`, `row-start`, `row-end`, `page-up`, `page-down` |
+| `dialog` | `edit`, `pick`, `cancel`, `next`, `previous`, `filter`, `close-tab`, `agent-1` through `agent-9` |
 | `terminal` | `copy`, `paste`, `paste-image`, `search`, `select-all`, `word-left`, `word-right`, `delete-word`, `line-start`, `line-end`, `delete-to-start` |
 | `movement` | `field-left`, `field-down`, `field-up`, `field-right`, `left`, `down`, `up`, `right`, `pick`, `type`, `cancel` |
 | `normal` | `picker`, `focus-spaces`, `focus-agents`, `focus-tabs`, `focus-panes`, `focus-utilities` and the same five names with `menu-` in place of `focus-` |
@@ -340,6 +342,20 @@ Review. On a divider the same default starts Resize.
 
 ### Dialog keys
 
+The shortcuts below are defaults. The `dialog` section controls navigation
+inside popups independently of the main view. For example, to edit a
+selected field with **q**, use **F6** to cycle and **F5** to dismiss, set
+
+```json
+{ "dialog": { "edit": ["q"], "next": ["f6"], "cancel": ["f5"] } }
+```
+
+`first` repeats the same key twice. `filter` focuses the guide's search
+box. `agent-1` through `agent-9` launch the corresponding installed agent
+in the New menu. `close-tab` closes the selected tab in the picker.
+Use a chord or a non-printing key for `cancel`, `next`, `previous` and
+`close-tab` because those shortcuts also work during text entry.
+
 Read the mode bar at the **bottom of the popup**. It stays below the choices
 while they scroll. The main bar shows where you'll return.
 A green **TYPE** outline marks the input. In **WHISTLE**, a blue outline marks
@@ -350,7 +366,7 @@ input stays in **WHISTLE**; **i** doesn't start typing in a pane behind it.
 New session, Create/Edit Space and
 rename prompts open ready to type. In **TYPE**, letters including **h j k l i r** are
 literal. Use the same configured **Ctrl+Space** shortcut as in the main view to
-enter **WHISTLE**. Repeating it stays in WHISTLE. Only plain **i** on an
+enter **WHISTLE**. Repeating it stays in WHISTLE. By default, **i** on an
 editable field starts typing again. Closing a dialog restores the previous
 view and mode.
 

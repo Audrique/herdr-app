@@ -4,7 +4,7 @@ import type { Section, Member, SettingsState } from "../../types/settings.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { theme, settings, props, closeOverlay, nextCommand, window } from "herdr";
-import { DialogKeys, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogHints, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { ui } from "./ui.js";
 import { surfaces } from "./surfaces.js";
 import { store } from "./store.js";
@@ -373,8 +373,8 @@ export default class Settings extends (View as SettingsView) {
     const browsing = !this.picking && !this.machineEdit;
     const label =
       this.keys.field === "section"
-        ? "j/k  Section · l  Controls · Esc  Close"
-        : "j/k  Move · Enter  Select · h  Sections";
+        ? dialogHints(["vertical", "Section"], ["right", "Controls"], ["cancel", "Close"])
+        : dialogHints(["vertical", "Move"], ["pick", "Select"], ["left", "Sections"]);
     return this.keys.frame(body, {
       height: Math.max(1, Math.min(740, (height * 0.86) / zoom) - 2),
       label: browsing ? label : undefined,

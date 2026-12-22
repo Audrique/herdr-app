@@ -6,7 +6,7 @@ import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
 import type { Machine } from "../../types/settings.js";
-import { DialogKeys, dialogOutline } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay } from "herdr";
@@ -312,8 +312,7 @@ export default class Picker extends View {
         activate: (_at: number, cx: Context) => this.go(this.selected(), cx),
         cancel: () => this.close(),
         shortcut: (e) => {
-          const m = e.modifiers;
-          if (e.key !== "d" || !m?.control || m.shift || m.alt || m.platform || m.function) return false;
+          if (!dialogShortcut(e, "close-tab", "ctrl-d")) return false;
           if (e.is_held) return true;
           const target = this.selected();
           if (target?.kind === "ctx") {
@@ -344,7 +343,7 @@ export default class Picker extends View {
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
               .on_click(() => this.close())
-              .child("Esc"),
+              .child(dialogLabel("cancel") || "Close"),
           ),
       )
       .child(
