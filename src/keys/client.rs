@@ -12,6 +12,7 @@ pub(super) struct Client {
     desktop: Aliases,
     terminal: Aliases,
     pub(super) dialog: Aliases,
+    pub(super) widgets: super::widgets::Widgets,
 }
 
 const TERMINAL: &[(&str, &str)] = &[
@@ -310,6 +311,28 @@ mod tests {
             LINUX,
         );
         assert!(keys["terminal"].is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn published_desktop_terminal_and_dialog_aliases_match_shipped_keys() {
+        let client =
+            Client::parse(Some(include_str!("../../docs/keybindings.json")), LINUX).unwrap();
+        assert_eq!(client.desktop.len(), DESKTOP.len());
+        for &(name, _, _, key) in DESKTOP {
+            assert_eq!(client.desktop[name], [key]);
+        }
+        let stock = super::super::defaults();
+        assert_eq!(client.terminal.len(), TERMINAL.len());
+        for &(name, action) in TERMINAL {
+            let mut keys = client.terminal[name].clone();
+            keys.sort();
+            assert_eq!(keys, shipped_terminal(&stock, action));
+        }
+        assert_eq!(
+            client.dialog,
+            serde_json::from_str::<Aliases>(include_str!("dialog.json")).unwrap()
+        );
     }
 
     #[test]

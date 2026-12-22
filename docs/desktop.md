@@ -340,6 +340,25 @@ distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens
 Review. On a divider the same default starts Resize.
 
+The [complete Linux keybindings file](keybindings.json) is a copyable
+reference. It includes the native controls under `widgets`. To select all
+text with **F10** and submit a focused input with **F9**, use
+
+```json
+{ "widgets": { "input": { "select-all": ["f10"], "submit": ["f9"] } } }
+```
+
+In the guide, search for **Text fields** to see editor actions, or
+**Controls** to see shortcuts for lists, popovers and other widgets.
+Each control has a separate scope. Keep printable text keys free in
+`widgets.input`. A focused text field can handle its own shortcuts
+before the surrounding popup. Use `dialog.pick` for the outlined
+button in Whistle and `widgets.input.submit` for the focused input.
+An action keeps its original meaning when moved. For example,
+`shift-submit` still requests the previous match in terminal Find.
+Other platforms can have different sets of control actions. Only
+override actions that exist on your platform.
+
 ### Dialog keys
 
 The shortcuts below are defaults. The `dialog` section controls navigation

@@ -3,10 +3,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { entryKey, fieldKey } from "../defaults/addons/nix-whistle/fields.ts";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
+import { defaults as keyDefaults, readBindings } from "../defaults/addons/nix-whistle/bindings.ts";
 import { desktopKeys } from "../defaults/addons/nix-whistle/guide.ts";
 import { selectedRows, visualLines } from "../defaults/shared/visual-lines.ts";
 
 const read = (path: string) => readFileSync(new URL(`../defaults/${path}`, import.meta.url), "utf8");
+const reference = readFileSync(new URL("../docs/keybindings.json", import.meta.url), "utf8");
+const configured = readBindings(null, reference, "linux");
+assert.equal(configured.broken, undefined);
+assert.deepEqual(configured.good.keys, keyDefaults);
+for (const [section, bindings] of Object.entries(keyDefaults))
+  assert.deepEqual(JSON.parse(reference)[section], bindings, section);
 const defaults = read("addons/nix-whistle/mappings.json");
 const agents = entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }));
 const world = {

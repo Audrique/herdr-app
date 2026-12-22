@@ -102,18 +102,41 @@ test_dialogs() {
   # Override text-mode traversal and modal actions on a running desktop.
   # The same letters remain literal in the input, including a held shortcut.
   local bindings="$HERDR_APP_HOME/keybindings.json"
-  cat >"$bindings" <<'JSON'
+  # Install the documented Linux reference with the same mtime as the
+  # replacement. Home Manager links often point to files dated at the epoch.
+  cp "$helpers/../../docs/keybindings.json" "$TMPDIR/stock-keys.json"
+  touch -d @1 "$TMPDIR/stock-keys.json"
+  ln -s "$TMPDIR/stock-keys.json" "$bindings"
+  await shared_state '.whistle.desktop.dialog.previous == ["shift-tab"]'
+  key shift+t r
+  opened prompt
+  key Escape
+  closed
+  unchanged
+  cat >"$TMPDIR/client-keys.json" <<'JSON'
 {
+  "widgets": {"input":{"submit":["f9"],"select-all":["f10"]}},
   "dialog": {
     "edit": ["q"], "down": ["d"], "right": ["w"], "pick": ["f8"],
     "previous": ["f7"], "next": ["f6"], "cancel": ["f5"], "filter": ["."]
   }
 }
 JSON
+  touch -d @1 "$TMPDIR/client-keys.json"
+  ln -s "$TMPDIR/client-keys.json" "$bindings.next"
+  mv -Tf "$bindings.next" "$bindings"
   await shared_state '.whistle.desktop.dialog.previous == ["f7"]'
   key shift+t r
   opened prompt
-  key ctrl+g q ctrl+a
+  text "draft"
+  key F10
+  text "custom submit"
+  key F9
+  closed
+  await tab_named 'custom submit'
+  key shift+t r
+  opened prompt
+  key ctrl+g q F10
   text "dqwww"
   key F6 w
   shot client-dialog
@@ -122,7 +145,7 @@ JSON
   await tab_named dqwww
   key shift+t r
   opened prompt
-  key ctrl+a
+  key F10
   text "discard"
   key F7 h F8
   closed
@@ -135,8 +158,10 @@ JSON
   key F5
   closed
   unchanged
-  printf '%s\n' '{}' >"$bindings"
+  ln -s "$TMPDIR/stock-keys.json" "$bindings.next"
+  mv -Tf "$bindings.next" "$bindings"
   await shared_state '.whistle.desktop.dialog.previous == ["shift-tab"]'
+  cmp "$helpers/../../docs/keybindings.json" "$TMPDIR/stock-keys.json"
   key ctrl+shift+f
   sleep .3
   key ctrl+g l 0 '$' i r

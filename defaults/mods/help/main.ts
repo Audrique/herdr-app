@@ -139,8 +139,29 @@ export default class Help extends View {
     const t = theme();
     const f = this.filter.toLowerCase();
     const mac = window()?.platform === "macos";
-    const all = keys()
-      .filter((k) => !this.guide || (k.section !== "dialog" && !desktopBinding(k)))
+    const bindings = keys();
+    const widgets = new Map<string, Map<string, string[]>>();
+    for (const binding of bindings) {
+      if (!binding.section.startsWith("widgets.")) continue;
+      const name = binding.section.slice("widgets.".length).replaceAll("-", " ");
+      const group = widgets.get(name) ?? new Map<string, string[]>();
+      const keys = group.get(binding.action) ?? [];
+      keys.push(binding.keys);
+      group.set(binding.action, keys);
+      widgets.set(name, group);
+    }
+    const controls = [...widgets].map(([name, group]) => ({
+      title: name === "input" ? "Text fields · TYPE" : "Controls · " + name,
+      rows: [...group].map(([label, aliases]) => ({
+        shortcut: aliases.map((stroke) => formatShortcut(stroke, mac)).join(" / "),
+        label: (label[0].toUpperCase() + label.slice(1)).replaceAll("-", " "),
+        keys: aliases.join(" "),
+      })),
+    }));
+    const all = bindings
+      .filter(
+        (k) => !k.section.startsWith("widgets.") && (!this.guide || (k.section !== "dialog" && !desktopBinding(k))),
+      )
       .map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
     const seen = new Set();
     const groups = GROUPS.map(([name, re]) => {
@@ -153,7 +174,7 @@ export default class Help extends View {
         }));
       return { title: name, rows };
     });
-    const lines = [...(this.guide ?? []), ...groups].flatMap((g) => {
+    const lines = [...(this.guide ?? []), ...groups, ...controls].flatMap((g) => {
       const found = g.rows.filter(
         (k) =>
           !f ||
