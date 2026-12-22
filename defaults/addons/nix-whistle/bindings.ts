@@ -83,7 +83,7 @@ function parse(text: string, platform: string | null): ClientFile {
   if (!isObject(json)) throw new Error("expected an object");
   for (const section of Object.keys(json)) {
     // Desktop validates these sections and keeps its last installed keys.
-    if (["desktop", "terminal", "dialog", "widgets"].includes(section)) continue;
+    if (["desktop", "terminal", "dialog", "widgets", "browser"].includes(section)) continue;
     if (!Object.hasOwn(defaults, section)) throw new Error(`unknown section ${section}`);
   }
   const keys = { ...defaults };

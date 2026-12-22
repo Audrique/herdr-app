@@ -385,7 +385,9 @@ with WebView2) uses a separate Herdr profile shared across local spaces.
 On Linux, `j` from the preview address selects this button and `k` returns
 to the preview address.
 Only the person at the keyboard should interact with the native browser.
-Ctrl+Space returns to Whistle and Done closes the page. Cookies with
+Ctrl+Space returns to Whistle and Done closes the page. Linux reads
+`[browser]` shortcuts from the client file and inherits the active
+Whistle entry, dialog cancel and input submit keys. Cookies with
 lifetimes and site storage can survive restarts. Use **Clear** on Windows
 or the **⋯** menu on Linux and macOS to clear this profile after confirmation.
 The external button opens a page with the chosen browser's own profile.

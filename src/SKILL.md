@@ -265,7 +265,9 @@ those files or the generated guide. The app rewrites them on start.
   the utility frame, to type in the terminal. Resize doesn't follow a change
   of selected pane. TYPE sends text to the focused editor or page.
   Ctrl+Space returns to navigation inside the tool. In Browser, use Enter
-  for buttons and `i` on the address or page to type.
+  for buttons and `i` on the address or page to type. On Linux, check
+  `[browser]` in the client TOML file for toolbar changes and
+  `desktop.whistle` for the way back to Whistle.
   Leave the persistent Browser (X11, macOS 14+ or Windows with WebView2) to
   the person at the keyboard. The interactive `browser.open` command accepts
   no arguments. Control requests cannot invoke it directly. The native page, address

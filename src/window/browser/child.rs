@@ -1,5 +1,6 @@
 //! Both child processes own their native event loop and keyboard input.
-//! IPC carries placement, focus and exit status only. EOF closes the view.
+//! IPC carries placement, focus, Linux toolbar shortcuts and exit status.
+//! EOF closes the view.
 
 #[cfg(target_os = "linux")]
 use super::linux as platform;
@@ -91,6 +92,13 @@ impl Host {
             tx,
             last: Rc::default(),
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn set_keys(&self, cx: &App) {
+        if let Some(keys) = cx.try_global::<crate::keys::browser::BrowserKeys>() {
+            let _ = self.tx.send(keys.message.clone());
+        }
     }
 
     pub(super) fn focus(&self, _: &mut Window, _: &mut Context<AppWindow>) {

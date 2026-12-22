@@ -1,9 +1,10 @@
-"""Embedded Linux browser host. The only IPC is stdin (geometry/focus)
+"""Embedded Linux browser host. The only IPC is stdin (geometry/focus/shortcuts)
 and a one-byte focus notification. No debugger, DOM bridge or input relay.
 """
 
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import stat
@@ -146,14 +147,14 @@ class Browser:
         self.compact_controls.set_name("bar")
         self.compact_controls.set_homogeneous(True)
         self.body.pack_start(self.compact_controls, False, False, 0)
-        self.back = self.button(self.bar, "←", "Back · Alt+Left", lambda: self.web.go_back())
-        self.forward = self.button(self.bar, "→", "Forward · Alt+Right", lambda: self.web.go_forward())
-        self.reload = self.button(self.bar, "↻", "Reload · Ctrl+R", self.reload_or_stop)
+        self.back = self.button(self.bar, "←", "Back", lambda: self.web.go_back())
+        self.forward = self.button(self.bar, "→", "Forward", lambda: self.web.go_forward())
+        self.reload = self.button(self.bar, "↻", "Reload", self.reload_or_stop)
         self.address = Gtk.Entry()
         self.address.set_width_chars(4)
         self.address.set_placeholder_text("Enter a web address")
         self.address.set_input_purpose(Gtk.InputPurpose.URL)
-        self.address.connect("activate", self.navigate)
+        self.address.connect("key-press-event", self.field_key)
         self.address.connect("focus-out-event", self.restore_address)
         self.address.connect("changed", lambda *_: self.open.set_sensitive(self.can_handoff()))
         self.bar.pack_start(self.address, True, True, 2)
@@ -174,8 +175,7 @@ class Browser:
         self.search.set_width_chars(4)
         self.search.set_placeholder_text("Find on page")
         self.search.connect("search-changed", self.search_changed)
-        self.search.connect("activate", lambda *_: self.finder.search_next())
-        self.search.connect("stop-search", self.finish_search)
+        self.search.connect("key-press-event", self.field_key)
         self.find.pack_start(self.search, True, True, 0)
         self.matches = self.label("", self.find)
         self.button(self.find, "↑", "Previous match", lambda: self.finder.search_previous())
@@ -190,7 +190,9 @@ class Browser:
         start.set_border_width(18)
         self.label("Browse with Herdr", start).set_name("title")
         self.label("Sign-ins stay in this Herdr profile until they expire or you clear site data.", start)
-        self.label("Ctrl+L for the address · Ctrl+F to find\nOpen externally with " + self.external[0], start)
+        self.instructions = self.label("Open externally with " + self.external[0], start)
+        self.group = None
+        self.shortcuts = {}
         self.stack.add_named(start, "start")
         self.new_page()
         self.body.show_all()
@@ -198,18 +200,81 @@ class Browser:
         self.notice.hide()
         self.find.hide()
         self.stack.set_visible_child_name("start")
-        group = Gtk.AccelGroup()
-        self.window.add_accel_group(group)
-        for key, action in [
-            ("<Control>l", self.select_address), ("<Control>r", self.reload_or_stop),
-            ("<Control>f", self.show_search),
-            ("<Alt>Left", lambda: self.web.go_back()), ("<Alt>Right", lambda: self.web.go_forward()),
-            ("<Control>space", self.blur), ("<Control>w", Gtk.main_quit),
-        ]:
-            sym, mods = Gtk.accelerator_parse(key)
-            group.connect(sym, mods, Gtk.AccelFlags.VISIBLE, self.accelerator(action))
-        group.connect(Gdk.KEY_Escape, Gdk.ModifierType(0), Gtk.AccelFlags.VISIBLE, self.escape)
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, 0, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.control)
+
+    @staticmethod
+    def shortcut(key):
+        # Only named keys and modifier bits reach the GTK adapter.
+        name = key["key"]
+        names = {
+            "enter": "Return", "escape": "Escape", "backspace": "BackSpace",
+            "pageup": "Page_Up", "pagedown": "Page_Down", "space": "space",
+        }
+        sym = (Gdk.unicode_to_keyval(ord(name)) if len(name) == 1
+               else Gdk.keyval_from_name(names.get(name, name.capitalize())))
+        mods = Gdk.ModifierType(0)
+        for field, mask in (
+            ("ctrl", Gdk.ModifierType.CONTROL_MASK), ("alt", Gdk.ModifierType.MOD1_MASK),
+            ("shift", Gdk.ModifierType.SHIFT_MASK), ("super", Gdk.ModifierType.SUPER_MASK),
+        ):
+            if key[field]:
+                mods |= mask
+        return sym, mods
+
+    def hint(self, action, label):
+        keys = self.shortcuts.get(action)
+        return label + " · " + keys[0]["label"] if keys else label
+
+    def set_shortcuts(self, shortcuts):
+        if self.group is not None:
+            self.window.remove_accel_group(self.group)
+        self.shortcuts = shortcuts
+        group = self.group = Gtk.AccelGroup()
+        self.window.add_accel_group(group)
+        actions = {
+            "address": self.select_address, "reload": self.reload_or_stop,
+            "search": self.show_search, "back": lambda: self.web.go_back(),
+            "forward": lambda: self.web.go_forward(), "leave": self.blur,
+            "close": Gtk.main_quit,
+        }
+        for name, action in actions.items():
+            for key in shortcuts.get(name, []):
+                group.connect(*self.shortcut(key), Gtk.AccelFlags.VISIBLE, self.accelerator(action))
+        for key in shortcuts.get("cancel", []):
+            group.connect(*self.shortcut(key), Gtk.AccelFlags.VISIBLE, self.escape)
+        self.back.set_tooltip_text(self.hint("back", "Back"))
+        self.forward.set_tooltip_text(self.hint("forward", "Forward"))
+        self.reload.set_tooltip_text("Stop loading" if self.web.is_loading() else self.hint("reload", "Reload"))
+        intro = [shortcuts[name][0]["label"] + text for name, text in
+                 (("address", " for the address"), ("search", " to find")) if shortcuts.get(name)]
+        self.instructions.set_text((" · ".join(intro) + "\n" if intro else "") + "Open externally with " + self.external[0])
+
+    def field_key(self, widget, event):
+        # Never claim a page's own submission or editing keys. Native
+        # entries have a separate focus scope inside the browser toolbar.
+        sym = Gdk.keyval_to_lower(event.keyval)
+        mods = event.state & Gtk.accelerator_get_default_mod_mask()
+        if sym == Gdk.KEY_KP_Enter:
+            sym = Gdk.KEY_Return
+        elif sym == Gdk.KEY_ISO_Left_Tab:
+            sym = Gdk.KEY_Tab
+            mods |= Gdk.ModifierType.SHIFT_MASK
+
+        def pressed(action):
+            return any((sym, mods) == self.shortcut(key) for key in self.shortcuts.get(action, []))
+
+        if pressed("cancel"):
+            return self.escape()
+        if pressed("submit"):
+            if widget == self.address:
+                self.navigate(widget)
+            else:
+                self.finder.search_next()
+            return True
+        if widget == self.search and pressed("shift-submit"):
+            self.finder.search_previous()
+            return True
+        return False
 
     @staticmethod
     def button(row, text, tip, action):
@@ -309,6 +374,8 @@ class Browser:
             line, self.buffer = self.buffer.split(b"\n", 1)
             if line == b"blur":
                 self.blur()
+            elif line.startswith(b"keys "):
+                self.set_shortcuts(json.loads(line[5:]))
             elif line == b"focus":
                 if self.display.get_input_focus().focus == self.parent:
                     self.take_keyboard()
@@ -487,7 +554,7 @@ class Browser:
         loading = self.web.is_loading()
         self.address.set_progress_fraction(self.web.get_estimated_load_progress() if loading else 0)
         self.reload.set_label("×" if loading else "↻")
-        self.reload.set_tooltip_text("Stop loading" if loading else "Reload · Ctrl+R")
+        self.reload.set_tooltip_text("Stop loading" if loading else self.hint("reload", "Reload"))
         self.back.set_sensitive(self.web.can_go_back())
         self.forward.set_sensitive(self.web.can_go_forward())
         self.reload.set_sensitive(bool(loading or self.committed or self.retry))

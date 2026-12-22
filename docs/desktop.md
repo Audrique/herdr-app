@@ -321,6 +321,7 @@ own sections independently and keep their last working shortcuts.
 | Section | Actions |
 | --- | --- |
 | `desktop` | `whistle`, `undo`, `history` |
+| `browser` (Linux) | `address`, `reload`, `search`, `back`, `forward`, `close` |
 | `dialog` | `left`, `down`, `up`, `right`, `first`, `last`, `row-start`, `row-end`, `page-up`, `page-down` |
 | `dialog` | `edit`, `pick`, `cancel`, `next`, `previous`, `filter`, `close-tab`, `agent-1` through `agent-9` |
 | `terminal` | `copy`, `paste`, `paste-image`, `search`, `select-all`, `word-left`, `word-right`, `delete-word`, `line-start`, `line-end`, `delete-to-start` |
@@ -352,6 +353,11 @@ Keep at least one key for `movement.type` to get back to typing. Use
 distinct shortcuts in the same context. A menu can reuse a key from
 Normal because it waits for the second stroke. In PRs, **r** opens
 Review. On a divider the same default starts Resize.
+
+The Linux [browser toolbar](browser.md#controls) reads `browser` keys
+live. It also follows `desktop.whistle`, `dialog.cancel` and the submit
+keys for `widgets.input`. Use a function key or a modified shortcut to keep
+ordinary typing available to the page.
 
 The [complete Linux JSON file](keybindings.json) is a copyable
 reference. It includes the native controls under `widgets`. To select all

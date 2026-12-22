@@ -1222,6 +1222,10 @@ impl AppWindow {
             match loaded {
                 Ok(bindings) => {
                     crate::keys::install(bindings, cx);
+                    #[cfg(target_os = "linux")]
+                    if let Some(session) = &self.browser {
+                        session.sync_keys(cx);
+                    }
                     let _ = std::fs::remove_file(file("keys.error"));
                 }
                 Err(e) => {

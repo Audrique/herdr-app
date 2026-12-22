@@ -160,7 +160,9 @@ export default class Help extends View {
     }));
     const all = bindings
       .filter(
-        (k) => !k.section.startsWith("widgets.") && (!this.guide || (k.section !== "dialog" && !desktopBinding(k))),
+        (k) =>
+          !k.section.startsWith("widgets.") &&
+          (!this.guide || (k.section !== "dialog" && k.section !== "browser" && !desktopBinding(k))),
       )
       .map((k) => ({ ...k, shortcut: formatShortcut(k.keys, mac) }));
     const seen = new Set();

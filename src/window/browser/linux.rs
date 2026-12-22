@@ -1,6 +1,6 @@
 //! GTK owns its own event loop, display connection, X child and browser UI.
-//! This pipe carries layout and focus only. EOF tears the child down even
-//! when the app exits without running destructors.
+//! The app sends layout, focus and shortcuts for a fixed set of browser
+//! actions. EOF tears the child down even if destructors did not run.
 
 use super::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};

@@ -118,6 +118,7 @@ const desktop = desktopKeys(
     { section: "terminal", keys: "f4", action: "terminal.search" },
     { section: "dialog", keys: "f5", action: "dialog.cancel" },
     { section: "widgets.input", keys: "f6", action: "submit" },
+    { section: "browser", keys: "f7", action: "browser.search" },
     { section: "mod:nix-whistle", keys: "ctrl-Y", action: "app.history" },
     { section: "global", keys: "f1", action: "send:private" },
     { section: "layout:unrelated", keys: "f9", action: "terminal.search" },
@@ -127,8 +128,9 @@ const desktop = desktopKeys(
 assert.deepEqual(desktop.entryKeys, ["ctrl-g"]);
 assert.equal(desktop.submit, "F6");
 assert.equal(desktop.cancel, "F5");
+assert.deepEqual(desktop.browser.search, ["f7"]);
 const installed = JSON.stringify(shortcutGuide("main", { desktop }));
-for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4"]) assert.ok(installed.includes(label));
+for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4", "F7", "Find on this page"]) assert.ok(installed.includes(label));
 for (const hidden of ["private", "F9", "Ctrl+Space"]) assert.ok(!installed.includes(hidden));
 const dialogRows = shortcutGuide("main", {
   desktop: desktopKeys(

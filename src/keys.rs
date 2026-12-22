@@ -15,6 +15,8 @@
 //! (the program gets the key: the binding is switched off where this section
 //! applies).
 
+#[cfg(target_os = "linux")]
+pub(crate) mod browser;
 mod client;
 pub(crate) mod dialog;
 pub mod source;
@@ -285,9 +287,14 @@ pub fn load(cx: &mut App, document: Option<&source::Document>) -> Result<Vec<Key
         .map_err(|error| format!("{file}: {error}"))?;
     let mut listing = describe(sections);
     dialog.describe(&mut listing);
+    #[cfg(target_os = "linux")]
+    let browser = browser::BrowserKeys::compile(&client, &dialog, &mut listing, whistle)
+        .map_err(|error| format!("{file}: {error}"))?;
     widgets::KitKeys::get(cx)
         .apply(&client.widgets, os, &mut listing)
         .map_err(|error| format!("{file}: {error}"))?;
+    #[cfg(target_os = "linux")]
+    cx.set_global(browser);
     cx.set_global(dialog);
     *ACTIVE.write().unwrap() = Some(listing);
     Ok(loaded)

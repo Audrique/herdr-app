@@ -12,6 +12,8 @@ pub(super) struct Client {
     desktop: Aliases,
     terminal: Aliases,
     pub(super) dialog: Aliases,
+    #[cfg(target_os = "linux")]
+    pub(super) browser: Aliases,
     pub(super) widgets: super::widgets::Widgets,
 }
 
