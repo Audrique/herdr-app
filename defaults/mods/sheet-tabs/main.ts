@@ -738,6 +738,7 @@ export default class Tabs extends View {
     const shortcuts = shared("whistle")?.utilityShortcuts;
     const panelButton = (id: string, label: string, icon: string) => {
       const on = this.openUtility === id;
+      const tint = id === "prs" && space ? shared("prs.session-colors")?.[space.id] : undefined;
       const shortcut = shortcuts?.[id];
       return highlight(
         h_flex()
@@ -756,7 +757,11 @@ export default class Tabs extends View {
           .hover((s) => s.bg(t.hover))
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => this.activateUtility(id, cx, encodeURIComponent(space?.id ?? "")))
-          .child(svg(icon).size(14))
+          .child(
+            svg(icon)
+              .size(14)
+              .when(!!tint, (el) => el.text_color(t[tint!])),
+          )
           .when(panelLabels, (el) => el.child(label)),
         id,
         7,
