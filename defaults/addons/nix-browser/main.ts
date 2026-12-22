@@ -20,6 +20,7 @@ import {
 } from "herdr";
 import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./dialog-keys.js";
+import { keyLabel, keyName } from "./keynames.js";
 import { Utility } from "./utility.js";
 
 type Action = ((cx: Context) => void) | null | undefined | false | "" | 0;
@@ -65,6 +66,35 @@ function context(native = false) {
     return;
   const space = spaces().find((s) => s.active);
   if (space && !space.machine) return `${shared("layout")}:${space.id}`;
+}
+
+// Older hosts and layouts without managed Whistle have no shortcut
+// snapshot. A missing action in a present snapshot is disabled.
+const previewDefaults = {
+  leave: ["ctrl-space"],
+  cancel: ["escape"],
+  address: ["ctrl-l"],
+  reload: ["ctrl-r"],
+  back: ["alt-left"],
+  forward: ["alt-right"],
+};
+const previewKeys = (): Record<string, string[]> => shared("whistle")?.desktop?.browser ?? previewDefaults;
+
+function previewAction(event: KeyEvent) {
+  const keys = previewKeys();
+  const key = keyName(event);
+  return Object.keys(previewDefaults).find((action) => keys[action]?.includes(key));
+}
+
+function previewHints() {
+  const keys = previewKeys();
+  const hint = (name: string, label: string) => {
+    const key = keys[name]?.[0];
+    return key ? keyLabel(key) + " " + label : "";
+  };
+  return ["Temporary", hint("address", "address"), hint("leave", "navigate") || hint("cancel", "navigate")]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function button(id: string, label: string, title: string, action: Action, t: Theme) {
@@ -381,9 +411,13 @@ export default class Browser extends View {
 
   key(e: KeyEvent, cx: Context, up: boolean) {
     cx.stop_propagation();
-    if (e.keystroke === "ctrl-space" || e.key === "escape") return up ? undefined : this.leave(cx);
-    if (e.keystroke === "ctrl-l") return up ? undefined : this.edit();
-    if (e.keystroke === "ctrl-r") return up ? undefined : this.queue("reload");
+    const action = previewAction(e);
+    if (action) {
+      if (up || e.is_held) return;
+      if (action === "leave" || action === "cancel") return this.leave(cx);
+      if (action === "address") return this.edit();
+      return this.queue(action);
+    }
     const data = keyEvent(e, up);
     if (data) this.queue("key", data);
   }
@@ -554,7 +588,8 @@ export default class Browser extends View {
       .text_color(t.foreground)
       .when(!!this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
       .on_key_down((e, cx) => {
-        if (e.keystroke === "ctrl-space" || e.key === "escape") {
+        const action = previewAction(e);
+        if (action === "leave" || action === "cancel") {
           cx.stop_propagation();
           this.leave(cx);
         }
@@ -580,7 +615,7 @@ export default class Browser extends View {
               s!.live
                 ? "Live Chrome · real profile · × disconnect · 9 min max"
                 : this.nav.typing
-                  ? "Temporary · Ctrl+L address · Ctrl+Space navigate"
+                  ? previewHints()
                   : "Disposable preview · Do not sign in",
             ),
         ),

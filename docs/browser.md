@@ -114,6 +114,10 @@ and Find fields. Those inherited keys take priority over browser actions.
 Page forms keep their own submit behavior. Press **?** in Whistle to see
 active shortcuts.
 
+In a Linux Preview, the page also follows `address`, `reload`, `back`
+and `forward`. Use the Whistle entry or cancel shortcut to leave page
+input. Use **×** to end a Preview.
+
 Click the page or press **i** or **Enter** in Browser navigation to focus
 it again. If the OS reserves Ctrl+Space, click outside the browser.
 Hiding the panel or switching spaces closes the page.
