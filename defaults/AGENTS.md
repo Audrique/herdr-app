@@ -316,8 +316,10 @@ select a PR and press Enter to open it. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
 the top of a GitHub stack, **Preview stack** combines both sets. **Add to
 stack** confirms only the proposed layers, in order above the current tip.
-In Overview, **Merge pull request** lets you choose a merge method or the
-merge queue. Check the target branch and every listed PR before confirming.
+Cards show GitHub merge status. **Checking** or **Conflicts** offers a
+refresh instead of a merge. In Overview, **Merge** opens the available
+methods. A blocked or behind branch may need the queue. Check the target
+branch and every listed PR before confirming.
 A GitHub stack merge includes all open lower layers.
 Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.

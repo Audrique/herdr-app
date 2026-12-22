@@ -14,6 +14,7 @@ interface PageState {
   pr?: Detail;
   error?: string | null;
   note?: string;
+  warning?: boolean;
   loading?: boolean;
   refreshing?: boolean;
   recent?: boolean;
@@ -34,7 +35,7 @@ type NewPage = PageState &
     | { kind: "link" }
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
-    | { kind: "merge"; layers: Detail[] }
+    | { kind: "merge"; layers: Detail[]; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
     | { kind: "files"; pr: Detail; n: number; files?: FileChange[] }
@@ -103,7 +104,16 @@ import { paintRow } from "./cards.js";
 import { emphasize, firstLine, type PatchLine } from "./diff.js";
 import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
-import { checkStatus, discoverCheckout, github, lineThreads, linkNumber, matches, patchRows } from "./github.js";
+import {
+  checkStatus,
+  discoverCheckout,
+  github,
+  lineThreads,
+  linkNumber,
+  matches,
+  mergeStatus,
+  patchRows,
+} from "./github.js";
 import {
   Review,
   checkoutPulls,
@@ -445,6 +455,7 @@ export default class PullRequests extends View {
         updated = true;
       } catch (error) {
         if (!active()) return;
+        page.warning = true;
         page.note = `${this.pulls.length ? "Showing previous results. " : ""}Cannot update open PRs. Check gh auth status. ${error}`;
       }
       const linked = review.rows(this.pulls);
@@ -470,6 +481,7 @@ export default class PullRequests extends View {
         } catch {
           if (!active()) return;
           updated = false;
+          page.warning = true;
           page.note ??= "Some session details unavailable. Open a PR to retry.";
         }
         task.notify();
@@ -536,6 +548,24 @@ export default class PullRequests extends View {
         api!.activity(pr).catch(() => null),
         api!.conversation(pr).catch(() => null),
       ]);
+      if (!this.current(page)) return;
+      // GitHub may finish computing mergeability between the REST read and
+      // this revision-checked activity response.
+      if (
+        activity?.mergeable &&
+        activity.mergeable !== "UNKNOWN" &&
+        (pr.mergeable !== activity.mergeable ||
+          (activity.mergeStateStatus && pr.mergeStateStatus !== activity.mergeStateStatus))
+      ) {
+        const checked = {
+          ...pr,
+          mergeable: activity.mergeable,
+          mergeStateStatus: activity.mergeStateStatus ?? pr.mergeStateStatus,
+        };
+        this.remember(checked);
+        this.cache.remember(checked);
+        return { pr: checked, activity, groups };
+      }
       return { pr, activity, groups };
     });
   }
@@ -982,11 +1012,29 @@ export default class PullRequests extends View {
     });
   }
 
-  mergeControl(pr: Detail, stack?: Stack) {
+  mergeControl(pr: Detail, stack?: Stack, activity?: Activity | null) {
     const layers = mergeLayers(pr, stack);
     if (!layers.length) return prose("Link this PR and each lower stack layer to this session to merge.");
     if (layers.some((layer) => layer.state !== "MERGED" && (layer.state !== "OPEN" || layer.isDraft)))
       return prose("Lower stack layers must be open and ready for review or merged.");
+    const statuses = layers
+      .filter((layer) => layer.state === "OPEN")
+      .map((layer) => ({
+        number: layer.number,
+        ...mergeStatus(layer, layer.number === pr.number ? activity : null),
+      }));
+    const unavailable = statuses.find((s) => s.methods === "none");
+    if (unavailable) {
+      const current = unavailable.number === pr.number;
+      return row(
+        current ? "Refresh merge status" : `Review #${unavailable.number}`,
+        (cx) => this.open(unavailable.number, cx, true),
+        unavailable.reason,
+      );
+    }
+    const queue = statuses.find((s) => s.methods === "queue");
+    const warning = queue ?? statuses.find((s) => s.color !== "ansi2");
+    const reason = warning && `#${warning.number} · ${warning.reason}`;
     return row(
       "Merge pull request…",
       (cx) =>
@@ -996,10 +1044,14 @@ export default class PullRequests extends View {
             title: `Merge #${pr.number}`,
             parent: this.page,
             layers,
+            queueOnly: !!queue,
+            reason,
           },
           cx,
         ),
-      `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
+      reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
+      queue ? "Queue only" : null,
+      "merge-options",
     );
   }
 
@@ -1235,9 +1287,10 @@ export default class PullRequests extends View {
     const tracked = linked.some((other) => other.number === pr.number);
     const stack = sessionStacks(linked, this.review!.repo).get(pr.number);
     return [
-      { id: "summary", pr },
+      { id: "summary", pr, activity },
       this.tabs(page),
       ...(stack ? [this.stackBanner(stack, pr.number)] : []),
+      ...(pr.state === "OPEN" && !pr.isDraft ? [this.mergeControl(pr, stack, activity)] : []),
       { heading: "Description" },
       ...paragraphs(pr.body || "No description.", "body"),
       { heading: "Checks", tag: checks.length ? `${passed} of ${checks.length} passed` : null },
@@ -1251,7 +1304,6 @@ export default class PullRequests extends View {
       ...reviews.flatMap((review, i) =>
         commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
       ),
-      ...(pr.state === "OPEN" && !pr.isDraft ? [this.mergeControl(pr, stack)] : []),
       row(
         "Comments",
         (cx) => this.show({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr, groups }, cx),
@@ -1312,11 +1364,14 @@ export default class PullRequests extends View {
       case "merge":
         return [
           row("Cancel", (cx) => this.back(cx)),
-          ...(Object.keys(mergeMethods) as (keyof typeof mergeMethods)[]).map((method) =>
-            row(`${mergeMethods[method]}…`, (cx) =>
-              this.confirmAction({ kind: "merge", layers: page.layers, method }, cx),
+          ...(page.reason ? [prose(page.reason)] : []),
+          ...(Object.keys(mergeMethods) as (keyof typeof mergeMethods)[])
+            .filter((method) => !page.queueOnly || method === "queue")
+            .map((method) =>
+              row(`${mergeMethods[method]}…`, (cx) =>
+                this.confirmAction({ kind: "merge", layers: page.layers, method }, cx),
+              ),
             ),
-          ),
           prose("GitHub enforces repository rules and allowed merge methods."),
         ];
       case "confirm-action":
@@ -1983,6 +2038,7 @@ export default class PullRequests extends View {
     if (page && rows.length && page.kind !== "diff") page.at = page.selection.reconcile(rows, page.at, rowId);
     const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
     const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
+    const mergeAt = page?.kind === "detail" ? rows.findIndex((item) => item.id === "merge-options") : -1;
     const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
     const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
     const root = v_flex()
@@ -2046,6 +2102,13 @@ export default class PullRequests extends View {
               )
                 .text_color(t.accent)
                 .tooltip("Review order · G then Enter"),
+            ),
+          )
+          .when(mergeAt >= 0, (el) =>
+            el.child(
+              this.button("pr-merge", "Merge…", (cx) => this.pick(page!, mergeAt, cx, "merge-options"), t)
+                .text_color(t.accent)
+                .tooltip("Review merge options"),
             ),
           )
           .when(!!reviewable, (el) =>
@@ -2141,7 +2204,7 @@ export default class PullRequests extends View {
         div()
           .px(12)
           .py(6)
-          .text_color(page.error ? t.ansi1 : t.ansi2)
+          .text_color(page.error ? t.ansi1 : page.warning || page.kind === "diff" ? t.ansi3 : t.ansi2)
           .child((page.error || page.note)!),
       );
     if (page.kind === "link" && !page.loading) {

@@ -28,6 +28,8 @@ function rest(pr: ReturnType<typeof pull>) {
     title: pr.title,
     body: pr.body,
     state: "open",
+    mergeable: true,
+    mergeable_state: "clean",
     head: { ref: pr.headRefName, sha: pr.headRefOid, repo: { full_name: pr.headRepository.nameWithOwner } },
     base: { ref: pr.baseRefName, sha: pr.baseRefOid },
   };
@@ -811,7 +813,14 @@ test("automatic refresh compares both SHAs and limits the lifetime of stack and 
   Date.now = () => now;
   try {
     const { host, panel, tick, calls } = listing();
-    const card = { ...pr, updatedAt: "same", state: "OPEN", isDraft: false };
+    const card = {
+      ...pr,
+      updatedAt: "same",
+      state: "OPEN",
+      isDraft: false,
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+    };
     const setCard = () => {
       host.open = [{ ...card }];
       host.details.set(11, { ...rest(card), draft: false, updated_at: card.updatedAt });
@@ -1052,8 +1061,9 @@ test("a large deleted line reserves both line-number gutters without counting pa
   expect(panel.page.rows[1].newLine).toBeNull();
 });
 
-const foundation = { ...parent, state: "OPEN", headRefOid: "a" };
-const middle = { ...pr, state: "OPEN", baseRefOid: "a", headRefOid: "b" };
+const ready = { mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" };
+const foundation = { ...parent, ...ready, state: "OPEN", headRefOid: "a" };
+const middle = { ...pr, ...ready, state: "OPEN", baseRefOid: "a", headRefOid: "b" };
 const top = { ...child, state: "OPEN", baseRefOid: "b", isDraft: true };
 const stackMembers = [middle, top, foundation];
 
@@ -1307,6 +1317,111 @@ function actionPanel(response: (args: string[]) => object) {
   }
   return { calls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };
 }
+
+test("REST conflict detection is independent of merge restrictions, checks, reviews and draft state", async () => {
+  for (const [mergeable, mergeable_state, label, methods] of [
+    [true, "clean", "Mergeable", "all"],
+    [true, "draft", "Draft", "none"],
+    [false, "dirty", "Conflicts", "none"],
+    [false, "clean", "Conflicts", "none"],
+    [null, "unknown", "Checking", "none"],
+    [true, "behind", "Behind", "queue"],
+    [true, "blocked", "Blocked", "queue"],
+    [true, "unstable", "Check status", "all"],
+    [true, "has_hooks", "Hooks", "all"],
+    [true, "unknown", "No conflicts", "all"],
+  ]) {
+    const api = github.github(async () => result({ ...rest(pr), mergeable, mergeable_state }), repo);
+    const response = await api.pull(11);
+    expect(github.mergeStatus(response)).toMatchObject({ label, methods });
+  }
+  for (const [activity, label] of [
+    [{ statusCheckRollup: [{ status: "IN_PROGRESS" }] }, "Checks pending"],
+    [{ statusCheckRollup: [{ conclusion: "FAILURE" }] }, "Checks failed"],
+    [{ reviewDecision: "CHANGES_REQUESTED" }, "Changes requested"],
+    [{ reviewDecision: "REVIEW_REQUIRED" }, "Review required"],
+  ])
+    expect(github.mergeStatus(middle, activity).label).toBe(label);
+  expect(github.mergeStatus({ ...middle, isDraft: true }).label).toBe("Draft");
+  expect(github.mergeStatus({ ...middle, state: "MERGED" }).label).toBe("Merged");
+  expect(github.mergeStatus({ ...middle, state: "CLOSED" }).label).toBe("Closed");
+});
+
+test("when GitHub resolves mergeability between reads, only activity for the same commits can complete it", async () => {
+  for (const moved of [false, true]) {
+    const { panel } = view({
+      exec: async (_, args) => {
+        if (args[0] === "pr") return result({ ...middle, headRefOid: moved ? "moved" : middle.headRefOid });
+        return result(
+          args[3].includes("/comments?") ? [] : { ...rest(middle), mergeable: null, mergeable_state: "unknown" },
+        );
+      },
+    });
+    const { cx, done } = tasks();
+    panel.review = new review.Review(store(), "s", repo);
+    panel.open(11, cx);
+    await done();
+    expect(panel.page.pr.mergeable).toBe(moved ? "UNKNOWN" : "MERGEABLE");
+    const title = moved ? "Refresh merge status" : "Merge pull request…";
+    expect(panel.rows(panel.page).some((row) => row.title === title)).toBeTrue();
+  }
+});
+
+test("Overview updates a clean REST badge when newer activity reports a blocker on the same revision", async () => {
+  const { panel } = view({
+    exec: async (_, args) => {
+      if (args[0] === "pr") return result({ ...middle, mergeStateStatus: "BLOCKED" });
+      return result(args[3].includes("/comments?") ? [] : rest(middle));
+    },
+  });
+  const { cx, done } = tasks();
+  panel.review = new review.Review(store(), "s", repo);
+  panel.open(11, cx);
+  await done();
+  expect(panel.page.pr.mergeStateStatus).toBe("BLOCKED");
+  expect(panel.rows(panel.page).find((row) => row.id === "merge-options").tag).toBe("Queue only");
+});
+
+test("blocked rules leave a queue route while conflicts and unknown lower layers prevent merging", () => {
+  const { panel, pick, calls } = actionPanel(() => {
+    throw Error("unexpected request");
+  });
+  Object.assign(panel.page, { kind: "detail", pr: liveTip });
+  for (const mergeable of ["UNKNOWN", "CONFLICTING"]) {
+    panel.pulls = [{ ...baseLayer, mergeable }, liveTip];
+    expect(panel.rows(panel.page).some((row) => row.title === "Review #10")).toBeTrue();
+    expect(panel.rows(panel.page).some((row) => row.id === "merge-options")).toBeFalse();
+  }
+  panel.pulls = [{ ...baseLayer, mergeStateStatus: "BLOCKED" }, liveTip];
+  pick("Merge pull request…");
+  expect(
+    panel
+      .rows(panel.page)
+      .filter((row) => row.action)
+      .map((row) => row.title),
+  ).toEqual(["Cancel", "Add to merge queue…"]);
+  expect(calls).toHaveLength(0);
+});
+
+test("a changed merge status invalidates an otherwise identical confirmation before the PUT", async () => {
+  for (const change of [
+    { mergeable: false },
+    { mergeable: null },
+    { mergeable_state: "blocked" },
+    { mergeable_state: "unstable" },
+  ]) {
+    const { panel, pick, calls, done, refreshed } = actionPanel(() => ({ ...rest(middle), ...change }));
+    Object.assign(panel.page, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    pick("Squash and merge…");
+    pick("Merge #11");
+    await done();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].includes("PUT")).toBeFalse();
+    expect(panel.page.error).toContain("#11");
+    expect(refreshed()).toBeUndefined();
+  }
+});
 
 test("Overview requires method and confirmation, pins the head and preserves drafts on merge", async () => {
   const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) =>
