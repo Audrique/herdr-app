@@ -250,6 +250,13 @@ input still work.
 
 ### Finding shortcuts
 
+The bottom bar shows a few shortcuts for the current view and mode.
+In **Changes**, for example, it shows how to switch tabs when the tabs
+are selected and how to open a diff when a file is selected. Spaces and
+Agents also show actions below the focused list. In Visual Line, that
+strip shows how to skip or restore the current row. Resize replaces the
+list shortcuts with resize controls. Terminal TYPE leaves hints off.
+
 Press **?** in the main Whistle view or click **? Shortcuts** in the
 bottom bar. The guide puts the active view or selection first, then
 groups movement, menus and other shortcuts by where they work. In a PR
@@ -257,8 +264,8 @@ diff it shows file navigation, hunk jumps for multi-hunk files, and
 different actions for a code line and a discussion thread. In a stack
 preview, the guide explains how to review the proposed layers. In Overview,
 it shows the merge shortcut when available. The list includes your Whistle
-mappings and Desktop key bindings. The Space and PR hints and the PR
-toolbar also follow your Whistle mappings. Compare the
+mappings and Desktop key bindings. The mode hints and PR toolbar also
+follow your Whistle mappings. Compare the
 [guide for a diff](images/prs/hunk-guide.png) with the
 [guide for an expanded Space](images/whistle/space-guide.png).
 
@@ -267,6 +274,9 @@ and **gg** to return to the first. Press **/** or **i** to search
 by shortcut, action or view. **Esc** returns to the same selection. You
 can also press **?** again outside the filter. In TYPE, **?** is literal.
 A personal binding or `null` for `?` in `whistle.json` takes precedence.
+
+The default picker key is **:** in both the main layout and the fallback
+Whistle profile (previously **/** in the fallback). Personal mappings win.
 
 ### Change client shortcuts
 

@@ -845,9 +845,13 @@ test("long Changes lists page by file height and preserve file identity below th
   expect(page.at).toBe(2);
   panel.navigate("left", cx);
   expect(rows[page.at].tabs).toBeTruthy();
+  expect(panel.viewContext(page, rows).row).toBe("tabs");
   panel.navigate("page-down", cx);
   expect(rows[page.at].file).toBe(files[5]);
+  expect(panel.viewContext(page, rows)).toEqual({ page: "files", lines: 0, row: "file" });
+  expect(panel.viewContext({ ...page, onBack: true }, rows).row).toBe("back");
   panel.navigate("last", cx);
+  expect(panel.viewContext(page, rows).row).not.toBe("file");
   panel.navigate("up", cx);
   expect(rows[page.at].file).toBe(files.at(-1));
   const last = files.at(-1);

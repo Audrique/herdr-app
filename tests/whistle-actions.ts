@@ -483,6 +483,7 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
       : [],
   );
   assert.deepEqual(runs("panel", review, { layout }), []);
+  assert.deepEqual(runs(child, ["/", "\\"], { layout }), []);
   if (child === "prs") {
     const selecting = { layout, prView: { page: "list", lines: 0, pulls: 2 } };
     assert.deepEqual(
@@ -904,6 +905,9 @@ for (const field of ["agents", "spaces", "tabs", "main", "utilities"]) {
   assert.deepEqual(runs(field, ":"), [{ run: "mod.open:picker", args: {} }]);
   assert.deepEqual(runs(field, ["/", "\\", ",", "+", "-", "b", "L", "ctrl-n"]), []);
 }
+// The fallback profile uses the same picker key as the managed layout.
+assert.deepEqual(runs("main", ["/", "\\"], { sticky: false }), []);
+assert.deepEqual(runs("main", ":", { sticky: false }), [{ run: "mod.open:picker", args: {} }]);
 assert.deepEqual(runs("main", "0"), []);
 for (const field of ["spaces", "agents", "tabs", "utilities"]) {
   assert.deepEqual(runs(field, ["ctrl-u", "ctrl-d"]), []);

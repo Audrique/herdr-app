@@ -77,7 +77,9 @@ for name in ("native-type", "native-whistle"):
 
 for name, color in [("spaces-whistle", whistle_color), ("spaces-resize", resize_color)]:
     spaces = pixels(name)
-    assert any(spaces(x, y) == color for x in range(left[0]) for y in range(50, height - 23)), name
+    # The new mode strip below Spaces must not satisfy the row outline check.
+    assert any(spaces(x, y) == color for x in range(left[0]) for y in range(50, 380)), name
+    assert spaces(100, 750) != color, "Agents must not have a second strip"
     assert not any(spaces(x, y) in (type_color, whistle_color, resize_color) for x in range(right[0], right[2] + 1)
                    for y in (right[1], right[-1])), "pane outline must leave Panes"
 

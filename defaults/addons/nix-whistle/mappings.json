@@ -16,7 +16,7 @@
     "cancel": ["escape", "ctrl-["]
   },
   "map": {
-    "/": ["Go to tab or space", "mod.open:picker"],
+    ":": ["Go to tab or space", "mod.open:picker"],
     "f": ["Find in the terminal", "terminal.search", null, "type"],
     "ctrl-u": ["Scroll up half a page", "terminal.scroll", { "pages": -0.5 }],
     "ctrl-d": ["Scroll down half a page", "terminal.scroll", { "pages": 0.5 }],
