@@ -269,6 +269,56 @@ for (const sort of ["priority", "grouped"])
   });
 
 for (const sort of ["priority", "grouped"])
+  test(`${sort}: pinned and regular captions omit default Pi titles but retain distinguishing text`, () => {
+    const program = { name: "Pi", key: "pi", agent: true, icon: "pi.svg" };
+    const list = ["π - cleanupthings", "pi - cleanupthings", "cleanupthings", "π - Fix tabs", "Pi"].map((title, i) => ({
+      address: `t${i}`,
+      tab: `tab${i}`,
+      pane: `p${i}`,
+      space: "s",
+      space_name: "cleanupthings",
+      status: "working",
+      pinned: i === 0,
+      seq: i,
+      program,
+      title,
+    }));
+    const { agents } = harness([], {
+      agents: () => list,
+      terminals: () =>
+        list.map((a) => ({
+          ...a,
+          state: "live",
+          labels: a.address === "t2" ? { "herdr.agent_name": "Reviewer" } : {},
+        })),
+      panes: () => list.map((a) => ({ ...a, terminal: a.address })),
+      focused: () => null,
+      spaces: () => [
+        { tabs: list.map((a) => ({ id: a.tab, named: true, name: a.address === "t4" ? "Tests" : "Pi" })) },
+      ],
+      layout: () => ({ id: "sidebar", size: { px: 268 } }),
+      shared: () => sort,
+      theme: () => ({}),
+      setAgentOrder() {},
+      div: element,
+      v_flex: element,
+      h_flex: element,
+      svg: element,
+      image: element,
+    });
+    const text = textOf(agents.render({}).node);
+    expect(text).not.toContain("π - cleanupthings");
+    expect(text).not.toContain("pi - cleanupthings");
+    for (const caption of ["cleanupthings", "t0", "t1", "Reviewer", "Fix tabs", "Tests"])
+      expect(text).toContain(caption);
+    list.splice(1, 1);
+    const solo = textOf(agents.render({}).node);
+    expect(solo).not.toContain("t0");
+    expect(solo).not.toContain("· Pi");
+    expect(solo).not.toContain("· cleanupthings");
+  });
+
+for (const sort of ["priority", "grouped"])
   for (const named of [false, true])
     test(`${sort}: agents sharing a ${named ? "named" : "numbered"} tab keep their own titles`, () => {
       const program = { name: "Claude", key: "claude", agent: true };
