@@ -5,15 +5,15 @@
 import type { AsyncContext, Color } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
-import { selectedRows } from "./visual-lines.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, machines, notify } from "herdr";
 
 // Match AppWindow::ask_close's session scope. Keep the native check at
 // dispatch time and Recently Closed eligibility for each reviewed session.
 function reviewSessions(ids: string[]) {
-  if (!ids.length) return;
+  if (!ids.length || new Set(ids).size !== ids.length) return;
   const live = new Map(spaces().map((s) => [s.id, s]));
   const ready = new Set(
     machines()
@@ -22,7 +22,7 @@ function reviewSessions(ids: string[]) {
   );
   const all = panes();
   const commands = [];
-  const lines = [];
+  const rows = [];
   let total = 0;
   for (const id of ids) {
     const space = live.get(id);
@@ -33,13 +33,10 @@ function reviewSessions(ids: string[]) {
     const terminals = affected.filter(([, , address]) => address !== null).length;
     const detail = `${space.name} · tabs: ${tabs.size}\nPanes: ${affected.length} · Terminals to end: ${terminals}`;
     commands.push({ id, confirmed: ["space.close", id, id, detail, affected] });
-    lines.push(
-      `${JSON.stringify(space.name)} (${id}) · ${tabs.size} tab${tabs.size === 1 ? "" : "s"} · ${affected.length} pane${affected.length === 1 ? "" : "s"} · ${terminals} terminal${terminals === 1 ? "" : "s"}`,
-    );
+    rows.push({ id, name: space.name, machine: space.machine, tabs: tabs.size, panes: affected.length, terminals });
     total += terminals;
   }
-  const detail = `Terminals to end: ${total}. Saved Spaces and files stay in place.\n\n${lines.join("\n")}`;
-  return { commands, detail };
+  return { commands, rows, total };
 }
 
 const changed = "A session changed or is unavailable. Select the sessions again.";
@@ -48,6 +45,8 @@ export default class Confirm extends View {
   declare keys: DialogKeys;
   declare ids?: string[];
   declare review?: ReturnType<typeof reviewSessions>;
+  declare scroll?: ScrollHandle;
+  at = 0;
   declare submitted?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
@@ -55,6 +54,7 @@ export default class Confirm extends View {
     if (selection) {
       this.ids = selectedRows(selection);
       this.review = reviewSessions(this.ids);
+      if (this.review) this.scroll = ScrollHandle.new();
     }
     this.keys = new DialogKeys(cx, selection && !this.review ? "no" : "yes");
   }
@@ -72,6 +72,70 @@ export default class Confirm extends View {
       return;
     }
     run(p.command.name, p.command.args ?? {});
+  }
+
+  sessionTable(review: NonNullable<typeof this.review>) {
+    const t = theme();
+    const { rows, total } = review;
+    const column = (value: string | number, width: number) =>
+      div().w(width).flex_none().text_center().child(String(value));
+    const name = (label: string) => div().flex_1().min_w(0).truncate().child(label);
+    const row = () => h_flex().h(26).px(8).items_center().flex_none();
+    const active = rows[this.at];
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .text_size(12)
+      .text_color(t.foreground)
+      .child(
+        div()
+          .flex_none()
+          .child(`${total} terminal${total === 1 ? "" : "s"} will end. Saved Spaces and files stay in place.`),
+      )
+      .child(
+        row()
+          .text_color(t.muted)
+          .child(name("Session"))
+          .child(column("Tabs", 45))
+          .child(column("Panes", 50))
+          .child(column("Terminals", 74)),
+      )
+      .child(
+        v_flex()
+          .id("session-review")
+          .flex_1()
+          .min_h(0)
+          .overflow_y_scrollbar()
+          .mode("hover")
+          .track_scroll(this.scroll!)
+          .children(
+            rows.map((item, index) =>
+              row()
+                .id(`review-${item.id}`)
+                .rounded(5)
+                .when(index === this.at, (el) => el.bg(VISUAL_BACKGROUND))
+                .tooltip(`${item.name} · ${item.id}`)
+                .child(name(JSON.stringify(item.name).slice(1, -1)))
+                .child(column(item.tabs, 45))
+                .child(column(item.panes, 50))
+                .child(column(item.terminals, 74)),
+            ),
+          ),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(8)
+          .pt(4)
+          .text_size(11)
+          .text_color(t.muted)
+          .child(
+            div()
+              .text_color(VISUAL_ACCENT)
+              .child(`${this.at + 1} / ${rows.length}`),
+          )
+          .child(name(`${active.machine || "This computer"} · ${active.id}`)),
+      );
   }
 
   render() {
@@ -98,6 +162,14 @@ export default class Confirm extends View {
     const body = this.keys
       .popup(v_flex().id("confirm"), {
         rows: [canConfirm ? ["no", "yes"] : ["no"]],
+        scroll: this.review
+          ? (key, cx) => {
+              const delta = { up: -1, down: 1, pageup: -5, pagedown: 5 }[key];
+              this.at = Math.max(0, Math.min(this.review!.rows.length - 1, this.at + delta));
+              this.scroll!.scroll_to_item(this.at);
+              cx.notify();
+            }
+          : undefined,
         activate: (field) => (field === "yes" ? this.yes() : cancel()),
         cancel,
       })
@@ -125,12 +197,14 @@ export default class Confirm extends View {
           ),
       )
       .child(
-        div()
-          .flex_1()
-          .min_h(0)
-          .overflow_y_scrollbar()
-          .text_color(t.muted)
-          .child(this.ids ? (this.review?.detail ?? changed) : (p.detail ?? "")),
+        this.review
+          ? this.sessionTable(this.review)
+          : div()
+              .flex_1()
+              .min_h(0)
+              .overflow_y_scrollbar()
+              .text_color(t.muted)
+              .child(this.ids ? changed : (p.detail ?? "")),
       )
       .child(
         h_flex()
@@ -150,6 +224,7 @@ export default class Confirm extends View {
             ),
           ),
       );
-    return this.keys.frame(body, { fill: true, label: "h/l  Move · Enter  Select · Esc  Cancel" });
+    const label = `${this.review ? "j/k  Review · " : ""}h/l  Move · Enter  Select · Esc  Cancel`;
+    return this.keys.frame(body, { fill: true, label });
   }
 }

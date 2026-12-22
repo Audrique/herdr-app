@@ -105,6 +105,45 @@ test_first_session() {
     --tabs '[{"panes":[[],["/no-such-desktop-test-program"]]},{"panes":[[]]}]' 2>&1 || true)
   [[ $failure == *'Session started'*'tab 1, pane 2'* ]]
   app ls | jq -e 'any(.spaces[]; .name == "Partial" and (.tabs | map(.terminals | length)) == [1])' >/dev/null
+
+  # Review a batch that exceeds the popup viewport. The session in Sample
+  # stays open even when G reaches the end of the expanded Other group.
+  app check "$HERDR_APP_HOME/mods/confirm"
+  app check "$HERDR_APP_HOME/mods/sheet-side"
+  local name
+  for name in Search Reports Metrics Sidebar History Billing Profiles Calendar Accounts Parser Toolbar Docs; do
+    action space.new --name "$name" --folder "$HOME" --project "$HOME" --argv "$(argv "$name" 'Release review')" >/dev/null
+  done
+  await test -f "$HOME/Docs.input"
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [12,1,0]'
+  key s g g
+  await shared_state ".\"nix-whistle.project\" == \"$HOME\""
+  key v shift+g
+  await shared_state '.whistle.visual | .cursor == 11 and (.rows | length) == 12'
+  shot saved-visual
+  key x
+  opened confirm
+  # Check the violet review cursor in the first and last drawn row.
+  # shellcheck disable=SC2329
+  batch_cursor() {
+    shot "$1"
+    magick "$evidence/$1.png" -crop "60x12+530+$2" -depth 8 -format '%c' histogram:info: |
+      grep -i '#494d64' >/dev/null
+  }
+  await batch_cursor batch-review 334
+  key j k Next Next Next
+  await batch_cursor batch-last 443
+  key h Return
+  closed
+  shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [12,1,0]'
+  key v shift+g x
+  opened confirm
+  key Return
+  closed
+  await shared_state '."nix-whistle.space-groups" | map(.sessions | length) == [0,1,0]'
+  app ls | jq -e '[.spaces[].name] == ["Partial"]' >/dev/null
+  jq -e 'map(.name) == ["Other", "Sample"]' "$HERDR_APP_HOME/spaces.json" >/dev/null
+  [[ ! -s $HOME/Docs.input ]]
 }
 
 prepare_spaces() {

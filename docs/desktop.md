@@ -348,7 +348,11 @@ the selected count. Headers and folded sessions are excluded. Your active
 terminal stays in place.
 
 Press **x** to review the selected sessions and the terminals that will end.
-**Enter** confirms the close. **Esc** cancels the selection or the dialog.
+In a batch review, use **j/k** or **Page Up/Down** to inspect the tabs,
+panes and terminal counts. The machine and session ID below the list
+identify the highlighted row, even when names repeat. **h/l** choose
+Cancel or Close sessions. **Enter** confirms the selected action.
+**Esc** cancels the selection or the dialog.
 If the session list changes during selection, start a new range. Saved Space
 entries, worktrees and files stay in place.
 

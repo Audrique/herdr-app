@@ -235,7 +235,9 @@ those files or the generated guide. The app rewrites them on start.
 - In Spaces, v or Shift+V starts Visual Line. Use `j/k` or `gg` / `G` to
   extend the selection without changing the active terminal. From an
   expanded header, selection stays in that Space. Press Space to skip or
-  restore a session. `x` reviews all selected sessions together. Esc cancels.
+  restore a session. `x` reviews all selected sessions together. Scroll a
+  batch with `j/k` or Page Up/Down. `h/l` moves between Cancel and Close
+  sessions, Enter activates the selected button and Esc cancels.
 - In `main`, Whistle can outline a utility without changing the terminal
   supplying its folder. Utilities are not model panes: don't use `pane.focus`
   with a utility ID. Enter navigates inside, Esc steps out, `p` returns to
