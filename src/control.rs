@@ -17,10 +17,7 @@ fn reply_timeout(cmd: &Value) -> Duration {
         return Duration::from_secs(30);
     }
     if let Some(name) = cmd.get("do").and_then(Value::as_str) {
-        let name = crate::keys::current(name);
-        let action = name
-            .split_once(':')
-            .map_or(name.as_str(), |(action, _)| action);
+        let action = crate::commands::action_name(name);
         if matches!(
             action,
             "space.new" | "tab.new" | "pane.split" | "terminal.open"
@@ -237,6 +234,25 @@ fn fail(message: &str) -> i32 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shorthand_launches_get_the_full_reply_budget() {
+        for action in [
+            "space.new:project:one",
+            "tab.new",
+            "pane.split:right",
+            "terminal.open",
+        ] {
+            assert_eq!(
+                super::reply_timeout(&serde_json::json!({"do":action})),
+                std::time::Duration::from_secs(45)
+            );
+        }
+        assert_eq!(
+            super::reply_timeout(&serde_json::json!({"do":"space.close:name"})),
+            std::time::Duration::from_secs(5)
+        );
+    }
 
     #[test]
     fn flag_values_that_parse_as_json_are_json() {

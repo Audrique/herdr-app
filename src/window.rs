@@ -4659,8 +4659,7 @@ impl AppWindow {
             return;
         }
         // Close the dialog holding the keyboard, not the terminal behind it.
-        let current = crate::keys::current(name);
-        let implicit_close = match current.as_str() {
+        let implicit_close = match name {
             "tab.close" => Self::arg(&args, "id").is_none(),
             "pane.close" => Self::arg(&args, "pane").is_none(),
             _ => false,
@@ -4680,7 +4679,7 @@ impl AppWindow {
             // Native shortcuts bypass Whistle's raw-key handler. As with h/j/k/l,
             // a stationary pointer must not override the next keyboard action.
             if mods::whistle_normal()
-                && matches!(current.split_once('.'), Some(("pane" | "tab" | "space", _)))
+                && matches!(name.split_once('.'), Some(("pane" | "tab" | "space", _)))
             {
                 self.whistle_pane_hover = None;
                 for key in ["nix-whistle.space-hover", "nix-whistle.tab-hover"] {
@@ -4763,45 +4762,25 @@ impl AppWindow {
     fn run_command(
         &mut self,
         name: &str,
-        mut args: Value,
+        args: Value,
         person: bool,
         reply: &mut Option<std::sync::mpsc::Sender<Value>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Value {
-        // A mod someone edited under 0.1.0 still says project.* / context.*.
-        let current = crate::keys::current(name);
-        let name = current.as_str();
-        // `name:value`, as in keys.json.
-        if let Some((n, v)) = name.split_once(':')
-            && let Some(c) = crate::commands::find(n)
-        {
-            if let Err(error) = crate::commands::validate_args(c, &args) {
-                return json!({ "error": error });
-            }
-            if c.args.is_empty() {
-                return json!({ "error": format!("{n}: unexpected shorthand argument; valid arguments: none") });
-            }
-            let mut short = crate::commands::shorthand(c, v);
-            if let (Some(s), Some(extra)) = (short.as_object_mut(), args.as_object()) {
-                s.extend(extra.clone());
-            }
-            args = short;
-            return self.run_command(n, args, person, reply, window, cx);
-        }
-        let Some(command) = crate::commands::find(name) else {
-            // `<mod>.<command>` goes to that mod's nextCommand().
-            if let Some((m, c)) = name.split_once('.')
-                && mods::send_command(m, c)
-            {
+        use crate::commands::{self, Invocation};
+        let (command, mut args) = match commands::invocation(name, args) {
+            Ok(Invocation::Desktop(command, args)) => (command, args),
+            Ok(Invocation::Mod(module, method)) if mods::send_command(module, method) => {
                 return json!({ "ok": true });
             }
-            tracing::warn!("unknown command {name:?}");
-            return json!({ "error": format!("unknown command {name:?}: see `herdr-app commands`; a mod's are <mod>.<command> and need the mod loaded") });
+            Ok(Invocation::Mod(..)) => {
+                tracing::warn!("unknown command {name:?}");
+                return json!({ "error": commands::unknown(name) });
+            }
+            Err(error) => return json!({ "error": error }),
         };
-        if let Err(error) = crate::commands::validate_args(command, &args) {
-            return json!({ "error": error });
-        }
+        let name = command.name;
         // pane.go from a mod block starts at the block, not at the terminal block focused before it.
         if terminal_block(self.shown_chrome(), self.focused_pane.as_deref()).is_some()
             && needs_model_pane(name, &args)

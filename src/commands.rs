@@ -380,6 +380,51 @@ pub fn find(name: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.name == name)
 }
 
+pub(crate) fn action_name(action: &str) -> &str {
+    action.split_once(':').map_or(action, |(name, _)| name)
+}
+
+pub(crate) enum Invocation<'a> {
+    Desktop(&'static Command, Value),
+    Mod(&'a str, &'a str),
+}
+
+/// Expand key shorthand once, before the window resolves the live target.
+/// Mod commands keep their complete payload for nextCommand().
+pub(crate) fn invocation(action: &str, mut args: Value) -> Result<Invocation<'_>, String> {
+    let name = action_name(action);
+    let Some(command) = find(name) else {
+        return action
+            .split_once('.')
+            .map(|(module, method)| Invocation::Mod(module, method))
+            .ok_or_else(|| unknown(action));
+    };
+    if let Some((_, payload)) = action.split_once(':') {
+        let Value::Object(expanded) = shorthand(command, payload) else {
+            return Err(format!(
+                "{name}: unexpected shorthand argument; valid arguments: none"
+            ));
+        };
+        match &mut args {
+            Value::Null => args = Value::Object(expanded),
+            Value::Object(extra) => {
+                for (key, value) in expanded {
+                    extra.entry(key).or_insert(value);
+                }
+            }
+            _ => {}
+        }
+    }
+    validate_args(command, &args)?;
+    Ok(Invocation::Desktop(command, args))
+}
+
+pub(crate) fn unknown(action: &str) -> String {
+    format!(
+        "unknown command {action:?}: see `herdr-app commands`; a mod's are <mod>.<command> and need the mod loaded"
+    )
+}
+
 /// A key's `name:value` shorthand: the value fills the first argument (a
 /// number fills `index` when there is one).
 pub fn shorthand(c: &Command, value: &str) -> Value {
@@ -397,10 +442,12 @@ pub fn shorthand(c: &Command, value: &str) -> Value {
 /// Reject misspelled arguments before a command can use its current-target default.
 /// Null is the argument-free form used by keys and mods.
 pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
-    let valid = if c.args.is_empty() {
-        "none".into()
-    } else {
-        c.args.iter().map(|a| a.name).collect::<Vec<_>>().join(", ")
+    let valid = || {
+        if c.args.is_empty() {
+            "none".into()
+        } else {
+            c.args.iter().map(|a| a.name).collect::<Vec<_>>().join(", ")
+        }
     };
     match args {
         Value::Null => Ok(()),
@@ -412,9 +459,10 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
                 .collect();
             if !unknown.is_empty() {
                 return Err(format!(
-                    "{}: unknown argument(s): {}; valid arguments: {valid}",
+                    "{}: unknown argument(s): {}; valid arguments: {}",
                     c.name,
-                    unknown.join(", ")
+                    unknown.join(", "),
+                    valid()
                 ));
             }
             for (key, value) in args {
@@ -433,8 +481,9 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
             Ok(())
         }
         _ => Err(format!(
-            "{}: arguments must be an object; valid arguments: {valid}",
-            c.name
+            "{}: arguments must be an object; valid arguments: {}",
+            c.name,
+            valid()
         )),
     }
 }
@@ -472,6 +521,33 @@ pub fn listing() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_input_preserves_literal_payloads_and_validates_explicit_overrides() {
+        let Invocation::Desktop(spec, args) =
+            invocation("tab.select:2", json!({"index": 4})).unwrap()
+        else {
+            panic!("native command");
+        };
+        assert_eq!(spec.name, "tab.select");
+        assert_eq!(args, json!({"index": 4}));
+        let Invocation::Desktop(_, args) = invocation("space.new:work:db", Value::Null).unwrap()
+        else {
+            panic!("native command");
+        };
+        assert_eq!(args, json!({"name":"work:db"}));
+        assert!(invocation("space.close:old", json!({"id": 0})).is_err());
+        assert!(invocation("space.close:old", json!(false)).is_err());
+        assert!(invocation("space.close:old", json!({"typo": 0})).is_err());
+        assert!(invocation("app.help:unknown", Value::Null).is_err());
+        assert!(matches!(
+            invocation("nix-whistle.mode:whistle", Value::Null),
+            Ok(Invocation::Mod("nix-whistle", "mode:whistle"))
+        ));
+        assert!(
+            matches!(invocation("mod.open:start", Value::Null), Ok(Invocation::Desktop(command, _)) if command.name == "mod.open")
+        );
+    }
 
     #[test]
     fn retired_desktop_actions_are_absent_from_the_command_catalog() {

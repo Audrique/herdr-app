@@ -88,7 +88,7 @@ impl CommandBinding {
             .get("command")
             .and_then(Value::as_str)
             .ok_or("key binding command must be a string")?;
-        let name = current(name);
+        let name = saved_action(name);
         let command = crate::commands::find(&name)
             .ok_or_else(|| format!("unknown key binding command {name:?}"))?;
         let args = self.value.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -115,7 +115,7 @@ pub fn listing() -> Listing {
         .read()
         .unwrap()
         .clone()
-        .unwrap_or_else(|| describe(defaults()))
+        .unwrap_or_else(|| describe(installed(defaults())))
 }
 
 fn describe(sections: Sections) -> Listing {
@@ -123,12 +123,7 @@ fn describe(sections: Sections) -> Listing {
     for (s, keys) in sections {
         for (k, a) in keys {
             match a {
-                Binding::String(a) => {
-                    let a = current(&a);
-                    if !gone_mod(&a) {
-                        out.push((s.clone(), k, a));
-                    }
-                }
+                Binding::String(a) => out.push((s.clone(), k, a)),
                 Binding::Object(a) => {
                     out.push((s.clone(), k, serde_json::Value::Object(a).to_string()))
                 }
@@ -222,14 +217,13 @@ fn tab(section: &str) -> Result<KeyBindingContextPredicate, String> {
     }
 }
 
-/// 0.1.0's words in a keys.json from then (installed once, so still theirs):
-/// projects became spaces, contexts tabs, the start popup the new tab.
-pub(crate) fn current(action: &str) -> String {
+// Limit saved shortcut migrations to keys.json. A live mod named `start`
+// must still be addressable by the regular command dispatcher.
+fn saved_action(action: &str) -> String {
     if action == "mod.open:start" {
         return "tab.new".into();
     }
-    let command =
-        |a: &str| crate::commands::find(a.split_once(':').map_or(a, |(n, _)| n)).is_some();
+    let command = |a: &str| crate::commands::find(crate::commands::action_name(a)).is_some();
     for (old, new) in [("project.", "space."), ("context.", "tab.")] {
         if let Some(rest) = action.strip_prefix(old) {
             let renamed = format!("{new}{rest}");
@@ -244,7 +238,7 @@ pub(crate) fn current(action: &str) -> String {
 
 /// A mod's command whose mod is gone (0.1.x's `ribbon.next`): bound to nothing.
 fn gone_mod(action: &str) -> bool {
-    let name = action.split_once(':').map_or(action, |(n, _)| n);
+    let name = crate::commands::action_name(action);
     crate::commands::find(name).is_none()
         && name.split_once('.').is_some_and(|(m, _)| {
             !m.starts_with("frame-") && !crate::mods::mods_dir().join(m).is_dir()
@@ -252,7 +246,7 @@ fn gone_mod(action: &str) -> bool {
 }
 
 fn valid_action(action: &str) -> bool {
-    let name = action.split_once(':').map_or(action, |(n, _)| n);
+    let name = crate::commands::action_name(action);
     crate::commands::find(name).is_some()
         || action == "terminal"
         || action.starts_with("send:")
@@ -287,7 +281,7 @@ pub fn load(
     let client =
         client::Client::parse(client_text, os).map_err(|error| format!("{file}: {error}"))?;
     let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
-    let sections = client.apply(sections, whistle, os);
+    let sections = installed(client.apply(sections, whistle, os));
     let loaded = bindings(&sections, cx)?;
     let dialog = dialog::Dialog::compile(&client.dialog, os, client.widgets.get("input"))
         .map_err(|error| format!("{file}: {error}"))?;
@@ -339,7 +333,31 @@ fn with_whistle_defaults(sections: Sections) -> Sections {
 // Parse an explicit file independently of optional mods in the installed home.
 #[cfg(test)]
 pub fn parse(text: &str, cx: &App) -> Result<Vec<KeyBinding>, String> {
-    bindings(&serde_json::from_str(text).map_err(|e| e.to_string())?, cx)
+    bindings(
+        &installed(serde_json::from_str(text).map_err(|e| e.to_string())?),
+        cx,
+    )
+}
+
+fn installed(mut sections: Sections) -> Sections {
+    for keys in sections.values_mut() {
+        keys.retain(|_, binding| match binding {
+            Binding::Object(_) => true,
+            Binding::String(action) => {
+                *action = saved_action(action);
+                !gone_mod(action)
+            }
+        });
+    }
+    sections
+}
+
+fn shell_action(action: &str) -> Box<dyn gpui::Action> {
+    #[cfg(target_os = "macos")]
+    if let Some(native) = crate::macos::action(action) {
+        return native;
+    }
+    Box::new(ShellAction::new(action.to_owned()))
 }
 
 fn bindings(sections: &Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
@@ -354,36 +372,21 @@ fn bindings(sections: &Sections, cx: &App) -> Result<Vec<KeyBinding>, String> {
             }
         };
         for (keys, action) in keys {
-            let string = match action {
-                Binding::String(action) => Some(current(action)),
-                Binding::Object(_) => None,
-            };
-            if let Some(action) = &string {
-                if gone_mod(action) {
-                    continue;
+            let action: Box<dyn gpui::Action> = match action {
+                Binding::Object(value) => Box::new(CommandBinding {
+                    value: value.clone(),
+                }),
+                Binding::String(action) if action == "terminal" => {
+                    if section == "global" {
+                        continue;
+                    }
+                    Box::new(NoAction)
                 }
-                if !valid_action(action) {
+                Binding::String(action) if valid_action(action) => shell_action(action),
+                Binding::String(action) => {
                     problems.push(format!("{section}.{keys}: unknown action {action:?}"));
                     continue;
                 }
-            }
-            let action: Box<dyn gpui::Action> = if let Binding::Object(value) = action {
-                Box::new(CommandBinding {
-                    value: value.clone(),
-                })
-            } else if string.as_deref() == Some("terminal") {
-                // Off where this section applies; globally, simply not bound.
-                if section == "global" {
-                    continue;
-                }
-                Box::new(NoAction)
-            } else {
-                let action = string.as_ref().expect("string binding");
-                #[cfg(target_os = "macos")]
-                let native = crate::macos::action(action);
-                #[cfg(not(target_os = "macos"))]
-                let native: Option<Box<dyn gpui::Action>> = None;
-                native.unwrap_or_else(|| Box::new(ShellAction::new(action.clone())))
             };
             let binding = KeyBinding::load_with_dummy_mapper(
                 keys,
@@ -509,10 +512,10 @@ mod tests {
 
     #[test]
     fn keys_from_0_1_0_mean_the_same_now() {
-        assert_eq!(super::current("project.select:2"), "space.select:2");
-        assert_eq!(super::current("context.new"), "tab.new");
-        assert_eq!(super::current("mod.open:start"), "tab.new");
-        assert_eq!(super::current("pane.zoom"), "pane.zoom");
+        assert_eq!(super::saved_action("project.select:2"), "space.select:2");
+        assert_eq!(super::saved_action("context.new"), "tab.new");
+        assert_eq!(super::saved_action("mod.open:start"), "tab.new");
+        assert_eq!(super::saved_action("pane.zoom"), "pane.zoom");
     }
 
     #[cfg(target_os = "macos")]
@@ -527,11 +530,9 @@ mod tests {
                 unshifted_key: Some(base.into()),
                 ..Keystroke::parse_with_os(&format!("cmd-{shifted}"), OperatingSystem::Mac).unwrap()
             };
-            assert!(
-                bindings
-                    .iter()
-                    .any(|binding| binding.match_keystrokes(&[event.clone()]) == Some(false))
-            );
+            assert!(bindings.iter().any(|binding| {
+                binding.match_keystrokes(std::slice::from_ref(&event)) == Some(false)
+            }));
         }
         // Layout-derived aliases, not a US punctuation lookup table.
         for (base, shifted) in [("=", "+"), ("-", "_"), ("ö", "Ö"), ("č", "Č"), ("7", "/")] {
@@ -630,9 +631,9 @@ mod tests {
             .read(|cx| super::parse(r#"{"global":{"ctrl-?":"app.help"}}"#, cx))
             .unwrap();
         assert!(
-            bindings
-                .iter()
-                .any(|binding| binding.match_keystrokes(&[event.clone()]) == Some(false))
+            bindings.iter().any(
+                |binding| binding.match_keystrokes(std::slice::from_ref(&event)) == Some(false)
+            )
         );
     }
 
