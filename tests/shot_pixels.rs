@@ -1,8 +1,8 @@
 //! Real GPU readback, not a mocked image. Linux CI uses Vulkan software rendering.
 use gpui::{prelude::*, *};
 
-#[path = "../src/terminal/render/sprites.rs"]
-mod sprites;
+#[path = "../src/terminal/graphics/mod.rs"]
+mod graphics;
 
 struct Scene;
 impl Render for Scene {
@@ -57,7 +57,7 @@ impl Render for Scene {
                     |_, _, window, _| {
                         for (x, width) in [(110., 9.), (119., 9.5)] {
                             for row in 0..2 {
-                                sprites::paint(
+                                graphics::paint(
                                     "⡇",
                                     Bounds::new(
                                         point(px(x), px(4. + row as f32 * 24.)),
@@ -76,7 +76,7 @@ impl Render for Scene {
 }
 
 fn check(window: &mut Window, cx: &mut App) {
-    assert!(sprites::is_sprite("⡇"));
+    assert!(graphics::is_sprite("⡇"));
     let _ = window.draw(cx);
     let image = window.render_to_image().expect("real GPU screenshot");
     let scale = window.scale_factor();

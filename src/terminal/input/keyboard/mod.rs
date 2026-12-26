@@ -1,4 +1,5 @@
-pub(in crate::terminal) mod win32;
+mod win32;
+use crate::terminal::vt::KeyboardMode;
 
 use crate::terminal::{TerminalView, vt};
 use ghostty_sys::*;
@@ -60,13 +61,8 @@ pub(in crate::terminal) fn key_bytes_with_alt_override(
     let m = k.modifiers;
     // libghostty leaves these aliases to fixterms, but GPUI drops their
     // control text. Legacy needs explicit aliases; negotiated modes keep the chord.
-    if !vt.win32.on
-        && vt.kitty_keyboard_flags() == 0
-        && m.control
-        && !m.alt
-        && !m.platform
-        && !m.function
-    {
+    let mode = vt.keyboard_mode();
+    if mode == KeyboardMode::Legacy && m.control && !m.alt && !m.platform && !m.function {
         let alias = match k.key.as_str() {
             "[" if !m.shift => Some((GHOSTTY_KEY_BRACKET_LEFT, GHOSTTY_KEY_ESCAPE)),
             "i" if !m.shift => Some((GHOSTTY_KEY_I, GHOSTTY_KEY_TAB)),
@@ -89,17 +85,13 @@ pub(in crate::terminal) fn key_bytes_with_alt_override(
             ));
         }
     }
-    if vt.win32.on && vt.kitty_keyboard_flags() == 0 {
+    if mode == KeyboardMode::Win32 {
         if k.key == "enter" && (m.shift || m.control || m.alt) {
-            return Some(crate::terminal::input::keyboard::win32::enter(
-                m.shift, m.control, m.alt,
-            ));
+            return Some(win32::enter(m.shift, m.control, m.alt));
         }
         // ConPTY combines a bare Escape with the next key as an Alt chord.
         if k.key == "escape" {
-            return Some(crate::terminal::input::keyboard::win32::escape(
-                m.shift, m.control, m.alt,
-            ));
+            return Some(win32::escape(m.shift, m.control, m.alt));
         }
     }
     let Some((key, shifted, unshifted)) = map_key(&k.key) else {

@@ -3,6 +3,7 @@
 
 mod connection;
 mod find;
+mod graphics;
 mod grid;
 mod input;
 pub(crate) mod links;

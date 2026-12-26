@@ -270,7 +270,7 @@ pub(in crate::terminal) fn paint_grid(
         for op in ops {
             match op {
                 RowOp::Bg { .. } => {}
-                RowOp::Sprite { x, text, color } => crate::terminal::render::sprites::paint(
+                RowOp::Sprite { x, text, color } => crate::terminal::graphics::paint(
                     text,
                     Bounds::new(at(*x, y), cell),
                     *color,

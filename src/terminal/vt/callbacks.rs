@@ -1,9 +1,69 @@
 //! Ghostty calls these synchronously while processing terminal input. Keep
 //! userdata at one address and never re-enter VT writes from a callback.
-use super::CallbackState;
+use crate::terminal::vt::{Vt, active_screen_is_alt};
 use ghostty_sys::*;
 use std::ffi::c_void;
 use std::time::Instant;
+
+/// Holds what the terminal's callbacks write into; boxed so its address is stable.
+pub(super) struct CallbackState {
+    pub(super) state: GhosttyRenderState,
+    pub(super) captured_alt: bool,
+    pub(super) size: GhosttySizeReportSize,
+    pub(super) held_since: Option<Instant>,
+    pub(super) title_changed: bool,
+    /// Replies the terminal writes back to the program (e.g. kitty graphics acks).
+    pub(super) replies: Vec<u8>,
+    pub(super) core_size_reports: bool,
+    pub(super) clipboard_write: bool,
+    pub(super) clipboard: [Option<String>; 2],
+}
+
+impl CallbackState {
+    pub(super) fn capture(&mut self, term: GhosttyTerminal) {
+        if unsafe { ghostty_render_state_update(self.state, term) } == GHOSTTY_SUCCESS {
+            self.captured_alt = active_screen_is_alt(term);
+        }
+    }
+}
+
+impl Vt {
+    pub fn set_core_size_reports(&mut self, on: bool) {
+        self.shared.core_size_reports = on;
+    }
+
+    /// What the terminal wants to say back to the program since the last call.
+    pub fn take_replies(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.shared.replies)
+    }
+
+    pub fn allow_clipboard_write(&mut self, allow: bool) {
+        self.shared.clipboard_write = allow;
+    }
+
+    pub fn take_clipboard(&mut self) -> [Option<String>; 2] {
+        std::mem::take(&mut self.shared.clipboard)
+    }
+
+    pub fn take_title(&mut self) -> Option<String> {
+        if !std::mem::take(&mut self.shared.title_changed) {
+            return None;
+        }
+        let mut s = GhosttyString::default();
+        unsafe {
+            ghostty_terminal_get(
+                self.term,
+                GHOSTTY_TERMINAL_DATA_TITLE,
+                &mut s as *mut _ as *mut c_void,
+            )
+        };
+        if s.ptr.is_null() {
+            return Some(String::new());
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len) };
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
 
 // Ghostty's pointer options take the callback itself. Check the generated
 // function signature before erasing the type at the C API boundary.

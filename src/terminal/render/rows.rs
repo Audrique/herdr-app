@@ -224,7 +224,7 @@ fn row_foreground(
             continue;
         }
         let color = cell_color(c);
-        if super::sprites::is_sprite(&c.text) {
+        if crate::terminal::graphics::is_sprite(&c.text) {
             ops.push(RowOp::Sprite {
                 x: start,
                 text: c.text.clone(),
@@ -282,7 +282,7 @@ fn row_foreground(
                 if !same
                     || cursor == Some(x)
                     || (d.text.is_empty() && d.underline.is_none() && !d.strike)
-                    || super::sprites::is_sprite(&d.text)
+                    || crate::terminal::graphics::is_sprite(&d.text)
                     || fallback_icon(&d.text, &text_font, window.text_system()).is_some()
                     || fallback_size(d, &text_font, cell.width, window.text_system()).is_some()
                 {

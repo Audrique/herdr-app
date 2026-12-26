@@ -2,6 +2,7 @@
 //! exactly, as Ghostty does. Font glyphs for these rarely span the whole
 //! cell, so tables get gaps between rows and block art gets seams.
 
+use super::RECORD;
 use gpui::{Bounds, Hsla, PathBuilder, Pixels, Window, fill, point, px, size};
 
 /// Per direction (up, right, down, left): 0 none, 1 light, 2 heavy, 3 double.
@@ -173,24 +174,6 @@ fn braille(c: char, width: i32, height: i32) -> Option<Vec<[i32; 4]>> {
         }
     }
     Some(rects)
-}
-
-/// ⏺ (Claude Code marks every step with it): few terminal fonts have it, and
-/// the fallback may draw nothing.
-const RECORD: char = '\u{23FA}';
-
-pub fn is_sprite(text: &str) -> bool {
-    let mut chars = text.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => {
-            lines(c).is_some()
-                || blocks(c).is_some()
-                || ('\u{2800}'..='\u{28FF}').contains(&c)
-                || ('\u{E0B0}'..='\u{E0BF}').contains(&c)
-                || c == RECORD
-        }
-        _ => false,
-    }
 }
 
 /// Paints `text` (one sprite character) into `cell`, snapped to device pixels.
@@ -433,7 +416,8 @@ mod tests {
 
     #[test]
     fn braille_patterns_use_all_eight_bits_and_stay_in_the_cell() {
-        use super::{braille, is_sprite};
+        use super::super::is_sprite;
+        use super::braille;
         assert!(!is_sprite("\u{27FF}") && !is_sprite("\u{2900}"));
         assert!(!is_sprite("⠁⠂") && !is_sprite("⠁\u{FE0F}"));
         assert_eq!(braille('A', 8, 22), None);
@@ -560,6 +544,17 @@ mod tests {
     }
 
     #[test]
+    fn sprite_classification_matches_the_box_and_block_tables() {
+        for c in '\u{24ff}'..='\u{25a0}' {
+            assert_eq!(
+                super::super::is_sprite(&c.to_string()),
+                super::lines(c).is_some() || super::blocks(c).is_some(),
+                "{c}"
+            );
+        }
+    }
+
+    #[test]
     fn tables_cover_their_ranges() {
         use super::{blocks, lines};
         assert_eq!(lines('─'), Some([0, 1, 0, 1]));
@@ -677,7 +672,8 @@ mod tests {
 
     #[test]
     fn rounded_corners_and_dashes_have_their_own_shapes() {
-        use super::{arc, dashes, is_sprite};
+        use super::super::is_sprite;
+        use super::{arc, dashes};
         for c in ['╭', '╮', '╯', '╰'] {
             assert!(arc(c).is_some() && is_sprite(&c.to_string()), "{c}");
         }

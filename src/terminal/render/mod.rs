@@ -4,7 +4,6 @@ pub(in crate::terminal) mod glyphs;
 pub(in crate::terminal) mod padding;
 pub(in crate::terminal) mod paint;
 pub(in crate::terminal) mod rows;
-pub(in crate::terminal) mod sprites;
 
 use crate::terminal::grid::{grid_size, pad};
 use crate::terminal::render::fonts::cell_size;
