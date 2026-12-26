@@ -27,6 +27,8 @@ until app status >"$root/status" 2>&1; do
   sleep 0.2
 done
 
+cmp api/herdr.d.ts "$HERDR_APP_HOME/herdr.d.ts" || fail 'Installed Herdr types differ from the mod API.'
+
 # The control socket can answer before the initial layout document arrives.
 # Only retry a refusal, never replay a launch after a timeout.
 while ! launch=$(app 'do' space.new --name smoke --folder "$HOME" \

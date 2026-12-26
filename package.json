@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "typecheck": "bun scripts/build-frontend.ts --noEmit && tsc -p tsconfig.tools.json --noEmit",
-    "lint": "oxlint --deny-warnings --ignore-pattern defaults/herdr.d.ts defaults scripts tests/*.test.ts oxlint.config.ts",
+    "lint": "oxlint --deny-warnings defaults scripts tests/*.test.ts oxlint.config.ts",
     "build:frontend": "bun scripts/build-frontend.ts",
     "test:scripts": "bun test ./scripts ./tests"
   },

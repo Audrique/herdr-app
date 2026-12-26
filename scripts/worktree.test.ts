@@ -23,7 +23,7 @@ function rowsOf(node: Element): Array<Element> {
 
 type Dialog = Omit<Worktree, "init" | "render" | "dialog"> & {
   init(props: object, cx: object): void;
-  render(cx: object): Element;
+  render(...args: Parameters<Worktree["render"]>): Element;
   dialog(): Element;
 };
 interface Args {
@@ -123,10 +123,10 @@ test("open render reads spaces and panes once and refreshes both on the next ren
     at: 0,
     main: false,
   }));
-  const spaces = worktree.list.map((c, i) => ({ id: `s${i}`, tabs: [{ id: `tab${i}` }] }));
+  const spaces = worktree.list.map((_, i) => ({ id: `s${i}`, tabs: [{ id: `tab${i}` }] }));
   const panes = worktree.list.map((c, i) => ({ tab: `tab${i}`, cwd: `${c.path}/src` }));
   snapshot(spaces, panes);
-  const first = rowsOf(worktree.render({}));
+  const first = rowsOf(worktree.render());
   expect(reads).toEqual({ spaces: 1, panes: 1 });
   expect(first).toHaveLength(80);
   for (let i = 0; i < first.length; i++) {
@@ -137,7 +137,7 @@ test("open render reads spaces and panes once and refreshes both on the next ren
     spaces.slice(0, -1),
     panes.map((p, i) => (i === 0 ? { ...p, cwd: "/elsewhere" } : p)),
   );
-  const second = rowsOf(worktree.render({}));
+  const second = rowsOf(worktree.render());
   expect(reads).toEqual({ spaces: 2, panes: 2 });
   expect(textOf(second[0])).not.toContain(" open ");
   expect(textOf(second[79])).not.toContain(" open ");
@@ -149,7 +149,7 @@ test("open clicks read fresh snapshots once and select an existing space or crea
   const checkout = { path: "/repo/worktree", branch: "branch", at: 0, main: false };
   worktree.list = [checkout];
   snapshot([], []);
-  worktree.render({});
+  worktree.render();
   snapshot([{ id: "existing", tabs: [{ id: "tab" }] }], [{ tab: "tab", cwd: checkout.path }]);
   worktree.open(checkout);
   expect(reads).toEqual({ spaces: 2, panes: 2 });
@@ -295,7 +295,7 @@ test("configured roots drive both the checkout and its space, expanding the targ
     expect(executions[1].args).toEqual(["worktree", "add", folder, "feature/new"]);
     expect(executions[1].on).toBe(on);
     expect(writes).toEqual([["space.new", { folder, machine: on ?? "", tab: undefined, argv: undefined }]]);
-    expect(textOf(worktree.render({}))).toContain(`${expected.replace(userHome.replaceAll("\\", "/"), "~")}/repo/`);
+    expect(textOf(worktree.render())).toContain(`${expected.replace(userHome.replaceAll("\\", "/"), "~")}/repo/`);
   }
 });
 
@@ -419,7 +419,7 @@ test("remove leaves the main checkout and its space alone on Enter and with a br
       }
       expect(dialog.closedSpaces).toEqual([]);
       expect(dialog.closedOverlays).toEqual([]);
-      expect(textOf(dialog.worktree.render({}))).toContain("This is the repository's main checkout");
+      expect(textOf(dialog.worktree.render())).toContain("This is the repository's main checkout");
       expect(dialog.worktree.error).toBe("");
       expect(existsSync(main)).toBe(true);
     }
@@ -439,7 +439,7 @@ test("remove shows a locked checkout's reason and keeps the space open", async (
     const dialog = removeDialog(linked);
     await dialog.ready;
     await dialog.enter();
-    const message = textOf(dialog.worktree.render({}));
+    const message = textOf(dialog.worktree.render());
     expect(message).toContain("This worktree is locked:");
     expect(message).toContain("Réservé for another machine");
     expect(message).toContain("Leave this checkout in place");
@@ -516,7 +516,7 @@ test("remove warns about new changes and waits for the space's terminal before r
     await dialog.ready;
     await writeFile(join(linked, "untracked.txt"), "uncommitted");
     await dialog.enter();
-    expect(textOf(dialog.worktree.render({}))).toContain("It has uncommitted changes");
+    expect(textOf(dialog.worktree.render())).toContain("It has uncommitted changes");
     expect(dialog.closedSpaces).toEqual([]);
     expect(existsSync(join(linked, "untracked.txt"))).toBe(true);
 

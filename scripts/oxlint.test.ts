@@ -57,11 +57,12 @@ test("the pinned lint command checks views, Node helpers, tools and tests with t
       export const label=(value:unknown)=>value as string;
       Promise.resolve("unobserved");
       export const count:number="invalid";
+      export const unusedInput=(name:string)=>42;
     `,
     );
     expect(broken.exit).not.toBe(0);
     for (const path of examples) {
-      for (const rule of ["no-floating-promises", "no-unsafe-type-assertion", "TS2322"]) {
+      for (const rule of ["no-floating-promises", "no-unsafe-type-assertion", "TS2322", "TS6133"]) {
         expect(broken.violations).toContainEqual([path, `typescript(${rule})`]);
       }
     }

@@ -21,7 +21,7 @@ fn build_frontend() -> BTreeMap<String, String> {
         "scripts/frontend.ts",
         "scripts/bundle.ts",
         "api/gpui-kit.d.ts",
-        "defaults/herdr.d.ts",
+        "api/herdr.d.ts",
         "defaults/frontend.ts",
         "defaults/shared",
         "defaults/types",

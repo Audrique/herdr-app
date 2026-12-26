@@ -1,9 +1,13 @@
 import ts from "typescript";
-import { resolveAliased, typeArguments } from "./program";
+import { isApiDeclaration, moduleSymbol, resolveAliased, typeArguments } from "./program";
 
 export interface PolarityInfo {
   input: boolean;
   output: boolean;
+}
+
+function byDirection<T>() {
+  return { 1: new Set<T>(), [-1]: new Set<T>() };
 }
 
 const flip = (p: 1 | -1): 1 | -1 => (p === 1 ? -1 : 1);
@@ -28,24 +32,28 @@ export function collectTypePolarities(
   const checker = oldProg.getTypeChecker();
   const result = new Map<string, PolarityInfo>();
 
-  const isHandleName = (name: string): boolean => {
-    for (const set of handles.values()) {
-      if (set.has(name)) {
-        return true;
+  const handleSymbols = new Set<ts.Symbol>();
+  for (const [moduleName, names] of handles) {
+    const mod = moduleSymbol(checker, moduleName);
+    if (!mod) {
+      continue;
+    }
+    for (const symbol of checker.getExportsOfModule(mod)) {
+      if (names.has(symbol.getName())) {
+        handleSymbols.add(resolveAliased(checker, symbol));
       }
     }
-    return false;
-  };
+  }
 
   const record = (sym: ts.Symbol | undefined, polarity: 1 | -1) => {
     if (!sym) {
       return;
     }
     const decls = sym.getDeclarations();
-    if (!decls || decls.every((d) => !d.getSourceFile().fileName.startsWith("/"))) {
+    if (!decls || !decls.some(isApiDeclaration)) {
       return;
     }
-    const name = sym.getName();
+    const name = checker.getFullyQualifiedName(sym);
     let entry = result.get(name);
     if (!entry) {
       entry = { input: false, output: false };
@@ -58,29 +66,27 @@ export function collectTypePolarities(
     }
   };
 
-  const visited = new Set<string>();
-  let typeIdCounter = 0;
-  const typeIds = new WeakMap<ts.Type, number>();
-  const getTypeId = (t: ts.Type): number => {
-    let id = typeIds.get(t);
-    if (id === undefined) {
-      id = ++typeIdCounter;
-      typeIds.set(t, id);
-    }
-    return id;
-  };
-
-  const visitedSymbols = new Set<string>();
+  const visited = byDirection<ts.Type>();
+  const visitedSymbols = byDirection<ts.Symbol>();
+  const visitedTypeNodeAliases = byDirection<ts.Symbol>();
   const walkType = (t: ts.Type, polarity: 1 | -1, depth = 0) => {
     if (depth > 20) {
       return;
     }
-    const key = `${getTypeId(t)}:${polarity}`;
-    if (visited.has(key)) {
+    if (visited[polarity].has(t)) {
       return;
     }
-    visited.add(key);
+    visited[polarity].add(t);
 
+    // Every fluent method can declare a distinct Self. Asking for each Self's
+    // signatures instantiates all the members of its shared constraint again.
+    if (t.flags & ts.TypeFlags.TypeParameter) {
+      const bound = t.getConstraint();
+      if (bound) {
+        walkType(bound, polarity, depth + 1);
+      }
+      return;
+    }
     const aliasSym = t.aliasSymbol;
     const sym = t.getSymbol();
     if (aliasSym) {
@@ -92,7 +98,7 @@ export function collectTypePolarities(
 
     // For handle interfaces, even if referenced in parameter position, their own
     // methods are invoked by mods on handles Herdr provides (output polarity = +1).
-    const effectivePolarity: 1 | -1 = sym && isHandleName(sym.getName()) ? 1 : polarity;
+    const effectivePolarity: 1 | -1 = sym && handleSymbols.has(sym) ? 1 : polarity;
 
     if (t.isUnionOrIntersection()) {
       for (const sub of t.types) {
@@ -113,7 +119,6 @@ export function collectTypePolarities(
     // Record type aliases referenced syntactically in a declaration's TypeNode
     // (TypeScript eagerly inlines single-literal aliases like `type Mode = "a"`,
     // erasing `aliasSymbol` on the resolved `ts.Type`).
-    const visitedTypeNodeAliases = new Set<string>();
     const walkTypeNode = (node: ts.TypeNode | undefined, pol: 1 | -1) => {
       if (!node) {
         return;
@@ -123,9 +128,8 @@ export function collectTypePolarities(
         if (refSym) {
           const resolvedRef = resolveAliased(checker, refSym);
           record(resolvedRef, pol);
-          const aliasKey = `${resolvedRef.getName()}:${pol}`;
-          if (resolvedRef.flags & ts.SymbolFlags.TypeAlias && !visitedTypeNodeAliases.has(aliasKey)) {
-            visitedTypeNodeAliases.add(aliasKey);
+          if (resolvedRef.flags & ts.SymbolFlags.TypeAlias && !visitedTypeNodeAliases[pol].has(resolvedRef)) {
+            visitedTypeNodeAliases[pol].add(resolvedRef);
             for (const d of resolvedRef.getDeclarations() ?? []) {
               if (ts.isTypeAliasDeclaration(d)) {
                 walkTypeNode(d.type, pol);
@@ -178,17 +182,12 @@ export function collectTypePolarities(
     }
 
     // Walk object/interface properties once per symbol+polarity (skipping built-in lib types).
-    if (
-      t.flags & ts.TypeFlags.Object &&
-      sym &&
-      sym.getDeclarations()?.some((d) => d.getSourceFile().fileName.startsWith("/"))
-    ) {
-      const symKey = `${sym.getName()}:${effectivePolarity}`;
+    if (t.flags & ts.TypeFlags.Object && sym && sym.getDeclarations()?.some(isApiDeclaration)) {
       if (sym.getName() !== "__type") {
-        if (visitedSymbols.has(symKey)) {
+        if (visitedSymbols[effectivePolarity].has(sym)) {
           return;
         }
-        visitedSymbols.add(symKey);
+        visitedSymbols[effectivePolarity].add(sym);
       }
       const targetType = sym.flags & ts.SymbolFlags.Interface ? checker.getDeclaredTypeOfSymbol(sym) : t;
       for (const prop of targetType.getProperties()) {

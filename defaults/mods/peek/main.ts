@@ -5,7 +5,7 @@ import { textOption, dismiss } from "./host-options.js";
 // the shown one, else its nearest ancestor's, else the first), ✕ to close.
 // Props: { terminal, overlay }.
 
-import type { AsyncContext, Color } from "gpui-kit";
+import type { Color } from "gpui-kit";
 import type { Theme, Click } from "../../frontend.js";
 import type { Program } from "herdr";
 import { View, div, image, svg } from "gpui-kit";
@@ -23,8 +23,6 @@ function icon(p: Program | undefined, size: number, color: Color) {
 const WORDS: Record<string, string> = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
 
 export default class Peek extends View {
-  init(_props: unknown, cx: AsyncContext) {}
-
   term() {
     return terminals().find((t) => t.address === textOption("terminal"));
   }

@@ -62,13 +62,13 @@ terminal input, since a correct-looking hint alone can hide a captured key.
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
 Keep the `herdr` exports in [the Rust bridge](../src/mods.rs) in sync with
-[herdr.d.ts](../defaults/herdr.d.ts). The [shell generator](../crates/herdr-shell/src/typings.rs)
-produces `gpui-kit.d.ts`. Regenerate the lock snapshots rather than editing them.
+[the installed declarations](../api/herdr.d.ts). The [kitchen-sink test](../tests/kitchen_sink.rs)
+exercises those exports and [smoke](../scripts/smoke) checks the installed file.
 
-- After additions, run `just api-update` and include the [current lock](../api/)
-  diff in the PR. The [Rust check](../tests/api_lock.rs) compares both declarations
-  with that lock. The [TypeScript check](../scripts/api-lock.test.ts) tests
-  compatibility against the [released floor](../api/released/).
+- After changing the [GPUI type generator](../crates/herdr-shell/src/typings.rs), run
+  `just api-update`. The [Rust check](../tests/api_lock.rs) compares its output with
+  [gpui-kit.d.ts](../api/gpui-kit.d.ts). The [TypeScript check](../scripts/api-lock.test.ts)
+  checks both APIs against the [released floor](../api/released/).
 - Breaking changes require explicit maintainer approval. Don't run `just api-bless`
   during development: it advances the released floor. See the separate
   [upstream release rules](knowledge/releases.md).

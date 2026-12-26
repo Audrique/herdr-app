@@ -8,6 +8,8 @@
     ],
     "types": [],
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmitOnError": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
@@ -16,7 +18,7 @@
     "outDir": "target/frontend",
     "paths": {
       "herdr": [
-        "./defaults/herdr.d.ts"
+        "./api/herdr.d.ts"
       ]
     },
     "rootDirs": [

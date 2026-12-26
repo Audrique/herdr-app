@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { checkClassVisibilityRegressions, checkInputPropertyPreservation } from "./api/contracts";
-import { collectHandleInterfaces, namespaceDeclarations } from "./api/declarations";
+import { collectHandleInterfaces, namespaceDeclarations, renderEdits } from "./api/declarations";
 import { collectTypePolarities } from "./api/polarity";
 import {
   COMPILER_OPTIONS,
@@ -64,22 +64,13 @@ function qualifyConstraintNode(
     ts.forEachChild(n, walk);
   };
   walk(node);
-  if (localEdits.length === 0) {
-    return node.getText(sf);
-  }
-  localEdits.sort((a, b) => b.start - a.start);
-  let text = sf.text.slice(start, end);
-  for (const e of localEdits) {
-    text = text.slice(0, e.start - start) + e.text + text.slice(e.end - start);
-  }
-  return text;
+  return renderEdits(sf.text, start, end, localEdits);
 }
 
 function getTypeParamsMeta(
   sym: ts.Symbol,
-  _prog: ts.Program,
-  scopePrefix?: string,
-  scopeExports?: ReadonlySet<string>,
+  scopePrefix: string,
+  scopeExports: ReadonlySet<string>,
 ): Array<TypeParamMeta> {
   for (const decl of sym.getDeclarations() ?? []) {
     if (
@@ -92,9 +83,7 @@ function getTypeParamsMeta(
       return decl.typeParameters.map((tp) => ({
         name: tp.name.text,
         constraintText: tp.constraint
-          ? scopePrefix && scopeExports
-            ? qualifyConstraintNode(tp.constraint, sf, scopePrefix, scopeExports, ownNames)
-            : tp.constraint.getText(sf)
+          ? qualifyConstraintNode(tp.constraint, sf, scopePrefix, scopeExports, ownNames)
           : null,
         hasDefault: tp.default !== undefined,
       }));
@@ -247,8 +236,8 @@ export function checkApiCompatibility(
           continue;
         }
         const newHandleSym = resolveAliased(checker, newHandleExp);
-        const oldTp = getTypeParamsMeta(oldSym, inspectProgram, oldExprPrefix, scopeExportNames);
-        const newTp = getTypeParamsMeta(newHandleSym, inspectProgram, newExprPrefix, scopeExportNames);
+        const oldTp = getTypeParamsMeta(oldSym, oldExprPrefix, scopeExportNames);
+        const newTp = getTypeParamsMeta(newHandleSym, newExprPrefix, scopeExportNames);
         if (oldTp.length === 0 && newTp.length === 0) {
           addLine(
             `const _h_${safe}: ${oldExprPrefix}.${expName} = null as unknown as ${newExprPrefix}.${handleName}; void _h_${safe};`,
@@ -330,8 +319,8 @@ export function checkApiCompatibility(
 
         // Classes: check instance contract + constructors + instance/static overloads.
         if (oldResolved.flags & ts.SymbolFlags.Class) {
-          const oldTp = getTypeParamsMeta(oldResolved, inspectProgram, oldExprPrefix, scopeExportNames);
-          const newTp = getTypeParamsMeta(newResolved, inspectProgram, newExprPrefix, scopeExportNames);
+          const oldTp = getTypeParamsMeta(oldResolved, oldExprPrefix, scopeExportNames);
+          const newTp = getTypeParamsMeta(newResolved, newExprPrefix, scopeExportNames);
           checkGenericTypeParams(
             target,
             oldTp,
@@ -470,8 +459,8 @@ export function checkApiCompatibility(
 
         // Method overload-order probes on interfaces (including handle interfaces)
         const oldMethodOwner = isHandle ? `${oldExprPrefix}.__OldHandle_${expName}` : `${oldExprPrefix}.${expName}`;
-        const oldTp = getTypeParamsMeta(oldResolved, inspectProgram, oldExprPrefix, scopeExportNames);
-        const newTp = getTypeParamsMeta(newResolved, inspectProgram, newExprPrefix, scopeExportNames);
+        const oldTp = getTypeParamsMeta(oldResolved, oldExprPrefix, scopeExportNames);
+        const newTp = getTypeParamsMeta(newResolved, newExprPrefix, scopeExportNames);
         const instArgs = oldTp.length > 0 ? `<${oldTp.map((tp) => tp.constraintText ?? "unknown").join(", ")}>` : "";
 
         const oldCheckSym = isHandle ? oldExports.find((e) => e.getName() === `__OldHandle_${expName}`) : oldExp;
@@ -501,7 +490,8 @@ export function checkApiCompatibility(
           continue;
         }
 
-        const pol = polarities.get(expName);
+        const name = checker.getFullyQualifiedName(oldResolved).replace(/^"__old__\//, '"');
+        const pol = polarities.get(name);
         const isCallableType = oldDeclType.getCallSignatures().length > 0;
         let direction: "input" | "output" | "both";
         if (pol) {

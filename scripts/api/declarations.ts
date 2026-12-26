@@ -95,6 +95,26 @@ export interface TextEdit {
   text: string;
 }
 
+// Source positions refer to the unmodified file. Build each slice once, keeping the
+// rightmost edit on overlap and the original ordering of same-position insertions.
+export function renderEdits(source: string, start: number, end: number, edits: Array<TextEdit>): string {
+  if (edits.length === 0) {
+    return source.slice(start, end);
+  }
+  edits.sort((a, b) => b.start - a.start || b.end - a.end);
+  let cursor = end;
+  const parts: Array<string> = [];
+  for (const edit of edits) {
+    if (edit.start < start || edit.end > cursor) {
+      continue;
+    }
+    parts.push(source.slice(edit.end, cursor), edit.text);
+    cursor = edit.start;
+  }
+  parts.push(source.slice(start, cursor));
+  return parts.reverse().join("");
+}
+
 export interface NamespacedApi {
   source: string;
   modules: Array<string>;
@@ -185,14 +205,7 @@ export function namespaceDeclarations(
       ts.forEachChild(n, walk);
     };
     walk(node);
-    localEdits.sort((a, b) => b.start - a.start);
-    let text = combined.slice(sliceStart, sliceEnd);
-    for (const e of localEdits) {
-      if (e.start >= sliceStart && e.end <= sliceEnd) {
-        text = text.slice(0, e.start - sliceStart) + e.text + text.slice(e.end - sliceStart);
-      }
-    }
-    return text;
+    return renderEdits(combined, sliceStart, sliceEnd, localEdits);
   };
 
   const rewriteSignatureBody = (
@@ -202,7 +215,6 @@ export function namespaceDeclarations(
     const start = member.name.getEnd();
     const end = member.getEnd();
     const hasExplicitThisParam = member.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this");
-    let hasThisType = false;
     const thisNodes: Array<ts.ThisTypeNode> = [];
     const localEdits: Array<TextEdit> = [];
     const walk = (n: ts.Node) => {
@@ -218,7 +230,6 @@ export function namespaceDeclarations(
           text: JSON.stringify(`${prefix}${n.argument.literal.text}`),
         });
       } else if (ts.isThisTypeNode(n)) {
-        hasThisType = true;
         thisNodes.push(n);
       }
       ts.forEachChild(n, walk);
@@ -229,7 +240,7 @@ export function namespaceDeclarations(
     // `TextViewElement` inheriting `NativeElement.on_token_click(): this`)
     // by rewriting to `<__Self extends Enclosing>(this: __Self, ...): __Self`
     // instead of flattening `this` to `Enclosing`.
-    const polymorphicThis = hasThisType && enclosingTypeExpr !== null && !hasExplicitThisParam;
+    const polymorphicThis = thisNodes.length > 0 && enclosingTypeExpr !== null && !hasExplicitThisParam;
     for (const tn of thisNodes) {
       if (polymorphicThis) {
         localEdits.push({ start: tn.getStart(sf), end: tn.getEnd(), text: "__Self" });
@@ -263,13 +274,7 @@ export function namespaceDeclarations(
       }
     }
 
-    localEdits.sort((a, b) => b.start - a.start || b.end - a.end);
-    let raw = combined.slice(start, end);
-    for (const e of localEdits) {
-      if (e.start >= start && e.end <= end) {
-        raw = raw.slice(0, e.start - start) + e.text + raw.slice(e.end - start);
-      }
-    }
+    const raw = renderEdits(combined, start, end, localEdits);
     return raw.trim().replace(/;$/, "").replace(/^\?/, "");
   };
 
@@ -470,32 +475,13 @@ export function namespaceDeclarations(
 
     ts.forEachChild(node, visit);
   };
-  visit(sf);
-
-  // Deduplicate & apply edits back-to-front within each top-level statement.
-  edits.sort((a, b) => b.start - a.start || b.end - a.end);
-  const applyEdits = (start: number, end: number): string => {
-    let slice = combined.slice(start, end);
-    let lastStart = Infinity;
-    for (const edit of edits) {
-      if (edit.start >= start && edit.end <= end) {
-        if (edit.end > lastStart) {
-          continue;
-        } // Skip nested edit subsumed by outer edit
-        const relStart = edit.start - start;
-        const relEnd = edit.end - start;
-        slice = slice.slice(0, relStart) + edit.text + slice.slice(relEnd);
-        lastStart = edit.start;
-      }
-    }
-    return slice;
-  };
-
   const moduleBlocks: Array<string> = [];
   const globalStatements: Array<string> = [];
 
   for (const stmt of sf.statements) {
-    const text = applyEdits(stmt.getStart(sf), stmt.getEnd());
+    edits.length = 0;
+    visit(stmt);
+    const text = renderEdits(combined, stmt.getStart(sf), stmt.getEnd(), edits);
     if (ts.isModuleDeclaration(stmt) && ts.isStringLiteral(stmt.name)) {
       moduleBlocks.push(text);
     } else {

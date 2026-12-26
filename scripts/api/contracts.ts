@@ -1,5 +1,13 @@
 import ts from "typescript";
-import { hasModifier, memberVisibility, moduleSymbol, resolveAliased, typeArguments } from "./program";
+import {
+  hasModifier,
+  memberVisibility,
+  moduleSymbol,
+  API_FILES,
+  isApiDeclaration,
+  resolveAliased,
+  typeArguments,
+} from "./program";
 
 export interface CompatFailure {
   target: string;
@@ -8,7 +16,7 @@ export interface CompatFailure {
 
 const collectClassMembers = (prog: ts.Program): Map<string, Map<string, "public" | "protected" | "private">> => {
   const map = new Map<string, Map<string, "public" | "protected" | "private">>();
-  for (const fileName of ["/gpui-kit.d.ts", "/herdr.d.ts"]) {
+  for (const fileName of API_FILES) {
     const sf = prog.getSourceFile(fileName);
     if (!sf) {
       continue;
@@ -161,7 +169,7 @@ const getDiscriminantEntries = (checker: ts.TypeChecker, t: ts.Type): Array<[str
 // `ShellFetchResponse`, `window`, `localStorage`, etc.).
 const collectGlobalSymbols = (prog: ts.Program, checker: ts.TypeChecker): Map<string, ts.Symbol> => {
   const globals = new Map<string, ts.Symbol>();
-  for (const fileName of ["/gpui-kit.d.ts", "/herdr.d.ts"]) {
+  for (const fileName of API_FILES) {
     const sf = prog.getSourceFile(fileName);
     if (!sf) {
       continue;
@@ -215,7 +223,7 @@ export function checkInputPropertyPreservation(
   const oldChecker = oldProg.getTypeChecker();
   const newChecker = newProg.getTypeChecker();
 
-  const isHandleType = (checker: ts.TypeChecker, t: ts.Type): boolean => {
+  const isHandleType = (t: ts.Type): boolean => {
     const sym = t.getSymbol();
     if (!sym) {
       return false;
@@ -239,7 +247,7 @@ export function checkInputPropertyPreservation(
     if (checker.isArrayType(t) || checker.isTupleType(t)) {
       return false;
     }
-    if (isHandleType(checker, t)) {
+    if (isHandleType(t)) {
       return false;
     }
     const sym = t.getSymbol();
@@ -258,7 +266,7 @@ export function checkInputPropertyPreservation(
       }
       // Skip external lib types
       const decls = sym.getDeclarations();
-      if (decls && decls.length > 0 && decls.every((d) => !d.getSourceFile().fileName.startsWith("/"))) {
+      if (decls && decls.length > 0 && !decls.some(isApiDeclaration)) {
         return false;
       }
     }
@@ -478,7 +486,7 @@ export function checkInputPropertyPreservation(
             if (prop.getName().startsWith("__@")) {
               continue;
             }
-            if (!prop.getDeclarations()?.some((d) => d.getSourceFile().fileName.startsWith("/"))) {
+            if (!prop.getDeclarations()?.some(isApiDeclaration)) {
               continue;
             }
             const nProp = nType.getProperty(prop.getName());

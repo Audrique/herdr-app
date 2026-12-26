@@ -5,7 +5,7 @@ import { formatShortcut } from "./shortcut.js";
 // The keybind list (Herdr's prefix+?), grouped, filterable by typing.
 // Combine the active native shortcuts and the current Whistle commands.
 
-import type { Context, AsyncContext } from "gpui-kit";
+import type { AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
@@ -128,7 +128,7 @@ export default class Help extends View {
     }
   }
 
-  render(cx: Context) {
+  render() {
     const t = theme();
     const f = this.filter.toLowerCase();
     const file = blockOptions().clientFile === "keybindings.json" ? "keybindings.json" : "keybindings.toml";

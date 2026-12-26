@@ -75,7 +75,7 @@ stays under build output directories. Do not edit or commit it.
   missing imports, name collisions and runtime boundary mistakes.
 - Use `import type` for shared interfaces in [defaults/types](defaults/types/)
   and [the frontend types](defaults/frontend.ts). The strict QuickJS project
-  uses the shipped [Herdr](defaults/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
+  uses the shipped [Herdr](api/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
   declarations without DOM or Node globals. It skips checking declaration
   internals. The [API lock tests](scripts/api-lock.test.ts) separately check
   public compatibility against the released declarations.

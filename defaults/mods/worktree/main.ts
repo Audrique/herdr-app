@@ -351,7 +351,7 @@ export default class Worktree extends View {
     return this.keys.frame(body, { fill: true, editable: !!r });
   }
 
-  render(cx: Context) {
+  render() {
     const t = theme();
     if (this.opening) {
       return this.renderOpen(t);

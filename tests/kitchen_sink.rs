@@ -15,7 +15,7 @@
 //! - Runtime execution here verifies zero JS/render/shell-WARN diagnostics,
 //!   exact event payloads in the rendered `events:...` line, bounded completion
 //!   of the async `herdr` chain and timers, and execution of every exported
-//!   function in `defaults/herdr.d.ts` (against deterministic in-memory stubs;
+//!   function in `api/herdr.d.ts` (against deterministic in-memory stubs;
 //!   real `src/mods.rs` handlers are tested separately).
 
 use gpui::{
@@ -130,11 +130,11 @@ struct StubState {
 }
 
 /// Deterministic in-memory stub for the `herdr` host module, validated against
-/// `defaults/herdr.d.ts` via `HostModule::declarations`. This exercises the
+/// `api/herdr.d.ts` via `HostModule::declarations`. This exercises the
 /// JS -> host binding path without spawning real processes or touching disk;
 /// production `src/mods.rs` handlers are tested separately by unit tests.
 fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
-    let declarations = include_str!("../defaults/herdr.d.ts");
+    let declarations = include_str!("../api/herdr.d.ts");
     let program = json!({
         "key": "pi",
         "name": "Pi",
@@ -456,7 +456,7 @@ fn parse_events(tree: &str) -> BTreeSet<String> {
 }
 
 fn declared_herdr_functions() -> BTreeSet<String> {
-    let dts = include_str!("../defaults/herdr.d.ts");
+    let dts = include_str!("../api/herdr.d.ts");
     let mut names = BTreeSet::new();
     for line in dts.lines() {
         let trimmed = line.trim();
@@ -471,7 +471,7 @@ fn declared_herdr_functions() -> BTreeSet<String> {
     }
     assert!(
         !names.is_empty(),
-        "failed to parse exported functions from defaults/herdr.d.ts"
+        "failed to parse exported functions from api/herdr.d.ts"
     );
     names
 }
@@ -497,7 +497,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         )
         .with_shared_storage_path(scratch.0.join("store.json"))
         .with_host_module(build_herdr_stub(stub_state.clone()))
-        .expect("herdr stub matches defaults/herdr.d.ts");
+        .expect("herdr stub matches api/herdr.d.ts");
     herdr_shell::policy::set_default(policy);
 
     let fixture_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kitchen-sink");
@@ -725,7 +725,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         "expected async close(cx) to run to completion"
     );
 
-    // Confirm every single exported function in defaults/herdr.d.ts was executed.
+    // Confirm every single exported function in api/herdr.d.ts was executed.
     let expected_herdr_fns = declared_herdr_functions();
     let called = stub_state.borrow().called.clone();
     let missing: Vec<_> = expected_herdr_fns.difference(&called).cloned().collect();

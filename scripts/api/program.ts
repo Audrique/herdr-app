@@ -23,6 +23,11 @@ declare class URL { constructor(url: string, base?: string); href: string; searc
 declare class URLSearchParams { constructor(init?: string); get(name: string): string | null; }
 `;
 
+export const API_FILES: ReadonlyArray<string> = ["/gpui-kit.d.ts", "/herdr.d.ts"];
+export function isApiDeclaration(declaration: ts.Declaration): boolean {
+  return API_FILES.includes(declaration.getSourceFile().fileName);
+}
+
 const TS_LIB_DIR = dirname(require.resolve("typescript/lib/lib.es2022.d.ts"));
 
 const libCache = new Map<string, ts.SourceFile>();
@@ -126,7 +131,7 @@ export function getOrCreateOldCache(kit: string, herdr: string) {
 
 export function collectBundleDiagnostics(prog: ts.Program): Set<string> {
   const out = new Set<string>();
-  for (const fileName of ["/gpui-kit.d.ts", "/herdr.d.ts"]) {
+  for (const fileName of API_FILES) {
     const sf = prog.getSourceFile(fileName);
     if (!sf) {
       continue;
