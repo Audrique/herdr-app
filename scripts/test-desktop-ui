@@ -42,5 +42,6 @@ if ((${#requested[@]} == 0)); then requested=("${suites[@]}"); fi
 for suite in "${requested[@]}"; do
   echo "Desktop UI: $suite"
   env -i PATH="$PATH" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}" \
+    ${CARGO_TARGET_DIR+CARGO_TARGET_DIR="$CARGO_TARGET_DIR"} ${VK_DRIVER_FILES+VK_DRIVER_FILES="$VK_DRIVER_FILES"} \
     "$BASH" scripts/desktop-ui/run.sh "$suite" "$keep" "$legacy"
 done

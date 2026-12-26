@@ -1,21 +1,10 @@
 {
   "files": {
-    "includes": ["defaults/**/*.{js,ts,mts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
+    "includes": ["oxlint.config.ts", "defaults/**/*.{js,ts,mts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
   },
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2,
     "lineWidth": 120
-  },
-  "linter": {
-    "rules": {
-      "recommended": true,
-      "correctness": { "noConstructorReturn": "warn" },
-      "suspicious": {
-        "noAssignInExpressions": "warn",
-        "noDoubleEquals": "warn",
-        "useIterableCallbackReturn": "warn"
-      }
-    }
   }
 }

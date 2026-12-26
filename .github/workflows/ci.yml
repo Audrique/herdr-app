@@ -70,7 +70,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
-          fetch-depth: 2 # HEAD^ is the PR merge commit's base (or the previous master).
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -80,7 +79,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy
+          components: clippy, rustfmt
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -113,24 +112,13 @@ jobs:
       - name: Keep unchanged sources fresh
         run: scripts/ci-sources restore
       # Compile the screenshot harness everywhere, even without a desktop.
-      # Disable optimized dev dependencies in CI to reduce test compile time.
-      # herdr-shell's own tests run on Linux only until their macOS and
-      # Windows failures (which predate running them anywhere) are sorted out.
-      - name: Pick packages
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            echo "PKGS=-p herdr-app -p herdr-shell" >>"$GITHUB_ENV"
-          else
-            echo "PKGS=-p herdr-app" >>"$GITHUB_ENV"
-          fi
       - name: Build tests
         run: |
-          cargo test --locked $PKGS \
-            --config 'profile.dev.package."*".opt-level=0' \
-            --config 'profile.dev.package.herdr-shell.opt-level=0' \
-            --no-run
           if [ "$RUNNER_OS" = Linux ]; then
-            bash scripts/test-base --no-opt --no-run
+            cargo test --locked -p herdr-app -p herdr-shell --no-run
+            bash scripts/test-base --no-run
+          else
+            cargo test --locked -p herdr-app --no-run
           fi
       - name: Note the sources the cache was built from
         if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
@@ -141,24 +129,15 @@ jobs:
         with:
           path: *cache-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Tests
+      - name: Platform tests
+        if: runner.os != 'Linux'
         run: |
-          only=()
-          if [ "$RUNNER_OS" != Linux ]; then
-            for t in tests/*.rs; do
-              name=$(basename "$t" .rs)
-              [ "$name" = shot_pixels ] || only+=(--test "$name")
-            done
-            only+=(--bins)
-          fi
-          threads=()
-          if [ "$RUNNER_OS" = Linux ]; then
-            threads=(-- --test-threads 4)
-          fi
-          cargo test --locked $PKGS \
-            --config 'profile.dev.package."*".opt-level=0' \
-            --config 'profile.dev.package.herdr-shell.opt-level=0' \
-            "${only[@]}" "${threads[@]}"
+          only=(--bins)
+          for t in tests/*.rs; do
+            name=$(basename "$t" .rs)
+            [ "$name" = shot_pixels ] || only+=(--test "$name")
+          done
+          cargo test --locked -p herdr-app "${only[@]}"
       - name: Test Windows installer and uninstaller
         if: runner.os == 'Windows'
         shell: powershell
@@ -173,53 +152,24 @@ jobs:
         env:
           HERDR_SHOT_NATIVE_TEST: "1"
         run: |
-          cargo test --locked $PKGS \
-            --config 'profile.dev.package."*".opt-level=0' \
-            --config 'profile.dev.package.herdr-shell.opt-level=0' \
-            --test shot_pixels
-      - name: Test vendored gpui-base
-        if: matrix.platform == 'linux-x86_64'
-        run: bash scripts/test-base --no-opt -- --test-threads 4
-      - name: Check release packaging
-        if: matrix.platform == 'linux-x86_64'
-        run: python3 -m unittest discover -s scripts -p test_distribution.py
-      - name: Check frontend types and test Bun scripts
-        if: matrix.platform == 'linux-x86_64'
-        run: |
-          bun run typecheck
-          bun run test:scripts
-      - name: Check documentation
-        if: matrix.platform == 'linux-x86_64'
-        run: |
-          bun test scripts/docs.test.ts
-          bun scripts/docs.ts check
-      - name: Lint Rust
-        if: runner.os == 'Linux'
-        run: |
-          cargo clippy --locked --workspace --all-targets --no-deps \
-            --config 'profile.dev.package."*".opt-level=0' \
-            --config 'profile.dev.package.herdr-shell.opt-level=0' \
-            -- -W clippy::non_octal_unix_permissions
+          cargo test --locked -p herdr-app --test shot_pixels
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         if: runner.os == 'Linux'
-      - name: Check fork development tools
+      - name: Add pinned check tools
         if: runner.os == 'Linux'
-        env:
-          FORMAT_BASE: HEAD^
-        run: nix develop -c just format-check lint-js test-hooks
+        run: |
+          tools=$(nix build --no-update-lock-file --no-link --print-out-paths .#check-tools)
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - name: Check Linux Desktop
+        if: runner.os == 'Linux'
+        run: just check
       - name: Smoke-test the Linux window with external Core
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
-          core=$(mktemp -d)
-          trap 'rm -rf "$core"' EXIT
-          curl -fsSL --retry 3 https://releases.herdr.dev/core/0.1.23/herdr-core-linux-x86_64.tar.gz -o "$core/hc.tar.gz"
-          echo "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d  $core/hc.tar.gz" | sha256sum -c -
-          tar -xzf "$core/hc.tar.gz" -C "$core" herdr-core
-          ln -s herdr-core "$core/hc"
           # Use Ubuntu's libraries and default data paths for the native binary.
           # Nix's XDG_DATA_DIRS hides Mesa's manifests in /usr/share/vulkan/icd.d.
-          PATH="$core:$PATH" nix develop -c env -u LD_LIBRARY_PATH -u XDG_DATA_DIRS scripts/smoke
+          nix develop --no-update-lock-file .#ui -c env -u LD_LIBRARY_PATH -u XDG_DATA_DIRS just --no-deps smoke
 
   # Keep the required check name stable while requiring every platform and the dependency check.
   test:

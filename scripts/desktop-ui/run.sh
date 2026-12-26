@@ -29,7 +29,7 @@ require Xvfb xauth python3 magick git
 python3 -c 'from Xlib.ext import xtest'
 umask 077
 isolate
-bin=$PWD/$bin
+bin=$(realpath -- "$bin")
 export SHELL=$BASH TMPDIR=$root HERDR_NOTES_MEDIA_DIR=$root/no-notes-media PYTHONDONTWRITEBYTECODE=1
 # A terminal's interactive shell can reset PATH (e.g. /etc/bashrc on NixOS).
 python=$(command -v python3)

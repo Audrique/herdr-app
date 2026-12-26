@@ -143,3 +143,10 @@ opt-level = 2
 # Workspace members are excluded from `"*"`; keep the mod runtime optimized in dev/sandbox builds.
 [profile.dev.package.herdr-shell]
 opt-level = 2
+
+# Keep the interactive build responsive. Tests and lint use the quicker, unoptimized build.
+[profile.test.package."*"]
+opt-level = 0
+
+[profile.test.package.herdr-shell]
+opt-level = 0

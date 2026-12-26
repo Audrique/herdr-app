@@ -180,7 +180,12 @@ export function readCommands(text: string): Array<Command> {
 }
 
 async function main() {
-  const [mode, binary = `target/debug/herdr-app${process.platform === "win32" ? ".exe" : ""}`] = process.argv.slice(2);
+  const candidate = resolve(
+    process.env.CARGO_TARGET_DIR || "target",
+    "debug",
+    process.platform === "win32" ? "herdr-app.exe" : "herdr-app",
+  );
+  const [mode, binary = candidate] = process.argv.slice(2);
   if (mode !== "generate" && mode !== "check") {
     throw new Error("usage: bun scripts/docs.ts <generate|check> [binary]");
   }
