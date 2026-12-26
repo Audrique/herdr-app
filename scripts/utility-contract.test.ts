@@ -3,7 +3,7 @@ import { mainLayout as layout, baseWorld, defaults as mappings } from "./whistle
 import type { LayoutNode } from "../defaults/frontend";
 import type { Utility } from "../defaults/shared/utility";
 import type { Model, Step, World, Kept } from "../defaults/types/whistle";
-import { utilities } from "../defaults/addons/nix-whistle/utilities";
+import { utilities } from "../defaults/shared/whistle/utilities";
 import { eachNode, entryKey, fieldAt, fieldKey } from "../defaults/addons/nix-whistle/fields";
 import { start, state, step } from "../defaults/addons/nix-whistle/step";
 import { desktopKeys } from "../defaults/addons/nix-whistle/guide";

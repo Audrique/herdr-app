@@ -8,7 +8,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type AutomationRunner from "../defaults/mods/automation-runner/main.ts";
 import type { Panel } from "../defaults/shared/automations/panel.ts";
 import { mountView, viewSource } from "./view-fixture";
-import { discoverCheckout, urlFor } from "../defaults/mods/prs/checkout.ts";
+import { discoverCheckout, urlFor } from "../defaults/shared/checkout.ts";
 import { listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
 import { Rules, validate, command, localRun } from "../defaults/shared/automations/rules.ts";
 import { schedule, describe, stamp, weekdays } from "../defaults/shared/automations/calendar.ts";

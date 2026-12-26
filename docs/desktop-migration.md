@@ -21,7 +21,7 @@ The rows follow the former `herdr-app.nix` order. Patch names omit
 | `herdr-mods.nix` Whistle payload + `herdr-whistle.patch`, then `whistle`, `whistle-resize`, `whistle-boundary-navigation` | [Owned add-ons and MIT provenance](../defaults/ADDONS.md). The pair retains the installed `nix-` identities and does not ship standalone keys. |
 | `utilities`, `spaces` | `sheet-tabs` utility navigation alongside 0.1.21's tab overflow; `sheet-side`, `defaults/shared/{projects,project-dialog,worktree}.ts`, the four `nix-space-*` manifests, and `src/window/project.rs`. Session startup sequences existing async terminal launches and stores the project root on the native space. |
 | `whistle-actions`, `whistle-motions`, `close-targets` | Whistle mapping composition, step and field logic, hover versus keyboard targeting and window confirmation checks. |
-| `dialog-keys`, `dialog-feedback` | `defaults/shared/dialog-keys.ts`, `nix-whistle-ui/bar.ts`, frame and mod popups and terminal search. Retain the split Settings pages, Herd, SSH prompts and picker wraparound. |
+| `dialog-keys`, `dialog-feedback` | `defaults/shared/dialog-keys.ts`, `defaults/shared/whistle/bar.ts`, frame and mod popups and terminal search. Retain the split Settings pages, Herd, SSH prompts and picker wraparound. |
 | Post-patch file copies and generated manifests | Checked-in manifests; `build.rs` embeds each shared helper at the local import path. No Nix store basenames or patch step. |
 
 ## Boundaries and verification

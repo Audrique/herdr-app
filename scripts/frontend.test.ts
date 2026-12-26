@@ -15,15 +15,18 @@ test("views get their transitive helpers without installing unrelated operations
   const installed = installedModules(modules);
   expect(installed.get("addons/nix-space-create/main.js")).toBe("shared/project-dialog.js");
   expect(installed.get("frame/settings/dialog-keys.js")).toBe("shared/dialog-keys.js");
-  expect(installed.get("mods/automations/keynames.js")).toBe("addons/nix-whistle/keynames.js");
-  expect(installed.get("mods/automation-runner/checkout.js")).toBe("mods/prs/checkout.js");
-  expect(installed.get("mods/sheet-side/whistle-protocol.js")).toBe("addons/nix-whistle/whistle-protocol.js");
-  expect(installed.get("addons/nix-whistle-ui/whistle-protocol.js")).toBe("addons/nix-whistle/whistle-protocol.js");
+  expect(installed.get("mods/automations/keynames.js")).toBe("shared/whistle/keynames.js");
+  expect(installed.get("mods/automation-runner/checkout.js")).toBe("shared/checkout.js");
+  expect(installed.get("mods/sheet-side/whistle-protocol.js")).toBe("shared/whistle/whistle-protocol.js");
+  expect(installed.get("addons/nix-whistle-ui/whistle-protocol.js")).toBe("shared/whistle/whistle-protocol.js");
   expect(installed.has("mods/automation-runner/github.js")).toBe(false);
   expect(installed.get("addons/nix-browser/panel.js")).toBe("addons/nix-browser/panel.js");
   expect(installed.get("mods/tasks/panel.js")).toBe("shared/automations/panel.js");
+  modules.set("mods/prs/unreachable.js", "");
+  expect(() => installedModules(modules)).toThrow("Unused bundled module mods/prs/unreachable.js");
+  modules.delete("mods/prs/unreachable.js");
   modules.set("shared/unused.js", "");
-  expect(() => installedModules(modules)).toThrow("Unused shared helper");
+  expect(() => installedModules(modules)).toThrow("Unused bundled module shared/unused.js");
 });
 
 test("a shared entry can bring a cycle of helpers without overwriting a local file", () => {
@@ -59,9 +62,10 @@ test.each([
 
 test("Node helpers can use built-ins but cannot load QuickJS host APIs", () => {
   const files = new Map([["mods/runner/run.mjs", 'import "node:fs";']]);
-  expect(planBundle(files).size).toBe(1);
+  const entries = new Map([["mods/runner/run.mjs", "mods/runner/run.mjs"]]);
+  expect(planBundle(files, entries).size).toBe(1);
   files.set("mods/runner/run.mjs", 'import "herdr";');
-  expect(() => planBundle(files)).toThrow("herdr");
+  expect(() => planBundle(files, entries)).toThrow("herdr");
 });
 
 test("shared helper names are unique in the flat runtime lookup", () => {

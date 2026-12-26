@@ -27,7 +27,7 @@ import type Browser from "../defaults/addons/nix-browser/main.ts";
 import { mountView, withOptions } from "./view-fixture";
 import assert from "node:assert/strict";
 import { isObject, readBatch, readMessage, resultFor } from "../defaults/addons/nix-browser/protocol.mts";
-import { keyLabel, keyName } from "../defaults/addons/nix-whistle/keynames.ts";
+import { keyLabel, keyName } from "../defaults/shared/whistle/keynames.ts";
 
 const size = { width: 400, height: 500 };
 const origin = { x: 0, y: 0 };

@@ -5,15 +5,6 @@ const parser = new Bun.Transpiler({ loader: "js" });
 const sources = new Bun.Glob("{addons,frame,mods,shared}/**/*.{js,mjs,ts,mts}");
 const defaults = resolve(import.meta.dir, "../defaults");
 const hostModules = new Set(["herdr", "gpui-kit", "gpui-base", "gpui-shell", "gpui-fps"]);
-const sharedModules = new Set([
-  "addons/nix-whistle/keynames.js",
-  "addons/nix-whistle/keynav.js",
-  "addons/nix-whistle/utilities.js",
-  "addons/nix-whistle/whistle-protocol.js",
-  "addons/nix-whistle-ui/bar.js",
-  "mods/prs/checkout.js",
-]);
-
 export function frontendSources() {
   return Array.from(sources.scanSync({ cwd: defaults }), (path) => path.replaceAll("\\", "/"))
     .filter((path) => !/\.d\.m?ts$/.test(path))
@@ -30,7 +21,7 @@ export function emitted(path: string) {
 export function sharedHelpers(files: Iterable<string>) {
   const helpers = new Map<string, string>();
   for (const source of files) {
-    if (source.startsWith("shared/") || sharedModules.has(source)) {
+    if (source.startsWith("shared/")) {
       const name = posix.basename(source);
       if (helpers.has(name)) {
         throw new Error(`Duplicate shared module ${name}: ${helpers.get(name)} and ${source}`);
@@ -48,7 +39,7 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
   const helpers = sharedHelpers(modules.keys());
   const dependencies = new Map<string, Array<string>>();
   for (const [source, code] of modules) {
-    if (!source.startsWith("shared/")) {
+    if (!source.startsWith("shared/") && source.endsWith("/main.js")) {
       installed.set(source, source);
     }
     dependencies.set(
@@ -57,7 +48,7 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
     );
   }
   for (const [dest, source] of entries) {
-    if (installed.has(dest) || !modules.has(source)) {
+    if (installed.has(dest) || !modules.has(source) || (source !== dest && modules.has(dest))) {
       throw new Error(`Invalid entry ${dest} from ${source}`);
     }
     installed.set(dest, source);
@@ -87,7 +78,7 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
       if (!target || (!target.startsWith(home + "/") && target !== helper)) {
         throw new Error(`${dest}: missing local or shared module ${specifier}`);
       }
-      const previous = installed.get(path);
+      const previous = installed.get(path) ?? (modules.has(path) ? path : undefined);
       if (previous && previous !== target) {
         throw new Error(`${path}: ${previous} shadows ${target}`);
       }
@@ -98,7 +89,11 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
 }
 
 export function installedModules(modules: ReadonlyMap<string, string>) {
+  // Node entry points are launched as processes, outside the QuickJS import graph.
   const entries = new Map<string, string>();
+  for (const helper of ["addons/nix-browser/preview.mjs", "mods/automation-runner/artifacts.mjs"]) {
+    entries.set(helper, helper);
+  }
   for (const action of ["create", "edit", "remove", "session"]) {
     entries.set(`addons/nix-space-${action}/main.js`, "shared/project-dialog.js");
   }
@@ -106,7 +101,7 @@ export function installedModules(modules: ReadonlyMap<string, string>) {
   const used = new Set(installed.values());
   for (const file of modules.keys()) {
     if (!used.has(file)) {
-      throw new Error(`Unused shared helper ${file}`);
+      throw new Error(`Unused bundled module ${file}`);
     }
   }
   return installed;

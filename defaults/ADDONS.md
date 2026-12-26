@@ -25,7 +25,7 @@ resolves focus, and [profile.ts](addons/nix-whistle/profile.ts) rebuilds the
 active bindings. [publication.ts](addons/nix-whistle/publication.ts) compares
 the last published state and emits changes for views and the native outline.
 
-The driver, sidebar and UI share [one wire protocol](addons/nix-whistle/whistle-protocol.ts).
+The driver, sidebar and UI share [one wire protocol](shared/whistle/whistle-protocol.ts).
 Change field identity, version checks or event cursors there. The build
 follows imports to install the helpers each mod needs. Run
 `bun test scripts/whistle-protocol.test.ts scripts/frontend.test.ts`
@@ -124,7 +124,7 @@ decides when Enter can activate it.
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and
-   platform limits in [utilities.ts](addons/nix-whistle/utilities.ts). Welcome,
+   platform limits in [utilities.ts](shared/whistle/utilities.ts). Welcome,
    the toolbar, the menu and the mode hint use that registry. Keep disabled or
    unsupported entries out of the controls. Preserve installed layout IDs.
 2. Add one `place: "none"`, non-focusable view under `panel-body` in

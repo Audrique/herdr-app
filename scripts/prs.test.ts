@@ -32,7 +32,7 @@ import { cardSizes, cardStep } from "../defaults/mods/prs/card-list.ts";
 import { emphasize, lineThreads, patchRows, patchView, readingCenter } from "../defaults/mods/prs/diff.ts";
 import { commonDirectory, FileBrowser, fileBatches } from "../defaults/mods/prs/file-browser.ts";
 import { checkStatus, github, linkNumber, matches, mergeStatus, threads } from "../defaults/mods/prs/github.ts";
-import { origin, urlFor } from "../defaults/mods/prs/checkout.ts";
+import { origin, urlFor } from "../defaults/shared/checkout.ts";
 import {
   Review,
   handoff,

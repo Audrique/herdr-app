@@ -1,5 +1,5 @@
 import { agentLabels } from "../defaults/shared/agent-labels.ts";
-import { V, entryKey, fieldKey } from "../defaults/addons/nix-whistle/whistle-protocol.ts";
+import { V, entryKey, fieldKey } from "../defaults/shared/whistle/whistle-protocol.ts";
 import { sidebarAgents } from "./agent-fixture";
 import { installedFunctions } from "./view-fixture";
 import { Element, element } from "./element-fixture";

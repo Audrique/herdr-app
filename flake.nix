@@ -62,6 +62,7 @@
               rustPlatform.bindgenHook
               pkg-config
               ciBun
+              nodejs_24
               biome
               git
               just
