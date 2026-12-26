@@ -40,13 +40,13 @@ const defineParamStyle = (name, index) => {
   };
 };
 
-for (let i = 0; i < __nullaryStyles.length; i += 1) {
-  defineNullaryStyle(__nullaryStyles[i], __nullaryStyleIndexes[i]);
+for (let i = 0; i < nullary.length; i += 1) {
+  defineNullaryStyle(nullary[i], indexes[i]);
 }
-for (let i = 0; i < __paramStyles.length; i += 1) {
-  defineParamStyle(__paramStyles[i], i);
+for (let i = 0; i < parametric.length; i += 1) {
+  defineParamStyle(parametric[i], i);
 }
-for (const name of __behaviorNames) define(name);
+for (const name of behaviors) define(name);
 
 const childId = (child) => {
   const id = child?.__id;

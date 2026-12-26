@@ -1,3 +1,5 @@
+pub(in crate::quickjs) mod methods;
+
 pub(in crate::quickjs) mod arguments;
 pub(in crate::quickjs) mod constructors;
 pub(in crate::quickjs) mod dispatch;

@@ -1,3 +1,5 @@
+pub(in crate::quickjs) mod exports;
+
 pub(in crate::quickjs) mod callbacks;
 pub(in crate::quickjs) mod data;
 pub(in crate::quickjs) mod validation;

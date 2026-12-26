@@ -46,3 +46,19 @@ fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
         Ok(())
     }).unwrap();
 }
+
+#[test]
+fn setup_tables_are_private_to_the_installed_methods() {
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let exposed: Vec<String> = runtime
+        .with_js(|ctx| {
+            ctx.eval(
+                r#"[
+            "__nullaryStyles", "__nullaryStyleIndexes", "__paramStyles",
+            "__behaviorNames", "__anchorNames", "checkedMethods"
+        ].filter((name) => name in globalThis)"#,
+            )
+        })
+        .unwrap();
+    assert!(exposed.is_empty(), "leaked startup tables: {exposed:?}");
+}

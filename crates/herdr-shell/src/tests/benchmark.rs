@@ -843,7 +843,7 @@ const BENCH_PER_ELEMENT: usize = 10;
 /// prelude uses for behaviours — so what is timed is the real builder method
 /// and not a hand-written approximation of it.
 const BENCH_SETUP: &str = r#"
-globalThis.__bench = (() => {
+globalThis.__bench = ((nullaryIndex, paramIndex) => {
   const nothing = () => {};
   const method = (body) => {
     const methods = {};
@@ -855,9 +855,6 @@ globalThis.__bench = (() => {
       target(this.__id, name, args);
       return this;
     });
-
-  const nullaryIndex = __nullaryStyleIndexes[__nullaryStyles.indexOf("items_center")];
-  const paramIndex = __paramStyles.indexOf("bg");
 
   const stages = {
     nullary: {
@@ -909,7 +906,7 @@ globalThis.__bench = (() => {
   };
 
   return { stages, floor, bare, valued };
-})();
+})
 "#;
 
 #[gpui::test]
@@ -921,7 +918,16 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
         crate::materialize::theme_tokens::sync(cx);
     });
     let runtime = ShellRuntime::new_isolated().expect("runtime");
-    runtime.eval_for_benchmark(BENCH_SETUP).expect("setup");
+    let (_, nullary) = crate::materialize::style::nullary_styles()
+        .into_iter()
+        .find(|(name, _)| *name == "items_center")
+        .unwrap();
+    let parametric = crate::materialize::style::param_styles()
+        .position(|name| name == "bg")
+        .unwrap();
+    runtime
+        .eval_for_benchmark(&format!("{BENCH_SETUP}({nullary}, {parametric})"))
+        .expect("setup");
 
     let calls = BENCH_ELEMENTS * BENCH_PER_ELEMENT;
     let floor = time_stage(

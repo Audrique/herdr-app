@@ -1,3 +1,5 @@
+pub(in crate::quickjs) mod handles;
+
 pub(in crate::quickjs) mod cleanup;
 pub(in crate::quickjs) mod lifecycle;
 pub(in crate::quickjs) mod nested;
