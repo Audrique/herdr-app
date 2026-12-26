@@ -1,5 +1,5 @@
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { currentPage, fakeClient, pickAction, place, view, visiblePage } from "../fixtures/panel";
+import { currentPage, fakeClient, pickAction, place, tasks, view, visiblePage } from "../fixtures/panel";
 import { anchor, draft, file, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
 
@@ -40,21 +40,14 @@ test("Show in diff and repeated Review shortcuts return to the same tray without
   panel.session.checkout = new Review(store(), "s", repo);
   panel.session.review.save(pr.number, draft);
   Object.assign(panel, { lines: { offset: () => ({ y: 0 }) } });
-  const tasks: Array<Promise<void>> = [];
-  const cx = {
-    notify() {},
-    spawn(fn: (cx: unknown) => Promise<void>) {
-      tasks.push(fn(cx));
-    },
-  };
+  const { cx, dispatch, done } = tasks();
   const overview = place(panel, { kind: "detail", pr });
   panel.navigate("review", cx);
   const tray = currentPage(panel);
   panel.client = () => fakeClient({ files: async () => [file] });
   for (const key of ["back", "review", "cancel"]) {
-    pickAction(panel, "Show in diff", cx);
-
-    await Promise.all(tasks);
+    dispatch((event) => pickAction(panel, "Show in diff", event));
+    await done();
     expect(currentPage(panel).kind).toBe("diff");
     expect(visiblePage(panel, "diff").rows[currentPage(panel).at].oldLine).toBe(anchor.line);
     panel.navigate(key, cx);

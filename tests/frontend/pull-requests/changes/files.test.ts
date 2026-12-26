@@ -228,7 +228,7 @@ test("browsing across batches keeps the patch in place until selection and ignor
 test("file navigation crosses a verified page boundary, and leaving during the read cancels the transition", async () => {
   for (const canceled of [true, false]) {
     const { panel } = view();
-    const { cx, done } = tasks();
+    const { cx, dispatch, done } = tasks();
     const changed = { ...pr, changedFiles: 101 };
     const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: String(i) }));
     const overview = currentPage(panel);
@@ -244,7 +244,7 @@ test("file navigation crosses a verified page boundary, and leaving during the r
     place(panel, { kind: "files", files, parent: overview, n: 1, selection: new ListSelection(), pr: changed });
     panel.diff(visiblePage(panel, "files"), files[99], cx);
     const previous = visiblePage(panel, "diff");
-    panel.navigate("next-file", cx);
+    dispatch((event) => panel.navigate("next-file", event));
     if (canceled) {
       panel.navigate("back", cx);
     }

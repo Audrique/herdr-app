@@ -223,8 +223,17 @@ export default class PullRequests extends View {
     this.schedule(page, cx, (task) => request(this.client(page), task));
   }
 
-  loadReview(page: NewPage & { kind: "files" | "detail" }, cx: Context, read: (api: PageReads) => PageUpdate) {
-    this.schedule(page, cx, () => read(this.session.cache.forPage(this.client(page), () => this.current(page))));
+  loadReview(
+    page: NewPage & { kind: "files" | "detail" },
+    cx: Context,
+    read: (api: PageReads, task: AsyncContext) => PageUpdate,
+  ) {
+    this.schedule(page, cx, (task) =>
+      read(
+        this.session.cache.forPage(this.client(page), () => this.current(page)),
+        task,
+      ),
+    );
   }
 
   schedule(page: NewPage, cx: Context, request: (task: AsyncContext) => PageUpdate) {
@@ -567,7 +576,7 @@ export default class PullRequests extends View {
       n,
       positions: parent.positions,
     });
-    this.loadReview(loading, cx, async (api) => {
+    this.loadReview(loading, cx, async (api, task) => {
       const batch = await api.files(pr, n);
       if (!this.current(loading)) {
         return;
@@ -579,7 +588,7 @@ export default class PullRequests extends View {
       loading.parent = parent.parent;
       loading.files = batch;
       loading.loading = false;
-      this.goToFile(loading, next, cx);
+      this.goToFile(loading, next, task);
     });
   }
 
@@ -727,7 +736,7 @@ export default class PullRequests extends View {
       title: `#${pr.number} · Changes`,
       positions: (overview.positions ??= new Map()),
     });
-    this.loadReview(list, cx, async (api) => {
+    this.loadReview(list, cx, async (api, task) => {
       for (let n = 1; n <= 30; n++) {
         const files = await api.files(pr, n);
         if (!this.current(list)) {
@@ -740,7 +749,7 @@ export default class PullRequests extends View {
           list.loading = false;
           list.parent = overview;
           list.at = this.rows(list).findIndex((r) => r.file === file);
-          const diff = this.diff(list, file, cx);
+          const diff = this.diff(list, file, task);
           diff.fromReview = page;
           const at = diff.rows.findIndex((r) => (anchor.side === "LEFT" ? r.oldLine : r.newLine) === anchor.line);
           if (at >= 0) {

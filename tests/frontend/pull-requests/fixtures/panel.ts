@@ -106,5 +106,28 @@ export function tasks() {
       pending.push(fn(cx));
     },
   };
-  return { cx, done: () => Promise.all(pending) };
+  // Event contexts expire when the handler returns. A task gets a fresh context.
+  let expired = 0;
+  function dispatch(handler: (event: TestHost) => void) {
+    let active = true;
+    try {
+      handler({
+        ...cx,
+        notify() {
+          if (!active) {
+            expired++;
+          }
+        },
+      });
+    } finally {
+      active = false;
+    }
+  }
+
+  async function done() {
+    await Promise.all(pending);
+    ok(!expired, "A background task notified an expired event context");
+  }
+
+  return { cx, dispatch, done };
 }
