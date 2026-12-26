@@ -1,8 +1,7 @@
 //! One-shot checks use the Desktop host module and an in-memory shared store.
-mod links;
 mod permissions;
 
-use super::{CHECKING, shared_store};
+use super::{CHECKING, discovery, shared_store};
 use crate::{core::executable, platform::wsl, workspace::settings};
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 use herdr_shell::{AppAssets, ApplicationSource, ShellRuntime};
@@ -37,7 +36,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
     } else {
         path
     };
-    if links::check_link_only(dir)? {
+    if discovery::check_link_only(dir)? {
         println!("check passed: {}", dir.display());
         return Ok(());
     }

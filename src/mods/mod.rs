@@ -2,23 +2,24 @@
 //! Herdr runs live (gpui-shell), plus the `herdr` module they import.
 
 pub(crate) mod check;
+mod discovery;
+pub use discovery::{Found, scan};
 pub(crate) mod files;
 
 use crate::core::exec::EXEC_LIMIT;
-use crate::workspace::{DECLARATIONS, app_dir, frame_dir, home, mods_dir, os_home};
-use crate::{layout::Node, terminal::links};
+use crate::layout::Node;
+use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
 use gpui::App;
 use herdr_shell::{
     Capabilities, ExecuteGrant, HostError, HostModule, HostObject, HostValue, NetworkGrant,
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 mod shared_store;
 pub use shared_store::{finish_shared, shared};
@@ -54,140 +55,6 @@ pub fn note_fonts(cx: &gpui::App) {
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup();
     *FONTS.lock().unwrap() = names;
-}
-
-/// Where a mod would like to go the first time it appears (mod.json).
-#[derive(Deserialize, Default, Clone)]
-pub struct Hint {
-    #[serde(default)]
-    place: Option<String>,
-    #[serde(default)]
-    pub size: Option<f32>,
-    /// `pane.go` can give it the keyboard.
-    #[serde(default)]
-    pub focusable: bool,
-}
-
-impl Hint {
-    pub fn dock_edge(&self) -> Option<crate::layout::Edge> {
-        use crate::layout::Edge;
-        match self.place.as_deref() {
-            Some("none") => None,
-            Some("left") => Some(Edge::Left),
-            Some("top") => Some(Edge::Top),
-            Some("bottom") => Some(Edge::Bottom),
-            _ => Some(Edge::Right),
-        }
-    }
-}
-
-fn parse_link_rules(
-    source: &std::io::Result<String>,
-    link_manifest: bool,
-) -> Result<Vec<links::Rule>, String> {
-    let manifest: Value = match source {
-        Ok(source) => match serde_json::from_str(source) {
-            Ok(manifest) => manifest,
-            Err(e) if link_manifest => return Err(format!("mod.json: {e}")),
-            Err(_) => return Ok(Vec::new()),
-        },
-        Err(e) if link_manifest && e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("mod.json: {e}"));
-        }
-        Err(_) => return Ok(Vec::new()),
-    };
-    if link_manifest && !manifest.is_object() {
-        return Err("mod.json: expected a top-level object".into());
-    }
-    match manifest.get("link_handlers") {
-        Some(rules) => serde_json::from_value(rules.clone())
-            .map_err(|e| format!("mod.json link_handlers: {e}")),
-        None => Ok(Vec::new()),
-    }
-}
-
-#[derive(Clone)]
-pub struct Found {
-    pub dir: PathBuf,
-    pub hint: Hint,
-    pub has_view: bool,
-    pub link_rules: Rc<[links::Rule]>,
-    pub stamp: SystemTime,
-    pub manifest_error: Option<String>,
-}
-
-pub fn scan(previous: &BTreeMap<String, Found>) -> BTreeMap<String, Found> {
-    let mut found = scan_dir(&mods_dir(), "", previous);
-    found.extend(scan_dir(&frame_dir(), "frame-", previous));
-    found
-}
-
-fn scan_dir(
-    root: &Path,
-    prefix: &str,
-    previous: &BTreeMap<String, Found>,
-) -> BTreeMap<String, Found> {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return BTreeMap::new();
-    };
-    entries
-        .flatten()
-        .filter_map(|e| {
-            let id = format!("{prefix}{}", e.file_name().to_str()?);
-            if id.starts_with('.') {
-                return None;
-            }
-            let dir = e.path();
-            let has_view = dir.join("main.js").is_file();
-            let has_link = dir.join("link.js").is_file();
-            let manifest_path = dir.join("mod.json");
-            if !has_view && !has_link && !manifest_path.is_file() {
-                return None;
-            }
-            let source = std::fs::read_to_string(manifest_path);
-            let hint = source
-                .as_ref()
-                .ok()
-                .and_then(|s| serde_json::from_str(s).ok())
-                .unwrap_or_default();
-            let previous_rules = previous
-                .get(&id)
-                .filter(|old| old.dir == dir)
-                .map(|old| &old.link_rules);
-            let link_manifest =
-                (has_link && !has_view) || previous_rules.is_some_and(|rules| !rules.is_empty());
-            let (link_rules, manifest_error) = match parse_link_rules(&source, link_manifest) {
-                Ok(rules) => {
-                    let error = (!rules.is_empty() && !has_link).then(|| {
-                        "mod.json declares link_handlers but link.js is missing".to_owned()
-                    });
-                    (rules.into(), error)
-                }
-                Err(error) => (previous_rules.cloned().unwrap_or_default(), Some(error)),
-            };
-            if !has_view && !has_link && link_rules.is_empty() && manifest_error.is_none() {
-                return None;
-            }
-            let stamp = std::fs::read_dir(&dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|f| f.metadata().ok()?.modified().ok())
-                .max()
-                .unwrap_or(SystemTime::UNIX_EPOCH);
-            Some((
-                id,
-                Found {
-                    dir,
-                    hint,
-                    has_view,
-                    link_rules,
-                    stamp,
-                    manifest_error,
-                },
-            ))
-        })
-        .collect()
 }
 
 /// What mods ask of the window.
@@ -1832,10 +1699,14 @@ mod tests {
     #[test]
     fn keyboard_focus_is_opt_in_and_commands_only_reach_the_shown_copy() {
         for metadata in [json!({}), json!({"focusable": false})] {
-            assert!(!serde_json::from_value::<Hint>(metadata).unwrap().focusable);
+            assert!(
+                !serde_json::from_value::<discovery::Hint>(metadata)
+                    .unwrap()
+                    .focusable
+            );
         }
         assert!(
-            serde_json::from_value::<Hint>(json!({"focusable": true}))
+            serde_json::from_value::<discovery::Hint>(json!({"focusable": true}))
                 .unwrap()
                 .focusable
         );

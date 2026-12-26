@@ -41,9 +41,9 @@ parent split across a sibling file and directory.
   until the replacement initializes. When GPUI releases the root, retire
   the script the [view](../../crates/herdr-shell/src/view/mod.rs) owns then.
   A frame may still hold the view after a reload or close.
-- [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The
-  [checker](../../src/mods/check/mod.rs) validates links before creating a hidden
-  window for a disposable view. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
+- [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The window
+  and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
+  A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
   resolves the entry and reads the optional [manifest](../../crates/herdr-shell/src/application/manifest/mod.rs)
   once. The host chooses permissions before [mounting](../../crates/herdr-shell/src/application/mount/mod.rs)
   the view with the same dependency requests.

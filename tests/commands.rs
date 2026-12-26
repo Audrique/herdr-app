@@ -135,6 +135,25 @@ fn link_only_checks_accept_a_folder_or_entry_and_need_no_window() {
 }
 
 #[test]
+fn a_link_handler_does_not_hide_a_missing_view_entry() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    std::fs::write(root.join("link.js"), "export function handleLink() {}").unwrap();
+    std::fs::write(
+        root.join("gpui-shell.json"),
+        r#"{"id":"com.example.probe","name":"Probe","entry":"view.js"}"#,
+    )
+    .unwrap();
+    for target in [".", "link.js"] {
+        let output = desktop(root).args(["check", target]).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains("no `view.js`"), "{error}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("check passed"));
+    }
+}
+
+#[test]
 #[ignore = "requires a native desktop; run cargo test --test commands check_keeps_shared_state_transient -- --ignored"]
 fn check_keeps_shared_state_transient() {
     let scratch = tempfile::tempdir().unwrap();

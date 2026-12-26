@@ -77,45 +77,26 @@ impl ApplicationSource {
 
 fn missing_entry_message(root: &Path, entry: &str) -> String {
     let mut message = format!(
-        "no `{entry}` in {}
-
-An application directory must contain {entry},          which default-exports a view class.",
+        "no `{entry}` in {}\n\nThe entry file must default-export a view class.",
         root.display()
     );
-
-    let nested: Vec<PathBuf> = std::fs::read_dir(root)
+    let mut nested: Vec<_> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|item| item.path())
         .filter(|path| path.join(entry).is_file())
         .collect();
-
+    nested.sort();
     match nested.as_slice() {
         [] => {}
-        [only] => {
-            message.push_str(&format!(
-                "
-
-Did you mean `{}`?",
-                only.display()
-            ));
-        }
+        [only] => message.push_str(&format!("\n\nDid you mean `{}`?", only.display())),
         several => {
-            message.push_str(
-                "
-
-Applications found below this directory:",
-            );
+            message.push_str("\n\nApplications found below this directory:");
             for path in several {
-                message.push_str(&format!(
-                    "
-  {}",
-                    path.display()
-                ));
+                message.push_str(&format!("\n  {}", path.display()));
             }
         }
     }
-
     message
 }
