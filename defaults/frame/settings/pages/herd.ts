@@ -925,52 +925,61 @@ export class HerdPage {
           .when(connected, (el) => el.child(statusDot))
       : statusDot;
     const allMachines = this.machineList ?? [];
-    const remote = allMachines.filter((m) => !m.temporary && (herdEnabled() || !m.network));
-    if (!herdEnabled()) {
-      const plainRows = [
-        this.ui.row(t, "This computer", localAbout, localControl).id("st-local-machine"),
-        ...((hasWsl && this.wsl.error) || this.ui.store.errors.wsl
-          ? [this.ui.row(t, "WSL", this.wsl.error, div(), "wsl")]
-          : []),
-        ...remote.map((m) => this.machineRow(t, m)),
+    const herd = herdEnabled();
+    const remote = allMachines.filter((m) => !m.temporary && (herd || !m.network));
+    const wslRows =
+      (hasWsl && this.wsl.error) || this.ui.store.errors.wsl
+        ? [this.ui.row(t, "WSL", this.wsl.error, div(), "wsl")]
+        : [];
+    const footer = (visible: number) => {
+      const loading = this.machineList === null && !this.machineError;
+      const empty = !loading && !this.machineError && visible === 0;
+      if (!loading && !empty && !this.machineError && !this.machineNotice) {
+        return [];
+      }
+      return [
+        v_flex()
+          .w_full()
+          .min_h(herd ? 44 : 52)
+          .px(16)
+          .py(herd ? 10 : 12)
+          .gap(herd ? 6 : 8)
+          .justify_center()
+          .when(loading, (el) =>
+            el.child(
+              h_flex()
+                .gap(8)
+                .items_center()
+                .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
+                .child(div().text_size(12).text_color(t.muted).child("Reading machines…")),
+            ),
+          )
+          .when(empty, (el) => el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")))
+          .when(Boolean(this.machineError), (el) =>
+            el.child(
+              div()
+                .text_size(12)
+                .text_color(t.danger)
+                .child(this.machineError ?? ""),
+            ),
+          )
+          .when(Boolean(this.machineNotice), (el) =>
+            el.child(
+              div()
+                .text_size(12)
+                .text_color(t.ansi2)
+                .child(this.machineNotice ?? ""),
+            ),
+          ),
       ];
-      const needsFooter = !this.machineList || remote.length === 0 || this.machineError || this.machineNotice;
-      const plainFooter = v_flex()
-        .w_full()
-        .min_h(52)
-        .px(16)
-        .py(12)
-        .gap(8)
-        .justify_center()
-        .when(this.machineList === null && !this.machineError, (el) =>
-          el.child(
-            h_flex()
-              .gap(8)
-              .items_center()
-              .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
-              .child(div().text_size(12).text_color(t.muted).child("Reading machines…")),
-          ),
-        )
-        .when(this.machineList && remote.length === 0, (el) =>
-          el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")),
-        )
-        .when(Boolean(this.machineError), (el) =>
-          el.child(
-            div()
-              .text_size(12)
-              .text_color(t.danger)
-              .child(this.machineError ?? ""),
-          ),
-        )
-        .when(Boolean(this.machineNotice), (el) =>
-          el.child(
-            div()
-              .text_size(12)
-              .text_color(t.ansi2)
-              .child(this.machineNotice ?? ""),
-          ),
-        );
-      return this.ui.group(t, "Machines", needsFooter ? [...plainRows, plainFooter] : plainRows);
+    };
+    if (!herd) {
+      return this.ui.group(t, "Machines", [
+        this.ui.row(t, "This computer", localAbout, localControl).id("st-local-machine"),
+        ...wslRows,
+        ...remote.map((m) => this.machineRow(t, m)),
+        ...footer(remote.length),
+      ]);
     }
     const members = this.herd?.members ?? [];
     const hidden = new Set(allMachines.filter((m) => m.temporary).map((m) => m.key));
@@ -1005,11 +1014,7 @@ export class HerdPage {
           .child(h_flex().gap(6).items_center().flex_wrap().text_size(11.5).text_color(t.muted).child(localAbout)),
       )
       .child(div().flex_none().child(localControl));
-    const rows = [
-      localRow,
-      ...((hasWsl && this.wsl.error) || this.ui.store.errors.wsl
-        ? [this.ui.row(t, "WSL", this.wsl.error, div(), "wsl")]
-        : []),
+    const peers = [
       ...remote
         .filter((m) => m.network && !members.some((member) => member.key === m.key))
         .map((m) => this.ui.row(t, m.name, "Your herd", div())),
@@ -1025,55 +1030,12 @@ export class HerdPage {
         .map((m) => this.memberRow(t, m, remote)),
       ...ssh.map((m) => this.machineRow(t, m)),
     ];
-    const showFooter =
-      (this.machineList === null && !this.machineError) ||
-      (this.machineList && remote.length === 0) ||
-      Boolean(this.machineError) ||
-      Boolean(this.machineNotice);
-    const footer = showFooter
-      ? [
-          v_flex()
-            .w_full()
-            .min_h(44)
-            .px(16)
-            .py(10)
-            .gap(6)
-            .justify_center()
-            .when(this.machineList === null && !this.machineError, (el) =>
-              el.child(
-                h_flex()
-                  .gap(8)
-                  .items_center()
-                  .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
-                  .child(div().text_size(12).text_color(t.muted).child("Reading machines…")),
-              ),
-            )
-            .when(this.machineList && remote.length === 0, (el) =>
-              el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")),
-            )
-            .when(Boolean(this.machineError), (el) =>
-              el.child(
-                div()
-                  .text_size(12)
-                  .text_color(t.danger)
-                  .child(this.machineError ?? ""),
-              ),
-            )
-            .when(Boolean(this.machineNotice), (el) =>
-              el.child(
-                div()
-                  .text_size(12)
-                  .text_color(t.ansi2)
-                  .child(this.machineNotice ?? ""),
-              ),
-            ),
-        ]
-      : [];
+    const rows = [localRow, ...wslRows, ...peers, ...footer(peers.length)];
     const devices = members.filter((m) => !m.is_self && m.inbound === "nobody");
     return v_flex()
       .gap(20)
       .child(this.herdStatus(t))
-      .child(this.ui.group(t, "Machines", [...rows, ...footer], null, "Shown in your sidebar"))
+      .child(this.ui.group(t, "Machines", rows, null, "Shown in your sidebar"))
       .when(devices.length > 0, (el) =>
         el.child(
           this.ui.group(

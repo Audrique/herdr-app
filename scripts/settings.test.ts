@@ -60,13 +60,12 @@ function click(tree: Element, id: string) {
 let whistle = false;
 const sounds: Array<string> = [];
 let platform = "linux";
-const herdEnabled = true;
 const overlayChanges: Array<Array<unknown>> = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
 const commands: Array<string> = [];
 let herdHc: ((args: Array<string>) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
 
-const globals = {
+const settingsHost = (herdEnabled: boolean) => ({
   globalThis: { window: { viewport_size: () => ({ width: 1180, height: 820 }) } },
   View: class {},
   div: element,
@@ -140,7 +139,7 @@ const globals = {
     }
     disk.raw = text;
   },
-};
+});
 
 type Rendered<Panel> = {
   [K in keyof Panel]: Panel[K] extends (...args: infer A) => NativeElement ? (...args: A) => Element : Panel[K];
@@ -151,8 +150,10 @@ type Window = Rendered<Windowless<Omit<Settings, "devices" | "store" | "init">, 
   devices: Devices;
   store: Windowless<SettingsStore, object>;
 };
-function settingsView() {
-  const view = mountInstalled<Window>("frame/settings/main.js", globals, { methods: ["init", "render", "dismiss"] });
+function settingsView(herdEnabled = true) {
+  const view = mountInstalled<Window>("frame/settings/main.js", settingsHost(herdEnabled), {
+    methods: ["init", "render", "dismiss"],
+  });
   view.init({}, { focus_handle: () => ({ focus() {}, is_focused: () => true }), notify() {}, spawn() {} });
   return view;
 }
@@ -425,6 +426,30 @@ test("limited and last-admin devices cannot change the admin toggle", () => {
   const readOnly = view.devices.deviceDetail(t, phone);
   expect(control(readOnly, "st-device-admin")?.calls.on_click?.[0]).toBeUndefined();
   expect(control(readOnly, "st-herd-danger")).toBeUndefined();
+});
+
+test("machine status reflects visible rows and preserves errors in either settings mode", () => {
+  for (const enabled of [false, true]) {
+    const { devices } = settingsView(enabled);
+    const labels = () => Array.from(renderedItems(devices.machines(surfaces)));
+    expect(labels()).toContain("Reading machines…");
+    devices.machineError = "Cannot read machines";
+    expect(labels()).toContain("Cannot read machines");
+    expect(labels()).not.toContain("Reading machines…");
+    devices.machineList = [];
+    expect(labels()).not.toContain("No other machines yet.");
+    devices.machineError = null;
+    expect(labels()).toContain("No other machines yet.");
+    devices.machineNotice = "Saved";
+    devices.herd = status({
+      joined: true,
+      members: [{ key: "desktop", name: "Desktop", inbound: "everyone", outbound: "everyone", admin: true }],
+    });
+    const rows = labels();
+    expect(rows).toContain("Saved");
+    expect(rows.includes("Desktop")).toBe(enabled);
+    expect(rows.includes("No other machines yet.")).toBe(!enabled);
+  }
 });
 
 test("Your herd keeps SSH add available when it cannot offer setup or invites", () => {
