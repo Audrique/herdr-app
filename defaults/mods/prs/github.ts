@@ -65,15 +65,18 @@ export function linkNumber(value: string, repo: string) {
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
 export function github(exec: Execute, repo: string) {
-  async function gh(args: Array<string>) {
-    const result = await exec("gh", args);
+  async function request(endpoint: string, ...args: Array<string>) {
+    const result = await exec("gh", ["api", "--hostname", "github.com", endpoint, ...args]);
     if (result.code !== 0) {
       throw new Error(result.stderr.trim().slice(0, 300) || "GitHub request failed.");
     }
     return parseJson(result.stdout);
   }
+  const [owner, name] = repo.split("/");
+  const repository = ["-f", `owner=${owner}`, "-f", `name=${name}`];
+  const graphql = (query: string, ...fields: Array<string>) => request("graphql", "-f", `query=${query}`, ...fields);
   const api = (path: string, ...args: Array<string>) =>
-    gh(["api", "--hostname", "github.com", path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args]);
+    request(path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args);
   // Use one REST version for stack membership, creation and merge checks.
   const pullApi = async (path: string, ...args: Array<string>) =>
     object(await api(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args));
@@ -83,54 +86,25 @@ export function github(exec: Execute, repo: string) {
   }
 
   async function queue(branch: string) {
-    const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $branch: String!) {
       repository(owner: $owner, name: $name) {
         nameWithOwner mergeQueue(branch: $branch) { id }
       }
     }`;
-    const result = await gh([
-      "api",
-      "--hostname",
-      "github.com",
-      "graphql",
-      "-f",
-      `query=${query}`,
-      "-f",
-      `owner=${owner}`,
-      "-f",
-      `name=${name}`,
-      "-f",
-      `branch=${branch}`,
-    ]);
+    const result = await graphql(query, ...repository, "-f", `branch=${branch}`);
     return checkedQueue(result, repo);
   }
 
   async function openPulls() {
-    const [owner, name] = repo.split("/");
     const pulls = new Map<number, Detail>();
     const seen = new Set<string>();
     let cursor: string | undefined;
     let query = openQuery;
     for (;;) {
-      const args = [
-        "api",
-        "--hostname",
-        "github.com",
-        "graphql",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `owner=${owner}`,
-        "-f",
-        `name=${name}`,
-      ];
-      if (cursor) {
-        args.push("-f", `cursor=${cursor}`);
-      }
+      const cursorArgs = cursor ? ["-f", `cursor=${cursor}`] : [];
       let response: Json;
       try {
-        response = await gh(args);
+        response = await graphql(query, ...repository, ...cursorArgs);
       } catch (error) {
         // Only retry a missing stack field on the first page. Auth,
         // connection and rate-limit failures belong to the normal error UI.
@@ -172,7 +146,6 @@ export function github(exec: Execute, repo: string) {
     if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
       throw new Error("Invalid PR number.");
     }
-    const [owner, name] = repo.split("/");
     const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
@@ -181,20 +154,7 @@ export function github(exec: Execute, repo: string) {
         }
       }
     }`;
-    const result = await gh([
-      "api",
-      "--hostname",
-      "github.com",
-      "graphql",
-      "-f",
-      `query=${query}`,
-      "-f",
-      `owner=${owner}`,
-      "-f",
-      `name=${name}`,
-      "-F",
-      `number=${pr.number}`,
-    ]);
+    const result = await graphql(query, ...repository, "-F", `number=${pr.number}`);
     return snapshot(result, repo, pr);
   }
   return {
@@ -293,19 +253,7 @@ export function github(exec: Execute, repo: string) {
         throw new Error("Missing GitHub PR identifier.");
       }
       recheck();
-      const result = await gh([
-        "api",
-        "--hostname",
-        "github.com",
-        "graphql",
-        "-f",
-        `query=${query}`,
-        "-f",
-        `pr=${id}`,
-        "-f",
-        `head=${pr.headRefOid}`,
-        ...fields,
-      ]);
+      const result = await graphql(query, "-f", `pr=${id}`, "-f", `head=${pr.headRefOid}`, ...fields);
       confirmReview(result);
     },
   };
