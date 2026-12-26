@@ -133,7 +133,7 @@ impl AppWindow {
                     "tab": ctx.id, "tab_index": ci + 1, "tab_name": Model::tab_name(pr, ctx), "pane_name": p.title,
                     "status": status, "app": a.and_then(|a| a.app.clone()), "program": self.program(addr), "title": title.unwrap_or_default(),
                     "seq": a.map(|a| a.seq).unwrap_or(0),
-                    "since": self.inventory.live.get(addr).and_then(crate::core::agent_since),
+                    "since": self.inventory.live.get(addr).and_then(crate::core::events::agent_since),
                     "pinned": self.inventory.live.get(addr).and_then(|r| r.pointer("/labels/herdr.pinned")).and_then(Value::as_str).is_some_and(|v| !v.is_empty()),
                     "focused": m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str()),
                 }));

@@ -6,6 +6,48 @@ use gpui::*;
 use serde_json::{Value, json};
 
 impl AppWindow {
+    pub(in crate::window) fn receive_requests(
+        &mut self,
+        requests: async_channel::Receiver<Request>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(req) = requests.recv().await {
+                let req = match req {
+                    Request::Control { cmd, reply } => {
+                        if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
+                            if this.upgrade().is_none() {
+                                break;
+                            }
+                            (**cx).update(crate::terminal::flush_output_clock);
+                            let body = match crate::commands::control::save_shot(
+                                cx.window_handle(),
+                                cx,
+                                std::path::Path::new(path),
+                            ) {
+                                Ok(()) => json!({ "path": path }),
+                                Err(error) => {
+                                    json!({ "error": format!("cannot save screenshot: {error:#}") })
+                                }
+                            };
+                            let _ = reply.send(body);
+                            continue;
+                        }
+                        Request::Control { cmd, reply }
+                    }
+                    other => other,
+                };
+                if this
+                    .update_in(cx, |this, window, cx| this.handle_request(req, window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
     pub(in crate::window) fn handle_request(
         &mut self,
         req: Request,

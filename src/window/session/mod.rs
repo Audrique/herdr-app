@@ -1,5 +1,6 @@
 pub(in crate::window) mod adoption;
 pub(in crate::window) mod changes;
+mod connection;
 mod documents;
 pub(in crate::window) mod folders;
 pub(in crate::window) mod history;

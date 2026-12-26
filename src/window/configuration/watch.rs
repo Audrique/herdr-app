@@ -73,6 +73,47 @@ pub(in crate::window) fn changed_asset_paths(
 }
 
 impl AppWindow {
+    pub(in crate::window) fn watch_workspace(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                if this
+                    .update_in(cx, |this, window, cx| this.poll_workspace(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(400))
+                    .await;
+            }
+        }));
+        if let Some(events) = self.file_events.clone() {
+            self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                while let Ok(mut changed) = events.changes.recv().await {
+                    // An editor's save is several events: take them together.
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    while let Ok(more) = events.changes.try_recv() {
+                        changed.extend(more);
+                    }
+                    if this
+                        .update_in(cx, |this, window, cx| {
+                            this.files_changed(changed, window, cx)
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
     pub(in crate::window) fn poll_workspace(
         &mut self,
         window: &mut Window,

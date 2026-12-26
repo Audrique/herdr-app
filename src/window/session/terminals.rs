@@ -94,7 +94,7 @@ impl AppWindow {
                 continue;
             };
             let report = obj.remove("status").unwrap_or(Value::Null);
-            let word = crate::core::status_word(&report).clone();
+            let word = crate::core::events::status_word(&report).clone();
             obj.insert("status".into(), word);
             obj.insert("program".into(), program_of(&report, running_argv(obj)));
             obj.insert("report".into(), report);
@@ -109,7 +109,7 @@ impl AppWindow {
             if let Some(a) = obj.get("address").and_then(Value::as_str) {
                 live.insert(a.to_owned(), Value::Object(obj.clone()));
             }
-            obj.remove(crate::core::AGENT_SINCE);
+            obj.remove(crate::core::events::AGENT_SINCE);
         }
         self.inventory.live = live;
         self.history.observe(&self.inventory.live);
