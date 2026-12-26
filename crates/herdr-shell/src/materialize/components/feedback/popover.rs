@@ -1,55 +1,6 @@
-//! `Popup`, and the two anchored surfaces built over it.
-//!
-//! `Popup` is the machinery: it measures its trigger, works out which corner of
-//! the surface to pin where, paints the content in a deferred layer above the
-//! rest of the window, and keeps it clear of the window edges. `Popover` and
-//! `HoverCard` add an open state and a way of changing it — a press for one,
-//! the pointer resting for the other — and nothing else.
-//!
-//! A script reaches for the bare `Popup` when the open state already belongs to
-//! something else: a `Select` owns one, and a popover of its own underneath it
-//! would be a second control fighting the first for the same Escape key.
-//!
-//! `Popover` and `HoverCard` are behavior and nothing else. Base gives neither
-//! a `Styled` nor a `ParentElement` impl, because everything either of them
-//! puts on screen is the element in its `trigger` slot or the element in its
-//! `content` slot, and the script owns both outright. A style call on the root
-//! would vanish rather than land somewhere unexpected, so it is reported
-//! instead. The `Popup` under them is the opposite: it is a real box, and its
-//! bounds are what the surface is anchored to.
-//!
-//! # Why the slots take elements, when `window.open_dialog` takes a function
-//!
-//! This is the one place the script API deliberately disagrees with itself, so
-//! the reason is written down here before somebody comes along to make it
-//! consistent.
-//!
-//! A dialog is a view. It is opened from an event, it outlives the render that
-//! opened it, and the window owns it until it is closed — so the only thing
-//! that can describe it is a function, because there is no render pass in which
-//! to build it yet.
-//!
-//! A popover's content is not a view. It belongs to the same description tree
-//! as the trigger beside it and is rebuilt by the same `render`, which is
-//! exactly what makes the script's `cx.notify()` reach inside it. Handing it a
-//! function would turn it into a script view of its own, invalidated
-//! separately, and the symptom is specific enough to recognise: pick an item in
-//! an open menu, watch a count outside the menu change, and watch the same
-//! count inside the menu stay where it was. One render pass, one description
-//! tree — the popover's content has to stay in it.
-//!
-//! # Both slots are materialized whether or not the surface is open
-//!
-//! [`materialize_node`](crate::materialize) builds every slot before the
-//! component sees it, so a closed popover still pays to build its content.
-//! `AnyElement` is `'static`, so the built element moves into base's `FnOnce`
-//! and is dropped unused when the surface is shut — correct, but not free.
-//!
-//! Making it lazy means giving the closure a way to materialize a subtree of
-//! its own, which needs `RenderSnapshot`'s arena to become an `Rc<SpecArena>`
-//! that outlives the call. That is a change to the snapshot contract rather
-//! than to this file, it is P5 of the binding plan, and it is deliberately not
-//! done here.
+//! Keep the trigger and content in the same render tree so a notification
+//! updates both. A controlled, closed popover skips only its content.
+//! An uncontrolled popover delegates visibility to the native component.
 
 use crate::materialize::MaterializeParts;
 use std::rc::Rc;

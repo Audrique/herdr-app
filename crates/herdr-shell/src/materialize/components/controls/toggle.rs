@@ -1,14 +1,4 @@
-//! `Toggle` — a button that stays down.
-//!
-//! Controlled like every other base control: `pressed(...)` in,
-//! `on_change(...)` out, carrying the value the script would have to flip
-//! anyway. Nothing about it draws — a toggle with no styling is an invisible
-//! hit target with a button role — so the pressed look is the script's, usually
-//! through `.when(pressed, el => …)`.
-//!
-//! `pressed` rather than `checked` because that is what base calls it, and
-//! because the distinction is real to a screen reader: this announces as a
-//! button in a toggled state, not as a checkbox.
+//! The native button announces pressed state. The script draws it.
 
 use crate::materialize::MaterializeParts;
 use std::rc::Rc;

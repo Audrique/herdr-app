@@ -1,33 +1,47 @@
 use crate::components::registry::{SlotSpecs, Slots};
 use crate::materialize::motion::apply_motion;
 use crate::materialize::operations::resolve_ops;
-use crate::materialize::{Behavior, element_id};
+use crate::materialize::{Behavior, RenderNode, element_id};
 use crate::view::spec::{Component, SpecArena, SpecId};
 use gpui::{AnyElement, App, StyleRefinement, Window};
 
-pub(super) fn materializes_slots(component: &Component, behavior: &Behavior) -> bool {
-    // A `NumberInput` skips them for the opposite reason a closed `Collapsible`
-    // does: not because they might not be drawn, but because it reads the
-    // descriptions itself. Building them here would be the same subtree built
-    // twice, under the same element id.
-    // An `Avatar` is here for the same reason: `Avatar::image` takes an
-    // `AvatarImage`, not an element, so the slot has to be read back for its
-    // path rather than handed over already built.
-    // An `AccordionItem` is here for the strongest version of the reason: its
-    // header and panel are concrete types, and the header's own trigger is a
-    // third one under that. The whole subtree is read back rather than built.
-    if matches!(
+pub(super) fn build(
+    source: &RenderNode<'_>,
+    component: &Component,
+    open: Option<bool>,
+    specs: &SlotSpecs,
+    window: &mut Window,
+    cx: &mut App,
+) -> Slots {
+    let slots = specs
+        .iter()
+        .filter(|(name, _)| needs_element(component, name, open))
+        .map(|(name, slot)| (*name, source.element(*slot, window, cx)))
+        .collect();
+    if !matches!(
         component,
-        Component::NumberInput(_) | Component::Avatar | Component::AccordionItem
+        Component::Collapsible
+            | Component::Popover(_)
+            | Component::HoverCard(_)
+            | Component::Popup(_)
     ) {
-        return false;
+        warn_unread_slots(&slots, component.name());
     }
-    // A `Popover` or a `HoverCard` is not here, and not by oversight: its
-    // `trigger` slot is what is on screen while it is shut, so skipping its
-    // slots would remove the one element that has to stay. Skipping only the
-    // content needs a per-slot predicate and, for the uncontrolled case, an
-    // open state this side does not hold — base owns it.
-    !matches!(component, Component::Collapsible) || behavior.open.unwrap_or(false)
+    slots
+}
+
+fn needs_element(component: &Component, name: &str, open: Option<bool>) -> bool {
+    match component {
+        // Registered factories and typed parents consume descriptions directly.
+        Component::Registered(_)
+        | Component::NumberInput(_)
+        | Component::Avatar
+        | Component::AccordionItem => false,
+        Component::Collapsible => open == Some(true),
+        // The trigger always stays mounted. Native state controls an unspecified popover.
+        Component::Popover(_) if name == "content" => open != Some(false),
+        _ => true,
+    }
 }
 
 /// Concrete slots inherit motion identity. Rebuilt values have no interactivity
@@ -92,5 +106,46 @@ pub(super) fn warn_unread_slots(slots: &Slots, component: &str) {
             "{component} has no `{name}` slot, so the element given to it is not rendered \
              at all: a slot element is not drawn as an ordinary child"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_collapsible_does_not_materialize_its_content_slot() {
+        for open in [None, Some(false)] {
+            assert!(!needs_element(&Component::Collapsible, "content", open));
+        }
+        assert!(needs_element(
+            &Component::Collapsible,
+            "content",
+            Some(true)
+        ));
+        assert!(needs_element(&Component::Div, "content", None));
+    }
+
+    #[test]
+    fn a_controlled_popover_can_skip_its_content_but_never_its_trigger() {
+        let popover = Component::Popover("actions".into());
+        for open in [None, Some(true), Some(false)] {
+            assert!(needs_element(&popover, "trigger", open));
+            assert_eq!(
+                needs_element(&popover, "content", open),
+                open != Some(false)
+            );
+        }
+    }
+
+    #[test]
+    fn typed_parents_build_their_own_slots_once() {
+        assert!(!needs_element(&Component::Avatar, "image", None));
+        assert!(!needs_element(
+            &Component::AccordionItem,
+            "panel",
+            Some(true)
+        ));
+        assert!(!needs_element(&Component::NumberInput(1), "step_up", None));
     }
 }

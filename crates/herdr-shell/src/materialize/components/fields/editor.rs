@@ -1,4 +1,4 @@
-// HERDR: source editor surface; read-only state still accepts focus, selection and copy.
+// source editor surface; read-only state still accepts focus, selection and copy.
 use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
@@ -33,7 +33,7 @@ pub(in crate::materialize) fn editor(
         tracing::error!("editor handle {handle} is no longer live");
         return div().into_any_element();
     };
-    // HERDR: GPUI needs a concrete font family, not CSS's generic "monospace".
+    // GPUI needs a concrete font family.
     let typography = &gpui_base::Theme::global(cx).tokens.typography;
     let (font_family, font_size) = runtime.entities().editor_font(handle);
     let font_family = font_family

@@ -98,9 +98,7 @@ pub(super) fn motion_element_id(
         | Component::TableCell(id, _)
         | Component::Resizable(id, _)
         | Component::Scrollbar(id) => gpui::ElementId::Name(id.clone().into()),
-        // The list's name is also the name a `Scrollbar` pairs with and the
-        // key its scroll position is filed under, so motion has to follow the
-        // same name rather than a tree position.
+        // A paired scrollbar and its list use the same persistent identity.
         Component::VirtualList(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
         Component::List(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
         // One state, four parts, so the handle alone would give all four the

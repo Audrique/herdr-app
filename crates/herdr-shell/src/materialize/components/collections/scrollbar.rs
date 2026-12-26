@@ -1,29 +1,5 @@
-//! `Scrollbar` — a bar the script places itself, driving a scroll area
-//! somewhere else in the tree.
-//!
-//! `overflow_y_scrollbar()` already paints one, but only over the element it was
-//! called on and only along that element's own edges. A bar beside a fixed table
-//! header, a bar spanning two panes, or the bar a virtual list needs — base's
-//! `VirtualList` deliberately paints none — has to be an element in its own
-//! right, positioned by the script like any other.
-//!
-//! That leaves the question of how a bar over here reaches a scroll area over
-//! there. The two are matched **by name**: a scroll area written
-//! `v_flex().id("watchlist").overflow_y_scroll()` and a
-//! `Scrollbar.vertical("watchlist")` share one [`ScrollHandle`], kept in window
-//! element state under `ElementId::Name("watchlist")`. Both sides look it up
-//! from inside `materialize`, and that is what makes the name alone enough:
-//! `use_keyed_state` keys by the *path* of element ids it is called under, and
-//! every node of one description is materialized at the same point in that
-//! path, so two lookups of the same string land in the same slot. Calling it
-//! from anywhere else — from an element's own `render`, the way
-//! [`crate::materialize::scroll::Scrollable`] does — puts the ancestors' ids in front of the
-//! name and reaches a different slot.
-//!
-//! The pairing is therefore a contract nothing in the call expresses: nothing in
-//! `Scrollbar.vertical("watchlist")` says that some other element has to carry
-//! that id. So a bar whose scroll area never turns up says so, rather than
-//! sitting there hit-testable and refusing to move.
+//! The bar and scroll area share a handle by name. Both must look it up
+//! during materialization, before GPUI adds ancestor IDs to the state path.
 
 use crate::materialize::MaterializeParts;
 use gpui::{
@@ -53,7 +29,7 @@ pub(in crate::materialize) fn scrollbar(
     // `Scrollbar` is a painted element, not a control: it has no focus handle,
     // no role and no `Interactivity` for one to be set on.
     warn_unhonoured_a11y(&behavior, "Scrollbar", &[]);
-    // HERDR: a check draws outside any view, where a bar has no area to read.
+    // Checks have no scroll area.
     if crate::materialize::checking() {
         return div().into_any_element();
     }
@@ -121,7 +97,7 @@ pub(in crate::materialize) fn track_scroll_position<
     window: &mut Window,
     cx: &mut App,
 ) -> E {
-    // HERDR: a check draws outside any view, where there's no element state.
+    // Checks have no window element state.
     if crate::materialize::checking() {
         return element;
     }

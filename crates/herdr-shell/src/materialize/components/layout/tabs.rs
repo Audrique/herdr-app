@@ -1,16 +1,4 @@
-//! `Tabs` and `Tab` — a tab list, and the tabs in it.
-//!
-//! Neither holds a selection. `Tabs` supplies the list role and nothing else;
-//! each `Tab` is *told* whether it is selected and reports activation back
-//! through `on_click`. That is base's own arrangement — the root deliberately
-//! has no builder at all — and it is why a script keeps the selected index in
-//! its own state and re-reads it every render, exactly as it does for a
-//! `Checkbox`.
-//!
-//! `set_position` is the one method here with no counterpart on an ordinary
-//! element: it carries "tab 2 of 5" to a screen reader. It changes nothing on
-//! screen, so a tab list that omits it looks identical and announces nothing
-//! about where the reader is in the set.
+//! Selection belongs to the script. Set positions describe the complete tab list to screen readers.
 
 use crate::materialize::MaterializeParts;
 use std::rc::Rc;

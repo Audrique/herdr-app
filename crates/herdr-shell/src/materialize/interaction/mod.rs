@@ -89,7 +89,6 @@ where
         let writer = Rc::clone(&bounds);
         element = element.on_prepaint(move |value, _, _| writer.set(Some(value)));
 
-        // HERDR: controls need the same hover callbacks as plain layout elements.
         if let Some(callback) = behavior.on_hover {
             let runtime = Rc::downgrade(runtime);
             let bounds = Rc::clone(&bounds);

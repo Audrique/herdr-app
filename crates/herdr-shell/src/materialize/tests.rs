@@ -7,7 +7,6 @@ use crate::materialize::motion::{
     Motion, MotionPolicy, MotionProperty, motion_element_id, set_motion,
 };
 use crate::materialize::operations::apply_behavior;
-use crate::materialize::slots::materializes_slots;
 use crate::runtime::value::Bridged;
 use crate::view::spec::Component;
 use gpui::{Bounds, InteractiveElement, div};
@@ -32,16 +31,6 @@ fn a_stale_hover_exit_is_suppressed_but_a_real_exit_is_dispatched() {
         should_dispatch_hover(true, Some(bounds), point(px(50.), px(60.))),
         "hover entries remain dispatchable"
     );
-}
-
-#[test]
-fn a_closed_collapsible_does_not_materialize_its_content_slot() {
-    let mut behavior = Behavior::default();
-    assert!(!materializes_slots(&Component::Collapsible, &behavior));
-
-    behavior.open = Some(true);
-    assert!(materializes_slots(&Component::Collapsible, &behavior));
-    assert!(materializes_slots(&Component::Div, &Behavior::default()));
 }
 
 #[test]

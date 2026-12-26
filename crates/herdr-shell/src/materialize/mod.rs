@@ -29,9 +29,7 @@ use crate::materialize::interaction::with_input_handlers;
 use crate::materialize::motion::timeline::{Loop, apply_loops, svg_animation};
 use crate::materialize::motion::{apply_motion, motion_element_id};
 use crate::materialize::operations::{resolve_ops, warn_unsupported, warn_without_surface};
-use crate::materialize::slots::{
-    materializes_slots, resolve_slot, take_slot, take_slot_spec, warn_unread_slots,
-};
+use crate::materialize::slots::{resolve_slot, take_slot, take_slot_spec, warn_unread_slots};
 use crate::quickjs::ShellRuntime;
 use crate::view::snapshot::RenderSnapshot;
 use crate::view::spec::{CallbackId, Component, SpecArena, SpecId, SpecNode};
@@ -276,9 +274,13 @@ impl Behavior {
             || self.on_hover.is_some()
     }
 
-    /// Keyboard focus, accessibility and event handlers require a stable element ID.
     fn needs_identity(&self) -> bool {
-        self.focus_handle.is_some()
+        self.key.is_some()
+            || self.on_click.is_some()
+            || self.on_size_change.is_some()
+            || self.scroll_x
+            || self.scroll_y
+            || self.focus_handle.is_some()
             || self.tooltip.is_some()
             || self.tab_index.is_some()
             || self.tab_stop.is_some()
@@ -397,33 +399,7 @@ fn materialize_node(
         source.children(node, window, cx)
     };
 
-    let slots: Slots = if matches!(component, Component::Registered(_)) {
-        SmallVec::new()
-    } else if materializes_slots(&component, &behavior) {
-        slot_specs
-            .iter()
-            .filter(|(name, _)| {
-                !matches!(component, Component::Popover(_))
-                    || *name != "content"
-                    || behavior.open != Some(false)
-            })
-            .map(|(name, slot)| (*name, source.element(*slot, window, cx)))
-            .collect()
-    } else {
-        SmallVec::new()
-    };
-    if !matches!(
-        component,
-        Component::Registered(_)
-            | Component::Collapsible
-            | Component::Popover(_)
-            | Component::HoverCard(_)
-            | Component::Popup(_)
-    ) {
-        warn_unread_slots(&slots, component.name());
-    }
-
-    // A missing indicator leaves the slider without pointer geometry.
+    let slots = slots::build(&source, &component, behavior.open, &slot_specs, window, cx);
     let parts = Box::new(MaterializeParts {
         refinement,
         behavior,

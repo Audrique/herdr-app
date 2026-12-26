@@ -725,11 +725,8 @@ pub(crate) fn remove_panel(
 /// holds one of these, which names the container and what to ask it, and is
 /// resolved against [`DockContexts`] when the moment comes.
 ///
-/// That is also why none of these is a script callback. A chrome handler runs
-/// once per frame for as long as the dock is on screen, and a handler
-/// registered from inside one would pile up exactly the way a virtual list's
-/// row handlers would — see [`crate::materialize::components::virtual_list`].
-/// A command carries no script value at all, so there is nothing to pile up.
+/// Chrome renders every frame. Store commands without script values to
+/// avoid retaining a new callback on every repaint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DockCommand {
     /// Display the tab at this position in its group.

@@ -273,8 +273,7 @@ pub(crate) enum Component {
     /// A fixed-length one-time code, addressed by its entity handle exactly as
     /// [`Component::Input`] is. Unlike every other bound component, its cells
     /// are not described by the script: base draws none, and a described cell
-    /// would be frozen at the digit the last script render saw. See
-    /// `materialize::components::otp_input`.
+    /// would be frozen at the digit the last script render saw.
     OtpInput(crate::runtime::entities::EntityHandle),
     /// A vector image, loaded from the application's own directory.
     Svg(String),

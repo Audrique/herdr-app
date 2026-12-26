@@ -51,6 +51,12 @@ parent split across a sibling file and directory.
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the
   [render workflow](../../crates/herdr-shell/src/tests/render/) that uses it.
+- [Snapshot traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies
+  [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs).
+  [Slot selection](../../crates/herdr-shell/src/materialize/slots.rs) leaves
+  typed slots to their parent. Add a component to the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs)
+  and its family. [Source checks](../../crates/herdr-shell/src/materialize/build.rs)
+  capture build errors without scheduling more frames.
 - [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.

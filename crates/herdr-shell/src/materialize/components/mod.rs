@@ -32,6 +32,7 @@ pub(super) fn materialize_component(
         inherited,
         ..
     } = source;
+    // A missing indicator leaves the slider without pointer geometry.
     if let Component::Slider(handle) = &component {
         controls::slider::warn_without_indicator(source.arena, id, *handle);
     }

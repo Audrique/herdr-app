@@ -1,28 +1,5 @@
-//! The `Table` family — a semantic table, composed the way HTML composes one.
-//!
-//! There is no delegate, no row source and no per-item callback here. Base's
-//! table is seven container types that a script nests by hand: a `Table` around
-//! a `TableHeader` and a `TableBody`, each holding `TableRow`s, each holding
-//! `TableHead`s or `TableCell`s. Everything a script would ask a delegate for —
-//! which rows exist, what a cell says, what a click means — it already knows,
-//! because it wrote the loop that built them.
-//!
-//! What the family does add is the part a nest of `div`s cannot express: the
-//! accessibility tree. Each type contributes its role, and three of them carry
-//! a one-based index — `TableRow::new(id, row_index)`,
-//! `TableHead::new(id, column_index)`, `TableCell::new(id, column_index)` —
-//! which is why those three constructors take a second argument rather than a
-//! builder method. An index is not optional decoration on a table cell; a cell
-//! that does not know its column announces itself out of place.
-//!
-//! `row_count` and `column_count` on the root are the other half of that: they
-//! describe the *whole* table, including rows a script chose not to render, so
-//! a screen reader can say "row 5 of 200" for a window onto a long list. A
-//! table that renders everything it has can leave them out.
-//!
-//! `TableCaption` is here for composition rather than semantics: base gives it
-//! no role today, so it is a plain identified container that happens to be
-//! where a caption belongs.
+//! Row and column indices describe the complete table, including rows
+//! outside a virtualized viewport. A caption has no native role.
 
 use crate::materialize::MaterializeParts;
 use std::rc::Rc;

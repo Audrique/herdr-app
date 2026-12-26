@@ -1,13 +1,4 @@
-//! A scroll area that paints scrollbars over the element it was called on.
-//!
-//! This lives here rather than being imported because the shell is built on
-//! `gpui-base` alone: everything it draws has to be expressible in the base
-//! layer, and a dependency on `gpui-component` would put the product component
-//! library underneath a runtime that is supposed to sit beside it. The scrollbar
-//! itself — [`gpui_base::Scrollbar`] — is a base type; only this wrapper had to
-//! come along. `gpui-component` keeps its own copy behind a
-//! `ScrollableElement` trait; the shell needs one call site, so it names
-//! [`Scrollable`] directly and skips the trait.
+//! Draw native scrollbars over a flex element while preserving its scroll state.
 
 use std::panic::Location;
 
@@ -26,7 +17,7 @@ pub(crate) struct Scrollable<E: InteractiveElement + Styled + ParentElement + El
     id: ElementId,
     element: E,
     axis: ScrollbarAxis,
-    // HERDR: `mode(...)` on an `overflow_*_scrollbar` element.
+    // `mode(...)` on an `overflow_*_scrollbar` element.
     mode: Option<gpui_base::ScrollbarMode>,
     owned_scroll: Option<crate::runtime::entities::PlainScrollHandle>,
 }

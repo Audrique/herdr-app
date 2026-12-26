@@ -21,7 +21,6 @@ pub(super) fn view(
         behavior,
         ..
     } = *parts;
-    // HERDR: a cheap clone, for the offsets below.
     let source_text = spec.text.clone();
     let mut view = match spec.format {
         crate::view::spec::TextViewFormat::Html => TextView::html(spec.id, spec.text),
@@ -37,7 +36,7 @@ pub(super) fn view(
     if let Some(raw_html) = behavior.raw_html {
         view = view.markdown_raw_html(raw_html);
     }
-    // HERDR: highlights and selection reports, in UTF-16 offsets of
+    // highlights and selection reports, in UTF-16 offsets of
     // the Markdown source, the way a script indexes its strings.
     for &(start, end, color) in &behavior.text_highlights {
         if let Some(range) = utf16_range_to_bytes(&source_text, start..end) {
@@ -107,7 +106,7 @@ pub(super) fn run(value: String, parts: Box<MaterializeParts>) -> AnyElement {
     SharedString::from(value).into_any_element()
 }
 
-/// HERDR: `range`, UTF-16 offsets into `text`, as byte offsets; `None` when
+/// `range`, UTF-16 offsets into `text`, as byte offsets; `None` when
 /// it runs past the end. An offset inside a surrogate pair moves to the end
 /// of its character.
 fn utf16_range_to_bytes(
@@ -128,7 +127,6 @@ fn utf16_range_to_bytes(
     (units >= range.end).then(|| start.unwrap_or(text.len())..text.len())
 }
 
-/// HERDR: what `on_selection_change` hands a script.
 fn selection_value(source: &str, selection: &TextViewSelection) -> crate::HostValue {
     use crate::HostValue::{Number, Object, Str};
     let utf16 =

@@ -38,14 +38,7 @@ pub(super) fn build(
         ..
     } = *parts;
     let element = with_window_mouse(with_hover(element, &states), &behavior, runtime);
-    if behavior.key.is_none()
-        && !states.needs_identity()
-        && !behavior.needs_identity()
-        && behavior.on_click.is_none()
-        && behavior.on_size_change.is_none()
-        && !behavior.scroll_x
-        && !behavior.scroll_y
-    {
+    if !states.needs_identity() && !behavior.needs_identity() {
         return finish(element, refinement, children);
     }
 
