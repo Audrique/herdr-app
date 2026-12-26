@@ -1,21 +1,18 @@
-//! Bounded child-process execution for the standard runtime adapter.
+//! Child process deadlines include both exit and the end of each output stream.
 
 use std::{
     ffi::OsStr,
-    io::Read,
+    io::{self, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, Ordering},
         mpsc,
     },
     thread,
     time::{Duration, Instant},
 };
-
-const STDOUT_EXCEEDED: u8 = 1;
-const STDERR_EXCEEDED: u8 = 2;
 
 #[derive(Clone)]
 pub(crate) struct Cancellation(Arc<AtomicBool>);
@@ -82,13 +79,10 @@ pub(crate) fn run_bounded(
         // credentials. Keep the child environment empty until the public API
         // grows an explicit, capability-reviewed environment allowlist.
         .env_clear()
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .args(args);
     configure_process_tree(&mut command_builder);
     let mut process_tree = ProcessTree::new()?;
-    let mut child = command_builder
+    let mut child = piped(&mut command_builder)
         .spawn()
         .map_err(|error| format!("running `{command}` failed: {error}"))?;
     if let Err(error) = process_tree.attach(&child) {
@@ -99,69 +93,100 @@ pub(crate) fn run_bounded(
         ));
     }
 
-    let stdout = child.stdout.take().expect("piped stdout");
-    let stderr = child.stderr.take().expect("piped stderr");
-    let exceeded = Arc::new(AtomicU8::new(0));
-    let stdout_reader = read_stream(stdout, limits.stdout, STDOUT_EXCEEDED, exceeded.clone());
-    let stderr_reader = read_stream(stderr, limits.stderr, STDERR_EXCEEDED, exceeded.clone());
+    let output =
+        collect(&mut child, limits, Overflow::Reject, Some(&cancellation)).map_err(|error| {
+            kill_process_tree(&mut process_tree, &mut child);
+            let _ = child.wait();
+            format!("`{command}` {error}")
+        })?;
+    Ok(Output {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// Execute a command prepared by the Desktop host, retaining its environment
+/// and working directory. Desktop keeps the first 8 MiB of each stream.
+/// Standard runtime grants use `run_bounded` and reject overflow instead.
+pub fn capture_host_output(
+    command: &mut Command,
+    timeout: Duration,
+) -> io::Result<std::process::Output> {
+    let limits = Limits {
+        timeout,
+        ..Limits::default()
+    };
+    let mut child = piped(command).spawn()?;
+    let result = collect(&mut child, limits, Overflow::Drain, None);
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+}
+
+fn piped(command: &mut Command) -> &mut Command {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+}
+
+#[derive(Clone, Copy)]
+enum Overflow {
+    Reject,
+    Drain,
+}
+
+fn collect(
+    child: &mut Child,
+    limits: Limits,
+    overflow: Overflow,
+    cancel: Option<&Cancellation>,
+) -> io::Result<std::process::Output> {
     let started = Instant::now();
+    let out = read_stream(
+        child.stdout.take().expect("piped stdout"),
+        limits.stdout,
+        overflow,
+        "stdout",
+    );
+    let err = read_stream(
+        child.stderr.take().expect("piped stderr"),
+        limits.stderr,
+        overflow,
+        "stderr",
+    );
     let mut status = None;
     let mut stdout = None;
     let mut stderr = None;
-
     loop {
-        if let Err(error) = receive_stream(&stdout_reader, &mut stdout, "stdout")
-            .and_then(|()| receive_stream(&stderr_reader, &mut stderr, "stderr"))
-        {
-            kill_process_tree(&mut process_tree, &mut child);
-            let _ = child.wait();
-            return Err(error);
+        if cancel.is_some_and(Cancellation::is_cancelled) {
+            return Err(io::Error::other("was cancelled"));
         }
-
-        let reason = if cancellation.is_cancelled() {
-            Some("was cancelled".to_owned())
-        } else if started.elapsed() >= limits.timeout {
-            Some(format!("timed out after {} ms", limits.timeout.as_millis()))
-        } else {
-            match exceeded.load(Ordering::Acquire) {
-                STDOUT_EXCEEDED => Some(format!("stdout exceeded {} bytes", limits.stdout)),
-                STDERR_EXCEEDED => Some(format!("stderr exceeded {} bytes", limits.stderr)),
-                _ => None,
-            }
-        };
-
-        if let Some(reason) = reason {
-            kill_process_tree(&mut process_tree, &mut child);
-            let _ = child.wait();
-            return Err(format!("`{command}` {reason}"));
+        if started.elapsed() >= limits.timeout {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("timed out after {} ms", limits.timeout.as_millis()),
+            ));
         }
-
+        receive_stream(&out, &mut stdout)?;
+        receive_stream(&err, &mut stderr)?;
         if status.is_none() {
-            match child.try_wait() {
-                Ok(Some(done)) => status = Some(done),
-                Ok(None) => {}
-                Err(error) => {
-                    kill_process_tree(&mut process_tree, &mut child);
-                    let _ = child.wait();
-                    return Err(format!("waiting for `{command}` failed: {error}"));
-                }
-            }
+            status = child.try_wait()?;
         }
-
-        if status.is_some() && stdout.is_some() && stderr.is_some() {
-            break;
+        if let Some(status) = status
+            && let (Some(stdout), Some(stderr)) = (&mut stdout, &mut stderr)
+        {
+            return Ok(std::process::Output {
+                status,
+                stdout: std::mem::take(stdout),
+                stderr: std::mem::take(stderr),
+            });
         }
         thread::sleep(Duration::from_millis(5));
     }
-
-    let status = status.expect("loop exits only with child status");
-    let stdout = stdout.expect("loop exits only after stdout closes")?;
-    let stderr = stderr.expect("loop exits only after stderr closes")?;
-    Ok(Output {
-        code: status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
-    })
 }
 
 fn resolve_executable(command: &str, path: Option<&OsStr>) -> Result<PathBuf, String> {
@@ -207,25 +232,28 @@ fn executable_file(path: &Path) -> bool {
 fn read_stream(
     mut stream: impl Read + Send + 'static,
     limit: usize,
-    flag: u8,
-    exceeded: Arc<AtomicU8>,
-) -> mpsc::Receiver<Result<Vec<u8>, String>> {
+    overflow: Overflow,
+    name: &'static str,
+) -> mpsc::Receiver<io::Result<Vec<u8>>> {
     let (sender, receiver) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let result = (|| {
             let mut output = Vec::new();
-            let mut chunk = [0_u8; 8192];
-            loop {
-                let count = stream.read(&mut chunk).map_err(|error| error.to_string())?;
-                if count == 0 {
-                    return Ok(output);
+            (&mut stream)
+                .take(limit as u64 + 1)
+                .read_to_end(&mut output)?;
+            if output.len() > limit {
+                match overflow {
+                    Overflow::Reject => {
+                        return Err(io::Error::other(format!("{name} exceeded {limit} bytes")));
+                    }
+                    Overflow::Drain => {
+                        output.truncate(limit);
+                        io::copy(&mut stream, &mut io::sink())?;
+                    }
                 }
-                if output.len().saturating_add(count) > limit {
-                    let _ = exceeded.compare_exchange(0, flag, Ordering::AcqRel, Ordering::Acquire);
-                    return Err(format!("exceeded {limit} bytes"));
-                }
-                output.extend_from_slice(&chunk[..count]);
             }
+            Ok(output)
         })();
         let _ = sender.send(result);
     });
@@ -233,18 +261,16 @@ fn read_stream(
 }
 
 fn receive_stream(
-    reader: &mpsc::Receiver<Result<Vec<u8>, String>>,
-    output: &mut Option<Result<Vec<u8>, String>>,
-    name: &str,
-) -> Result<(), String> {
-    if output.is_some() {
-        return Ok(());
-    }
-    match reader.try_recv() {
-        Ok(result) => *output = Some(result.map_err(|error| format!("child {name} {error}"))),
-        Err(mpsc::TryRecvError::Empty) => {}
-        Err(mpsc::TryRecvError::Disconnected) => {
-            return Err(format!("reading child {name} stopped unexpectedly"));
+    reader: &mpsc::Receiver<io::Result<Vec<u8>>>,
+    output: &mut Option<Vec<u8>>,
+) -> io::Result<()> {
+    if output.is_none() {
+        match reader.try_recv() {
+            Ok(bytes) => *output = Some(bytes?),
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Err(io::Error::other("output reader stopped unexpectedly"));
+            }
         }
     }
     Ok(())

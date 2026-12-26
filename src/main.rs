@@ -12,6 +12,7 @@ mod browser_navigation;
 mod commands;
 mod control;
 mod core_bin;
+mod exec;
 mod files;
 mod hc;
 mod history;

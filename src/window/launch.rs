@@ -1,8 +1,7 @@
 //! Plan against the current window, run on the originating Core, then validate
 //! the destination again before placing a terminal or advancing a saved session.
 use super::{
-    AppWindow, Axis, Content, Context, Core, LaunchSequence, Node, Tab, Window, home, mods,
-    project, shell,
+    AppWindow, Axis, Content, Context, Core, LaunchSequence, Node, Tab, Window, home, mods, project,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -456,7 +455,7 @@ impl AppWindow {
             if on.is_some() {
                 return crate::remote_shell::launch(cmd);
             }
-            let sh = shell();
+            let sh = crate::exec::shell();
             if cfg!(windows) && crate::wsl::active().is_none() {
                 // PowerShell has no `-ic`: run it, then stay. `&` finds npm's `.cmd` shims too.
                 return vec![

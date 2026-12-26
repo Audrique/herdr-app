@@ -106,26 +106,6 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).ok()?.modified().ok()
 }
 
-pub fn shell() -> String {
-    if let Some(sh) = crate::wsl::shell() {
-        return sh;
-    }
-    if cfg!(windows) {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        return std::env::split_paths(&path)
-            .map(|dir| dir.join("pwsh.exe"))
-            .find(|exe| exe.is_file())
-            .map_or_else(
-                || "powershell.exe".into(),
-                |exe| exe.to_string_lossy().into_owned(),
-            );
-    }
-    std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/sh".into())
-}
-
 fn launch_failure(record: &Value, output: &str) -> Option<String> {
     let code = record["exit_code"].as_i64().filter(|c| *c != 0)?;
     let elapsed = record["finished_ms"]
@@ -7886,35 +7866,18 @@ fn folder_info(cwd: &str, home: &str, on: Option<&str>) -> (model::FolderInfo, b
         "HEAD",
     ]
     .map(str::to_owned);
-    let ran = match on {
-        Some(m) => mods::run_remote(m, "git", &args, None)
-            .ok()
-            .map(|(code, out, err)| (code == 0, out, err)),
-        None if crate::wsl::active().is_some() => crate::wsl::command("git", None)
-            .args(&args)
-            .output()
-            .ok()
-            .map(|o| (o.status.success(), o.stdout, o.stderr)),
-        None => crate::spawn::command("git")
-            .args(&args)
-            .output()
-            .ok()
-            .map(|o| (o.status.success(), o.stdout, o.stderr)),
+    let Ok(result) = crate::exec::run("git", &args, None, on, crate::exec::EXEC_LIMIT) else {
+        return (none, true);
     };
-    let Some((true, out, _)) = ran else {
-        // Only git's own "no" means no repo; a failed run, a repo without commits
-        // or one git won't read are asked again.
-        let no = ran.is_some_and(|(_, _, err)| {
-            String::from_utf8_lossy(&err)
-                .to_lowercase()
-                .contains("not a git repository")
-        });
-        return (none, !no);
-    };
-    let out: Vec<String> = String::from_utf8_lossy(&out)
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    if result.code != 0 {
+        // Retry unreadable and empty repositories. Only a definite negative is cacheable.
+        let missing = result
+            .stderr
+            .to_lowercase()
+            .contains("not a git repository");
+        return (none, !missing);
+    }
+    let out: Vec<String> = result.stdout.lines().map(str::to_owned).collect();
     let [top, head] = out.as_slice() else {
         return (none, true);
     };

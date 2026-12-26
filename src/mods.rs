@@ -1,6 +1,7 @@
 //! Mods: folders of JavaScript under ~/.config/herdr-app/mods that agents write and
 //! Herdr runs live (gpui-shell), plus the `herdr` module they import.
 
+use crate::exec::EXEC_LIMIT;
 use crate::workspace::{DECLARATIONS, app_dir, frame_dir, home, mods_dir, os_home};
 use crate::{layout::Node, links};
 use gpui::App;
@@ -12,7 +13,6 @@ use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
@@ -860,9 +860,7 @@ fn opt_str(v: Option<&HostValue>, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-const EXEC_LIMIT: Duration = Duration::from_secs(30);
 const EXEC_MAX: Duration = Duration::from_secs(600);
-const EXEC_OUTPUT: u64 = 8 << 20;
 
 fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
     match options.and_then(|o| o.get("timeout")) {
@@ -875,157 +873,6 @@ fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
             "timeout must be a positive number of milliseconds",
         )),
     }
-}
-
-fn wsl_host_command(args: &[String], cwd: Option<&str>) -> Result<std::process::Command, String> {
-    let cwd = match cwd {
-        Some(path) => crate::wsl::host_path_if_active(Path::new(path))?,
-        None => os_home(),
-    };
-    let mut c = crate::wsl::host_command();
-    c.args(args).current_dir(cwd);
-    Ok(c)
-}
-
-fn exec_output(bytes: &[u8], wsl_list: bool) -> String {
-    if wsl_list {
-        crate::wsl::decode_output(bytes)
-    } else {
-        String::from_utf8_lossy(bytes).into_owned()
-    }
-}
-
-pub(crate) fn run_blocking(
-    command: &str,
-    args: &[String],
-    cwd: Option<String>,
-    limit: Duration,
-) -> Result<(i32, String, String), String> {
-    use std::io::Read;
-    let wsl_host = cfg!(windows)
-        && (command.eq_ignore_ascii_case("wsl.exe") || command.eq_ignore_ascii_case("wsl"));
-    // The core may have no `hc` link beside it (a Windows zip has only herdr-core.exe).
-    let program = if command == "hc" {
-        crate::core_bin::path()
-    } else {
-        PathBuf::from(command)
-    };
-    let mut cmd = if wsl_host {
-        wsl_host_command(args, cwd.as_deref())?
-    } else if crate::wsl::active().is_some() {
-        let mut c = crate::wsl::command(program, cwd.as_deref());
-        c.args(args);
-        c
-    } else {
-        let mut c = crate::spawn::detached_command(program);
-        c.args(args)
-            .current_dir(cwd.map(PathBuf::from).unwrap_or_else(home));
-        c
-    };
-    // Only distro listings use wsl.exe's legacy UTF-16 output. Guest programs
-    // return their own bytes, including legitimate UTF-8 NULs and CRLFs.
-    let wsl_list = wsl_host && args.first().is_some_and(|a| a == "--list" || a == "-l");
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot run {command}: {e}"))?;
-    // Bounded: a chatty command can't fill memory; the rest is drained and dropped.
-    let drain = move |r: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut r = r;
-            let _ = (&mut r).take(EXEC_OUTPUT).read_to_end(&mut buf);
-            let _ = std::io::copy(&mut r, &mut std::io::sink());
-            exec_output(&buf, wsl_list)
-        })
-    };
-    let out = drain(Box::new(child.stdout.take().unwrap()));
-    let err = drain(Box::new(child.stderr.take().unwrap()));
-    let start = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if start.elapsed() > limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "{command} took longer than {} s and was stopped",
-                    limit.as_secs_f64()
-                ));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(e.to_string()),
-        }
-    };
-    Ok((
-        status.code().unwrap_or(-1),
-        out.join().unwrap_or_default(),
-        err.join().unwrap_or_default(),
-    ))
-}
-
-/// Runs a program on another machine through the core's exec: its exact output.
-pub fn run_remote(
-    machine: &str,
-    command: &str,
-    args: &[String],
-    cwd: Option<String>,
-) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
-    run_remote_with_limit(machine, command, args, cwd, EXEC_LIMIT)
-}
-
-fn run_remote_with_limit(
-    machine: &str,
-    command: &str,
-    args: &[String],
-    cwd: Option<String>,
-    limit: Duration,
-) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
-    use base64::Engine;
-    let mut hc_args: Vec<String> = vec![
-        "exec".into(),
-        "--json".into(),
-        "--on".into(),
-        machine.into(),
-        "--timeout".into(),
-        limit.as_secs_f64().to_string(),
-    ];
-    if let Some(c) = cwd {
-        hc_args.extend(["--cwd".into(), c]);
-    }
-    hc_args.push("--".into());
-    hc_args.push(command.into());
-    hc_args.extend(args.iter().cloned());
-    // Let the remote timeout end the program and deliver its result before the wrapper expires.
-    let (_, out, err) = run_blocking("hc", &hc_args, None, limit + Duration::from_secs(5))?;
-    let v: Value = serde_json::from_str(out.trim())
-        .or_else(|_| serde_json::from_str(err.trim()))
-        .map_err(|_| format!("hc exec: {}", err.trim()))?;
-    if let Some(e) = v.get("error") {
-        return Err(e
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("hc exec failed")
-            .to_owned());
-    }
-    if v.get("timed_out").and_then(Value::as_bool) == Some(true) {
-        return Err(format!(
-            "{command} took longer than {} s on {machine} and was stopped",
-            limit.as_secs_f64()
-        ));
-    }
-    let bytes = |k: &str| {
-        base64::engine::general_purpose::STANDARD
-            .decode(v.get(k).and_then(Value::as_str).unwrap_or_default())
-            .map_err(|e| e.to_string())
-    };
-    let code = v
-        .get("code")
-        .and_then(Value::as_i64)
-        .map_or(-1, |c| c as i32);
-    Ok((code, bytes("stdout")?, bytes("stderr")?))
 }
 
 /// The agents a machine can start (`knownAgents()`), asked at most once a minute.
@@ -1066,158 +913,6 @@ fn known_agents(on: Option<String>, list: Vec<Value>) -> Result<Value, String> {
     ))
 }
 
-/// A text file on this machine (or inside the active WSL distribution).
-fn read_local(path: &str) -> Result<Option<String>, String> {
-    crate::mod_files::read(&crate::wsl::host_path_if_active(Path::new(path))?)
-}
-
-/// Only open regular files, and return at most one byte over the preview limit.
-fn read_remote(machine: &str, path: &str) -> Result<Option<String>, String> {
-    read_remote_with(path, |command, args| {
-        run_remote(machine, command, args, None)
-    })
-}
-
-fn windows_preview_path_allowed(path: &str) -> bool {
-    if path.starts_with(r"\??\") {
-        return false;
-    }
-    let Some(unc) = path.strip_prefix(r"\\") else {
-        return true;
-    };
-    let mut parts = unc.split('\\').filter(|part| !part.is_empty());
-    let dot_alias = |part: &str| part.trim_end_matches([' ', '.']).is_empty();
-    let Some(server) = parts.next() else {
-        return false;
-    };
-    let share = if matches!(server, "." | "?") {
-        let Some(device) = parts.next() else {
-            return false;
-        };
-        if device.eq_ignore_ascii_case("UNC") {
-            if parts.next().is_none_or(dot_alias) {
-                return false;
-            }
-            parts.next()
-        } else {
-            let file_device = matches!(device.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':'])
-                || device
-                    .get(..7)
-                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Volume{"))
-                    && device.ends_with('}')
-                    && device[7..device.len() - 1]
-                        .bytes()
-                        .all(|b| b.is_ascii_hexdigit() || b == b'-');
-            if !file_device {
-                return false;
-            }
-            None
-        }
-    } else {
-        if dot_alias(server) {
-            return false;
-        }
-        parts.next()
-    };
-    if let Some(share) = share {
-        let share = share.trim_end_matches([' ', '.']);
-        if share.is_empty()
-            || share.eq_ignore_ascii_case("pipe")
-            || share.eq_ignore_ascii_case("IPC$")
-        {
-            return false;
-        }
-    }
-    // MSYS can resolve .. above the share or device root before checking the file.
-    let mut depth = 0;
-    for part in parts {
-        match part.trim_end_matches(' ') {
-            "" | "." => {}
-            ".." if depth == 0 => return false,
-            ".." => depth -= 1,
-            _ => depth += 1,
-        }
-    }
-    true
-}
-
-fn read_remote_with(
-    path: &str,
-    mut run: impl FnMut(&str, &[String]) -> Result<(i32, Vec<u8>, Vec<u8>), String>,
-) -> Result<Option<String>, String> {
-    let max = crate::mod_files::LIMIT + 1;
-    let windows_path = path.replace('/', "\\");
-    let mut native = windows_path.as_str();
-    while let Some((_, tail)) = native.split_once("::").filter(|(provider, _)| {
-        provider.eq_ignore_ascii_case("FileSystem")
-            || provider.eq_ignore_ascii_case(r"Microsoft.PowerShell.Core\FileSystem")
-    }) {
-        native = tail;
-    }
-    let windows_path_allowed = windows_preview_path_allowed(native);
-    // Git's sh can expand path arguments before the script runs.
-    if !windows_path_allowed {
-        let probe = run("sh", &["-c".into(), r#"[ "${OS-}" != Windows_NT ]"#.into()]);
-        match probe {
-            Ok((0, _, _)) => {}
-            Ok(_) => return Ok(None),
-            Err(e) if e.starts_with("cannot start sh:") => return Ok(None),
-            Err(e) => return Err(e),
-        }
-    }
-    let script = r#"test -f "$1" || { [ "${OS-}" = Windows_NT ] && exit 127; exit 1; }
-        exec head -c "$2" -- "$1""#;
-    let read = run(
-        "sh",
-        &[
-            "-c".into(),
-            script.into(),
-            "sh".into(),
-            path.into(),
-            max.to_string(),
-        ],
-    );
-    let use_powershell = match &read {
-        Ok((126 | 127, _, _)) => true,
-        Err(e) => e.starts_with("cannot start sh:"),
-        _ => false,
-    };
-    let (code, out, _) = if use_powershell {
-        if !windows_path_allowed {
-            return Ok(None);
-        }
-        let path = crate::programs::powershell_quote(native);
-        let script = format!(
-            r#"
-            $path = {path}
-            if ($path -match '^[a-z]:\\' -or $path.StartsWith('\\')) {{
-                try {{ $full = [IO.Path]::GetFullPath($path) }} catch {{ exit 1 }}
-                if ($full -match '^[a-z]:\\') {{ $path = '\\?\' + $full }}
-                elseif ($full.StartsWith('\\') -and $full -notmatch '^\\\\[?.]\\') {{ $path = '\\?\UNC\' + $full.Substring(2) }}
-            }}
-            $file = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-            if ($file -isnot [IO.FileInfo]) {{ exit 1 }}
-            $reader = [IO.BinaryReader]::new($file.OpenRead())
-            try {{ $bytes = $reader.ReadBytes({max}); [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length) }}
-            finally {{ $reader.Dispose() }}
-        "#
-        );
-        run(
-            "powershell.exe",
-            &["-NoProfile".into(), "-Command".into(), script],
-        )?
-    } else {
-        read?
-    };
-    if code != 0 {
-        return Ok(None);
-    }
-    if out.len() as u64 > crate::mod_files::LIMIT {
-        return Err("Text file exceeds 1 MiB".into());
-    }
-    Ok(Some(String::from_utf8_lossy(&out).into_owned()))
-}
-
 fn exec_future(
     command: String,
     args: Vec<String>,
@@ -1227,16 +922,7 @@ fn exec_future(
 ) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
     let (tx, rx) = async_channel::bounded(1);
     let run = move || {
-        let r = match on {
-            Some(m) => run_remote_with_limit(&m, &command, &args, cwd, limit).map(|(c, o, e)| {
-                (
-                    c,
-                    String::from_utf8_lossy(&o).into_owned(),
-                    String::from_utf8_lossy(&e).into_owned(),
-                )
-            }),
-            None => run_blocking(&command, &args, cwd, limit),
-        };
+        let r = crate::exec::run(&command, &args, cwd, on.as_deref(), limit);
         let _ = tx.send_blocking(r);
     };
     #[cfg(not(test))]
@@ -1246,7 +932,11 @@ fn exec_future(
     #[cfg(test)]
     run();
     async move {
-        let (code, stdout, stderr) = rx
+        let crate::exec::Output {
+            code,
+            stdout,
+            stderr,
+        } = rx
             .recv()
             .await
             .map_err(|_| HostError::new("the command was lost"))?
@@ -1302,10 +992,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .async_function("readTextFile", |a| {
             let path = a.string(0)?.to_owned();
             let on = opt_str(a.get(1), "on");
-            let read = crate::mod_files::read_with(on, path, |on, path| match on {
-                Some(m) => read_remote(m, path),
-                None => read_local(path),
-            });
+            let read = crate::mod_files::read_text(on, path);
             Ok(async move {
                 let text = read
                     .recv()
@@ -1923,20 +1610,6 @@ mod tests {
     }
 
     #[test]
-    fn wsl_host_exec_preserves_explicit_cwd_and_guest_output_bytes() {
-        let cwd = Path::new(r"C:\Users\Alice Smith\repo");
-        let command =
-            wsl_host_command(&["-e".into(), "pwd".into()], Some(cwd.to_str().unwrap())).unwrap();
-        assert_eq!(command.get_current_dir(), Some(cwd));
-        assert_eq!(exec_output(b"a\0b\r\n", false), "a\0b\r\n");
-        let list: Vec<u8> = "Ubuntu\r\n"
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        assert_eq!(exec_output(&list, true), "Ubuntu\n");
-    }
-
-    #[test]
     fn link_check_requires_the_named_export_without_running_the_module() {
         let dir = crate::test_tmp().join(format!("herdr-link-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2061,127 +1734,6 @@ mod tests {
     }
 
     #[test]
-    fn remote_preview_falls_back_when_the_shell_reader_is_unavailable() {
-        let path = r"C:\test/a [b]'é.txt";
-        for shell in [
-            Ok((126, vec![], vec![])),
-            Ok((127, vec![], vec![])),
-            Err("cannot start sh: program not found".into()),
-        ] {
-            let mut commands = [
-                ("sh", shell),
-                ("powershell.exe", Ok((0, b"preview".to_vec(), vec![]))),
-            ]
-            .into_iter();
-            let text = read_remote_with(path, |command, args| {
-                let (expected, result) = commands.next().expect("unexpected remote command");
-                assert_eq!(command, expected);
-                match command {
-                    "sh" => assert_eq!(args[3], path),
-                    "powershell.exe" => {
-                        assert_eq!(&args[..2], ["-NoProfile", "-Command"]);
-                        assert!(args[2].contains(r"$path = 'C:\test\a [b]''é.txt'"));
-                    }
-                    _ => unreachable!(),
-                }
-                result
-            })
-            .unwrap();
-            assert_eq!(text.as_deref(), Some("preview"));
-            assert!(commands.next().is_none());
-        }
-    }
-
-    #[test]
-    fn remote_preview_returns_shell_reads_misses_and_transport_errors() {
-        let long_path = format!("C:/test/{}/{}/README.md", "a".repeat(150), "b".repeat(150));
-        for (path, shell, expected) in [
-            (
-                "/c/test/README.md",
-                Ok((0, b"preview".to_vec(), vec![])),
-                Ok(Some("preview".into())),
-            ),
-            (
-                &long_path,
-                Ok((0, b"preview".to_vec(), vec![])),
-                Ok(Some("preview".into())),
-            ),
-            ("/test/README.md", Ok((1, vec![], vec![])), Ok(None)),
-            (
-                "/test/README.md",
-                Err("sh took longer than 30 s".into()),
-                Err("sh took longer than 30 s".into()),
-            ),
-        ] {
-            let mut reply = Some(shell);
-            let actual = read_remote_with(path, |command, args| {
-                assert_eq!(command, "sh");
-                assert_eq!(args[3], path);
-                reply.take().expect("unexpected retry")
-            });
-            assert_eq!(actual, expected);
-        }
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn remote_preview_confirms_only_windows_shell_misses() {
-        for (os, expected) in [("Windows_NT", Some("preview")), ("Linux", None)] {
-            let path = r"C:\test\don't.md";
-            let actual = read_remote_with(path, |command, args| {
-                if command == "sh" {
-                    let output = std::process::Command::new("sh")
-                        .args(args)
-                        .env("OS", os)
-                        .output()
-                        .unwrap();
-                    return Ok((output.status.code().unwrap(), output.stdout, output.stderr));
-                }
-                assert_eq!(command, "powershell.exe");
-                assert!(args[2].contains(r"$path = 'C:\test\don''t.md'"));
-                Ok((0, b"preview".to_vec(), vec![]))
-            })
-            .unwrap();
-            assert_eq!(actual.as_deref(), expected);
-        }
-    }
-
-    #[test]
-    fn remote_preview_guards_windows_pipe_paths_before_metadata_checks() {
-        for path in [
-            r"\\.\pipe\preview",
-            r"//localhost/pipe/preview",
-            r"\\..\localhost\pipe\preview",
-            r"//../localhost/pipe/preview",
-            r"\\localhost\\IPC$\preview",
-            r"\\localhost\c$\..\pipe\preview",
-            r"\\.\C:\..\pipe\preview",
-            r"\\.\UNC\localhost\c$\..\pipe\preview",
-            r"\\?\UNC\localhost\.\pipe\preview",
-            r"FileSystem::\\?\GLOBALROOT\Device\NamedPipe\preview",
-            r"FileSystem::FileSystem::\\.\pipe\preview",
-            r"Microsoft.PowerShell.Core\FileSystem::FileSystem::\\.\pipe\preview",
-            r"\\localhost\pipe\{preview,preview}",
-            r"\??\pipe\preview",
-        ] {
-            let actual = read_remote_with(path, |command, args| {
-                assert_eq!(command, "sh");
-                assert_eq!(args.len(), 2);
-                Ok((1, vec![], vec![]))
-            });
-            assert_eq!(actual, Ok(None), "{path}");
-        }
-        for path in [
-            r"C:\pipe\file",
-            r"\\server\share\folder\..\pipe\file",
-            r"\\?\C:\pipe\file",
-            r"\\?\UNC\server\share\file",
-        ] {
-            assert!(windows_preview_path_allowed(path), "{path}");
-        }
-    }
-
-    #[test]
     fn picked_files_keep_the_pickers_order_and_cancel_is_null() {
         let picked = picked_files(Some(vec!["/b/2.txt".into(), "/a/1.txt".into()])).unwrap();
         assert_eq!(from_host(&picked), json!(["/b/2.txt", "/a/1.txt"]));
@@ -2221,118 +1773,6 @@ mod tests {
             assert!(exec_limit(Some(&options(ms))).is_err());
         }
         assert!(exec_limit(Some(&HostObject::new().field("timeout", "30").into())).is_err());
-    }
-
-    #[test]
-    fn hc_runs_the_core_the_app_uses_even_without_an_hc_link() {
-        const CHILD: &str = "HERDR_TEST_HC_IS_THE_CORE";
-        if std::env::var_os(CHILD).is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "mods::tests::hc_runs_the_core_the_app_uses_even_without_an_hc_link",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("herdr-hc-is-the-core-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        #[cfg(unix)]
-        let core = {
-            use std::os::unix::fs::PermissionsExt;
-            let core = dir.join("herdr-core");
-            std::fs::write(&core, "#!/bin/sh\necho \"the chosen core: $*\"\n").unwrap();
-            std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
-            core
-        };
-        #[cfg(windows)]
-        let core = {
-            let core = dir.join("herdr-core.cmd");
-            std::fs::write(&core, "@echo the chosen core: %*\r\n").unwrap();
-            core
-        };
-        crate::core_bin::use_core(core);
-        let (code, stdout, stderr) =
-            run_blocking("hc", &["ls".into()], None, Duration::from_secs(5)).unwrap();
-        assert_eq!(
-            (code, stdout.trim()),
-            (0, "the chosen core: ls"),
-            "{stderr}"
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn exec_uses_the_requested_deadline_and_reports_it() {
-        let args = ["-c".into(), "sleep 0.15; printf done".into()];
-        let error = run_blocking("sh", &args, None, Duration::from_millis(30)).unwrap_err();
-        assert!(error.contains("0.03 s"), "{error}");
-        let (code, stdout, _) = run_blocking("sh", &args, None, Duration::from_secs(2)).unwrap();
-        assert_eq!((code, stdout.as_str()), (0, "done"));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn exec_keeps_a_background_job_running() {
-        const CHILD: &str = "HERDR_TEST_BACKGROUND_EXEC";
-        if std::env::var_os(CHILD).is_some() {
-            let args = ["--noprofile", "--norc", "-ic", "printf ready"].map(String::from);
-            let (code, stdout, stderr) =
-                run_blocking("/bin/bash", &args, None, Duration::from_secs(2)).unwrap();
-            assert_eq!((code, stdout.as_str()), (0, "ready"), "{stderr}");
-            return;
-        }
-
-        // util-linux `script` gives Bash a real controlling PTY; some desktops don't have it.
-        if std::process::Command::new("script")
-            .arg("--version")
-            .output()
-            .is_err()
-        {
-            eprintln!("skipped: util-linux script is not installed");
-            return;
-        }
-        // Give Bash a real controlling PTY and run the test in a background job.
-        let output = std::process::Command::new("timeout")
-            .args([
-                "15s",
-                "script",
-                "-qec",
-                r#"exec /bin/bash --noprofile --norc -mc '
-                    "$HERDR_TEST_BINARY" --exact mods::tests::exec_keeps_a_background_job_running &
-                    child=$!
-                    wait "$child"
-                    status=$?
-                    if [ "$status" -ne 0 ]; then
-                        jobs -l
-                        kill -KILL -- "-$child" 2>/dev/null || :
-                    fi
-                    exit "$status"
-                '"#,
-                "/dev/null",
-            ])
-            .env(CHILD, "1")
-            .env("HERDR_TEST_BINARY", std::env::current_exe().unwrap())
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "background job: {}\n{}{}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
     }
 
     #[cfg(unix)]

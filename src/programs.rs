@@ -5,6 +5,7 @@
 //! rewritten when they change). Mods read the result as `program` on
 //! panes, agents and terminals.
 
+use crate::exec::{self, EXEC_LIMIT, Output};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -107,45 +108,37 @@ pub fn installed(commands: &[String], on: Option<&str>) -> Result<Vec<String>, S
     // Each found one as a marked line: an interactive shell may print its own
     // things (a prompt's escapes, a greeting) around the answer.
     let result = match on {
-        Some(m) => {
+        Some(_) => {
             let argv = crate::remote_shell::check(commands);
-            let result = match crate::mods::run_remote(m, &argv[0], &argv[1..], None) {
-                Err(e) if e.contains("cannot start sh: program not found") => {
-                    crate::mods::run_remote(
-                        m,
-                        "powershell.exe",
-                        &installed_powershell(commands),
-                        None,
-                    )
-                }
-                r => r,
-            };
-            result.map(|(code, out, err)| {
-                (
-                    code,
-                    String::from_utf8_lossy(&out).into_owned(),
-                    String::from_utf8_lossy(&err).into_owned(),
-                )
-            })
+            match exec::run(&argv[0], &argv[1..], None, on, EXEC_LIMIT) {
+                Err(e) if e.contains("cannot start sh: program not found") => exec::run(
+                    "powershell.exe",
+                    &installed_powershell(commands),
+                    None,
+                    on,
+                    EXEC_LIMIT,
+                ),
+                result => result,
+            }
         }
         None if cfg!(windows) && crate::wsl::active().is_none() => {
             // The core refreshes user/system PATH; the app may have inherited only the system PATH.
-            let mut args = vec!["exec".into(), "--".into(), crate::window::shell()];
+            let mut args = vec!["exec".into(), "--".into(), exec::shell()];
             args.extend(installed_powershell(commands));
-            crate::mods::run_blocking(
+            exec::run(
                 &crate::core_bin::path().to_string_lossy(),
                 &args,
                 None,
-                std::time::Duration::from_secs(30),
+                None,
+                EXEC_LIMIT,
             )
         }
-        None => return installed_here(&crate::window::shell(), commands),
+        None => return installed_here(&exec::shell(), commands),
     };
     installed_result(commands, result)
 }
 
 fn installed_here(shell: &str, commands: &[String]) -> Result<Vec<String>, String> {
-    let limit = std::time::Duration::from_secs(30);
     let mode = if cfg!(target_os = "macos") || crate::wsl::active().is_some() {
         "-lic"
     } else {
@@ -154,16 +147,17 @@ fn installed_here(shell: &str, commands: &[String]) -> Result<Vec<String>, Strin
     let line = installed_line(commands, base(shell) == "fish");
     installed_result(
         commands,
-        crate::mods::run_blocking(shell, &[mode.into(), line], None, limit),
+        exec::run(shell, &[mode.into(), line], None, None, EXEC_LIMIT),
     )
     .or_else(|err| {
         // A shell that can't run the check (nushell): sh searches the runtime PATH,
         // which is where agents for such shells start (`window::unix_agent_argv`).
-        let sh = crate::mods::run_blocking(
+        let sh = exec::run(
             "/bin/sh",
             &["-c".into(), installed_line(commands, false)],
             None,
-            limit,
+            None,
+            EXEC_LIMIT,
         );
         installed_result(commands, sh).map_err(|_| err)
     })
@@ -171,9 +165,13 @@ fn installed_here(shell: &str, commands: &[String]) -> Result<Vec<String>, Strin
 
 fn installed_result(
     commands: &[String],
-    result: Result<(i32, String, String), String>,
+    result: Result<Output, String>,
 ) -> Result<Vec<String>, String> {
-    let (code, out, err) = result?;
+    let Output {
+        code,
+        stdout: out,
+        stderr: err,
+    } = result?;
     if code != 0 || !out.lines().any(|line| line == "herdr-check-complete") {
         return Err(format!(
             "could not check installed agents (exit {code}): {}",
@@ -512,11 +510,12 @@ mod tests {
     #[test]
     fn powershell_finds_installed_commands() {
         let commands = ["cmd.exe".into(), "herdr_missing_agent_440".into()];
-        let result = crate::mods::run_blocking(
+        let result = exec::run(
             "powershell.exe",
             &installed_powershell(&commands),
             None,
-            std::time::Duration::from_secs(30),
+            None,
+            EXEC_LIMIT,
         );
         assert_eq!(installed_result(&commands, result).unwrap(), ["cmd.exe"]);
     }
@@ -672,7 +671,11 @@ mod tests {
         assert_eq!(
             installed_result(
                 &commands,
-                Ok((0, String::from_utf8(out.stdout).unwrap(), String::new()))
+                Ok(Output {
+                    code: 0,
+                    stdout: String::from_utf8(out.stdout).unwrap(),
+                    stderr: String::new()
+                })
             )
             .unwrap(),
             ["issue57_function", "printf"]
@@ -723,7 +726,11 @@ mod tests {
         assert_eq!(
             installed_result(
                 &commands,
-                Ok((0, "\nherdr-check-complete\n".into(), String::new()))
+                Ok(Output {
+                    code: 0,
+                    stdout: "\nherdr-check-complete\n".into(),
+                    stderr: String::new()
+                })
             )
             .unwrap(),
             Vec::<String>::new()
@@ -739,8 +746,15 @@ mod tests {
             (0, "herdr-has:claude\n"),
         ] {
             assert!(
-                installed_result(&commands, Ok((code, output.into(), "shell failed".into())))
-                    .is_err()
+                installed_result(
+                    &commands,
+                    Ok(Output {
+                        code,
+                        stdout: output.into(),
+                        stderr: "shell failed".into()
+                    })
+                )
+                .is_err()
             );
         }
     }

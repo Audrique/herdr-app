@@ -289,28 +289,13 @@ fn login_shell_path() -> Option<std::ffi::OsString> {
         return None;
     }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let mut child = crate::spawn::detached_command(shell)
-        .args(["-lc", "printf 'herdr-path[%s]herdr-path' \"$PATH\""])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // A slow or interactive shell profile must not hold up the app.
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        if child.try_wait().ok()?.is_some() {
-            break;
-        }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
-    login_path_answer(&out)
+    let output = herdr_shell::capture_host_output(
+        crate::spawn::detached_command(shell)
+            .args(["-lc", "printf 'herdr-path[%s]herdr-path' \"$PATH\""]),
+        Duration::from_secs(3),
+    )
+    .ok()?;
+    login_path_answer(std::str::from_utf8(&output.stdout).ok()?)
 }
 
 /// The PATH inside the probe's frame: a chatty profile prints around it, and a shell that
