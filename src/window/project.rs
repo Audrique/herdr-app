@@ -1,6 +1,7 @@
 //! Run saved local session layouts through the same asynchronous path as ordinary
 //! launches. The next pane needs the preceding pane's committed ID and geometry.
-use super::{AppWindow, Axis, LaunchTarget, TerminalLaunch, Value, VecDeque, Window};
+use super::launch::{LaunchTarget, TabSpec, TerminalLaunch};
+use super::{AppWindow, Axis, Value, VecDeque, Window};
 #[cfg(test)]
 use serde_json::json;
 
@@ -155,11 +156,11 @@ impl LaunchSequence {
         self.position = (self.position.0 + 1, 1);
         let mut launch = app.prepare_tab(
             Some(space.to_owned()),
-            &tab.name,
-            Some(folder.clone()),
-            None,
-            None,
-            false,
+            TabSpec {
+                name: &tab.name,
+                folder: Some(folder.clone()),
+                ..Default::default()
+            },
             window,
         )?;
         launch.argv = tab.panes.pop_front();

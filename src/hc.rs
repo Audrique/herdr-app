@@ -658,8 +658,12 @@ impl Core {
         }
     }
 
-    /// Starts a program in a new core terminal and returns its address (`tN`).
-    /// Starts a terminal, here or on another machine (`on`: its name in `hc machine ls`).
+    pub fn kill(&self, address: &str) -> Result<()> {
+        self.call("terminal.kill", json!({"terminal": address}))?;
+        Ok(())
+    }
+
+    /// Starts a local or remote terminal and returns its Core address (`tN`).
     pub fn run(
         &self,
         argv: Vec<String>,
@@ -1404,7 +1408,7 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(10));
         }
-        core.call("terminal.kill", json!({"terminal": t})).unwrap();
+        core.kill(t).unwrap();
     }
 
     fn hello(generation: u64, version: &str, methods: &[&str]) -> Value {

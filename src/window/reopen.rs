@@ -1,10 +1,8 @@
 //! Recently Closed is local and volatile. Capture intent before removing a layout,
 //! publish only after Core accepts the kills. No inference from vanished panes,
 //! no executable history, and no restoring a model containing dead addresses.
-use super::{
-    AppWindow, Axis, Context, Core, LaunchSequence, Model, Node, TerminalLaunch, Window, home,
-    model,
-};
+use super::launch::{TabSpec, TerminalLaunch};
+use super::{AppWindow, Axis, Context, Core, LaunchSequence, Model, Node, Window, home, model};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -258,11 +256,11 @@ impl Plan {
                 *position = (position.0 + 1, 1);
                 app.prepare_tab(
                     Some(space.into()),
-                    &name,
-                    Some(step.folder),
-                    None,
-                    None,
-                    false,
+                    TabSpec {
+                        name: &name,
+                        folder: Some(step.folder),
+                        ..Default::default()
+                    },
                     window,
                 )?
             }
@@ -455,6 +453,13 @@ impl AppWindow {
             Target::Tab(name) => name.clone(),
             _ => String::new(),
         };
+        let spec = TabSpec {
+            name: &tab_name,
+            folder,
+            argv,
+            task: None,
+            focus: true,
+        };
         let launch = match (space, &first.target) {
             (Some(s), Target::Neighbor { tab, pane, axis })
                 if s.tab(tab).is_some_and(|t| t.root.find(pane).is_some()) =>
@@ -462,30 +467,13 @@ impl AppWindow {
                 self.prepare_split(
                     Some(pane.clone()),
                     *axis,
-                    Self::agent_argv(argv, None, None),
-                    folder,
+                    Self::agent_argv(spec.argv, None, None),
+                    spec.folder,
                     window,
                 )?
             }
-            (Some(s), _) => self.prepare_tab(
-                Some(s.id.clone()),
-                &tab_name,
-                folder,
-                argv,
-                None,
-                true,
-                window,
-            )?,
-            (None, _) => self.prepare_space(
-                &session_name,
-                folder,
-                Some(&tab_name),
-                argv,
-                None,
-                None,
-                true,
-                window,
-            ),
+            (Some(s), _) => self.prepare_tab(Some(s.id.clone()), spec, window)?,
+            (None, _) => self.prepare_space(&session_name, None, spec, window),
         };
         if launch.machine.is_some() {
             return Err(STALE.into());
