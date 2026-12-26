@@ -399,7 +399,7 @@ impl Settings {
 }
 
 pub fn path() -> std::path::PathBuf {
-    crate::mods::app_dir().join("settings.json")
+    crate::workspace::app_dir().join("settings.json")
 }
 
 thread_local! {
@@ -695,7 +695,7 @@ pub fn note_fonts(names: Vec<String>) {
 /// `fonts/` directory. Return true when at least one font was loaded.
 pub fn load_home_fonts(cx: &mut gpui::App) -> bool {
     static LOADED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-    let home = crate::mods::app_dir();
+    let home = crate::workspace::app_dir();
     let mut dirs = vec![home.join("fonts")];
     dirs.extend(
         std::fs::read_dir(home.join("mods"))

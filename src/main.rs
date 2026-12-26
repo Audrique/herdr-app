@@ -41,6 +41,7 @@ mod vt;
 mod webview2;
 mod win32_keys;
 mod window;
+mod workspace;
 mod wsl;
 
 use gpui::*;
@@ -214,13 +215,17 @@ fn main() {
     #[cfg(target_os = "macos")]
     core_bin::install_cli_link();
     bench::start();
-    if let Err(e) = mods::write_workspace() {
-        eprintln!("herdr-app: cannot write {}: {e}", mods::app_dir().display());
-    }
+    let recovered = workspace::install().unwrap_or_else(|error| {
+        eprintln!(
+            "herdr-app: cannot write {}: {error}",
+            workspace::app_dir().display()
+        );
+        Vec::new()
+    });
 
     gpui_platform::application()
         // Mods run programs already; the user's own links (dotfiles, Nix) may point out.
-        .with_assets(herdr_shell::AppAssets::new(mods::app_dir()).following_links())
+        .with_assets(herdr_shell::AppAssets::new(workspace::app_dir()).following_links())
         .run(move |cx| {
             cx.set_app_identity("dev.herdr.app", "Herdr");
             let fonts = settings::BUNDLED_FONTS
@@ -271,6 +276,7 @@ fn main() {
                 }
             }
             let requests = mods::install_policy();
+            window::notify_recoveries(recovered);
             if let Some(tx) = mods::request_sender() {
                 control::listen(tx);
             }

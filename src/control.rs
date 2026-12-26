@@ -2,7 +2,7 @@
 //! and `herdr-app status`: drive a running window from a shell (agents, tests)
 //! over `$HERDR_APP_HOME/herdr-app.sock`, one JSON line each way.
 
-use crate::mods::{self, Request};
+use crate::mods::Request;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
@@ -30,7 +30,7 @@ fn reply_timeout(cmd: &Value) -> Duration {
 }
 
 fn socket() -> PathBuf {
-    mods::app_dir().join("herdr-app.sock")
+    crate::workspace::app_dir().join("herdr-app.sock")
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.

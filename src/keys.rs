@@ -194,7 +194,7 @@ pub fn shortcut_label(binding: &str) -> String {
 }
 
 pub fn path() -> std::path::PathBuf {
-    crate::mods::app_dir().join("keys.json")
+    crate::workspace::app_dir().join("keys.json")
 }
 
 /// The GPUI key tab a section applies in. `global` is the window itself,
@@ -241,7 +241,7 @@ fn gone_mod(action: &str) -> bool {
     let name = crate::commands::action_name(action);
     crate::commands::find(name).is_none()
         && name.split_once('.').is_some_and(|(m, _)| {
-            !m.starts_with("frame-") && !crate::mods::mods_dir().join(m).is_dir()
+            !m.starts_with("frame-") && !crate::workspace::mods_dir().join(m).is_dir()
         })
 }
 
@@ -280,7 +280,8 @@ pub fn load(
         .transpose()?;
     let client =
         client::Client::parse(client_text, os).map_err(|error| format!("{file}: {error}"))?;
-    let whistle = cfg!(target_os = "linux") && crate::mods::mods_dir().join("nix-whistle").is_dir();
+    let whistle =
+        cfg!(target_os = "linux") && crate::workspace::mods_dir().join("nix-whistle").is_dir();
     let sections = installed(client.apply(sections, whistle, os));
     let loaded = bindings(&sections, cx)?;
     let dialog = dialog::Dialog::compile(&client.dialog, os, client.widgets.get("input"))

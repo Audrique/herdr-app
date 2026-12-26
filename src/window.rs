@@ -23,7 +23,7 @@ mod slots;
 mod titlebar;
 
 use crate::layout::{
-    self, Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame,
+    Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame,
     Size as Span,
 };
 use crate::layout_sync;
@@ -99,7 +99,7 @@ fn c(name: &str) -> Hsla {
 }
 
 fn file(name: &str) -> PathBuf {
-    mods::app_dir().join(name)
+    crate::workspace::app_dir().join(name)
 }
 
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {
@@ -186,8 +186,23 @@ fn write_atomic(path: &std::path::Path, text: &str) -> bool {
 }
 
 fn install_layouts() {
-    if let Err(e) = mods::sync_layouts(&mods::app_dir(), &[(layout::MAIN, layout::MAIN_JSON)]) {
-        tracing::warn!("cannot install layouts: {e}");
+    match crate::workspace::install_layouts() {
+        Ok(recovered) => notify_recoveries(recovered),
+        Err(error) => tracing::warn!("cannot install layouts: {error}"),
+    }
+}
+
+pub fn notify_recoveries(recovered: Vec<String>) {
+    for name in recovered {
+        mods::request(Request::OpenOverlay {
+            id: mods::new_overlay_id(),
+            spec: json!({ "kind": "toast", "notification": {
+                "title": format!("Your edits are in {name}"),
+                "body": "Herdr saved a copy before restoring the bundled files.",
+                "level": "info",
+                "timeout": 12000
+            }}),
+        });
     }
 }
 
@@ -529,7 +544,7 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         let file_events = crate::files::watch(
-            &mods::app_dir(),
+            &crate::workspace::app_dir(),
             #[cfg(test)]
             cx.background_executor().clone(),
         );
@@ -562,7 +577,7 @@ impl AppWindow {
             load_recovery: None,
             failed_loads: HashSet::new(),
             mod_stamps: RefCell::new(HashMap::new()),
-            chrome: layout::main_layout(),
+            chrome: crate::workspace::main_layout(),
             layout_name: initial_layout.into(),
             agent: None,
             agent_focused: None,
@@ -599,7 +614,7 @@ impl AppWindow {
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
-            file_chrome: layout::main_layout(),
+            file_chrome: crate::workspace::main_layout(),
             option_projection: None,
             option_projection_dirty: false,
             written_state: String::new(),
@@ -703,7 +718,6 @@ impl AppWindow {
         crate::macos::refresh_menus(cx);
         w.publish(cx);
         w.publish_layout_options();
-        w.show_layout_notes(window, cx);
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 if this
@@ -1193,12 +1207,12 @@ impl AppWindow {
                 Err(e) => {
                     self.report_layout(&e.to_string());
                     self.layout_file_ok = false;
-                    layout::main_layout()
+                    crate::workspace::main_layout()
                 }
             },
             Err(e) => {
                 self.layout_file_ok = e.kind() == std::io::ErrorKind::NotFound;
-                layout::main_layout()
+                crate::workspace::main_layout()
             }
         };
         if from_file {
@@ -1328,7 +1342,10 @@ impl AppWindow {
 
     fn save_layout(&mut self) {
         let edited = layout_sync::without_clicks(&self.file_chrome, &self.chrome);
-        if edited != self.file_chrome && self.layout_file_ok && self.layout_name != layout::MAIN {
+        if edited != self.file_chrome
+            && self.layout_file_ok
+            && self.layout_name != crate::workspace::MAIN
+        {
             let path = layout_path(&self.layout_name);
             // Someone (an agent) changed the file since we read it: theirs
             // wins; the watcher loads it next.
@@ -1363,19 +1380,6 @@ impl AppWindow {
             && write_atomic(&file("view.json"), &view)
         {
             self.written_view = view;
-        }
-    }
-
-    /// What installing layouts kept of the person's own, as toasts.
-    fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for clone in mods::take_sync_notes() {
-            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Herdr saved a copy before restoring the bundled files.", "level": "info", "timeout": 12000 });
-            self.open_overlay(
-                mods::new_overlay_id(),
-                json!({ "kind": "toast", "notification": n }),
-                window,
-                cx,
-            );
         }
     }
 
@@ -1554,8 +1558,9 @@ impl AppWindow {
     }
 
     fn unseen_link_handlers(&self) -> impl Iterator<Item = &String> {
-        let eligible =
-            self.runtime.is_some() && self.layout_file_ok && self.layout_name != layout::MAIN;
+        let eligible = self.runtime.is_some()
+            && self.layout_file_ok
+            && self.layout_name != crate::workspace::MAIN;
         self.folders
             .iter()
             .filter(move |(id, found)| {
@@ -3119,13 +3124,13 @@ impl AppWindow {
                     .and_then(Value::as_str)
                     .map(str::to_owned)
                 })
-                .unwrap_or_else(|| mods::home().to_string_lossy().into_owned())
+                .unwrap_or_else(|| crate::workspace::home().to_string_lossy().into_owned())
         });
     }
 
     /// Reads each terminal's live folder, and its repo and branch for mods.
     fn track_folders(&mut self, cx: &mut Context<Self>) {
-        let home = mods::home().to_string_lossy().into_owned();
+        let home = crate::workspace::home().to_string_lossy().into_owned();
         let mut todo: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
         let mut moved = false;
         for (addr, rec) in &self.live {
@@ -4854,12 +4859,12 @@ impl AppWindow {
             "mod.clone" => {
                 let name = Self::arg(a, "name").unwrap_or_default();
                 let to = Self::owned(a, "as").unwrap_or_else(|| format!("{name}-copy"));
-                if let Err(e) = mods::clone_mod(name, &to) {
+                if let Err(e) = crate::workspace::clone_mod(name, &to) {
                     return self.fail(format!("cannot clone mod: {e}"));
                 }
                 self.sync_folders(window, cx);
             }
-            "layout.set" if self.layout_name == layout::MAIN => {
+            "layout.set" if self.layout_name == crate::workspace::MAIN => {
                 let n = match serde_json::from_value::<Node>(
                     a.get("layout").cloned().unwrap_or_default(),
                 ) {
@@ -4941,7 +4946,7 @@ impl AppWindow {
             }
             "layout.reset" => {
                 let name = Self::owned(a, "name").unwrap_or_else(|| self.layout_name.clone());
-                if name != layout::MAIN {
+                if name != crate::workspace::MAIN {
                     return self.fail(format!("{name:?} isn't a layout Herdr ships"));
                 }
                 if let Err(e) = herdr_storage::move_aside(&layout_path(&name), "old")
@@ -4949,7 +4954,7 @@ impl AppWindow {
                 {
                     return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
                 }
-                if !write_atomic(&layout_path(&name), layout::MAIN_JSON) {
+                if !write_atomic(&layout_path(&name), crate::workspace::MAIN_JSON) {
                     return self.fail(format!("cannot write layouts/{name}.json"));
                 }
                 let _ = std::fs::remove_file(state_path(&name));
@@ -5882,7 +5887,6 @@ impl AppWindow {
         for id in ids {
             self.close_overlay(&id, window, cx);
         }
-        self.show_layout_notes(window, cx);
         self.reload_config(window, cx);
     }
 
@@ -6076,7 +6080,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for path in changed_asset_paths(&mods::app_dir(), &changed) {
+        for path in changed_asset_paths(&crate::workspace::app_dir(), &changed) {
             invalidate_asset(&path, window, cx);
         }
         let top = |p: &std::path::PathBuf| {
@@ -6327,7 +6331,7 @@ impl AppWindow {
         }
         // A mod seen for the first time goes where it asked (unless the layout already shows it).
         let seen_before = self.seen.len();
-        let shipped = self.layout_name == layout::MAIN;
+        let shipped = self.layout_name == crate::workspace::MAIN;
         let mut layout_changed = false;
         for (id, f) in &self.folders {
             let edge = f.hint.dock_edge();
@@ -8040,7 +8044,7 @@ fn new_space_machine(args: &Value, person: bool, model: &Model) -> Option<String
 }
 
 fn home() -> String {
-    mods::home().to_string_lossy().into_owned()
+    crate::workspace::home().to_string_lossy().into_owned()
 }
 
 fn mod_overlay(dir: &std::path::Path) -> Value {
@@ -8299,7 +8303,7 @@ fn paint(el: Div, bg: &Paint) -> Div {
                 Fit::Contain => ObjectFit::Contain,
             };
             el.child(
-                img(mods::app_dir().join(image))
+                img(crate::workspace::app_dir().join(image))
                     .absolute()
                     .top_0()
                     .left_0()
@@ -9478,7 +9482,7 @@ mod tests {
 
     #[test]
     fn main_stacks_the_visible_utility_only_when_the_minimum_widths_do_not_fit() {
-        let mut layout = crate::layout::main_layout();
+        let mut layout = crate::workspace::main_layout();
         let fit = |root: &super::Node, width| super::sheet_fit(root, width).unwrap();
         assert!(!fit(&layout, 520.).stacked);
         layout.find_mut("panel").unwrap().hidden = false;
@@ -9597,7 +9601,7 @@ mod tests {
 
     #[test]
     fn terminal_menu_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = crate::layout::main_layout();
+        let mut root = crate::workspace::main_layout();
         assert_eq!(root.terminal_menu, None);
         assert!(
             serde_json::to_value(&root)
@@ -9683,12 +9687,16 @@ mod tests {
         &'a mut gpui::VisualTestContext,
     ) {
         use serde_json::json;
-        let home = crate::mods::app_dir();
-        crate::mods::write_mod_files(&crate::mods::frame_dir(), crate::mods::FRAME_MODS, "")
-            .unwrap();
-        crate::mods::write_mod_files(
-            &crate::mods::mods_dir(),
-            crate::mods::DEFAULT_MODS,
+        let home = crate::workspace::app_dir();
+        crate::workspace::write_mod_files(
+            &crate::workspace::frame_dir(),
+            crate::workspace::FRAME_MODS,
+            "",
+        )
+        .unwrap();
+        crate::workspace::write_mod_files(
+            &crate::workspace::mods_dir(),
+            crate::workspace::DEFAULT_MODS,
             "toast/",
         )
         .unwrap();
@@ -9806,7 +9814,7 @@ mod tests {
         if !running_alone("startup_mod_inputs") {
             return;
         }
-        std::fs::create_dir_all(crate::mods::app_dir()).unwrap();
+        std::fs::create_dir_all(crate::workspace::app_dir()).unwrap();
         std::fs::write(
             crate::settings::path(),
             r#"{"layouts":{"test":{"compact":true}},"telemetry":true,"updates":"auto","appearance":"light","theme":"paper"}"#,
@@ -9879,7 +9887,7 @@ export default class Probe extends View {
   render() { return div().w(45).h(35); }
 }
 "#;
-        let meter_mod = crate::mods::mods_dir().join("meter-probe");
+        let meter_mod = crate::workspace::mods_dir().join("meter-probe");
         std::fs::create_dir_all(&meter_mod).unwrap();
         std::fs::write(meter_mod.join("mod.json"), r#"{"place":"none"}"#).unwrap();
         std::fs::write(meter_mod.join("main.js"), script).unwrap();
@@ -10043,7 +10051,7 @@ export default class Probe extends View {
   render() { return div(); }
 }
 "#;
-        let folder = crate::mods::mods_dir().join("roundtrip-detail");
+        let folder = crate::workspace::mods_dir().join("roundtrip-detail");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("mod.json"), r#"{"place":"none"}"#).unwrap();
         std::fs::write(folder.join("main.js"), "export default () => null;").unwrap();
@@ -10274,7 +10282,7 @@ export default class Probe extends View {
             assert!(!this.copies.contains_key(&slot));
         });
         select(cx, false);
-        let folder = crate::mods::mods_dir().join("optional-float");
+        let folder = crate::workspace::mods_dir().join("optional-float");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("mod.json"), r#"{"place":"none"}"#).unwrap();
         std::fs::write(folder.join("main.js"), script).unwrap();
@@ -10435,7 +10443,7 @@ export default class Probe extends View {
         assert_eq!(std::fs::read_to_string(shipped).unwrap(), shipped_text);
 
         std::fs::write(
-            crate::mods::app_dir().join("layouts/no-options.json"),
+            crate::workspace::app_dir().join("layouts/no-options.json"),
             r#"{"id":"probe","type":"block","content":{"mod":"probe"}}"#,
         )
         .unwrap();
@@ -10464,7 +10472,7 @@ export default class Probe extends View {
         cx: &mut gpui::VisualTestContext,
     ) -> (usize, Vec<String>) {
         std::fs::write(
-            crate::mods::app_dir().join("mods/heavy/main.js"),
+            crate::workspace::app_dir().join("mods/heavy/main.js"),
             heavy_mod(version, mib),
         )
         .unwrap();
@@ -10616,7 +10624,7 @@ export default class Probe extends View {
             std::rc::Rc::downgrade(this.runtime.as_ref().unwrap())
         });
         std::fs::write(
-            crate::mods::app_dir().join("mods/heavy/gpui-kit.d.ts"),
+            crate::workspace::app_dir().join("mods/heavy/gpui-kit.d.ts"),
             "generated",
         )
         .unwrap();
@@ -10732,7 +10740,7 @@ export default class Probe extends View {
 
     fn check_failed_load_recovery(cx: &mut gpui::TestAppContext, held_mib: usize, broken: &str) {
         let (view, cx) = open_heavy(cx, held_mib);
-        let folder = crate::mods::app_dir().join("mods/broken");
+        let folder = crate::workspace::app_dir().join("mods/broken");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("mod.json"), r#"{"place":"none"}"#).unwrap();
         std::fs::write(folder.join("main.js"), broken).unwrap();
@@ -10816,7 +10824,7 @@ export default class Probe extends View {
         if !running_alone("load_recovery_survives_switches") {
             return;
         }
-        let home = crate::mods::app_dir();
+        let home = crate::workspace::app_dir();
         std::fs::create_dir_all(home.join("layouts")).unwrap();
         for name in ["broken", "other"] {
             let folder = home.join("mods").join(name);
@@ -13856,7 +13864,7 @@ export default class Fixture extends View {
         "#,
             json!({ "id": "mod", "type": "block", "content": { "mod": "viewer" } }),
         );
-        let home = crate::mods::app_dir();
+        let home = crate::workspace::app_dir();
         let folder = home.join("mods/viewer").canonicalize().unwrap();
         #[cfg(windows)]
         assert!(folder.to_string_lossy().starts_with(r"\\?\"));
@@ -13944,7 +13952,7 @@ export default class Fixture extends View {
         }
         let layout = json!({ "id": "root", "type": "row", "children": [] });
         let (view, cx) = open_window(cx, "example", "", layout.clone());
-        let home = crate::mods::app_dir();
+        let home = crate::workspace::app_dir();
         let path = home.join("layouts/test.json");
         let folder = home.join("mods/example");
         std::fs::write(folder.join("link.js"), "export function handleLink() {}").unwrap();
@@ -14043,7 +14051,7 @@ export default class Fixture extends View {
         }
         let layout = serde_json::json!({ "id": "root", "type": "row", "children": [] });
         let (view, cx) = open_window(cx, "existing", "", layout.clone());
-        let home = crate::mods::app_dir();
+        let home = crate::workspace::app_dir();
         let path = home.join("layouts/test.json");
         std::fs::write(&path, "{").unwrap();
         let folder = home.join("mods/existing");
@@ -14097,7 +14105,7 @@ export default class Probe extends View { render() { return div().child("probe")
         });
         cx.run_until_parked();
         std::fs::write(
-            crate::mods::app_dir().join("layouts/my.copy.json"),
+            crate::workspace::app_dir().join("layouts/my.copy.json"),
             layout.to_string(),
         )
         .unwrap();
@@ -14176,7 +14184,7 @@ export default class Probe extends View { render() { return div().child("probe")
             });
         };
         check_handlers(cx);
-        let folder = crate::mods::app_dir().join("mods/new-top");
+        let folder = crate::workspace::app_dir().join("mods/new-top");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("mod.json"), r#"{"place":"top"}"#).unwrap();
         std::fs::write(folder.join("main.js"), "").unwrap();
@@ -14198,7 +14206,7 @@ export default class Probe extends View { render() { return div().child("probe")
 
     #[test]
     fn toast_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = crate::layout::main_layout();
+        let mut root = crate::workspace::main_layout();
         assert_eq!(root.toast, None);
         assert!(serde_json::to_value(&root).unwrap().get("toast").is_none());
         root.toast = Some("system-toast".into());
@@ -14505,14 +14513,14 @@ export default class Probe extends View { render() { return div().child("probe")
 
     #[test]
     fn shipped_layouts_parse_and_show_what_they_promise() {
-        let main = crate::layout::main_layout();
+        let main = crate::workspace::main_layout();
         assert!(main.find("main").is_some() && main.find("sidebar").is_some());
         assert!(
             main.walk()
                 .iter()
                 .any(|n| matches!(n.content(), Some(super::Content::Tab { .. })))
         );
-        assert_eq!(crate::layout::SHIPPED, ["main"]);
+        assert_eq!(crate::workspace::SHIPPED, ["main"]);
         assert!(main.find("files").is_none());
         assert!(main.find("changes").is_none());
         assert!(main.find("prs").is_some());

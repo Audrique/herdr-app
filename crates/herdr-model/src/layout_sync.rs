@@ -308,37 +308,6 @@ mod tests {
     }
 
     #[test]
-    fn upgrading_an_open_utility_keeps_existing_tools_and_closes_retired_ones() {
-        let old = node(
-            json!({ "id":"panel", "type":"column", "hidden":true, "children":[
-            { "id":"panel-body", "type":"stack", "active":"files", "children":[
-                { "id":"files", "type":"block", "content":{"mod":"files"} },
-                { "id":"changes", "type":"block", "content":{"mod":"changes"} },
-                { "id":"tasks", "type":"block", "content":{"mod":"tasks"} }
-            ] }
-        ] }),
-        );
-        let new = crate::layout::main_layout();
-        for selection in ["files", "changes", "tasks"] {
-            let mut shown = old.clone();
-            shown.hidden = false;
-            shown.select("panel-body", selection);
-            let mut state = State::between(&old, &shown);
-            state.file = serde_json::to_value(&old).ok();
-            state.forget_since_saved(&new);
-            let mut restored = new.clone();
-            state.apply(&mut restored);
-            assert_eq!(restored.find("panel").unwrap().hidden, selection != "tasks");
-            if selection == "tasks" {
-                assert_eq!(
-                    active(restored.find("panel-body").unwrap()).unwrap(),
-                    selection
-                );
-            }
-        }
-    }
-
-    #[test]
     fn clicks_are_kept_apart_and_an_edit_wins() {
         let file = node(json!({ "id": "root", "type": "row", "children": [
             { "id": "side", "type": "block", "size": { "px": 240 }, "content": { "mod": "spaces" } },
@@ -388,45 +357,5 @@ mod tests {
             shown.find("main").unwrap().size,
             Some(Size::Px { px: 600.0 })
         );
-    }
-
-    #[test]
-    fn shipped_layouts_name_every_node() {
-        fn missing(v: &Value, at: &str, out: &mut Vec<String>) {
-            if v.get("id")
-                .and_then(Value::as_str)
-                .is_none_or(str::is_empty)
-            {
-                out.push(at.to_owned());
-            }
-            for (k, list) in [
-                ("children", v.get("children")),
-                ("floating", v.get("floating")),
-            ] {
-                for (i, c) in list
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .enumerate()
-                {
-                    missing(c, &format!("{at}/{k}[{i}]"), out);
-                }
-            }
-        }
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../defaults/layouts");
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            let mut out = vec![];
-            missing(&v, "root", &mut out);
-            assert!(
-                out.is_empty(),
-                "{}: nodes without an id: {out:?}",
-                path.display()
-            );
-        }
     }
 }

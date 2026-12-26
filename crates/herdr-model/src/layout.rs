@@ -10,14 +10,6 @@ use std::collections::BTreeSet;
 mod option_sets;
 pub use option_sets::Projection;
 
-pub const MAIN: &str = "main";
-pub const MAIN_JSON: &str = include_str!("../../../defaults/layouts/main.json");
-pub const SHIPPED: [&str; 1] = [MAIN];
-
-pub fn main_layout() -> Node {
-    serde_json::from_str(MAIN_JSON).expect("valid main layout")
-}
-
 /// What a block shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]

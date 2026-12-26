@@ -30,7 +30,7 @@ on:
       - crates/**
       - scripts/package
       - scripts/notices.*
-      - tests/notices.rs
+      - tests/workspace.rs
       - about.toml
       - licenses/**
       - LICENSE

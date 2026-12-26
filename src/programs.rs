@@ -229,12 +229,12 @@ thread_local! {
 }
 
 pub fn path() -> std::path::PathBuf {
-    crate::mods::app_dir().join("programs.json")
+    crate::workspace::app_dir().join("programs.json")
 }
 
 /// Writes the shipped icons into the home folder.
 pub fn install_icons() {
-    let dir = crate::mods::app_dir().join("icons");
+    let dir = crate::workspace::app_dir().join("icons");
     let _ = std::fs::create_dir_all(&dir);
     for (name, bytes) in DEFAULT_ICONS {
         let file = dir.join(name);

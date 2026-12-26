@@ -58,7 +58,7 @@ fn resolve(path: &str) -> PathBuf {
     if p.is_absolute() {
         p
     } else {
-        crate::mods::app_dir().join(p)
+        crate::workspace::app_dir().join(p)
     }
 }
 

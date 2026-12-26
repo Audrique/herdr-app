@@ -13,7 +13,9 @@ thread_local! {
 
 fn with_shared<R>(f: impl FnOnce(&mut SharedStore) -> R) -> R {
     SHARED.with_borrow_mut(|slot| {
-        f(slot.get_or_insert_with(|| SharedStore::load(super::app_dir().join("shared.json"))))
+        f(slot.get_or_insert_with(|| {
+            SharedStore::load(crate::workspace::app_dir().join("shared.json"))
+        }))
     })
 }
 

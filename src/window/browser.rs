@@ -165,7 +165,7 @@ impl AppWindow {
             .unwrap_or(Value::Null);
         let external = external_browser(&settings)?;
         let (sender, events) = async_channel::unbounded();
-        let home = mods::app_dir()
+        let home = crate::workspace::app_dir()
             .canonicalize()
             .map_err(|_| "Cannot resolve the app home.")?;
         let host = Host::new(&home, external, sender, window, cx)?;

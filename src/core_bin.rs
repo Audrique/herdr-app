@@ -23,7 +23,7 @@ pub fn install_cli_link() {
         .name("cli-link".into())
         .spawn(|| {
             let result = std::env::current_exe()
-                .and_then(|exe| cli_link::ensure(&crate::mods::home(), &exe));
+                .and_then(|exe| cli_link::ensure(&crate::workspace::home(), &exe));
             if let Err(e) = result {
                 tracing::warn!("cannot install herdr-app CLI link: {e}");
             }
@@ -149,7 +149,7 @@ pub fn fill_path() {
     if std::os::unix::process::parent_id() != 1 {
         return;
     }
-    let home = crate::mods::home();
+    let home = crate::workspace::home();
     let current = std::env::var_os("PATH").unwrap_or_default();
     if let Some(path) = merged_path(
         login_shell_path().as_deref(),
@@ -201,7 +201,7 @@ pub fn find(configured: Option<&str>) -> Result<Option<PathBuf>, String> {
 }
 
 fn find_host(configured: Option<&str>) -> Option<PathBuf> {
-    let home = crate::mods::home();
+    let home = crate::workspace::home();
     let pick = |candidates: Vec<PathBuf>| {
         candidates
             .into_iter()
@@ -354,7 +354,7 @@ pub fn install() -> Result<PathBuf, String> {
             err
         });
     }
-    let home = crate::mods::home();
+    let home = crate::workspace::home();
     let dir = std::env::var_os("HC_INSTALL_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

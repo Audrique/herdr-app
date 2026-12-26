@@ -99,7 +99,7 @@ pub fn move_aside(path: &Path, tag: &str) -> io::Result<PathBuf> {
     move_to_backup(path, &format!("{tag}-{}", stamp.as_secs()))
 }
 
-fn move_to_backup(path: &Path, suffix: &str) -> io::Result<PathBuf> {
+pub fn move_to_backup(path: &Path, suffix: &str) -> io::Result<PathBuf> {
     fs::symlink_metadata(path)?;
     with_sibling(path, suffix, &mut OpenOptions::new(), |file, backup| {
         drop(file);

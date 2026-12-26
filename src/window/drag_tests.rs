@@ -31,7 +31,7 @@ fn divider_interaction(cx: &mut gpui::TestAppContext) {
         layout(120.0),
     );
     std::fs::write(
-        crate::mods::app_dir().join("layouts/other.json"),
+        crate::workspace::app_dir().join("layouts/other.json"),
         layout(160.0).to_string(),
     )
     .unwrap();

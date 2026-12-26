@@ -27,7 +27,7 @@ pub fn snapshot() -> Option<Value> {
 }
 
 pub fn read() -> Option<Source> {
-    read_in(&crate::mods::app_dir())
+    read_in(&crate::workspace::app_dir())
 }
 
 fn read_in(home: &Path) -> Option<Source> {
