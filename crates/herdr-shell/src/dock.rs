@@ -1078,9 +1078,6 @@ mod tests {
     use super::*;
     use crate::engine::{ShellRuntime, ViewType};
 
-    /// The smallest thing each engine calls a view. The dock tests never look
-    /// at what it renders — only at what survives a save and a load.
-    #[cfg(feature = "quickjs")]
     const PANEL_SOURCE: &str = r#"
 import { View, div } from "gpui-kit";
 
@@ -1090,18 +1087,6 @@ export default class Inbox extends View {
   }
 }
 "#;
-    #[cfg(not(feature = "quickjs"))]
-    const PANEL_SOURCE: &str = r#"
-local gpui = require("gpui-kit")
-local Inbox = gpui.view("Inbox")
-
-function Inbox:render(cx)
-  return gpui.div()
-end
-
-return Inbox
-"#;
-
     /// Stands in for the engine's half of [`PanelScript`]: it builds a real
     /// script view, hands back a fixed payload as the script's `serialize()`,
     /// and records what `deserialize` was given.

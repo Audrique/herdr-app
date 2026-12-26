@@ -22,7 +22,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use gpui::{App, AppContext as _, ClickEvent, Entity, Global, Subscription, WeakEntity, Window};
+use gpui::{App, AppContext as _, Entity, Global, Subscription, WeakEntity, Window};
 use rquickjs::{
     Array, Context as JsContext, Ctx, Error as JsError, Exception, FromJs, Function, Object,
     Persistent, Result as JsResult, Value,
@@ -42,7 +42,6 @@ use crate::{
     capability::is_openable_url,
     dependencies::{GitDependencyStore, MaterializedDependency},
     entities::{EntityHandle, EntityStore},
-    host_modules::HostValue,
     metrics::Metrics,
     policy::Policy,
     runtime::{ApplicationGeneration, CallbackArena, CallbackEntry},
@@ -681,6 +680,55 @@ mod component_callback_value_tests {
     }
 
     #[gpui::test]
+    fn rendered_events_expire_with_the_snapshot_but_subscriptions_follow_the_application(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = ShellRuntime::new_isolated().unwrap();
+        let application = ApplicationGeneration::new(700);
+        let (id, generation) = callback(
+            &runtime,
+            r#"(value, cx) => {
+            const calls = globalThis.__calls ??= [];
+            calls.push(!cx ? "dock" : typeof value === "object" ? "signal" : String(value));
+            Promise.resolve().then(() => calls.push("drained"));
+          }"#,
+            Some(application.clone()),
+        );
+        let handler = runtime.callbacks.borrow().get(id).unwrap().value;
+        let window = cx.add_window(|_, _| Empty);
+        let mut context = VisualTestContext::from_window(*window.deref(), cx);
+        context.update(|window, cx| {
+            let owner = {
+                let (_guard, _) = scope::enter_with_application(
+                    &runtime,
+                    window,
+                    cx,
+                    ScopePhase::Event,
+                    None,
+                    crate::policy::default(),
+                    Some(application.clone()),
+                );
+                SubscriptionHandler::capture(handler.clone())
+            };
+            runtime.dispatch_change(id, true, window, cx);
+            runtime.dispatch_step(id, "increment", window, cx);
+            runtime.dispatch_signal(id, window, cx);
+            runtime.callbacks.borrow_mut().retire(generation);
+            runtime.dispatch_change(id, false, window, cx);
+            runtime.dispatch_dock_event(&owner, window, cx);
+            application.retire();
+            runtime.dispatch_dock_event(&owner, window, cx);
+        });
+        let calls = runtime
+            .with_js(|ctx| ctx.eval::<String, _>("globalThis.__calls.join(',')"))
+            .unwrap();
+        assert_eq!(
+            calls,
+            "true,drained,increment,drained,signal,drained,dock,drained"
+        );
+    }
+
+    #[gpui::test]
     fn component_callback_results_obey_snapshot_and_application_lifetimes(cx: &mut TestAppContext) {
         let runtime = ShellRuntime::new_isolated().unwrap();
         let application = ApplicationGeneration::new(700);
@@ -1093,11 +1141,8 @@ pub(crate) fn task_count() -> usize {
     scheduler::task_count()
 }
 
-pub(super) struct InputCallbackOwner {
-    policy: Rc<Policy>,
-    application: Option<Rc<ApplicationGeneration>>,
-    view: Option<WeakEntity<ScriptView>>,
-}
+mod callbacks;
+use callbacks::{RenderCall, SubscriptionHandler};
 mod lifecycle;
 mod standard;
 mod template;
@@ -3472,30 +3517,9 @@ impl ShellRuntime {
         self.callbacks.borrow().ids()
     }
 
-    /// Describes one window of a virtualized list's items.
-    ///
-    /// The one call into script that is *not* a snapshot build and *not* an
-    /// event: GPUI runs it from inside layout and prepaint, so it happens on a
-    /// frame's budget rather than on an application's. See the exception
-    /// recorded in [`crate::materialize`] for why that trade is the right one
-    /// here and nowhere else.
-    ///
-    /// Three things make it safe to enter the VM from there:
-    ///
-    /// * The scope is [`ScopePhase::Layout`], which forbids `cx.notify()` —
-    ///   a re-render requested from inside layout is a loop — along with
-    ///   creating retained state, and runs on the render-time budget.
-    /// * The batch describes itself into an arena of its own, swapped in for
-    ///   the duration. The runtime's scratch arena belongs to whichever script
-    ///   render is in progress; a batch writing into it would survive into that
-    ///   render's snapshot. Swapping is strictly nested, so a list inside a
-    ///   list is no different from one on its own.
-    /// * Nothing is drained afterwards. `dispatch_click` runs QuickJS's job
-    ///   queue on the way out because an event handler may have resolved a
-    ///   promise; a continuation is application code of unbounded length, and
-    ///   running one part-way through GPUI's layout pass is the last place it
-    ///   belongs. Queued jobs wait for the event loop, as they would have
-    ///   anyway.
+    /// Describe only the visible rows. As with dock chrome, layout uses an
+    /// isolated arena and prohibits notifications and retained state. Never
+    /// drain promise jobs here since they can reenter GPUI during layout.
     pub(crate) fn render_virtual_items(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3504,39 +3528,16 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<crate::spec::ItemSpecs> {
-        let entry = self.callbacks.borrow().get(id)?;
         let key_entry = self.callbacks.borrow().get(get_key)?;
+        let RenderCall {
+            entry,
+            generation,
+            _guard,
+        } = self
+            .enter_callback(id, ScopePhase::Layout, window, cx)
+            .ok()?;
+        let temporary = TemporarySpecArena::enter(self);
 
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("item renderer {id} belongs to a retired application");
-            return None;
-        }
-
-        let view = entry.live_view()?;
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Layout,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        // The renderer is a closure the script wrote inside `render(cx)`, and
-        // the row helpers it calls take that `cx`. Layout is a frame of its own,
-        // so without this the enclosing render's `cx` would read as stale here
-        // and every helper would need a second, list-only plumbing.
-        scope::adopt(entry.registered_in);
-
-        let outer = std::mem::take(&mut *self.arena.borrow_mut());
         let described = self.with_js(|ctx| {
             let handler = entry.value.clone().restore(ctx)?;
             let key_handler = key_entry.value.clone().restore(ctx)?;
@@ -3548,7 +3549,7 @@ impl ShellRuntime {
             let items = produced.into_array().ok_or_else(|| {
                 Exception::throw_type(
                     ctx,
-                    "a virtual list's item renderer must return an array of elements, one per                      item in the range it was given",
+                    "a virtual list's item renderer must return an array of elements, one per item in the range it was given",
                 )
             })?;
             let mut roots = SmallVec::new();
@@ -3572,7 +3573,7 @@ impl ShellRuntime {
             }
             Ok((roots, keys))
         });
-        let arena = std::mem::replace(&mut *self.arena.borrow_mut(), outer);
+        let arena = temporary.finish();
 
         match described {
             Ok((roots, keys)) => Some(crate::spec::ItemSpecs::new(arena, roots, keys)),
@@ -3583,27 +3584,8 @@ impl ShellRuntime {
         }
     }
 
-    /// Draws one piece of a dock's chrome.
-    ///
-    /// The second call into script that runs on a frame's budget rather than an
-    /// application's, and it is safe there for the same three reasons a virtual
-    /// list's item renderer is: a [`ScopePhase::Layout`] scope, which forbids
-    /// `cx.notify()` and creating retained state; an arena of its own, swapped
-    /// in so the description cannot leak into whichever snapshot is being
-    /// built; and no job drain on the way out, because a promise continuation
-    /// is unbounded application code and GPUI's layout pass is the last place
-    /// to run one.
-    ///
-    /// It differs from the list in one way. A chrome handler is called once per
-    /// callback-and-payload combination, then its description is replayed from
-    /// the owning dock's bounded cache. It may not register callbacks of its
-    /// own — the `Layout` phase already refuses that — and its elements report
-    /// what they do through
-    /// [`DockCommand`](crate::dock::DockCommand)s instead.
-    ///
-    /// The outer `None` means the handler was unavailable or threw and must not
-    /// be cached. An inner `None` root is a successful `null`: valid empty
-    /// chrome which the caller can cache like any other description.
+    /// Dock chrome is cached by handler and payload. A null result keeps the
+    /// native chrome. The cache owns the temporary arena alongside the root.
     pub(super) fn describe_dock_chrome(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3611,41 +3593,16 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<(SpecArena, Option<SpecId>)> {
-        let entry = self.callbacks.borrow().get(id)?;
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("dock chrome handler {id} belongs to a retired application");
-            return None;
-        }
-
-        let view = entry.live_view()?;
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-
         self.metrics.time_frame_script(|| {
-            let (_guard, generation) = scope::enter_with_application(
-                self,
-                window,
-                cx,
-                ScopePhase::Layout,
-                view,
-                policy,
-                entry.application.clone(),
-            );
-            // The handler is a closure the script wrote inside `render(cx)`,
-            // and the element helpers it calls take that `cx`. Layout is a
-            // frame of its own, so without this the enclosing render's `cx`
-            // would read as stale here — the same reason a list's item renderer
-            // adopts it.
-            scope::adopt(entry.registered_in);
+            let RenderCall {
+                entry,
+                generation,
+                _guard,
+            } = self
+                .enter_callback(id, ScopePhase::Layout, window, cx)
+                .ok()?;
+            let temporary = TemporarySpecArena::enter(self);
 
-            let outer = std::mem::take(&mut *self.arena.borrow_mut());
             let described = self.with_js(|ctx| {
                 let handler = entry.value.clone().restore(ctx)?;
                 let produced: Value = handler.call((
@@ -3657,7 +3614,7 @@ impl ShellRuntime {
                 }
                 element_id(ctx, &produced).map(Some)
             });
-            let arena = std::mem::replace(&mut *self.arena.borrow_mut(), outer);
+            let arena = temporary.finish();
 
             match described {
                 Ok(root) => Some((arena, root)),
@@ -3680,7 +3637,7 @@ impl ShellRuntime {
         let policy = scope::current_policy().ok_or_else(|| {
             Exception::throw_type(
                 ctx,
-                "DockArea.register_panel(name, Class) needs a live host call; call it from                  init() or an event handler",
+                "DockArea.register_panel(name, Class) needs a live host call; call it from init() or an event handler",
             )
         })?;
         let application = policy.application().to_owned();
@@ -3696,7 +3653,7 @@ impl ShellRuntime {
         .ok_or_else(|| {
             Exception::throw_type(
                 ctx,
-                "DockArea.register_panel(name, Class) needs a live host call; call it from                  init() or an event handler",
+                "DockArea.register_panel(name, Class) needs a live host call; call it from init() or an event handler",
             )
         })?;
 
@@ -3822,1127 +3779,6 @@ impl ShellRuntime {
             .map(|alias| alias.handle)
     }
 
-    /// The authority and owner a long-lived subscription runs under.
-    pub(super) fn callback_owner(&self) -> InputCallbackOwner {
-        InputCallbackOwner {
-            policy: scope::policy(),
-            application: scope::current_application_generation(),
-            view: scope::current_view().map(|view| view.downgrade()),
-        }
-    }
-
-    /// Tells a script that the layout it is watching changed.
-    ///
-    /// The event carries nothing: what changed is the whole layout, and
-    /// `dump()` is how a subscriber reads it.
-    pub(super) fn dispatch_dock_event(
-        self: &Rc<Self>,
-        handler: &Persistent<Function<'static>>,
-        owner: &InputCallbackOwner,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if owner
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("dock callback belongs to a retired application");
-            return;
-        }
-        let view = owner.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            owner.policy.clone(),
-            owner.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = handler.clone().restore(ctx)?;
-            handler.call::<_, ()>((context_object(ctx, ContextBinding::Call(generation))?,))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in dock layout handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Reports which stable item of a collection something happened to.
-    pub(crate) fn dispatch_item_key(
-        self: &Rc<Self>,
-        id: CallbackId,
-        key: &str,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.dispatch_item(id, "item click", window, cx, |_, handler, context| {
-            handler.call::<_, ()>((key, context))
-        });
-    }
-
-    /// Delivers a secondary press on a virtual list row: the row's key, then
-    /// the press exactly as `on_mouse_down` would report it, with
-    /// `local_position` measured from the row's own box.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn dispatch_item_mouse_button(
-        self: &Rc<Self>,
-        id: CallbackId,
-        key: &str,
-        button: gpui::MouseButton,
-        position: gpui::Point<gpui::Pixels>,
-        click_count: usize,
-        modifiers: gpui::Modifiers,
-        bounds: Option<gpui::Bounds<gpui::Pixels>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.dispatch_item(id, "item press", window, cx, |ctx, handler, context| {
-            let event =
-                mouse_button_payload(ctx, button, position, click_count, modifiers, bounds)?;
-            handler.call::<_, ()>((key, event, context))
-        });
-    }
-
-    /// The lifetime checks, scope entry and job drain every row-level dispatch
-    /// shares. The call itself is the caller's, because the two row events
-    /// hand the handler different argument lists.
-    fn dispatch_item(
-        self: &Rc<Self>,
-        id: CallbackId,
-        what: &str,
-        window: &mut Window,
-        cx: &mut App,
-        call: impl for<'js> FnOnce(&Ctx<'js>, Function<'js>, Object<'js>) -> JsResult<()>,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("{what} callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("{what} callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("{what} callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let context = context_object(ctx, ContextBinding::Call(generation))?;
-            call(ctx, handler, context)
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in {what} handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Delivers a one-time-code event to a long-lived script subscription.
-    pub(super) fn dispatch_otp_event(
-        self: &Rc<Self>,
-        handler: &Persistent<Function<'static>>,
-        owner: &InputCallbackOwner,
-        _event: &gpui_base::OtpEvent,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if owner
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("OTP callback belongs to a retired application");
-            return;
-        }
-        let view = owner.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            owner.policy.clone(),
-            owner.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = handler.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in OTP handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn dispatch_click(
-        self: &Rc<Self>,
-        id: CallbackId,
-        event: &ClickEvent,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("click callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("click callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("click callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let click_count = event.click_count();
-        let modifiers = event.modifiers();
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            payload.set("click_count", click_count)?;
-
-            payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
-
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in click handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Delivers an input event to a long-lived script subscription.
-    ///
-    /// Unlike a rendered callback this handler outlives the pass that created
-    /// it, so it lives with the entity rather than in the per-frame arena.
-    pub(super) fn dispatch_input_event(
-        self: &Rc<Self>,
-        handler: &Persistent<Function<'static>>,
-        owner: &InputCallbackOwner,
-        event: &gpui_base::input::InputEvent,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        use gpui_base::input::InputEvent;
-
-        // Both owner and policy are captured when the script subscribes. The
-        // input entity may outlive a view, so only a weak owner is retained; if
-        // that owner is gone the callback may still run, but notify has no dead
-        // view to keep alive or invalidate.
-        if owner
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("input callback belongs to a retired application");
-            return;
-        }
-        let view = owner.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            owner.policy.clone(),
-            owner.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = handler.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            match event {
-                InputEvent::PressEnter { secondary, shift } => {
-                    payload.set("secondary", *secondary)?;
-                    payload.set("shift", *shift)?;
-                }
-                InputEvent::Change
-                | InputEvent::Focus
-                | InputEvent::Blur
-                | InputEvent::PasteWithoutText => {}
-            }
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in input handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Delivers a slider event to a long-lived script subscription.
-    ///
-    /// The value is the whole payload rather than a field of an object,
-    /// because the value is the whole of what a slider event carries: one
-    /// number, or the pair a two-thumbed slider moves between.
-    /// Hands one selected date to a calendar's handler.
-    ///
-    /// The payload is the same two-slot array `value()` answers, and the
-    /// prelude narrows it the same way — so a handler and a read see the same
-    /// shape for the same date.
-    pub(super) fn dispatch_calendar_event(
-        self: &Rc<Self>,
-        handler: &Persistent<Function<'static>>,
-        owner: &InputCallbackOwner,
-        date: gpui_base::Date,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        use rquickjs::IntoJs as _;
-
-        if owner
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("calendar callback belongs to a retired application");
-            return;
-        }
-        let view = owner.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            owner.policy.clone(),
-            owner.application.clone(),
-        );
-
-        // The same conversion `value()` answers with, not a second copy of it:
-        // a handler and a read that disagreed about the shape of one date
-        // would be a bug nobody could see from either side alone.
-        let parts = entity_api::date_to_parts(date);
-        let result = self.with_js(|ctx| {
-            let handler = handler.clone().restore(ctx)?;
-            handler.call::<_, ()>((
-                parts.into_js(ctx)?,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in calendar handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(super) fn dispatch_slider_event(
-        self: &Rc<Self>,
-        handler: &Persistent<Function<'static>>,
-        owner: &InputCallbackOwner,
-        value: gpui_base::slider::SliderValue,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        use gpui_base::slider::SliderValue;
-        use rquickjs::IntoJs as _;
-
-        // Captured when the script subscribed, for the same reason an input's
-        // are: the state outlives any one view, so the grant a handler runs
-        // under has to be the one it was registered with.
-        if owner
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("slider callback belongs to a retired application");
-            return;
-        }
-        let view = owner.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            owner.policy.clone(),
-            owner.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = handler.clone().restore(ctx)?;
-            let payload = match value {
-                SliderValue::Single(value) => f64::from(value).into_js(ctx)?,
-                SliderValue::Range(start, end) => {
-                    vec![f64::from(start), f64::from(end)].into_js(ctx)?
-                }
-            };
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in slider handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Reports the panel sizes of a resizable group after a drag, in pixels and
-    /// in the group's child order.
-    ///
-    /// Sizes are not state the script has to keep: base files them in window
-    /// element state under the group's own id, so a drag survives every repaint
-    /// that never enters the VM. This is a notification — persist it, mirror it
-    /// into a title bar — and a group that ignores it still resizes.
-    pub(crate) fn dispatch_resize(
-        self: &Rc<Self>,
-        id: CallbackId,
-        sizes: Vec<f32>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("resize callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("resize callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("resize callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = rquickjs::Array::new(ctx.clone())?;
-            for (index, size) in sizes.iter().enumerate() {
-                payload.set(index, *size)?;
-            }
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in resize handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn callback_application_id(&self, id: CallbackId) -> Option<u64> {
-        self.callbacks
-            .borrow()
-            .get(id)?
-            .application
-            .as_ref()
-            .map(|app| app.id())
-    }
-
-    pub(crate) fn dispatch_size_change(
-        self: &Rc<Self>,
-        id: CallbackId,
-        size: gpui::Size<gpui::Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            return;
-        };
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            return;
-        }
-        let Some(view) = entry.live_view() else {
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            payload.set("width", f32::from(size.width))?;
-            payload.set("height", f32::from(size.height))?;
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in size change handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn dispatch_mouse_move(
-        self: &Rc<Self>,
-        id: CallbackId,
-        event: &gpui::MouseMoveEvent,
-        local: gpui::Point<gpui::Pixels>,
-        bounds: gpui::Bounds<gpui::Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("mouse move callback {id} belongs to a superseded render pass");
-            return;
-        };
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("mouse move callback {id} belongs to a retired application");
-            return;
-        }
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("mouse move callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            let position = Object::new(ctx.clone())?;
-            position.set("x", f32::from(event.position.x))?;
-            position.set("y", f32::from(event.position.y))?;
-            payload.set("position", position)?;
-            let local_position = Object::new(ctx.clone())?;
-            local_position.set("x", f32::from(local.x))?;
-            local_position.set("y", f32::from(local.y))?;
-            payload.set("local_position", local_position)?;
-            let event_bounds = Object::new(ctx.clone())?;
-            event_bounds.set("x", f32::from(bounds.origin.x))?;
-            event_bounds.set("y", f32::from(bounds.origin.y))?;
-            event_bounds.set("width", f32::from(bounds.size.width))?;
-            event_bounds.set("height", f32::from(bounds.size.height))?;
-            payload.set("bounds", event_bounds)?;
-            payload.set("modifiers", modifiers_object(ctx, event.modifiers)?)?;
-            // Absent when no button is held, so a drag can tell it was
-            // released somewhere this element never heard about.
-            let pressed = match event.pressed_button {
-                Some(gpui::MouseButton::Left) => Some("left"),
-                Some(gpui::MouseButton::Right) => Some("right"),
-                Some(gpui::MouseButton::Middle) => Some("middle"),
-                _ => None,
-            };
-            if let Some(pressed) = pressed {
-                payload.set("pressed_button", pressed)?;
-            }
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in mouse move handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn dispatch_file_drop(
-        self: &Rc<Self>,
-        id: CallbackId,
-        paths: &[std::path::PathBuf],
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let paths: Vec<String> = paths
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        self.dispatch_simple_event(id, "file drop", window, cx, move |ctx| {
-            let payload = Object::new(ctx.clone())?;
-            let files = rquickjs::Array::new(ctx.clone())?;
-            for (index, path) in paths.into_iter().enumerate() {
-                files.set(index, path)?;
-            }
-            payload.set("paths", files)?;
-            Ok(payload)
-        });
-    }
-
-    /// Delivers one dispatched action to a script handler.
-    ///
-    /// The id is handed over even though the handler was registered for one
-    /// action: a script that routes several ids into one function has the name
-    /// it needs without closing over it, and a handler that ignores the
-    /// argument costs nothing.
-    pub(crate) fn dispatch_action(
-        self: &Rc<Self>,
-        id: CallbackId,
-        action: &str,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let action = action.to_owned();
-        self.dispatch_simple_event(id, "action", window, cx, move |ctx| {
-            let payload = Object::new(ctx.clone())?;
-            payload.set("action", action)?;
-            Ok(payload)
-        });
-    }
-
-    /// Delivers one mouse press or release to a script handler.
-    ///
-    /// One method for four element builders because the payload is the same
-    /// shape in all four: `on_mouse_down`, `on_mouse_up` and `on_mouse_up_out`
-    /// differ only in which button and phase GPUI filtered on before calling,
-    /// and `on_mouse_down_out` differs only in where the pointer was — which
-    /// the caller can read off `local_position` for itself.
-    ///
-    /// `bounds` is what the element measured on its last prepaint. An element
-    /// that has not been painted yet has none, and rather than refuse the event
-    /// the local coordinates are simply omitted: a press is still a press, and
-    /// the window position is always there.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn dispatch_mouse_button(
-        self: &Rc<Self>,
-        id: CallbackId,
-        button: gpui::MouseButton,
-        position: gpui::Point<gpui::Pixels>,
-        click_count: usize,
-        modifiers: gpui::Modifiers,
-        bounds: Option<gpui::Bounds<gpui::Pixels>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.dispatch_simple_event(id, "mouse button", window, cx, move |ctx| {
-            mouse_button_payload(ctx, button, position, click_count, modifiers, bounds)
-        });
-    }
-
-    /// Delivers one wheel or trackpad scroll to a script handler.
-    pub(crate) fn dispatch_scroll_wheel(
-        self: &Rc<Self>,
-        id: CallbackId,
-        event: &gpui::ScrollEvent,
-        line_height: gpui::Pixels,
-        bounds: Option<gpui::Bounds<gpui::Pixels>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let pixels = event.delta.pixel_delta(line_height);
-        let lines = match event.delta {
-            gpui::ScrollDelta::Lines(lines) => Some(lines),
-            gpui::ScrollDelta::Pixels(_) => None,
-        };
-        let position = event.position;
-        let modifiers = event.modifiers;
-        let touch_phase = touch_phase_name(event.touch_phase);
-        self.dispatch_simple_event(id, "scroll wheel", window, cx, move |ctx| {
-            let payload = Object::new(ctx.clone())?;
-            let delta = Object::new(ctx.clone())?;
-            delta.set("x", f32::from(pixels.x))?;
-            delta.set("y", f32::from(pixels.y))?;
-            payload.set("delta", delta)?;
-            match lines {
-                Some(lines) => {
-                    let delta_lines = Object::new(ctx.clone())?;
-                    delta_lines.set("x", lines.x)?;
-                    delta_lines.set("y", lines.y)?;
-                    payload.set("delta_lines", delta_lines)?;
-                }
-                None => payload.set("delta_lines", rquickjs::Undefined)?,
-            }
-            payload.set("touch_phase", touch_phase)?;
-            set_pointer_geometry(ctx, &payload, position, bounds)?;
-            payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
-            Ok(payload)
-        });
-    }
-
-    /// Delivers one trackpad pinch to a script handler.
-    pub(crate) fn dispatch_pinch(
-        self: &Rc<Self>,
-        id: CallbackId,
-        event: &gpui::PinchEvent,
-        bounds: Option<gpui::Bounds<gpui::Pixels>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let delta = event.delta;
-        let position = event.position;
-        let modifiers = event.modifiers;
-        let touch_phase = touch_phase_name(event.phase);
-        self.dispatch_simple_event(id, "pinch", window, cx, move |ctx| {
-            let payload = Object::new(ctx.clone())?;
-            payload.set("delta", delta)?;
-            payload.set("touch_phase", touch_phase)?;
-            set_pointer_geometry(ctx, &payload, position, bounds)?;
-            payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
-            Ok(payload)
-        });
-    }
-
-    /// The lifetime checks, scope entry and job drain every dispatch shares,
-    /// with only the payload left to the caller.
-    ///
-    /// "Simple" is about the payload, not the event: what these have in common
-    /// is that the handler takes one object and a `cx` and its return value is
-    /// ignored. A dispatch that has to read an answer back — a controlled
-    /// value, a confirm — does its own thing.
-    fn dispatch_simple_event(
-        self: &Rc<Self>,
-        id: CallbackId,
-        what: &str,
-        window: &mut Window,
-        cx: &mut App,
-        payload: impl for<'js> FnOnce(&Ctx<'js>) -> JsResult<Object<'js>>,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("{what} callback {id} belongs to a superseded render pass");
-            return;
-        };
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("{what} callback {id} belongs to a retired application");
-            return;
-        }
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("{what} callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            handler.call::<_, ()>((
-                payload(ctx)?,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in {what} handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn dispatch_modifiers_changed(
-        self: &Rc<Self>,
-        id: CallbackId,
-        event: &gpui::ModifiersChangedEvent,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let modifiers = event.modifiers;
-        let capslock = event.capslock;
-        self.dispatch_simple_event(id, "modifiers changed", window, cx, move |ctx| {
-            let payload = Object::new(ctx.clone())?;
-            payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
-            let capslock_object = Object::new(ctx.clone())?;
-            capslock_object.set("on", capslock.on)?;
-            payload.set("capslock", capslock_object)?;
-            Ok(payload)
-        });
-    }
-
-    /// Delivers one key press or release to a script handler.
-    ///
-    /// `is_held` distinguishes the two events rather than a second method
-    /// doing it: `KeyUpEvent` carries a keystroke and nothing else, so `None`
-    /// is what "this was a release" looks like on the wire, and the payload
-    /// keeps the same shape either way.
-    ///
-    /// The keystroke is handed over twice, and both forms earn their place.
-    /// `key` and `modifiers` are what GPUI holds, and a script that wants one
-    /// half of a chord reads them. `keystroke` is `Keystroke`'s own `unparse`
-    /// — the `"cmd-shift-s"` spelling a key binding is written in — which is
-    /// the form a comparison is actually written against, and reproducing it
-    /// from the parts is exactly the fiddly work that belongs on this side.
-    pub(crate) fn dispatch_key(
-        self: &Rc<Self>,
-        id: CallbackId,
-        keystroke: &gpui::Keystroke,
-        is_held: Option<bool>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("key callback {id} belongs to a superseded render pass");
-            return;
-        };
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("key callback {id} belongs to a retired application");
-            return;
-        }
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("key callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = Object::new(ctx.clone())?;
-            payload.set("key", keystroke.key.as_str())?;
-            payload.set("keystroke", script_keystroke(keystroke))?;
-            match keystroke.key_char.as_deref() {
-                Some(char) => payload.set("key_char", char)?,
-                None => payload.set("key_char", rquickjs::Undefined)?,
-            }
-            if let Some(is_held) = is_held {
-                payload.set("is_held", is_held)?;
-            }
-            payload.set("modifiers", modifiers_object(ctx, keystroke.modifiers)?)?;
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in key handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Controlled-value handlers report intent; the script stores the value and
-    /// notifies. The host never mutates script state on its behalf.
-    pub(crate) fn dispatch_change(
-        self: &Rc<Self>,
-        id: CallbackId,
-        checked: bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("change callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("change callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("change callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            handler.call::<_, ()>((
-                checked,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in change handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    pub(crate) fn dispatch_host_event(
-        self: &Rc<Self>,
-        id: CallbackId,
-        payload: HostValue,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("host component callback {id} belongs to a superseded render pass");
-            return;
-        };
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            return;
-        }
-        let Some(view) = entry.live_view() else {
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let payload = host_modules::into_js(ctx, payload)?;
-            handler.call::<_, ()>((
-                payload,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-        if let Err(error) = result {
-            tracing::error!("error in host component handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Reports which way a `NumberInput` stepped, by the two names base's
-    /// `StepAction` carries.
-    ///
-    /// A string rather than a boolean, and not because two directions could not
-    /// be one: `dispatch_change`'s `true` means "checked", and a handler reading
-    /// `true` as "up" would be reading the wrong word. The script gets
-    /// `"increment"` or `"decrement"`, which is what base calls them.
-    pub(crate) fn dispatch_step(
-        self: &Rc<Self>,
-        id: CallbackId,
-        action: &'static str,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("step callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("step callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("step callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            handler.call::<_, ()>((
-                action,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in step handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
-    /// Delivers a handler that reports only that something happened.
-    ///
-    /// `on_confirm` and `on_dismiss` have no value to carry: the combobox root
-    /// they come from holds neither the options nor the selection, so the news
-    /// is the action itself. The script still receives `(payload, cx)` with an
-    /// empty payload, so every rendered handler has the same shape whether or
-    /// not there was anything to put in it.
-    pub(crate) fn dispatch_signal(
-        self: &Rc<Self>,
-        id: CallbackId,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(entry) = self.callbacks.borrow().get(id) else {
-            tracing::debug!("signal callback {id} belongs to a superseded render pass");
-            return;
-        };
-
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            tracing::debug!("signal callback {id} belongs to a retired application");
-            return;
-        }
-
-        let Some(view) = entry.live_view() else {
-            tracing::debug!("signal callback {id} owner has been released");
-            return;
-        };
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-
-        let result = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            handler.call::<_, ()>((
-                Object::new(ctx.clone())?,
-                context_object(ctx, ContextBinding::Call(generation))?,
-            ))
-        });
-
-        if let Err(error) = result {
-            tracing::error!("error in signal handler: {error}");
-        }
-        scheduler::drain_runtime_jobs(self, window, cx);
-    }
-
     pub(crate) fn dispatch_component_callback_value(
         self: &Rc<Self>,
         id: CallbackId,
@@ -4969,36 +3805,11 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<ComponentCallbackValue> {
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        if entry
-            .application
-            .as_ref()
-            .is_some_and(|application| !application.is_active())
-        {
-            return Err(anyhow!(
-                "component callback {id} belongs to a retired application"
-            ));
-        }
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application.clone(),
-        );
+        let RenderCall {
+            entry,
+            generation,
+            _guard,
+        } = self.enter_callback(id, ScopePhase::Event, window, cx)?;
         let result = self.with_js(|ctx| {
             let handler = entry.value.clone().restore(ctx)?;
             let mut js_arguments = JsArgs::new(ctx.clone(), arguments.len() + 1);
@@ -5042,35 +3853,14 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<ComponentDataValue> {
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        if entry.application.as_ref().is_some_and(|a| !a.is_active()) {
-            return Err(anyhow!(
-                "component callback {id} belongs to a retired application"
-            ));
-        }
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|v| v.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
         self.metrics.time_frame_script(|| {
-            let (_guard, generation) = scope::enter_with_application(
-                self,
-                window,
-                cx,
-                ScopePhase::Layout,
-                view,
-                policy,
-                entry.application.clone(),
-            );
-            scope::adopt(entry.registered_in);
+            let RenderCall {
+                entry,
+                generation,
+                _guard,
+            } = self.enter_callback(id, ScopePhase::Layout, window, cx)?;
             let temporary = TemporarySpecArena::enter(self);
+
             let result = self.with_js(|ctx| {
                 let handler = entry.value.clone().restore(ctx)?;
                 let mut args = JsArgs::new(ctx.clone(), arguments.len() + 1);
@@ -5091,35 +3881,14 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Option<gpui::AnyElement>> {
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        if entry.application.as_ref().is_some_and(|a| !a.is_active()) {
-            return Err(anyhow!(
-                "component callback {id} belongs to a retired application"
-            ));
-        }
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|v| v.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
         self.metrics.time_frame_script(|| {
-            let (_guard, generation) = scope::enter_with_application(
-                self,
-                window,
-                cx,
-                ScopePhase::Layout,
-                view,
-                policy,
-                entry.application.clone(),
-            );
-            scope::adopt(entry.registered_in);
+            let RenderCall {
+                entry,
+                generation,
+                _guard,
+            } = self.enter_callback(id, ScopePhase::Layout, window, cx)?;
             let temporary = TemporarySpecArena::enter(self);
+
             let described = self.with_js(|ctx| {
                 let handler = entry.value.clone().restore(ctx)?;
                 let mut args = JsArgs::new(ctx.clone(), arguments.len() + 1);
@@ -5162,35 +3931,14 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Option<gpui::AnyElement>> {
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        if entry.application.as_ref().is_some_and(|a| !a.is_active()) {
-            return Err(anyhow!(
-                "component callback {id} belongs to a retired application"
-            ));
-        }
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|v| v.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
         self.metrics.time_frame_script(|| {
-            let (_guard, generation) = scope::enter_with_application(
-                self,
-                window,
-                cx,
-                ScopePhase::Layout,
-                view,
-                policy,
-                entry.application.clone(),
-            );
-            scope::adopt(entry.registered_in);
+            let RenderCall {
+                entry,
+                generation,
+                _guard,
+            } = self.enter_callback(id, ScopePhase::Layout, window, cx)?;
             let temporary = TemporarySpecArena::enter(self);
+
             let callback_generation = if interactive {
                 anyhow::ensure!(
                     !self.callbacks.borrow().is_building(),
@@ -5288,34 +4036,7 @@ impl ShellRuntime {
                 phase.as_str()
             );
         }
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        anyhow::ensure!(
-            entry
-                .application
-                .as_ref()
-                .is_none_or(|application| application.is_active()),
-            "component callback {id} belongs to a retired application"
-        );
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::policy::default);
-        let (_guard, _) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            policy,
-            entry.application,
-        );
+        let _call = self.enter_callback(id, ScopePhase::Event, window, cx)?;
         body(window, cx)
     }
 
@@ -10026,96 +8747,7 @@ fn script_keystroke(keystroke: &gpui::Keystroke) -> String {
     out
 }
 
-/// The modifier keys, in the shape every event payload carries them.
-fn modifiers_object<'js>(ctx: &Ctx<'js>, modifiers: gpui::Modifiers) -> JsResult<Object<'js>> {
-    let object = Object::new(ctx.clone())?;
-    object.set("shift", modifiers.shift)?;
-    object.set("control", modifiers.control)?;
-    object.set("alt", modifiers.alt)?;
-    object.set("platform", modifiers.platform)?;
-    object.set("function", modifiers.function)?;
-    Ok(object)
-}
-
-/// The window position, and the element-relative position and box when the
-/// element has been painted.
-///
-/// `local_position` and `bounds` are omitted rather than zeroed for an element
-/// that has not been prepainted yet, so a script reading `undefined` knows the
-/// geometry was unavailable instead of being told the press landed at its
-/// top-left corner.
-/// The object an `on_mouse_down` or `on_mouse_up` handler is handed, built in
-/// one place so a press reported through a row carries the same fields as one
-/// reported through the element it landed on.
-fn mouse_button_payload<'js>(
-    ctx: &Ctx<'js>,
-    button: gpui::MouseButton,
-    position: gpui::Point<gpui::Pixels>,
-    click_count: usize,
-    modifiers: gpui::Modifiers,
-    bounds: Option<gpui::Bounds<gpui::Pixels>>,
-) -> JsResult<Object<'js>> {
-    let payload = Object::new(ctx.clone())?;
-    payload.set(
-        "button",
-        match button {
-            gpui::MouseButton::Right => "right",
-            gpui::MouseButton::Middle => "middle",
-            // HERDR: the mouse's side buttons.
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Back) => "back",
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward) => "forward",
-            _ => "left",
-        },
-    )?;
-    payload.set("click_count", click_count as u32)?;
-    set_pointer_geometry(ctx, &payload, position, bounds)?;
-    payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
-    Ok(payload)
-}
-
-fn touch_phase_name(phase: gpui::TouchPhase) -> &'static str {
-    match phase {
-        gpui::TouchPhase::Started => "started",
-        gpui::TouchPhase::Moved => "moved",
-        gpui::TouchPhase::Ended => "ended",
-        gpui::TouchPhase::Cancelled => "cancelled",
-    }
-}
-
-fn set_pointer_geometry<'js>(
-    ctx: &Ctx<'js>,
-    payload: &Object<'js>,
-    position: gpui::Point<gpui::Pixels>,
-    bounds: Option<gpui::Bounds<gpui::Pixels>>,
-) -> JsResult<()> {
-    let window_position = Object::new(ctx.clone())?;
-    window_position.set("x", f32::from(position.x))?;
-    window_position.set("y", f32::from(position.y))?;
-    payload.set("position", window_position)?;
-    match bounds {
-        Some(bounds) => {
-            let local = position - bounds.origin;
-            let local_position = Object::new(ctx.clone())?;
-            local_position.set("x", f32::from(local.x))?;
-            local_position.set("y", f32::from(local.y))?;
-            payload.set("local_position", local_position)?;
-            let event_bounds = Object::new(ctx.clone())?;
-            event_bounds.set("x", f32::from(bounds.origin.x))?;
-            event_bounds.set("y", f32::from(bounds.origin.y))?;
-            event_bounds.set("width", f32::from(bounds.size.width))?;
-            event_bounds.set("height", f32::from(bounds.size.height))?;
-            payload.set("bounds", event_bounds)?;
-        }
-        None => {
-            payload.set("local_position", rquickjs::Undefined)?;
-            payload.set("bounds", rquickjs::Undefined)?;
-        }
-    }
-    Ok(())
-}
-
-/// `globalThis.__async_cx()`. A free function rather than a closure because it
-/// has to be generic over the JS lifetime.
+/// Implements `globalThis.__async_cx()` for any active JS lifetime.
 fn async_context_object<'js>(ctx: Ctx<'js>) -> JsResult<Object<'js>> {
     context_object(&ctx, ContextBinding::Ambient)
 }

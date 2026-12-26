@@ -922,8 +922,7 @@ fn subscribe_dock(
     }
 
     let runtime = alive(ctx, runtime)?;
-    let owner = runtime.callback_owner();
-    let saved = handler.0;
+    let saved = super::SubscriptionHandler::capture(handler.0);
     let dispatcher = std::rc::Rc::downgrade(&runtime);
     let subscribed = scope::with_current(|window, cx| {
         runtime
@@ -933,7 +932,7 @@ fn subscribe_dock(
                     return;
                 }
                 if let Some(runtime) = dispatcher.upgrade() {
-                    runtime.dispatch_dock_event(&saved, &owner, window, cx);
+                    runtime.dispatch_dock_event(&saved, window, cx);
                 }
             })
     })

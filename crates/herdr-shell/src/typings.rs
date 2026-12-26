@@ -4615,7 +4615,6 @@ mod tests {
     /// one and not the other is invisible until an application reaches for it:
     /// either an import that resolves to nothing the editor knows about, or a
     /// declaration promising a binding that is not there.
-    #[cfg(feature = "quickjs")]
     #[test]
     fn the_declarations_name_exactly_what_the_runtime_exports() {
         use crate::engine::quickjs::exports;

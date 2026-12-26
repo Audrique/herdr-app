@@ -256,17 +256,13 @@ pub fn bundle_id_for_path(root: &std::path::Path) -> String {
 /// application cannot name its own storage location, or two applications could
 /// collide on purpose. Like [`set_capabilities`], this configures the default
 /// policy.
-pub fn set_storage_path(path: PathBuf) {
-    engine::set_storage_path(path);
-}
+pub use engine::quickjs::host::set_storage_path;
 
 /// Relaxes the sandbox for a development session.
 ///
 /// Restores `eval` and unfreezes the built-in prototypes, which a REPL needs
 /// and a shipped application must not have.
-pub fn set_development_mode(enabled: bool) {
-    engine::set_development_mode(enabled);
-}
+pub use engine::quickjs::sandbox::set_development_mode;
 
 /// Initializes the base layer and style reflection table.
 ///

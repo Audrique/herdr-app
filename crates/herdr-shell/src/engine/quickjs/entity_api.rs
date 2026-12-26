@@ -27,7 +27,7 @@ use crate::{
     spec::{Component, SpecId},
 };
 
-use super::{InputCallbackOwner, ShellRuntime};
+use super::{ShellRuntime, SubscriptionHandler};
 
 /// A script callback, persisted at conversion time.
 ///
@@ -1565,19 +1565,9 @@ fn subscribe(
         )
     })?;
 
-    let saved = handler.0;
+    let saved = SubscriptionHandler::capture(handler.0);
     let dispatch = runtime.clone();
     let store = alive(ctx, runtime)?;
-    // Captured here, not read when the event arrives: this subscription
-    // outlives the call that made it, and an input on a plugin's form must
-    // dispatch under that plugin's grant rather than under whatever the default
-    // policy happens to be.
-    let owner = InputCallbackOwner {
-        policy: scope::policy(),
-        application: scope::current_application_generation(),
-        view: scope::current_view().map(|view| view.downgrade()),
-    };
-
     let subscribed = scope::with_current(|window, cx| {
         store
             .entities()
@@ -1585,7 +1575,7 @@ fn subscribe(
                 let Some(runtime) = dispatch.upgrade() else {
                     return;
                 };
-                runtime.dispatch_input_event(&saved, &owner, emitted, window, cx);
+                runtime.dispatch_input_event(&saved, emitted, window, cx);
             })
     })
     .ok_or_else(|| {
@@ -1667,14 +1657,9 @@ fn subscribe_slider(
         )
     })?;
 
-    let saved = handler.0;
+    let saved = SubscriptionHandler::capture(handler.0);
     let dispatch = runtime.clone();
     let store = alive(ctx, runtime)?;
-    let owner = InputCallbackOwner {
-        policy: scope::policy(),
-        application: scope::current_application_generation(),
-        view: scope::current_view().map(|view| view.downgrade()),
-    };
 
     let subscribed = scope::with_current(|window, cx| {
         store
@@ -1683,7 +1668,7 @@ fn subscribe_slider(
                 let Some(runtime) = dispatch.upgrade() else {
                     return;
                 };
-                runtime.dispatch_slider_event(&saved, &owner, value, window, cx);
+                runtime.dispatch_slider_event(&saved, value, window, cx);
             })
     })
     .ok_or_else(|| {
@@ -1777,14 +1762,9 @@ fn subscribe_otp(
         )
     })?;
 
-    let saved = handler.0;
+    let saved = SubscriptionHandler::capture(handler.0);
     let dispatch = runtime.clone();
     let store = alive(ctx, runtime)?;
-    let owner = InputCallbackOwner {
-        policy: scope::policy(),
-        application: scope::current_application_generation(),
-        view: scope::current_view().map(|view| view.downgrade()),
-    };
 
     let subscribed = scope::with_current(|window, cx| {
         store
@@ -1793,7 +1773,7 @@ fn subscribe_otp(
                 let Some(runtime) = dispatch.upgrade() else {
                     return;
                 };
-                runtime.dispatch_otp_event(&saved, &owner, emitted, window, cx);
+                runtime.dispatch_otp_event(&saved, emitted, window, cx);
             })
     })
     .ok_or_else(|| {
@@ -2010,14 +1990,9 @@ fn subscribe_calendar(
         ));
     }
 
-    let saved = handler.0;
+    let saved = SubscriptionHandler::capture(handler.0);
     let dispatch = runtime.clone();
     let store = alive(ctx, runtime)?;
-    let owner = InputCallbackOwner {
-        policy: scope::policy(),
-        application: scope::current_application_generation(),
-        view: scope::current_view().map(|view| view.downgrade()),
-    };
 
     let subscribed = scope::with_current(|window, cx| {
         store
@@ -2027,7 +2002,7 @@ fn subscribe_calendar(
                     return;
                 };
                 let gpui_base::CalendarEvent::Selected(date) = event;
-                runtime.dispatch_calendar_event(&saved, &owner, *date, window, cx);
+                runtime.dispatch_calendar_event(&saved, *date, window, cx);
             })
     })
     .ok_or_else(|| {

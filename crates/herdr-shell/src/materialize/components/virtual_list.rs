@@ -351,10 +351,7 @@ fn clickable(
                     runtime.dispatch_item_mouse_button(
                         callback,
                         &key,
-                        event.button,
-                        event.position,
-                        event.click_count,
-                        event.modifiers,
+                        event.into(),
                         bounds.get(),
                         window,
                         cx,

@@ -2364,14 +2364,7 @@ fn with_window_mouse(
             let runtime = runtime.clone();
             window.observe_mouse_event(move |event: &gpui::MouseMoveEvent, window, cx| {
                 if let Some(runtime) = runtime.upgrade() {
-                    runtime.dispatch_mouse_move(
-                        callback,
-                        event,
-                        event.position - bounds.origin,
-                        bounds,
-                        window,
-                        cx,
-                    );
+                    runtime.dispatch_mouse_move(callback, event, bounds, window, cx);
                 }
             });
         }
@@ -2386,81 +2379,20 @@ fn with_window_mouse(
     })
 }
 
-/// One dispatch for the three press-and-release builders.
-///
-/// `MouseDownEvent` and `MouseUpEvent` are different types carrying the same
-/// four fields, and `on_mouse_down_out` produces the first — so one small
-/// trait over both beats writing the same six lines three times.
-fn dispatch_mouse_button<E: MouseButtonEventFields>(
+fn dispatch_mouse_button(
     runtime: &std::rc::Weak<ShellRuntime>,
     callback: CallbackId,
-    event: &E,
+    event: impl Into<crate::engine::ButtonEvent>,
     bounds: Option<Bounds<Pixels>>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    runtime.dispatch_mouse_button(
-        callback,
-        event.button(),
-        event.position(),
-        event.click_count(),
-        event.modifiers(),
-        bounds,
-        window,
-        cx,
-    );
+    if let Some(runtime) = runtime.upgrade() {
+        runtime.dispatch_mouse_button(callback, event.into(), bounds, window, cx);
+    }
 }
 
-/// The four fields a press and a release both carry.
-trait MouseButtonEventFields {
-    fn button(&self) -> MouseButton;
-    fn position(&self) -> gpui::Point<Pixels>;
-    fn click_count(&self) -> usize;
-    fn modifiers(&self) -> gpui::Modifiers;
-}
-
-macro_rules! mouse_button_event_fields {
-    ($event:ty) => {
-        impl MouseButtonEventFields for $event {
-            fn button(&self) -> MouseButton {
-                self.button
-            }
-            fn position(&self) -> gpui::Point<Pixels> {
-                self.position
-            }
-            fn click_count(&self) -> usize {
-                self.click_count
-            }
-            fn modifiers(&self) -> gpui::Modifiers {
-                self.modifiers
-            }
-        }
-    };
-}
-
-mouse_button_event_fields!(gpui::MouseDownEvent);
-mouse_button_event_fields!(gpui::MouseUpEvent);
-
-/// Reports the input behaviors a component does not wire.
-///
-/// The same problem `tooltip` has, and the same answer: these are GPUI's own
-/// `InteractiveElement` builders, and the shell installs them on the one
-/// element it fully owns — a plain `div`, `h_flex` or `v_flex`. Every other
-/// component builds its own base type and hangs its own listeners on it, so a
-/// handler written there would be recorded in the description and never reach
-/// GPUI.
-///
-/// Saying so is not a consolation prize. `Button.new("save").on_key_down(...)`
-/// is a reasonable thing for a script author to write, it reads as though it
-/// works, and the failure is a key that does nothing — which looks like a bug
-/// in their own code for as long as it takes them to find this. A line in the
-/// log names the cause and the workaround in one place.
-///
-/// Widening this is one call per component rather than a new mechanism, the
-/// same as [`components::tooltip::warn_unhonoured_tooltip`] says of its own.
+// Only flex builders expose the element that owns these GPUI listeners.
 fn warn_unhonoured_input(component: &Component, behavior: &Behavior) {
     if honours_input(component) {
         return;
@@ -2648,9 +2580,8 @@ fn flex_element(
         let runtime = Rc::downgrade(runtime);
         stateful = stateful.on_mouse_move(move |event, window, cx| {
             let Some(bounds) = bounds.get() else { return };
-            let local = event.position - bounds.origin;
             if let Some(runtime) = runtime.upgrade() {
-                runtime.dispatch_mouse_move(callback, event, local, bounds, window, cx);
+                runtime.dispatch_mouse_move(callback, event, bounds, window, cx);
             }
         });
     }

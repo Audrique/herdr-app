@@ -240,13 +240,7 @@ pub(crate) struct CallbackEntry<T> {
     pub(crate) value: T,
     pub(crate) view: Option<WeakEntity<ScriptView>>,
     pub(crate) application: Option<Rc<ApplicationGeneration>>,
-    /// The host call this callback was registered from, as
-    /// [`crate::scope`] numbers them.
-    ///
-    /// Only the virtualized list reads it, and only to keep the `cx` of that
-    /// call usable inside the item renderer it registered — see
-    /// [`crate::scope::adopt`]. Every other dispatch opens a scope of its own
-    /// and has no use for the one it came from.
+    /// Layout callbacks adopt this render context. Event handlers get a fresh scope.
     pub(crate) registered_in: Option<u64>,
 }
 

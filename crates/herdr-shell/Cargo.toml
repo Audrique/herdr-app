@@ -14,17 +14,6 @@ path = "src/lib.rs"
 [features]
 # HERDR: retained, description-only checks for embedded applications.
 render-test-support = []
-default = ["quickjs"]
-# The scripting engine. See `src/engine/mod.rs` for the surface an engine has
-# to provide; QuickJS is the only implementation today, and the feature exists
-# so a second one can be added without the seam having to be invented first.
-quickjs = [
-    "dep:rquickjs",
-    "dep:rquickjs-jit",
-    "dep:quickjs-jit-stdlib",
-    "dep:reqwest",
-    "dep:tungstenite",
-]
 
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14" }
@@ -37,10 +26,10 @@ rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github
     "macro",
     "loader",
     "jit-abi",
-], optional = true }
-rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"], optional = true }
+] }
+rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"] }
 # The stdlib facade pins LLRT modules and shares our VM through rquickjs-compat.
-quickjs-jit-stdlib = { version = "0.12.7", git = "https://github.com/longbridge/quickjs-jit", rev = "605da483611a3548edb8c33fdff602e3f5f42076", optional = true }
+quickjs-jit-stdlib = { version = "0.12.7", git = "https://github.com/longbridge/quickjs-jit", rev = "605da483611a3548edb8c33fdff602e3f5f42076" }
 # The date type `gpui_base::Date` is built from, for the calendar binding. Same
 # version as `gpui-base`'s, because the two exchange `jiff::civil::Date` values.
 jiff = "1.0"
@@ -57,8 +46,8 @@ reqwest = { version = "=0.12.15", default-features = false, features = [
     "socks",
     "stream",
     "blocking",
-], optional = true }
-tungstenite = { version = "=0.29.0", features = ["rustls-tls-webpki-roots", "url"], optional = true }
+] }
+tungstenite = { version = "=0.29.0", features = ["rustls-tls-webpki-roots", "url"] }
 
 anyhow = "1"
 # Decode only bytes fetched through the document's network grant. Codec features
