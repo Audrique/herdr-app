@@ -20,11 +20,11 @@ check the dependency directions below.
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
   which copies and terminals survive a layout change.
-- [Watch, reload and refresh](../../crates/herdr-shell/src/watch.rs) require
+- [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs) require
   the runtime that mounted the root. Keep the current script and its tasks
   until the replacement loads and initializes. A check only creates and
   retires a disposable view.
-- [Nested views](../../crates/herdr-shell/src/engine/quickjs/nested.rs) and
+- [Nested views](../../crates/herdr-shell/src/quickjs/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
 - The [mod bridge](../../src/mods/mod.rs) publishes snapshots, records reads and
@@ -55,7 +55,7 @@ check the dependency directions below.
 - [Installation](../../src/workspace/install/mod.rs) reconciles embedded files
   with the app home. Edited defaults, managed add-ons and personal files have
   different ownership. Cover both first run and `just test-ui --upgrade`.
-- [Mod storage](../../crates/herdr-shell/src/storage.rs) tracks revisions for
+- [Mod storage](../../crates/herdr-shell/src/application/storage.rs) tracks revisions for
   copies sharing an identity. [Shared state](../../src/mods/shared_store.rs)
   writes complete snapshots. Only the newest pending snapshot is needed.
   Never coalesce a sequence of actions this way.

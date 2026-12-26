@@ -72,7 +72,7 @@ Keep the `herdr` exports in [the Rust bridge](../src/mods/mod.rs) in sync with
 [the installed declarations](../api/herdr.d.ts). The [kitchen-sink test](../tests/kitchen_sink.rs)
 exercises those exports and [smoke](../scripts/desktop/smoke) checks the installed file.
 
-- After changing the [GPUI type generator](../crates/herdr-shell/src/typings.rs), run
+- After changing the [GPUI type generator](../crates/herdr-shell/src/typings/mod.rs), run
   `just api-update`. The [Rust check](../tests/api_lock.rs) compares its output with
   [gpui-kit.d.ts](../api/gpui-kit.d.ts). The [TypeScript check](../scripts/api/compatibility.test.ts)
   checks both APIs against the [released floor](../api/released/).

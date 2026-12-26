@@ -13,7 +13,7 @@ Consult the [component map](knowledge/architecture.md) before choosing a crate.
 - A [Core](../src/core/mod.rs) address identifies a terminal. A pane ID identifies
   its place on screen. Qualify remote identities only where they cross the
   machine boundary. Respect [shared label semantics](../docs/labels.md).
-- [Rendered callbacks](../crates/herdr-shell/src/engine/quickjs/callbacks.rs)
+- [Rendered callbacks](../crates/herdr-shell/src/quickjs/callbacks.rs)
   expire with their snapshot. Subscriptions can outlive it. Drop mutable
   borrows before calling into JS or running a cleanup that can reenter Rust.
   Check [workspace patches](../Cargo.toml) when tracing a dependency.

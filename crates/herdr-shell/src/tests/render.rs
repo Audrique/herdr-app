@@ -6,7 +6,8 @@
 //! keeps the fallback engine honest.
 
 use crate::{
-    HostModule, HostValue, ScriptView, ShellRuntime, capability::Capabilities, policy::Policy,
+    HostModule, HostValue, ScriptView, ShellRuntime, host::capability::Capabilities,
+    host::policy::Policy,
 };
 use gpui::{
     AppContext as _, IntoElement as _, Modifiers, ParentElement as _, TestAppContext,
@@ -70,7 +71,7 @@ fn component_is_imported_by_name_and_receives_an_explicit_id(cx: &mut TestAppCon
             .children(args.take_children())
             .into_any_element()
     });
-    crate::policy::set_default(
+    crate::host::policy::set_default(
         Policy::new()
             .with_host_module(module)
             .expect("component module"),
@@ -125,12 +126,12 @@ export default class HostBody extends View {
             .and_then(HostValue::as_number),
         Some(1.25),
     );
-    crate::policy::set_default(Policy::new());
+    crate::host::policy::set_default(Policy::new());
 }
 
 #[gpui::test]
 fn component_requires_an_explicit_string_id(cx: &mut TestAppContext) {
-    crate::policy::set_default(
+    crate::host::policy::set_default(
         Policy::new()
             .with_host_module(
                 HostModule::new("mail").component("Body", |_, _, _| gpui::div().into_any_element()),
@@ -158,7 +159,7 @@ export default class InvalidBody extends View {{
         );
     }
 
-    crate::policy::set_default(Policy::new());
+    crate::host::policy::set_default(Policy::new());
 }
 
 #[gpui::test]
@@ -166,7 +167,7 @@ fn revoking_a_component_module_releases_its_builder_while_the_view_lives(cx: &mu
     cx.update(crate::init);
     let retained = Rc::new(());
     let captured = retained.clone();
-    crate::policy::set_default(
+    crate::host::policy::set_default(
         Policy::new()
             .with_host_module(
                 HostModule::new("extension").component("Leaf", move |_, _, _| {
@@ -206,7 +207,7 @@ export default class Extension extends View {
         "a live snapshot must not retain a revoked component factory"
     );
     drop(view);
-    crate::policy::set_default(Policy::new());
+    crate::host::policy::set_default(Policy::new());
 }
 
 #[gpui::test]
@@ -392,8 +393,8 @@ fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
 #[gpui::test]
 fn nested_typed_panels_replay_on_the_default_test_thread_stack(cx: &mut TestAppContext) {
     use crate::{
-        snapshot::RenderSnapshot,
-        spec::{Component, SpecArena},
+        view::snapshot::RenderSnapshot,
+        view::spec::{Component, SpecArena},
     };
 
     cx.update(crate::init);
@@ -439,8 +440,8 @@ fn a_registered_component_payload_reaches_its_materializer(cx: &mut TestAppConte
     use crate::{
         COMPONENT_REGISTRY_API_VERSION, ComponentDescriptor, ComponentMaterializer,
         ComponentPayload, ComponentRegistry, ConstructorDescriptor, MaterializeRequest,
-        snapshot::RenderSnapshot,
-        spec::{Component, RegisteredComponentSpec, SpecArena},
+        view::snapshot::RenderSnapshot,
+        view::spec::{Component, RegisteredComponentSpec, SpecArena},
     };
 
     struct TestBoxMaterializer(Arc<AtomicUsize>);
@@ -530,8 +531,8 @@ fn a_registered_slot_factory_rebuilds_after_its_request_and_snapshot_owner_retur
         COMPONENT_REGISTRY_API_VERSION, ComponentDescriptor, ComponentElementFactory,
         ComponentMaterializer, ComponentPayload, ComponentRegistry, ConstructorDescriptor,
         MaterializeRequest,
-        snapshot::RenderSnapshot,
-        spec::{Component, RegisteredComponentSpec, SpecArena, SpecOp},
+        view::snapshot::RenderSnapshot,
+        view::spec::{Component, RegisteredComponentSpec, SpecArena, SpecOp},
     };
 
     thread_local! {
@@ -824,7 +825,7 @@ fn descriptor_drives_runtime_and_typescript(cx: &mut TestAppContext) {
         )
         .unwrap();
     let components = registry.freeze().unwrap();
-    let declarations = crate::typings::declarations_with_components(&components);
+    let declarations = crate::typings::type_declarations(&components);
     assert!(declarations.contains("declare module \"gpui-component\""));
     // `disabled`, `selected` and `on_click` join the omission because this
     // descriptor declares none of them, and the runtime refuses them for a
@@ -861,7 +862,7 @@ export default class Registered extends View {
         .unwrap();
     let snapshot = context
         .update(|window, cx| {
-            runtime.build_snapshot(&object, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
         })
         .unwrap();
     let tree = snapshot.debug_tree();
@@ -1106,7 +1107,7 @@ export default class Transactional extends View {
         .unwrap();
     let snapshot = context
         .update(|window, cx| {
-            runtime.build_snapshot(&object, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
         })
         .unwrap();
 
@@ -1282,7 +1283,7 @@ export default class Resolved extends View {
         .unwrap();
     let snapshot = context
         .update(|window, cx| {
-            runtime.build_snapshot(&object, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
         })
         .unwrap();
     context.update(|window, cx| {
@@ -1411,7 +1412,7 @@ export default class Stateful extends View {
     for expected in [40, 41] {
         let snapshot = context
             .update(|window, cx| {
-                runtime.build_snapshot(&object, None, crate::policy::default(), window, cx)
+                runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
             })
             .unwrap();
         context.update(|window, cx| {
@@ -1454,7 +1455,7 @@ export default class Forged extends View {
         .unwrap();
     let error = context
         .update(|window, cx| {
-            runtime.build_snapshot(&forged, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(&forged, None, crate::host::policy::default(), window, cx)
         })
         .err()
         .expect("forged retained state must be rejected");
@@ -1480,7 +1481,13 @@ export default class WrongKind extends View {
         .unwrap();
     let error = context
         .update(|window, cx| {
-            runtime.build_snapshot(&wrong_kind, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(
+                &wrong_kind,
+                None,
+                crate::host::policy::default(),
+                window,
+                cx,
+            )
         })
         .err()
         .expect("wrong retained state kind must be rejected");
@@ -1575,11 +1582,11 @@ export default class Never {}
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let error = context
         .update(|window, cx| {
-            let (_scope, _) = crate::scope::enter_runtime(
+            let (_scope, _) = crate::runtime::scope::enter_runtime(
                 &runtime,
                 window,
                 cx,
-                crate::scope::ScopePhase::Event,
+                crate::runtime::scope::ScopePhase::Event,
                 None,
             );
             runtime.load_app(directory, "main.js")
@@ -1633,11 +1640,11 @@ export default class Reloaded {{
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let first = context
         .update(|window, cx| {
-            let (_scope, _) = crate::scope::enter_runtime(
+            let (_scope, _) = crate::runtime::scope::enter_runtime(
                 &runtime,
                 window,
                 cx,
-                crate::scope::ScopePhase::Event,
+                crate::runtime::scope::ScopePhase::Event,
                 None,
             );
             runtime.load_app(directory, "main.js")
@@ -1646,11 +1653,11 @@ export default class Reloaded {{
     std::fs::write(directory.join("main.js"), source(22)).unwrap();
     let second = context
         .update(|window, cx| {
-            let (_scope, _) = crate::scope::enter_runtime(
+            let (_scope, _) = crate::runtime::scope::enter_runtime(
                 &runtime,
                 window,
                 cx,
-                crate::scope::ScopePhase::Event,
+                crate::runtime::scope::ScopePhase::Event,
                 None,
             );
             runtime.load_app(directory, "main.js")
@@ -1750,7 +1757,7 @@ export default class TypedChildView extends View {
         .unwrap();
     let snapshot = context
         .update(|window, cx| {
-            runtime.build_snapshot(&object, None, crate::policy::default(), window, cx)
+            runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
         })
         .unwrap();
     context.update(|window, cx| {
@@ -2045,7 +2052,7 @@ fn deprecated_alias_constructs_the_same_component_and_warns_once(cx: &mut TestAp
         )
         .unwrap();
     let components = registry.freeze().unwrap();
-    let declarations = crate::typings::declarations_with_components(&components);
+    let declarations = crate::typings::type_declarations(&components);
     assert!(declarations.contains("@deprecated Use TestBox instead."));
     let runtime = ShellRuntime::new_isolated_with_components(components).unwrap();
     let view_type = runtime
@@ -2651,8 +2658,7 @@ export default class Themed extends View {
 
 #[test]
 fn link_typings_expose_a_real_external_target() {
-    let types =
-        crate::typings::declarations_with_components(&crate::FrozenComponentRegistry::default());
+    let types = crate::typings::type_declarations(&crate::FrozenComponentRegistry::default());
     assert!(types.contains("export const Link: ComponentType;"));
     assert!(types.contains("href<Self extends Element>(this: Self, url: string): Self;"));
 }
@@ -2851,7 +2857,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("retained child entity")
@@ -2865,12 +2871,12 @@ export default class Parent extends View {
                     .find(|node| {
                         matches!(
                             node.component(),
-                            Some(crate::spec::Component::Checkbox(id)) if id == target
+                            Some(crate::view::spec::Component::Checkbox(id)) if id == target
                         )
                     })
                     .and_then(|node| {
                         node.ops().iter().find_map(|op| match op {
-                            crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                            crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                             _ => None,
                         })
                     })
@@ -2948,7 +2954,7 @@ export default class Parent extends View {
         let child = (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("retained child entity");
@@ -3020,7 +3026,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("retained child entity")
@@ -3032,12 +3038,12 @@ export default class Parent extends View {
             .find(|node| {
                 matches!(
                     node.component(),
-                    Some(crate::spec::Component::Checkbox(id)) if id == "notify-child"
+                    Some(crate::view::spec::Component::Checkbox(id)) if id == "notify-child"
                 )
             })
             .and_then(|node| {
                 node.ops().iter().find_map(|op| match op {
-                    crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                     _ => None,
                 })
             })
@@ -3123,12 +3129,12 @@ export default class Parent extends View {
                 .find(|node| {
                     matches!(
                         node.component(),
-                        Some(crate::spec::Component::Checkbox(id)) if id == target
+                        Some(crate::view::spec::Component::Checkbox(id)) if id == target
                     )
                 })
                 .and_then(|node| {
                     node.ops().iter().find_map(|op| match op {
-                        crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                        crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                         _ => None,
                     })
                 })
@@ -3219,7 +3225,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .filter_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -3252,12 +3258,12 @@ export default class Parent extends View {
             .find(|node| {
                 matches!(
                     node.component(),
-                    Some(crate::spec::Component::Checkbox(id)) if id == "release-first"
+                    Some(crate::view::spec::Component::Checkbox(id)) if id == "release-first"
                 )
             })
             .and_then(|node| {
                 node.ops().iter().find_map(|op| match op {
-                    crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                     _ => None,
                 })
             })
@@ -3375,7 +3381,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("child")
@@ -3389,12 +3395,12 @@ export default class Parent extends View {
                     .find(|node| {
                         matches!(
                             node.component(),
-                            Some(crate::spec::Component::Checkbox(id)) if id == target
+                            Some(crate::view::spec::Component::Checkbox(id)) if id == target
                         )
                     })
                     .and_then(|node| {
                         node.ops().iter().find_map(|op| match op {
-                            crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                            crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                             _ => None,
                         })
                     })
@@ -3403,12 +3409,12 @@ export default class Parent extends View {
         };
     let retained_before = runtime.entities().len();
     let aliases_before = runtime.nested_view_alias_count();
-    let tasks_before = crate::engine::quickjs::task_count();
+    let tasks_before = crate::quickjs::task_count();
     let fail = change(&mut context, &parent, "fail-update");
     context.update(|window, cx| runtime.dispatch_change(fail, true, window, cx));
     assert_eq!(runtime.entities().len(), retained_before);
     assert_eq!(runtime.nested_view_alias_count(), aliases_before);
-    assert_eq!(crate::engine::quickjs::task_count(), tasks_before);
+    assert_eq!(crate::quickjs::task_count(), tasks_before);
 
     // Force a fresh child build through its pre-update callback. If `update`
     // touched the live object this would expose "half committed" here.
@@ -3496,7 +3502,7 @@ export default class Attacker extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("victim child")
@@ -3568,7 +3574,7 @@ export default class Parent extends View {
   }
 }
 "#;
-    let baseline_tasks = crate::engine::quickjs::task_count();
+    let baseline_tasks = crate::quickjs::task_count();
     let view_type = runtime
         .load_source("nested-public-release-cleanup.js", source)
         .expect("load");
@@ -3583,7 +3589,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("child")
@@ -3593,14 +3599,14 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("grandchild")
     });
     assert_eq!(runtime.entities().len(), 4);
     assert_eq!(runtime.nested_view_alias_count(), 2);
-    assert_eq!(crate::engine::quickjs::task_count(), baseline_tasks + 2);
+    assert_eq!(crate::quickjs::task_count(), baseline_tasks + 2);
     assert_eq!(runtime.live_callbacks(), 3);
 
     let release = context.update(|_, cx| {
@@ -3610,12 +3616,12 @@ export default class Parent extends View {
             .find(|node| {
                 matches!(
                     node.component(),
-                    Some(crate::spec::Component::Checkbox(id)) if id == "release-subtree"
+                    Some(crate::view::spec::Component::Checkbox(id)) if id == "release-subtree"
                 )
             })
             .and_then(|node| {
                 node.ops().iter().find_map(|op| match op {
-                    crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                     _ => None,
                 })
             })
@@ -3625,7 +3631,7 @@ export default class Parent extends View {
 
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::engine::quickjs::task_count(), baseline_tasks);
+    assert_eq!(crate::quickjs::task_count(), baseline_tasks);
     assert_eq!(
         runtime.live_callbacks(),
         1,
@@ -3677,7 +3683,7 @@ export default class Parent extends View {
         (0..snapshot.len() as u32)
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| match node.component() {
-                Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
                 _ => None,
             })
             .expect("child")
@@ -3695,7 +3701,7 @@ export default class Parent extends View {
             .filter_map(|id| snapshot.arena().node(id))
             .find_map(|node| {
                 node.ops().iter().find_map(|op| match op {
-                    crate::spec::SpecOp::Callback("on_change", id) => Some(*id),
+                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
                     _ => None,
                 })
             })
@@ -3819,7 +3825,7 @@ export default class Parent extends View {
   render(cx) { return "parent"; }
 }
 "#;
-    let tasks = crate::engine::quickjs::task_count();
+    let tasks = crate::quickjs::task_count();
     let view_type = runtime
         .load_source("nested-public-constructor-failure.js", source)
         .expect("load");
@@ -3834,7 +3840,7 @@ export default class Parent extends View {
     );
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::engine::quickjs::task_count(), tasks);
+    assert_eq!(crate::quickjs::task_count(), tasks);
 }
 
 #[gpui::test]
@@ -4666,7 +4672,7 @@ export default class Code extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -5384,18 +5390,18 @@ fn theme_tokens_resolve_outside_a_call_scope(cx: &mut TestAppContext) {
         crate::init(cx);
         gpui_base::Theme::global_mut(cx).tokens.colors.background = gpui::white();
         gpui_base::Theme::global_mut(cx).tokens.colors.primary = gpui::white();
-        crate::theme_tokens::sync(cx);
+        crate::materialize::theme_tokens::sync(cx);
     });
 
     // Materialization happens after the call scope closes, so a palette that
     // could only be read through the scope resolved every color to `None` and
     // painted an unstyled black window. This is that regression.
     assert!(
-        crate::theme_tokens::token_color("background").is_some(),
+        crate::materialize::theme_tokens::token_color("background").is_some(),
         "semantic tokens must resolve without an open call scope"
     );
-    assert!(crate::theme_tokens::token_color("primary").is_some());
-    assert!(crate::theme_tokens::token_color("not_a_token").is_none());
+    assert!(crate::materialize::theme_tokens::token_color("primary").is_some());
+    assert!(crate::materialize::theme_tokens::token_color("not_a_token").is_none());
 }
 
 #[gpui::test]
@@ -5749,7 +5755,7 @@ export default class Code extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
     let editor = runtime.entities().first_editor().expect("editor");
@@ -5798,7 +5804,7 @@ export default class Code extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
     let editor = runtime.entities().first_editor().expect("editor");
@@ -5850,7 +5856,7 @@ export default class Code extends View {{
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
     let editor = runtime.entities().first_editor().expect("editor");
@@ -6088,9 +6094,14 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
         // Exercise the watcher itself in both debug and release test builds.
-        let watch =
-            crate::watch::Watcher::start(&view, directory.to_owned(), "main.js", window, cx)
-                .expect("watch");
+        let watch = crate::application::watch::Watcher::start(
+            &view,
+            directory.to_owned(),
+            "main.js",
+            window,
+            cx,
+        )
+        .expect("watch");
         watch.forget();
         view
     });
@@ -6122,7 +6133,7 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     let settle = |context: &mut VisualTestContext| {
         context
             .executor()
-            .advance_clock(crate::watch::POLL_INTERVAL * 2);
+            .advance_clock(crate::application::watch::POLL_INTERVAL * 2);
         context.run_until_parked();
     };
     settle(&mut context);
@@ -6181,7 +6192,9 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
             (0..snapshot.len() as u32)
                 .filter_map(|id| snapshot.arena().node(id))
                 .find_map(|node| match node.component() {
-                    Some(crate::spec::Component::ChildView(child)) => Some(child.view().clone()),
+                    Some(crate::view::spec::Component::ChildView(child)) => {
+                        Some(child.view().clone())
+                    }
                     _ => None,
                 })
                 .expect("mounted child")
@@ -6194,7 +6207,9 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     std::fs::write(directory.join("main.js"), source("replacement child", true))
         .expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&parent, directory, "main.js", window, cx))
+        .update(|window, cx| {
+            crate::application::watch::reload(&parent, directory, "main.js", window, cx)
+        })
         .expect("reload");
 
     assert!(
@@ -6254,14 +6269,14 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
 
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let baseline = crate::engine::quickjs::task_count();
+    let baseline = crate::quickjs::task_count();
     let view = context.update(|window, cx| {
         let policy = Rc::new(Policy::default());
-        let (_scope, _) = crate::scope::enter_with_runtime(
+        let (_scope, _) = crate::runtime::scope::enter_with_runtime(
             &runtime,
             window,
             cx,
-            crate::scope::ScopePhase::Task,
+            crate::runtime::scope::ScopePhase::Task,
             None,
             policy.clone(),
         );
@@ -6270,14 +6285,16 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
             .instantiate_view_with_policy(&view_type, policy, window, cx)
             .expect("instantiate")
     });
-    assert_eq!(crate::engine::quickjs::task_count(), baseline + 1);
+    assert_eq!(crate::quickjs::task_count(), baseline + 1);
 
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
+        .update(|window, cx| {
+            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+        })
         .expect("successful reload");
     assert_eq!(
-        crate::engine::quickjs::task_count(),
+        crate::quickjs::task_count(),
         baseline + 1,
         "the old instance's timer must be retired when the new one commits"
     );
@@ -6290,10 +6307,12 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("failing source");
     context
-        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
+        .update(|window, cx| {
+            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+        })
         .expect_err("the replacement must fail");
     assert_eq!(
-        crate::engine::quickjs::task_count(),
+        crate::quickjs::task_count(),
         baseline + 1,
         "work created by a failed reload must be rolled back"
     );
@@ -6308,10 +6327,12 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("initialization-failing source");
     context
-        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
+        .update(|window, cx| {
+            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+        })
         .expect_err("initialization failure must roll back the candidate generation");
     assert_eq!(
-        crate::engine::quickjs::task_count(),
+        crate::quickjs::task_count(),
         baseline + 1,
         "work created by a candidate init must be rolled back without touching the live app"
     );
@@ -6324,7 +6345,11 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     crate::export_module(HostModule::new("audit").function("observe", {
         let observed = observed.clone();
         move |_| {
-            observed.set(crate::scope::policy().capabilities().has_read_access());
+            observed.set(
+                crate::runtime::scope::policy()
+                    .capabilities()
+                    .has_read_access(),
+            );
             Ok(HostValue::from(true))
         }
     }))
@@ -6359,7 +6384,9 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     observed.set(false);
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
+        .update(|window, cx| {
+            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+        })
         .expect("reload");
     assert!(
         observed.get(),
@@ -6553,16 +6580,16 @@ export default class Panel extends View {
     )
     .expect("main.js");
 
-    let before = crate::engine::quickjs::task_count();
+    let before = crate::quickjs::task_count();
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     context.update(|window, cx| {
         let policy = Rc::new(Policy::default());
-        let (_scope, _) = crate::scope::enter_with_runtime(
+        let (_scope, _) = crate::runtime::scope::enter_with_runtime(
             &runtime,
             window,
             cx,
-            crate::scope::ScopePhase::Task,
+            crate::runtime::scope::ScopePhase::Task,
             None,
             policy.clone(),
         );
@@ -6573,7 +6600,7 @@ export default class Panel extends View {
     });
 
     assert_eq!(
-        crate::engine::quickjs::task_count(),
+        crate::quickjs::task_count(),
         before + 1,
         "work started from init must reach the scheduler"
     );
@@ -7010,9 +7037,14 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        let watch =
-            crate::watch::Watcher::start(&view, directory.to_owned(), "main.js", window, cx)
-                .expect("watch");
+        let watch = crate::application::watch::Watcher::start(
+            &view,
+            directory.to_owned(),
+            "main.js",
+            window,
+            cx,
+        )
+        .expect("watch");
         watch.forget();
         view.downgrade()
     });
@@ -7020,7 +7052,7 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
     // Nothing else is holding it: the panel it stood for has been removed.
     context
         .executor()
-        .advance_clock(crate::watch::POLL_INTERVAL * 2);
+        .advance_clock(crate::application::watch::POLL_INTERVAL * 2);
     context.run_until_parked();
 
     assert!(
@@ -7064,27 +7096,33 @@ fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) 
 
     context.update(|window, cx| {
         assert!(
-            !crate::scope::policy().capabilities().has_read_access(),
+            !crate::runtime::scope::policy()
+                .capabilities()
+                .has_read_access(),
             "the default grants nothing"
         );
 
         // No view: the case a plugin's module top level runs in.
-        let (guard, _) = crate::scope::enter_with_runtime(
+        let (guard, _) = crate::runtime::scope::enter_with_runtime(
             &runtime,
             window,
             cx,
-            crate::scope::ScopePhase::Task,
+            crate::runtime::scope::ScopePhase::Task,
             None,
             plugin.clone(),
         );
         assert!(
-            crate::scope::policy().capabilities().has_read_access(),
+            crate::runtime::scope::policy()
+                .capabilities()
+                .has_read_access(),
             "inside the scope the plugin's grant is what fs sees"
         );
         drop(guard);
 
         assert!(
-            !crate::scope::policy().capabilities().has_read_access(),
+            !crate::runtime::scope::policy()
+                .capabilities()
+                .has_read_access(),
             "and it does not outlive the call"
         );
     });
@@ -7735,7 +7773,7 @@ export default class FormWithTabs extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     // Draw twice so any sync_tab_stops refresh would take effect if the opt-out regressed.
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -7844,7 +7882,9 @@ export default class Keys extends View {
     let bindings = context.update(|_, cx| {
         cx.key_bindings()
             .borrow()
-            .bindings_for_action(&crate::action::ShellAction::new("r4_dummy_mapper_guard"))
+            .bindings_for_action(&crate::view::action::ShellAction::new(
+                "r4_dummy_mapper_guard",
+            ))
             .cloned()
             .collect::<Vec<_>>()
     });
@@ -8935,7 +8975,7 @@ export default class Form extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -9979,7 +10019,7 @@ export default class Due extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -10048,7 +10088,7 @@ export default class Toolbar extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -10069,7 +10109,7 @@ export default class Toolbar extends View {
     );
 
     let overlay = context
-        .update(crate::root::ShellRoot::tooltip_overlay)
+        .update(crate::view::root::ShellRoot::tooltip_overlay)
         .expect("a ShellRoot owns its window's tooltip layer");
     let shows = Rc::new(Cell::new(0usize));
     let counter = Rc::clone(&shows);
@@ -10873,7 +10913,9 @@ export default class Rows extends View {
                     .ops()
                     .iter()
                     .find_map(|op| match op {
-                        crate::spec::SpecOp::Callback("on_item_click", callback) => Some(*callback),
+                        crate::view::spec::SpecOp::Callback("on_item_click", callback) => {
+                            Some(*callback)
+                        }
                         _ => None,
                     })
             })
@@ -11039,7 +11081,7 @@ export default class Probe extends View {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::root::ShellRoot::new(view.into(), window, cx)
+        crate::view::root::ShellRoot::new(view.into(), window, cx)
     });
     context
         .executor()
@@ -11133,7 +11175,7 @@ fn effect_view(
 
 #[gpui::test]
 fn app_effect_replacement_stops_if_cleanup_retires_its_owner(cx: &mut TestAppContext) {
-    use crate::{component_registry::ComponentAppEffects, runtime::ApplicationGeneration};
+    use crate::{components::registry::ComponentAppEffects, runtime::ApplicationGeneration};
     use std::cell::Cell;
 
     cx.update(crate::init);
@@ -11170,7 +11212,7 @@ fn app_effect_replacement_stops_if_cleanup_retires_its_owner(cx: &mut TestAppCon
 
 #[gpui::test]
 fn an_app_effect_retired_during_install_releases_its_native_state_once(cx: &mut TestAppContext) {
-    use crate::{component_registry::ComponentAppEffects, runtime::ApplicationGeneration};
+    use crate::{components::registry::ComponentAppEffects, runtime::ApplicationGeneration};
     use std::cell::Cell;
 
     cx.update(crate::init);
@@ -11219,11 +11261,11 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view_type = context
         .update(|window, cx| {
-            let (_scope, _) = crate::scope::enter_runtime(
+            let (_scope, _) = crate::runtime::scope::enter_runtime(
                 &runtime,
                 window,
                 cx,
-                crate::scope::ScopePhase::Event,
+                crate::runtime::scope::ScopePhase::Event,
                 None,
             );
             runtime.load_app(directory, "main.js")
@@ -11242,7 +11284,7 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
     let cleanup_count = cleanups.clone();
     context
         .update(|window, cx| {
-            crate::component_registry::ComponentAppEffects::new(
+            crate::components::registry::ComponentAppEffects::new(
                 &runtime,
                 application.clone(),
                 view.downgrade(),

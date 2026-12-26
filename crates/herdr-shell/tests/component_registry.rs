@@ -8,7 +8,7 @@ use herdr_shell::{
 
 #[test]
 fn evolving_registry_enums_are_non_exhaustive() {
-    let source = include_str!("../src/component_registry.rs");
+    let source = include_str!("../src/components/registry/mod.rs");
     for declaration in [
         "pub enum ComponentArgument",
         "pub enum ArgumentSchema",

@@ -3,19 +3,12 @@
 use std::path::{Path, PathBuf};
 
 mod benchmark;
-mod dock;
-mod fs;
 mod host_api;
-mod http_request;
-mod network;
-pub(crate) mod network_fixture;
-mod process;
 mod reload_tasks;
 mod render;
-mod snapshot;
+pub(crate) mod services;
 mod standard_runtime;
-mod structure;
-mod template;
+mod views;
 
 pub(crate) struct TempTree(tempfile::TempDir);
 
