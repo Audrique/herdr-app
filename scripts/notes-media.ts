@@ -1,3 +1,4 @@
+import { isObject } from "../defaults/shared/json";
 import { S3Client } from "bun";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -55,7 +56,10 @@ async function check(v: string) {
   }
   console.log(`checked ${urls.length} media URLs for ${v}`);
 }
-export async function uploadFile(s3: S3Client, key: string, file: ReturnType<typeof Bun.file>) {
+interface UploadSigner {
+  file(key: string): { presign(options: { method: "PUT"; expiresIn: number; type: string }): string };
+}
+export async function uploadFile(s3: UploadSigner, key: string, file: ReturnType<typeof Bun.file>) {
   // Bun signs the PUT; If-None-Match makes refusal atomic, including concurrent uploaders.
   const url = s3.file(key).presign({ method: "PUT", expiresIn: 60, type: "image/webp" });
   let response: Response;
@@ -161,11 +165,19 @@ async function clip(scene: string, v: string) {
     for (let i = 0; i < 60; i++) {
       await Bun.sleep(Math.max(0, start + (i * 1000) / 12 - performance.now()));
       await run([join(root, "target/debug/herdr-app"), "shot", join(frames, `${String(i).padStart(3, "0")}.png`)], env);
-      pointers.push(
-        (await Bun.file(pointerFile).exists())
-          ? await Bun.file(pointerFile).json()
-          : { x: 650, y: 400, cursor: "arrow" },
-      );
+      const file = Bun.file(pointerFile);
+      const pointer: unknown = (await file.exists()) ? await file.json() : { x: 650, y: 400, cursor: "arrow" };
+      if (
+        !isObject(pointer) ||
+        typeof pointer.x !== "number" ||
+        typeof pointer.y !== "number" ||
+        !Number.isInteger(pointer.x) ||
+        !Number.isInteger(pointer.y) ||
+        (pointer.cursor !== "arrow" && pointer.cursor !== "pointer" && pointer.cursor !== "grab")
+      ) {
+        throw new Error("invalid pointer telemetry");
+      }
+      pointers.push({ x: pointer.x, y: pointer.y, cursor: pointer.cursor });
     }
     if (performance.now() - start > 5500) {
       throw new Error("capture fell behind 12 fps; close other workloads and retry");
@@ -176,9 +188,6 @@ async function clip(scene: string, v: string) {
     // Composite after capture so image conversion cannot disturb the frame cadence.
     for (let i = 0; i < pointers.length; i++) {
       const p = pointers[i];
-      if (!["arrow", "pointer", "grab"].includes(p.cursor) || !Number.isInteger(p.x) || !Number.isInteger(p.y)) {
-        throw new Error("invalid pointer telemetry");
-      }
       const frame = join(frames, `${String(i).padStart(3, "0")}.png`);
       const hotspot = p.cursor === "arrow" ? [2, 2] : p.cursor === "pointer" ? [12, 2] : [13, 16];
       const x = Math.max(0, p.x - hotspot[0]),
@@ -250,7 +259,7 @@ if (import.meta.main) {
       await upload(version(arg));
     } else if (command === "clip") {
       const cargo = await Bun.file(join(root, "Cargo.toml")).text();
-      await clip(arg, version(optionalVersion || cargo.match(/^version = "([^"]+)"/m)![1]));
+      await clip(arg, version(optionalVersion || cargo.match(/^version = "([^"]+)"/m)?.[1] || ""));
     } else {
       throw new Error("usage: notes-media.ts clip <scene> [version] | check <version> | upload <version>");
     }

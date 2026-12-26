@@ -1,13 +1,8 @@
-import { withOptions } from "./view-fixture";
-import { frontend } from "./frontend";
+import { mainLayout } from "./whistle-fixture";
+import { mountInstalled } from "./view-fixture";
+import type History from "../defaults/frame/history/main";
+import { Element, isHandler } from "./element-fixture";
 import { expect, test } from "bun:test";
-
-// Run the shipped view and DialogKeys together; only the GPUI builder and host are stubbed.
-const source = ["shared/selection.ts", "shared/dialog-keys.ts", "frame/history/main.ts"]
-  .map(frontend)
-  .join("\n")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replaceAll(/^export (default )?/gm, "");
 
 const closed = [
   { id: 8, label: "Split", folder: "/work/app", count: 2 },
@@ -28,51 +23,20 @@ function dialog(props: object, managed = false) {
   const clicks = new Map<string, Handler>();
   const text: Array<string> = [];
   function element() {
-    let id: string;
-    const el: object = new Proxy(
-      {},
-      {
-        get(_, method) {
-          if (method === "id") {
-            return (value: string) => {
-              id = value;
-              return el;
-            };
-          }
-          if (method === "when") {
-            return (on: boolean, apply: (node: object) => object) => (on ? apply(el) : el);
-          }
-          if (method === "child") {
-            return (value: unknown) => {
-              if (typeof value === "string") {
-                text.push(value);
-              }
-              return el;
-            };
-          }
-          if (method === "on_click") {
-            return (fn: Handler) => {
-              clicks.set(id, fn);
-              return el;
-            };
-          }
-          if (method === "on_action") {
-            return (name: string, fn: Handler) => {
-              actions.set(name, fn);
-              return el;
-            };
-          }
-          if (method === "on_key_down") {
-            return (fn: Handler) => {
-              actions.set("key", fn);
-              return el;
-            };
-          }
-          return () => el;
-        },
-      },
-    );
-    return el;
+    let id = "";
+    return new Element((method, [first, second]) => {
+      if (method === "id" && typeof first === "string") {
+        id = first;
+      } else if (method === "child" && typeof first === "string") {
+        text.push(first);
+      } else if (method === "on_click" && isHandler(first)) {
+        clicks.set(id, first);
+      } else if (method === "on_action" && typeof first === "string" && isHandler(second)) {
+        actions.set(first, second);
+      } else if (method === "on_key_down" && isHandler(first)) {
+        actions.set("key", first);
+      }
+    });
   }
   const host = {
     View: class {},
@@ -81,16 +45,13 @@ function dialog(props: object, managed = false) {
     v_flex: element,
     ScrollHandle: { new: () => ({ scroll_to_item: (index: number) => scrolls.push(index) }) },
     shared: (key: string) => (key === "layout" ? "main" : { sticky: managed, enabled: managed }),
-    dialogMode: () => ({}),
-    renderBar: element,
+    layout: () => mainLayout,
     props: () => ({ overlay: "history", ...props }),
     theme: () => ({}),
     closeOverlay: (id: string) => calls.push(["close", id]),
     run: (name: string, args: object) => calls.push([name, args]),
   };
-  const bindings = withOptions(host);
-  const History = new Function(...Object.keys(bindings), `${source}\nreturn History;`)(...Object.values(bindings));
-  const view = new History();
+  const view = mountInstalled<History, typeof cx>("frame/history/main.js", host, { methods: ["init", "render"] });
   view.init({}, cx);
   function render() {
     text.length = 0;

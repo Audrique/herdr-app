@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { mediaUrls, uploadFile, version } from "./notes-media";
 
@@ -18,22 +19,22 @@ test("upload sends immutable image metadata and atomically refuses duplicates", 
       return new Response(null);
     },
   });
-  const s3 = { file: () => ({ presign: () => server.url.href }) } as unknown as import("bun").S3Client;
+  const s3 = { file: () => ({ presign: () => server.url.href }) };
   try {
     await uploadFile(s3, "0.1.5/peek.webp", Bun.file(import.meta.path));
-    await expect(uploadFile(s3, "0.1.5/peek.webp", Bun.file(import.meta.path))).rejects.toThrow("HTTP 412");
+    await rejects(uploadFile(s3, "0.1.5/peek.webp", Bun.file(import.meta.path)), /HTTP 412/);
   } finally {
-    server.stop(true);
+    await server.stop(true);
   }
 });
 
 test("upload network failures cannot expose presigned URLs", async () => {
   const s3 = {
     file: () => ({ presign: () => "http://127.0.0.1:1/?credential=secret" }),
-  } as unknown as import("bun").S3Client;
-  await expect(uploadFile(s3, "0.1.5/peek.webp", Bun.file(import.meta.path))).rejects.toThrow(
-    "upload failed for 0.1.5/peek.webp",
-  );
+  };
+  await rejects(uploadFile(s3, "0.1.5/peek.webp", Bun.file(import.meta.path)), {
+    message: "upload failed for 0.1.5/peek.webp",
+  });
 });
 
 test("version is a single safe directory component", () => {

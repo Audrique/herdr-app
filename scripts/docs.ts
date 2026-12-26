@@ -1,3 +1,4 @@
+import { isArray, isObject, parseJson } from "../defaults/shared/json";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -14,13 +15,14 @@ export function commandPage(commands: Array<Command>): string {
 
 // Split shell examples without running them. Quotes group arguments, not flags.
 function shellCommands(source: string): Array<Array<string>> {
-  const commands: Array<Array<string>> = [[]];
+  let current: Array<string> = [];
+  const commands = [current];
   let word = "",
     started = false,
     quote = "";
   const flush = () => {
     if (started) {
-      commands.at(-1)!.push(word);
+      current.push(word);
     }
     word = "";
     started = false;
@@ -49,8 +51,9 @@ function shellCommands(source: string): Array<Array<string>> {
       break;
     } else if (/[;&|\n]/.test(c)) {
       flush();
-      if (commands.at(-1)!.length) {
-        commands.push([]);
+      if (current.length) {
+        current = [];
+        commands.push(current);
       }
     } else if (/\s/.test(c)) {
       flush();
@@ -142,7 +145,7 @@ export function checkMarkdown(file: string, source: string, ref: Reference): Arr
   return errors;
 }
 
-async function run(binary: string, arg: string): Promise<string> {
+function run(binary: string, arg: string): string {
   const result = Bun.spawnSync([resolve(binary), arg], {
     env: { ...process.env, HERDR_APP_HOME: resolve("target/docs-no-window") },
   });
@@ -152,14 +155,38 @@ async function run(binary: string, arg: string): Promise<string> {
   return result.stdout.toString();
 }
 
+export function readCommands(text: string): Array<Command> {
+  const commands = parseJson(text);
+  if (!isArray(commands)) {
+    throw new Error("expected a list from herdr-app commands");
+  }
+  return commands.map((command) => {
+    if (
+      !isObject(command) ||
+      typeof command.name !== "string" ||
+      typeof command.about !== "string" ||
+      !isArray(command.args)
+    ) {
+      throw new Error("invalid command description");
+    }
+    const args = command.args.map((arg) => {
+      if (!isObject(arg) || typeof arg.name !== "string" || typeof arg.required !== "boolean") {
+        throw new Error(`invalid argument for ${command.name}`);
+      }
+      return { name: arg.name, required: arg.required };
+    });
+    return { name: command.name, about: command.about, args };
+  });
+}
+
 async function main() {
   const [mode, binary = `target/debug/herdr-app${process.platform === "win32" ? ".exe" : ""}`] = process.argv.slice(2);
   if (mode !== "generate" && mode !== "check") {
     throw new Error("usage: bun scripts/docs.ts <generate|check> [binary]");
   }
   const ref = {
-    help: await run(binary, "--help"),
-    commands: JSON.parse(await run(binary, "commands")) as Array<Command>,
+    help: run(binary, "--help"),
+    commands: readCommands(run(binary, "commands")),
   };
   const pages = { "docs/commands.md": commandPage(ref.commands) };
   const errors: Array<string> = [];

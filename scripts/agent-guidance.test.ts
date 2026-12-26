@@ -1,3 +1,4 @@
+import { isObject } from "../defaults/shared/json";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve, sep } from "node:path";
@@ -46,7 +47,11 @@ test("repository skills are indexed and have portable discovery metadata", () =>
     if (!header) {
       throw new Error(`Missing frontmatter: ${skill}`);
     }
-    const { name, description } = Bun.YAML.parse(header[1]) as { name: string; description: string };
+    const metadata: unknown = Bun.YAML.parse(header[1]);
+    if (!isObject(metadata) || typeof metadata.name !== "string" || typeof metadata.description !== "string") {
+      throw new Error(`Invalid skill metadata: ${skill}`);
+    }
+    const { name, description } = metadata;
     expect(name, skill).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
     expect(name.length).toBeLessThanOrEqual(64);
     expect(file).toBe(resolve(root, ".agents/skills", name, "SKILL.md"));

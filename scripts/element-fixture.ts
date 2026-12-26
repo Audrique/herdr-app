@@ -1,6 +1,6 @@
 // A small recording host for windowless tests of the shipped GPUI views.
 // Only child elements form the tree. Text stays with its immediate parent.
-function handler(value: unknown): value is (...args: Array<unknown>) => void {
+export function isHandler(value: unknown): value is (...args: Array<unknown>) => void {
   return typeof value === "function";
 }
 
@@ -40,10 +40,10 @@ export class Element {
             for (const child of first) {
               append(target, child);
             }
-          } else if (key === "map" && handler(first)) {
+          } else if (key === "map" && isHandler(first)) {
             first(proxy);
           } else if (key === "when") {
-            if (first && handler(next)) {
+            if (first && isHandler(next)) {
               next(proxy);
             }
           } else {
@@ -82,7 +82,7 @@ export class Element {
 
   handler(name: string) {
     const callback = this.calls[name]?.[0];
-    if (!handler(callback)) {
+    if (!isHandler(callback)) {
       throw new Error(`View did not register ${name}`);
     }
     return (event: object = {}, cx?: unknown) => {

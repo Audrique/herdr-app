@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkExample, checkMarkdown, commandPage } from "./docs";
+import { checkExample, checkMarkdown, commandPage, readCommands } from "./docs";
 import type { Reference } from "./docs";
 
 const ref: Reference = {
@@ -62,4 +62,13 @@ test("command reference comes from the catalog", () => {
   expect(page).toContain("| `direction` | yes |");
   expect(page).toContain("Split a pane.");
   expect(checkMarkdown("docs/commands.md", page, ref)).toEqual([]);
+});
+
+test("command docs reject incomplete actions instead of labeling missing metadata as optional", () => {
+  expect(readCommands(JSON.stringify(ref.commands))).toEqual(ref.commands);
+  const [command] = ref.commands;
+  expect(() => readCommands(JSON.stringify([{ ...command, args: [{ name: "direction" }] }]))).toThrow(
+    "invalid argument for pane.split",
+  );
+  expect(() => readCommands(JSON.stringify([{ name: command.name }]))).toThrow("invalid command description");
 });

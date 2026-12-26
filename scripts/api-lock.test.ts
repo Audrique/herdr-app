@@ -1,12 +1,8 @@
+import { checkKitchenSinkCoverage, checkKitchenSinkCoverageSource } from "./api/coverage";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { readFileSync } from "node:fs";
-import {
-  checkApiCompatibility,
-  checkKitchenSinkCoverage,
-  checkKitchenSinkCoverageSource,
-  loadRepoApi,
-} from "./api-lock";
+import { checkApiCompatibility, loadRepoApi } from "./api-lock";
 
 // Full declaration comparisons run the compiler on both bundles and the
 // generated assignability probes. A single comparison can take several

@@ -1,3 +1,5 @@
+import { isObject, parseJson } from "../../defaults/shared/json";
+import assert from "node:assert/strict";
 // Synthetic approval endpoint for the private --browser Desktop suite.
 // Never forwards messages or connects to a real browser.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -14,11 +16,15 @@ const server = Bun.serve({
     return new Response(null, { status: 403 });
   },
   websocket: {
-    close() {
-      server.stop(true);
+    async close() {
+      await server.stop(true);
     },
     message(socket, message) {
-      const { id, sessionId, method, params } = JSON.parse(String(message));
+      const request = parseJson(String(message));
+      assert(isObject(request), "malformed CDP request");
+      const { id, sessionId, method, params } = request;
+      assert(typeof id === "number" && typeof method === "string" && isObject(params), "invalid CDP method");
+      assert(sessionId === undefined || typeof sessionId === "string");
       const reply = (result = {}) => socket.send(JSON.stringify({ id, result }));
       const event = (method: string, params: object) => socket.send(JSON.stringify({ sessionId, method, params }));
       if (method === "Target.createTarget" && !sessionId && params.url === "about:blank") {
