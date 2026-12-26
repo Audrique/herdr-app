@@ -16,6 +16,7 @@ path = "src/lib.rs"
 render-test-support = []
 
 [dependencies]
+herdr-storage = { path = "../herdr-storage" }
 gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 gpui-base = { path = "../../vendor/gpui-kit/crates/base", version = "0.11.0", features = ["inspector"] }
@@ -83,7 +84,6 @@ windows = { version = "0.58.0", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Security",
-    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_JobObjects",
     "Win32_System_Threading",

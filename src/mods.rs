@@ -16,6 +16,9 @@ use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+mod shared_store;
+pub use shared_store::{finish_shared, shared};
+
 include!(concat!(env!("OUT_DIR"), "/default_mods.rs"));
 include!(concat!(env!("OUT_DIR"), "/default_addons.rs"));
 include!(concat!(env!("OUT_DIR"), "/frame_mods.rs"));
@@ -164,26 +167,9 @@ fn import_shipped_store(
         return Ok(());
     }
     let source = home.join("data").join(legacy).join("store.json");
-    use std::io::Read as _;
-    // Match herdr-shell's storage limits so the new store can be opened.
-    const MAX_STORE_BYTES: u64 = 8 * 1024 * 1024;
-    const MAX_VALUE_BYTES: usize = 1024 * 1024;
-
-    let file = match std::fs::File::open(source) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
+    let Some(mut old) = herdr_storage::store::load(&source).map_err(std::io::Error::other)? else {
+        return Ok(());
     };
-    let too_large = || std::io::Error::other("store exceeds the 8 MiB limit");
-    if file.metadata()?.len() > MAX_STORE_BYTES {
-        return Err(too_large());
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_STORE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_STORE_BYTES {
-        return Err(too_large());
-    }
-    let mut old: serde_json::Map<String, Value> = serde_json::from_slice(&bytes)?;
     let values: serde_json::Map<String, Value> = keys
         .iter()
         .filter_map(|&(from, to)| {
@@ -192,19 +178,8 @@ fn import_shipped_store(
                 .map(|value| (to.into(), value))
         })
         .collect();
-    for (key, value) in &values {
-        if serde_json::to_vec(value)?.len() > MAX_VALUE_BYTES {
-            return Err(std::io::Error::other(format!(
-                "store value {key} exceeds the 1 MiB limit"
-            )));
-        }
-    }
-    let bytes = serde_json::to_vec_pretty(&values)?;
-    if bytes.len() as u64 > MAX_STORE_BYTES {
-        return Err(too_large());
-    }
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    crate::persist::write_atomic(&path, bytes)
+    let bytes = herdr_storage::store::encode(&values).map_err(std::io::Error::other)?;
+    herdr_storage::store::persist(&path, &bytes).map_err(std::io::Error::other)
 }
 
 static SYNC_NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -402,7 +377,7 @@ pub fn sync_layouts(home: &Path, layouts: &[(&str, &str)]) -> std::io::Result<()
                 }
             }
         }
-        crate::persist::write_atomic(&path, text)?;
+        herdr_storage::write_atomic(&path, text)?;
         installed.insert(
             key,
             [
@@ -643,7 +618,7 @@ fn untouched(dir: &Path, files: &Files) -> bool {
 fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     let content = content.as_ref();
     if std::fs::read(path).ok().as_deref() != Some(content) {
-        crate::persist::write_atomic(path, content)?;
+        herdr_storage::write_atomic(path, content)?;
     }
     Ok(())
 }
@@ -856,14 +831,10 @@ pub fn agent_order(available: Vec<String>) -> Vec<String> {
     })
 }
 
-pub fn shared(key: &str) -> Option<Value> {
-    with_shared(|s| s.values.get(key).cloned())
-}
-
 /// Sets a value every mod can read (persisted in shared.json); the copies that read it re-render.
 pub fn set_shared(key: String, value: Value) {
     let read_key = shared_key(&key);
-    if with_shared(|s| s.set(key, value)) {
+    if shared_store::set(key, value) {
         bump_revision(&read_key);
         request(Request::Changed);
     }
@@ -871,115 +842,6 @@ pub fn set_shared(key: String, value: Value) {
 
 fn shared_key(key: &str) -> String {
     format!("shared\u{0}{key}")
-}
-
-fn with_shared<R>(f: impl FnOnce(&mut SharedStore) -> R) -> R {
-    SHARED.with_borrow_mut(|slot| {
-        f(slot.get_or_insert_with(|| SharedStore::load(app_dir().join("shared.json"))))
-    })
-}
-
-/// Called after mod close handlers, so their last changes reach disk before exit.
-pub fn finish_shared() {
-    SHARED.with_borrow_mut(|slot| {
-        if let Some(store) = slot {
-            store.finish();
-        }
-    });
-}
-
-struct SharedStore {
-    values: serde_json::Map<String, Value>,
-    path: PathBuf,
-    writable: bool,
-    writer: Option<(std::sync::mpsc::Sender<String>, std::thread::JoinHandle<()>)>,
-}
-
-impl SharedStore {
-    fn load(path: PathBuf) -> Self {
-        let mut writable = true;
-        let values = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(values) => values,
-                Err(error) => {
-                    match crate::persist::move_aside(&path, "corrupt") {
-                        Ok(backup) => tracing::warn!(
-                            "{} is invalid ({error}); kept in {}",
-                            path.display(),
-                            backup.display()
-                        ),
-                        Err(e) => {
-                            writable = false;
-                            tracing::warn!(
-                                "{} is invalid ({error}); cannot keep it aside: {e}; shared persistence disabled",
-                                path.display()
-                            );
-                        }
-                    }
-                    serde_json::Map::new()
-                }
-            },
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    writable = false;
-                    tracing::warn!(
-                        "cannot read {}: {error}; shared persistence disabled",
-                        path.display()
-                    );
-                }
-                serde_json::Map::new()
-            }
-        };
-        Self {
-            values,
-            path,
-            writable,
-            writer: None,
-        }
-    }
-
-    fn set(&mut self, key: String, value: Value) -> bool {
-        if self.values.get(&key) == Some(&value) {
-            return false;
-        }
-        self.values.insert(key, value);
-        if self.writable {
-            let (writer, _) = self
-                .writer
-                .get_or_insert_with(|| shared_writer(self.path.clone()));
-            if let Err(error) = writer
-                .send(serde_json::to_string(&self.values).expect("shared values encode as JSON"))
-            {
-                tracing::warn!("shared writer stopped: {error}");
-            }
-        }
-        true
-    }
-
-    fn finish(&mut self) {
-        if let Some((sender, worker)) = self.writer.take() {
-            drop(sender);
-            if worker.join().is_err() {
-                tracing::warn!("shared writer stopped before saving finished");
-            }
-        }
-    }
-}
-
-fn shared_writer(path: PathBuf) -> (std::sync::mpsc::Sender<String>, std::thread::JoinHandle<()>) {
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    let worker = std::thread::spawn(move || {
-        while let Ok(mut text) = rx.recv() {
-            // A burst needs only its newest snapshot. Never let an older write land last.
-            for newer in rx.try_iter() {
-                text = newer;
-            }
-            if let Err(error) = crate::persist::write_atomic(&path, text) {
-                tracing::warn!("cannot write {}: {error}", path.display());
-            }
-        }
-    });
-    (tx, worker)
 }
 
 pub fn request_sender() -> Option<async_channel::Sender<Request>> {
@@ -998,7 +860,6 @@ thread_local! {
     static SNAPSHOT: RefCell<Snapshot> = RefCell::new(Snapshot::default());
     static PANE_VIEWS: RefCell<HashMap<String, gpui::WeakEntity<crate::terminal::TerminalView>>> = RefCell::new(HashMap::new());
     static AGENT_ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static SHARED: RefCell<Option<SharedStore>> = const { RefCell::new(None) };
     /// Where key commands for each loaded copy go: (copy, mod, sender).
     static COMMANDS: RefCell<Vec<(u64, String, async_channel::Sender<String>)>> = const { RefCell::new(Vec::new()) };
     /// The copies on screen: only they get commands (a hidden copy kept alive must
@@ -2375,9 +2236,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                     ));
                 }
                 record(&reads, &shared_key(k));
-                Ok(with_shared(|s| {
-                    s.values.get(k).map(to_host).unwrap_or(HostValue::Null)
-                }))
+                Ok(shared_store::read(k, to_host).unwrap_or(HostValue::Null))
             }
         })
         .function("setShared", |a| {
@@ -2478,14 +2337,7 @@ fn capabilities() -> Capabilities {
 /// and its exec and write side effects warn.
 pub fn install_check_policy() {
     CHECKING.with(|c| c.set(true));
-    SHARED.with_borrow_mut(|slot| {
-        *slot = Some(SharedStore {
-            values: Default::default(),
-            path: app_dir().join("shared.json"),
-            writable: false,
-            writer: None,
-        })
-    });
+    shared_store::use_memory();
     install_policy();
 }
 
@@ -3139,7 +2991,7 @@ mod tests {
         let _ = std::fs::remove_file(dir.join("shared.json"));
         let shared_path = dir.join("shared.json");
         std::thread::spawn(move || {
-            SHARED.with_borrow_mut(|s| *s = Some(SharedStore::load(shared_path)));
+            shared_store::load_fixture(shared_path);
             let (theme, list) = (
                 Rc::new(RefCell::new(LiveReads::default())),
                 Rc::new(RefCell::new(LiveReads::default())),
@@ -3315,96 +3167,6 @@ mod tests {
         assert_eq!(next[0]["installed"], true);
         assert_eq!(next[1]["key"], "claude-alt");
         assert_eq!(next[1]["installed"], true);
-    }
-
-    #[test]
-    fn shared_bursts_persist_only_complete_snapshots_and_finish_at_final_state() {
-        let root = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = root.join(format!("herdr-shared-stress-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("shared.json");
-        let reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let reader = {
-            let path = path.clone();
-            let reading = reading.clone();
-            std::thread::spawn(move || {
-                while reading.load(std::sync::atomic::Ordering::Relaxed) {
-                    match std::fs::read(&path) {
-                        Ok(bytes) => {
-                            serde_json::from_slice::<Value>(&bytes).unwrap();
-                        }
-                        // Windows refuses to open a file while a rename replaces it. The reader
-                        // got no bytes, so that is not a torn snapshot.
-                        Err(e)
-                            if cfg!(windows)
-                                && e.kind() == std::io::ErrorKind::PermissionDenied => {}
-                        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
-                    }
-                    std::thread::yield_now();
-                }
-            })
-        };
-        let expected = std::thread::spawn(move || {
-            SHARED.with_borrow_mut(|s| *s = Some(SharedStore::load(path)));
-            for i in 0..2000 {
-                set_shared(
-                    "changing".into(),
-                    json!("x".repeat(if i % 2 == 0 { 16000 } else { 3 })),
-                );
-                set_shared("revision".into(), json!(i));
-            }
-            set_shared("final".into(), json!(true));
-            finish_shared();
-            with_shared(|s| s.values.clone())
-        })
-        .join()
-        .unwrap();
-        reading.store(false, std::sync::atomic::Ordering::Relaxed);
-        reader.join().unwrap();
-        let actual: serde_json::Map<String, Value> =
-            serde_json::from_slice(&std::fs::read(dir.join("shared.json")).unwrap()).unwrap();
-        assert_eq!(actual, expected);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn corrupt_shared_file_is_kept_before_starting_empty() {
-        let root = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = root.join(format!("herdr-shared-corrupt-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("shared.json");
-        let corrupt = b"{\"kept\":true} old snapshot tail";
-        std::fs::write(&path, corrupt).unwrap();
-        let store = SharedStore::load(path.clone());
-        assert!(store.values.is_empty());
-        assert!(store.writable);
-        assert!(!path.exists());
-        let backup = std::fs::read_dir(&dir)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        assert!(
-            backup
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("shared.json.corrupt-")
-        );
-        assert_eq!(std::fs::read(&backup).unwrap(), corrupt);
-        crate::persist::write_atomic(&path, "{}").unwrap();
-        assert_eq!(std::fs::read(backup).unwrap(), corrupt);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -3595,6 +3357,12 @@ mod tests {
             let path = mod_store_path(&home, &instance);
             let bytes = std::fs::read(&path)
                 .unwrap_or_else(|e| panic!("missing {id} state at {}: {e}", path.display()));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600, "imported data is a private mod store");
+            }
             let mut store: Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(store[to], text);
             assert!(store.get("ignore").is_none());

@@ -176,7 +176,7 @@ fn state_text(s: &layout_sync::State) -> String {
 }
 
 fn write_atomic(path: &std::path::Path, text: &str) -> bool {
-    match crate::persist::write_atomic(path, text) {
+    match herdr_storage::write_atomic(path, text) {
         Ok(()) => true,
         Err(error) => {
             tracing::warn!("cannot write {}: {error}", path.display());
@@ -4944,7 +4944,7 @@ impl AppWindow {
                 if name != layout::MAIN {
                     return self.fail(format!("{name:?} isn't a layout Herdr ships"));
                 }
-                if let Err(e) = crate::persist::move_aside(&layout_path(&name), "old")
+                if let Err(e) = herdr_storage::move_aside(&layout_path(&name), "old")
                     && e.kind() != std::io::ErrorKind::NotFound
                 {
                     return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
@@ -5864,7 +5864,7 @@ impl AppWindow {
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
-            match crate::persist::move_aside(&file(name), "reset") {
+            match herdr_storage::move_aside(&file(name), "reset") {
                 Ok(backup) => tracing::warn!("app.reset saved {name} in {}", backup.display()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return self.fail(format!("cannot set {name} aside: {error}")),

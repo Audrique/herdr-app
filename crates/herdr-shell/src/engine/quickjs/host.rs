@@ -49,7 +49,7 @@ use crate::{
     capability::{Access, Capabilities, CapabilityError, Grant, is_openable_url},
     policy::Policy,
     scope,
-    storage::{Storage, persist},
+    storage::Storage,
 };
 
 use super::{
@@ -580,7 +580,7 @@ fn drive_store(host: &scheduler::Host, policy: &Rc<Policy>) {
     // which waits for this same write and rejects with it.
     let started = scheduler::detached_on(
         host,
-        move || persist(&path, body),
+        move || herdr_storage::store::persist(&path, &body),
         move |result| {
             // The policy that started the write, not whichever one happens to
             // be in force now. This runs outside any host call, so an ambient

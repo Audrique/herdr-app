@@ -442,7 +442,7 @@ pub(crate) fn try_color(v: &str) -> Option<Hsla> {
 pub fn load_person() -> Result<Person, String> {
     let p = path();
     if !p.exists() {
-        let _ = crate::persist::write_atomic(
+        let _ = herdr_storage::write_atomic(
             &p,
             serde_json::to_string_pretty(&Person::default()).unwrap() + "\n",
         );

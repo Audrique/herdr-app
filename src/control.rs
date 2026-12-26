@@ -207,7 +207,7 @@ pub fn save_shot<C: gpui::AppContext>(
         encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
         encoder.write_header()?.write_image_data(image.as_raw())?;
     }
-    crate::persist::replace_file(path, |file| {
+    herdr_storage::replace_file(path, |file| {
         file.write_all(&bytes)?;
         file.sync_all()
     })?;

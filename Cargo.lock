@@ -3581,6 +3581,7 @@ dependencies = [
  "gpui-pre-windows",
  "herdr-model",
  "herdr-shell",
+ "herdr-storage",
  "image",
  "libc",
  "notify",
@@ -3629,6 +3630,7 @@ dependencies = [
  "gpui-fps",
  "gpui-pre",
  "gpui-pre-platform",
+ "herdr-storage",
  "image",
  "jiff",
  "libc",
@@ -3649,6 +3651,14 @@ dependencies = [
  "tungstenite",
  "usvg",
  "wait-timeout",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "herdr-storage"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
  "windows 0.58.0",
 ]
 

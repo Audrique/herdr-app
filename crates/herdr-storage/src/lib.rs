@@ -1,4 +1,6 @@
-//! Atomic replacement for app-owned files.
+//! File updates shared by Desktop and its mod runtime.
+
+pub mod store;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -6,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// Follow file symlinks, including relative links and links to missing files.
-pub(crate) fn resolve_target(path: &Path) -> std::io::Result<PathBuf> {
+pub fn resolve_target(path: &Path) -> std::io::Result<PathBuf> {
     let mut target = path.to_path_buf();
     for _ in 0..40 {
         match std::fs::symlink_metadata(&target) {
@@ -113,7 +115,7 @@ mod tests {
 
     #[test]
     fn atomic_write_skips_temporary_files_it_did_not_create() {
-        let dir = crate::test_tmp().join(format!("herdr-reservation-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("herdr-reservation-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("shared.json");
         let taken = dir.join(format!("shared.json.tmp.{}", std::process::id()));
@@ -129,7 +131,7 @@ mod tests {
 
     #[test]
     fn backup_preserves_existing_copies_and_dangling_links() {
-        let dir = crate::test_tmp().join(format!("herdr-backup-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("herdr-backup-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("keys.json");
         let taken = dir.join("keys.json.reset-1");
@@ -159,7 +161,7 @@ mod tests {
 
     #[test]
     fn failed_write_leaves_the_previous_file_and_no_temporary_copy() {
-        let dir = crate::test_tmp().join(format!("herdr-failed-write-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("herdr-failed-write-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("shot.png");
         fs::write(&path, "previous").unwrap();

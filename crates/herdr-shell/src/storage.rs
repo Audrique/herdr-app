@@ -1,46 +1,12 @@
-//! Settings that survive a restart, and the file they live in.
-//!
-//! Above the engine seam because none of it is engine-specific: a flat JSON
-//! object, a cache, and an atomic write. What used to keep it below was the
-//! background write reaching for the engine's scheduler, and the ambient `App`
-//! reached through [`crate::scope`] answers that just as well — which is the
-//! same reason the store can now belong to a [`crate::policy::Policy`] rather
-//! than to the thread.
-//!
-//! # Why the cache is not optional
-//!
-//! `get` is reachable from `render`, and a file read per render would be
-//! absurd. So reads answer from memory and writes go through it: the store is
-//! read once, when the host names the file, and written in the background
-//! whenever it changes.
-//!
-//! # Why the store owns its write order
-//!
-//! Writing is asynchronous, so "what is on the disk" and "what is in memory"
-//! are two different versions of the same object and the gap between them has
-//! to be a number rather than a flag. A `dirty` bit cannot answer either
-//! question a correct store has to answer:
-//!
-//! - *Did the write that just finished cover the change made while it was in
-//!   flight?* With a flag, a mutation during a write set `dirty` and nothing
-//!   ever looked at it again: if no further mutation followed, the last one a
-//!   user made stayed in memory for ever.
-//! - *Is this `flush` allowed to resolve?* A flush that starts its own write
-//!   races the automatic one — same temporary file, no ordering — so the older
-//!   revision could land last and undo the newer.
-//!
-//! So every mutation bumps [`Storage::revision`], one write is in flight at a
-//! time, and a completed write records the revision it landed. `flush` is a
-//! barrier that waits for its revision to reach the disk rather than a second
-//! writer racing the first.
-
-use std::path::{Path, PathBuf};
+//! Per-policy mod state. Reads in render use the warm cache. Mutations
+//! advance a revision, and each flush waits for its own revision. Only
+//! one write may be in flight, including while a newer revision is dirty.
+use std::path::PathBuf;
 
 use serde_json::Value as Json;
 
-const MAX_STORE_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_STORE_KEYS: usize = 4096;
-const MAX_STORE_VALUE_BYTES: usize = 1024 * 1024;
+#[cfg(test)]
+use herdr_storage::store::{MAX_STORE_BYTES, MAX_STORE_KEYS, MAX_STORE_VALUE_BYTES};
 const MAX_FLUSH_WAITERS: usize = 1024;
 
 /// Settles a `flush` once the revision it is waiting for reaches the disk.
@@ -161,20 +127,16 @@ impl Storage {
     }
 
     pub fn set(&mut self, key: String, value: Json) -> Result<(), String> {
-        let value_size = serde_json::to_vec(&value)
-            .map_err(|error| format!("cannot encode store value `{key}`: {error}"))?
-            .len();
-        if value_size > MAX_STORE_VALUE_BYTES {
-            return Err(format!(
-                "store value `{key}` is {value_size} bytes, over the \
-                 {MAX_STORE_VALUE_BYTES}-byte per-value limit"
-            ));
+        let values = self.values()?;
+        let previous = values.insert(key.clone(), value);
+        if let Err(error) = herdr_storage::store::encode(values) {
+            if let Some(previous) = previous {
+                values.insert(key, previous);
+            } else {
+                values.remove(&key);
+            }
+            return Err(error);
         }
-
-        let mut candidate = self.values()?.clone();
-        candidate.insert(key, value);
-        validate_values(&candidate)?;
-        self.values = Some(candidate);
         self.touch();
         Ok(())
     }
@@ -195,38 +157,7 @@ impl Storage {
     /// error. A malformed one is an error, because silently discarding a user's
     /// settings is worse than refusing to start.
     pub fn load(&self) -> Result<serde_json::Map<String, Json>, String> {
-        match std::fs::File::open(&self.path) {
-            Ok(mut file) => {
-                use std::io::Read as _;
-                let size = file
-                    .metadata()
-                    .map_err(|error| format!("cannot read `{}`: {error}", self.path.display()))?
-                    .len();
-                if size > MAX_STORE_BYTES {
-                    return Err(store_too_large(&self.path, size));
-                }
-                let mut bytes = Vec::with_capacity(size as usize);
-                file.by_ref()
-                    .take(MAX_STORE_BYTES + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(|error| format!("cannot read `{}`: {error}", self.path.display()))?;
-                if bytes.len() as u64 > MAX_STORE_BYTES {
-                    return Err(store_too_large(&self.path, bytes.len() as u64));
-                }
-                let values = serde_json::from_slice(&bytes).map_err(|error| {
-                    format!(
-                        "`{}` is not a valid store file: {error}",
-                        self.path.display()
-                    )
-                })?;
-                validate_values(&values)?;
-                Ok(values)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(serde_json::Map::new())
-            }
-            Err(error) => Err(format!("cannot read `{}`: {error}", self.path.display())),
-        }
+        Ok(herdr_storage::store::load(&self.path)?.unwrap_or_default())
     }
 
     /// The next write to perform, if there is one and nothing is in flight.
@@ -357,164 +288,11 @@ impl Storage {
     }
 
     fn encode(&self) -> Result<Option<Vec<u8>>, String> {
-        let Some(values) = &self.values else {
-            return Ok(None);
-        };
-        validate_values(values)?;
-        serde_json::to_vec_pretty(values)
-            .map(Some)
-            .map_err(|error| format!("cannot encode the store: {error}"))
+        self.values
+            .as_ref()
+            .map(herdr_storage::store::encode)
+            .transpose()
     }
-}
-
-fn validate_values(values: &serde_json::Map<String, Json>) -> Result<(), String> {
-    if values.len() > MAX_STORE_KEYS {
-        return Err(format!("store exceeded the {MAX_STORE_KEYS}-key limit"));
-    }
-    for (key, value) in values {
-        let size = serde_json::to_vec(value)
-            .map_err(|error| format!("cannot encode store value `{key}`: {error}"))?
-            .len();
-        if size > MAX_STORE_VALUE_BYTES {
-            return Err(format!(
-                "store value `{key}` is {size} bytes, over the \
-                 {MAX_STORE_VALUE_BYTES}-byte per-value limit"
-            ));
-        }
-    }
-    // Persistence uses pretty JSON, so enforce the limit against the bytes
-    // that will actually be written rather than a smaller compact estimate.
-    let size = serde_json::to_vec_pretty(values)
-        .map_err(|error| format!("cannot encode the store: {error}"))?
-        .len() as u64;
-    if size > MAX_STORE_BYTES {
-        return Err(format!(
-            "store is {size} bytes, over the {MAX_STORE_BYTES}-byte limit"
-        ));
-    }
-    Ok(())
-}
-
-fn store_too_large(path: &Path, size: u64) -> String {
-    format!(
-        "store `{}` is {size} bytes, over the {MAX_STORE_BYTES}-byte limit",
-        path.display()
-    )
-}
-
-/// Writes to a temporary file and renames it over the target, so a crash
-/// mid-write leaves the previous settings intact rather than a truncated file.
-///
-/// A free function rather than a method: it runs on the background executor,
-/// where the store itself — which never leaves the main thread — cannot go.
-pub fn persist(path: &Path, body: Vec<u8>) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create `{}`: {error}", parent.display()))?;
-    }
-
-    let temporary = temporary_path(path);
-
-    let result = write_private(&temporary, &body)
-        .map_err(|error| format!("cannot write `{}`: {error}", temporary.display()))
-        .and_then(|()| {
-            replace_file(&temporary, path)
-                .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
-        })
-        .and_then(|()| sync_parent(path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result
-}
-
-fn temporary_path(path: &Path) -> PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut temporary = path.as_os_str().to_os_string();
-    temporary.push(format!(
-        ".tmp.{}.{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    PathBuf::from(temporary)
-}
-
-#[cfg(unix)]
-fn sync_parent(path: &Path) -> Result<(), String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::File::open(parent)
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| format!("cannot sync `{}`: {error}", parent.display()))
-}
-
-#[cfg(not(unix))]
-fn sync_parent(_: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn replace_file(temporary: &Path, path: &Path) -> std::io::Result<()> {
-    std::fs::rename(temporary, path)
-}
-
-#[cfg(target_os = "windows")]
-fn replace_file(temporary: &Path, path: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt as _;
-    use windows::{
-        Win32::Storage::FileSystem::{
-            MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        },
-        core::PCWSTR,
-    };
-
-    let temporary = temporary
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let path = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-
-    unsafe {
-        MoveFileExW(
-            PCWSTR(temporary.as_ptr()),
-            PCWSTR(path.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-        .map_err(std::io::Error::other)
-    }
-}
-
-#[cfg(unix)]
-fn write_private(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    use std::{
-        fs::OpenOptions,
-        io::Write as _,
-        os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
-    };
-
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    file.write_all(body)?;
-    file.sync_all()
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    use std::{fs::OpenOptions, io::Write as _};
-
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(body)?;
-    file.sync_all()
 }
 
 #[cfg(test)]
@@ -529,55 +307,6 @@ mod tests {
         // Populates the cache, so `encode` has something to hand out.
         store.values().expect("the warm read succeeds");
         store
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn persisted_store_is_private_to_its_owner() {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-private-store-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("test directory");
-        let path = directory.join("store.json");
-        persist(&path, br#"{"token":"secret"}"#.to_vec()).expect("persist private store");
-
-        let mode = std::fs::metadata(&path)
-            .expect("store metadata")
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600, "store files may contain OAuth tokens");
-
-        let _ = std::fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    fn persist_replaces_an_existing_store() {
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-replace-store-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("test directory");
-        let path = directory.join("store.json");
-
-        persist(&path, br#"{"revision":1}"#.to_vec()).expect("first persist");
-        persist(&path, br#"{"revision":2}"#.to_vec()).expect("replacement persist");
-
-        assert_eq!(
-            std::fs::read(&path).expect("persisted store"),
-            br#"{"revision":2}"#
-        );
-        let _ = std::fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    fn concurrent_persists_use_distinct_temporary_paths() {
-        let path = Path::new("settings.json");
-        let first = temporary_path(path);
-        let second = temporary_path(path);
-
-        assert_ne!(first, second);
-        assert_eq!(first.parent(), path.parent());
-        assert_eq!(second.parent(), path.parent());
     }
 
     /// The bug a `dirty` flag could not see: a change made *while* a write is on
@@ -758,6 +487,20 @@ mod tests {
     }
 
     #[test]
+    fn failed_replacement_keeps_the_old_value_and_revision() {
+        let mut state = store();
+        state.set("pinned".into(), Json::Bool(true)).unwrap();
+        let revision = state.revision;
+        let oversized = Json::String("x".repeat(MAX_STORE_VALUE_BYTES + 1));
+        assert!(state.set("pinned".into(), oversized.clone()).is_err());
+        assert!(state.set("new".into(), oversized).is_err());
+        assert_eq!(state.revision, revision);
+        let values = state.values().unwrap();
+        assert_eq!(values.len(), 1);
+        assert_eq!(values["pinned"], true);
+    }
+
+    #[test]
     fn store_rejects_too_many_keys_and_an_oversized_value() {
         let mut many_keys = store();
         for index in 0..MAX_STORE_KEYS {
@@ -778,18 +521,6 @@ mod tests {
             )
             .expect_err("value limit");
         assert!(error.contains("per-value limit"), "{error}");
-    }
-
-    #[test]
-    fn encoded_store_aggregate_is_bounded() {
-        let values = (0..MAX_STORE_KEYS)
-            .map(|index| (index.to_string(), Json::String("x".repeat(2048))))
-            .collect();
-        let error = validate_values(&values).expect_err("aggregate limit must reject");
-        assert!(
-            error.contains("store is") && error.contains("byte limit"),
-            "{error}"
-        );
     }
 
     #[test]

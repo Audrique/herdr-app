@@ -66,35 +66,17 @@ pub(crate) fn write(path: &Path, text: &str, expected: Option<&str>) -> Result<(
             .map_err(|e| e.to_string())?;
         return f.write_all(text.as_bytes()).map_err(|e| e.to_string());
     }
-    // Resolve symlinks so replacing the file does not replace the link itself.
-    let target = crate::persist::resolve_target(path).map_err(|e| e.to_string())?;
-    let temp = target.with_file_name(format!(
-        ".herdr-app-write-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    let result = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .map_err(|e| e.to_string())?;
-        f.set_permissions(
-            std::fs::metadata(&target)
-                .map_err(|e| e.to_string())?
-                .permissions(),
-        )
-        .map_err(|e| e.to_string())?;
-        f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-        if read(&target)?.as_deref() != expected {
-            return Err("The file changed while saving. Reload before saving.".into());
+    let target = herdr_storage::resolve_target(path).map_err(|e| e.to_string())?;
+    herdr_storage::replace_file(&target, |file| {
+        file.write_all(text.as_bytes())?;
+        if read(&target).map_err(std::io::Error::other)?.as_deref() != expected {
+            return Err(std::io::Error::other(
+                "The file changed while saving. Reload before saving.",
+            ));
         }
-        std::fs::rename(&temp, &target).map_err(|e| e.to_string())
-    })();
-    let _ = std::fs::remove_file(temp);
-    result
+        Ok(())
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Reads off the UI thread: the text, or null when absent.

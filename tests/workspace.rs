@@ -42,8 +42,10 @@ fn crosses_boundary(owner: &str, dependency: &str) -> bool {
         "herdr-model" | "herdr-shell" | "ghostty-sys" | "herdr-app"
     );
     match owner {
-        "herdr-model" | "ghostty-sys" => {
-            peer || dependency == "gpui" || dependency.starts_with("gpui-")
+        "herdr-model" | "herdr-storage" | "ghostty-sys" => {
+            peer || dependency == "herdr-storage"
+                || dependency == "gpui"
+                || dependency.starts_with("gpui-")
         }
         "herdr-shell" => peer,
         _ => false,
@@ -68,6 +70,9 @@ fn desktop_owns_the_bridges_between_model_shell_and_terminal() {
 fn model_state_and_platform_bindings_are_independent_of_the_ui() {
     assert!(!crosses_boundary("herdr-model", "serde_json"));
     assert!(!crosses_boundary("herdr-shell", "gpui-pre"));
+    assert!(!crosses_boundary("herdr-shell", "herdr-storage"));
+    assert!(crosses_boundary("herdr-model", "herdr-storage"));
+    assert!(crosses_boundary("herdr-storage", "herdr-shell"));
     assert!(!crosses_boundary("herdr-app", "herdr-model"));
     assert!(crosses_boundary("herdr-model", "gpui-pre"));
     assert!(crosses_boundary("herdr-model", "herdr-shell"));

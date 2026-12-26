@@ -118,7 +118,7 @@ jobs:
             cargo test --locked --workspace --no-run
             bash scripts/test-base --no-run
           else
-            cargo test --locked -p herdr-app -p herdr-model --no-run
+            cargo test --locked -p herdr-app -p herdr-model -p herdr-storage --no-run
           fi
       - name: Note the sources the cache was built from
         if: env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
@@ -137,7 +137,7 @@ jobs:
             name=$(basename "$t" .rs)
             [ "$name" = shot_pixels ] || only+=(--test "$name")
           done
-          cargo test --locked -p herdr-model
+          cargo test --locked -p herdr-model -p herdr-storage
           cargo test --locked -p herdr-app "${only[@]}"
       - name: Test Windows installer and uninstaller
         if: runner.os == 'Windows'

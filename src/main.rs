@@ -25,7 +25,6 @@ mod macos_check;
 mod mirror_sync;
 mod mod_files;
 mod mods;
-mod persist;
 mod place;
 mod process_cwd;
 mod programs;
