@@ -1,20 +1,16 @@
 import { fields as formFields, draft, readForm } from "../defaults/shared/automations/rule-form.ts";
 import { amount, difference } from "../defaults/shared/automations/metrics.ts";
 import { ok, rejects } from "node:assert/strict";
-import { visibleMod } from "../defaults/shared/visibility.ts";
-import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
 import { expect, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type AutomationRunner from "../defaults/mods/automation-runner/main.ts";
 import type { Panel } from "../defaults/shared/automations/panel.ts";
-import { mountView, viewSource } from "./view-fixture";
-import { discoverCheckout, urlFor } from "../defaults/shared/checkout.ts";
+import { mountInstalled } from "./view-fixture";
+import { urlFor } from "../defaults/shared/checkout.ts";
 import { listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
-import { Rules, validate, command, localRun } from "../defaults/shared/automations/rules.ts";
-import { schedule, describe, stamp, weekdays } from "../defaults/shared/automations/calendar.ts";
-import { commandData, runInfo } from "../defaults/shared/automations/run-info.ts";
-import { isObject } from "../defaults/shared/json.ts";
-import { Runner, ready } from "../defaults/mods/automation-runner/runner.ts";
+import { Rules, validate, command } from "../defaults/shared/automations/rules.ts";
+import { schedule } from "../defaults/shared/automations/calendar.ts";
+import { Runner } from "../defaults/mods/automation-runner/runner.ts";
 import type { Fields, LocalTerminal } from "../defaults/types/automations.ts";
 
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86_400_000;
@@ -714,10 +710,10 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
         spawns++;
       },
     };
-    const owner = mountView<AutomationRunner, typeof cx>(
-      viewSource("mods/automation-runner/main.ts", "AutomationRunner"),
-      { View: class {}, host: instance, blockOptions: instance.props, Rules, Runner, ready },
-      "init",
+    const owner = mountInstalled<AutomationRunner, typeof cx>(
+      "mods/automation-runner/main.js",
+      { View: class {}, ...instance },
+      { methods: ["init"] },
     );
     owner.init({}, cx);
     expect(spawns).toBe(checking || !background ? 0 : 2);
@@ -777,34 +773,10 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
 });
 
 function panel(host: object) {
-  const view = mountView<Panel, { notify(): void; spawn?(fn: (cx: object) => Promise<void>): void }>(
-    viewSource("shared/automations/panel.ts", "Panel"),
-    {
-      View: class {},
-      ListSelection,
-      listIndex,
-      host,
-      fields: formFields,
-      draft,
-      readForm,
-      visibleMod,
-      listBriefs,
-      commandData,
-      runInfo,
-      isObject,
-      readBrief,
-      discoverCheckout,
-      urlFor,
-      Rules,
-      describe,
-      localRun,
-      stamp,
-      schedule,
-      weekdays,
-    },
-    "home",
-    "rows",
-    "pick",
+  const view = mountInstalled<Panel, { notify(): void; spawn?(fn: (cx: object) => Promise<void>): void }>(
+    "mods/automations/panel.js",
+    { View: class {}, ...host },
+    { name: "Panel", methods: ["home", "rows", "pick"] },
   );
   view.page = view.home();
   const inputs = Object.fromEntries(

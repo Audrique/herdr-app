@@ -6,6 +6,39 @@ import type { ArchivePage, Brief } from "../../types/artifacts.js";
 
 import type { Draft, Field } from "./rule-form.js";
 import { fields, draft, readForm } from "./rule-form.js";
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
+import type { FolderWatch } from "herdr";
+import {
+  appHome,
+  checking,
+  exec,
+  focused,
+  hc,
+  home,
+  layout,
+  panes,
+  pickFolder,
+  readTextFile,
+  run,
+  spaces,
+  terminals,
+  theme,
+  watchFolder,
+  window,
+  writeTextFile,
+} from "herdr";
+import { runInfo, commandData } from "./run-info.js";
+import { isObject } from "./json.js";
+import { Utility } from "./utility.js";
+import { dialogShortcut } from "./dialog-keys.js";
+import { listIndex, ListSelection } from "./selection.js";
+import { Rules, localRun } from "./rules.js";
+import { describe, stamp, schedule, weekdays } from "./calendar.js";
+import { discoverCheckout } from "./checkout.js";
+import { listBriefs, readBrief } from "./archive.js";
+import { briefRows, summaryLine } from "./brief-view.js";
+
 type Action = (cx: Context) => void;
 interface Row {
   id: string;
@@ -50,21 +83,6 @@ type Page = Frame &
   );
 type Work = (current: () => boolean | undefined, cx: AsyncContext) => Promise<Page | void>;
 
-import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
-import type { FolderWatch } from "herdr";
-import { host } from "./automation-host.js";
-import { runInfo, commandData } from "./run-info.js";
-import { isObject } from "./json.js";
-import { Utility } from "./utility.js";
-import { dialogShortcut } from "./dialog-keys.js";
-import { listIndex, ListSelection } from "./selection.js";
-import { Rules, localRun } from "./rules.js";
-import { describe, stamp, schedule, weekdays } from "./calendar.js";
-import { discoverCheckout } from "./checkout.js";
-import { listBriefs, readBrief } from "./archive.js";
-import { briefRows, summaryLine } from "./brief-view.js";
-
 const agents = new Map<Agent, string>([
   ["codex", "Codex"],
   ["pi", "Pi"],
@@ -105,12 +123,12 @@ function editor(key: string, placeholder: string, submit: Action) {
 // A focused layout block can report the active space but another
 // terminal's cwd. Bind discovery to the session's own terminal pane.
 function localCheckout() {
-  const space = host.spaces().find((s) => s.active);
-  const focus = host.focused();
+  const space = spaces().find((s) => s.active);
+  const focus = focused();
   if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) {
     return;
   }
-  const pane = host.panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
+  const pane = panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
   if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) {
     return;
   }
@@ -137,7 +155,7 @@ function status(r: Rule) {
   }
   const { trigger } = r;
   if (trigger.kind === "pr") {
-    return host.spaces().some((s) => !s.machine && s.id === trigger.space) ? "Watching" : "No session";
+    return spaces().some((s) => !s.machine && s.id === trigger.space) ? "Watching" : "No session";
   }
   const { next, due } = schedule(trigger, r.since, r.last, Date.now());
   return due !== null ? "Due" : next === null ? "Complete" : "Enabled";
@@ -163,7 +181,7 @@ export class Panel extends View {
     this.id = id;
     this.tasks = id === "tasks";
     this.nav = new Utility(id, cx, (key, cx) => this.move(key, cx));
-    this.store = new Rules(host);
+    this.store = new Rules({ appHome, readTextFile, writeTextFile });
     this.scroll = ScrollHandle.new();
     this.rules = [];
     this.inputs = {};
@@ -190,7 +208,7 @@ export class Panel extends View {
         cx.notify();
       });
     }
-    if (host.checking()) {
+    if (checking()) {
       return;
     }
     this.refresh(cx);
@@ -205,7 +223,7 @@ export class Panel extends View {
   }
 
   shown() {
-    return !host.checking() && host.window()?.visible && visibleMod(host.layout(), this.id);
+    return !checking() && window()?.visible && visibleMod(layout(), this.id);
   }
 
   refresh(cx: Context) {
@@ -288,7 +306,7 @@ export class Panel extends View {
     p.error = null;
     cx.spawn(async (cx) => {
       try {
-        const data = await listBriefs(host, p.taskId, offset);
+        const data = await listBriefs({ appHome, exec }, p.taskId, offset);
         if (p !== this.page || !this.shown()) {
           return;
         }
@@ -305,7 +323,7 @@ export class Panel extends View {
             return;
           }
           try {
-            const watch = host.watchFolder(data.root);
+            const watch = watchFolder(data.root);
             this.watch = watch;
             const paths = await watch;
             if (watch === this.watch && this.page === p && paths.length) {
@@ -347,7 +365,7 @@ export class Panel extends View {
       action: (cx) =>
         this.request(cx, async () => ({
           ...page("brief", "Brief", p),
-          report: await readBrief(host, item.path),
+          report: await readBrief({ appHome, exec }, item.path),
         })),
     }));
     const next = data.offset + data.items.length + data.skipped;
@@ -416,9 +434,9 @@ export class Panel extends View {
   }
 
   edit(cx: Context, rule?: Rule, trigger?: Branch) {
-    const space = host.spaces().find((s) => s.active);
+    const space = spaces().find((s) => s.active);
     const cwd = space && !space.machine ? localCheckout()?.cwd || space.folder : "";
-    const { form, initial } = draft(cwd || host.home(), rule, trigger);
+    const { form, initial } = draft(cwd || home(), rule, trigger);
     const title = rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task";
     const p: Form = { ...page("form", title, this.page), ...form };
     for (const [key, value] of Object.entries(initial)) {
@@ -441,11 +459,11 @@ export class Panel extends View {
           throw new Error("Session changed. Select the checkout again.");
         }
       };
-      const exec = (...args: Parameters<typeof host.exec>) => {
+      const checkedExec = (...args: Parameters<typeof exec>) => {
         checkSession();
-        return host.exec(...args);
+        return exec(...args);
       };
-      const { repo, branch } = await discoverCheckout(exec, cwd);
+      const { repo, branch } = await discoverCheckout(checkedExec, cwd);
       if (!branch) {
         throw new Error("Check out a branch before creating this rule.");
       }
@@ -459,7 +477,7 @@ export class Panel extends View {
     const fields = readForm(p, (key) => this.inputs[key].state.value());
     const { trigger } = fields;
     this.request(cx, async () => {
-      if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine)) {
+      if (trigger.kind === "pr" && !p.rule && !spaces().some((s) => s.id === trigger.space && !s.machine)) {
         throw new Error("The original session closed. Start a new rule in the right session.");
       }
       const saved = await this.store.save(p.rule, fields, Date.now());
@@ -509,7 +527,7 @@ export class Panel extends View {
         ? [
             row(
               "watch",
-              "PR opened · " + (host.spaces().find((s) => s.id === event.space)?.name || "Session closed"),
+              "PR opened · " + (spaces().find((s) => s.id === event.space)?.name || "Session closed"),
               null,
               describe(event),
             ),
@@ -546,7 +564,7 @@ export class Panel extends View {
             field("cwd"),
             row("folder", "Choose folder…", (cx) =>
               this.request(cx, async (current) => {
-                const folder = await host.pickFolder();
+                const folder = await pickFolder();
                 if (folder && current()) {
                   this.inputs.cwd.state.set_value(folder);
                 }
@@ -568,14 +586,14 @@ export class Panel extends View {
       if (!address || !/^t[0-9a-z]+$/.test(address) || !/^[a-z0-9-]+$/.test(run.id)) {
         throw new Error("Invalid run.");
       }
-      const info = await host.hc(["get", "--json", address]);
+      const info = await hc(["get", "--json", address]);
       if (!runInfo(info, run.id)) {
         throw new Error("This run is no longer available in Core.");
       }
       if (!current()) {
         return;
       }
-      const result = await host.hc(["read", "--json", "--lines", "320", address]);
+      const result = await hc(["read", "--json", "--lines", "320", address]);
       if (result.code !== 0) {
         throw new Error("Core could not read this run.");
       }
@@ -664,7 +682,7 @@ export class Panel extends View {
         const { trigger } = r;
         const event = trigger.kind === "pr";
         const active = r.active;
-        const live = active && host.terminals().find((t) => t.state === "live" && localRun(t, active.id));
+        const live = active && terminals().find((t) => t.state === "live" && localRun(t, active.id));
         const next = event ? null : schedule(trigger, r.since, r.last, Date.now()).next;
         const upcoming = event
           ? "PR opened · " + describe(r.trigger)
@@ -679,7 +697,7 @@ export class Panel extends View {
                   "run",
                   "Run now",
                   () => {
-                    host.run("automation-runner.now:" + r.id + ":" + r.revision);
+                    run("automation-runner.now:" + r.id + ":" + r.revision);
                   },
                   "Leaves the schedule unchanged",
                 ),
@@ -863,7 +881,7 @@ export class Panel extends View {
   }
 
   render() {
-    const t = host.theme(),
+    const t = theme(),
       p = this.page;
     const rows = this.rows(p);
     const title = p.kind === "detail" ? (this.rules.find((r) => r.id === p.id)?.name ?? p.title) : p.title;
