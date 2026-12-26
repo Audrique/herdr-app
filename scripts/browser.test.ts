@@ -20,14 +20,12 @@ import {
   pointer,
   readPreviewState,
   sessionKey,
-  shown,
   viewport,
 } from "../defaults/addons/nix-browser/panel.ts";
 import type Browser from "../defaults/addons/nix-browser/main.ts";
-import { mountView, withOptions } from "./view-fixture";
+import { mountInstalled } from "./view-fixture";
 import assert from "node:assert/strict";
 import { isObject, readBatch, readMessage, resultFor } from "../defaults/addons/nix-browser/protocol.mts";
-import { keyLabel, keyName } from "../defaults/shared/whistle/keynames.ts";
 
 const size = { width: 400, height: 500 };
 const origin = { x: 0, y: 0 };
@@ -193,15 +191,6 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     },
   );
   const globals = {
-    address,
-    keyEvent,
-    pointer,
-    readPreviewState,
-    sessionKey,
-    shown,
-    viewport,
-    keyName,
-    keyLabel,
     localStorage: {
       getItem: (key: string) => storage.get(key),
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -218,13 +207,10 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     },
     View: class {},
     props: () => ({ selectionField: "browser" }),
-    managed: () => true,
     nextCommand: () =>
       new Promise<string>((resolve) => {
         command = resolve;
       }),
-    fieldOutline: () => (el: unknown) => el,
-    dialogOutline: (el: unknown) => el,
     InputState: {
       new: () => ({
         on(name: string, handler: (event: object, cx: unknown) => void) {
@@ -268,6 +254,8 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
       key === "layout"
         ? "main"
         : {
+            enabled: true,
+            sticky: true,
             field: "browser",
             mode: "whistle",
             desktop: { browser: host.browser },
@@ -286,13 +274,17 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
       writes.push([path, text]);
     },
   };
-  const source = ["shared/utility.ts", "addons/nix-browser/main.ts"]
-    .map(frontend)
-    .join("\n")
-    .replaceAll(/^import [^;]+;/gm, "")
-    .replace("export class Utility", "class Utility")
-    .replace("export default class", "return class");
-  const view = mountView<Browser, typeof cx>(source, withOptions(globals), "init", "open", "navigate", "render");
+  const view = mountInstalled<Browser, typeof cx>("addons/nix-browser/main.js", globals, {
+    methods: ["init", "open", "navigate", "render"],
+    override(id) {
+      if (id === "./field-outline.js") {
+        return { fieldOutline: () => (el: unknown) => el };
+      }
+      if (id === "./dialog-keys.js") {
+        return { dialogOutline: (el: unknown) => el };
+      }
+    },
+  });
   view.init({}, cx);
   view.size = size;
   return {

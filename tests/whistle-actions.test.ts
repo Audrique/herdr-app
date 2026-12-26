@@ -1,8 +1,8 @@
 import { baseWorld, defaults } from "../scripts/whistle-fixture";
 import type { whistleKeybindings } from "herdr";
 import type Whistle from "../defaults/addons/nix-whistle/main";
-import { DEFAULTS, KEYS, USER } from "../defaults/addons/nix-whistle/config";
-import { mountView, viewSource } from "../scripts/view-fixture";
+import { DEFAULTS } from "../defaults/addons/nix-whistle/config";
+import { mountInstalled } from "../scripts/view-fixture";
 import { test } from "bun:test";
 import type { Model, Run, Step, World, Effect } from "../defaults/types/whistle";
 import type { LayoutNode } from "../defaults/frontend";
@@ -1122,22 +1122,17 @@ test("project edits and hovered panes only act on current targets", () => {
 
 test("the owner keeps last good keys on a rejected file and forgets them on removal", async () => {
   let source: ReturnType<typeof whistleKeybindings> = { file: "keybindings.toml", text: typeWith(["w"]) };
-  const owner = mountView<Whistle, object>(
-    viewSource("addons/nix-whistle/main.ts", "Whistle"),
+  const owner = mountInstalled<Whistle, object>(
+    "addons/nix-whistle/main.js",
     {
       View: class {},
-      DEFAULTS,
-      KEYS,
-      USER,
       appHome: () => "/fixture",
       readTextFile: async (path: string) => (path.endsWith(DEFAULTS) ? defaults : null),
       whistleKeybindings: () => source,
-      hostKeys: () => [],
+      keys: () => [],
       window: () => ({ platform: "linux" }),
-      desktopKeys,
-      nativeStrokes,
     },
-    "readConfig",
+    { methods: ["readConfig"] },
   );
   await owner.readConfig();
   const valid = step(primary, { tick: true }, { ...world, configFiles: owner.configFiles });

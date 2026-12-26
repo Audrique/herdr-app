@@ -1,48 +1,20 @@
-import { visibleMod } from "../defaults/shared/visibility.ts";
 import type { Detail, FileChange, Activity } from "../defaults/types/pulls.ts";
 import { ok, rejects } from "node:assert/strict";
 
-import {
-  backLabel,
-  preparePage,
-  previousPage,
-  viewContext,
-  rowId,
-  publicationKeys,
-} from "../defaults/mods/prs/navigation.ts";
-import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
-import { frontend } from "./frontend";
+import { preparePage, viewContext, rowId } from "../defaults/mods/prs/navigation.ts";
+import { ListSelection } from "../defaults/shared/selection.ts";
 import { expect, test } from "bun:test";
-import { selectedRows, visualLines } from "../defaults/shared/visual-lines.ts";
 import type PullRequests from "../defaults/mods/prs/main.ts";
 import type { Page, PageOf, NewPage } from "../defaults/mods/prs/navigation.ts";
-import { mountView } from "./view-fixture";
-import {
-  mergeLayers,
-  mergeMethods,
-  mergeOptions,
-  methodsFor,
-  planBatch,
-  publishAction,
-  publishBatch,
-} from "../defaults/mods/prs/actions.ts";
+import { mountInstalled } from "./view-fixture";
+import { mergeLayers } from "../defaults/mods/prs/actions.ts";
 import { ReviewCache } from "../defaults/mods/prs/cache.ts";
-import { PullSession } from "../defaults/mods/prs/session.ts";
 import { cardSizes, cardStep } from "../defaults/mods/prs/card-list.ts";
 import { emphasize, lineThreads, patchRows, patchView, readingCenter } from "../defaults/mods/prs/diff.ts";
 import { commonDirectory, FileBrowser, fileBatches } from "../defaults/mods/prs/file-browser.ts";
-import { checkStatus, github, linkNumber, matches, mergeStatus, threads } from "../defaults/mods/prs/github.ts";
+import { checkStatus, github, linkNumber, mergeStatus, threads } from "../defaults/mods/prs/github.ts";
 import { origin, urlFor } from "../defaults/shared/checkout.ts";
-import {
-  Review,
-  handoff,
-  location,
-  neighbors,
-  rangeAnchor,
-  reported,
-  sessionStacks,
-  trackedBy,
-} from "../defaults/mods/prs/review.ts";
+import { Review, handoff, neighbors, reported, sessionStacks } from "../defaults/mods/prs/review.ts";
 
 const repo = "Owner/Repo";
 function pull(number: number, head: string, base: string, source = repo) {
@@ -385,56 +357,13 @@ function place<K extends Page["kind"]>(panel: { page: Page | null }, page: NewPa
   return visiblePage(panel, page.kind);
 }
 
-function view(overrides = {}) {
+function view(host: object = {}) {
   let id = "s";
   const actions: Array<unknown> = [];
   const bindings = {
-    visibleMod,
-    PullSession,
     localStorage: store(),
-    checkStatus,
-    github,
-    linkNumber,
-    matches,
-    mergeStatus,
-    urlFor,
-    mergeLayers,
-    mergeMethods,
-    mergeOptions,
-    methodsFor,
-    planBatch,
-    publishAction,
-    publishBatch,
-    patchView,
-    readingCenter,
-    backLabel,
-    publicationKeys,
-    rowId,
-    preparePage,
-    previousPage,
-    viewContext,
-    commonDirectory,
-    FileBrowser,
-    fileBatches,
-    cardSizes,
-    cardStep,
-    selectedRows,
-    visualLines,
-    recipient: () => null,
-    sendNotes: () => {
-      throw new Error("unexpected agent send");
-    },
-    handoff,
-    location,
-    neighbors,
-    rangeAnchor,
-    reported,
-    sessionStacks,
-    trackedBy,
     View: class {},
     checking: () => false,
-    ListSelection,
-    listIndex,
     window: () => ({ visible: true }),
     shared: () => "main",
     settings: () => ({ font_size: 14 }),
@@ -445,12 +374,11 @@ function view(overrides = {}) {
     run: (...args: Array<unknown>) => {
       actions.push(args);
     },
-    ...overrides,
+    ...host,
   };
-  const source = frontend("mods/prs/main.ts")
-    .replaceAll(/^import [^;]+;/gm, "")
-    .replace("export default class", "return class");
-  const panel = mountView<PullRequests, TestHost>(source, bindings, "syncVisit", "reset", "navigate", "pick");
+  const panel = mountInstalled<PullRequests, TestHost>("mods/prs/main.js", bindings, {
+    methods: ["syncVisit", "reset", "navigate", "pick"],
+  });
   Object.assign(panel, {
     nav: { select() {} },
     input: { set_value() {}, focus() {} },
@@ -3157,12 +3085,23 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
 });
 
 test("review offers three explicit destinations, confirms exact agent and keeps notes after sending", async () => {
-  const target = { address: "t12", name: "Agent", pane: "p", status: "idle", cwd: "/checkout" };
+  const target = {
+    terminal: "t12",
+    name: "Agent",
+    tab: "tab",
+    pane: "p",
+    status: "idle",
+    cwd: "/checkout",
+    app: "agent",
+    program: { agent: true, name: "Agent" },
+    viewport: { left: 0, right: 500, top: 0, bottom: 400 },
+  };
   const sent: Array<Array<unknown>> = [];
   const { panel, actions } = view({
-    recipient: () => target,
-    sendNotes: async (...args: Array<unknown>) => {
+    panes: () => [target],
+    exec: async (...args: Array<unknown>) => {
       sent.push(args);
+      return { code: 0, stdout: "", stderr: "" };
     },
   });
 
@@ -3193,7 +3132,11 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
   panel.deliver(page, cx);
   await Promise.all(tasks);
   expect(sent).toHaveLength(1);
-  expect(sent[0].slice(0, 2)).toEqual([target, handoff(pr, [draft, general])]);
+  expect(sent[0]).toEqual([
+    "hc",
+    ["send", "--if", "idle", target.terminal, handoff(pr, [draft, general])],
+    { timeout: 90_000 },
+  ]);
   expect(actions).toEqual([]);
   expect(panel.session.review.drafts(pr.number)).toEqual([draft, general]);
   expect(currentPage(panel)).toBe(tray);
@@ -3201,7 +3144,7 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
 
 test("GitHub batch retains all drafts on failure and newer edits on success", async () => {
   for (const failed of [true, false]) {
-    const { panel } = view({ recipient: () => null });
+    const { panel } = view();
 
     panel.session.checkout = new Review(store(), "s", repo);
     panel.session.review.save(pr.number, draft);
@@ -3241,7 +3184,7 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
 });
 
 test("Show in diff and repeated Review shortcuts return to the same tray without nesting pages", async () => {
-  const { panel } = view({ recipient: () => null });
+  const { panel } = view();
   panel.session.checkout = new Review(store(), "s", repo);
   panel.session.review.save(pr.number, draft);
   Object.assign(panel, { lines: { offset: () => ({ y: 0 }) } });
