@@ -1343,8 +1343,8 @@ impl TerminalView {
         }
         let up = steps.y > 0;
         if g.vt.mouse_tracking() {
-            let ((x, y), size) = mouse_at(&g, ev.position);
-            let out = scroll_mouse_bytes(&mut g.vt, steps, ev.modifiers, x, y, size);
+            let pointer = mouse_at(&g, ev.position);
+            let out = scroll_mouse_bytes(&mut g.vt, steps, ev.modifiers, pointer);
             self.send_pointer_input(&g, &out, true);
         } else if n == 0 {
             return;
@@ -1438,16 +1438,15 @@ impl TerminalView {
             MouseButton::Middle => GHOSTTY_MOUSE_BUTTON_MIDDLE,
             _ => GHOSTTY_MOUSE_BUTTON_UNKNOWN,
         });
-        let ((mut x, y), size) = mouse_at(&g, pos);
+        let mut pointer = mouse_at(&g, pos);
         // The program reports cells as it laid them out, not as they show reordered.
         if crate::settings::get().terminal_rtl
-            && let Some(cells) = g.vt.viewport_row((y / size.3) as u16)
+            && let Some(cells) = g.vt.viewport_row((pointer.y / pointer.cell_height) as u16)
         {
-            x = bidi_shift_x(&cells, x, size.2, false);
+            pointer.x = bidi_shift_x(&cells, pointer.x, pointer.cell_width, false);
         }
         let any = !g.buttons_down.is_empty();
-        let bytes =
-            g.vt.encode_mouse(action, b, mouse_mods(mods), x, y, size, any);
+        let bytes = g.vt.encode_mouse(action, b, mouse_mods(mods), pointer, any);
         // Unpressed pointer motion keeps the normal output pacing.
         self.send_pointer_input(
             &g,
@@ -1740,7 +1739,7 @@ impl TerminalView {
         if self.extending {
             g.vt.extend_selection(col, row);
         } else {
-            g.vt.select(step, col, row, x, y, cw, height);
+            g.vt.select(step, (col, row), (x, y), cw, height);
         }
         drop(g);
         self.selection_changed(cx);
@@ -2123,9 +2122,7 @@ fn scroll_mouse_bytes(
     vt: &mut Vt,
     steps: Point<i32>,
     mods: Modifiers,
-    x: f32,
-    y: f32,
-    size: (u32, u32, f32, f32),
+    pointer: vt::MousePoint,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     for (steps, positive, negative) in [
@@ -2146,9 +2143,7 @@ fn scroll_mouse_bytes(
                 GHOSTTY_MOUSE_ACTION_PRESS,
                 Some(button),
                 mouse_mods(mods),
-                x,
-                y,
-                size,
+                pointer,
                 false,
             ));
         }
@@ -2190,15 +2185,14 @@ fn macos_wheel_steps(ticks: f32) -> i32 {
 
 /// A pointer position and the grid for mouse reports, in device pixels
 /// (SGR-pixels mode reports pixels, as in Ghostty).
-fn mouse_at(g: &Grid, p: Point<Pixels>) -> ((f32, f32), (u32, u32, f32, f32)) {
-    let ((x, y), s) = (local(g, p), g.scale);
-    (
-        (x * s, y * s),
+fn mouse_at(g: &Grid, p: Point<Pixels>) -> vt::MousePoint {
+    let ((x, y), scale) = (local(g, p), g.scale);
+    vt::MousePoint::new(
+        x * scale,
+        y * scale,
         (
-            g.vt.cols as u32,
-            g.vt.rows as u32,
-            f32::from(g.cell.width) * s,
-            f32::from(g.cell.height) * s,
+            f32::from(g.cell.width) * scale,
+            f32::from(g.cell.height) * scale,
         ),
     )
 }
@@ -6809,9 +6803,9 @@ mod tests {
             let mut g = t.grid.borrow_mut();
             // The program tracks the mouse, and a Shift+drag selected some text.
             g.vt.write(b"\x1b[?1000hold text");
-            g.vt.select(super::Select::Press, 0, 0, 0., 5., 10., 60.);
-            g.vt.select(super::Select::Drag, 2, 0, 25., 5., 10., 60.);
-            g.vt.select(super::Select::Release, 2, 0, 25., 5., 10., 60.);
+            g.vt.select(super::Select::Press, (0, 0), (0., 5.), 10., 60.);
+            g.vt.select(super::Select::Drag, (2, 0), (25., 5.), 10., 60.);
+            g.vt.select(super::Select::Release, (2, 0), (25., 5.), 10., 60.);
             assert!(g.vt.mouse_tracking());
             assert!(g.vt.selection_text().is_some());
         });
@@ -6840,9 +6834,9 @@ mod tests {
         crate::settings::set(settings);
         let mut vt = Vt::new(30, 2);
         vt.write(b"a=>b");
-        vt.select(Select::Press, 2, 0, 25., 5., 10., 60.);
-        vt.select(Select::Drag, 3, 0, 30., 5., 10., 60.);
-        vt.select(Select::Release, 3, 0, 30., 5., 10., 60.);
+        vt.select(Select::Press, (2, 0), (25., 5.), 10., 60.);
+        vt.select(Select::Drag, (3, 0), (30., 5.), 10., 60.);
+        vt.select(Select::Release, (3, 0), (30., 5.), 10., 60.);
         assert_eq!(vt.selection_text().as_deref(), Some(">"));
         let window = cx.add_window(|_, _| Empty);
 
@@ -7180,7 +7174,7 @@ mod tests {
     #[test]
     fn mouse_modifiers_reach_clicks_drags_and_wheels_in_each_encoding() {
         use ghostty_sys::*;
-        let size = (80, 24, 10.0, 20.0);
+        let cell = (10.0, 20.0);
         for mode in [0, 1005, 1006, 1015, 1016] {
             for (mods, bits) in [
                 (Modifiers::default(), 0),
@@ -7259,17 +7253,19 @@ mod tests {
                             action,
                             Some(GHOSTTY_MOUSE_BUTTON_LEFT),
                             super::mouse_mods(mods),
-                            x as f32,
-                            25.0,
-                            size,
+                            crate::vt::MousePoint::new(x as f32, 25.0, cell),
                             true
                         ),
                         expected(button, release, x),
                         "mode {mode}, modifiers {bits}, action {action}",
                     );
                 }
-                let wheels =
-                    super::scroll_mouse_bytes(&mut vt, gpui::point(1, 1), mods, 15.0, 25.0, size);
+                let wheels = super::scroll_mouse_bytes(
+                    &mut vt,
+                    gpui::point(1, 1),
+                    mods,
+                    crate::vt::MousePoint::new(15.0, 25.0, cell),
+                );
                 assert_eq!(
                     wheels,
                     [expected(64, false, 15), expected(66, false, 15)].concat(),
@@ -7316,9 +7312,7 @@ mod tests {
                         &mut vt,
                         steps,
                         Modifiers::default(),
-                        15.0,
-                        25.0,
-                        (80, 24, 10.0, 20.0)
+                        crate::vt::MousePoint::new(15.0, 25.0, (10.0, 20.0))
                     ),
                     b"\x1b[<64;2;2M".repeat(count as usize)
                 );
@@ -7439,9 +7433,7 @@ mod tests {
                     &mut vt,
                     steps,
                     Modifiers::default(),
-                    15.0,
-                    25.0,
-                    (80, 24, 10.0, 20.0)
+                    crate::vt::MousePoint::new(15.0, 25.0, (10.0, 20.0))
                 ),
                 expected
             );
@@ -7462,9 +7454,7 @@ mod tests {
                 &mut vt,
                 steps,
                 Modifiers::default(),
-                15.0,
-                25.0,
-                (80, 24, 10.0, 20.0)
+                crate::vt::MousePoint::new(15.0, 25.0, (10.0, 20.0))
             ),
             [
                 b"\x1b[<65;2;2M".repeat(count as usize),
@@ -8753,7 +8743,7 @@ mod tests {
         let row = vt.viewport_row(0).unwrap();
         for (step, x) in [(super::Select::Press, 208.0), (super::Select::Drag, 182.0)] {
             let x = super::bidi_shift_x(&row, x, 10.0, true);
-            vt.select(step, (x / 10.0) as u16, 0, x, 5.0, 10.0, 10.0);
+            vt.select(step, ((x / 10.0) as u16, 0), (x, 5.0), 10.0, 10.0);
         }
         assert_eq!(vt.selection_text().as_deref(), Some("בגד"));
 

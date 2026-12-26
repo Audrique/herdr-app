@@ -1,7 +1,13 @@
 //! Herdr's view of a core terminal: libghostty-vt fed with the relayed bytes,
 //! read back as frames to draw, and asked to encode keys and mouse input.
 
+mod callbacks;
+#[cfg(test)]
+use callbacks::MAX_CLIPBOARD_BYTES;
 mod search;
+mod selection;
+pub use selection::{CellPosition, Select, SelectionPositions};
+
 use search::Search;
 pub use search::{SearchProgress, SearchSpan};
 
@@ -12,18 +18,6 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CellPosition {
-    pub row: u32,
-    pub col: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct SelectionPositions {
-    pub start: CellPosition,
-    pub end: CellPosition,
-}
 
 const MAX_TERMINAL_ROWS: u64 = 128;
 
@@ -187,7 +181,7 @@ pub struct Frame {
 }
 
 /// Holds what the terminal's callbacks write into; boxed so its address is stable.
-struct Shared {
+struct CallbackState {
     state: GhosttyRenderState,
     captured_alt: bool,
     size: GhosttySizeReportSize,
@@ -200,7 +194,7 @@ struct Shared {
     clipboard: [Option<String>; 2],
 }
 
-impl Shared {
+impl CallbackState {
     fn capture(&mut self, term: GhosttyTerminal) {
         if unsafe { ghostty_render_state_update(self.state, term) } == GHOSTTY_SUCCESS {
             self.captured_alt = active_screen_is_alt(term);
@@ -479,144 +473,35 @@ impl KittyVirtualRun {
     }
 }
 
-unsafe extern "C" fn on_write_pty(
-    _t: GhosttyTerminal,
-    userdata: *mut c_void,
-    data: *const u8,
-    len: usize,
-) {
-    let shared = unsafe { &mut *(userdata as *mut Shared) };
-    if !data.is_null() && len > 0 {
-        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        if !(shared.core_size_reports && bytes.starts_with(b"\x1b[48;") && bytes.ends_with(b"t")) {
-            shared.replies.extend_from_slice(bytes);
-        }
-    }
+struct SeenRow {
+    cells: Rc<Vec<Cell>>,
+    selection: Option<(u16, u16)>,
 }
 
-const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
-
-unsafe extern "C" fn on_clipboard_write(
-    _t: GhosttyTerminal,
-    userdata: *mut c_void,
-    request: *const GhosttyClipboardWrite,
-) {
-    let shared = unsafe { &mut *(userdata as *mut Shared) };
-    let request = unsafe { &*request };
-    if !shared.clipboard_write || request.size < std::mem::size_of::<GhosttyClipboardWrite>() {
-        return;
-    }
-    let slot = match request.location {
-        GHOSTTY_CLIPBOARD_LOCATION_STANDARD => 0,
-        GHOSTTY_CLIPBOARD_LOCATION_PRIMARY if cfg!(target_os = "linux") => 1,
-        _ => return,
-    };
-    let text = if request.contents_len == 0 {
-        ""
-    } else {
-        if request.contents_len != 1 || request.contents.is_null() {
-            return;
-        }
-        let content = unsafe { &*request.contents };
-        if content.mime.ptr.is_null() || content.data.len > MAX_CLIPBOARD_BYTES {
-            return;
-        }
-        let mime = unsafe { std::slice::from_raw_parts(content.mime.ptr, content.mime.len) };
-        if mime != b"text/plain" {
-            return;
-        }
-        let bytes = if content.data.len == 0 {
-            &[][..]
-        } else if content.data.ptr.is_null() {
-            return;
-        } else {
-            unsafe { std::slice::from_raw_parts(content.data.ptr, content.data.len) }
-        };
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            return;
-        };
-        text
-    };
-    // Keep only the last write per destination, bounding a whole output batch.
-    shared.clipboard[slot] = Some(text.to_owned());
-    if let Some(reply) = request.reply {
-        let result = GhosttyClipboardWriteReply {
-            size: std::mem::size_of::<GhosttyClipboardWriteReply>(),
-            result: GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS,
-            remember: false,
-        };
-        unsafe { reply(request, &result) };
-    }
+/// Pointer and cell dimensions in device pixels for mouse reporting.
+#[derive(Clone, Copy)]
+pub struct MousePoint {
+    pub x: f32,
+    pub y: f32,
+    pub cell_width: f32,
+    pub cell_height: f32,
 }
 
-/// PNG decoding for kitty graphics (libghostty-vt leaves it to the embedder).
-unsafe extern "C" fn decode_png(
-    _ud: *mut c_void,
-    alloc: *const GhosttyAllocator,
-    data: *const u8,
-    len: usize,
-    out: *mut GhosttySysImage,
-) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(
-        png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
-    );
-    let Ok(mut reader) = decoder.read_info() else {
-        return false;
-    };
-    let mut buf = vec![0; reader.output_buffer_size()];
-    let Ok(info) = reader.next_frame(&mut buf) else {
-        return false;
-    };
-    let (w, h) = (info.width, info.height);
-    let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
-        png::ColorType::GrayscaleAlpha => buf[..info.buffer_size()]
-            .chunks(2)
-            .flat_map(|p| [p[0], p[0], p[0], p[1]])
-            .collect(),
-        png::ColorType::Rgb => buf[..info.buffer_size()]
-            .chunks(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect(),
-        png::ColorType::Grayscale => buf[..info.buffer_size()]
-            .iter()
-            .flat_map(|g| [*g, *g, *g, 255])
-            .collect(),
-        _ => return false,
-    };
-    let ptr = unsafe { ghostty_alloc(alloc, rgba.len()) };
-    if ptr.is_null() {
-        return false;
+impl MousePoint {
+    pub fn new(x: f32, y: f32, (cell_width, cell_height): (f32, f32)) -> Self {
+        Self {
+            x,
+            y,
+            cell_width,
+            cell_height,
+        }
     }
-    unsafe {
-        std::ptr::copy_nonoverlapping(rgba.as_ptr(), ptr, rgba.len());
-        *out = GhosttySysImage {
-            width: w,
-            height: h,
-            data: ptr,
-            data_len: rgba.len(),
-        };
-    }
-    true
-}
-
-fn install_png_decoder() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| unsafe {
-        let f: GhosttySysDecodePngFn = Some(decode_png);
-        ghostty_sys_set(
-            GHOSTTY_SYS_OPT_DECODE_PNG,
-            std::mem::transmute::<GhosttySysDecodePngFn, *const c_void>(f),
-        );
-    });
 }
 
 pub struct Vt {
     term: GhosttyTerminal,
     search: Search,
-    shared: Box<Shared>,
+    shared: Box<CallbackState>,
     rows_it: GhosttyRenderStateRowIterator,
     cells: GhosttyRenderStateRowCells,
     keys: GhosttyKeyEncoder,
@@ -640,7 +525,7 @@ pub struct Vt {
     rendered_alt: bool,
     /// The rows read last frame by libghostty's row id, with their selection:
     /// one that isn't dirty is the same row and isn't read again.
-    seen: HashMap<[u64; 2], (Rc<Vec<Cell>>, Option<(u16, u16)>)>,
+    seen: HashMap<[u64; 2], SeenRow>,
     /// The width and colors they were read with: a change reads every row.
     seen_with: (u16, u64),
     placements_cache: RefCell<Option<Vec<Placement>>>,
@@ -782,13 +667,6 @@ fn is_wide(r: &GhosttyGridRef) -> bool {
     read && wide == GHOSTTY_CELL_WIDE_WIDE
 }
 
-#[derive(Clone, Copy)]
-pub enum Select {
-    Press,
-    Drag,
-    Release,
-}
-
 fn ok(r: GhosttyResult, what: &str) {
     assert!(r == GHOSTTY_SUCCESS, "{what} failed: {r}");
 }
@@ -805,35 +683,6 @@ fn active_screen_is_alt(term: GhosttyTerminal) -> bool {
     screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
 }
 
-unsafe extern "C" fn on_render_hold(term: GhosttyTerminal, userdata: *mut c_void, held: bool) {
-    let shared = unsafe { &mut *(userdata as *mut Shared) };
-    if held {
-        // Capture the finished frame the program wants on screen before it redraws.
-        shared.capture(term);
-        shared.held_since = Some(Instant::now());
-    } else {
-        shared.held_since = None;
-    }
-}
-
-unsafe extern "C" fn on_size(
-    _t: GhosttyTerminal,
-    userdata: *mut c_void,
-    out: *mut GhosttySizeReportSize,
-) -> bool {
-    let shared = unsafe { &*(userdata as *const Shared) };
-    if shared.size.cell_width == 0 || shared.size.cell_height == 0 {
-        return false;
-    }
-    unsafe { *out = shared.size };
-    true
-}
-
-unsafe extern "C" fn on_title(_t: GhosttyTerminal, userdata: *mut c_void) {
-    let shared = unsafe { &mut *(userdata as *mut Shared) };
-    shared.title_changed = true;
-}
-
 const SYNC_OUTPUT: GhosttyMode = 2026;
 /// On from the start, as in Ghostty: VS16 makes ✍️ two cells wide and in color.
 const GRAPHEME_CLUSTER: GhosttyMode = 2027;
@@ -842,9 +691,6 @@ const MAX_HOLD: Duration = Duration::from_millis(1000);
 const SCROLLBACK_MAX_LINES: usize = 10_000;
 // Bound memory per terminal; wide or heavily styled rows may hit this first.
 const SCROLLBACK_MAX_BYTES: usize = 10_000_000;
-/// Units per pixel for selection gestures (see `select`).
-const SUBPIXEL: f32 = 64.0;
-
 impl Vt {
     pub fn new(cols: u16, rows: u16) -> Vt {
         unsafe {
@@ -898,58 +744,7 @@ impl Vt {
                 "mouse_event_new",
             );
 
-            install_png_decoder();
-            let mut shared = Box::new(Shared {
-                state,
-                captured_alt: false,
-                size: GhosttySizeReportSize {
-                    rows: rows.max(1),
-                    columns: cols.max(1),
-                    cell_width: 0,
-                    cell_height: 0,
-                },
-                held_since: None,
-                title_changed: false,
-                replies: Vec::new(),
-                core_size_reports: false,
-                clipboard_write: true,
-                clipboard: [None, None],
-            });
-            let ud = &mut *shared as *mut Shared as *const c_void;
-            ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_USERDATA, ud);
-            let hold: GhosttyTerminalRenderHoldFn = Some(on_render_hold);
-            ghostty_terminal_set(
-                term,
-                GHOSTTY_TERMINAL_OPT_RENDER_HOLD,
-                std::mem::transmute(hold),
-            );
-            let title: GhosttyTerminalTitleChangedFn = Some(on_title);
-            ghostty_terminal_set(
-                term,
-                GHOSTTY_TERMINAL_OPT_TITLE_CHANGED,
-                std::mem::transmute(title),
-            );
-            let size: GhosttyTerminalSizeFn = Some(on_size);
-            ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SIZE, std::mem::transmute(size));
-            let write: GhosttyTerminalWritePtyFn = Some(on_write_pty);
-            ghostty_terminal_set(
-                term,
-                GHOSTTY_TERMINAL_OPT_WRITE_PTY,
-                std::mem::transmute(write),
-            );
-            let clipboard: GhosttyTerminalClipboardWriteFn = Some(on_clipboard_write);
-            ghostty_terminal_set(
-                term,
-                GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
-                std::mem::transmute::<GhosttyTerminalClipboardWriteFn, *const c_void>(clipboard),
-            );
-            let max_clipboard: usize = MAX_CLIPBOARD_BYTES;
-            ghostty_terminal_set(
-                term,
-                GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES,
-                &max_clipboard as *const _ as *const c_void,
-            );
-            // No read callback: programs can never read the local clipboard.
+            let mut shared = CallbackState::install(term, state, cols, rows);
             let images: u64 = 128 << 20;
             ghostty_terminal_set(
                 term,
@@ -1457,388 +1252,6 @@ impl Vt {
         }
     }
 
-    /// Feeds one mouse step of a selection gesture (cell + pixel position in the grid).
-    /// Applies the resulting selection; a plain click clears it.
-    pub fn select(
-        &mut self,
-        step: Select,
-        col: u16,
-        row: u16,
-        x: f32,
-        y: f32,
-        cell_w: f32,
-        height: f32,
-    ) {
-        unsafe {
-            let mut r = GhosttyGridRef {
-                size: std::mem::size_of::<GhosttyGridRef>(),
-                ..Default::default()
-            };
-            let mut p = GhosttyPoint {
-                tag: GHOSTTY_POINT_TAG_VIEWPORT,
-                ..Default::default()
-            };
-            p.value.coordinate = GhosttyPointCoordinate {
-                x: col.min(self.cols.saturating_sub(1)),
-                y: row.min(self.rows.saturating_sub(1)) as u32,
-            };
-            if ghostty_terminal_grid_ref(self.term, p, &mut r) != GHOSTTY_SUCCESS {
-                return;
-            }
-            // Ghostty takes the cell width as a whole number: at zoom a cell is
-            // 9.75 px, and 9 put "the middle of a cell" in the wrong place, so
-            // the highlight jumped between cells while dragging. Positions and
-            // geometry go in 1/64 px, where the width stays exact.
-            let pos = GhosttySurfacePosition {
-                x: (x * SUBPIXEL) as f64,
-                y: (y * SUBPIXEL) as f64,
-            };
-            let e = match step {
-                Select::Press => self.press,
-                Select::Drag => self.drag,
-                Select::Release => self.release,
-            };
-            ghostty_selection_gesture_event_set(
-                e,
-                GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF,
-                &r as *const _ as *const c_void,
-            );
-            ghostty_selection_gesture_event_set(
-                e,
-                GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION,
-                &pos as *const _ as *const c_void,
-            );
-            match step {
-                Select::Press => {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_nanos() as u64)
-                        .unwrap_or(0);
-                    ghostty_selection_gesture_event_set(
-                        e,
-                        GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS,
-                        &now as *const _ as *const c_void,
-                    );
-                    // GPUI doesn't expose the platform's double-click interval.
-                    let interval = 500_000_000u64;
-                    let distance = f64::from(4.0 * SUBPIXEL);
-                    ghostty_selection_gesture_event_set(
-                        e,
-                        GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS,
-                        &interval as *const _ as *const c_void,
-                    );
-                    ghostty_selection_gesture_event_set(
-                        e,
-                        GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE,
-                        &distance as *const _ as *const c_void,
-                    );
-                }
-                Select::Drag => {
-                    let g = GhosttySelectionGestureGeometry {
-                        columns: self.cols as u32,
-                        cell_width: (cell_w.max(1.0) * SUBPIXEL).round() as u32,
-                        padding_left: 0,
-                        screen_height: (height.max(1.0) * SUBPIXEL).round() as u32,
-                    };
-                    ghostty_selection_gesture_event_set(
-                        e,
-                        GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY,
-                        &g as *const _ as *const c_void,
-                    );
-                }
-                Select::Release => {}
-            }
-            let mut sel = GhosttySelection {
-                size: std::mem::size_of::<GhosttySelection>(),
-                ..Default::default()
-            };
-            match ghostty_selection_gesture_event(self.gesture, self.term, e, &mut sel) {
-                GHOSTTY_SUCCESS => {
-                    ghostty_terminal_set(
-                        self.term,
-                        GHOSTTY_TERMINAL_OPT_SELECTION,
-                        &sel as *const _ as *const c_void,
-                    );
-                }
-                _ if matches!(step, Select::Press) => {
-                    ghostty_terminal_set(
-                        self.term,
-                        GHOSTTY_TERMINAL_OPT_SELECTION,
-                        std::ptr::null(),
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn cursor_position(&self) -> CellPosition {
-        let (mut col, mut row) = (0u16, 0u16);
-        unsafe {
-            ghostty_terminal_get(
-                self.term,
-                GHOSTTY_TERMINAL_DATA_CURSOR_X,
-                &mut col as *mut _ as *mut c_void,
-            );
-            ghostty_terminal_get(
-                self.term,
-                GHOSTTY_TERMINAL_DATA_CURSOR_Y,
-                &mut row as *mut _ as *mut c_void,
-            );
-        }
-        let reference = self
-            .grid_ref(GHOSTTY_POINT_TAG_ACTIVE, col, row as u32)
-            .expect("cursor is in the active screen");
-        self.cell_position(&reference)
-            .expect("cursor is in the screen")
-    }
-
-    fn cell_position(&self, reference: &GhosttyGridRef) -> Option<CellPosition> {
-        let mut point = GhosttyPointCoordinate::default();
-        (unsafe {
-            ghostty_terminal_point_from_grid_ref(
-                self.term,
-                reference,
-                GHOSTTY_POINT_TAG_SCREEN,
-                &mut point,
-            )
-        } == GHOSTTY_SUCCESS)
-            .then_some(CellPosition {
-                row: point.y,
-                col: point.x,
-            })
-    }
-
-    fn selection(&self) -> Option<GhosttySelection> {
-        let mut selection = GhosttySelection {
-            size: std::mem::size_of::<GhosttySelection>(),
-            ..Default::default()
-        };
-        (unsafe {
-            ghostty_terminal_get(
-                self.term,
-                GHOSTTY_TERMINAL_DATA_SELECTION,
-                &mut selection as *mut _ as *mut c_void,
-            )
-        } == GHOSTTY_SUCCESS)
-            .then_some(selection)
-    }
-
-    pub fn selection_positions(&self) -> Option<SelectionPositions> {
-        let selection = self.selection()?;
-        Some(SelectionPositions {
-            start: self.cell_position(&selection.start)?,
-            end: self.cell_position(&selection.end)?,
-        })
-    }
-
-    pub fn select_at(
-        &mut self,
-        at: Option<CellPosition>,
-        to: Option<CellPosition>,
-        mode: &str,
-    ) -> Result<(), String> {
-        if !matches!(mode, "cell" | "word" | "line") {
-            return Err("terminal.select mode is cell, word or line".into());
-        }
-        let at = at.unwrap_or_else(|| self.cursor_position());
-        let reference = self
-            .grid_ref(GHOSTTY_POINT_TAG_SCREEN, at.col, at.row)
-            .ok_or("terminal.select at is outside the screen and history")?;
-        let mut selection = GhosttySelection {
-            size: std::mem::size_of::<GhosttySelection>(),
-            start: reference,
-            end: reference,
-            ..Default::default()
-        };
-        let result = if let Some(to) = to {
-            selection.end = self
-                .grid_ref(GHOSTTY_POINT_TAG_SCREEN, to.col, to.row)
-                .ok_or("terminal.select to is outside the screen and history")?;
-            if mode == "line" {
-                let last_col = self.cols.saturating_sub(1);
-                (selection.start.x, selection.end.x) = if at.row <= to.row {
-                    (0, last_col)
-                } else {
-                    (last_col, 0)
-                };
-            }
-            GHOSTTY_SUCCESS
-        } else {
-            match mode {
-                "word" => {
-                    let options = GhosttyTerminalSelectWordOptions {
-                        size: std::mem::size_of::<GhosttyTerminalSelectWordOptions>(),
-                        ref_: reference,
-                        ..Default::default()
-                    };
-                    unsafe { ghostty_terminal_select_word(self.term, &options, &mut selection) }
-                }
-                "line" => {
-                    let options = GhosttyTerminalSelectLineOptions {
-                        size: std::mem::size_of::<GhosttyTerminalSelectLineOptions>(),
-                        ref_: reference,
-                        semantic_prompt_boundary: true,
-                        ..Default::default()
-                    };
-                    unsafe { ghostty_terminal_select_line(self.term, &options, &mut selection) }
-                }
-                _ => GHOSTTY_SUCCESS,
-            }
-        };
-        if result == GHOSTTY_NO_VALUE {
-            self.clear_selection();
-            return Ok(());
-        }
-        if result != GHOSTTY_SUCCESS {
-            return Err("terminal.select could not select that cell".into());
-        }
-        unsafe {
-            ghostty_terminal_set(
-                self.term,
-                GHOSTTY_TERMINAL_OPT_SELECTION,
-                &selection as *const _ as *const c_void,
-            );
-        }
-        if let Some(to) = to {
-            self.follow_selection_row(to.row);
-        }
-        Ok(())
-    }
-
-    pub fn reset_selection_gesture(&mut self) {
-        unsafe { ghostty_selection_gesture_reset(self.gesture, self.term) };
-    }
-
-    /// Moves the selection's end to a viewport cell, keeping its start (Shift+click).
-    /// Returns false when there is no selection to extend.
-    pub fn extend_selection(&mut self, col: u16, row: u16) -> bool {
-        let Some(mut selection) = self.selection() else {
-            return false;
-        };
-        let mut p = GhosttyPoint {
-            tag: GHOSTTY_POINT_TAG_VIEWPORT,
-            ..Default::default()
-        };
-        p.value.coordinate = GhosttyPointCoordinate {
-            x: col.min(self.cols.saturating_sub(1)),
-            y: row.min(self.rows.saturating_sub(1)) as u32,
-        };
-        let mut end = GhosttyGridRef {
-            size: std::mem::size_of::<GhosttyGridRef>(),
-            ..Default::default()
-        };
-        if unsafe { ghostty_terminal_grid_ref(self.term, p, &mut end) } != GHOSTTY_SUCCESS {
-            return false;
-        }
-        selection.end = end;
-        unsafe {
-            ghostty_terminal_set(
-                self.term,
-                GHOSTTY_TERMINAL_OPT_SELECTION,
-                &selection as *const _ as *const c_void,
-            )
-        };
-        true
-    }
-
-    pub fn adjust_selection(&mut self, direction: &str) -> Result<(), String> {
-        let adjustment = match direction {
-            "left" => GHOSTTY_SELECTION_ADJUST_LEFT,
-            "right" => GHOSTTY_SELECTION_ADJUST_RIGHT,
-            "up" => GHOSTTY_SELECTION_ADJUST_UP,
-            "down" => GHOSTTY_SELECTION_ADJUST_DOWN,
-            "page_up" => GHOSTTY_SELECTION_ADJUST_PAGE_UP,
-            "page_down" => GHOSTTY_SELECTION_ADJUST_PAGE_DOWN,
-            "home" => GHOSTTY_SELECTION_ADJUST_HOME,
-            "end" => GHOSTTY_SELECTION_ADJUST_END,
-            "line_start" => GHOSTTY_SELECTION_ADJUST_BEGINNING_OF_LINE,
-            "line_end" => GHOSTTY_SELECTION_ADJUST_END_OF_LINE,
-            _ => return Err("terminal.adjust_selection direction is left, right, up, down, page_up, page_down, home, end, line_start or line_end".into()),
-        };
-        let mut selection = self
-            .selection()
-            .ok_or("terminal.adjust_selection needs a selection")?;
-        if unsafe { ghostty_terminal_selection_adjust(self.term, &mut selection, adjustment) }
-            != GHOSTTY_SUCCESS
-        {
-            return Err("terminal.adjust_selection could not move the selection".into());
-        }
-        // Convert before installing the snapshot: any mutating call invalidates its refs.
-        let end = self
-            .cell_position(&selection.end)
-            .ok_or("selection end is outside the screen")?;
-        unsafe {
-            ghostty_terminal_set(
-                self.term,
-                GHOSTTY_TERMINAL_OPT_SELECTION,
-                &selection as *const _ as *const c_void,
-            );
-        }
-        self.follow_selection_row(end.row);
-        Ok(())
-    }
-
-    fn follow_selection_row(&mut self, row: u32) {
-        let scrollbar = self.scrollbar();
-        let row = u64::from(row);
-        if row < scrollbar.offset {
-            self.scroll_to_row(row as usize);
-        } else if row >= scrollbar.offset.saturating_add(scrollbar.len) {
-            self.scroll_to_row(row.saturating_sub(scrollbar.len.saturating_sub(1)) as usize);
-        }
-    }
-
-    /// Select the active screen and its history without formatting or copying text.
-    pub fn select_all(&mut self) {
-        let mut selection = GhosttySelection {
-            size: std::mem::size_of::<GhosttySelection>(),
-            ..Default::default()
-        };
-        unsafe {
-            if ghostty_terminal_select_all(self.term, &mut selection) == GHOSTTY_SUCCESS {
-                ghostty_terminal_set(
-                    self.term,
-                    GHOSTTY_TERMINAL_OPT_SELECTION,
-                    &selection as *const _ as *const c_void,
-                );
-            } else {
-                self.clear_selection();
-            }
-        }
-    }
-
-    /// The selected text, if anything is selected.
-    pub fn selection_text(&self) -> Option<String> {
-        unsafe {
-            let opts = GhosttyTerminalSelectionFormatOptions {
-                size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
-                emit: GHOSTTY_FORMATTER_FORMAT_PLAIN,
-                unwrap: true,
-                trim: true,
-                ..Default::default()
-            };
-            let mut ptr: *mut u8 = std::ptr::null_mut();
-            let mut len = 0usize;
-            if ghostty_terminal_selection_format_alloc(
-                self.term,
-                std::ptr::null(),
-                opts,
-                &mut ptr,
-                &mut len,
-            ) != GHOSTTY_SUCCESS
-            {
-                return None;
-            }
-            if ptr.is_null() {
-                return None;
-            }
-            let text = String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned();
-            ghostty_free(std::ptr::null(), ptr, len);
-            (!text.is_empty()).then_some(text)
-        }
-    }
-
     fn grid_ref(&self, tag: GhosttyPointTag, x: u16, y: u32) -> Option<GhosttyGridRef> {
         let mut r = GhosttyGridRef {
             size: std::mem::size_of::<GhosttyGridRef>(),
@@ -2167,12 +1580,6 @@ impl Vt {
             }
         }
         Some(LinkHit { target, spans })
-    }
-
-    pub fn clear_selection(&mut self) {
-        unsafe {
-            ghostty_terminal_set(self.term, GHOSTTY_TERMINAL_OPT_SELECTION, std::ptr::null())
-        };
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
@@ -2507,9 +1914,9 @@ impl Vt {
                         &mut row_dirty as *mut _ as *mut c_void,
                     );
                 }
-                let last = known.then(|| self.seen.get(&id.bits).cloned()).flatten();
+                let last = if known { self.seen.get(&id.bits) } else { None };
                 let row = match last {
-                    Some((row, s)) if !row_dirty && s == selection => row,
+                    Some(last) if !row_dirty && last.selection == selection => last.cells.clone(),
                     _ => {
                         ghostty_render_state_row_get(
                             self.rows_it,
@@ -2529,13 +1936,19 @@ impl Vt {
                         // libghostty marks every row dirty when the screen
                         // scrolls: a row that only moved stays the same `Rc`.
                         match last {
-                            Some((last, _)) if *last == row => last,
+                            Some(last) if *last.cells == row => last.cells.clone(),
                             _ => Rc::new(row),
                         }
                     }
                 };
                 if known {
-                    seen.insert(id.bits, (row.clone(), selection));
+                    seen.insert(
+                        id.bits,
+                        SeenRow {
+                            cells: row.clone(),
+                            selection,
+                        },
+                    );
                 }
                 rows.push(row);
             }
@@ -2593,7 +2006,7 @@ impl Vt {
     }
 
     unsafe fn read_cell(
-        &mut self,
+        &self,
         fg_default: Rgb,
         palette: &[GhosttyColorRgb; 256],
         selected: bool,
@@ -2796,16 +2209,12 @@ impl Vt {
     }
 
     /// Encodes a mouse event for a program that tracks the mouse. Positions are in pixels.
-    #[allow(clippy::too_many_arguments)]
     pub fn encode_mouse(
         &mut self,
         action: GhosttyMouseAction,
         button: Option<GhosttyMouseButton>,
         mods: GhosttyMods,
-        x: f32,
-        y: f32,
-        // (columns, rows, cell width, cell height), cells in px.
-        size: (u32, u32, f32, f32),
+        point: MousePoint,
         any_pressed: bool,
     ) -> Vec<u8> {
         // Ghostty takes whole-pixel cells; at zoom a cell is 11.7 px, and
@@ -2813,7 +2222,13 @@ impl Vt {
         // (2 cells by mid-line). So the position moves into a grid of whole
         // cells: same column and row exactly, pixels (SGR-pixels mode) within
         // a few percent.
-        let (cols, rows, cw, ch) = size;
+        let (cols, rows) = (u32::from(self.cols), u32::from(self.rows));
+        let MousePoint {
+            x,
+            y,
+            cell_width: cw,
+            cell_height: ch,
+        } = point;
         let (cwi, chi) = (cw.round().max(1.0), ch.round().max(1.0));
         let (x, y) = (x / cw.max(1.0) * cwi, y / ch.max(1.0) * chi);
         unsafe {
@@ -3183,15 +2598,15 @@ mod tests {
         assert_eq!(vt.selection_text().as_deref(), Some("hello"));
         let word = vt.selection_positions();
         for _ in 0..2 {
-            vt.select(Select::Press, 1, 0, 14.0, 5.0, 10.0, 60.0);
-            vt.select(Select::Release, 1, 0, 14.0, 5.0, 10.0, 60.0);
+            vt.select(Select::Press, (1, 0), (14.0, 5.0), 10.0, 60.0);
+            vt.select(Select::Release, (1, 0), (14.0, 5.0), 10.0, 60.0);
         }
         assert_eq!(vt.selection_positions(), word);
         vt.select_at(at, None, "line").unwrap();
         assert_eq!(vt.selection_text().as_deref(), Some("hello 日本語"));
         let line = vt.selection_positions();
-        vt.select(Select::Press, 1, 0, 14.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Release, 1, 0, 14.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Press, (1, 0), (14.0, 5.0), 10.0, 60.0);
+        vt.select(Select::Release, (1, 0), (14.0, 5.0), 10.0, 60.0);
         assert_eq!(vt.selection_positions(), line);
         vt.select_at(Some(CellPosition { row: 1, col: 0 }), None, "cell")
             .unwrap();
@@ -3231,9 +2646,9 @@ mod tests {
     fn terminal_search_matches_case_insensitively_and_wraps_navigation() {
         let mut vt = Vt::new(32, 4);
         vt.write(b"Needle here\r\nnot this\r\nneedle again");
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, 10.0, 40.0);
-        vt.select(Select::Drag, 5, 0, 60.0, 5.0, 10.0, 40.0);
-        vt.select(Select::Release, 5, 0, 60.0, 5.0, 10.0, 40.0);
+        vt.select(Select::Press, (0, 0), (1.0, 5.0), 10.0, 40.0);
+        vt.select(Select::Drag, (5, 0), (60.0, 5.0), 10.0, 40.0);
+        vt.select(Select::Release, (5, 0), (60.0, 5.0), 10.0, 40.0);
         let before_search = vt.frame();
         let clipboard_selection = vt.selection_text();
         assert!(clipboard_selection.is_some());
@@ -3378,8 +2793,8 @@ mod tests {
         );
         assert!((1..4).all(|y| Rc::ptr_eq(&edited.rows[y], &scrolled.rows[y])));
 
-        vt.select(Select::Press, 0, 1, 1.0, 25.0, 10.0, 20.0);
-        vt.select(Select::Drag, 2, 1, 25.0, 25.0, 10.0, 20.0);
+        vt.select(Select::Press, (0, 1), (1.0, 25.0), 10.0, 20.0);
+        vt.select(Select::Drag, (2, 1), (25.0, 25.0), 10.0, 20.0);
         let selected = vt.frame();
         assert!(
             !Rc::ptr_eq(&selected.rows[1], &edited.rows[1]),
@@ -3664,13 +3079,13 @@ mod tests {
             (14.0, Some("hello")),
             (13.0, Some("hello world")),
         ] {
-            vt.select(Select::Press, 1, 0, x, 5.0, 10.0, 60.0);
-            vt.select(Select::Release, 1, 0, x, 5.0, 10.0, 60.0);
+            vt.select(Select::Press, (1, 0), (x, 5.0), 10.0, 60.0);
+            vt.select(Select::Release, (1, 0), (x, 5.0), 10.0, 60.0);
             assert_eq!(vt.selection_text().as_deref(), expected);
         }
         // A nearby cell outside the pixel tolerance starts a new gesture.
-        vt.select(Select::Press, 2, 0, 27.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Release, 2, 0, 27.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Press, (2, 0), (27.0, 5.0), 10.0, 60.0);
+        vt.select(Select::Release, (2, 0), (27.0, 5.0), 10.0, 60.0);
         assert_eq!(vt.selection_text(), None);
     }
 
@@ -3710,20 +3125,18 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         vt.frame();
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, 10.0, 20.0);
+        vt.select(Select::Press, (0, 0), (1.0, 5.0), 10.0, 20.0);
         for row in 1..5 {
             vt.select(
                 Select::Drag,
-                2,
-                row,
-                25.0,
-                row as f32 * 20.0 + 5.0,
+                (2, row),
+                (25.0, row as f32 * 20.0 + 5.0),
                 10.0,
                 20.0,
             );
             vt.frame();
         }
-        vt.select(Select::Drag, 2, 1, 25.0, 25.0, 10.0, 20.0);
+        vt.select(Select::Drag, (2, 1), (25.0, 25.0), 10.0, 20.0);
         assert_eq!(
             highlighted(&vt.frame()),
             [true, true, false, false, false, false],
@@ -3740,9 +3153,9 @@ mod tests {
         vt.write(line.as_bytes());
         let cw = 9.75;
         let x = 39.0 * cw + 6.0; // past the middle of column 39
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, cw, 40.0);
-        vt.select(Select::Drag, 39, 0, x, 5.0, cw, 40.0);
-        vt.select(Select::Release, 39, 0, x, 5.0, cw, 40.0);
+        vt.select(Select::Press, (0, 0), (1.0, 5.0), cw, 40.0);
+        vt.select(Select::Drag, (39, 0), (x, 5.0), cw, 40.0);
+        vt.select(Select::Release, (39, 0), (x, 5.0), cw, 40.0);
         assert_eq!(vt.selection_text().as_deref(), Some(&line[..40]));
     }
 
@@ -3756,9 +3169,9 @@ mod tests {
         vt.write(line.as_bytes());
         let cw = 9.75;
         let x = 39.0 * cw + 4.0;
-        vt.select(Select::Press, 0, 0, 1.0, 5.0, cw, 40.0);
-        vt.select(Select::Drag, 39, 0, x, 5.0, cw, 40.0);
-        vt.select(Select::Release, 39, 0, x, 5.0, cw, 40.0);
+        vt.select(Select::Press, (0, 0), (1.0, 5.0), cw, 40.0);
+        vt.select(Select::Drag, (39, 0), (x, 5.0), cw, 40.0);
+        vt.select(Select::Release, (39, 0), (x, 5.0), cw, 40.0);
         assert_eq!(vt.selection_text().as_deref(), Some(&line[..39]));
     }
 
@@ -3774,9 +3187,7 @@ mod tests {
             GHOSTTY_MOUSE_ACTION_PRESS,
             Some(GHOSTTY_MOUSE_BUTTON_LEFT),
             0,
-            x,
-            10.0,
-            (80, 2, cw, ch),
+            crate::vt::MousePoint::new(x, 10.0, (cw, ch)),
             false,
         );
         assert_eq!(String::from_utf8_lossy(&bytes), "\x1b[<0;40;1M");
@@ -3785,51 +3196,85 @@ mod tests {
     #[test]
     fn mouse_hover_tracks_only_changed_cells_and_respects_button_mode() {
         let mut vt = Vt::new(80, 2);
-        let size = (80, 2, 10.0, 20.0);
+        let cell = (10.0, 20.0);
         vt.write(b"\x1b[?1003h\x1b[?1006h");
         assert_eq!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 15.0, 5.0, size, false),
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(15.0, 5.0, cell),
+                false
+            ),
             b"\x1b[<35;2;1M"
         );
         assert!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 16.0, 5.0, size, false)
-                .is_empty()
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(16.0, 5.0, cell),
+                false
+            )
+            .is_empty()
         );
         assert_eq!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 25.0, 5.0, size, false),
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(25.0, 5.0, cell),
+                false
+            ),
             b"\x1b[<35;3;1M"
         );
         vt.write(b"\x1b[?1002h");
         assert!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 35.0, 5.0, size, false)
-                .is_empty()
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(35.0, 5.0, cell),
+                false
+            )
+            .is_empty()
         );
         assert_eq!(
             vt.encode_mouse(
                 GHOSTTY_MOUSE_ACTION_MOTION,
                 Some(GHOSTTY_MOUSE_BUTTON_LEFT),
                 0,
-                35.0,
-                5.0,
-                size,
+                crate::vt::MousePoint::new(35.0, 5.0, cell),
                 true
             ),
             b"\x1b[<32;4;1M"
         );
         vt.write(b"\x1b[?1003h\x1b[?1016h");
         assert_eq!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 15.0, 5.0, size, false),
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(15.0, 5.0, cell),
+                false
+            ),
             b"\x1b[<35;15;5M"
         );
         assert_eq!(
-            vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, 0, 16.0, 5.0, size, false),
+            vt.encode_mouse(
+                GHOSTTY_MOUSE_ACTION_MOTION,
+                None,
+                0,
+                crate::vt::MousePoint::new(16.0, 5.0, cell),
+                false
+            ),
             b"\x1b[<35;16;5M"
         );
     }
 
     #[test]
     fn mouse_clicks_do_not_report_same_cell_drags_in_any_cell_encoding() {
-        let size = (80, 2, 11.7, 20.0);
+        let cell = (11.7, 20.0);
         for tracking in [b"\x1b[?1002h".as_slice(), b"\x1b[?1003h"] {
             for format in [
                 b"".as_slice(),
@@ -3847,9 +3292,7 @@ mod tests {
                             GHOSTTY_MOUSE_ACTION_PRESS,
                             left,
                             0,
-                            15.0,
-                            5.0,
-                            size,
+                            crate::vt::MousePoint::new(15.0, 5.0, cell),
                             true
                         )
                         .is_empty()
@@ -3859,9 +3302,7 @@ mod tests {
                             GHOSTTY_MOUSE_ACTION_MOTION,
                             left,
                             0,
-                            15.0,
-                            5.0,
-                            size,
+                            crate::vt::MousePoint::new(15.0, 5.0, cell),
                             true
                         )
                         .is_empty()
@@ -3871,9 +3312,7 @@ mod tests {
                             GHOSTTY_MOUSE_ACTION_MOTION,
                             left,
                             0,
-                            16.0,
-                            6.0,
-                            size,
+                            crate::vt::MousePoint::new(16.0, 6.0, cell),
                             true
                         )
                         .is_empty()
@@ -3883,9 +3322,7 @@ mod tests {
                             GHOSTTY_MOUSE_ACTION_RELEASE,
                             left,
                             0,
-                            16.0,
-                            6.0,
-                            size,
+                            crate::vt::MousePoint::new(16.0, 6.0, cell),
                             false
                         )
                         .is_empty()
@@ -3895,48 +3332,80 @@ mod tests {
                             GHOSTTY_MOUSE_ACTION_MOTION,
                             None,
                             0,
-                            16.0,
-                            6.0,
-                            size,
+                            crate::vt::MousePoint::new(16.0, 6.0, cell),
                             false
                         )
                         .is_empty()
                     );
                 }
                 assert!(
-                    !vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, left, 0, 15.0, 5.0, size, true)
-                        .is_empty()
+                    !vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_PRESS,
+                        left,
+                        0,
+                        crate::vt::MousePoint::new(15.0, 5.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 assert!(
-                    !vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, left, 0, 25.0, 5.0, size, true)
-                        .is_empty()
+                    !vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_MOTION,
+                        left,
+                        0,
+                        crate::vt::MousePoint::new(25.0, 5.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 assert!(
-                    vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, left, 0, 26.0, 6.0, size, true)
-                        .is_empty()
+                    vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_MOTION,
+                        left,
+                        0,
+                        crate::vt::MousePoint::new(26.0, 6.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 // Another button can report at the same cell; press/release are never filtered.
                 let right = Some(GHOSTTY_MOUSE_BUTTON_RIGHT);
                 assert!(
-                    !vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, right, 0, 25.0, 5.0, size, true)
-                        .is_empty()
+                    !vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_PRESS,
+                        right,
+                        0,
+                        crate::vt::MousePoint::new(25.0, 5.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 assert!(
-                    vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, right, 0, 26.0, 6.0, size, true)
-                        .is_empty()
+                    vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_MOTION,
+                        right,
+                        0,
+                        crate::vt::MousePoint::new(26.0, 6.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 assert!(
-                    !vt.encode_mouse(GHOSTTY_MOUSE_ACTION_MOTION, left, 0, 26.0, 6.0, size, true)
-                        .is_empty()
+                    !vt.encode_mouse(
+                        GHOSTTY_MOUSE_ACTION_MOTION,
+                        left,
+                        0,
+                        crate::vt::MousePoint::new(26.0, 6.0, cell),
+                        true
+                    )
+                    .is_empty()
                 );
                 assert!(
                     !vt.encode_mouse(
                         GHOSTTY_MOUSE_ACTION_RELEASE,
                         right,
                         0,
-                        26.0,
-                        6.0,
-                        size,
+                        crate::vt::MousePoint::new(26.0, 6.0, cell),
                         true
                     )
                     .is_empty()
@@ -3955,9 +3424,7 @@ mod tests {
                 GHOSTTY_MOUSE_ACTION_MOTION,
                 Some(GHOSTTY_MOUSE_BUTTON_LEFT),
                 0,
-                35.0,
-                5.0,
-                (80, 2, 10.0, 20.0),
+                crate::vt::MousePoint::new(35.0, 5.0, (10.0, 20.0)),
                 false
             ),
             b"\x1b[<32;4;1M"
@@ -3994,7 +3461,7 @@ mod tests {
             vt.selection_text().as_deref(),
             Some("primary history\nprimary screen")
         );
-        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Press, (0, 0), (2.0, 5.0), 10.0, 60.0);
         assert_eq!(
             vt.selection_text(),
             None,
@@ -4060,9 +3527,9 @@ mod tests {
     fn dragging_selects_and_copies_text() {
         let mut vt = Vt::new(20, 3);
         vt.write(b"hello world\r\nsecond");
-        vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
-        vt.select(Select::Release, 4, 0, 46.0, 5.0, 10.0, 60.0);
+        vt.select(Select::Press, (0, 0), (2.0, 5.0), 10.0, 60.0);
+        vt.select(Select::Drag, (4, 0), (46.0, 5.0), 10.0, 60.0);
+        vt.select(Select::Release, (4, 0), (46.0, 5.0), 10.0, 60.0);
         assert_eq!(vt.selection_text().as_deref(), Some("hello"));
         vt.clear_selection();
         assert_eq!(vt.selection_text(), None);
