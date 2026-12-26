@@ -12,19 +12,20 @@
 //
 // whistle.json's `enabled` goes over the layout's (settings()).
 
+import type { JsonObject } from "../../shared/json.js";
 import type { LayoutNode } from "../../frontend.js";
 import type { Nav, UserConfig } from "../../types/whistle.js";
 import { fieldKey, eachNode } from "./fields.js";
-import { isObject } from "./config.js";
+import { isObject } from "./json.js";
 import { FOLDER } from "./version.js";
 
-interface BlockProps extends Record<string, unknown> {
+interface BlockProps extends JsonObject {
   nav?: Nav;
   enabled?: boolean;
 }
 interface Block {
   id: string;
-  props: Record<string, unknown>;
+  props: JsonObject;
 }
 
 export const DIRS = ["left", "down", "up", "right"];
@@ -106,7 +107,7 @@ export function roles(layout: LayoutNode, folder = FOLDER) {
 // Whether this copy is left out, acting on nothing: the layout (when known) has no whistle
 // block, or this copy's props aren't those of the block that runs (an extra block's copy).
 // Unknown props or layout: it isn't.
-export function leftOut(layout: LayoutNode, folder: string, props: Record<string, unknown> | undefined) {
+export function leftOut(layout: LayoutNode, folder: string, props: JsonObject | undefined) {
   if (!layout) {
     return false;
   }
@@ -149,8 +150,10 @@ export function blockProps(layout: LayoutNode, folder = FOLDER) {
       props[k] = v;
     }
   }
-  for (const b of extra) {
-    problem(`${b.id}: a second whistle block, left out; ${runs!.id} runs whistle`);
+  if (runs) {
+    for (const b of extra) {
+      problem(`${b.id}: a second whistle block, left out; ${runs.id} runs whistle`);
+    }
   }
   return { props, problems };
 }

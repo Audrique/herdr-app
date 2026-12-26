@@ -2,7 +2,8 @@
 // identities captured by a menu. Read this file independently of whistle.json
 // so the settings dialog never rewrites a file managed by the client.
 import type { World } from "../../types/whistle.js";
-import { isObject, SAFETY } from "./config.js";
+import { isObject } from "./json.js";
+import { SAFETY } from "./config.js";
 import { utilities } from "./utilities.js";
 import { canonicalKey, keyLabel, keyParts } from "./keynames.js";
 
@@ -97,13 +98,12 @@ function parse(text: string, platform: string | null): ClientFile {
   // Top-level strokes share a scope. Menu second strokes and Resize
   // are independent. In PRs the Resize key is available for review.
   const main = new Map<string, string>();
-  for (const section of Object.keys(defaults) as Array<keyof ClientKeys>) {
+  for (const [section, group] of Object.entries(defaults)) {
     const used = ["movement", "normal", "review", "actions"].includes(section) ? main : new Map<string, string>();
     const overrides = Object.hasOwn(json, section) ? json[section] : {};
     if (!isObject(overrides)) {
       throw new Error(`${section} must be an object`);
     }
-    const group = defaults[section];
     for (const action of Object.keys(overrides)) {
       if (!Object.hasOwn(group, action)) {
         throw new Error(`unknown action ${section}.${action}`);
@@ -186,7 +186,10 @@ function recoverTyping(
   }
   let requested: unknown;
   try {
-    requested = JSON.parse(text)?.movement?.type;
+    const data: unknown = JSON.parse(text);
+    if (isObject(data) && isObject(data.movement)) {
+      requested = data.movement.type;
+    }
   } catch {
     // Invalid JSON has no new aliases to try.
   }
@@ -231,7 +234,8 @@ export function readBindings(
     }
     return { good: next };
   } catch (error) {
-    const reason = error instanceof SyntaxError ? "invalid JSON" : (error as Error).message;
+    const reason =
+      error instanceof SyntaxError ? "invalid JSON" : error instanceof Error ? error.message : String(error);
     let broken = `${reason}. Using ${good ? "the last good version" : "the defaults"}.`;
     const keys = good?.keys ?? defaults;
     if (!keys.movement.type.some((key) => taken.includes(key))) {

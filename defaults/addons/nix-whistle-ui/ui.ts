@@ -1,43 +1,20 @@
-// whistle-ui's core: ui(published, world) -> { model, effects }, and command(c, published,
-// world) -> effects. Pure and synchronous like whistle's (ADR 0004): it imports nothing from
-// Herdr, and main.js (the shell) reads Herdr into its arguments and carries out the effects.
-// It reads only whistle's public contract (docs/contracts/), never whistle's own modules.
-//
-// published: whistle's public keys as Herdr holds them: { whistle: shared("whistle"),
-//            hints: shared("whistle.hints"), events: shared("whistle.events"),
-//            config: shared("whistle.config") } (each undefined or null while unset).
-//
-// world: { folder: this mod's folder ("whistle-ui"), props: this copy's block props,
-//          size: its drawn size { width, height } | null (not measured), viewport: the window's
-//          drawable size | null, layout: Herdr's layout tree, focused: { pane, terminal } | null,
-//          panes: [{ pane, title, program }], shared: { keynav: shared("keynav"),
-//          "keynav.field:<active>": that field's entry, "whistle-ui.seen": the seq of the last
-//          event any copy handled }, now: ms,
-//          and what this copy kept from its last call (the model's fields): last: the seq of
-//          the last event it handled (null: none read yet, a new copy), flash: the bar's flash
-//          { text, until, sequence } | null, box: the hints box it opened, as JSON (null: none;
-//          undefined: unknown, a new copy) }
-//
-// model: { bar: what the bar draws { badge, label, marker, color?, problem? }, null for the corner
-//          block; last, flash, box: to hand back in the next world }
-//
-// effects: { openOverlay: name, spec } (closing the one open under that name first),
-//          { closeOverlay: name }, { run: "<command>" }, { seen: seq } (written to SEEN).
-
+// Read shared snapshots only. main.ts owns the live subscriptions and applies effects.
+import type { JsonObject } from "../../shared/json.js";
 import type { OverlaySpec } from "herdr";
 import type { LayoutNode } from "../../frontend.js";
 import type { Bar, Flash, Published, UiEffect, UiWorld } from "../../types/whistle.js";
+import { isObject } from "./json.js";
 import { hintsBox } from "./box.js";
-import { configOf, eventsSince, hintsOf, readState } from "./read.js";
+import { configOf, eventsSince, hintsOf, readState, stable } from "./whistle-protocol.js";
 import { utilityFor } from "./utilities.js";
 import { selectedRows, VISUAL_ACCENT } from "./visual-lines.js";
 
-type State = NonNullable<ReturnType<typeof readState>>;
+type State = NonNullable<ReturnType<typeof readState>> & { utilityInput?: string; entry?: string; cancel?: string };
 interface Block {
   id: string;
   mod?: string;
   shown: boolean;
-  props: Record<string, unknown>;
+  props: JsonObject;
   outline?: NonNullable<NonNullable<LayoutNode["content"]>["pane"]>["selection_outline"] | null;
 }
 
@@ -47,22 +24,7 @@ export const FLASH_MS = 2000;
 const HINTS = "hints",
   SETTINGS = "settings";
 
-const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const propsOf = (n: LayoutNode) => (isObject(n.content?.props) ? n.content.props : {});
-// Props as text, object keys sorted at every depth: copies tell their blocks apart by props.
-const stable = (v: unknown): string => {
-  if (Array.isArray(v)) {
-    return `[${v.map(stable).join(",")}]`;
-  }
-  if (isObject(v)) {
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v ?? null);
-};
-
 // The corner block (`corner: true`, sized 0 px): it draws nothing and shows the hints with no
 // bar shown.
 export const isCorner = (props: unknown) => isObject(props) && props.corner === true;
@@ -80,7 +42,7 @@ function blocks(layout: LayoutNode) {
         mod: n.content?.mod,
         props: propsOf(n),
         shown: !h,
-        outline: n.content?.tab != null ? n.content.pane?.selection_outline : null,
+        outline: typeof n.content?.tab === "string" ? n.content.pane?.selection_outline : null,
       });
     }
     const children = n.children ?? [];
@@ -106,7 +68,7 @@ export function lead(layout: LayoutNode, folder: string) {
 // Whether this copy is the lead's (copies know their block only by its props).
 const leads = (world: UiWorld) => {
   const l = lead(world.layout, world.folder);
-  return Boolean(l) && stable(l!.props) === stable(world.props ?? {});
+  return l !== undefined && l !== null && stable(l.props) === stable(world.props ?? {});
 };
 
 // The names of Herdr's own spaces, tabs and agents mods' blocks, which whistle selects as stock
@@ -136,6 +98,8 @@ function hints(...items: Array<string>) {
   return label;
 }
 
+const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
+
 function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) {
   if (!k) {
     return "Pull requests";
@@ -151,7 +115,6 @@ function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) 
     case "ready":
       return back;
     case "diff": {
-      const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
       const row =
         view.row === "thread"
           ? hint(k.pick || k.type, "thread")
@@ -298,7 +261,7 @@ function where(state: State, world: UiWorld, published: Published) {
   }
   const block = blocks(world.layout).find((b) => b.id === state.field);
   const stock = block?.mod === "sheet-side" ? block.props.part : block?.mod === "sheet-tabs" ? "tabs" : block?.mod;
-  return STOCK[stock as string] ?? "";
+  return typeof stock === "string" ? (STOCK[stock] ?? "") : "";
 }
 
 // The bar: inert, why; whistle not running, that; switched off, "Whistle off"; else the mode
@@ -335,14 +298,15 @@ function bar(state: State | null, published: Published, flash: Flash | null, wor
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
   const pulls = state.field === "prs" ? world.shared["nix-whistle.pr-view"]?.pulls : undefined;
-  if (mode === "whistle" && (visual || pulls != null)) {
-    const count = pulls ?? selectedRows(visual!).length;
-    const noun = pulls != null ? "PR" : (visual?.kind ?? "session");
+  const pullSelection = typeof pulls === "number";
+  if (mode === "whistle" && (visual || pullSelection)) {
+    const count = pulls ?? (visual ? selectedRows(visual).length : 0);
+    const noun = pullSelection ? "PR" : (visual?.kind ?? "session");
     const label = hints(
       `${count} ${noun}${count === 1 ? "" : "s"}`,
       count ? "" : hint(k?.skip, "restore"),
       hint(noun === "pane" ? [k?.pan, k?.move].filter(Boolean).join("/") : noun === "tab" ? k?.pan : k?.move, "extend"),
-      count && pulls != null ? hint(k?.merge, "merge") : "",
+      count && pullSelection ? hint(k?.merge, "merge") : "",
       count ? hint(k?.close, "close") : "",
       count ? hint(k?.skip, "toggle") : "",
       hint(k?.cancel, "cancel"),
@@ -373,7 +337,7 @@ function flashed(published: Published, state: State | null, world: UiWorld) {
   const seen = world.shared?.[SEEN];
   const from = world.last ?? (Number.isInteger(seen) ? seen : null);
   const { events, last } = eventsSince(published.events, from ?? Infinity, FLASHED);
-  if (from == null) {
+  if (from === null || from === undefined) {
     return { last: last === Infinity ? 0 : last, flash: null };
   }
   const sequence = sequenceOf(state);
@@ -405,7 +369,7 @@ function box(published: Published, state: State | null, world: UiWorld): Overlay
     frame: "none",
     width: b.width,
     height: b.height,
-    ...(b.at ? { at: b.at } : {}),
+    at: b.at,
     props: { part: "hints", width: b.width },
   };
 }
@@ -426,7 +390,11 @@ export function canResumeTyping({ whistle, config }: Published) {
 }
 
 export function ui(published: Published, world: UiWorld) {
-  const state = readState(published.whistle);
+  const current = readState(published.whistle);
+  const state =
+    current && "utilityInput" in current
+      ? { ...current, entry: published.whistle?.desktop?.entry, cancel: published.whistle?.desktop?.cancel }
+      : current;
   const { last, flash } = flashed(published, state, world);
   const spec = box(published, state, world);
   const sent = spec ? JSON.stringify(spec) : null;

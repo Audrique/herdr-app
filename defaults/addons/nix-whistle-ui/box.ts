@@ -1,3 +1,4 @@
+import type { JsonObject } from "../../shared/json.js";
 import type { Size } from "gpui-kit";
 import type { HintItem } from "../../types/whistle.js";
 // The hints box's measures and where it goes, pure: hints.js draws by these, ui.js docks the box
@@ -11,12 +12,12 @@ const itemText = (i: HintItem) => (i.group ? `+${i.label}` : i.label);
 
 // A text's width at the hints' 12 px, estimated on the wide side (a mod can't measure text):
 // narrow letters, wide ones (m, w, capitals), the rest. Bold keys run a little wider.
-const NARROW = /[il.,:;'|!ftjrI \[\]()]/,
+const NARROW = /[il.,:;'|!ftjrI [\]()]/,
   WIDE = /[mwMW@%]/,
   CAPS = /[A-Z0-9+]/;
 const charWidth = (c: string) => (NARROW.test(c) ? 4.5 : WIDE.test(c) ? 11 : CAPS.test(c) ? 9 : 7.5);
 const textWidth = (text: string, bold = false) =>
-  Math.ceil([...text].reduce((w, c) => w + charWidth(c), 0) * (bold ? 1.08 : 1));
+  Math.ceil(Array.from(text).reduce((w, c) => w + charWidth(c), 0) * (bold ? 1.08 : 1));
 
 // One column's widths: its longest key, its longest label (all of it: labels are never cut),
 // and the column, key + arrow + label with the gaps between.
@@ -58,7 +59,7 @@ const CORNER = 480,
 export function hintsBox(
   items: Array<HintItem>,
   viewport: Size | null,
-  bar: { place: Record<string, unknown>; size: Size | null } | null,
+  bar: { place: JsonObject; size: Size | null } | null,
 ) {
   const vp = viewport ?? null;
   if (!bar) {
@@ -90,4 +91,4 @@ export function hintsBox(
 }
 
 // A place prop: a number, else its default.
-const num = (v: unknown, fallback: number) => (Number.isFinite(v) ? (v as number) : fallback);
+const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);

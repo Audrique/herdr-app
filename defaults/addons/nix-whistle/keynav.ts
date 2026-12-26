@@ -13,26 +13,8 @@
 
 import { shared, setShared } from "herdr";
 
-export const V = 3;
-export const entryKey = (key: string) => `keynav.field:${key}`;
-export const requestKey = (key: string) => `keynav.request:${key}`;
-
-// Props as text with object keys sorted at every depth (objects inside arrays too; arrays keep
-// their order), so the driver and the mod spell the same field the same way.
-const stable = (v: unknown): string => {
-  if (Array.isArray(v)) {
-    return `[${v.map(stable).join(",")}]`;
-  }
-  if (v && typeof v === "object") {
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v ?? null);
-};
-// A field's key: the mod's folder and the block's props.
-export const fieldKey = (mod: string, props: unknown) => `${mod} ${stable(props ?? {})}`;
+import { V, entryKey, fieldKey, requestKey } from "./whistle-protocol.js";
+export { V, entryKey, fieldKey, requestKey };
 
 // A field's entry: its label for the bar and its declared keys ({ d: "Delete" }), keys without
 // Ctrl, Alt or Super.

@@ -1,3 +1,4 @@
+import { V, entryKey, fieldKey, requestKey } from "../defaults/addons/nix-whistle/whistle-protocol.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
@@ -6,7 +7,7 @@ import layout from "../defaults/layouts/main.json";
 const defaults = await Bun.file(new URL("../defaults/addons/nix-whistle/mappings.json", import.meta.url)).text();
 const agents = frontend("mods/sheet-side/agents.ts");
 const projects = frontend("shared/projects.ts");
-const keynav = frontend("addons/nix-whistle/keynav.ts");
+const keynav = frontend("addons/nix-whistle/keynav.ts").replace(/^export \{[^;]+;/m, "");
 
 // Exercise the shipped key resolver and field dispatch, not just the commands in isolation.
 function press(field: string, key: string, world: Record<string, unknown>) {
@@ -186,7 +187,7 @@ function agentList() {
   const panes = [{ terminal: "parent" }, { terminal: "other" }];
   const { AgentList } = load(agents, "AgentList", {
     ...host,
-    ...load(keynav, "announce, isActive, move, toTerminal", host),
+    ...load(keynav, "announce, isActive, move, toTerminal", { ...host, V, entryKey, fieldKey, requestKey }),
     localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
     agents: () => [
       { address: "parent", status: "working", focused: true },

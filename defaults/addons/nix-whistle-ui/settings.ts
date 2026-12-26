@@ -121,12 +121,13 @@ export function renderSettings(
   if (conflicts.length) {
     rows.push(heading(t, `MAPPING CONFLICTS · ${conflicts.length}`));
     conflicts.forEach((c, i) => {
-      controls.push([]);
+      const row: Array<string> = [];
+      controls.push(row);
       rows.push(
         line(t, `wu-c-${i}`, `${c.text}: neither counts until you settle it`, t.blocked).children(
           (c.keep ?? []).map((k) => {
             const id = keepCommand(k.mod, c.seq);
-            controls.at(-1)!.push(id);
+            row.push(id);
             return selectable(
               button(t, id, `Keep ${k.mod}'s`, () => run(id)),
               id,
@@ -155,26 +156,24 @@ export function renderSettings(
     );
     (m.problems ?? []).forEach((p, j) => rows.push(line(t, `wu-m-${i}-p-${j}`, p, t.blocked).pl(24)));
   });
-  if (!actions.has(keys.field!)) {
-    keys.field = actions.keys().next().value!;
+  if (keys.field === null || !actions.has(keys.field)) {
+    keys.field = actions.keys().next().value ?? null;
   }
-  if (actions.size) {
-    dialogOutline(actions.get(keys.field!)!.el);
-  } else {
-    dialogOutline(root);
-  }
+  const selected = keys.field === null ? undefined : actions.get(keys.field);
+  dialogOutline(selected?.el ?? root);
+  const rowsWithControls = controls.filter((row) => row.length);
   const body = keys
     .bind(root, (key, cx) => {
-      if (key === "enter") {
-        return actions.get(keys.field!)?.action();
+      if (!key || keys.field === null) {
+        return;
       }
-      const next = neighbor(
-        controls.filter((row) => row.length),
-        keys.field!,
-        key!,
-      );
-      if (actions.has(next)) {
-        scroll.scroll_to_item(actions.get(next)!.row);
+      if (key === "enter") {
+        return actions.get(keys.field)?.action();
+      }
+      const next = neighbor(rowsWithControls, keys.field, key);
+      const target = actions.get(next);
+      if (target) {
+        scroll.scroll_to_item(target.row);
         keys.move(next, cx);
       }
     })

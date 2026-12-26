@@ -3,7 +3,8 @@
 // (ADR 0018). Pure, like the rest of the core.
 
 import type { WhistleState } from "../../frontend.js";
-import type { Notice, WhistleEvent, Filter, Subscriptions, Model, World } from "../../types/whistle.js";
+import type { Notice, Filter, Subscriptions, Model, World } from "../../types/whistle.js";
+import { matches } from "./whistle-protocol.js";
 import { modBlocks } from "./fields.js";
 import { keyLabel } from "./keynames.js";
 
@@ -88,21 +89,15 @@ export function changes(before: WhistleState | null, after: WhistleState) {
   return out;
 }
 
-// A subscribe argument ({ mod, groups?, kinds? }, as commands.js checks it) as the mod's filter.
-export const filterOf = (v: Filter) => ({
-  ...(v.groups ? { groups: v.groups } : {}),
-  ...(v.kinds ? { kinds: v.kinds } : {}),
-});
-
-// Whether an event passes a subscriber's filter ({ groups, kinds }; neither: every event).
-// The same test as whistle.js matches() (which whistle may not import: CONTRIBUTING), for the
-// filter forms a subscription can hold; change both together (contract.test.js checks they agree).
-export function passes(filter: Filter | null, event: WhistleEvent) {
-  const { groups, kinds } = filter ?? {};
-  if (!groups && !kinds) {
-    return true;
+export function filterOf(value: Filter) {
+  const filter: Filter = {};
+  if (value.groups) {
+    filter.groups = value.groups;
   }
-  return Boolean(groups?.some((g) => event.groups.includes(g)) || kinds?.includes(event.kind));
+  if (value.kinds) {
+    filter.kinds = value.kinds;
+  }
+  return filter;
 }
 
 // The run effects that push the events raised after seq `after` to each subscriber whose filter
@@ -117,6 +112,6 @@ export function pushes(model: Model, after: number, subscribers: Subscriptions, 
   return Object.entries(subscribers ?? {})
     .filter(([mod]) => shown.has(mod))
     .flatMap(([mod, filter]) =>
-      fresh.filter((e) => passes(filter, e)).map((e) => ({ run: `${mod}.whistle-event:${JSON.stringify(e)}` })),
+      fresh.filter((e) => matches(filter, e)).map((e) => ({ run: `${mod}.whistle-event:${JSON.stringify(e)}` })),
     );
 }

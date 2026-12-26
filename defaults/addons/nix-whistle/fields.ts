@@ -12,6 +12,8 @@
 
 import type { LayoutNode } from "../../frontend.js";
 import type { Nav, Config, KeynavEntry, Keynav, Field } from "../../types/whistle.js";
+import { V as KEYNAV_V, entryKey, fieldKey } from "./whistle-protocol.js";
+export { V as KEYNAV_V, entryKey, fieldKey, requestKey } from "./whistle-protocol.js";
 import { canonicalKey, isChord } from "./keynames.js";
 import { stackActive, utilityFor } from "./utilities.js";
 
@@ -34,7 +36,6 @@ export const STOCK_FIELDS: Record<string, Record<string, string>> = {
 // The keynav version whistle speaks (the driver's entry announces it), and what a request asks:
 // "terminal" (whistle selects the terminal on the pane the field focused) or "hold" (whistle
 // takes the keyboard back).
-export const KEYNAV_V = 3;
 export const AFTER_TERMINAL = "terminal";
 export const AFTER_HOLD = "hold";
 // What a request, { after: "terminal" | "hold", at }, asks: AFTER_TERMINAL | AFTER_HOLD | null
@@ -43,28 +44,8 @@ export function requestOf(r: KeynavEntry | null) {
   if (!r || typeof r !== "object" || typeof r.at !== "number") {
     return null;
   }
-  return r.after === AFTER_TERMINAL || r.after === AFTER_HOLD ? r.after : null;
+  return r.after === AFTER_TERMINAL || r.after === AFTER_HOLD ? { after: r.after, at: r.at } : null;
 }
-export const entryKey = (key: string) => `keynav.field:${key}` as const;
-export const requestKey = (key: string) => `keynav.request:${key}` as const;
-
-// A field's key: the mod and its props, as text with object keys sorted at every depth (objects
-// inside arrays too; arrays keep their order), so the driver and the mod spell the same field
-// the same way (keynav.js repeats it).
-const stable = (v: unknown): string => {
-  if (Array.isArray(v)) {
-    return `[${v.map(stable).join(",")}]`;
-  }
-  if (v && typeof v === "object") {
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v ?? null);
-};
-export const fieldKey = (mod: string, props: unknown) => `${mod} ${stable(props ?? {})}`;
-
 // A keynav field's entry, if it is in the version this driver speaks: { v, label, keys }.
 export function entryOf(shared: Keynav | null, key: string) {
   const e = shared?.[entryKey(key)];
@@ -169,22 +150,24 @@ function list(idx: ReturnType<typeof index>, shared: Keynav | null) {
       out.push({ block: id, kind: TERMINAL, label: "Terminal" });
     } else if (
       // Preserve same-name opt-in for existing personal utilities.
-      (c.mod === id || (c.mod && utilityFor(id)?.mod === c.mod)) &&
+      c.mod &&
+      key &&
+      (c.mod === id || utilityFor(id)?.mod === c.mod) &&
       c.props?.selectionField === id &&
       idx.parent.get(n)?.id === "panel-body"
     ) {
-      out.push({ block: id, kind: KEYNAV, label: id, mod: c.mod, key: key!, utility: true });
-    } else if (e) {
+      out.push({ block: id, kind: KEYNAV, label: id, mod: c.mod, key, utility: true });
+    } else if (e && c.mod) {
       out.push({
         block: id,
         kind: KEYNAV,
         label: typeof e.label === "string" ? e.label : c.mod,
-        mod: c.mod!,
+        mod: c.mod,
         key,
         keys: e.keys,
       });
-    } else if (Object.hasOwn(STOCK_FIELDS, stock ?? "")) {
-      out.push({ block: id, kind: STOCK, stock: stock!, label: STOCK_FIELDS[stock!].label });
+    } else if (stock && Object.hasOwn(STOCK_FIELDS, stock)) {
+      out.push({ block: id, kind: STOCK, stock, label: STOCK_FIELDS[stock].label });
     }
   }
   idx.lists.set(shared, out);

@@ -12,3 +12,5 @@ export const HOME = "mods/nix-whistle/";
 // The folder whistle ships in: the copy that runs when there are several, and the folder a
 // world that doesn't say (tests) stands for.
 export const FOLDER = "whistle";
+
+export const driverName = (world: { folder?: string }) => world.folder ?? FOLDER;

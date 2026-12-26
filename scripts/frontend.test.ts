@@ -1,15 +1,16 @@
 import { expect, test } from "bun:test";
-import { emitted, frontendSources, installedModules, planBundle } from "./bundle";
+import { emitted, frontendSources, installedModules, planBundle, standaloneHelpers } from "./bundle";
 import { frontend } from "./frontend";
 
 const sources = frontendSources();
+const copies = await standaloneHelpers();
 test.each(sources)("bundled module %s belongs to its TypeScript project", (path) => {
   expect(path).toMatch(/\.m?ts$/);
   expect(() => frontend(path)).not.toThrow();
 });
 
 test("views get their transitive helpers without installing unrelated operations", () => {
-  const modules = new Map(sources.map((path) => [emitted(path), frontend(path)]));
+  const modules = new Map(sources.map((path) => [emitted(path), copies.get(emitted(path)) ?? frontend(path)]));
   const installed = installedModules(modules);
   expect(installed.get("addons/nix-space-create/main.js")).toBe("shared/project-dialog.js");
   expect(installed.get("frame/settings/dialog-keys.js")).toBe("shared/dialog-keys.js");
@@ -66,4 +67,42 @@ test("shared helper names are unique in the flat runtime lookup", () => {
     ["shared/right/key.js", ""],
   ]);
   expect(() => planBundle(sources)).toThrow("Duplicate shared module key.js");
+});
+
+test("copyable helpers retain their public exports and depend only on herdr", () => {
+  const parser = new Bun.Transpiler({ loader: "js" });
+  const expected = {
+    keynav: [
+      "V",
+      "announce",
+      "declared",
+      "entered",
+      "entry",
+      "entryKey",
+      "fieldKey",
+      "isActive",
+      "keepKeys",
+      "move",
+      "requestKey",
+      "toTerminal",
+    ],
+    whistle: [
+      "configOf",
+      "eventsSince",
+      "hintsOf",
+      "matches",
+      "offerMappings",
+      "readConfig",
+      "readEvents",
+      "readHints",
+      "readState",
+      "readWhistle",
+    ],
+  };
+  for (const [name, names] of Object.entries(expected)) {
+    const file = `addons/nix-whistle/${name}.js`;
+    const { imports, exports } = parser.scan(copies.get(file) ?? "");
+    expect(imports.map(({ path }) => path)).toEqual(["herdr"]);
+    expect(exports.sort()).toEqual(names);
+  }
 });

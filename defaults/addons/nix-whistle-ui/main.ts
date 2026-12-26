@@ -1,38 +1,11 @@
-// whistle-ui: whistle's bar, hints box and settings dialog, as a client of whistle's public
-// contract (docs/contracts/): it reads whistle's shared keys and runs whistle's commands, and
-// never runs whistle's core, reads whistle's files or claims keys. Replace any part of it
-// (docs/contracts/whistle-ui.md).
-//
-// This is the shell. What to draw and which overlays to open come from the pure core, ui.js:
-// render reads Herdr into its arguments, which Herdr reruns whenever shared state, focus or
-// terminals change (reading a key while drawing is the subscription), and carries out its
-// effects once the drawing is done. A timer only redraws when a flash ends or the bar's size
-// changed.
-//
-// Its blocks: bars (any props but `corner`), and the corner block (`corner: true`, 0 px), which
-// draws nothing and shows the hints with no bar shown. Copies with a "part" prop draw
-// the hints box ("hints"), settings dialog ("settings") or terminal preview footer ("peek").
-// Its one command, whistle-ui.settings, opens the dialog.
-
+// Render published Whistle state and apply UI effects after drawing.
 import type { Context, AsyncContext, Size } from "gpui-kit";
-import type { UiEffect, Kept } from "../../types/whistle.js";
+import type { UiEffect, Kept, UiWorld } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
-import {
-  layout,
-  focused,
-  panes,
-  run,
-  theme,
-  shared,
-  setShared,
-  nextCommand,
-  openOverlay,
-  closeOverlay,
-  props,
-} from "herdr";
-import * as herdr from "herdr";
-import { ui, command, isCorner, SEEN, canResumeTyping } from "./ui.js";
-import { hintsOf, configOf } from "./read.js";
+import { layout, focused, panes, run, theme, shared, setShared, nextCommand, openOverlay, closeOverlay } from "herdr";
+import { blockOptions, call, herdr } from "./whistle-host.js";
+import { ui, command, SEEN, canResumeTyping } from "./ui.js";
+import { hintsOf, configOf } from "./whistle-protocol.js";
 import { renderBar } from "./bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
@@ -41,13 +14,6 @@ import { dialogMode } from "./field-outline.js";
 import { ScrollHandle } from "gpui-base";
 
 const FOLDER = "nix-whistle-ui";
-const call = <T>(f: () => T) => {
-  try {
-    return f();
-  } catch {
-    return null;
-  }
-};
 // How often the shell checks whether a flash has ended or the bar's size changed (ms).
 const TICK_MS = 250;
 // The private shared key holding the id of the overlay open under a name, so any copy can close
@@ -64,7 +30,8 @@ export default class WhistleUi extends View {
   declare viewport?: Size | null;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.part = call(() => props()?.part) ?? null;
+    const { part } = blockOptions();
+    this.part = typeof part === "string" ? part : null;
     if (this.part === "settings") {
       this.keys = new DialogKeys(cx, null);
       this.scroll = ScrollHandle.new();
@@ -107,24 +74,27 @@ export default class WhistleUi extends View {
   }
 
   // Herdr as the core sees it.
-  world() {
+  world(): UiWorld {
     const keynav = shared("keynav") ?? null;
     const entry = typeof keynav?.active === "string" ? (`keynav.field:${keynav.active}` as const) : null;
+    const current: UiWorld["shared"] = {
+      keynav,
+      [SEEN]: shared(SEEN),
+      "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
+    };
+    if (entry) {
+      current[entry] = shared(entry);
+    }
     return {
       folder: FOLDER,
-      props: call(() => props() ?? {}) ?? {},
+      props: blockOptions(),
       size: this.size,
       viewport: this.viewport ?? null,
       layout: layout(),
       focused: focused(),
       panes: panes(),
       now: Date.now(),
-      shared: {
-        keynav,
-        ...(entry ? { [entry]: shared(entry) ?? null } : {}),
-        [SEEN]: shared(SEEN) ?? null,
-        "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
-      },
+      shared: current,
       ...this.kept,
     };
   }
@@ -154,7 +124,7 @@ export default class WhistleUi extends View {
     }
   }
 
-  render(_cx: Context) {
+  render(cx: Context) {
     if (this.part === "peek") {
       const typing = shared("whistle")?.mode === "type";
       return renderBar(
@@ -164,7 +134,7 @@ export default class WhistleUi extends View {
       );
     }
     if (this.part === "hints") {
-      return renderHints(hintsOf(shared("whistle.hints")), Number(props()?.width ?? 480), theme());
+      return renderHints(hintsOf(shared("whistle.hints")), Number(blockOptions().width ?? 480), theme());
     }
     if (this.part === "settings") {
       return renderSettings(
@@ -184,17 +154,18 @@ export default class WhistleUi extends View {
     this.drawnAt = JSON.stringify(this.size);
     // Overlays open and close after the drawing, not during it.
     if (out.effects.length) {
-      Promise.resolve().then(() => {
+      cx.spawn(async () => {
+        await Promise.resolve();
         for (const e of out.effects) {
           this.carry(e);
         }
       });
     }
-    if (isCorner(call(() => props()))) {
+    if (!out.model.bar) {
       return div().id("whistle-ui-corner").size_full();
     }
     return renderBar(
-      { ...out.model.bar!, shortcuts: published.whistle?.shortcuts, shortcutLabel: published.whistle?.shortcutLabel },
+      { ...out.model.bar, shortcuts: published.whistle?.shortcuts, shortcutLabel: published.whistle?.shortcutLabel },
       theme(),
       (size) => {
         this.size = { width: size.width, height: size.height };

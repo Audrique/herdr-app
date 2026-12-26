@@ -27,17 +27,16 @@ export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
     visible
       .filter((k) => k.action === action)
       .map((k) => k.keys.split(/\s+/).map((s) => canonicalKey(s, platform) ?? s));
-  const labels = Object.fromEntries(
-    Object.entries(desktopActions).map(([name, action]) => [
-      name,
-      bindings(action)
-        .map((chord) => chord.map(keyLabel).join(" "))
-        .join(" / "),
-    ]),
-  ) as Record<keyof typeof desktopActions, string>;
+  const shortcuts = { ...desktopActions };
+  for (const [name, action] of Object.entries(desktopActions)) {
+    const label = bindings(action)
+      .map((chord) => chord.map(keyLabel).join(" "))
+      .join(" / ");
+    Object.assign(shortcuts, { [name]: label });
+  }
   const submit = keys?.find((key) => key.section === "widgets.input" && key.action === "submit");
   return {
-    ...labels,
+    ...shortcuts,
     dialog,
     browser,
     cancel: dialog.cancel?.[0] ? keyLabel(dialog.cancel[0]) : "",
@@ -48,7 +47,7 @@ export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
 
 export function welcomeKeys(config: Config, world: World) {
   const { bound, primary: action } = shortcuts(config, null, world);
-  const primary = (name: string) => bound(name).slice(0, 1).map(keyLabel).join("");
+  const primary = (name: string) => bound(name).slice(0, 1).map(keyLabel);
   const picker = config.bindings.normal.picker.find((key) => {
     const binding = config.map[key];
     return (
@@ -59,10 +58,10 @@ export function welcomeKeys(config: Config, world: World) {
     );
   });
   return {
-    move: ["left", "down", "up", "right"].map(primary).filter(Boolean).join(" "),
-    pan: ["left", "right"].map(primary).filter(Boolean).join("/"),
-    pick: primary("pick"),
-    type: primary("type"),
+    move: ["left", "down", "up", "right"].flatMap(primary).join(" "),
+    pan: ["left", "right"].flatMap(primary).join("/"),
+    pick: primary("pick").join(""),
+    type: primary("type").join(""),
     picker: picker ? keyLabel(picker) : "",
     fold: action("fold"),
     expand: action("expand"),
@@ -110,10 +109,11 @@ export function spaceHeader(config: Config, world: World, count: number) {
   return { folded, count, select, batch, hint: hint.join(" · ") || "Space" };
 }
 
+const labels = (keys: Array<string>) =>
+  keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
+
 function shortcuts(config: Config, field: Field | null, world: World) {
   const declared = field?.kind === KEYNAV ? declaredKeys(field, config.own, world.platform).keys : {};
-  const labels = (keys: Array<string>) =>
-    keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
   const bound = (action: string) =>
     (config.keys[action] ?? []).filter((k) => config.own[k] === action && !config.map[k]);
   const own = (...actions: Array<string>) => labels(actions.flatMap(bound));
@@ -366,7 +366,7 @@ export function guide(
 
   const screen = inPR ? view?.page : undefined;
   const parent = [pr("back"), cancel].filter(Boolean).join(" / ");
-  const range = group("Pull requests · Visual Line", inPR && view?.pulls != null);
+  const range = group("Pull requests · Visual Line", inPR && typeof view?.pulls === "number");
   range(vertical, "Extend or shrink the PR selection");
   range(action("skip"), "Skip or restore the current PR");
   if (view?.pulls !== 0) {
@@ -376,7 +376,7 @@ export function guide(
   range(cancel, "Cancel selection");
   const listKeys = group(
     "Pull requests · Session list",
-    (!screen && inPR) || (screen === "list" && view?.pulls == null) || screen === "ready",
+    (!screen && inPR) || (screen === "list" && typeof view?.pulls !== "number") || screen === "ready",
   );
   listKeys(action("visual"), "Select open PRs");
   listKeys(vertical, "Choose a PR, stack or section");

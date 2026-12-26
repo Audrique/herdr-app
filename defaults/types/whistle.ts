@@ -1,10 +1,10 @@
 // Private data exchanged between the managed Whistle anchor and its pure router.
 // All runtime imports must stay local to each installed mod.
+import type { Json, JsonObject } from "../shared/json.js";
 import type {
   OverlaySpec,
   PaneInfo,
   SpaceInfo,
-  commands,
   focused,
   keys,
   notify,
@@ -16,20 +16,48 @@ import type { hints, config } from "../addons/nix-whistle/facts.js";
 import type { ClientFile, ClientKeys } from "../addons/nix-whistle/bindings.js";
 import type { LayoutNode, WhistleState, Shared } from "../frontend.js";
 
-export type Args = Record<string, unknown> & { name?: string; block?: string; pane?: string };
+export type Args = JsonObject & { name?: string; block?: string; pane?: string };
 export interface Run {
   run: string;
   args?: Args;
   after?: string | null;
 }
+type PublishedKey =
+  | "whistle"
+  | "whistle.hints"
+  | "whistle.events"
+  | "whistle.config"
+  | "whistle.copies"
+  | "whistle.subscribers"
+  | "keynav"
+  | "nix-whistle.folded-projects";
+export type Publication =
+  | { [K in PublishedKey]: { setShared: K; value: Shared[K] } }[PublishedKey]
+  | { setShared: "nix-whistle.project"; value: string | null };
+
+export type RouterOverlay = Omit<OverlaySpec, "props" | "mod"> &
+  (
+    | { mod: "help"; props: { whistleGuide: Array<ShortcutGroup>; guideKeys: Array<string>; clientFile: string } }
+    | {
+        mod: "confirm";
+        props:
+          | { sessions: NonNullable<Model["visual"]>; selection?: never }
+          | { selection: NonNullable<Model["visual"]>; sessions?: never };
+      }
+    | {
+        mod: "nix-space-session" | "nix-space-edit" | "nix-space-remove";
+        props: { action: string; target?: string; initial?: string };
+      }
+  );
+
 export type Effect =
   | Run
   | { focusAnchor: true }
-  | { setShared: string; value: unknown }
+  | Publication
   | { write: string; expected: string | null; text: string }
   | { typeKey: string; terminal: string }
   | { notify: Parameters<typeof notify>[0] }
-  | { overlay: OverlaySpec };
+  | { overlay: RouterOverlay };
 export interface Step {
   model: Model;
   effects: Array<Effect>;
@@ -64,7 +92,7 @@ export interface Bindings {
 }
 export interface UserConfig {
   keys?: unknown;
-  map?: Record<string, unknown>;
+  map?: JsonObject;
   enabled?: unknown;
   mods?: Record<string, boolean>;
 }
@@ -100,7 +128,7 @@ export interface Override {
 export interface Notice {
   kind: string;
   text: string;
-  [detail: string]: unknown;
+  [detail: string]: Json | undefined;
 }
 export interface WhistleEvent extends Notice {
   seq: number;
@@ -179,8 +207,8 @@ export interface Model {
   sequence: Array<string> | null;
   menuTarget?: Target | null;
   waitFor: { block: string; until: number } | null;
-  published: string | null;
-  publicSent: Record<string, string | null>;
+  published: { value: WhistleState; signature: string } | null;
+  publicSent: Partial<Record<PublicChange["setShared"], string>>;
   events: Array<WhistleEvent>;
   eventSeq: number;
   keynavActive?: string | null;
@@ -188,7 +216,7 @@ export interface Model {
   requestAt?: number;
   inertRaised?: string | null;
 }
-export type Commands = ReturnType<typeof commands> | null;
+export type Commands = Array<{ name: string; args: Array<{ name: string }> }> | null;
 export interface ShortcutGroup {
   title: string;
   here?: boolean;
@@ -197,8 +225,8 @@ export interface ShortcutGroup {
 export interface World {
   prView?: Shared["nix-whistle.pr-view"] | null;
   layout: LayoutNode;
-  focused: ReturnType<typeof focused>;
-  panes: Array<PaneInfo>;
+  focused: Pick<NonNullable<ReturnType<typeof focused>>, "space" | "tab" | "pane" | "terminal" | "shown"> | null;
+  panes: Array<Pick<PaneInfo, "pane" | "tab" | "terminal" | "zoomed"> & Partial<Pick<PaneInfo, "title" | "program">>>;
   shared: Keynav;
   now: number;
   anchorFocused: boolean;
@@ -218,14 +246,14 @@ export interface World {
     nativeStrokes?: Array<string>;
   };
   commands: Commands;
-  modMappings: Record<string, { v: number; map: Record<string, unknown> }>;
-  props?: Record<string, unknown>;
+  modMappings: Record<string, { v: number; map: JsonObject }>;
+  props?: JsonObject;
   state: WhistleState | null;
   subscribers: Subscriptions | null;
   inputMode: ReturnType<typeof whistleInputMode>;
   sticky: boolean;
-  paneNavigation?: ReturnType<typeof whistlePaneNavigation>;
-  spaces?: Array<SpaceInfo>;
+  paneNavigation?: Partial<NonNullable<ReturnType<typeof whistlePaneNavigation>>> | null;
+  spaces?: Array<Pick<SpaceInfo, "id"> & { machine?: string | null; tabs: Array<{ id: string; settled?: boolean }> }>;
   spaceRows?: Array<string> | null;
   agentRows?: boolean | null;
   visibleAgents?: Array<string> | null;
@@ -243,6 +271,7 @@ export type Hints = NonNullable<ReturnType<typeof hints>>;
 export type HintItem = Hints["items"][number];
 export type PublicConfig = ReturnType<typeof config>;
 export type EventFilter = Filter | ((event: WhistleEvent) => boolean);
+export type PublicChange = Extract<Publication, { setShared: "whistle.hints" | "whistle.events" | "whistle.config" }>;
 export interface Published {
   whistle: WhistleState | null;
   hints: (Hints & { v: number }) | null;

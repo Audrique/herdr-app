@@ -1,4 +1,5 @@
-import type { Model, Target, World } from "../../types/whistle.js";
+import type { JsonObject } from "../../shared/json.js";
+import type { Model, Target, World, RouterOverlay } from "../../types/whistle.js";
 // Private interaction contract for managed Normal. Resolve an identity first,
 // then ask what it can do. Missing operations never act on the pane behind it.
 // A recipe is data: only the router executes it. Owners of dynamic rows (e.g.
@@ -6,10 +7,10 @@ import type { Model, Target, World } from "../../types/whistle.js";
 export const STANDALONE = "@standalone";
 type Selection = NonNullable<Model["visual"]>;
 export type ListKind = Selection["kind"];
-function reviewClose(selection: Selection) {
+function reviewClose(selection: Selection): { overlay: RouterOverlay } {
   // Retain the shipped session dialog contract for older copies.
   const props = selection.kind === "session" ? { sessions: selection } : { selection };
-  return { overlay: { mod: "confirm", kind: "dialog" as const, width: 460, height: 340, props } };
+  return { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props } };
 }
 const vertical: Record<string, number> = { down: 1, up: -1 };
 const horizontal: Record<string, number> = { left: -1, right: 1 };
@@ -32,13 +33,16 @@ export function hasSelection({ rows, anchor, cursor, skipped }: Selection) {
   const omit = new Set(skipped);
   return rows.slice(Math.min(anchor, cursor), Math.max(anchor, cursor) + 1).some((id) => !omit.has(id));
 }
-export function spaceDialog(action: string, selection: { target?: string; initial?: string }) {
+export function spaceDialog(
+  action: string,
+  selection: { target?: string; initial?: string },
+): { overlay: RouterOverlay } {
   const session = action.endsWith("session");
   const mod =
     action === "New session" ? "nix-space-session" : action === "Remove" ? "nix-space-remove" : "nix-space-edit";
   return {
     overlay: {
-      kind: "dialog" as const,
+      kind: "dialog",
       mod,
       width: session ? 540 : 560,
       height: action === "New session" ? 400 : session ? 336 : 540,
@@ -47,7 +51,7 @@ export function spaceDialog(action: string, selection: { target?: string; initia
   };
 }
 
-const run = (command: string, args: Record<string, unknown> = {}) => ({ run: command, args });
+const run = (command: string, args: JsonObject = {}) => ({ run: command, args });
 const pick = { keynav: "pick" };
 const agentRow = (row: string | null | undefined, action: string) =>
   row && { keynav: `${action}:${encodeURIComponent(row)}` };
@@ -125,7 +129,7 @@ export function capabilities(target: Target | null, prView?: World["prView"]) {
         // A close meant for a published range must never close the panel.
         close:
           id === "prs" && prView?.page === "list"
-            ? { keynav: prView.pulls != null ? "close-selection" : "close-list" }
+            ? { keynav: typeof prView.pulls === "number" ? "close-selection" : "close-list" }
             : closeTool(target),
         visual: id === "prs" && { keynav: "visual" },
         skip: id === "prs" && prView?.page === "list" && { keynav: "skip" },
@@ -144,7 +148,10 @@ export function listStep(target: Target, direction: string) {
   if (direction !== before && direction !== after) {
     return;
   }
-  const { items, index } = target as Target & { items: Array<string>; index: number };
+  const { items, index } = target;
+  if (!items || index === undefined) {
+    return;
+  }
   const forward = direction === after;
   const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + (forward ? 1 : -1)];
   return { id, exit: forward && index >= 0 && !id };

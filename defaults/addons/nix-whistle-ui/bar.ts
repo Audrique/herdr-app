@@ -7,11 +7,11 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
 function contrastingInk(color: Color | undefined) {
-  if (!/^#[\da-f]{6}$/i.test(color!)) {
+  if (!color || !/^#[\da-f]{6}$/i.test(color)) {
     return null;
   }
   const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = Number.parseInt(color!.slice(i, i + 2), 16) / 255;
+    const c = Number.parseInt(color.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -33,7 +33,7 @@ export function renderBar(
   const row = h_flex()
     .id("whistle-ui")
     .size_full()
-    .bg(ink ? fill! : t.chrome)
+    .bg(ink && fill ? fill : t.chrome)
     .items_center()
     .gap(10)
     .text_size(11.5)
@@ -100,7 +100,7 @@ export function renderBar(
           div()
             .id("whistle-shortcuts")
             .cursor_pointer()
-            .on_click(() => openGuide!())
+            .on_click(() => openGuide?.())
             .flex_none()
             .px(8)
             .py(3)

@@ -20,7 +20,7 @@ import { twinsProblem } from "./block.js";
 export const COPIES = "whistle.copies";
 
 // "mods/whistle/" -> "whistle".
-export const folderOf = (home: string) => String(home).replaceAll("\\", "/").replace(/\/+$/, "").split("/").pop()!;
+export const folderOf = (home: string) => String(home).replaceAll("\\", "/").replace(/\/+$/, "").split("/").pop() ?? "";
 
 const parts = (v: string | null | undefined) =>
   /^(\d+)\.(\d+)\.(\d+)/
@@ -31,8 +31,8 @@ const parts = (v: string | null | undefined) =>
 // Whether version a is older than b (x.y.z; anything after is ignored). An unreadable a is.
 export function older(a: string | null | undefined, b: string) {
   const x = parts(a),
-    y = parts(b)!;
-  if (!x) {
+    y = parts(b);
+  if (!x || !y) {
     return true;
   }
   for (let i = 0; i < 3; i++) {

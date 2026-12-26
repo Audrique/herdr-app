@@ -15,6 +15,23 @@ adds the mode switch in memory. The bundled anchor reads `keys.json` for
 Its settings edits target only `whistle.json` and must match the last read;
 see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
 
+## Whistle state and effects
+
+[main.ts](addons/nix-whistle/main.ts) samples the host once per input and
+applies effects. [step.ts](addons/nix-whistle/step.ts) owns the transition.
+Keep host calls out of it. [commands.ts](addons/nix-whistle/commands.ts)
+decodes untrusted command strings, [targets.ts](addons/nix-whistle/targets.ts)
+resolves focus, and [profile.ts](addons/nix-whistle/profile.ts) rebuilds the
+active bindings. [publication.ts](addons/nix-whistle/publication.ts) compares
+the last published state and emits changes for views and the native outline.
+
+The driver, UI and copyable helpers share
+[one wire protocol](addons/nix-whistle/whistle-protocol.ts). Change field
+identity, version checks or event cursors there. The build bundles the
+protocol into each standalone helper so existing users can still copy
+a single file. Run `bun test scripts/whistle-protocol.test.ts scripts/frontend.test.ts`
+to check both the protocol and the exports of the installed helpers.
+
 ## Managed interaction targets
 
 The main router resolves an outline or pointer to a concrete target before
@@ -31,7 +48,7 @@ because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
+and custom or unbound mappings in [the router tests](../tests/whistle-actions.test.ts).
 
 Use [Visual Line](shared/visual-lines.ts) to mark inclusive row ranges.
 Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items

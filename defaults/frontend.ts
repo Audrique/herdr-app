@@ -1,5 +1,6 @@
 // Private data exchanged by the shipped views. Keep the public host API in
 // herdr.d.ts and the generated gpui-kit declarations as the source of truth.
+import type { JsonObject } from "./shared/json.js";
 import type { TerminalSelectionState, Program, Status, knownAgents } from "herdr";
 import type { Color, Point, ClickEvent, Context } from "gpui-kit";
 import type { desktopKeys, navigationKeys, welcomeKeys } from "./addons/nix-whistle/guide.js";
@@ -36,7 +37,7 @@ export interface LayoutNode {
   content?: {
     mod?: string;
     tab?: string;
-    props?: Record<string, unknown> & { part?: string; selectionField?: string };
+    props?: JsonObject & { part?: string; selectionField?: string };
     pane?: {
       header?: { position?: string; height?: number };
       border?: { width: number; color?: Color };

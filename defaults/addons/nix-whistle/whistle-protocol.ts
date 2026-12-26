@@ -1,30 +1,38 @@
+// Pure wire values shared by the driver, the UI and both copyable helpers.
 import type { Published, EventFilter, WhistleEvent } from "../../types/whistle.js";
-// Whistle's public keys read as their contracts say (docs/contracts/state.md, hints.md,
-// events.md, config.md): the pure readers of whistle's whistle.js, copied word for word (a test
-// checks), without the parts that call Herdr, so whistle-ui's core stays pure.
 
-// The v1 fields of a shared("whistle") value, or null: whistle hasn't published (not
-// installed, not loaded yet, or standing aside for another copy) or publishes a version this
-// copy can't read.
+export const V = 3;
+export const entryKey = (key: string) => `keynav.field:${key}` as const;
+export const requestKey = (key: string) => `keynav.request:${key}` as const;
+
+// Props as text with object keys sorted at every depth (objects inside arrays too; arrays keep
+// their order), so the driver and the mod spell the same field the same way.
+export const stable = (v: unknown): string => {
+  if (Array.isArray(v)) {
+    return `[${v.map(stable).join(",")}]`;
+  }
+  if (v && typeof v === "object") {
+    const entries: Array<[string, unknown]> = Object.entries(v);
+    return `{${entries
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, value]) => `${JSON.stringify(k)}:${stable(value)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+};
+// A field's key: the mod's folder and the block's props.
+export const fieldKey = (mod: string, props: unknown) => `${mod} ${stable(props ?? {})}`;
+
 export function readState(value: Published["whistle"]) {
-  if (!value || typeof value !== "object" || value.v !== 1) {
+  if (!v1(value)) {
     return null;
   }
   const { mode, enabled, sequence, pane, onTerminal, field, inert, utilityInput } = value;
-  return {
-    mode,
-    enabled,
-    sequence,
-    pane,
-    onTerminal,
-    field,
-    inert,
-    ...(utilityInput ? { utilityInput, entry: value.desktop?.entry, cancel: value.desktop?.cancel } : {}),
-  };
+  const state = { mode, enabled, sequence, pane, onTerminal, field, inert };
+  return utilityInput ? { ...state, utilityInput } : state;
 }
 
-const v1 = (value: { v: number } | null): value is { v: number } =>
-  Boolean(value) && typeof value === "object" && value!.v === 1;
+const v1 = (value: { v: number } | null): value is { v: number } => value?.v === 1;
 
 // The hints of a shared("whistle.hints") value, { keys, title, items, exit }, or null: none to
 // show (TYPE, no group reached), or a version this copy can't read.
@@ -63,11 +71,11 @@ export function matches(filter: EventFilter | undefined, event: WhistleEvent) {
 // whistle runs; when they went back (whistle started again), every event in the feed is new and
 // none were missed.
 export function eventsSince(value: Published["events"], last = 0, filter?: EventFilter) {
-  if (!v1(value) || !Array.isArray(value.events) || !value.events.length) {
+  const all = v1(value) && Array.isArray(value.events) ? value.events : [];
+  const newest = all.at(-1)?.seq;
+  if (newest === undefined) {
     return { events: [], last, missed: 0 };
   }
-  const all = value.events,
-    newest = all.at(-1)!.seq;
   const again = newest < last;
   const fresh = again ? all : all.filter((e) => e.seq > last);
   return {

@@ -2,9 +2,11 @@
 // config (whistle.config), worked out from the core's model. Pure. Clients decide how to show
 // them; nothing here is about looks.
 
+import type { Json, JsonObject } from "../../shared/json.js";
 import type { Conflict, Override, Model, World, Problem } from "../../types/whistle.js";
 import { isGroup, groupAt, ACTIONS, USER, LAYOUT } from "./config.js";
 import { keyLabel, canonicalKey } from "./keynames.js";
+import { isObject } from "./json.js";
 import { fieldAt, declaredKeys, KEYNAV } from "./fields.js";
 
 // A problem in a mod's offered mappings (listed under the mod's name, issue #10).
@@ -60,7 +62,7 @@ function declaredHints(model: Model, world: World) {
   }
   const declared = declaredKeys(field, model.config?.own, world.platform ?? null).keys;
   const items = Object.entries(declared).map(([key, written]) => {
-    const label = field.keys![written];
+    const label = field.keys?.[written];
     return { key: keyLabel(key), label: typeof label === "string" ? label : written, group: false };
   });
   return items.length ? { keys: "", title: field.label, items, exit: null } : null;
@@ -73,15 +75,15 @@ const WHO: Record<string, string> = { [USER]: "you", [LAYOUT]: "the layout" };
 
 // What a mod offers at a key sequence, as it wrote it (its keys in any spelling), or undefined.
 export function offered(world: World, mod: string, seq: Array<string>) {
-  let map: Record<string, unknown> | undefined = world.modMappings?.[mod]?.map;
-  let v: unknown;
+  let map: JsonObject | undefined = world.modMappings?.[mod]?.map;
+  let v: Json | undefined;
   for (const k of seq) {
     if (!map || typeof map !== "object") {
       return undefined;
     }
     const written: string | undefined = Object.keys(map).find((w) => canonicalKey(w, world.platform ?? null) === k);
     v = written === undefined ? undefined : map[written];
-    map = (v as { map?: Record<string, unknown> })?.map;
+    map = isObject(v) && isObject(v.map) ? v.map : undefined;
   }
   return v;
 }
