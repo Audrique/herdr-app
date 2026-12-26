@@ -11,7 +11,9 @@ handler, needs a root in [the bundle graph](../scripts/bundle.ts). Test its
 [The installer](../src/workspace/install.rs) reconciles the app home on startup.
 
 - Herdr replaces shipped [mods](../defaults/mods/) and [layouts](../defaults/layouts/),
-  moving edited versions to personal copies. Layout clicks are stored separately.
+  moving edited versions to personal copies. On upgrade or retirement, remove
+  only verified shipped files. Editor settings in a stock mod belong to the user.
+  Layout clicks are stored separately.
   Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
   without preserving edits.
 - [Managed add-ons](../defaults/ADDONS.md) have a separate `installed-addons.json`.

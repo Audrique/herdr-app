@@ -3,6 +3,51 @@ use crate::layout_sync::State;
 use serde_json::json;
 
 #[test]
+fn upgrades_and_retirement_leave_editor_files_in_place() {
+    let home = std::env::temp_dir().join(format!(
+        "herdr-editors-{}-{}",
+        std::process::id(),
+        std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
+    ));
+    std::fs::create_dir(&home).unwrap();
+    let mods = home.join("mods");
+    let record = home.join("installed.json");
+    let sync = |files: &[(&str, &[u8])]| {
+        assert!(
+            Bundle::Default
+                .sync(&mods, &record, files)
+                .unwrap()
+                .is_empty()
+        );
+    };
+    sync(&[("a/main.js", b"v1"), ("a/lib/old.js", b"old")]);
+    let dir = mods.join("a");
+    std::fs::create_dir(dir.join(".vscode")).unwrap();
+    let settings = dir.join(".vscode/settings.json");
+    let config = dir.join("jsconfig.json");
+    std::fs::write(&settings, r#"{"editor.tabSize": 7}"#).unwrap();
+    std::fs::write(&config, r#"{"exclude": ["mine"]}"#).unwrap();
+    let check_editor = || {
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            r#"{"editor.tabSize": 7}"#
+        );
+        assert_eq!(
+            std::fs::read_to_string(&config).unwrap(),
+            r#"{"exclude": ["mine"]}"#
+        );
+    };
+    sync(&[("a/main.js", b"v2")]);
+    assert_eq!(std::fs::read_to_string(dir.join("main.js")).unwrap(), "v2");
+    assert!(!dir.join("lib").exists());
+    check_editor();
+    sync(&[]);
+    assert!(!dir.join("main.js").exists());
+    check_editor();
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn upgrading_preserves_personal_dotfiles_in_stock_mods() {
     let home = std::env::temp_dir().join(format!("herdr-hidden-{}", std::process::id()));
     let mods = home.join("mods");
@@ -98,16 +143,18 @@ fn an_added_file_makes_a_shipped_mod_edited() {
         ("icons/x.svg".to_owned(), fingerprint(b"b")),
     ]
     .into();
-    assert!(Bundle::Default.matches(&dir, &files));
+    assert!(Bundle::Default.verified_copy(&dir, &files).is_some());
     std::fs::write(dir.join("gpui-kit.d.ts"), "generated").unwrap();
     std::fs::write(dir.join("jsconfig.json"), "generated").unwrap();
-    assert!(Bundle::Default.matches(&dir, &files));
+    assert!(Bundle::Default.verified_copy(&dir, &files).is_some());
     std::fs::write(dir.join(".DS_Store"), "finder").unwrap();
     std::fs::create_dir(dir.join(".vscode")).unwrap();
     std::fs::write(dir.join(".vscode/settings.json"), "{}").unwrap();
-    assert!(Bundle::Default.matches(&dir, &files));
+    let copy = Bundle::Default.verified_copy(&dir, &files).unwrap();
     std::fs::write(dir.join("mine.js"), "c").unwrap();
-    assert!(!Bundle::Default.matches(&dir, &files));
+    assert!(Bundle::Default.verified_copy(&dir, &files).is_none());
+    copy.remove().unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("mine.js")).unwrap(), "c");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
