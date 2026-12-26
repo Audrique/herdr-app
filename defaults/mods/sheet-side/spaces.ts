@@ -1,3 +1,4 @@
+import { listMachines, checkCore, coreIssue } from "./core-results.js";
 import { textOption } from "./host-options.js";
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
@@ -110,8 +111,8 @@ function tone(t: Theme, status: Status | null) {
 }
 
 export async function coreMachines() {
-  const result = await hc(["machine", "ls", "--json"]);
-  return result.code === 0 ? (JSON.parse(result.stdout).machines ?? []).filter((m: Machine) => !m.temporary) : null;
+  const machines = await listMachines(hc);
+  return machines.filter((m) => !m.temporary);
 }
 
 export class SpaceList {
@@ -348,14 +349,7 @@ export class SpaceList {
     cx.spawn(async (cx) => {
       try {
         const ask = async (args: Array<string>) => {
-          const r = await hc([...args, "--json"]);
-          if (r.code !== 0) {
-            let error: string | undefined;
-            try {
-              error = JSON.parse(r.stdout || r.stderr).error?.message;
-            } catch {}
-            throw new Error(error || r.stderr || r.stdout || "Couldn't connect.");
-          }
+          checkCore(await hc([...args, "--json"]));
         };
         if (!state.removed) {
           await ask(["machine", "rm", name]);
@@ -380,7 +374,7 @@ export class SpaceList {
         this.save("machines.folded", [...this.folded]);
         delete this.reconnecting[name];
       } catch (error) {
-        state.error = String((error as Error).message ?? error);
+        state.error = coreIssue(error).message;
         state.busy = false;
       }
       this.save("machines.reconnecting", this.reconnecting);

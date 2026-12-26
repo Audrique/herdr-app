@@ -16,11 +16,11 @@ export type SaveError = { title: string; body?: string };
 
 export interface Machine {
   name: string;
-  key: string;
+  key?: string;
   version?: string;
   state: string;
   why?: string;
-  via?: string;
+  via?: boolean;
   session?: string;
   target: string;
   host?: string;
@@ -46,7 +46,7 @@ export interface Member {
 
 export type HerdStatus =
   | (HerdDetails & { error?: never })
-  | (Partial<HerdDetails> & { error: Error & { kind: string } });
+  | (Partial<HerdDetails> & { error: { message: string; kind: string } });
 
 interface HerdDetails {
   joined?: boolean;

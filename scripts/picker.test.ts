@@ -1,3 +1,4 @@
+import { listMachines } from "../defaults/shared/core-results.ts";
 import { withOptions } from "./view-fixture";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
@@ -88,7 +89,7 @@ const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
   .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")
   .replaceAll(/^export /gm, "");
-const bindings = withOptions(values);
+const bindings = { ...withOptions(values), listMachines };
 const Picker = new Function(
   ...Object.keys(bindings),
   dialog +

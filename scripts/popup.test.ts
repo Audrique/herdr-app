@@ -384,6 +384,7 @@ test("tab review closes right-to-left, checks pane scope and escalates all tabs 
   const batch = sessions();
   const ids = ["a", "b", "c"];
   batch.selection = { kind: "tab", focused: "local", rows: ids, anchor: 0, cursor: 1 };
+  Object.assign(batch.selection, { project: null });
   batch.spaces = [
     { ...batch.spaces[0], active: true, tabs: ids.map((id, i) => ({ id, name: String(i + 1), panes: 1 })) },
   ];

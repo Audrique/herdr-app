@@ -6,7 +6,7 @@ import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.j
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { readCommand } from "./options.js";
-import { reviewSelection, validSelection } from "./review.js";
+import { reviewSelection, closeSelection } from "./review.js";
 import type { Selection, Review } from "./review.js";
 import { run, theme, notify } from "herdr";
 
@@ -28,8 +28,9 @@ export default class Confirm extends View {
   declare submitted?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const { selection, command } = blockOptions();
-    if (validSelection(selection)) {
+    const options = blockOptions();
+    const selection = closeSelection(options.selection);
+    if (selection) {
       this.selection = selection;
       this.count = selectedRows(selection).length;
       this.noun = selection.kind;
@@ -38,7 +39,7 @@ export default class Confirm extends View {
         this.scroll = ScrollHandle.new();
       }
     } else {
-      this.invalid = selection !== undefined || !readCommand(command);
+      this.invalid = options.selection !== undefined || !readCommand(options.command);
     }
     this.keys = new DialogKeys(cx, this.invalid || (this.selection && !this.review) ? "no" : "yes");
   }

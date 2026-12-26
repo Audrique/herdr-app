@@ -14,26 +14,41 @@ export type Review = {
   closesTab?: boolean;
 };
 
-export function validSelection(value: unknown): value is Selection {
-  if (!isObject(value) || !strings(value.rows)) {
-    return false;
+// QuickJS sends absent optional properties through the host as null. Read
+// only the identifiers needed to recheck this particular close scope.
+export function closeSelection(value: unknown): Selection | undefined {
+  if (!isObject(value)) {
+    return;
   }
-  const { kind, anchor, cursor, rows, skipped, focused, tab, project } = value;
-  return (
-    (kind === "session" || kind === "agent" || kind === "tab" || kind === "pane") &&
-    typeof anchor === "number" &&
-    Number.isSafeInteger(anchor) &&
-    anchor >= 0 &&
-    anchor < rows.length &&
-    typeof cursor === "number" &&
-    Number.isSafeInteger(cursor) &&
-    cursor >= 0 &&
-    cursor < rows.length &&
-    (skipped === undefined || strings(skipped)) &&
-    (focused === undefined || typeof focused === "string") &&
-    (tab === undefined || typeof tab === "string") &&
-    (project === undefined || typeof project === "string")
-  );
+  const { kind, anchor, cursor, rows, skipped, focused, tab } = value;
+  if (
+    (kind !== "session" && kind !== "agent" && kind !== "tab" && kind !== "pane") ||
+    !strings(rows) ||
+    typeof anchor !== "number" ||
+    !Number.isSafeInteger(anchor) ||
+    anchor < 0 ||
+    anchor >= rows.length ||
+    typeof cursor !== "number" ||
+    !Number.isSafeInteger(cursor) ||
+    cursor < 0 ||
+    cursor >= rows.length ||
+    (skipped !== undefined && skipped !== null && !strings(skipped))
+  ) {
+    return;
+  }
+  const scope = { anchor, cursor, rows, skipped: skipped ?? undefined };
+  if (kind === "session" || kind === "agent") {
+    return { ...scope, kind };
+  }
+  if (typeof focused !== "string") {
+    return;
+  }
+  if (kind === "tab") {
+    return { ...scope, kind, focused };
+  }
+  if (typeof tab === "string") {
+    return { ...scope, kind, focused, tab };
+  }
 }
 
 // Match kill_tree(include_placed=true). A child selected alongside a parent

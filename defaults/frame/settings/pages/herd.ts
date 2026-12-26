@@ -1,3 +1,4 @@
+import { checkCore, coreData, coreIssue, herdFailure, herdStatus, listMachines, unsupported } from "../core-results.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
 import type { Machine, Member, HerdStatus } from "../../../types/settings.js";
@@ -9,19 +10,8 @@ import { dialogBorder, dialogOutline } from "../dialog-keys.js";
 import { neighbor, listIndex, listMotion } from "../selection.js";
 import { hc, exec, run, machines, settings, shared, openOverlay, window } from "herdr";
 
-async function herdCommand(args: Array<string>): Promise<HerdStatus> {
-  const r = await hc(["--json", ...args]);
-  let value: HerdStatus | undefined;
-  try {
-    value = JSON.parse(r.stdout || r.stderr);
-  } catch {}
-  if (r.code === 0 && value) {
-    return value;
-  }
-  throw Object.assign(
-    new Error(value?.error?.message ?? (r.stderr || r.stdout || "Herdr core didn't answer.").trim()),
-    { kind: value?.error?.kind },
-  );
+async function herdCommand(args: Array<string>) {
+  checkCore(await hc(["--json", ...args]));
 }
 
 function accessLabel(member: Member) {
@@ -137,18 +127,10 @@ export const herdPage = {
 
   async readMachines() {
     const herd = herdEnabled()
-      ? herdCommand(["network", "status"]).catch((error) => ({ error }))
+      ? hc(["--json", "network", "status"]).then(coreData).then(herdStatus).catch(herdFailure)
       : Promise.resolve(null);
     try {
-      const r = await hc(["machine", "ls", "--json"]);
-      if (r.code !== 0) {
-        throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
-      }
-      const list = JSON.parse(r.stdout).machines;
-      if (!Array.isArray(list)) {
-        throw new Error("Couldn't read machines.");
-      }
-      this.machineList = list;
+      this.machineList = await listMachines(hc);
       this.machineError = null;
     } catch (error) {
       this.machineError = String(error);
@@ -184,7 +166,10 @@ export const herdPage = {
   },
 
   machineKey(key: string, cx: Context) {
-    const edit = this.machineEdit!;
+    const edit = this.machineEdit;
+    if (!edit) {
+      return;
+    }
     if (!key || this.keys.typing || this.machineBusy[edit.machine]) {
       return;
     }
@@ -210,7 +195,8 @@ export const herdPage = {
     if (this.machineBusy[machine]) {
       return;
     }
-    if (action === "rename" && (!name?.trim() || name.trim() === machine)) {
+    const nextName = name?.trim() ?? "";
+    if (action === "rename" && (!nextName || nextName === machine)) {
       return;
     }
     this.machineBusy[machine] = action;
@@ -220,19 +206,12 @@ export const herdPage = {
       try {
         const args = ["machine", action, machine];
         if (action === "rename") {
-          args.push(name!.trim());
+          args.push(nextName);
         }
-        const r = await hc(args);
-        let payload = null;
-        try {
-          payload = JSON.parse(r.stdout || r.stderr);
-        } catch {}
-        if (r.code !== 0) {
-          throw new Error(payload?.error?.message || (r.stderr || r.stdout || "It didn't work.").trim());
-        }
+        checkCore(await hc(args));
         this.machineNotice =
           action === "rename"
-            ? `Renamed ${machine} to ${name!.trim()}.`
+            ? `Renamed ${machine} to ${nextName}.`
             : `Removed ${machine}. Its terminals keep running there.`;
       } catch (error) {
         this.machineResults[machine] = { message: String(error), ok: false };
@@ -606,9 +585,9 @@ export const herdPage = {
     let cloud = false;
     let paused = false;
     if (status?.error) {
-      const unsupported = ["usage", "unknown_method", "method_not_found"].includes(status.error.kind);
-      title = unsupported ? "Update herdr-core" : "Herd status unavailable";
-      subtitle = unsupported ? "Install the latest herdr-core to use Your herd." : status.error.message;
+      const unavailable = unsupported(status.error.kind);
+      title = unavailable ? "Update herdr-core" : "Herd status unavailable";
+      subtitle = unavailable ? "Install the latest herdr-core to use Your herd." : status.error.message;
     } else if (status?.sync_state === "removed") {
       title = "Removed";
       subtitle = "This computer was removed from the herd and needs a new invite to rejoin.";
@@ -721,7 +700,7 @@ export const herdPage = {
           this.popPage(cx);
         }
       } catch (error) {
-        errors[key] = (error as Error).message;
+        errors[key] = coreIssue(error).message;
       } finally {
         this.herdBusy = false;
         cx.notify();
@@ -774,7 +753,7 @@ export const herdPage = {
                 el.child(
                   div()
                     .font_family(MONO)
-                    .child("· hc " + machine!.version),
+                    .child("· hc " + machine?.version),
                 ),
               ),
           ),
@@ -796,20 +775,21 @@ export const herdPage = {
   },
 
   deviceDetail(t: Theme, member: Member) {
-    const machines = (this.herd!.members ?? []).filter((m) => !m.blocked && m.inbound !== "nobody");
+    const { admin: isAdmin, members = [] } = this.herd ?? {};
+    const machines = members.filter((m) => !m.blocked && m.inbound !== "nobody");
     const all = member.outbound === "everyone";
     const limited = !all || Boolean(member.expires_at);
     const scope = new Set((member.outbound ?? "").split(","));
     const selected = (machine: Member) => all || scope.has(machine.name) || scope.has(machine.key);
-    const canChange = this.herd!.admin && !this.herdBusy;
-    const lastAdmin = member.admin && this.herd!.members!.filter((m) => m.admin && !m.expires_at).length <= 1;
+    const canChange = isAdmin && !this.herdBusy;
+    const lastAdmin = member.admin && members.filter((m) => m.admin && !m.expires_at).length <= 1;
     const key = member.fingerprint ?? member.key;
     const adminKey = "admin:" + member.key;
     const scopeKey = "scope:" + member.key;
     const expiryKey = "expiry:" + member.key;
     const access = (key: string, args: Array<string>, cx: Context) =>
       this.herdAction(["machine", "access", member.key, ...args], cx, key);
-    const error = (key: string) => this.herdErrors?.[key];
+    const error = (key: string) => this.herdErrors?.[key] ?? "";
     const admin = this.toggle(
       t,
       "st-device-admin",
@@ -837,11 +817,11 @@ export const herdPage = {
         div()
           .px(16)
           .py(8)
-          .child(this.notice(t, error(adminKey)!)),
+          .child(this.notice(t, error(adminKey))),
       );
     }
     if (machines.length) {
-      const editable = this.herd!.admin && !member.admin;
+      const editable = isAdmin && !member.admin;
       accessRows.push(
         v_flex()
           .gap(6)
@@ -909,12 +889,13 @@ export const herdPage = {
               ),
             ),
           )
-          .when(Boolean(error(scopeKey)), (el) => el.child(this.notice(t, error(scopeKey)!))),
+          .when(Boolean(error(scopeKey)), (el) => el.child(this.notice(t, error(scopeKey)))),
       );
     }
-    if (member.expires_at) {
-      const days = Math.max(0, Math.ceil((member.expires_at - Date.now() / 1000) / 86_400));
-      const expiry = this.herd!.admin
+    const expires = member.expires_at;
+    if (expires) {
+      const days = Math.max(0, Math.ceil((expires - Date.now() / 1000) / 86_400));
+      const expiry = isAdmin
         ? h_flex()
             .gap(6)
             .flex_wrap()
@@ -925,7 +906,7 @@ export const herdPage = {
                 "Extend +7d",
                 canChange
                   ? (_e, cx) => {
-                      const seconds = Math.max(0, Math.ceil(member.expires_at! - Date.now() / 1000)) + 604_800;
+                      const seconds = Math.max(0, Math.ceil(expires - Date.now() / 1000)) + 604_800;
                       access(expiryKey, ["--extend", seconds + "s"], cx);
                     }
                   : undefined,
@@ -948,7 +929,7 @@ export const herdPage = {
           div()
             .px(16)
             .py(8)
-            .child(this.notice(t, error(expiryKey)!)),
+            .child(this.notice(t, error(expiryKey))),
         );
       }
     }
@@ -974,7 +955,7 @@ export const herdPage = {
           ),
         ]),
       )
-      .when(this.herd!.admin, (el) =>
+      .when(isAdmin, (el) =>
         el.child(
           this.herdDanger(
             t,
@@ -1085,10 +1066,20 @@ export const herdPage = {
           el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")),
         )
         .when(Boolean(this.machineError), (el) =>
-          el.child(div().text_size(12).text_color(t.danger).child(this.machineError!)),
+          el.child(
+            div()
+              .text_size(12)
+              .text_color(t.danger)
+              .child(this.machineError ?? ""),
+          ),
         )
         .when(Boolean(this.machineNotice), (el) =>
-          el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice!)),
+          el.child(
+            div()
+              .text_size(12)
+              .text_color(t.ansi2)
+              .child(this.machineNotice ?? ""),
+          ),
         );
       return this.group(t, "Machines", needsFooter ? [...plainRows, plainFooter] : plainRows);
     }
@@ -1172,10 +1163,20 @@ export const herdPage = {
               el.child(div().text_size(12).text_color(t.muted).child("No other machines yet.")),
             )
             .when(Boolean(this.machineError), (el) =>
-              el.child(div().text_size(12).text_color(t.danger).child(this.machineError!)),
+              el.child(
+                div()
+                  .text_size(12)
+                  .text_color(t.danger)
+                  .child(this.machineError ?? ""),
+              ),
             )
             .when(Boolean(this.machineNotice), (el) =>
-              el.child(div().text_size(12).text_color(t.ansi2).child(this.machineNotice!)),
+              el.child(
+                div()
+                  .text_size(12)
+                  .text_color(t.ansi2)
+                  .child(this.machineNotice ?? ""),
+              ),
             ),
         ]
       : [];

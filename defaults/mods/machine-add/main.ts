@@ -1,3 +1,4 @@
+import { listMachines, checkCore, coreIssue } from "./core-results.js";
 import { blockOptions, textOption } from "./host-options.js";
 // Add a device to your herd or connect a machine over SSH.
 import type { Context, AsyncContext } from "gpui-kit";
@@ -159,13 +160,8 @@ export default class MachineAdd extends View {
   }
 
   async refresh() {
-    const r = await hc(["machine", "ls", "--json"]).catch(() => null);
-    try {
-      this.added =
-        r?.code === 0 ? (JSON.parse(r.stdout).machines ?? []).filter((m: Machine) => !m.temporary && !m.network) : [];
-    } catch {
-      this.added = [];
-    }
+    const machines = await listMachines(hc).catch(() => []);
+    this.added = machines.filter((m) => !m.temporary && !m.network);
     for (const target of this.pending) {
       if (!this.isAdded(target)) {
         continue;
@@ -194,17 +190,11 @@ export default class MachineAdd extends View {
     this.state[target] = "adding";
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await hc(["machine", "add", target, "--json"]).catch((error) => ({
-        code: 1,
-        stderr: String(error),
-        stdout: "",
-      }));
-      let why = null;
+      let why;
       try {
-        why =
-          r.code === 0 ? null : (JSON.parse(r.stdout || r.stderr).error ?? { message: (r.stderr || r.stdout).trim() });
-      } catch {
-        why = { message: (r.stderr || r.stdout || "it didn't answer").trim() };
+        checkCore(await hc(["machine", "add", target, "--json"]));
+      } catch (error) {
+        why = coreIssue(error);
       }
       if (!why) {
         delete this.state[target];
@@ -384,12 +374,13 @@ export default class MachineAdd extends View {
       }
     };
     this.dismissing = true;
-    if (!this.herd) {
+    const { herd } = this;
+    if (!herd) {
       finish();
       return;
     }
     cx.spawn(async () => {
-      await this.herd!.close();
+      await herd.close();
       finish();
     });
     cx.notify();
@@ -606,7 +597,7 @@ export default class MachineAdd extends View {
         el.child(div().px(35).pb(6).child(this.message(t, target))),
       )
       .when(Boolean(this.macs[target]), (el) => el.child(this.macCard(t, target)))
-      .when(machine?.keeps_running_after_logout === false, (el) => el.child(this.logoutCard(t, machine!)));
+      .children(machine?.keeps_running_after_logout === false ? [this.logoutCard(t, machine)] : []);
   }
 
   ssh(t: Theme, hosts: Array<Host>) {
@@ -780,7 +771,7 @@ export default class MachineAdd extends View {
       .when(!this.dismissing, (el) =>
         el
           .when(this.herdOn, (row) => row.child(this.tabs(t)))
-          .child(this.tab === "ssh" ? this.ssh(t, hosts) : this.herd!.render(t)),
+          .child(this.tab === "herd" && this.herd ? this.herd.render(t) : this.ssh(t, hosts)),
       );
     return this.keys.frame(body);
   }

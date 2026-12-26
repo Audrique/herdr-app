@@ -1,3 +1,19 @@
+import {
+  checkCore,
+  coreData,
+  coreIssue,
+  herdFailure,
+  herdStatus,
+  listMachines,
+  unsupported,
+} from "../defaults/shared/core-results.ts";
+import {
+  inviteMember,
+  inviteTicket,
+  loginApproval,
+  serverName,
+  sshTarget,
+} from "../defaults/mods/machine-add/invitations.ts";
 import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
@@ -49,7 +65,7 @@ function setup(result: any) {
       return { code: 0, stdout: JSON.stringify({ machines }) };
     },
   };
-  const bindings = withOptions(values);
+  const bindings = { ...withOptions(values), listMachines, coreIssue, checkCore };
   const MachineAdd = new Function(
     ...Object.keys(bindings),
     source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
@@ -314,10 +330,24 @@ function herdSetup(
       return { code: (data as any)?.error ? 1 : 0, stdout: JSON.stringify(data) };
     },
   };
+  const bindings = {
+    ...values,
+    checkCore,
+    coreData,
+    coreIssue,
+    herdFailure,
+    herdStatus,
+    unsupported,
+    inviteMember,
+    inviteTicket,
+    loginApproval,
+    serverName,
+    sshTarget,
+  };
   const HerdAdd = new Function(
-    ...Object.keys(values),
+    ...Object.keys(bindings),
     herdSource.replaceAll(/^import [^;]+;/gm, "").replace("export class HerdAdd", "return class HerdAdd"),
-  )(...Object.values(values));
+  )(...Object.values(bindings));
   const MachineAdd = new Function(
     "View",
     "textOption",

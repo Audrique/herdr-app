@@ -1,3 +1,4 @@
+import { coreData, herdStatus, coreIssue, unsupported } from "./core-results.js";
 import { blockOptions, textOption } from "./host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click, LayoutNode } from "../../frontend.js";
@@ -70,23 +71,14 @@ export default class SheetSide extends View {
           cx.spawn(async (cx) => {
             try {
               const result = await hc(["--json", "network", "status"]);
-              let status = null;
-              try {
-                status = JSON.parse(result.stdout || result.stderr);
-              } catch {}
-              if (result.code !== 0) {
-                const kind = status?.error?.kind;
-                if (!status || ["usage", "unknown_method", "method_not_found"].includes(kind)) {
-                  this.herdUnsupported = true;
-                }
-                return;
-              }
+              const status = herdStatus(coreData(result));
               this.unpaired = status.joined === false && status.sync_state !== "removed";
               if (status.joined) {
                 setShared("herd.discoveryDismissed", true);
               }
               cx.notify();
-            } catch {
+            } catch (error) {
+              this.herdUnsupported = unsupported(coreIssue(error).kind);
             } finally {
               this.loadingHerd = false;
             }

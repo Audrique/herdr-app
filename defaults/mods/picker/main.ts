@@ -1,3 +1,4 @@
+import { listMachines } from "./core-results.js";
 import { dismiss } from "./host-options.js";
 // Whistle opens the tab and space picker with `:`. Work that needs
 // attention comes first. Quiet spaces fold into Earlier. Type to filter,
@@ -6,7 +7,6 @@ import { dismiss } from "./host-options.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
-import type { Machine } from "../../types/settings.js";
 import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -77,14 +77,8 @@ export default class Picker extends View {
     this.machines = [];
 
     cx.spawn(async (cx) => {
-      try {
-        const r = await hc(["machine", "ls", "--json"]);
-        if (r.code === 0) {
-          this.machines = (JSON.parse(r.stdout).machines ?? [])
-            .filter((m: Machine) => m.state === "connected" && !m.temporary)
-            .map((m: Machine) => m.name);
-        }
-      } catch {}
+      const machines = await listMachines(hc).catch(() => []);
+      this.machines = machines.flatMap((m) => (m.state === "connected" && !m.temporary ? [m.name] : []));
       cx.notify();
     });
   }

@@ -1,3 +1,11 @@
+import {
+  checkCore,
+  coreData,
+  coreIssue,
+  herdStatus,
+  listMachines,
+  unsupported,
+} from "../defaults/shared/core-results.ts";
 import { frontend } from "./frontend";
 import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
@@ -88,6 +96,12 @@ function harness(
     "fieldOutline",
     "blockOptions",
     "textOption",
+    "coreData",
+    "herdStatus",
+    "unsupported",
+    "coreIssue",
+    "listMachines",
+    "checkCore",
     `${source}; return { SpaceList, SheetSide };`,
   )(
     class {},
@@ -135,6 +149,12 @@ function harness(
       },
     () => ({}),
     () => undefined,
+    coreData,
+    herdStatus,
+    unsupported,
+    coreIssue,
+    listMachines,
+    checkCore,
   );
   const cx = {
     timer: { every() {} },
