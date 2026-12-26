@@ -7,6 +7,7 @@ import {
   checkedQueue,
   commentsOf,
   confirmReview,
+  confirmComment,
   detail,
   filesOf,
   object,
@@ -158,8 +159,8 @@ export function github(exec: Execute, repo: string) {
     }
   }
   // REST also supplies native stack membership and merged state.
-  async function pull(number: number) {
-    if (!Number.isSafeInteger(number) || number < 1) {
+  async function pull(number: unknown) {
+    if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) {
       throw new Error("Invalid PR number.");
     }
     return detail(await pullApi(`pulls/${number}`), repo, number);
@@ -220,7 +221,7 @@ export function github(exec: Execute, repo: string) {
       const inline = commentsOf(await api(`pulls/${pr.number}/comments?per_page=100`));
       return threads(general, inline);
     },
-    async post(pr: Detail, draft: Draft) {
+    async post(pr: Detail, draft: Draft, recheck: () => void) {
       const { anchor, body } = draft;
       if (!body.trim()) {
         throw new Error("Empty comment.");
@@ -229,24 +230,27 @@ export function github(exec: Execute, repo: string) {
         validateAnchor(anchor, pr);
       }
       await verify(pr);
+      recheck();
       const args = ["--method", "POST", "-f", `body=${body}`];
       if (!anchor) {
-        return api(`issues/${pr.number}/comments`, ...args);
+        return confirmComment(await api(`issues/${pr.number}/comments`, ...args));
       }
-      return api(
-        `pulls/${pr.number}/comments`,
-        ...args,
-        "-f",
-        `commit_id=${anchor.head}`,
-        "-f",
-        `path=${anchor.path}`,
-        "-f",
-        `side=${anchor.side}`,
-        "-F",
-        `line=${anchor.line}`,
-        ...(anchor.startLine === undefined
-          ? []
-          : ["-F", `start_line=${anchor.startLine}`, "-f", `start_side=${anchor.side}`]),
+      confirmComment(
+        await api(
+          `pulls/${pr.number}/comments`,
+          ...args,
+          "-f",
+          `commit_id=${anchor.head}`,
+          "-f",
+          `path=${anchor.path}`,
+          "-f",
+          `side=${anchor.side}`,
+          "-F",
+          `line=${anchor.line}`,
+          ...(anchor.startLine === undefined
+            ? []
+            : ["-F", `start_line=${anchor.startLine}`, "-f", `start_side=${anchor.side}`]),
+        ),
       );
     },
     async postReview(pr: Detail, drafts: Array<Draft>, recheck: () => void) {

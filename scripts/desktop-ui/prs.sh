@@ -9,7 +9,7 @@ test_prs() {
   printf '#!%s\n' "$BASH" >"$root/bin/gh"
   cat >>"$root/bin/gh" <<'GH'
 set -eu
-pr='{"url":"https://github.com/example/project/pull/42","number":42,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
+pr='{"url":"https://github.com/example/project/pull/42","number":42,"isDraft":false,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
 echo "$4" >>"$HOME/requests"
 version=' -H X-GitHub-Api-Version: 2026-03-10'
 settings() {
@@ -48,7 +48,7 @@ case "$*" in
     number=${4##*/}
     base=abcdef0
     if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
-    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title,draft:false,state:"open",mergeable:true,mergeable_state:"clean",head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
+    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title,draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:"clean",head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
     exit ;;
   'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
     number=${4%/merge}; number=${number##*/}
@@ -175,7 +175,7 @@ case "$*" in
   'api --hostname github.com repos/example/project/pulls/42/files?per_page=100&page=1')
     echo '[{"filename":"src/parser.js","status":"modified","additions":5,"deletions":2,"patch":"@@ -1,6 +1,9 @@\n export function parse(input) {\n-  const tokens = tokenize(input);\n-  return tokens;\n+  const query = input.trim();\n+  if (!query) {\n+    return [];\n+  }\n+  return tokenize(query);\n }\n \n // Search helpers"},{"filename":"src/search/index.js","status":"modified","additions":6,"deletions":6,"patch":"@@ -1 +1 @@\n-parse(raw);\n+parse(input);\n@@ -21 +21 @@\n-search(raw);\n+search(input);"},{"filename":"tests/parser.test.js","status":"added","additions":21,"deletions":0,"patch":"@@ -0,0 +1 @@\n+testEmptyQuery();"}]' ;;
   'api --hostname github.com repos/example/project/pulls/42/comments --method POST -f body=reviewnotehjklx -f commit_id=1234567 -f path=src/parser.js -f side=RIGHT -F line=5')
-    echo '{}' ; echo post >>"$HOME/posts" ;;
+    echo '{"id":12}'; echo post >>"$HOME/posts" ;;
   *) echo "$*" >>"$TMPDIR/unexpected-helper"; exit 97 ;;
 esac
 GH
@@ -1017,7 +1017,7 @@ PY
   await outlined rollout-list 108 225 200 905 1280 58
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
-  await outlined rollout-preview 140 320 200 905 1280 90
+  await outlined rollout-preview 110 320 200 905 1280 148
   # The panel may still publish its cursor if a render runs out of time.
   # Check the selection in the actual frame at both ends of a full page.
   key ctrl+d
@@ -1037,12 +1037,12 @@ PY
   key j
   await outlined rollout-heading 108 163 200 905 1280 25
   key j
-  await outlined rollout-first 140 320 200 905 1280 90
+  await outlined rollout-first 110 320 200 905 1280 148
   key Escape
   await outlined rollout-back 110 230 200 905 1280 45
   click 1050 168
   await opened_preview
-  await outlined rollout-click 110 320 200 905 1280 90
+  await outlined rollout-click 110 320 200 905 1280 148
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
   # Two independent changes to the same base. The fake server advances it

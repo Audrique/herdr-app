@@ -7,7 +7,7 @@ export interface Pull {
   isDraft: boolean;
   headRefName: string;
   baseRefName: string;
-  headRepository?: { nameWithOwner?: string };
+  headRepository?: { nameWithOwner?: string } | null;
   url: string;
 }
 

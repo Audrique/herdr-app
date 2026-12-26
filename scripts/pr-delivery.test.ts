@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
-import { frontend } from "./frontend";
-
-const source = frontend("mods/prs/delivery.ts")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replaceAll(/^export /gm, "");
+import { ok, rejects } from "node:assert/strict";
+import type { Status, exec } from "herdr";
+import { recipient as selectRecipient, sendNotes as deliver } from "../defaults/mods/prs/delivery.ts";
 function agent(terminal: string, right: number, top = 0) {
   return {
     terminal,
     pane: "pane-" + terminal,
     tab: "tab",
-    status: "idle",
+    status: "idle" as Status,
+    name: null,
     app: "pi",
     program: { agent: true, name: "Pi" },
     viewport: { left: 0, right, top, bottom: top + 50 },
@@ -30,35 +29,31 @@ function fixture() {
     { ...agent("t3", 800), tab: "another" },
     { ...agent("t4", 800), viewport: undefined },
     { ...agent("remote/t5", 800) },
-    { ...agent("t6", 800), program: { agent: false } },
+    { ...agent("t6", 800), program: { agent: false, name: "shell" } },
     { ...agent("t7", 800), status: null },
   ];
-  const { recipient, sendNotes } = new Function(
-    "focused",
-    "panes",
-    "spaces",
-    source + "\nreturn {recipient,sendNotes}",
-  )(
-    () => focus,
-    () => panes,
-    () => [space],
-  );
+  const host = { focused: () => focus, panes: () => panes, spaces: () => [space] };
+  const recipient = () => selectRecipient(host);
+  const sendNotes = (target: ReturnType<typeof recipient>, message: string, run: typeof exec) => {
+    ok(target);
+    return deliver(target, message, run, host);
+  };
   const run = async (...args: Array<unknown>) => {
     calls.push(args);
-    return { code: 0 };
+    return { code: 0, stdout: "", stderr: "" };
   };
   return { recipient, sendNotes, run, calls, space, focus, panes, left, right };
 }
 
 test("the rightmost visible agent wins independently of tree order and hidden or remote terminals", () => {
   const { recipient, space, focus, panes, left, right } = fixture();
-  expect(recipient().address).toBe("t1b");
+  expect(recipient()?.address).toBe("t1b");
   left.viewport.right = right.viewport.right;
   left.viewport.top = 10;
   panes.reverse();
-  expect(recipient().address).toBe("t1b");
+  expect(recipient()?.address).toBe("t1b");
   left.focused = true;
-  expect(recipient().address).toBe("t2");
+  expect(recipient()?.address).toBe("t2");
   space.machine = "remote";
   expect(recipient()).toBeNull();
   space.machine = null;
@@ -79,7 +74,7 @@ test("reordered, replaced or busy targets cannot redirect a confirmed handoff", 
     const { recipient, sendNotes, right, run, calls } = fixture();
     const target = recipient();
     Object.assign(right, change);
-    await expect(sendNotes(target, "notes", run)).rejects.toThrow();
+    await rejects(sendNotes(target, "notes", run));
     expect(calls).toHaveLength(0);
   }
 });
@@ -90,7 +85,8 @@ test("one literal prompt goes to Core with a live idle guard and no shell interp
   right.status = "done";
   await sendNotes(recipient(), task, run);
   expect(calls).toEqual([["hc", ["send", "--if", "idle", "t1b", task], { timeout: 90_000 }]]);
-  await expect(sendNotes(recipient(), task, async () => ({ code: 1, stderr: "agent busy" }))).rejects.toThrow(
-    "agent busy",
+  await rejects(
+    sendNotes(recipient(), task, async () => ({ code: 1, stdout: "", stderr: "agent busy" })),
+    /agent busy/,
   );
 });

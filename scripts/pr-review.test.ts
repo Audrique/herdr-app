@@ -1,3 +1,4 @@
+import { ok, rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { github } from "../defaults/mods/prs/github.ts";
 import { patchRows } from "../defaults/mods/prs/diff.ts";
@@ -6,6 +7,13 @@ import { visualLines } from "../defaults/shared/visual-lines.ts";
 
 const pr = {
   number: 7,
+  headRefName: "topic",
+  baseRefName: "main",
+  isDraft: false,
+  state: "OPEN",
+  additions: 3,
+  deletions: 2,
+  changedFiles: 1,
   url: "https://github.com/acme/app/pull/7",
   headRefOid: "12345678",
   baseRefOid: "abcdef01",
@@ -13,6 +21,9 @@ const pr = {
   body: "remote body",
 };
 const file = {
+  status: "modified",
+  additions: 3,
+  deletions: 2,
   filename: "@a [$x] {owner}.ts",
   patch: "@@ -8,4 +10,5 @@\n before\n-one\n-two\n+safe\n+new\n+code\n after\n@@ -13 +16 @@\n end",
 };
@@ -24,9 +35,11 @@ function service(live = pr, published = { id: "R", state: "COMMENTED" }) {
   const calls: Array<Array<string>> = [];
   const api = github(async (cmd: string, args: Array<string>) => {
     calls.push([cmd, ...args]);
-    const result = args[5]?.startsWith("query=query HerdrPull(")
-      ? { data: { repository: { pullRequest: { id: "PR_7", ...live } } } }
-      : { data: { addPullRequestReview: { pullRequestReview: published } } };
+    const result = args.includes("POST")
+      ? { id: 24 }
+      : args[5]?.startsWith("query=query HerdrPull(")
+        ? { data: { repository: { pullRequest: { id: "PR_7", ...live } } } }
+        : { data: { addPullRequestReview: { pullRequestReview: published } } };
     return { code: 0, stdout: JSON.stringify(result), stderr: "" };
   }, "acme/app");
   return { api, calls };
@@ -36,6 +49,7 @@ test("visual selections preserve old/new coordinates across context and thread c
   const { from, to } = visualLines(3, 1);
   expect(rangeAnchor(rows, from, to)).toMatchObject({ startLine: 8, line: 10, side: "LEFT" });
   expect(rangeAnchor(rows, 4, 7)).toMatchObject({ startLine: 11, line: 14, side: "RIGHT" });
+  ok(rows[1].anchor);
   expect(rangeAnchor(rows, 1, 1)).toEqual(rows[1].anchor);
   const expanded = [...rows.slice(0, 5), { threads: [[]] }, ...rows.slice(5)];
   expect(rangeAnchor(expanded, 4, 7)).toEqual(second.anchor);
@@ -84,7 +98,7 @@ test("one COMMENT review submits general and inline notes with raw variables in 
 
 test("single range posting uses explicit REST start coordinates", async () => {
   const { api, calls } = service();
-  await api.post(pr, draft);
+  await api.post(pr, draft, () => {});
   expect(calls[1].slice(-6)).toEqual(["-F", "line=10", "-F", "start_line=8", "-f", "start_side=LEFT"]);
 });
 
@@ -94,31 +108,40 @@ test("batch stops on stale PR, malformed range, changed drafts or missing acknow
     { ...pr, baseRefOid: "changed" },
   ]) {
     const { api, calls } = service(live);
-    await expect(api.postReview(pr, [draft], () => {})).rejects.toThrow("diff changed");
+    await rejects(
+      api.postReview(pr, [draft], () => {}),
+      /diff changed/,
+    );
     expect(calls).toHaveLength(1);
   }
   for (const edit of [{ startLine: 10 }, { side: "RIGHT)" }, { line: "@file" }, { head: "changed" }]) {
     const { api, calls } = service();
-    const bad = { ...draft, anchor: { ...draft.anchor, ...edit } };
-    await expect(api.postReview(pr, [bad], () => {})).rejects.toThrow();
-    await expect(api.post(pr, bad)).rejects.toThrow();
+    const bad = { ...draft, anchor: { ...draft.anchor } };
+    Object.assign(bad.anchor, edit);
+    await rejects(api.postReview(pr, [bad], () => {}));
+    await rejects(api.post(pr, bad, () => {}));
     expect(calls).toHaveLength(0);
   }
   const { api, calls } = service();
-  await expect(
+  await rejects(
     api.postReview(pr, [general], () => {
       throw new Error("changed");
     }),
-  ).rejects.toThrow("changed");
+    /changed/,
+  );
   expect(calls).toHaveLength(1);
-  await expect(service(pr, { id: "R", state: "PENDING" }).api.postReview(pr, [draft], () => {})).rejects.toThrow(
-    "confirm",
+  await rejects(
+    service(pr, { id: "R", state: "PENDING" }).api.postReview(pr, [draft], () => {}),
+    /confirm/,
   );
 });
 
 test("batch checkout and cleanup protect newly edited drafts, including changed coordinates", () => {
   const data = new Map<string, string>();
-  const db = { getItem: (key: string) => data.get(key), setItem: (key: string, value: string) => data.set(key, value) };
+  const db = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+  };
   const review = new Review(db, "space", "acme/app");
   for (const d of [draft, general, second]) {
     review.save(7, d);

@@ -2,6 +2,7 @@ import type { Activity, Comment, Detail, FileChange } from "../../types/pulls.js
 import type { github } from "./github.js";
 
 type Client = ReturnType<typeof github>;
+export type PageReads = Pick<Client, "pull" | "files" | "activity" | "conversation">;
 type Current = () => boolean;
 type Snapshot = Awaited<ReturnType<Client["pull"]>>;
 
@@ -100,9 +101,8 @@ export class ReviewCache {
 
   // This adapter is used exclusively for Overview and Changes reads.
   // Publishing, linking and all mutation preflights use the raw client.
-  forPage(api: Client, current: Current): Client {
+  forPage(api: PageReads, current: Current): PageReads {
     return {
-      ...api,
       pull: (number) => this.details.read(String(number), current, () => api.pull(number)),
       activity: (pr) => this.checks.read(snapshot(pr), current, () => api.activity(pr)),
       conversation: (pr) => this.threads.read(snapshot(pr), current, () => api.conversation(pr)),

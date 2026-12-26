@@ -10,7 +10,25 @@ import { ListSelection } from "./selection.js";
 import { fileBatches } from "./file-browser.js";
 import { visualLines, selectedRows } from "./visual-lines.js";
 
-export type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
+export function publicationKeys(page: PageOf<"confirm" | "deliver" | "batch" | "confirm-action">, repo: string) {
+  if (page.kind === "confirm") {
+    return [page.draft.id];
+  }
+  if (page.kind === "deliver") {
+    return page.drafts.map((draft) => draft.id);
+  }
+  const pulls = page.kind === "batch" ? (page.plan?.pulls ?? []) : page.operation.layers;
+  const options =
+    page.kind === "batch" ? page.plan?.options : page.operation.kind === "merge" ? page.operation.options : undefined;
+  const keys = pulls.map((pr) => `pull:${repo.toLowerCase()}:${pr.number}`);
+  if (options) {
+    keys.push(`settings:${options.policy.id}`);
+  }
+  return keys;
+}
+
+export const rowId = (item: PullRow) => item.id ?? (item.heading ? `heading:${item.heading}` : `text:${item.text}`);
+export type Agent = Pick<Awaited<ReturnType<typeof knownAgents>>[number], "name" | "key" | "run">;
 
 interface PageState {
   title?: string;
@@ -40,7 +58,7 @@ export type NewPage = PageState &
   (
     | { kind: "ready" }
     | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Array<Detail> } }
-    | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done?: number; result?: string }
+    | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done: number; result?: string }
     | { kind: "link"; parent: PageOf<"list"> }
     | { kind: "detail"; activity?: Activity | null }
     | { kind: "stack"; member: number; key: string; current?: number }
@@ -148,6 +166,6 @@ export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-
   const row = page.onBack ? "back" : selected?.threads ? "thread" : !selected?.anchor ? "heading" : undefined;
   // The host serializes explicit undefined values as null. Omit absent
   // fields so the next render can compare the saved state directly.
-  const view={ page: "diff", lines, hunks: page.hunks.length > 1 };
+  const view = { page: "diff", lines, hunks: page.hunks.length > 1 };
   return row ? { ...view, row } : view;
 }

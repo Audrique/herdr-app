@@ -1,5 +1,6 @@
+import { isObject, isArray, parseJson } from "./json.js";
 import type { Storage } from "gpui-kit";
-import type { SpaceInfo, PaneInfo, terminals as readTerminals } from "herdr";
+import type { PaneInfo } from "herdr";
 import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack, PullRow } from "../../types/pulls.js";
 
 type Confirmed = Detail & { stack: GitHubStack };
@@ -9,13 +10,18 @@ import { urlFor } from "./checkout.js";
 // A Desktop session is the machine-qualified space, not a tab, cwd, or
 // saved project. A helper belongs to the nearest placed ancestor only.
 export function reported(
-  space: SpaceInfo,
-  panes: Array<PaneInfo>,
-  terminals: ReturnType<typeof readTerminals>,
+  space: { tabs: Array<{ id: string }> },
+  panes: Array<Pick<PaneInfo, "terminal" | "tab">>,
+  terminals: Array<{ address: string; parent?: string | null; labels?: Record<string, string | undefined> | null }>,
   repo: string,
 ) {
   const tabs = new Set(space.tabs.map((t) => t.id));
-  const placed = new Map(panes.filter((p) => p.terminal).map((p) => [p.terminal, tabs.has(p.tab)]));
+  const placed = new Map<string, boolean>();
+  for (const pane of panes) {
+    if (pane.terminal) {
+      placed.set(pane.terminal, tabs.has(pane.tab));
+    }
+  }
   const byId = new Map(terminals.map((t) => [t.address, t]));
   const numbers = new Set<number>();
   for (const terminal of terminals) {
@@ -34,7 +40,7 @@ export function reported(
         seen.add(address);
         address = byId.get(address)?.parent;
       }
-      if (placed.get(address!)) {
+      if (address && placed.get(address)) {
         numbers.add(number);
       }
     }
@@ -62,6 +68,10 @@ export function neighbors(pr: Detail, pulls: Array<Detail>, repo: string) {
 
 // A stack only annotates the PRs already visible to this session. Keep
 // GitHub's positions even when some layers aren't linked or loaded here.
+function hasStack(pr: Detail): pr is Confirmed {
+  return pr.stack !== null && pr.stack !== undefined;
+}
+
 export function sessionStacks(pulls: Array<Detail>, repo: string) {
   const result = new Map<number, Stack>(),
     confirmed = new Map<number, Array<Confirmed>>(),
@@ -105,7 +115,7 @@ export function sessionStacks(pulls: Array<Detail>, repo: string) {
   for (const pr of pulls) {
     // GitHub retains merged layers even after their head branch goes away.
     // Only inferred relationships require two open, same-origin PRs.
-    if (pr.stack != null) {
+    if (hasStack(pr)) {
       if (pr.state === "OPEN" && sameRepo(pr, repo) && pr.headRefName) {
         nativeHeads.set(pr.headRefName, nativeHeads.has(pr.headRefName) ? null : pr);
       }
@@ -113,10 +123,12 @@ export function sessionStacks(pulls: Array<Detail>, repo: string) {
       if (!Number.isSafeInteger(number) || number < 1) {
         continue;
       }
-      if (!confirmed.has(number)) {
-        confirmed.set(number, []);
+      const group = confirmed.get(number);
+      if (group) {
+        group.push(pr);
+      } else {
+        confirmed.set(number, [pr]);
       }
-      confirmed.get(number)!.push(pr as Confirmed);
       continue;
     }
     if (pr.state !== "OPEN" || !sameRepo(pr, repo) || !pr.headRefName || !pr.baseRefName) {
@@ -217,19 +229,63 @@ export function checkoutPulls(branch: string | null, pulls: Array<Detail>, repo:
   return stack.layers.slice(stack.layers.findIndex((layer) => layer.pr === current)).map((layer) => layer.pr.number);
 }
 
-export class Review {
-  declare store: Storage;
-  declare repo: string;
-  declare key: string;
+function savedDraft(value: unknown): value is Draft {
+  if (!isObject(value) || typeof value.id !== "string" || typeof value.body !== "string") {
+    return false;
+  }
+  const { anchor } = value;
+  return (
+    anchor === null ||
+    anchor === undefined ||
+    (isObject(anchor) &&
+      typeof anchor.head === "string" &&
+      typeof anchor.base === "string" &&
+      typeof anchor.path === "string" &&
+      (anchor.side === "LEFT" || anchor.side === "RIGHT") &&
+      Number.isSafeInteger(anchor.line) &&
+      (anchor.startLine === undefined || Number.isSafeInteger(anchor.startLine)))
+  );
+}
 
-  constructor(store: Storage, space: string, repo: string) {
+// Never replace an unreadable draft store with an empty set on the next save.
+function savedReviews(value: unknown): value is Record<number, Tracking> {
+  return (
+    isObject(value) &&
+    Object.entries(value).every(([key, item]) => {
+      if (!/^[1-9]\d*$/.test(key) || !Number.isSafeInteger(Number(key)) || !isObject(item)) {
+        return false;
+      }
+      const { reason, drafts } = item;
+      return (
+        (reason === undefined ||
+          reason === "Checkout" ||
+          reason === "Pinned" ||
+          reason === "Reported" ||
+          reason === "Branch" ||
+          reason === "Hidden") &&
+        (drafts === undefined || (isArray(drafts) && drafts.every(savedDraft)))
+      );
+    })
+  );
+}
+
+export class Review {
+  readonly store: Pick<Storage, "getItem" | "setItem">;
+  readonly repo: string;
+  readonly key: string;
+
+  constructor(store: Pick<Storage, "getItem" | "setItem">, space: string, repo: string) {
     this.store = store;
     this.repo = repo;
     this.key = JSON.stringify([space, repo.toLowerCase()]);
   }
 
   read(): Record<number, Tracking> {
-    return JSON.parse(this.store.getItem(this.key) ?? "{}");
+    const data = parseJson(this.store.getItem(this.key) ?? "{}");
+    if (!savedReviews(data)) {
+      throw new Error("Cannot read saved PR notes. Local data was left untouched.");
+    }
+    return data;
   }
 
   update(number: number, change: (item: Tracking) => void) {
@@ -243,7 +299,6 @@ export class Review {
     this.store.setItem(this.key, JSON.stringify(data));
   }
 
-  // Preserve the installed store, including old Branch entries and drafts.
   associate(reports: Iterable<number>, reason: "Reported" | "Checkout" = "Reported") {
     const data = this.read();
     let changed = false;
@@ -265,7 +320,7 @@ export class Review {
     return Object.entries(this.read()).flatMap(([key, item]) => {
       const number = Number(key);
       const reason = trackedBy(item);
-      if (!reason || !Number.isSafeInteger(number) || number < 1 || String(number) !== key) {
+      if (!reason) {
         return [];
       }
       return [{ number, pr: byNumber.get(number), reason, count: item.drafts?.length ?? 0 }];
@@ -300,6 +355,12 @@ export class Review {
     });
   }
 
+  checkDraft(number: number, reviewed: Draft) {
+    if (!this.drafts(number).some((draft) => sameDraft(draft, reviewed))) {
+      throw new Error("Local comment changed. Review it again.");
+    }
+  }
+
   checkNotes(number: number, reviewed: Array<Draft>) {
     const current = this.drafts(number).filter((draft) => draft.body.trim());
     if (current.length !== reviewed.length || reviewed.some((d, i) => !sameDraft(d, current[i]))) {
@@ -320,18 +381,17 @@ export function rangeAnchor(rows: Array<PullRow>, from: number, to: number): Anc
   if (!first || selected.some((r) => !r.anchor || r.anchor.path !== first.path)) {
     throw new Error("Select code in one hunk.");
   }
-  const left = selected.some((r) => r.newLine == null);
+  const left = selected.some((r) => typeof r.newLine !== "number");
   const lines = selected.map((r) => (left ? r.oldLine : r.newLine));
   const start = lines[0];
-  if (start == null || lines.some((line, i) => line !== start + i)) {
+  if (typeof start !== "number" || lines.some((line, i) => line !== start + i)) {
     throw new Error("Select one side of the change.");
   }
-  return {
-    ...first,
-    side: left ? "LEFT" : "RIGHT",
-    line: lines.at(-1)!,
-    ...(lines.length > 1 ? { startLine: start } : {}),
-  };
+  const anchor: Anchor = { ...first, side: left ? "LEFT" : "RIGHT", line: start + lines.length - 1 };
+  if (lines.length > 1) {
+    anchor.startLine = start;
+  }
+  return anchor;
 }
 
 export function trackedBy(item: Tracking | undefined) {

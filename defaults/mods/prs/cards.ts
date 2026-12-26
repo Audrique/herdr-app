@@ -21,8 +21,8 @@ function stats(item: { additions: number; deletions: number }, t: Theme) {
 
 function summary(line: Element, item: PullRow, t: Theme, grouped = false, bounded = false) {
   const { pr, number, tag, count } = item;
-  if (item.compact) {
-    return line.tooltip(pr!.title).child(div().truncate().font_semibold().child(pr!.title));
+  if (item.compact && pr) {
+    return line.tooltip(pr.title).child(div().truncate().font_semibold().child(pr.title));
   }
   const readiness = pr && mergeStatus(pr, item.activity);
   const state = readiness?.label ?? "View";
@@ -95,9 +95,18 @@ function summary(line: Element, item: PullRow, t: Theme, grouped = false, bounde
     );
 }
 
-function banner(line: Element, item: PullRow, t: Theme) {
-  const suggested = !item.banner!.number;
-  const color = suggested || item.banner!.proposed ? t.accent : t.ansi5;
+function banner(
+  line: Element,
+  {
+    banner,
+    title,
+    tag,
+    subtitle,
+  }: { banner: NonNullable<PullRow["banner"]>; title: string; tag: string; subtitle: string },
+  t: Theme,
+) {
+  const suggested = !banner.number;
+  const color = suggested || banner.proposed ? t.accent : t.ansi5;
   return line
     .py(10)
     .border_1()
@@ -122,15 +131,10 @@ function banner(line: Element, item: PullRow, t: Theme) {
             .flex_1()
             .min_w(0)
             .gap(2)
-            .child(div().truncate().font_semibold().text_color(color).child(item.title!))
-            .child(
-              caption(
-                suggested ? `Base branch · ${item.subtitle}` : `Stack #${item.banner!.number} · ${item.subtitle}`,
-                t.muted,
-              ),
-            ),
+            .child(div().truncate().font_semibold().text_color(color).child(title))
+            .child(caption(suggested ? `Base branch · ${subtitle}` : `Stack #${banner.number} · ${subtitle}`, t.muted)),
         )
-        .child(caption(item.tag!, color).flex_none().font_medium())
+        .child(caption(tag, color).flex_none().font_medium())
         .child(icon("chevron-right", color)),
     );
 }
@@ -172,7 +176,7 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
     v_flex().min_w(0).flex_1().px(10).rounded(7),
     {
       ...item,
-      number: item.pr!.number,
+      number: item.pr?.number ?? item.number,
       tag: item.proposed ? (current ? "Viewing · New" : "Proposed") : current ? "Viewing" : (item.tag ?? ""),
     },
     t,
@@ -186,7 +190,8 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
 }
 
 export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false) {
-  if (item.id?.startsWith("method:")) {
+  const { file, heading, title, subtitle, tag, text, banner: stack, status } = item;
+  if (item.id?.startsWith("method:") && title && subtitle) {
     return line
       .border_1()
       .border_color(t.border)
@@ -197,13 +202,13 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
           .gap(7)
           .items_center()
           .child(icon(item.id === "method:queue" ? "clock" : "git-branch", t.ansi2))
-          .child(div().flex_1().min_w(0).font_semibold().whitespace_normal().child(item.title!))
+          .child(div().flex_1().min_w(0).font_semibold().whitespace_normal().child(title))
           .child(icon("chevron-right", t.dim)),
       )
-      .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(item.subtitle!));
+      .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(subtitle));
   }
-  if (item.banner) {
-    return banner(line, item, t);
+  if (stack && title && tag && subtitle) {
+    return banner(line, { banner: stack, title, tag, subtitle }, t);
   }
   if (item.position || item.trunk) {
     return layer(line, item, t, bounded);
@@ -211,13 +216,13 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.pr || item.number) {
     return summary(line, item, t, false, bounded);
   }
-  if (item.code) {
+  if (item.code && item.mono) {
     const tint = item.code[0] === "-" ? t.ansi1 : item.code[0] === "+" ? t.ansi2 : t.accent;
     return line
       .bg(`${tint}18`)
       .border_l(3)
       .border_color(tint)
-      .font_family(item.mono!)
+      .font_family(item.mono)
       .text_size(12)
       .whitespace_normal()
       .child(item.code);
@@ -249,9 +254,15 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
               .child(item.author.slice(0, 1).toUpperCase()),
           )
           .child(div().flex_1().min_w(0).font_medium().truncate().child(`@${item.author}`))
-          .child(caption(item.tag!, item.tag === "approved" ? t.ansi2 : t.muted)),
+          .when(!!tag, (el) => el.child(caption(tag ?? "", tag === "approved" ? t.ansi2 : t.muted))),
       )
-      .when(!!item.text, (el) => el.child(div().whitespace_normal().child(item.text!)));
+      .when(!!text, (el) =>
+        el.child(
+          div()
+            .whitespace_normal()
+            .child(text ?? ""),
+        ),
+      );
   }
   if (item.text !== undefined) {
     return line
@@ -259,8 +270,8 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       .text_color(item.id?.startsWith("body:") ? t.foreground : t.muted)
       .child(item.text);
   }
-  const title = (item.heading ?? item.title)!;
-  const color = { Passed: t.ansi2, Failed: t.ansi1, Pending: t.ansi3, Skipped: t.muted }[item.status!];
+  const label = heading ?? title ?? "";
+  const color = status ? { Passed: t.ansi2, Failed: t.ansi1, Pending: t.ansi3, Skipped: t.muted }[status] : t.accent;
   const glyph =
     item.collapsed !== undefined
       ? item.collapsed
@@ -276,8 +287,8 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
                 "Write a comment": "square-pen",
                 Comments: "layers",
               } as Record<string, string | undefined>
-            )[item.title!];
-  const tag = item.status ?? item.tag;
+            )[label];
+  const badge = status ?? tag;
   if (item.heading) {
     line.pt(10).pb(3).text_size(13).font_semibold();
   }
@@ -287,23 +298,28 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.file?.patch) {
     line.border_1().border_color(t.border);
   }
-  line.tooltip(item.subtitle ? `${title} · ${item.subtitle}` : title).child(
-    h_flex()
-      .gap(7)
-      .items_center()
-      .when(!!glyph, (el) => el.child(icon(glyph!, color ?? t.accent)))
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .when(!!item.file, (el) => el.text_ellipsis_middle())
-          .child(title),
-      )
-      .when(!!item.file, (el) => el.child(stats(item.file!, t)))
-      .when(!!tag, (el) => el.child(caption(tag!, color ?? t.accent).flex_none()))
-      .when(!!item.action && !item.file && !item.heading, (el) => el.child(icon("chevron-right", t.dim))),
+  const body = h_flex().gap(7).items_center();
+  if (glyph) {
+    body.child(icon(glyph, color));
+  }
+  body.child(
+    div()
+      .flex_1()
+      .min_w(0)
+      .truncate()
+      .when(!!item.file, (el) => el.text_ellipsis_middle())
+      .child(label),
   );
+  if (file) {
+    body.child(stats(file, t));
+  }
+  if (badge) {
+    body.child(caption(badge, color).flex_none());
+  }
+  if (item.action && !file && !heading) {
+    body.child(icon("chevron-right", t.dim));
+  }
+  line.tooltip(subtitle ? `${label} · ${subtitle}` : label).child(body);
   if (item.subtitle) {
     line.child(caption(item.subtitle, t.muted));
   }

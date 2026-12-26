@@ -271,6 +271,12 @@ export function checkedQueue(data: Json, repo: string) {
   return values.mergeQueue !== null;
 }
 
+export function confirmComment(response: Json) {
+  if (!isObject(response) || !positive(response.id)) {
+    throw new Error("Cannot verify that GitHub published the comment.");
+  }
+}
+
 export function confirmReview(data: Json) {
   const result = object(data);
   const review = isObject(result.data) ? result.data.addPullRequestReview : undefined;
