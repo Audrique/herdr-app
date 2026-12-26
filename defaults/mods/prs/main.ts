@@ -1,166 +1,76 @@
-import { visibleMod } from "./shared/desktop/visibility.js";
+import type { Anchor, Detail, Draft, FileChange, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./cache.js";
-import type { Review } from "./review/drafts.js";
-import { urlFor } from "./shared/projects/checkout.js";
-import type { Context, AsyncContext, Color } from "gpui-kit";
-import type { Theme, Shared } from "../../frontend.js";
-import type { Detail, FileChange, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
+import { activeVisit, deliveryHost } from "./checkout.js";
+import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
+import { mergeMethods, planBatch, publishAction, publishBatch } from "./github/mutations.js";
+import type { PageUpdate, Request } from "./pages/controls.js";
+import { row } from "./pages/controls.js";
+import { cardStep } from "./pages/measurements.js";
+import { batchRows } from "./pages/merge/batch.js";
+import { confirmationRows } from "./pages/merge/confirmation.js";
+import { mergeRows } from "./pages/merge/options.js";
 import type { Agent, NewPage, Page, PageOf } from "./pages/navigation.js";
-import { backLabel, preparePage, previousPage, viewContext, rowId, publicationKeys } from "./pages/navigation.js";
-
-import type { Visit } from "./session.js";
-type Action = (cx: Context) => void;
-type Navigation = Shared["whistle"]["navigation"];
-const FILE_HEIGHT = 24;
-type PageUpdate = Promise<void | Partial<NewPage>>;
-type Request = (api: ReturnType<typeof github>, task: AsyncContext) => PageUpdate;
-
-import { View, div, list as measuredList, svg } from "gpui-kit";
-import {
-  h_flex,
-  v_flex,
-  Input,
-  InputState,
-  ScrollHandle,
-  Scrollbar,
-  Textarea,
-  TextareaState,
-  VirtualListScrollHandle,
-  v_virtual_list,
-} from "gpui-base";
-import {
-  checking,
-  exec,
-  focused,
-  knownAgents,
-  layout,
-  panes,
-  run,
-  settings,
-  setShared,
-  shared,
-  spaces,
-  terminals,
-  theme,
-  window,
-} from "herdr";
-import { dialogShortcut } from "./shared/input/dialog-keys.js";
-import { listIndex, ListSelection } from "./shared/input/selection.js";
-import {
-  mergeLayers,
-  mergeMethods,
-  mergeOptions,
-  methodsFor,
-  planBatch,
-  publishAction,
-  publishBatch,
-} from "./github/mutations.js";
+import { preparePage, previousPage, publicationKeys, rowId, viewContext } from "./pages/navigation.js";
+import { fileRows } from "./pages/pulls/files.js";
+import { linkRows, listRows } from "./pages/pulls/list.js";
+import { overviewRows } from "./pages/pulls/overview.js";
+import { stackRows } from "./pages/pulls/stack.js";
+import { conversationRows } from "./pages/review/conversation.js";
+import { agentRows, deliveryRows } from "./pages/review/delivery.js";
+import { confirmDraftRows, editorRows, reviewRows, staleNotes } from "./pages/review/drafts.js";
+import { FILE_HEIGHT, patchHeight } from "./render/diff/geometry.js";
+import { renderPanel } from "./render/panel.js";
+import { sendNotes } from "./review/delivery.js";
+import type { Review } from "./review/drafts.js";
+import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
+import { FileBrowser, fileBatches } from "./review/files.js";
+import { patchView } from "./review/patch.js";
 import { PullSession } from "./session.js";
-import { paintRow } from "./pages/cards.js";
-import { cardSizes, cardStep } from "./pages/measurements.js";
-import { patchView, readingCenter } from "./review/patch.js";
-import { commonDirectory, FileBrowser, fileBatches } from "./review/files.js";
+import type { Visit } from "./session.js";
 import { Utility } from "./shared/desktop/utility.js";
-import { fieldOutline } from "./shared/input/field-outline.js";
-import { checkStatus, github, linkNumber, matches, mergeStatus } from "./github/client.js";
-import { handoff, location, neighbors, rangeAnchor, reported, sessionStacks, trackedBy } from "./review/drafts.js";
-import { recipient, sendNotes } from "./review/delivery.js";
-import type { Recipient } from "./review/delivery.js";
-import {
-  selectedRows,
-  visualLines,
-  VISUAL_ACCENT,
-  VISUAL_BACKGROUND,
-  VISUAL_SECONDARY,
-} from "./shared/input/visual-lines.js";
-
-const deliveryHost = { focused, panes, spaces };
-
-function context() {
-  if (checking() || !window()?.visible || !visibleMod(layout(), "prs")) {
-    return;
-  }
-  const space = spaces().find((s) => s.active);
-  const f = focused();
-  const pane = panes().find((p) => p.pane === f?.pane);
-  const cwd = pane?.cwd || f?.cwd || space?.folder;
-  if (
-    !space ||
-    space.machine ||
-    !cwd ||
-    !pane?.terminal ||
-    !f ||
-    f.shown ||
-    f.space !== space.id ||
-    pane.tab !== f.tab
-  ) {
-    return;
-  }
-  return {
-    space,
-    cwd,
-    key: JSON.stringify([shared("layout"), space.id, pane.tab, pane.pane, pane.terminal, cwd, pane.branch]),
-  };
-}
-
-const row = (
-  title: string,
-  action: Action | null,
-  subtitle?: string | null,
-  tag?: string | null,
-  id = `action:${title}`,
-) => ({ title, action, subtitle, tag, id });
-const prose = (text: string) => ({ text });
-const patchHeight = () => Math.ceil(Math.max(12, settings().font_size - 1) * 1.8);
-
-const staleNotes = (pr: Detail, drafts: Array<Draft>) =>
-  drafts.some((draft) => draft.anchor && !matches(draft.anchor, pr));
-
-// Short blocks keep long descriptions and reviews reachable with row motions.
-function paragraphs(body: string, id: string) {
-  return body
-    .trim()
-    .split(/\n\s*\n/)
-    .flatMap((p) => p.match(/[\s\S]{1,280}(?:\s|$)|[\s\S]{1,280}/gu) ?? [])
-    .map((text, i) => ({ text: text.trim(), id: `${id}:${i}` }));
-}
-function commentRows(id: string, author: string | undefined, tag: string, body: string | undefined, reply = false) {
-  const [first, ...rest] = paragraphs(body || "", id);
-  return [{ id, author: author || "unknown", tag, text: first?.text, reply }, ...rest];
-}
-
-const summary = (pr: Detail) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;
-const label = (pr: Detail) => `#${pr.number}  ${pr.title}`;
-function editHint(text: string) {
-  const key = shared("whistle")?.welcome?.type ?? "i";
-  return key ? `${text} · ${key} to edit` : text;
-}
-const shortcut = (key: string | undefined, action: string) => (key ? `${key}  ${action}` : "");
-const tooltip = (action: string, key?: string) => (key ? `${action} · ${key}` : action);
-const hints = (...actions: Array<string>) => actions.filter(Boolean).join("  ·  ");
-function stackCount({ layers, size }: Stack, noun: string) {
-  return layers.length < size ? `${layers.length} of ${size} loaded` : `${size} ${noun}${size === 1 ? "" : "s"}`;
-}
+import { ListSelection, listIndex } from "./shared/input/selection.js";
+import { selectedRows, visualLines } from "./shared/input/visual-lines.js";
+import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
+import type { AsyncContext, Context } from "gpui-kit";
+import { View } from "gpui-kit";
+import { checking, exec, knownAgents, panes, run, setShared, settings, shared, spaces, terminals, theme } from "herdr";
 
 export default class PullRequests extends View {
   session = new PullSession();
+
   declare nav: Utility;
+
   readonly sending = new Set<string>();
+
   page: Page | null = null;
+
   declare typing?: boolean;
+
   declare scroll: ScrollHandle;
+
   declare cards: VirtualListScrollHandle;
+
   declare lines: VirtualListScrollHandle;
+
   declare fileScroll: VirtualListScrollHandle;
+
   declare patchWidth?: number;
+
   declare input: TextareaState;
+
   declare linkInput: InputState;
+
   declare fileInput: InputState;
+
   declare visit?: Visit | null;
+
   declare reveal: boolean;
+
   declare short?: boolean;
+
   declare narrow?: boolean;
+
   declare columnWidth?: number;
 
   init(_props: unknown, cx: AsyncContext) {
@@ -239,7 +149,7 @@ export default class PullRequests extends View {
 
   // A visit owns its requests, even if we leave and return to the same cwd.
   current(page: NewPage | null): this is this & { visit: Visit; page: Page } {
-    return !!this.visit && !!page && this.page === page && this.visit.key === context()?.key;
+    return !!this.visit && !!page && this.page === page && this.visit.key === activeVisit()?.key;
   }
 
   // exec itself is bounded by the host. A hidden/replaced page cannot start
@@ -350,7 +260,7 @@ export default class PullRequests extends View {
     if (!page) {
       return;
     }
-    const visit = context();
+    const visit = activeVisit();
     if (!visit || this.visit?.key !== visit.key) {
       this.reset(null);
       cx.notify();
@@ -372,7 +282,7 @@ export default class PullRequests extends View {
   }
 
   refresh(cx: Context, automatic = false, note?: string) {
-    const visit = context();
+    const visit = activeVisit();
     if (!visit || this.visit?.key !== visit.key || !this.page || this.page.refreshing || this.page.loading) {
       return;
     }
@@ -397,7 +307,7 @@ export default class PullRequests extends View {
           if (this.page !== page || !(page.loading || page.refreshing)) {
             return;
           }
-          const live = context();
+          const live = activeVisit();
           return live?.key === visit.key ? live : undefined;
         },
         exec,
@@ -446,7 +356,7 @@ export default class PullRequests extends View {
       const list = page.parent;
       this.session.folded.delete("session");
       list.selection.resetList();
-      list.at = this.listRows().findIndex((r) => r.id === `pr:${number}`);
+      list.at = listRows(this).findIndex((r) => r.id === `pr:${number}`);
       this.show(list, task);
     });
   }
@@ -796,65 +706,6 @@ export default class PullRequests extends View {
     this.show({ kind: "review", title: `#${page.pr.number} · Review`, pr: page.pr, parent }, cx);
   }
 
-  reviewRows(page: PageOf<"review">): Array<PullRow> {
-    const { pr } = page;
-    const all = this.session.review.drafts(pr.number);
-    const notes = all.filter((d) => d.body.trim());
-    const target = recipient(deliveryHost);
-    const stale = (d: Draft) => !!d.anchor && !matches(d.anchor, pr);
-    const confirm = (cx: Context, target: Recipient | null) =>
-      this.show(
-        {
-          kind: "deliver",
-          parent: page,
-          pr,
-          drafts: notes,
-          target,
-          title: target ? "Send to agent?" : "Publish review?",
-        },
-        cx,
-      );
-    const available = !!target && (target.status === "idle" || target.status === "done");
-    return [
-      row("Write a comment", (cx) => this.edit(pr, cx), "Saved locally"),
-      ...(!notes.length
-        ? [prose("No comments ready. Open a file and select a line to draft a comment.")]
-        : notes.some(stale)
-          ? [prose("Older diff. Recheck or discard outdated notes to send this review.")]
-          : [
-              { heading: "Send all", tag: `${notes.length} local` },
-              row("New agent…", (cx) => this.agents(pr, notes, cx), "Address every comment in a new tab"),
-              row(
-                target ? `Send to ${target.name}…` : "Agent beside this review",
-                available ? (cx) => confirm(cx, target) : null,
-                target
-                  ? `${target.address} · ${available ? (target.cwd ?? "Current tab") : "Wait until idle"}`
-                  : "No visible agent in this tab",
-                null,
-                `recipient:${JSON.stringify(target)}`,
-              ),
-              row("Post to GitHub…", (cx) => confirm(cx, null), `One review on #${pr.number}`),
-            ]),
-      ...(all.length ? [{ heading: "Local comments", tag: String(all.length) }] : []),
-      ...all.flatMap((d) => {
-        const { anchor } = d;
-        return [
-          row(
-            location(d.anchor),
-            (cx) => this.edit(pr, cx, null, d),
-            null,
-            stale(d) ? "Outdated" : "Edit",
-            `edit:${d.id}`,
-          ),
-          ...paragraphs(d.body, `draft:${d.id}`),
-          ...(anchor && !stale(d)
-            ? [row("Show in diff", (cx) => this.jump(page, anchor, cx), null, null, `jump:${d.id}`)]
-            : []),
-        ];
-      }),
-    ];
-  }
-
   // Load on demand, including drafts saved before this visit. A failed
   // lookup or Back during a request returns to the review without edits.
   jump(page: PageOf<"review">, anchor: Anchor, cx: Context) {
@@ -1026,7 +877,7 @@ export default class PullRequests extends View {
     if (page.loading || page.error || !painted) {
       return;
     }
-    const rows = this.listRows();
+    const rows = listRows(this);
     const cards = this.rangeCards(page, rows);
     if (!cards) {
       return cx.notify();
@@ -1091,39 +942,6 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
-  batchRows(page: PageOf<"batch">): Array<PullRow> {
-    const { plan, method, result } = page;
-    if (!plan) {
-      return [];
-    }
-    const close = method === "close";
-    const count = plan.pulls.length;
-    const label = `${close ? "Close" : "Merge"} ${count} PR${count === 1 ? "" : "s"}`;
-    const items = plan.pulls.map((pr, i) =>
-      prose(
-        `${result ? (i < page.done ? "✓ " : i === page.done ? "Check GitHub · " : "Not attempted · ") : ""}#${pr.number} ${pr.title}\n${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName} (${pr.baseRefOid.slice(0, 7)})`,
-      ),
-    );
-    if (result) {
-      return [row("Refresh pull requests", (cx) => this.back(cx)), ...items];
-    }
-    return [
-      row("Cancel", (cx) => this.back(cx)),
-      ...(close ? [prose("Close on GitHub without merging. Local drafts stay here.")] : []),
-      prose("In list order. Stops at the first problem; completed actions cannot be undone here."),
-      ...items,
-      ...(method
-        ? [row(label, (cx) => this.submitBatch(page, cx), close ? "On GitHub" : mergeMethods[method])]
-        : plan.methods
-            .filter((choice) => choice !== "close")
-            .map((choice) =>
-              row(`${mergeMethods[choice]}…`, (cx) =>
-                this.show({ kind: "batch", done: 0, parent: page, plan, method: choice, title: `${label}?` }, cx),
-              ),
-            )),
-    ];
-  }
-
   submitBatch(page: PageOf<"batch">, cx: Context) {
     const { plan, method } = page;
     if (!plan || !method || page.result) {
@@ -1186,364 +1004,6 @@ export default class PullRequests extends View {
     });
   }
 
-  mergeControl(pr: Detail, stack?: Stack, activity?: Activity | null) {
-    const layers = mergeLayers(pr, stack);
-    if (!layers.length) {
-      return prose("Link this PR and each lower stack layer to this session to merge.");
-    }
-    if (layers.some((layer) => layer.state !== "MERGED" && (layer.state !== "OPEN" || layer.isDraft))) {
-      return prose("Lower stack layers must be open and ready for review or merged.");
-    }
-    const statuses = layers
-      .filter((layer) => layer.state === "OPEN")
-      .map((layer) => ({
-        number: layer.number,
-        ...mergeStatus(layer, layer.number === pr.number ? activity : null),
-      }));
-    const unavailable = statuses.find((s) => s.methods === "none");
-    if (unavailable) {
-      const current = unavailable.number === pr.number;
-      return row(
-        current ? "Refresh merge status" : `Review #${unavailable.number}`,
-        (cx) => this.open(unavailable.number, cx, true),
-        unavailable.reason,
-      );
-    }
-    const queue = statuses.find((s) => s.methods === "queue");
-    const warning = queue ?? statuses.find((s) => s.color !== "ansi2");
-    const reason = warning && `#${warning.number} · ${warning.reason}`;
-    const whole = this.page?.kind === "stack" && stack;
-    return row(
-      whole ? "Merge entire stack…" : "Merge pull request…",
-      (cx) =>
-        this.load(
-          {
-            kind: "merge",
-            title: whole ? `Merge stack #${whole.number}` : `Merge #${pr.number}`,
-            parent: this.page,
-            layers,
-            queueOnly: !!queue,
-            reason,
-          },
-          cx,
-          async (api) => ({ options: await mergeOptions(api, pr) }),
-        ),
-      reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
-      queue ? "Queue only" : null,
-      "merge-options",
-    );
-  }
-
-  mergeRows(page: PageOf<"merge">): Array<PullRow> {
-    const { options } = page;
-    const target = page.layers.at(-1);
-    if (!options || !target) {
-      return [];
-    }
-    const { policy, queue } = options;
-    const methods = methodsFor(options, page.queueOnly);
-
-    const base = target.stack?.base.ref ?? target.baseRefName;
-    const open = page.layers.filter((layer) => layer.state === "OPEN");
-    const multiple = open.length > 1;
-    const descriptions = {
-      merge: multiple
-        ? "Keep all commits and create a merge commit per PR."
-        : "Keep all commits and add a merge commit.",
-      squash: multiple
-        ? `One commit per PR · ${open.length} commits in total.`
-        : "Combine all commits into one commit.",
-      rebase: "Replay individual commits without a merge commit.",
-      queue: "Let GitHub merge after the required checks pass.",
-    };
-    const notice = policy.archived
-      ? "Archived repositories are read-only."
-      : policy.permissions?.push === false
-        ? "You need write access to merge in this repository."
-        : queue === null
-          ? "Merge queue status unavailable. Reopen Merge to retry."
-          : !methods.length
-            ? "No merge method is available. Review the branch rules on GitHub."
-            : queue
-              ? "GitHub uses a merge queue for this branch."
-              : null;
-    return [
-      row("Cancel", (cx) => this.back(cx)),
-      { heading: `Into ${base}`, tag: multiple ? `${open.length} PRs` : `#${target.number}` },
-      ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
-      ...(page.reason ? [prose(page.reason)] : []),
-      ...(notice ? [prose(notice)] : []),
-      ...methods.map((method) =>
-        row(
-          `${mergeMethods[method]}…`,
-          (cx) => this.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
-          descriptions[method],
-          null,
-          `method:${method}`,
-        ),
-      ),
-      prose("GitHub enforces repository rules, permissions and required checks."),
-    ];
-  }
-
-  actionRows(page: PageOf<"confirm-action">): Array<PullRow> {
-    const { operation } = page;
-    if (operation.kind === "append") {
-      const [tip, ...additions] = operation.layers;
-      return [
-        row("Cancel", (cx) => this.back(cx)),
-        prose(
-          `Add PRs above #${tip.number} (${tip.headRefName}) in GitHub stack #${operation.stack}. Existing layers and branches stay unchanged.`,
-        ),
-        { heading: "New layers · bottom to top" },
-        ...additions.map((pr) =>
-          prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
-        ),
-        row(`Add to stack #${operation.stack}`, (cx) => this.publish(page, cx)),
-      ];
-    }
-    const target = operation.layers.at(-1);
-    if (!target) {
-      return [row("No layers to publish", (cx) => this.back(cx))];
-    }
-    const active = operation.layers.filter((pr) => pr.state === "OPEN");
-    const create = operation.kind === "create";
-    const destination = target.stack?.base.ref ?? target.baseRefName;
-    const verb = !create && operation.method === "queue" ? "Queue" : "Merge";
-    const title = create
-      ? "Create stack on GitHub"
-      : active.length > 1
-        ? `${verb} ${active.length} PRs`
-        : `${verb} #${target.number}`;
-    return [
-      row("Cancel", (cx) => this.back(cx)),
-      prose(
-        create
-          ? "Group these PRs on GitHub from bottom to top. Branches and commits stay unchanged."
-          : `${verb} into ${destination} on GitHub.${active.length > 1 ? " This includes every open lower layer." : ""}`,
-      ),
-      ...active.map((pr) =>
-        prose(`#${pr.number}  ${pr.headRefName} (${pr.headRefOid.slice(0, 7)}) → ${pr.baseRefName}`),
-      ),
-      ...(!create && operation.method === "squash" && active.length > 1
-        ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
-        : []),
-      row(title, (cx) => this.publish(page, cx), create ? null : mergeMethods[operation.method]),
-    ];
-  }
-
-  stackBanner(stack: Stack, current?: number) {
-    const title = stack.number && !stack.proposed ? "View stack" : "Preview stack";
-    const index = stack.layers.findIndex(({ pr }) => pr.number === current);
-    const position = stack.layers[index]?.position;
-    const action = (cx: Context) =>
-      this.show(
-        {
-          kind: "stack",
-          title: stack.number ? `${stack.proposed ? "Preview · " : ""}Stack #${stack.number}` : title,
-          parent: this.page,
-          key: stack.key,
-          member: current ?? stack.layers[0].pr.number,
-          current,
-          at: 1 + Math.max(0, index),
-        },
-        cx,
-      );
-    return {
-      ...row(
-        title,
-        action,
-        stack.base,
-        stack.proposed ? `+${stack.proposed} new` : position ? `${position} of ${stack.size}` : stackCount(stack, "PR"),
-        `stack:${stack.key}`,
-      ),
-      banner: stack,
-    };
-  }
-
-  listRows(): Array<PullRow> {
-    const linked = this.session.review.rows(this.session.pulls);
-    // Don't select a temporary repository heading that would scroll the
-    // session group offscreen when branch matches arrive.
-    if (!linked.length && !this.session.pulls.length && this.page?.refreshing && !this.page.note) {
-      return [];
-    }
-    const stacks = sessionStacks(
-      linked.flatMap(({ pr }) => (pr ? [pr] : [])),
-      this.session.review.repo,
-    );
-    const cards = new Map(
-      linked.map(({ number, pr, reason, count }) => [
-        number,
-        {
-          ...row(pr?.title ?? `#${number}`, (cx) => this.open(number, cx), null, reason, `pr:${number}`),
-          pr,
-          count,
-          number,
-        },
-      ]),
-    );
-    const rows: Array<PullRow> = [];
-    const section = (id: "session" | "repository", heading: string, count: number) => {
-      rows.push({
-        id,
-        heading,
-        tag: String(count),
-        collapsed: this.session.folded.has(id),
-        action: (cx) => {
-          const page = this.page;
-          if (page?.kind !== "list") {
-            return;
-          }
-          if (!this.session.folded.delete(id)) {
-            this.session.folded.add(id);
-          }
-          // Another key can arrive before paint. Only an explicit fold changes
-          // this snapshot early. Background updates still resolve by painted ID.
-          page.at = page.selection.reconcile(this.listRows(), page.at, rowId);
-          cx.notify();
-        },
-      });
-    };
-    if (linked.length) {
-      section("session", "This session", linked.length);
-    }
-    if (!this.session.folded.has("session")) {
-      const shown = new Set<Stack>();
-      for (const [number, card] of cards) {
-        const stack = stacks.get(number);
-        if (!stack) {
-          rows.push(card);
-        } else if (!shown.has(stack)) {
-          shown.add(stack);
-          rows.push(this.stackBanner(stack));
-          for (const layer of stack.layers) {
-            rows.push({
-              ...cards.get(layer.pr.number),
-              ...layer,
-              proposed: !!stack.proposed && !layer.pr.stack,
-            });
-          }
-        }
-      }
-    }
-    const others = this.session.pulls.filter((pr) => pr.state === "OPEN" && !cards.has(pr.number));
-    section("repository", linked.length ? "Other open PRs" : "Open PRs", others.length);
-    if (!this.session.folded.has("repository")) {
-      const saved = this.session.review.read();
-      for (const pr of others) {
-        rows.push({
-          ...row(pr.title, (cx) => this.open(pr.number, cx), null, null, `pr:${pr.number}`),
-          number: pr.number,
-          pr,
-          count: saved[pr.number]?.drafts?.length,
-        });
-      }
-      if (!others.length && !this.page?.refreshing && !this.page?.note) {
-        rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
-      }
-    }
-    return [...rows, row("Link a pull request", (cx) => this.linkForm(cx)), this.refreshControl()];
-  }
-
-  // Keep G then Enter as the keyboard route to the header icon.
-  refreshControl(pr?: Detail) {
-    return row("", (cx) => (pr ? this.open(pr.number, cx, true) : this.refresh(cx)), null, null, "refresh");
-  }
-
-  stackRows(page: PageOf<"stack">): Array<PullRow> {
-    // Re-check membership on activation too. A refresh or unlink can remove
-    // a layer while its preview is in the history.
-    const linked = this.session.review.rows(this.session.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
-    const stack = sessionStacks(linked, this.session.review.repo).get(page.member);
-    if (!stack || stack.key !== page.key) {
-      return [
-        prose("This stack changed. Return to the session list to review it again."),
-        row("Go back", (cx) => this.back(cx)),
-      ];
-    }
-    const visible = stack.layers.length;
-    const tip = stack.layers[0].pr;
-    const operation: PullAction | null = !stack.number
-      ? { kind: "create", layers: stack.layers.map(({ pr }) => pr).reverse() }
-      : stack.proposed
-        ? {
-            kind: "append",
-            stack: stack.number,
-            layers: stack.layers
-              .slice(0, stack.proposed + 1)
-              .map(({ pr }) => pr)
-              .reverse(),
-          }
-        : null;
-    return [
-      {
-        id: "stack-info",
-        heading: stack.proposed
-          ? `Add ${stack.proposed} to stack #${stack.number}`
-          : stack.number
-            ? "GitHub stack"
-            : "Suggested stack",
-        tag: stackCount(stack, "pull request"),
-      },
-      ...stack.layers.map(({ pr, position, above, below }) => ({
-        ...row(
-          pr.title,
-          (cx) => (page.current === pr.number ? this.back(cx) : this.open(pr.number, cx)),
-          null,
-          null,
-          `layer:${pr.number}`,
-        ),
-        pr,
-        position,
-        above,
-        below: below || position === 1,
-        proposed: !!stack.proposed && !pr.stack,
-        tag: stack.proposed && pr.stack ? `In #${stack.number}` : undefined,
-        current: page.current === pr.number,
-      })),
-      { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
-      ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
-      // Restacking is a separate GitHub merge-box action, not rebase-and-merge.
-      // Do not run a local rebase or force-push the session checkout.
-      ...(!operation && tip.state === "OPEN"
-        ? [
-            row(
-              "Rebase stack on GitHub ↗",
-              (cx) => cx.open_url(urlFor(this.session.review.repo, tip.number)),
-              `Open #${tip.number} · choose Rebase stack if shown`,
-              null,
-              `rebase-stack:${tip.number}`,
-            ),
-          ]
-        : []),
-      ...(!operation && visible === stack.size && tip.state === "OPEN" && !tip.isDraft
-        ? [this.mergeControl(tip, stack)]
-        : []),
-      ...(operation
-        ? [
-            row(
-              stack.number ? `Add to stack #${stack.number}…` : "Create stack on GitHub…",
-              (cx) => this.confirmAction(operation, cx),
-              stack.number
-                ? `Review ${stack.proposed} proposed layer${stack.proposed === 1 ? "" : "s"}`
-                : "Review the order before confirming",
-              null,
-              stack.number ? "extend-stack" : "create-stack",
-            ),
-          ]
-        : []),
-    ];
-  }
-
-  tabs(page: Page) {
-    return {
-      id: "tabs",
-      tabs: true,
-      action: (cx: Context) => this.switchTab(page, page.tab ?? (page.kind === "files" ? 0 : 1), cx),
-    };
-  }
-
   switchTab(page: Page, tab: number, cx: Context) {
     if (!this.current(page)) {
       return;
@@ -1554,96 +1014,6 @@ export default class PullRequests extends View {
     if (tab === 0 && page.kind === "files") {
       this.back(cx);
     }
-  }
-
-  detailRows(page: PageOf<"detail">): Array<PullRow> {
-    const { pr, activity, groups } = page;
-    if (!pr) {
-      return [];
-    }
-    const drafts = this.session.review.drafts(pr.number);
-    const notes = drafts.filter((d) => d.body.trim());
-    const checks = activity?.statusCheckRollup ?? [];
-    const reviews = activity?.reviews ?? [];
-    const passed = checks.filter((c) => checkStatus(c) === "Passed").length;
-    const total = groups?.reduce((sum, group) => sum + group.length, 0);
-    const linked = this.session.review.rows(this.session.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
-    const tracked = linked.some((other) => other.number === pr.number);
-    const stack = sessionStacks(linked, this.session.review.repo).get(pr.number);
-    return [
-      { id: "summary", pr, activity },
-      this.tabs(page),
-      ...(stack ? [this.stackBanner(stack, pr.number)] : []),
-      ...(pr.state === "OPEN" && !pr.isDraft ? [this.mergeControl(pr, stack, activity)] : []),
-      { heading: "Description" },
-      ...paragraphs(pr.body || "No description.", "body"),
-      {
-        heading: "Checks",
-        tag:
-          activity?.checkCount && activity.checkCount > checks.length
-            ? `${checks.length} of ${activity.checkCount} shown`
-            : checks.length
-              ? `${passed} of ${checks.length} passed`
-              : null,
-      },
-      ...checks.map<PullRow>((check, i) => ({
-        id: `check:${i}`,
-        title: check.name || check.context,
-        status: checkStatus(check),
-      })),
-      ...(!checks.length ? [prose(activity ? "No checks reported." : "Check and review details unavailable.")] : []),
-      { heading: "Review activity", tag: activity?.reviewDecision?.replaceAll("_", " ").toLowerCase() },
-      ...(activity?.reviewCount && activity.reviewCount > reviews.length
-        ? [prose(`Showing the latest ${reviews.length} of ${activity.reviewCount} reviews.`)]
-        : []),
-      ...reviews.flatMap((review, i) =>
-        commentRows(`review:${i}`, review.author?.login, review.state.replaceAll("_", " ").toLowerCase(), review.body),
-      ),
-      row(
-        "Comments",
-        (cx) => this.show({ kind: "conversation", title: `#${pr.number} · Comments`, parent: page, pr, groups }, cx),
-        groups ? null : "Unavailable · refresh PR to retry",
-        String(total ?? "–"),
-        "comments",
-      ),
-      row("Write a comment", (cx) => this.edit(pr, cx), "Saved locally until you post"),
-      ...(drafts.length ? [{ heading: "Local drafts", tag: String(drafts.length) }] : []),
-      ...drafts.map((draft) =>
-        row(draft.body, (cx) => this.edit(pr, cx, null, draft), location(draft.anchor), "Edit", `draft:${draft.id}`),
-      ),
-      ...(notes.length && !staleNotes(pr, notes)
-        ? [row(`Send ${notes.length} to a new agent…`, (cx) => this.agents(pr, notes, cx))]
-        : []),
-      ...neighbors(pr, linked, this.session.review.repo).map(({ label: direction, pr: other }) =>
-        row(
-          `${direction} · ${label(other)}`,
-          (cx) => this.open(other.number, cx),
-          summary(other),
-          null,
-          `stack:${other.number}`,
-        ),
-      ),
-      row(
-        tracked ? "Unlink from session" : "Link to session",
-        (cx) => {
-          this.session.review.update(pr.number, (entry) => {
-            entry.reason = tracked ? "Hidden" : "Pinned";
-            if (!tracked) {
-              this.session.folded.delete("session");
-            }
-          });
-          // Removing a layer invalidates all previews in the history.
-          // Returning to a cached Overview could expose the removed PR.
-          let list: Page = page;
-          while (list.parent) {
-            list = list.parent;
-          }
-          this.show(list, cx);
-        },
-        tracked && drafts.length ? "Relink to restore your local drafts" : null,
-      ),
-      this.refreshControl(pr),
-    ];
   }
 
   rows(page: Page): Array<PullRow> {
@@ -1657,158 +1027,35 @@ export default class PullRequests extends View {
       case "ready":
         return [];
       case "list":
-        return this.listRows();
+        return listRows(this);
       case "batch":
-        return this.batchRows(page);
+        return batchRows(this, page);
       case "detail":
-        return this.detailRows(page);
+        return overviewRows(this, page);
       case "stack":
-        return this.stackRows(page);
+        return stackRows(this, page);
       case "merge":
-        return this.mergeRows(page);
+        return mergeRows(this, page);
       case "confirm-action":
-        return this.actionRows(page);
-      case "link": {
-        const saved = Object.entries(this.session.review.read()).flatMap(([number, item]) => {
-          if (trackedBy(item) || !item.drafts?.length) {
-            return [];
-          }
-          return [row(`Relink #${number}`, (cx) => this.link(page, cx, number), null, `${item.drafts.length} local`)];
-        });
-        return [
-          row("Link to this session", (cx) => this.link(page, cx), editHint("Enter a number or URL")),
-          ...(saved.length ? [{ heading: "Unlinked drafts" }] : []),
-          ...saved,
-        ];
-      }
+        return confirmationRows(this, page);
+      case "link":
+        return linkRows(this, page);
       case "conversation":
-        return [
-          ...(page.groups ?? []).flatMap((group, i) => [
-            ...(group[0].path
-              ? [{ heading: `${group[0].path}:${group[0].line ?? "outdated"}`, id: `thread:${i}` }]
-              : []),
-            ...(page.code && i === 0
-              ? [{ id: "line", code: page.code, mono: settings().font_family ?? "JetBrains Mono" }]
-              : []),
-            ...group.flatMap((c, j) =>
-              commentRows(`comment:${i}:${j}`, c.user?.login, c.created_at.slice(0, 10), c.body, j > 0),
-            ),
-          ]),
-          ...(!page.groups?.length
-            ? [prose(page.groups ? "No comments yet." : "Comments unavailable. Refresh PR to retry.")]
-            : []),
-          ...(page.groups && !page.anchor ? [prose("Up to 100 general and 100 inline comments.")] : []),
-          row(page.anchor ? "New comment on this line" : "Write a comment", (cx) =>
-            this.edit(page.pr, cx, page.anchor),
-          ),
-        ];
-      case "files": {
-        const { pr, n } = page;
-        return [
-          { id: "summary", pr, compact: this.short },
-          this.tabs(page),
-          ...(n > 1 ? [row("Previous files", (cx) => this.files(pr, n - 1, cx))] : []),
-          ...page.files.map((file) => ({
-            file,
-            ...row(
-              file.filename,
-              (cx) => this.diff(page, file, cx),
-              file.patch ? (file.previous_filename ?? file.status) : "No patch provided · binary or too large",
-              null,
-              `file:${file.filename}`,
-            ),
-          })),
-          ...(n * 100 < Math.min(pr.changedFiles, 3000) ? [row("More files", (cx) => this.files(pr, n + 1, cx))] : []),
-          ...(pr.changedFiles > 3000 ? [prose("GitHub returns up to 3,000 files.")] : []),
-          ...(!page.files.length ? [prose("No changed files.")] : []),
-        ];
-      }
+        return conversationRows(this, page);
+      case "files":
+        return fileRows(this, page);
       case "diff":
         return page.rows;
-      case "edit": {
-        const { pr, draft } = page;
-        const stale = draft.anchor && !matches(draft.anchor, pr);
-        return [
-          row("Done", (cx) => this.back(cx), page.error ? "Not saved" : editHint("Auto-saved locally")),
-          ...(stale
-            ? [prose("Older diff · review this line again before posting.")]
-            : draft.body.trim() && !page.error
-              ? [
-                  row("Post to GitHub…", (cx) =>
-                    this.show(
-                      { kind: "confirm", title: "Publish comment?", parent: page, pr, draft: { ...draft } },
-                      cx,
-                    ),
-                  ),
-                ]
-              : []),
-          ...(draft.body
-            ? [
-                row("Discard draft", (cx) => {
-                  this.session.review.save(pr.number, { ...draft, body: "" });
-                  page.error = null;
-                  this.back(cx);
-                }),
-              ]
-            : []),
-        ];
-      }
-      case "confirm": {
-        const { pr, draft } = page;
-        return [
-          row("Cancel", (cx) => this.back(cx)),
-          row(`Post to #${pr.number}`, (cx) => this.post(page, cx), location(draft.anchor)),
-          prose(draft.body),
-        ];
-      }
+      case "edit":
+        return editorRows(this, page);
+      case "confirm":
+        return confirmDraftRows(this, page);
       case "review":
-        return this.reviewRows(page);
-      case "deliver": {
-        const { pr } = page;
-        return [
-          row("Cancel", (cx) => this.back(cx)),
-          row(
-            page.target ? `Send to ${page.target.name}` : `Post review on #${pr.number}`,
-            (cx) => this.deliver(page, cx),
-            `${page.drafts.length} local comment${page.drafts.length === 1 ? "" : "s"}`,
-          ),
-          ...(page.target
-            ? [
-                prose(`${page.target.name} · ${page.target.address} · ${page.target.cwd ?? "Current tab"}`),
-                prose("Ask this agent to address all comments. Drafts stay local."),
-              ]
-            : [
-                prose(
-                  `Publish one review on ${pr.url} at ${pr.headRefOid.slice(0, 7)}. Published drafts will be removed.`,
-                ),
-              ]),
-          ...page.drafts.flatMap((d) => [
-            { heading: location(d.anchor), id: `where:${d.id}` },
-            ...paragraphs(d.body, d.id),
-          ]),
-        ];
-      }
+        return reviewRows(this, page);
+      case "deliver":
+        return deliveryRows(this, page);
       case "agents":
-        if (!this.visit) {
-          return [];
-        }
-        return [
-          row("Cancel", (cx) => this.back(cx)),
-          prose(
-            `Start in ${this.visit.cwd} with ${page.drafts.length} local note${page.drafts.length === 1 ? "" : "s"}. Drafts stay here. No checkout or GitHub post.`,
-          ),
-          ...page.agents.map((agent) =>
-            row(
-              `Start ${agent.name}`,
-              (cx) => this.start(page, agent, cx),
-              null,
-              null,
-              `agent:${JSON.stringify([agent.key, agent.run])}`,
-            ),
-          ),
-          ...(!page.agents.length ? [prose("No installed agents found.")] : []),
-          ...page.drafts.flatMap((d) => [{ heading: location(d.anchor) }, prose(d.body)]),
-        ];
+        return agentRows(this, page);
     }
   }
 
@@ -2021,186 +1268,6 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
-  button(id: string, title: string, action: Action, t: Theme) {
-    return div()
-      .id(id)
-      .px(this.narrow ? 4 : 6)
-      .py(4)
-      .rounded(5)
-      .flex_none()
-      .cursor_pointer()
-      .text_color(t.muted)
-      .hover((el) => el.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => action(cx))
-      .child(title);
-  }
-
-  lazyList(page: Page, rows: Array<PullRow>, t: Theme, active: number, pinned: number) {
-    const { cardSizes: sizes } = page;
-    const range = page.kind === "list" && page.range;
-    const marked = range && new Set(selectedRows(range));
-    const mark = fieldOutline("prs", true, range ? VISUAL_ACCENT : undefined);
-    const paint = (index: number) => {
-      const item = rows[index];
-      const selected = index === active;
-      const included = !!marked && marked.has(rowId(item));
-      const line = v_flex()
-        .rounded(7)
-        .px(10)
-        .py(7)
-        .gap(4)
-        .when(selected && !range, (el) => el.bg(t.selected))
-        .when(included, (el) => el.bg(VISUAL_BACKGROUND))
-        .when(!!item.action && !range, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
-      if (sizes) {
-        line.h(sizes[index] - 3).justify_center();
-      }
-      const card = mark(paintRow(line, item, t, !!sizes), selected, 6, included ? VISUAL_SECONDARY : undefined);
-      return sizes ? card : div().pb(3).child(card);
-    };
-    const id = sizes ? "pr-cards" : "pr-activity";
-    const count = rows.length - pinned;
-    const key = (i: number) => rowId(rows[pinned + i]);
-    const list = sizes
-      ? v_virtual_list(id, count, sizes.slice(pinned), key, (range) =>
-          Array.from({ length: range.end - range.start }, (_, i) => paint(pinned + range.start + i)),
-        ).track_scroll(this.cards)
-      : measuredList(id, count, key, (i) => paint(pinned + i)).track_scroll(this.scroll);
-    list.size_full().on_item_click((id, cx) => {
-      const index = rows.findIndex((item) => rowId(item) === id);
-      if (rows[index]?.action) {
-        this.pick(page, index, cx, id);
-      }
-    });
-    return div().relative().flex_1().min_h(0).m(7).child(list).child(Scrollbar.vertical(id).absolute().inset_0());
-  }
-
-  listRow(page: Page, item: PullRow, index: number, t: Theme, selected: boolean, pinned = false) {
-    if (item.tabs && page.pr) {
-      const active = page.kind === "files" ? 1 : 0;
-      return h_flex()
-        .flex_none()
-        .gap(4)
-        .border_b(1)
-        .border_color(t.border)
-        .children(
-          ["Overview", `Changes  ${page.pr.changedFiles}`].map((name, tab) =>
-            this.nav.mark(
-              div()
-                .id(`pr-tab-${tab}`)
-                .flex_1()
-                .min_w(0)
-                .py(8)
-                .text_center()
-                .truncate()
-                .cursor_pointer()
-                .font_medium()
-                .text_color(tab === active ? t.accent : t.muted)
-                .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
-                .border_b(2)
-                .border_color(tab === active ? t.accent : t.border)
-                .hover((el) => el.bg(t.hover))
-                .on_click((_e, cx) => {
-                  if (!this.current(page)) {
-                    return;
-                  }
-                  this.nav.select();
-                  page.onBack = false;
-                  page.at = index;
-                  page.tab = tab;
-                  this.switchTab(page, tab, cx);
-                  cx.notify();
-                })
-                .child(name),
-              selected && (page.tab ?? 1 - active) === tab,
-              5,
-            ),
-          ),
-        );
-    }
-    // Short lists use natural-height rows, not the virtual card renderer.
-    const range = page.kind === "list" && page.range;
-    const included = !!range && selectedRows(range).includes(rowId(item));
-    const line = paintRow(
-      v_flex()
-        .id(`pr-${item.id ?? index}`)
-        .flex_none()
-        .rounded(7)
-        .px(10)
-        .py(7)
-        .gap(4)
-        .when(selected && !range, (el) => el.bg(t.selected))
-        .when(included, (el) => el.bg(VISUAL_BACKGROUND))
-        .when(!!item.action && !range, (el) =>
-          el
-            .cursor_pointer()
-            .hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => this.pick(page, index, cx, rowId(item))),
-        ),
-      item,
-      t,
-      pinned,
-    );
-    if (range && (selected || included)) {
-      return fieldOutline("prs", true, VISUAL_ACCENT)(line, selected, 6, VISUAL_SECONDARY);
-    }
-    return this.nav.mark(line, selected);
-  }
-
-  list(page: Page, rows: Array<PullRow>, t: Theme, reveal: boolean) {
-    const active = this.nav.inside && !this.typing && !page.onBack ? page.at : -1;
-    const paint = (item: PullRow, i: number) => this.listRow(page, item, i, t, active === i);
-    const files = page.kind === "files" && rows[1]?.tabs;
-    page.cardSizes = page.kind === "list" || page.kind === "stack" || files ? cardSizes(rows) : undefined;
-    // Checks, comments and reviews wrap to different heights. Let GPUI
-    // measure only the visible rows and the small band beside them.
-    const activity = rows.length >= 24 && ["detail", "conversation", "review", "deliver", "batch"].includes(page.kind);
-    if (page.cardSizes || activity) {
-      // A lazy row can only receive one click action. Keep the two tab
-      // targets and title above the scrolling rows.
-      const pinned = rows[1]?.tabs ? 2 : 0;
-      if (reveal) {
-        (page.cardSizes ? this.cards : this.scroll).scroll_to_item(Math.max(page.at - pinned, 0));
-      }
-      const list = this.lazyList(page, rows, t, active, pinned);
-      if (!pinned) {
-        return list;
-      }
-      return v_flex()
-        .flex_1()
-        .min_h(0)
-        .child(
-          v_flex()
-            .flex_none()
-            .pt(7)
-            .px(7)
-            .gap(3)
-            .child(this.listRow(page, { ...rows[0], compact: !!files || this.short }, 0, t, active === 0, true))
-            .child(paint(rows[1], 1)),
-        )
-        .child(list);
-    }
-    if (reveal) {
-      this.scroll.scroll_to_item(page.at);
-    }
-    return div()
-      .flex_1()
-      .min_h(0)
-      .relative()
-      .child(
-        v_flex()
-          .id("pr-list")
-          .absolute()
-          .inset_0()
-          .overflow_y_scroll()
-          .track_scroll(this.scroll)
-          .p(7)
-          .gap(3)
-          .children(rows.map(paint)),
-      )
-      .child(Scrollbar.vertical("pr-list").absolute().inset_0());
-  }
-
   stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
     if (!this.current(page)) {
       return;
@@ -2240,209 +1307,6 @@ export default class PullRequests extends View {
     return count < 2 || this.short ? 0 : Math.min(count, 3);
   }
 
-  fileFilter(page: PageOf<"diff">, browser: FileBrowser, t: Theme, keys: Navigation) {
-    const error = browser.error ?? "";
-    const total = fileBatches(page.pr.changedFiles);
-    const step = (by: -1 | 1, title: string) =>
-      browser.pending || browser.n + by < 1 || browser.n + by > total
-        ? div().px(6).text_color(t.dim).child(title)
-        : this.button(`pr-batch-${by}`, title, (cx) => this.turnFiles(page, by, cx), t);
-    return v_flex()
-      .flex_none()
-      .px(8)
-      .py(4)
-      .text_size(11)
-      .text_color(t.muted)
-      .child(
-        h_flex()
-          .h(30)
-          .items_center()
-          .gap(6)
-          .px(7)
-          .rounded(5)
-          .border_1()
-          .border_color(this.typing ? t.accent : t.border)
-          .bg(t.input)
-          .child(
-            div().min_w(0).flex_1().child(Input.new(this.fileInput).w_full().text_size(12).text_color(t.foreground)),
-          )
-          .child(
-            div()
-              .flex_none()
-              .text_color(browser.matches.length ? t.muted : t.ansi3)
-              .child(browser.matches.length ? `${browser.matches.length} of ${browser.files.length}` : "No matches"),
-          ),
-      )
-      .when(total > 1, (el) =>
-        el.child(
-          h_flex()
-            .items_center()
-            .justify_between()
-            .child(step(-1, shortcut(keys?.left, "Prev") || "Prev"))
-            .child(
-              div()
-                .truncate()
-                .child(browser.pending ? `Loading batch ${browser.pending}…` : `Batch ${browser.n} of ${total}`),
-            )
-            .child(step(1, keys?.right ? `Next  ${keys.right}` : "Next")),
-        ),
-      )
-      .when(!!error, (el) => el.child(div().truncate().tooltip(error).text_color(t.ansi3).child(error)));
-  }
-
-  fileList(page: PageOf<"diff">, t: Theme, directory: string) {
-    const files = page.browsing?.matches ?? page.parent.files;
-    const height = FILE_HEIGHT;
-    const cursor = page.browsing?.at;
-    const active = files.indexOf(page.file);
-    const mark = fieldOutline("prs", true);
-    if (page.revealFile) {
-      this.fileScroll.scroll_to_item(cursor ?? active, "center");
-      page.revealFile = false;
-    }
-    const list = v_virtual_list(
-      "pr-file-list",
-      files.length,
-      height,
-      (i) => files[i].filename,
-      (range) =>
-        files.slice(range.start, range.end).map((file, i) => {
-          const at = range.start + i;
-          const open = active === at;
-          const status = file.status === "removed" ? "D" : file.status[0]?.toUpperCase();
-          const color = status === "D" ? t.ansi1 : status === "A" ? t.ansi2 : t.muted;
-          return h_flex()
-            .h(height)
-            .px(9)
-            .pr(14)
-            .gap(7)
-            .items_center()
-            .cursor_pointer()
-            .text_size(12)
-            .bg(open ? `${t.accent}18` : t.canvas)
-            .hover((el) => el.bg(t.hover))
-            .border_l(3)
-            .border_color(open ? t.accent : t.canvas)
-            .tooltip(file.previous_filename ? `${file.previous_filename} → ${file.filename}` : file.filename)
-            .when(at === cursor && !this.typing, (el) => mark(el, true, 4))
-            .child(div().w(14).text_size(10).font_bold().text_color(color).child(status))
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .truncate()
-                .text_ellipsis_middle()
-                .text_color(open ? t.accent : t.foreground)
-                .when(open, (el) => el.font_semibold())
-                .child(file.filename.slice(directory.length)),
-            )
-            .when(!file.patch, (el) => el.child(div().text_size(10).text_color(t.muted).child("No patch")))
-            .child(div().text_size(11).text_color(t.ansi2).child(`+${file.additions}`))
-            .child(div().text_size(11).text_color(t.ansi1).child(`−${file.deletions}`));
-        }),
-    )
-      .size_full()
-      .track_scroll(this.fileScroll)
-      .on_item_click((filename, cx) => this.chooseFile(page, filename, cx));
-    const container = div().relative().overflow_hidden();
-    if (this.fileColumn(page)) {
-      container.flex_1().min_h(0);
-    } else {
-      container.flex_none().h(this.fileCount(page) * height);
-    }
-    return container.child(list).child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
-  }
-
-  // Keep the entire height available to both virtual lists when there is
-  // room for a column. Resizing reuses the same file cursor and patch.
-  diffBody(page: PageOf<"diff">, t: Theme, keys: Navigation) {
-    const column = this.fileColumn(page);
-    const body = (column ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0).min_w(0);
-    const files = column ? v_flex().flex_none().w(column).min_h(0).border_r(1).border_color(t.border) : body;
-    const directory = column ? commonDirectory(page.browsing?.files ?? page.parent.files) : "";
-    if (page.browsing) {
-      files.child(this.fileFilter(page, page.browsing, t, keys));
-    }
-    if (directory) {
-      files.child(
-        div()
-          .flex_none()
-          .px(10)
-          .py(5)
-          .text_size(11)
-          .text_color(t.muted)
-          .truncate()
-          .text_ellipsis_middle()
-          .tooltip(directory)
-          .child(directory),
-      );
-    }
-    if (this.fileCount(page)) {
-      files.child(this.fileList(page, t, directory));
-    }
-    if (column) {
-      body.child(files);
-    }
-    return body.child(this.patch(page, t));
-  }
-
-  fileStrip(page: PageOf<"diff">, t: Theme, keys: Navigation) {
-    const { parent, file, pr } = page;
-    const position = (parent.n - 1) * 100 + parent.files.indexOf(file) + 1;
-    const total = Math.min(3000, pr.changedFiles);
-    const step = (by: -1 | 1, title: string, enabled: boolean) =>
-      enabled
-        ? this.button(`pr-file-${by}`, title, (cx) => this.stepFile(page, by, cx), t).tooltip(
-            by < 0 ? tooltip("Previous file", keys?.previous) : tooltip("Next file", keys?.next),
-          )
-        : div().px(6).text_color(t.dim).child(title);
-    const previous = this.narrow ? "←" : "Prev";
-    const next = this.narrow ? "→" : "Next";
-    const files = `Files  ${position}/${total}`;
-    return h_flex()
-      .px(5)
-      .py(2)
-      .items_center()
-      .flex_none()
-      .gap(2)
-      .text_size(11)
-      .border_b(1)
-      .border_color(t.border)
-      .child(
-        this.button(
-          "pr-browse-files",
-          shortcut(keys?.files, files) || files,
-          (cx) => this.browse(page, "browse-files", cx),
-          t,
-        )
-          .font_semibold()
-          .text_color(page.browsing !== undefined ? t.accent : t.foreground)
-          .tooltip(tooltip("Browse changed files", keys?.files)),
-      )
-      .child(step(-1, shortcut(keys?.previous, previous) || previous, position > 1))
-      .child(step(1, keys?.next ? `${next}  ${keys.next}` : next, position < total))
-      .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.muted).child(`#${pr.number}`))
-      .when(page.hunks.length > 1, (el) =>
-        el
-          .child(
-            this.button(
-              "pr-prev-hunk",
-              shortcut(keys?.before, "↑") || "↑",
-              (cx) => this.stepHunk(page, -1, cx),
-              t,
-            ).tooltip(tooltip("Previous hunk", keys?.before)),
-          )
-          .child(
-            this.button(
-              "pr-next-hunk",
-              keys?.after ? `↓ ${keys.after}` : "↓",
-              (cx) => this.stepHunk(page, 1, cx),
-              t,
-            ).tooltip(tooltip("Next hunk", keys?.after)),
-          ),
-      );
-  }
-
   pan(page: PageOf<"diff">, x: number, cx: Context) {
     if (!this.current(page)) {
       return;
@@ -2455,244 +1319,6 @@ export default class PullRequests extends View {
     const size = Math.max(12, settings().font_size - 1);
     const gutter = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
     return Math.max(0, Math.ceil(page.columns * size * 0.72) + 2 * gutter + 55 - (this.patchWidth ?? 300));
-  }
-
-  // Keep the patch mounted behind the draft, with the original lines marked.
-  // Reuse edit actions so saving, confirmation and keyboard routing stay identical.
-  commentPopup(page: PageOf<"edit">, diff: PageOf<"diff">, rows: Array<PullRow>, t: Theme) {
-    const anchor = location(page.draft.anchor);
-    const above = (diff.at - (diff.top ?? 0)) * patchHeight() > this.lines.viewport_size().height / 2;
-    const actions = h_flex().flex_none().flex_wrap().gap(6).items_center();
-    for (const [index, item] of rows.entries()) {
-      if (!item.action || !item.title) {
-        continue;
-      }
-      const title = item.title;
-      const label = this.narrow ? title.replace(" to GitHub", "").replace(" draft", "") : title;
-      const button = this.button(`pr-comment-${index}`, label, (cx) => this.pick(page, index, cx, rowId(item)), t)
-        .tooltip(item.subtitle ?? title)
-        .text_size(12)
-        .font_medium()
-        .bg(index === 0 ? t.ansi2 : t.selected)
-        .text_color(index === 0 ? t.canvas : title === "Discard draft" ? t.ansi1 : t.foreground);
-      actions.child(this.nav.mark(button, !this.typing && !page.onBack && page.at === index));
-    }
-    const popup = v_flex()
-      .id("pr-comment-popup")
-      .w_full()
-      .max_w(530)
-      .max_h_full()
-      .rounded(9)
-      .shadow_lg()
-      .border_1()
-      .border_color(t.border)
-      .bg(t.raised)
-      .p(10)
-      .gap(8)
-      .child(div().flex_none().font_semibold().truncate().child("Add a comment"))
-      .child(
-        div()
-          .flex_none()
-          .text_size(11)
-          .text_color(t.muted)
-          .truncate()
-          .text_ellipsis_middle()
-          .tooltip(anchor)
-          .child(anchor),
-      )
-      .child(this.draftEditor(t))
-      .child(actions);
-    return v_flex()
-      .relative()
-      .flex_1()
-      .min_h(0)
-      .child(this.patch(diff, t, page.range))
-      .child(
-        v_flex()
-          .absolute()
-          .inset_0()
-          .p(10)
-          .items_center()
-          .when(!above, (el) => el.justify_end())
-          .child(popup),
-      );
-  }
-
-  draftEditor(t: Theme) {
-    return div()
-      .p(7)
-      .rounded(7)
-      .h(this.short ? 68 : 105)
-      .min_h(42)
-      .border_1()
-      .border_color(this.typing ? t.accent : t.border)
-      .bg(t.input)
-      .child(Textarea.new(this.input).size_full().text_size(13).text_color(t.foreground));
-  }
-
-  patch(page: PageOf<"diff">, t: Theme, preview?: ReturnType<typeof visualLines>) {
-    const size = Math.max(12, settings().font_size - 1);
-    const mono = settings().font_family ?? "JetBrains Mono";
-    const selected = !preview && this.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
-    const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
-    const cursorColor = selection ? VISUAL_ACCENT : t.accent;
-    const mark = fieldOutline("prs", true, selection ? VISUAL_ACCENT : undefined);
-    const notes = new Set(
-      this.session.review
-        .drafts(page.pr.number)
-        .flatMap(({ anchor }) =>
-          anchor && anchor.path === page.file.filename && matches(anchor, page.pr)
-            ? [`${anchor.side}:${anchor.line}`]
-            : [],
-        ),
-    );
-    const height = patchHeight();
-    const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
-    const max = this.panLimit(page);
-    const offset = Math.min(page.pan, max);
-    const gutter = (value: number | string | null | undefined, color: Color | null) =>
-      div()
-        .w(gutterWidth)
-        .flex_none()
-        .text_size(size - 1)
-        .text_right()
-        .text_color(color ?? t.muted)
-        .child(String(value ?? ""));
-    const list = v_virtual_list("pr-lines", page.rows.length, height, String, (range) =>
-      page.rows.slice(range.start, range.end).map((r, i) => {
-        const index = range.start + i;
-        const current = index === selected;
-        const { text, anchor, threads, oldLine, newLine, emphasis } = r;
-        const sign = anchor ? text[0] : "";
-        const color = sign === "+" ? t.ansi2 : sign === "-" ? t.ansi1 : null;
-        const highlighted = anchor && selection?.includes(index);
-        const line = h_flex()
-          .h(height)
-          .px(5)
-          .gap(5)
-          .items_center()
-          .font_family(mono)
-          .text_size(size)
-          .bg(color ? `${color}${current ? "45" : "20"}` : threads ? t.raised : anchor ? t.canvas : `${t.accent}14`)
-          .border_l(3)
-          .border_color(current ? t.accent : (color ?? t.canvas))
-          .when(current && !color, (el) => el.bg(`${t.accent}26`));
-        if (highlighted) {
-          line.bg(VISUAL_BACKGROUND).border_color(current ? VISUAL_ACCENT : VISUAL_SECONDARY);
-        }
-        if (!anchor) {
-          const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
-          return line
-            .text_color(t.accent)
-            .text_size(size - 1)
-            .child(
-              div()
-                .flex_none()
-                .child(threads ? "↳" : hunk ? "⋯" : ""),
-            )
-            .child(
-              div()
-                .flex_1()
-                .truncate()
-                .child(hunk?.[2] || (hunk ? `@@ ${hunk[1]} @@` : text)),
-            )
-            .when(!!hunk?.[2], (el) =>
-              el.child(
-                div()
-                  .text_color(t.muted)
-                  .child(hunk?.[1] ?? ""),
-              ),
-            );
-        }
-        // Pan only the text. Line numbers, +/- and the cursor stay visible.
-        const code = h_flex().flex_none().whitespace_nowrap().ml(-offset).text_color(t.foreground);
-        for (const [part, value] of (emphasis ?? [text.slice(1)]).entries()) {
-          if (!value) {
-            continue;
-          }
-          code.child(
-            div()
-              .flex_none()
-              .when(part === 1 && !highlighted, (el) => (color ? el.bg(`${color}55`) : el))
-              .child(value.replaceAll("\t", "    ")),
-          );
-        }
-        line
-          .child(gutter(oldLine, current ? cursorColor : color))
-          .child(gutter(newLine, current ? cursorColor : color))
-          .child(
-            div()
-              .flex_none()
-              .w(10)
-              .text_color(color ?? t.muted)
-              .child(sign),
-          )
-          .child(h_flex().flex_1().min_w(0).overflow_hidden().child(code))
-          .when(notes.has(`LEFT:${oldLine}`) || notes.has(`RIGHT:${newLine}`), (el) =>
-            el.child(div().flex_none().text_size(10).text_color(VISUAL_ACCENT).child("Draft")),
-          );
-        return highlighted && !preview ? mark(line, current, 0, VISUAL_SECONDARY) : line;
-      }),
-    )
-      .size_full()
-      .track_scroll(this.lines)
-      .on_item_click((id, cx) => this.pick(page, Number(id), cx));
-    return mark(
-      v_flex()
-        .id("pr-patch")
-        .flex_1()
-        .min_h(0)
-        .min_w(0)
-        .m(6)
-        .on_size_change(({ width }, cx) => {
-          const logical = width / settings().zoom;
-          if (!this.current(page) || this.patchWidth === logical) {
-            return;
-          }
-          this.patchWidth = logical;
-          this.pan(page, page.pan, cx);
-        })
-        .on_scroll_wheel((e, cx) => {
-          const delta = e.delta.x || (e.modifiers.shift ? e.delta.y : 0);
-          if (delta) {
-            this.pan(page, offset - delta / settings().zoom, cx);
-          }
-        })
-        .child(
-          div().flex_1().min_h(0).relative().child(list).child(Scrollbar.vertical("pr-lines").absolute().inset_0()),
-        )
-        .when(max > 0, (el) => {
-          const width = Math.max(25, this.patchWidth ?? 300);
-          const track = width - Math.max(24, (width * width) / (width + max));
-          const seek = (x: number, cx: Context) =>
-            this.pan(page, ((x / settings().zoom - (width - track) / 2) / track) * max, cx);
-          return el.child(
-            div()
-              .id("pr-pan")
-              .h(8)
-              .flex_none()
-              .relative()
-              .cursor_pointer()
-              .on_mouse_down("left", (e, cx) => e.local_position && seek(e.local_position.x, cx))
-              .on_mouse_move((e, cx) => {
-                if (e.pressed_button === "left") {
-                  seek(e.local_position.x, cx);
-                }
-              })
-              .child(
-                div()
-                  .absolute()
-                  .left((track * offset) / max)
-                  .w(width - track)
-                  .h(5)
-                  .rounded(3)
-                  .bg(t.dim),
-              ),
-          );
-        }),
-      selected >= 0,
-      6,
-    );
   }
 
   // Keep the last known tint while the panel is closed. Share no PR data or paths.
@@ -2741,13 +1367,12 @@ export default class PullRequests extends View {
   }
 
   syncVisit() {
-    const visit = context();
+    const visit = activeVisit();
     if (visit?.key !== this.visit?.key) {
       this.reset(visit);
     }
     return visit;
   }
-
   // Only publish navigation context, never the path, diff, PR or local draft.
   render() {
     const visit = this.syncVisit();
@@ -2786,341 +1411,6 @@ export default class PullRequests extends View {
         setShared("nix-whistle.pr-view", view);
       }
     }
-    const reviewable =
-      page?.pr &&
-      !page.error &&
-      !page.loading &&
-      ["detail", "conversation", "diff", "files", "edit"].includes(page.kind);
-    const parent = page && previousPage(page);
-    const back = parent ? backLabel(parent) : "";
-    const reviewCount =
-      reviewable && page.pr ? this.session.review.drafts(page.pr.number).filter((d) => d.body.trim()).length : 0;
-    const title = page?.title ?? "Pull requests";
-    const caption = this.narrow && page?.kind === "diff" ? title.slice(title.lastIndexOf("/") + 1) : title;
-    const refresh = (page?.kind === "list" || page?.kind === "detail") && rows.at(-1)?.id === "refresh";
-    const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
-    const mergeAt =
-      page?.kind === "detail" || page?.kind === "stack" ? rows.findIndex((item) => item.id === "merge-options") : -1;
-    const onRefresh = refresh && !page?.onBack && page?.at === rows.length - 1;
-    const normal = (_e: unknown, cx: Context) => this.leaveInput(cx);
-    const root = v_flex()
-      .id("prs")
-      .on_size_change(({ width, height }, cx) => {
-        // A utility can move below the terminal while a row is selected.
-        // Width and height change independently on a stacked layout.
-        const zoom = settings().zoom;
-        const logical = width / zoom;
-        this.short = height / zoom < 410;
-        this.narrow = logical < 330;
-        this.columnWidth = logical >= 700 ? Math.min(300, Math.floor(logical * 0.36)) : 0;
-        if (this.page?.kind === "diff") {
-          this.page.revealFile = true;
-        }
-        this.reveal = this.nav.inside;
-        cx.notify();
-      })
-      .size_full()
-      .overflow_hidden()
-      .text_size(13)
-      .text_color(t.foreground)
-      .when(this.nav.enabled, (el) => this.nav.bindEditor(el, normal))
-      .on_key_down((e, cx) => {
-        if (this.typing && dialogShortcut(e, "cancel", "escape")) {
-          normal(e, cx);
-          cx.stop_propagation();
-        }
-      })
-      .child(
-        h_flex()
-          .h(34)
-          .flex_none()
-          .px(this.narrow ? 4 : 7)
-          .gap(this.narrow ? 3 : 6)
-          .items_center()
-          .border_b(1)
-          .border_color(t.border)
-          .when(!!parent, (el) =>
-            el.child(
-              this.nav.mark(
-                this.button(
-                  "pr-back",
-                  this.narrow ? "←" : `← ${back}`,
-                  (cx) => this.current(page) && this.back(cx),
-                  t,
-                ).tooltip(tooltip(`Back to ${back}`, [keys?.cancel, keys?.back].filter(Boolean).join(" or "))),
-                !!page?.onBack && !this.typing,
-              ),
-            ),
-          )
-          .when(!this.narrow, (el) =>
-            el.child(
-              svg("mods/workspace-chrome/prs.svg")
-                .size(14)
-                .text_color(t[sessionColor ?? "muted"]),
-            ),
-          )
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .truncate()
-              .font_semibold()
-              .tooltip(title)
-              .when(page?.kind === "diff", (el) => el.text_ellipsis_middle())
-              .child(caption),
-          )
-          .when(stackAction === "create-stack" || stackAction === "extend-stack", (el) =>
-            el.child(
-              this.button(
-                "pr-stack-action",
-                stackAction === "extend-stack" ? "Add to stack…" : "Create stack…",
-                (cx) => page && this.pick(page, rows.length - 1, cx, String(stackAction)),
-                t,
-              )
-                .text_color(t.accent)
-                .tooltip(tooltip("Review order", keys?.activateLast)),
-            ),
-          )
-          .when(mergeAt >= 0, (el) =>
-            el.child(
-              this.button(
-                "pr-merge",
-                page?.kind === "stack" ? "Merge stack…" : "Merge…",
-                (cx) => page && this.pick(page, mergeAt, cx, "merge-options"),
-                t,
-              )
-                .text_color(t.accent)
-                .tooltip(tooltip("Review merge options", keys?.merge)),
-            ),
-          )
-          .when(!!reviewable, (el) =>
-            el.child(
-              this.button(
-                "pr-review",
-                this.narrow && !reviewCount ? "Review" : `Review (${reviewCount})`,
-                (cx) => page && this.reviewPage(page, cx),
-                t,
-              )
-                .text_color(t.accent)
-                .tooltip(
-                  tooltip("Review local comments", page?.kind === "diff" && page.browsing ? undefined : keys?.review),
-                ),
-            ),
-          )
-          .when(page?.kind === "list" && !page.loading && page.refreshing, (el) =>
-            el.child(div().text_size(11).text_color(t.muted).child("Updating…")),
-          )
-          .when(!!page?.recent, (el) =>
-            el.child(
-              div()
-                .text_size(11)
-                .text_color(t.muted)
-                .child("Recent")
-                .tooltip(tooltip("Loaded within 30 seconds", shortcut(keys?.activateLast, "to refresh"))),
-            ),
-          )
-          .when(refresh, (el) =>
-            el.child(
-              this.nav.mark(
-                div()
-                  .id("pr-refresh")
-                  .p(5)
-                  .flex_none()
-                  .rounded(5)
-                  .cursor_pointer()
-                  .text_color(t.muted)
-                  .hover((el) => el.bg(t.hover).text_color(t.foreground))
-                  .tooltip(tooltip("Refresh", keys?.activateLast))
-                  .on_click((_e, cx) => page && this.pick(page, rows.length - 1, cx, "refresh"))
-                  .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
-                onRefresh,
-              ),
-            ),
-          )
-          .child(
-            this.button(
-              "pr-close",
-              "×",
-              () => {
-                if (page === this.page && visit?.key === context()?.key) {
-                  this.nav.close();
-                }
-              },
-              t,
-            ),
-          ),
-      );
-    if (!page) {
-      return this.nav.frame(
-        root.child(
-          div().p(14).text_color(t.muted).child("Select a local session and terminal to review pull requests."),
-        ),
-      );
-    }
-    const composing = page.kind === "edit" && page.parent?.kind === "diff";
-    if (page.kind === "diff") {
-      root.child(this.fileStrip(page, t, keys));
-    } else if (visit && this.session.checkout && !composing) {
-      root.child(
-        div()
-          .px(12)
-          .py(5)
-          .flex_none()
-          .truncate()
-          .text_color(t.muted)
-          .text_size(11)
-          .child(`${visit.space.name}  /  ${this.session.checkout.repo}`),
-      );
-    }
-    if (page.kind === "ready" || page.loading || page.posting || (page.refreshing && !rows.length)) {
-      root.child(
-        div()
-          .p(14)
-          .text_color(t.muted)
-          .child(
-            !page.posting
-              ? "Loading…"
-              : page.kind === "batch" || page.kind === "confirm-action"
-                ? "Updating GitHub…"
-                : page.kind === "deliver" && page.target
-                  ? "Sending…"
-                  : "Posting…",
-          ),
-      );
-    }
-    const notice = page.error || page.note;
-    if (notice) {
-      root.child(
-        div()
-          .px(12)
-          .py(6)
-          .text_color(page.error ? t.ansi1 : page.warning || page.kind === "diff" ? t.ansi3 : t.ansi2)
-          .child(notice),
-      );
-    }
-    if (page.kind === "link" && !page.loading) {
-      root.child(
-        div()
-          .mx(10)
-          .my(6)
-          .px(8)
-          .h(36)
-          .rounded(7)
-          .border_1()
-          .border_color(this.typing ? t.accent : t.border)
-          .bg(t.input)
-          .child(Input.new(this.linkInput).size_full().text_size(13).text_color(t.foreground)),
-      );
-    }
-    if (page.kind === "edit") {
-      if (page.parent?.kind === "diff") {
-        return this.nav.frame(root.child(this.commentPopup(page, page.parent, rows, t)));
-      }
-      root
-        .child(div().px(12).py(4).truncate().text_color(t.muted).child(location(page.draft.anchor)))
-        .child(this.draftEditor(t).mx(10));
-    }
-    if (rows.length) {
-      const diff = page.kind === "diff";
-      const reveal = !onRefresh && page.at >= 0 && (this.reveal || previous !== page.at);
-      if (reveal && diff) {
-        // The native default scrolls just far enough to reveal its target.
-        // Request the cursor directly for motion, including G and paging.
-        if (page.top === undefined) {
-          this.lines.scroll_to_item(page.at);
-        } else {
-          const center = readingCenter(
-            page.at,
-            page.top,
-            page.rows.length,
-            this.lines.viewport_size().height,
-            patchHeight(),
-          );
-          this.lines.scroll_to_item(center, "center");
-        }
-        page.top = undefined;
-      }
-      this.reveal = false;
-      root.child(diff ? this.diffBody(page, t, keys) : this.list(page, refresh ? rows.slice(0, -1) : rows, t, reveal));
-      if (diff) {
-        const visual = page.visual !== undefined;
-        const selected = page.rows[page.at];
-        const code = !!selected?.anchor && !page.onBack;
-        const pick = page.onBack ? "Back" : selected?.threads ? "Thread" : "";
-        const cancel = shortcut(keys?.cancel, "Cancel");
-        root.child(
-          h_flex()
-            .flex_none()
-            .px(10)
-            .h(28)
-            .items_center()
-            .text_size(11)
-            .gap(6)
-            .text_color(visual ? VISUAL_ACCENT : t.muted)
-            .when(visual, (el) =>
-              el.child(
-                div()
-                  .flex_none()
-                  .px(5)
-                  .py(2)
-                  .rounded(4)
-                  .font_semibold()
-                  .bg(VISUAL_ACCENT)
-                  .text_color(t.canvas)
-                  .child("VISUAL LINE"),
-              ),
-            )
-            .child(
-              div()
-                .min_w(0)
-                .flex_1()
-                .truncate()
-                .child(
-                  page.browsing !== undefined
-                    ? this.typing
-                      ? hints(
-                          shortcut(whistle?.desktop?.submit ?? "Enter", "Open"),
-                          shortcut(whistle?.desktop?.cancel ?? "Esc", "Navigate"),
-                        )
-                      : this.narrow
-                        ? hints(
-                            shortcut(keys?.type, "Filter"),
-                            shortcut(keys?.pick, "Open"),
-                            shortcut(keys?.cancel, "Back"),
-                          )
-                        : hints(
-                            shortcut(keys?.move, "Move"),
-                            shortcut(keys?.type, "Filter"),
-                            shortcut(keys?.pick, "Open"),
-                            cancel,
-                          )
-                    : visual
-                      ? this.narrow
-                        ? shortcut(keys?.move, "Extend")
-                        : hints(shortcut(keys?.move, "Extend"), cancel)
-                      : hints(
-                          code ? shortcut(keys?.visual, "Select") : pick ? shortcut(keys?.pick, pick) : "",
-                          shortcut(keys?.pan, "Pan"),
-                        ),
-                ),
-            )
-            .when(page.browsing === undefined && code, (el) =>
-              el.child(
-                this.button(
-                  "pr-comment",
-                  shortcut(keys?.comment, "Comment") || "Comment",
-                  (cx) => {
-                    if (this.current(page)) {
-                      this.visual(page, "comment", cx);
-                    }
-                  },
-                  t,
-                ).text_color(visual ? VISUAL_ACCENT : t.accent),
-              ),
-            ),
-        );
-      }
-    }
-    return this.nav.frame(root);
+    return renderPanel(this, { visit, page, rows, keys, desktop: whistle?.desktop, previous, sessionColor }, t);
   }
 }

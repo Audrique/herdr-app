@@ -12,6 +12,20 @@ check the dependency directions below.
 | [ghostty-sys](../../crates/ghostty-sys/) | Bindings to the pinned terminal library. [VT](../../src/terminal/vt/mod.rs) owns native handles and [the pane](../../src/terminal/mod.rs) turns snapshots into frames. | `cargo test --locked -p herdr-app --bin herdr-app -- vt:: terminal::` |
 | [herdr-storage](../../crates/herdr-storage/src/) | Atomic file replacement and the on-disk mod store format, shared by Desktop and the shell. | `cargo test --locked -p herdr-storage` |
 
+## Where to put a change
+
+Name a directory for the behavior it owns. Read the file name together with
+its path. For example, [render/diff/files.ts](../../defaults/mods/prs/render/diff/files.ts)
+draws the list of changed files. [review/files.ts](../../defaults/mods/prs/review/files.ts)
+owns filtering and selection. Name a function for the action it performs.
+
+Keep the entry point small enough to show what a caller can do. Hide the
+steps, state and tests behind that interface. When siblings crowd a directory,
+look for a workflow they can own together. File counts and length prompt a
+review. Splitting a function into forwarding layers makes it harder to follow.
+For Rust, keep a parent module in its directory as `mod.rs` and keep leaf
+modules in individual files.
+
 ## Follow an action
 
 - A key, menu, mod or [control request](../../src/commands/control.rs) enters the
@@ -23,7 +37,9 @@ check the dependency directions below.
 - [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs) require
   the runtime that mounted the root. Keep the current script and its tasks
   until the replacement loads and initializes. A check only creates and
-  retires a disposable view.
+  retires a disposable view. [Desktop](../../src/commands/cli/mods.rs) parses
+  `check` and `types`. The [checker](../../src/mods/check/mod.rs) validates links
+  before creating a hidden window for a view.
 - [QuickJS startup](../../crates/herdr-shell/src/quickjs/bindings/mod.rs) installs
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the
@@ -42,7 +58,9 @@ check the dependency directions below.
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session.ts) binds list and review
   reads to a checkout. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
-  determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
+  determines the selected row. [Pages](../../defaults/mods/prs/pages/) build actions
+  from that selection. [Rendering](../../defaults/mods/prs/render/panel.ts) draws
+  the same rows and keyboard hints. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
   [delivery fixtures](../../tests/frontend/pull-requests/review/delivery.test.ts) and `just test-ui --prs`.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
