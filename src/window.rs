@@ -10534,7 +10534,7 @@ mod tests {
     fn other_shells_run_the_command_on_the_app_path_then_return_to_the_shell() {
         use std::os::unix::fs::PermissionsExt;
         let temp = if cfg!(target_os = "linux") {
-            std::path::PathBuf::from("/var/tmp")
+            crate::test_tmp()
         } else {
             std::env::temp_dir()
         };

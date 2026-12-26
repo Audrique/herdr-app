@@ -343,7 +343,9 @@ function fixtureGit(cwd: string, ...args: Array<string>) {
 }
 
 async function withLinkedCheckout(runTest: (main: string, linked: string) => Promise<void>) {
-  const folder = await mkdtemp(join(process.platform === "linux" ? "/var/tmp" : tmpdir(), "herdr-worktree-"));
+  const folder = await mkdtemp(
+    join(process.env.HERDR_TEST_TMPDIR ?? (process.platform === "linux" ? "/var/tmp" : tmpdir()), "herdr-worktree-"),
+  );
   try {
     const root = await realpath(folder);
     const main = join(root, "main"),

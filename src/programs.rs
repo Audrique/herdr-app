@@ -684,7 +684,7 @@ mod tests {
     fn the_check_runs_in_the_persons_shell_and_falls_back_to_sh_only_when_it_cannot() {
         use std::os::unix::fs::PermissionsExt;
         let temp = if cfg!(target_os = "linux") {
-            std::path::PathBuf::from("/var/tmp")
+            crate::test_tmp()
         } else {
             std::env::temp_dir()
         };
