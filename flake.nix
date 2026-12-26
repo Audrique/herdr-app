@@ -106,6 +106,8 @@
               zstd
             ];
             shellHook = ''
+              # Discover lavapipe alongside any hardware drivers for headless tests.
+              export VK_ADD_DRIVER_FILES="''${VK_ADD_DRIVER_FILES:+$VK_ADD_DRIVER_FILES:}${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json"
               if [[ -e /etc/NIXOS ]]; then
                 export CARGO_TARGET_${pkgs.lib.toUpper pkgs.stdenv.hostPlatform.parsed.cpu.name}_UNKNOWN_LINUX_GNU_RUNNER=${testRunner}
               fi
