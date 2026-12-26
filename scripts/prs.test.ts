@@ -445,6 +445,29 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   expect(opened).toEqual([11, 11]);
 });
 
+test("navigation immediately after a fold uses the new rows before the next paint", () => {
+  const { panel } = view();
+  panel.review = new review.Review(store(), "s", repo);
+  panel.pulls = [{ ...pr, state: "OPEN" }];
+  const page = panel.page;
+  page.kind = "list";
+  const paint = () => {
+    const rows = panel.rows(page);
+    page.at = page.selection.reconcile(rows, page.at, (r: { id?: string; text?: string }) => r.id ?? `text:${r.text}`);
+    return rows[page.at];
+  };
+  const keys = (...sequence: Array<string>) => {
+    for (const key of sequence) {
+      panel.navigate(key, { notify() {} });
+    }
+  };
+  expect(paint().id).toBe("repository");
+  keys("pick", "down");
+  expect(paint()?.title).toBe("Link a pull request");
+  keys("up", "pick", "first", "down");
+  expect(paint()?.id).toBe(`pr:${pr.number}`);
+});
+
 test("Back is reachable from every PR child, including a loading page and a virtual diff", () => {
   const { panel } = view();
   const parent = panel.page;

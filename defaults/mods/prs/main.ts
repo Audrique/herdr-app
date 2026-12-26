@@ -1674,9 +1674,16 @@ export default class PullRequests extends View {
         tag: String(count),
         collapsed: this.folded.has(id),
         action: (cx) => {
+          const page = this.page;
+          if (page?.kind !== "list") {
+            return;
+          }
           if (!this.folded.delete(id)) {
             this.folded.add(id);
           }
+          // Another key can arrive before paint. Only an explicit fold changes
+          // this snapshot early. Background updates still resolve by painted ID.
+          page.at = page.selection.reconcile(this.listRows(), page.at, rowId);
           cx.notify();
         },
       });
