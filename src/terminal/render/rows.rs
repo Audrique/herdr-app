@@ -1,9 +1,9 @@
 //! Retain shaped terminal rows across frames and scrolls, keyed by source
 //! cells, the ligature cursor and all settings that affect shaping.
-use super::{
-    BidiRow, bidi_row, bidi_shaping_order, cell_font, fallback_icon, fallback_size, hsla,
-    ligature_features, needs_ligatures,
-};
+use super::bidi::{BidiRow, bidi_row, bidi_shaping_order};
+use super::fonts::{cell_font, ligature_features, needs_ligatures};
+use super::glyphs::{fallback_icon, fallback_size};
+use crate::terminal::hsla;
 use crate::terminal::vt;
 use gpui::*;
 use std::collections::HashMap;
@@ -20,13 +20,13 @@ struct DrawKey {
     rtl: bool,
 }
 
-pub(super) struct PaintedRows {
+pub(in crate::terminal) struct PaintedRows {
     key: DrawKey,
     rows: Vec<PaintedRow>,
 }
 
 impl PaintedRows {
-    pub(super) fn prepare(
+    pub(in crate::terminal) fn prepare(
         last: Option<Self>,
         frame: &vt::Frame,
         cell: Size<Pixels>,
@@ -53,13 +53,13 @@ impl PaintedRows {
         Self { key, rows }
     }
 
-    pub(super) fn ops(&self) -> impl Iterator<Item = &[RowOp]> {
+    pub(in crate::terminal) fn ops(&self) -> impl Iterator<Item = &[RowOp]> {
         self.rows.iter().map(|row| row.ops.as_slice())
     }
 }
 
 /// One piece of a row's drawing, in cells from the row's start.
-pub(super) enum RowOp {
+pub(in crate::terminal) enum RowOp {
     Bg {
         from: usize,
         to: usize,
@@ -150,7 +150,7 @@ fn keep_rows(
 /// A row's drawing: its backgrounds, merged into runs of one color, then its
 /// text in runs of one style (wide characters, sprites and icons on their own),
 /// then its underlines and strikethroughs.
-pub(super) fn row_ops(
+pub(in crate::terminal) fn row_ops(
     row: &[vt::Cell],
     cell: Size<Pixels>,
     cursor: Option<usize>,
@@ -224,7 +224,7 @@ fn row_foreground(
             continue;
         }
         let color = cell_color(c);
-        if crate::terminal::sprites::is_sprite(&c.text) {
+        if super::sprites::is_sprite(&c.text) {
             ops.push(RowOp::Sprite {
                 x: start,
                 text: c.text.clone(),
@@ -282,7 +282,7 @@ fn row_foreground(
                 if !same
                     || cursor == Some(x)
                     || (d.text.is_empty() && d.underline.is_none() && !d.strike)
-                    || crate::terminal::sprites::is_sprite(&d.text)
+                    || super::sprites::is_sprite(&d.text)
                     || fallback_icon(&d.text, &text_font, window.text_system()).is_some()
                     || fallback_size(d, &text_font, cell.width, window.text_system()).is_some()
                 {

@@ -41,7 +41,7 @@ runtime guarantees.
   handler to the view. Keep drawing local. Verify folding and fast repeated
   motion against a rendered, scrolled list.
 - Before adding another terminal cache, measure unchanged rows, a one-row
-  edit and a full resize in [drawing tests](../../src/terminal/drawing.rs).
+  edit and a full resize in [drawing tests](../../src/terminal/render/rows.rs).
   Retain the simpler path if the proposed cache saves no work on those inputs.
 
 The [migration record](../../docs/desktop-migration.md) maps retired package

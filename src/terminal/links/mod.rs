@@ -1,6 +1,8 @@
 //! Links in terminal text: Ghostty's URL and file path pattern, what a match
 //! points to, and handing it to the system to open.
 
+pub(in crate::terminal) mod interaction;
+
 use fancy_regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};

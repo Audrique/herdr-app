@@ -430,10 +430,10 @@ fn powerline(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn braille_patterns_use_all_eight_bits_and_stay_in_the_cell() {
+        use super::{braille, is_sprite};
         assert!(!is_sprite("\u{27FF}") && !is_sprite("\u{2900}"));
         assert!(!is_sprite("⠁⠂") && !is_sprite("⠁\u{FE0F}"));
         assert_eq!(braille('A', 8, 22), None);
@@ -483,6 +483,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn rendered_braille_matches_device_pixel_layout() {
+        use super::{braille, paint};
         use gpui::{prelude::*, *};
 
         struct BrailleScene {
@@ -560,6 +561,7 @@ mod tests {
 
     #[test]
     fn tables_cover_their_ranges() {
+        use super::{blocks, lines};
         assert_eq!(lines('─'), Some([0, 1, 0, 1]));
         assert_eq!(lines('┼'), Some([1, 1, 1, 1]));
         assert_eq!(lines('╋'), Some([2, 2, 2, 2]));
@@ -583,6 +585,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn rendered_rounded_corners_join_straight_lines() {
+        use super::paint;
         use gpui::{prelude::*, *};
 
         struct BoxScene {
@@ -674,6 +677,7 @@ mod tests {
 
     #[test]
     fn rounded_corners_and_dashes_have_their_own_shapes() {
+        use super::{arc, dashes, is_sprite};
         for c in ['╭', '╮', '╯', '╰'] {
             assert!(arc(c).is_some() && is_sprite(&c.to_string()), "{c}");
         }

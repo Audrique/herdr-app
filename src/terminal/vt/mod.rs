@@ -67,7 +67,7 @@ pub(crate) fn contrast(a: Rgb, b: Rgb) -> f32 {
 
 /// Ghostty's graphics ranges retain intentional low contrast, as do our sprites.
 fn preserves_graphics_color(text: &str) -> bool {
-    crate::terminal::sprites::is_sprite(text)
+    crate::terminal::render::sprites::is_sprite(text)
         || text.chars().next().is_some_and(|c| {
             matches!(c as u32,
             0x2500..=0x259f | 0xe0b0..=0xe0d7 | 0x1fb00..=0x1fbff | 0x1cc00..=0x1cebf)
@@ -532,7 +532,7 @@ pub struct Vt {
     placements_cache: RefCell<Option<Vec<Placement>>>,
     drawn_placements: Vec<Placement>,
     /// Whether the program wants win32 key events (Ghostty doesn't track it).
-    pub win32: crate::terminal::win32_keys::Win32Input,
+    pub win32: crate::terminal::input::keyboard::win32::Win32Input,
 }
 
 /// What of the cursor a frame shows: (on screen, x, y, visible, style).
@@ -3990,14 +3990,9 @@ mod tests {
     fn only_rows_reaching_the_edge_join() {
         let exists = |text: &str, at: usize, _| {
             let range = crate::terminal::links::find(text, at)?;
-            [
-                "src/",
-                "src/vt.rs",
-                "/tmp/ab",
-                "/tmp/ab/cd/x.png",
-            ]
-            .contains(&&text[range.clone()])
-            .then_some(range)
+            ["src/", "src/vt.rs", "/tmp/ab", "/tmp/ab/cd/x.png"]
+                .contains(&&text[range.clone()])
+                .then_some(range)
         };
         // A folder an agent lists, its files below: not one path.
         let mut vt = Vt::new(30, 4);
