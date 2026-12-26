@@ -11,7 +11,6 @@ fn unpainted_hidden_pane(cx: &mut gpui::TestAppContext) {
     let plain = serde_json::json!({"id": "context", "type": "block", "content": {"tab": "active"}});
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain);
     view.update_in(cx, |this, window, cx| {
-        this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();
         let mut tab = super::Tab::new("tab", "", "a", "probe-a");
         tab.root.split(
@@ -49,7 +48,6 @@ fn covered_pane_deadline(cx: &mut gpui::TestAppContext) {
     let plain = serde_json::json!({"id": "context", "type": "block", "content": {"tab": "active"}});
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain);
     view.update_in(cx, |this, window, cx| {
-        this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();
         this.model.add_space(
             "space",
@@ -87,7 +85,6 @@ fn agent_only_first_fit(cx: &mut gpui::TestAppContext) {
         serde_json::json!({"id": "agent", "type": "block", "content": {"agent": "focused"}});
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", layout);
     view.update_in(cx, |this, window, cx| {
-        this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();
         this.model.add_space(
             "space",
@@ -177,7 +174,6 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
             target = next;
         }
         view.update_in(cx, |this, window, cx| {
-            this.folders.retain(|id, _| id == "size-probe");
             this.chrome = serde_json::from_value(layout).unwrap();
             this.bounds.borrow_mut().clear();
             this.model = crate::model::Model::default();
@@ -252,6 +248,7 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
         "id":"click-target","type":"block","hidden":true,"size":{"px":0},"content":{"mod":"size-probe"}
     }));
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", main);
+    assert!(!view.read_with(cx, |this, _| this.folders.contains_key("sheet-side")));
     // Tab "a" has two panes side by side; tab "b" is the one shown.
     let mut root = crate::model::pane("a", "probe-a");
     root.split(
@@ -261,7 +258,6 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
         "s".into(),
     );
     view.update_in(cx, |this, window, cx| {
-        this.folders.retain(|id, _| id == "size-probe");
         this.model = crate::model::Model::default();
         let mut tab = super::Tab::new("ta", "", "a", "probe-a");
         tab.root = root;

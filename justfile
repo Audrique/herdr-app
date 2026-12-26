@@ -129,7 +129,7 @@ test: _ready
     bun run test:scripts
     cargo test --locked -p herdr-app -p herdr-shell -- --test-threads 4
     bash scripts/test-base -- --test-threads 4
-    python3 -m unittest discover -s scripts -p test_distribution.py
+    python3 -B -m unittest discover -s scripts -p test_distribution.py
 
 [macos]
 [windows]

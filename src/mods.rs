@@ -105,11 +105,7 @@ pub fn write_workspace() -> std::io::Result<()> {
     let types = herdr_shell::type_declarations(&herdr_shell::FrozenComponentRegistry::default());
     write_if_changed(&dir.join("gpui-kit.d.ts"), &types)?;
     let _ = std::fs::remove_dir_all(frame_dir());
-    for (path, bytes) in FRAME_MODS {
-        let file = frame_dir().join(path);
-        std::fs::create_dir_all(file.parent().unwrap())?;
-        std::fs::write(&file, bytes)?;
-    }
+    write_mod_files(&frame_dir(), FRAME_MODS, "")?;
     sync_defaults(&mods_dir(), &dir.join("installed.json"), DEFAULT_MODS)?;
     // Stock Herdr must not manage (or delete on downgrade) these addons.
     sync_bundled(
@@ -242,6 +238,19 @@ pub(crate) fn available_name(
         .unwrap()
 }
 
+pub(crate) fn write_mod_files(
+    root: &Path,
+    files: &[(&str, &[u8])],
+    prefix: &str,
+) -> std::io::Result<()> {
+    for (path, bytes) in files.iter().filter(|(p, _)| p.starts_with(prefix)) {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        std::fs::write(&file, bytes)?;
+    }
+    Ok(())
+}
+
 fn sync_defaults(
     mods: &Path,
     installed_path: &Path,
@@ -314,14 +323,7 @@ fn sync_bundled(
                 std::fs::remove_dir_all(&target)?;
             }
         }
-        for (path, bytes) in shipped_mods
-            .iter()
-            .filter(|(p, _)| p.starts_with(&format!("{name}/")))
-        {
-            let file = mods.join(path);
-            std::fs::create_dir_all(file.parent().unwrap())?;
-            std::fs::write(&file, bytes)?;
-        }
+        write_mod_files(mods, shipped_mods, &format!("{name}/"))?;
         installed.insert(name.to_owned(), shipped);
     }
     write_if_changed(

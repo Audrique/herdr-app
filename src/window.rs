@@ -9732,11 +9732,8 @@ mod tests {
         std::env::var("HERDR_TEST_WINDOW").as_deref() == Ok(name)
     }
 
-    /// The window on a core that's never there (`hc::offline`), showing
-    /// `layout` with `mod_name` (its `main.js`) in the home, past the first-run
-    /// welcome (it lists machines through the core). No other mods: the
-    /// shipped ones run programs on threads of their own, which the test
-    /// executor refuses.
+    // Keep the frame and fallback toast. Installing every shipped mod here lets
+    // the real sidebar start hc on PATH even though this window's Core is offline.
     fn open_window<'a>(
         cx: &'a mut gpui::TestAppContext,
         mod_name: &str,
@@ -9748,7 +9745,14 @@ mod tests {
     ) {
         use serde_json::json;
         let home = crate::mods::app_dir();
-        crate::mods::write_workspace().unwrap();
+        crate::mods::write_mod_files(&crate::mods::frame_dir(), crate::mods::FRAME_MODS, "")
+            .unwrap();
+        crate::mods::write_mod_files(
+            &crate::mods::mods_dir(),
+            crate::mods::DEFAULT_MODS,
+            "toast/",
+        )
+        .unwrap();
         let folder = home.join("mods").join(mod_name);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("mod.json"), r#"{ "place": "none" }"#).unwrap();
