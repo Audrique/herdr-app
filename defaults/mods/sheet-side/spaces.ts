@@ -1,3 +1,4 @@
+import { textOption } from "./host-options.js";
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
@@ -23,7 +24,6 @@ import {
   watchFolder,
   window,
   checking,
-  props,
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
@@ -178,7 +178,7 @@ export class SpaceList {
     if (checking()) {
       return;
     }
-    this.managed = persist && props()?.selectionField === "spaces";
+    this.managed = persist && textOption("selectionField") === "spaces";
     if (this.managed) {
       this.hover = rowHover("spaces", "nix-whistle.space-hover");
     }
@@ -622,7 +622,7 @@ export class SpaceList {
     }
     const selectedRowsById = visual && new Set(selectedRows(visual));
     const cursor = visual?.rows[visual.cursor] ?? active?.id;
-    const mark = fieldOutline(props()?.selectionField, project ?? cursor, visual && VISUAL_ACCENT);
+    const mark = fieldOutline(textOption("selectionField"), project ?? cursor, visual && VISUAL_ACCENT);
     const outline = (el: Element, id: string | boolean | null, radius: number) => {
       const marked = typeof id === "string" && selectedRowsById?.has(id);
       if (marked) {

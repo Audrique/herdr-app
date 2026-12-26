@@ -1,3 +1,6 @@
+import { isArray, isObject } from "./json.js";
+import { blockOptions, dismiss } from "./host-options.js";
+import { strings } from "./options.js";
 import { formatShortcut } from "./shortcut.js";
 // The keybind list (Herdr's prefix+?), grouped, filterable by typing.
 // Combine the active native shortcuts and the current Whistle commands.
@@ -9,8 +12,22 @@ import { View, div } from "gpui-kit";
 import { DialogKeys, dialogHints, dialogLabel, dialogBorder, dialogOutline } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
-import { appHome, keys, props, closeOverlay, theme, window } from "herdr";
+import { appHome, keys, theme, window } from "herdr";
 import { desktopBinding, keyLabel, keyName } from "./keynames.js";
+
+function shortcutGroups(value: unknown): value is Array<ShortcutGroup> {
+  return (
+    isArray(value) &&
+    value.every(
+      (group) =>
+        isObject(group) &&
+        typeof group.title === "string" &&
+        (group.here === undefined || typeof group.here === "boolean") &&
+        isArray(group.rows) &&
+        group.rows.every((row) => isObject(row) && typeof row.shortcut === "string" && typeof row.label === "string"),
+    )
+  );
+}
 
 const GROUPS: Array<[string, RegExp]> = [
   ["spaces", /^space\./],
@@ -86,8 +103,9 @@ export default class Help extends View {
   declare keys: DialogKeys;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.guide = props()?.whistleGuide;
-    this.guideKeys = props()?.guideKeys ?? ["?"];
+    const { guideKeys, whistleGuide } = blockOptions();
+    this.guide = shortcutGroups(whistleGuide) ? whistleGuide : undefined;
+    this.guideKeys = strings(guideKeys) ? guideKeys : ["?"];
     this.filter = "";
     const filter = [dialogLabel("filter"), dialogLabel("edit")].filter(Boolean).join(" or ");
     this.input = InputState.new({
@@ -113,7 +131,7 @@ export default class Help extends View {
   render(cx: Context) {
     const t = theme();
     const f = this.filter.toLowerCase();
-    const file = props()?.clientFile === "keybindings.json" ? "keybindings.json" : "keybindings.toml";
+    const file = blockOptions().clientFile === "keybindings.json" ? "keybindings.json" : "keybindings.toml";
     const mac = window()?.platform === "macos";
     const bindings = keys();
     const widgets = new Map<string, Map<string, Array<string>>>();
@@ -176,7 +194,7 @@ export default class Help extends View {
           return;
         }
         if (this.guide && event && !event.is_held && this.guideKeys.includes(keyName(event))) {
-          closeOverlay(props().overlay);
+          dismiss();
           cx.stop_propagation();
           return;
         }
@@ -256,7 +274,7 @@ export default class Help extends View {
               .text_color(t.dim)
               .cursor_pointer()
               .hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_click(() => closeOverlay(props().overlay))
+              .on_click(() => dismiss())
               .child(dialogLabel("cancel") || "Close"),
           ),
       )

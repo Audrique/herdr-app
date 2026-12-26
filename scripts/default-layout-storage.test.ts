@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
@@ -46,7 +47,7 @@ async function harness() {
     },
   };
   const AgentList = await load("sheet-side", "agents.ts", "AgentList", globals);
-  const Tabs = await load("sheet-tabs", "main.ts", "Tabs", { ...globals, stackActive });
+  const Tabs = await load("sheet-tabs", "main.ts", "Tabs", withOptions({ ...globals, stackActive }));
   return {
     data,
     labels,

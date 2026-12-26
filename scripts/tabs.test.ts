@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { stackActive } from "../defaults/shared/visibility.ts";
 import { availableUtilities } from "../defaults/addons/nix-whistle/utilities.ts";
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
@@ -199,12 +200,13 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
       launches.push(args);
     },
   };
+  const bindings = withOptions(globals);
   const Menu = new Function(
-    ...Object.keys(globals),
+    ...Object.keys(bindings),
     dialog +
       "\n" +
       menuSource.replaceAll(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
-  )(...Object.values(globals));
+  )(...Object.values(bindings));
   const menu = new Menu();
   const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, spawn() {} };
   menu.init({}, cx);
@@ -412,10 +414,11 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
     sidebarMode: () => "rail",
     ...extra,
   };
+  const bindings = withOptions(globals);
   const SheetTabs = new Function(
-    ...Object.keys(globals),
+    ...Object.keys(bindings),
     dialog + "\n" + source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
-  )(...Object.values(globals));
+  )(...Object.values(bindings));
   const view = new SheetTabs();
   const pending = new Set<() => void>();
   const cx = {

@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,13 +46,14 @@ const normal = (field: string) => ({ ...start(), mode: "whistle", field, pane: "
 const actions = (out: { effects: Array<Effect> }) =>
   out.effects.filter((e) => e.run || e.typeKey).map((e) => e.run ?? e.typeKey);
 
-function utility(host: object) {
+function utility<T extends { props(): object }>(host: T) {
+  const bindings = withOptions(host);
   return new Function(
-    ...Object.keys(host),
+    ...Object.keys(bindings),
     frontend("shared/utility.ts")
       .replaceAll(/^import [^;]+;/gm, "")
       .replace("export class", "return class"),
-  )(...Object.values(host));
+  )(...Object.values(bindings));
 }
 
 test("returning the keyboard from a utility preserves the terminal shown in the pane", () => {

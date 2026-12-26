@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
@@ -87,7 +88,8 @@ function dialog(props: object, managed = false) {
     closeOverlay: (id: string) => calls.push(["close", id]),
     run: (name: string, args: object) => calls.push([name, args]),
   };
-  const History = new Function(...Object.keys(host), `${source}\nreturn History;`)(...Object.values(host));
+  const bindings = withOptions(host);
+  const History = new Function(...Object.keys(bindings), `${source}\nreturn History;`)(...Object.values(bindings));
   const view = new History();
   view.init({}, cx);
   function render() {

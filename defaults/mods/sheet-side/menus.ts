@@ -1,3 +1,4 @@
+import { dismiss } from "./host-options.js";
 import { formatShortcut } from "./shortcut.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
@@ -6,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, shared, spaces, window } from "herdr";
+import { exec, keys, machines, openOverlay, panes, run, shared, spaces, window } from "herdr";
 import { coreMachines, place } from "./spaces.js";
 
 interface Options {
@@ -74,7 +75,7 @@ export class SidebarMenu {
   }
 
   machines(): Array<MenuItem> {
-    const close = () => closeOverlay(props().overlay);
+    const close = () => dismiss();
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const next = machinesFromSpaces();
     const names = new Set([...machines(), ...(this.coreMachines ?? [])].map((m) => m.name).filter(Boolean));
@@ -155,7 +156,7 @@ export class SidebarMenu {
         window()?.platform === "macos",
       ),
       action: () => {
-        closeOverlay(props().overlay);
+        dismiss();
         run(name, { id });
       },
     });
@@ -164,7 +165,7 @@ export class SidebarMenu {
       label,
       icon: "git-branch",
       action: () => {
-        closeOverlay(props().overlay);
+        dismiss();
         openOverlay({
           mod: "worktree",
           kind: "dialog",
@@ -190,7 +191,7 @@ export class SidebarMenu {
     }
     this.at = at;
     const choose = (i: number) => this.keys.chosen(items(), i)?.action();
-    const cancel = () => closeOverlay(props().overlay);
+    const cancel = () => dismiss();
     const root = v_flex().id("sheet-side-menu").on_action("overlay.close", cancel);
     const body = this.keys
       .bind(root, (key, cx) => {

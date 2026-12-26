@@ -15,7 +15,7 @@ import {
   openOverlay,
   closeOverlay,
 } from "herdr";
-import { blockOptions } from "./whistle-host.js";
+import { blockOptions } from "./host-options.js";
 import { ui, command, SEEN, canResumeTyping } from "./ui.js";
 import { hintsOf, configOf } from "./whistle-protocol.js";
 import { renderBar } from "./bar.js";

@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
@@ -107,8 +108,9 @@ function harness(
     },
     ...overrides,
   };
-  const { Worktree, root } = new Function(...Object.keys(globals), `${source}; return { Worktree, root };`)(
-    ...Object.values(globals),
+  const bindings = withOptions(globals);
+  const { Worktree, root } = new Function(...Object.keys(bindings), `${source}; return { Worktree, root };`)(
+    ...Object.values(bindings),
   );
   const worktree = new Worktree();
   Object.assign(worktree, {

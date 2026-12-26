@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import dialogDefaults from "../src/keys/dialog.json";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
@@ -6,7 +7,7 @@ import { expect, test } from "bun:test";
 
 function sessions() {
   return {
-    selection: { rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 } as {
+    selection: { kind: "session", rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 } as {
       rows: Array<string>;
       anchor: number;
       cursor: number;
@@ -147,7 +148,7 @@ function popup(
     openOverlay: (spec: object) => calls.push(["open", spec]),
     props: () => ({
       overlay: name,
-      sessions: batch?.selection,
+      selection: batch?.selection,
       command: { name: "command", args: { id: 1 } },
       tab,
       target: { id: 1, space: "s" },
@@ -159,6 +160,7 @@ function popup(
   };
   const read = (path: string) => frontend(`${path}.ts`).replaceAll(/^import [^;]+;/gm, "");
   const source =
+    (name === "confirm" ? read("mods/confirm/review").replaceAll(/^export /gm, "") + "\n" : "") +
     read("shared/visual-lines").replaceAll(/^export /gm, "") +
     "\n" +
     read("addons/nix-whistle-ui/bar").replaceAll(/^export /gm, "") +
@@ -170,7 +172,8 @@ function popup(
     (name === "sheet-side"
       ? `${read("mods/sheet-side/menus").replaceAll(/^export /gm, "")}\nreturn SidebarMenu;`
       : read(`mods/${name}/main`).replace("export default class", "return class"));
-  const View = new Function(...Object.keys(host), source)(...Object.values(host));
+  const bindings = withOptions(host);
+  const View = new Function(...Object.keys(bindings), source)(...Object.values(bindings));
   const view = name === "sheet-side" ? new View({ menu: tab, space: "s" }, cx) : new View();
   view.init?.({}, cx);
   view.render({});
@@ -754,4 +757,15 @@ test("client dialog strokes apply only to the focused popup and never consume pl
   expect(menu.calls).toEqual([]);
   menu.key("b");
   expect(menu.calls.at(-1)).toEqual(["tab.new", { space: "s", argv: ["pi"] }]);
+});
+
+test("an invalid selection never falls back to the dialog's single command", () => {
+  for (const change of [{ kind: "unknown" }, { anchor: -1 }, { cursor: 2 }, { cursor: 0.5 }]) {
+    const batch = sessions();
+    Object.assign(batch.selection, change);
+    const dialog = popup("confirm", true, "tab", batch);
+    expect(dialog.view.keys.field).toBe("no");
+    dialog.key("enter");
+    expect(dialog.calls).toEqual([["close", "confirm"]]);
+  }
 });

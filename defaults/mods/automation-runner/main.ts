@@ -2,7 +2,7 @@
 import type { AsyncContext } from "gpui-kit";
 import { View, div } from "gpui-kit";
 import { host } from "./automation-host.js";
-import { blockOptions } from "./whistle-host.js";
+import { blockOptions } from "./host-options.js";
 import { Rules } from "./rules.js";
 import { Runner, ready } from "./runner.js";
 

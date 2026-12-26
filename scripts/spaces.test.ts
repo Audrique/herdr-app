@@ -86,7 +86,8 @@ function harness(
     "checking",
     "home",
     "fieldOutline",
-    "props",
+    "blockOptions",
+    "textOption",
     `${source}; return { SpaceList, SheetSide };`,
   )(
     class {},
@@ -133,6 +134,7 @@ function harness(
         return el;
       },
     () => ({}),
+    () => undefined,
   );
   const cx = {
     timer: { every() {} },

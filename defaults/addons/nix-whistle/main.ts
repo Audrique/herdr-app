@@ -27,7 +27,7 @@ import {
   appHome,
   exec,
 } from "herdr";
-import { blockOptions } from "./whistle-host.js";
+import { blockOptions } from "./host-options.js";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
 import { DEFAULTS, KEYS, USER } from "./config.js";
 import { nativeStrokes } from "./bindings.js";
@@ -102,7 +102,8 @@ export default class Whistle extends View {
     this.configFiles = {
       defaults,
       user,
-      bindings: source?.text ?? null,
+      // Only a missing document clears the bindings. A rejected edit has a problem and no text.
+      bindings: source === null ? null : source.text,
       bindingsSource: source?.file,
       bindingsProblem: source?.problem,
       nativeStrokes: source ? nativeStrokes(keys, platform) : undefined,

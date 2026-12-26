@@ -1,22 +1,10 @@
+import { dismiss } from "./host-options.js";
 import { formatShortcut } from "./shortcut.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import { View, div, svg, image } from "gpui-kit";
 import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import {
-  theme,
-  spaces,
-  panes,
-  knownAgents,
-  run,
-  openOverlay,
-  closeOverlay,
-  props,
-  window,
-  keys,
-  shared,
-  setShared,
-} from "herdr";
+import { theme, spaces, panes, knownAgents, run, openOverlay, window, keys, shared, setShared } from "herdr";
 
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
 
@@ -62,7 +50,7 @@ export default class NewMenu extends View {
     if (space?.id === this.space && space?.machine === this.machine) {
       return true;
     }
-    closeOverlay(props().overlay);
+    dismiss();
     return false;
   }
   row(id: string, icon: Element, name: string, action: () => void, hint = "", enabled = true, agent?: Agent) {
@@ -75,7 +63,7 @@ export default class NewMenu extends View {
       if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) {
         return;
       }
-      closeOverlay(props().overlay);
+      dismiss();
       action();
     };
     if (enabled) {
@@ -115,7 +103,7 @@ export default class NewMenu extends View {
           get count() {
             return actions.size;
           },
-          index: () => [...actions.keys()].indexOf(this.keys.field!),
+          index: () => [...actions.keys()].indexOf(this.keys.field ?? ""),
           select: (at: number, cx: Context) => {
             if (at > 0 && at <= installed.length) {
               this.scroll.scroll_to_item(at - 1);
@@ -123,8 +111,8 @@ export default class NewMenu extends View {
             this.keys.move([...actions.keys()][at], cx);
           },
         },
-        activate: () => actions.get(this.keys.field!)?.(),
-        cancel: () => closeOverlay(props().overlay),
+        activate: () => actions.get(this.keys.field ?? "")?.(),
+        cancel: () => dismiss(),
         shortcut: (e) => {
           const at = installed.findIndex((_agent, i) => i < 9 && dialogShortcut(e, "agent-" + (i + 1), String(i + 1)));
           if (at < 0) {
@@ -173,7 +161,11 @@ export default class NewMenu extends View {
             choices.map((a, i) =>
               this.row(
                 a.key,
-                a.tint ? svg(a.icon!).size(14).text_color(t.foreground) : image(a.icon!).size(14),
+                a.icon
+                  ? a.tint
+                    ? svg(a.icon).size(14).text_color(t.foreground)
+                    : image(a.icon).size(14)
+                  : div().size(14),
                 a.name,
                 () => startAgent(a),
                 a.installed ? (i < 9 ? dialogLabel("agent-" + (i + 1)) : "") : "not installed",
@@ -230,7 +222,7 @@ export default class NewMenu extends View {
       );
     // A cached agent can disappear or get a new launch command. Leave the
     // cursor empty until the user moves again, as in the other dynamic lists.
-    if (!actions.has(this.keys.field!)) {
+    if (!actions.has(this.keys.field ?? "")) {
       this.keys.field = null;
     }
     return this.keys.frame(root, {

@@ -17,7 +17,7 @@ function harness(pins: Array<string>, globals: Record<string, unknown> = {}) {
   const Agents = new Function(
     "View",
     "localStorage",
-    "props",
+    "blockOptions",
     "run",
     ...Object.keys(globals),
     `${source}; return Agents;`,
@@ -66,7 +66,7 @@ test("already shared pins need no write and pending writes survive restart", () 
 });
 
 test("an unnamed tab's row reads its terminal's title, not the tab number", () => {
-  const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(
+  const title = new Function("View", "localStorage", "blockOptions", "run", `${source}; return title;`)(
     class {},
     {},
     () => ({}),
@@ -93,7 +93,7 @@ test("an empty OSC title published as the terminal address keeps the tab name", 
 });
 
 test("a title that is a folder never replaces the tab's name", () => {
-  const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(
+  const title = new Function("View", "localStorage", "blockOptions", "run", `${source}; return title;`)(
     class {},
     {},
     () => ({}),
@@ -598,13 +598,13 @@ for (const width of [268, 44]) {
 }
 
 test("a title that opens with a bracket keeps it; each agent's own prefix still goes", () => {
-  const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(
+  const title = new Function("View", "localStorage", "blockOptions", "run", `${source}; return title;`)(
     class {},
     {},
     () => ({}),
     () => {},
   );
-  const clean = new Function("View", "localStorage", "props", "run", `${source}; return clean;`)(
+  const clean = new Function("View", "localStorage", "blockOptions", "run", `${source}; return clean;`)(
     class {},
     {},
     () => ({}),
@@ -632,7 +632,7 @@ test("a title that opens with a bracket keeps it; each agent's own prefix still 
 });
 
 test("a title's leading emoji stays, a status glyph before it goes", () => {
-  const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(
+  const title = new Function("View", "localStorage", "blockOptions", "run", `${source}; return title;`)(
     class {},
     {},
     () => ({}),

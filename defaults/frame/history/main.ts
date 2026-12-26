@@ -1,10 +1,12 @@
+import { isObject, isArray } from "./json.js";
+import { blockOptions, dismiss } from "./host-options.js";
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { View, div } from "gpui-kit";
 import { DialogKeys, dialogHints, dialogLabel, dialogOutline, managed } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme } from "herdr";
+import { run, theme } from "herdr";
 
 interface Closed {
   id: number;
@@ -19,6 +21,54 @@ interface Action {
   enabled: boolean;
 }
 
+function isAction(item: unknown): item is Action {
+  return (
+    isObject(item) &&
+    typeof item.id === "number" &&
+    typeof item.enabled === "boolean" &&
+    typeof item.title === "string" &&
+    typeof item.action === "string"
+  );
+}
+function isClosed(item: unknown): item is Closed {
+  return (
+    isObject(item) &&
+    typeof item.id === "number" &&
+    typeof item.count === "number" &&
+    typeof item.folder === "string" &&
+    typeof item.label === "string"
+  );
+}
+function historyItems<T>(data: unknown, matches: (item: unknown) => item is T): Array<T> {
+  if (!isArray(data)) {
+    return [];
+  }
+  const items: Array<T> = [];
+  for (const item of data) {
+    if (matches(item)) {
+      items.push(item);
+    }
+  }
+  return items;
+}
+
+const dispatch = (name: string, args: { entry: number; agent?: string }) => {
+  dismiss();
+  run(name, args);
+};
+const undo = (entry: number) => dispatch("app.undo", { entry });
+const choices = ({ id: entry, count }: Closed) => {
+  const actions = [{ label: "Reopen", click: () => dispatch("app.reopen", { entry }) }];
+  if (count === 1) {
+    actions.push(
+      { label: "Pi…", click: () => dispatch("app.reopen", { entry, agent: "pi" }) },
+      { label: "Codex…", click: () => dispatch("app.reopen", { entry, agent: "codex" }) },
+    );
+  }
+  actions.push({ label: "Forget", click: () => dispatch("app.forget_closed", { entry }) });
+  return actions;
+};
+
 export default class History extends View {
   declare keys: DialogKeys;
   declare scroll: Record<string, ScrollHandle>;
@@ -26,7 +76,7 @@ export default class History extends View {
   declare choice: number;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.keys = new DialogKeys(cx, props()?.recentlyClosed ? "closed" : "actions");
+    this.keys = new DialogKeys(cx, blockOptions().recentlyClosed ? "closed" : "actions");
     this.scroll = { actions: ScrollHandle.new(), closed: ScrollHandle.new() };
     this.at = { actions: 0, closed: 0 };
     this.choice = 0;
@@ -39,33 +89,15 @@ export default class History extends View {
 
   render() {
     const t = theme();
-    const {
-      rows = [],
-      closed = [],
-      overlay,
-    } = (props() ?? {}) as { rows?: Array<Action>; closed?: Array<Closed>; overlay: string };
+    const optionsFromHost = blockOptions();
+    const rows = historyItems(optionsFromHost.rows, isAction);
+    const closed = historyItems(optionsFromHost.closed, isClosed);
     const page = this.keys.field;
     const showingClosed = page === "closed";
-    const items = showingClosed ? closed : rows;
+    const items: Array<Action | Closed> = showingClosed ? closed : rows;
     const available = showingClosed ? closed : rows.filter((row) => row.enabled);
     const selected = available[this.at[page]];
-    const dispatch = (name: string, args: Record<string, unknown>) => {
-      closeOverlay(overlay);
-      run(name, args);
-    };
-    const undo = (entry: number) => dispatch("app.undo", { entry });
-    const choices = ({ id: entry, count }: Closed) => {
-      const actions = [{ label: "Reopen", click: () => dispatch("app.reopen", { entry }) }];
-      if (count === 1) {
-        actions.push(
-          { label: "Pi…", click: () => dispatch("app.reopen", { entry, agent: "pi" }) },
-          { label: "Codex…", click: () => dispatch("app.reopen", { entry, agent: "codex" }) },
-        );
-      }
-      actions.push({ label: "Forget", click: () => dispatch("app.forget_closed", { entry }) });
-      return actions;
-    };
-    const options = showingClosed && selected ? choices(selected as Closed) : [];
+    const options = selected && "count" in selected ? choices(selected) : [];
     const onKey = (key: string | undefined, cx: Context) => {
       if (key === "next" || key === "previous") {
         this.switchTo(showingClosed ? "actions" : "closed", cx);
@@ -75,7 +107,7 @@ export default class History extends View {
         this.switchTo("actions", cx);
       } else if (key === "enter") {
         if (!selected) {
-          closeOverlay(overlay);
+          dismiss();
         } else if (showingClosed) {
           options[this.choice].click();
         } else {
@@ -84,7 +116,7 @@ export default class History extends View {
       } else if (selected && listMotion(key)) {
         this.at[page] = listIndex(this.at[page], key, available.length);
         this.choice = 0;
-        this.scroll[page].scroll_to_item((items as Array<Action | Closed>).indexOf(available[this.at[page]]));
+        this.scroll[page].scroll_to_item(items.indexOf(available[this.at[page]]));
         cx.notify();
       } else if (options.length && (key === "left" || key === "right")) {
         this.choice = Math.max(0, Math.min(options.length - 1, this.choice + (key === "left" ? -1 : 1)));
@@ -123,7 +155,7 @@ export default class History extends View {
             .bg(t.raised)
             .text_color(t.accent)
             .hover((s) => s.opacity(0.8))
-            .on_click(click!),
+            .on_click((event, cx) => click?.(event, cx)),
         )
         .when(focused, (el) => dialogOutline(el.bg(t.solid).text_color(t.solid_foreground)))
         .child(label);
@@ -164,18 +196,20 @@ export default class History extends View {
         );
     let hint: string;
     if (showingClosed) {
-      hint = selected
-        ? [
-            dialogHints(["vertical", "Layout"], ["horizontal", "Action"], ["pick", options[this.choice].label]),
-            (selected as Closed).label,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : dialogHints(["pick", "Close"]);
+      hint =
+        selected && "label" in selected
+          ? [
+              dialogHints(["vertical", "Layout"], ["horizontal", "Action"], ["pick", options[this.choice].label]),
+              selected.label,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : dialogHints(["pick", "Close"]);
     } else {
-      hint = selected
-        ? [dialogHints(["pick", (selected as Action).action]), (selected as Action).title].filter(Boolean).join(" · ")
-        : "No undo available";
+      hint =
+        selected && "action" in selected
+          ? [dialogHints(["pick", selected.action]), selected.title].filter(Boolean).join(" · ")
+          : "No undo available";
     }
     // Outside Whistle, reserve Tab here too so ShellRoot doesn't move focus out of the dialog.
     const body = this.keys
@@ -211,7 +245,7 @@ export default class History extends View {
               .px(8)
               .py(4)
               .cursor_pointer()
-              .on_click(() => closeOverlay(overlay))
+              .on_click(() => dismiss())
               .child(["Close", dialogLabel("cancel")].filter(Boolean).join(" · "))
               .when(!selected, dialogOutline),
           ),

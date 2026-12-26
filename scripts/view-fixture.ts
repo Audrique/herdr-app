@@ -1,3 +1,5 @@
+import { isObject, isArray } from "../defaults/shared/json.ts";
+import { bindOptions, readCommand, strings } from "../defaults/shared/options.ts";
 import { frontend } from "./frontend";
 import type { Context } from "gpui-kit";
 
@@ -21,6 +23,11 @@ function constructor<View extends object>(value: unknown, methods: Array<keyof V
     prototype !== null &&
     methods.every((key) => typeof Object.getOwnPropertyDescriptor(prototype, key)?.value === "function")
   );
+}
+
+export function withOptions<T extends { props(): object | null; closeOverlay?: (id: string) => void }>(host: T) {
+  const options = bindOptions({ props: () => host.props(), closeOverlay: (id) => host.closeOverlay?.(id) });
+  return { ...host, ...options, readCommand, strings, isObject, isArray };
 }
 
 export function viewSource(path: string, className: string) {

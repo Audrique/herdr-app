@@ -1,3 +1,4 @@
+import { blockOptions, textOption } from "./host-options.js";
 // Add a device to your herd or connect a machine over SSH.
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
@@ -6,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
 import { neighbor } from "./selection.js";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { hc, exec, home, readTextFile, shared, theme, props, closeOverlay, run } from "herdr";
+import { closeOverlay, hc, exec, home, readTextFile, shared, theme, run } from "herdr";
 import { surfaces } from "./surfaces.js";
 import { HerdAdd } from "./herd.js";
 
@@ -111,7 +112,7 @@ export default class MachineAdd extends View {
   declare dismissing: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const options = props();
+    const options = blockOptions();
     this.fromSettings = options?.from === "settings";
     this.herdOn = herdEnabled();
     this.tab = !this.herdOn || options?.tab === "ssh" ? "ssh" : "herd";
@@ -373,9 +374,11 @@ export default class MachineAdd extends View {
     if (this.dismissing) {
       return;
     }
-    const id = props().overlay;
+    const id = textOption("overlay");
     const finish = () => {
-      closeOverlay(id);
+      if (id) {
+        closeOverlay(id);
+      }
       if (this.fromSettings) {
         run("app.settings", { section: "machines" });
       }

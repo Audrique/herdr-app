@@ -8,9 +8,7 @@ export const STANDALONE = "@standalone";
 type Selection = NonNullable<Model["visual"]>;
 export type ListKind = Selection["kind"];
 function reviewClose(selection: Selection): { overlay: RouterOverlay } {
-  // Retain the shipped session dialog contract for older copies.
-  const props = selection.kind === "session" ? { sessions: selection } : { selection };
-  return { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props } };
+  return { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { selection } } };
 }
 const vertical: Record<string, number> = { down: 1, up: -1 };
 const horizontal: Record<string, number> = { left: -1, right: 1 };

@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 
@@ -22,7 +23,8 @@ async function harness(mod: string, values: Record<string, string>) {
       removeItem: (key: string) => data.delete(key),
     },
   };
-  const Mod = new Function(...Object.keys(globals), `${source}; return ${name};`)(...Object.values(globals));
+  const bindings = withOptions(globals);
+  const Mod = new Function(...Object.keys(bindings), `${source}; return ${name};`)(...Object.values(bindings));
   if (mod === "spaces") {
     return { view: new Mod({}, true), data };
   }

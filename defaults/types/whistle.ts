@@ -39,9 +39,7 @@ export type RouterOverlay = Omit<OverlaySpec, "props" | "mod"> &
     | { mod: "help"; props: { whistleGuide: Array<ShortcutGroup>; guideKeys: Array<string>; clientFile: string } }
     | {
         mod: "confirm";
-        props:
-          | { sessions: NonNullable<Model["visual"]>; selection?: never }
-          | { selection: NonNullable<Model["visual"]>; sessions?: never };
+        props: { selection: NonNullable<Model["visual"]> };
       }
     | {
         mod: "nix-space-session" | "nix-space-edit" | "nix-space-remove";

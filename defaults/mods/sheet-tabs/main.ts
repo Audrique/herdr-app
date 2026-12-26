@@ -1,3 +1,5 @@
+import { strings } from "./options.js";
+import { blockOptions, textOption, dismiss } from "./host-options.js";
 import type { Context, AsyncContext, Element, ScrollWheelEvent, Task, Color } from "gpui-kit";
 import type { Theme, LayoutNode, Click } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, PaneInfo } from "herdr";
@@ -10,8 +12,6 @@ import {
   nextCommand,
   run,
   openOverlay,
-  closeOverlay,
-  props,
   theme,
   window,
   shared,
@@ -119,11 +119,12 @@ export default class Tabs extends View {
 
   init(_props: unknown, cx: AsyncContext) {
     // Opened as the popup listing tabs scrolled out of view.
-    if (props()?.hidden) {
-      this.menu = { ids: props().hidden, at: 0, keys: new DialogKeys(cx, "tabs"), scroll: ScrollHandle.new() };
+    const { hidden } = blockOptions();
+    if (strings(hidden)) {
+      this.menu = { ids: hidden, at: 0, keys: new DialogKeys(cx, "tabs"), scroll: ScrollHandle.new() };
       return;
     }
-    if (!checking() && props()?.selectionField === "tabs") {
+    if (!checking() && textOption("selectionField") === "tabs") {
       this.hover = rowHover("tabs", "nix-whistle.tab-hover");
       cx.spawn(async (cx) => {
         for (;;) {
@@ -229,7 +230,7 @@ export default class Tabs extends View {
 
   selectUtility(id: string) {
     this.utility = id;
-    if (props()?.selectionField !== "tabs" || checking()) {
+    if (textOption("selectionField") !== "tabs" || checking()) {
       return;
     }
     const selected = this.iconsVisible ? id : null;
@@ -275,7 +276,7 @@ export default class Tabs extends View {
     if (
       state?.sticky &&
       state.mode === "whistle" &&
-      props()?.selectionField === "tabs" &&
+      textOption("selectionField") === "tabs" &&
       body?.children?.some((child) => child.id === id && child.content?.props?.selectionField === id)
     ) {
       run(opening ? "nix-whistle.field:panel" : "nix-whistle.field:main");
@@ -410,7 +411,7 @@ export default class Tabs extends View {
   }
 
   renderMenu(t: Theme) {
-    const close = () => closeOverlay(props().overlay);
+    const close = () => dismiss();
     const menu = this.menu!;
     const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => menu.ids.includes(tab.id));
     // An empty popup would still own the keyboard, even without any rows.
@@ -523,13 +524,13 @@ export default class Tabs extends View {
     }
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
-    const selection = props()?.selectionField === "tabs" ? shared("whistle")?.visual : undefined;
+    const selection = textOption("selectionField") === "tabs" ? shared("whistle")?.visual : undefined;
     const visual = selection?.kind === "tab" && selection.focused === space?.id ? selection : undefined;
     const marked = visual && new Set(selectedRows(visual));
     const selected = visual?.rows[visual.cursor] ?? shown.find((tab) => tab.active)?.id;
     const active = shown.findIndex((tab) => tab.id === selected);
     this.hover?.retain((id) => shown.some((c) => c.id === id && !c.settled));
-    const outline = fieldOutline(props()?.selectionField, selected, visual && VISUAL_ACCENT);
+    const outline = fieldOutline(textOption("selectionField"), selected, visual && VISUAL_ACCENT);
     const allPanes = panes();
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
@@ -812,7 +813,7 @@ export default class Tabs extends View {
     this.iconsVisible = panelIcons && controls.length > 0;
     this.selectUtility(enabled.includes(this.utility) ? this.utility : enabled[0]);
     if (
-      props()?.selectionField === "tabs" &&
+      textOption("selectionField") === "tabs" &&
       !checking() &&
       Boolean(shared("keynav.field:utilities")) !== this.iconsVisible
     ) {

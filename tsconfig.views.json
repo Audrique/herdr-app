@@ -37,6 +37,7 @@
       "defaults/mods/machine-add",
       "defaults/mods/menu",
       "defaults/mods/new-menu",
+      "defaults/mods/peek",
       "defaults/mods/picker",
       "defaults/mods/prompt",
       "defaults/mods/prs",
@@ -44,6 +45,7 @@
       "defaults/mods/sheet-side",
       "defaults/mods/sheet-tabs",
       "defaults/mods/tasks",
+      "defaults/mods/toast",
       "defaults/mods/worktree"
     ]
   },

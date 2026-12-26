@@ -1,3 +1,4 @@
+import { dismiss } from "./host-options.js";
 // Whistle opens the tab and space picker with `:`. Work that needs
 // attention comes first. Quiet spaces fold into Earlier. Type to filter,
 // press Enter to select a result or Ctrl+D to close the selected tab.
@@ -9,7 +10,7 @@ import type { Machine } from "../../types/settings.js";
 import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay } from "herdr";
+import { agents, spaces, terminals, run, hc, theme, settings } from "herdr";
 
 interface TabRow {
   kind: "ctx";
@@ -89,7 +90,7 @@ export default class Picker extends View {
   }
 
   close() {
-    closeOverlay(props().overlay);
+    dismiss();
   }
 
   rows() {

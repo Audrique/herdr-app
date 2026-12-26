@@ -1,9 +1,10 @@
+import { textOption, dismiss } from "./host-options.js";
 import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Section, Member, SettingsState } from "../../types/settings.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { theme, settings, props, closeOverlay, nextCommand, window } from "herdr";
+import { theme, settings, nextCommand, window } from "herdr";
 import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
 import { ui } from "./ui.js";
@@ -33,7 +34,7 @@ export default class Settings extends (View as SettingsView) {
     this.initHerd();
     this.keys = new DialogKeys(cx, "section", { name: this.renameInput });
     this.handle = this.keys.handle;
-    this.selectSection(props()?.section ?? "alerts", cx);
+    this.selectSection(textOption("section") ?? "alerts", cx);
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -134,7 +135,7 @@ export default class Settings extends (View as SettingsView) {
   }
 
   closeWindow() {
-    closeOverlay(props().overlay);
+    dismiss();
   }
 
   header(

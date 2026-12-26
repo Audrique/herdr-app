@@ -1,3 +1,4 @@
+import { dismiss } from "./host-options.js";
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
 import { dialogKey, withDialogBar } from "./dialog-keys.js";
@@ -7,7 +8,7 @@ import type { Machine } from "../../types/settings.js";
 import { View, div, svg, image } from "gpui-kit";
 import { offered } from "./utilities.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { spaces, run, theme, props, closeOverlay, setShared, shared, hc, window } from "herdr";
+import { spaces, run, theme, setShared, shared, hc, window } from "herdr";
 
 const I = (name: string) => `frame/welcome/${name}.svg`;
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
@@ -58,7 +59,7 @@ export default class Welcome extends View {
 
   done(outcome: string) {
     setShared("frame.welcomed", outcome);
-    closeOverlay(props().overlay);
+    dismiss();
   }
 
   start() {

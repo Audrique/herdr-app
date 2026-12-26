@@ -1,3 +1,4 @@
+import { blockOptions, dismiss } from "./host-options.js";
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import type { Context, AsyncContext, Color } from "gpui-kit";
@@ -18,8 +19,6 @@ import {
   setShared,
   setAgentOrder,
   openOverlay,
-  closeOverlay,
-  props,
   window,
   layout,
 } from "herdr";
@@ -178,7 +177,7 @@ export default class Agents extends View {
   declare hovered: string | null;
 
   init(_props: unknown, cx: AsyncContext) {
-    if (props()?.sortMenu) {
+    if (blockOptions().sortMenu) {
       this.keys = new DialogKeys(cx, sortOf().id);
       return;
     }
@@ -273,7 +272,7 @@ export default class Agents extends View {
     const on = sortOf().id;
     const choose = (id: string) => {
       setShared("agents.sort", id);
-      closeOverlay(props().overlay);
+      dismiss();
     };
     const body = this.keys
       .popup(v_flex().id("sort-menu"), {
@@ -283,7 +282,7 @@ export default class Agents extends View {
           select: (at: number, cx: Context) => this.keys.move(SORTS[at].id, cx),
         },
         activate: (at: number) => choose(SORTS[at].id),
-        cancel: () => closeOverlay(props().overlay),
+        cancel: () => dismiss(),
       })
       .w_full()
       .p(5)
@@ -442,7 +441,7 @@ export default class Agents extends View {
 
   render(cx: Context) {
     const t = theme();
-    if (props()?.sortMenu) {
+    if (blockOptions().sortMenu) {
       return this.sortMenu(t);
     }
     const collapsed = narrow();

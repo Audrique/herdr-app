@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
@@ -39,7 +40,7 @@ let testSpaces: Array<any> = [];
 let closed = 0;
 let managed = false;
 let aliases: Record<string, Array<string>> | undefined;
-const values: Record<string, any> = {
+const values = {
   keyName,
   keyLabel,
   View: class {},
@@ -62,7 +63,7 @@ const values: Record<string, any> = {
   terminals: () => [],
   theme: () => ({ hover: "hover", selected: "selected" }),
   settings: () => ({ zoom: 1.2 }),
-  props: () => ({}),
+  props: () => ({ overlay: "picker" }),
   shared: (key: string) =>
     key === "layout"
       ? "main"
@@ -87,12 +88,13 @@ const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
   .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")
   .replaceAll(/^export /gm, "");
+const bindings = withOptions(values);
 const Picker = new Function(
-  ...Object.keys(values),
+  ...Object.keys(bindings),
   dialog +
     "\n" +
     source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
-)(...Object.values(values));
+)(...Object.values(bindings));
 const cx = {
   notify() {},
   stop_propagation() {},

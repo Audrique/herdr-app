@@ -1,9 +1,10 @@
+import { textOption, dismiss } from "./host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { SpaceInfo } from "herdr";
 import type { Project } from "./projects.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
-import { checking, closeOverlay, exec, home, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { checking, exec, home, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import {
   agents,
   claudeModels,
@@ -133,9 +134,9 @@ export default class ProjectDialog extends View {
   declare submittedName?: string;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.action = props()?.action ?? "Create";
+    this.action = textOption("action") ?? "Create";
     this.remove = this.action === "Remove";
-    this.target = props()?.target;
+    this.target = textOption("target");
     this.rename = this.action === "Edit session";
     this.session = this.rename || this.action === "New session";
     this.scroll = ScrollHandle.new();
@@ -171,7 +172,7 @@ export default class ProjectDialog extends View {
     // needs neither spaces.json nor a saved plan, even if a Space is active.
     this.standalone =
       this.action === "New session" &&
-      (this.target ?? props()?.initial ?? shared("nix-whistle.project")) === STANDALONE;
+      (this.target ?? textOption("initial") ?? shared("nix-whistle.project")) === STANDALONE;
     if (this.standalone) {
       this.projects = [];
       this.choose(-1, suggestName());
@@ -273,7 +274,7 @@ export default class ProjectDialog extends View {
 
   projectIndex(projects: Array<Project>, fresh = false) {
     const active = spaces().find((s) => s.active)?.id;
-    const initial = this.target ?? props()?.initial;
+    const initial = this.target ?? textOption("initial");
     const selected =
       initial ??
       shared("nix-whistle.project") ??
@@ -404,7 +405,7 @@ export default class ProjectDialog extends View {
 
   activate(key: string, cx: Context) {
     if (key === "cancel") {
-      return closeOverlay(props().overlay);
+      return dismiss();
     }
     if (key === "save") {
       return this.save(cx);
@@ -455,20 +456,20 @@ export default class ProjectDialog extends View {
     }
     if (!this.projects) {
       this.submittedName = undefined;
-      return closeOverlay(props().overlay);
+      return dismiss();
     }
     if (this.menu || this.typing) {
       this.move(this.field, cx);
     } else if (this.review) {
       this.activate("back", cx);
     } else {
-      closeOverlay(props().overlay);
+      dismiss();
     }
   }
 
   key(key: string | undefined, cx: Context) {
     if (!this.projects && this.error && key === "enter") {
-      return closeOverlay(props().overlay);
+      return dismiss();
     }
     if (this.busy || this.typing || !key) {
       return;
@@ -593,7 +594,7 @@ export default class ProjectDialog extends View {
             setShared("nix-whistle.project", this.remove ? null : directory(project.folder));
           }
         }
-        closeOverlay(props().overlay);
+        dismiss();
       } catch (error) {
         this.busy = false;
         this.settingUp = false;
@@ -863,7 +864,7 @@ export default class ProjectDialog extends View {
               ? "Run & start"
               : this.action;
         footer
-          .child(button("cancel", "Cancel", () => closeOverlay(props().overlay)))
+          .child(button("cancel", "Cancel", () => dismiss()))
           .child(button("save", saveLabel, (cx) => this.save(cx)));
       }
     }
@@ -887,7 +888,7 @@ export default class ProjectDialog extends View {
             : hint;
     if (!this.projects && this.error) {
       footer.child(
-        button("close", "Close", () => closeOverlay(props().overlay))
+        button("close", "Close", () => dismiss())
           .border(mode.width)
           .border_color(color),
       );

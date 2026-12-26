@@ -1,3 +1,4 @@
+import { blockOptions, textOption } from "./host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click, LayoutNode } from "../../frontend.js";
 import { View, div } from "gpui-kit";
@@ -9,7 +10,6 @@ import {
   layout,
   nextCommand,
   openOverlay,
-  props,
   run,
   setShared,
   shared,
@@ -41,12 +41,12 @@ export default class SheetSide extends View {
   declare narrowAgents?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const options = props();
-    if (options?.menu) {
-      this.menu = new SidebarMenu(options, cx);
+    const options = blockOptions();
+    if (typeof options.menu === "string" && options.menu) {
+      this.menu = new SidebarMenu({ menu: options.menu, space: textOption("space") ?? "" }, cx);
       return;
     }
-    this.part = options?.part ?? "spaces";
+    this.part = textOption("part") ?? "spaces";
     const persist = !checking();
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
@@ -54,7 +54,7 @@ export default class SheetSide extends View {
     } else if (this.part === "agents") {
       this.agents = new AgentList(cx, persist, options);
       this.agentScroll = ScrollHandle.new();
-      if (persist && options?.selectionField) {
+      if (persist && options.selectionField) {
         cx.spawn(async (cx) => {
           for (;;) {
             this.agents.navigate(await nextCommand(), cx);
@@ -407,7 +407,7 @@ export default class SheetSide extends View {
       state.mode !== "whistle" ||
       state.onTerminal ||
       state.field !== this.part ||
-      props()?.selectionField !== this.part
+      textOption("selectionField") !== this.part
     ) {
       return list;
     }

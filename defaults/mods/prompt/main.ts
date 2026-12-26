@@ -1,10 +1,12 @@
+import { readCommand } from "./options.js";
+import { blockOptions, textOption, dismiss } from "./host-options.js";
 // A text prompt. Enter saves, Esc cancels.
 import type { AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, theme } from "herdr";
+import { run, theme } from "herdr";
 
 export default class Prompt extends View {
   declare text: string;
@@ -12,7 +14,7 @@ export default class Prompt extends View {
   declare keys: DialogKeys;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.text = props()?.value ?? "";
+    this.text = textOption("value") ?? "";
     this.input = InputState.new({ value: this.text });
     if (this.text) {
       this.input.set_selected_range({ start: 0, end: this.text.length });
@@ -28,15 +30,16 @@ export default class Prompt extends View {
   }
 
   submit() {
-    const p = props();
-    closeOverlay(p.overlay);
-    run(p.command.name, { ...(p.command.args ?? {}), name: this.text });
+    const command = readCommand(blockOptions().command);
+    dismiss();
+    if (command) {
+      run(command.name, { ...command.args, name: this.text });
+    }
   }
 
   render() {
     const t = theme();
-    const p = props() ?? {};
-    const cancel = () => closeOverlay(p.overlay);
+    const hint = textOption("hint") ?? "";
     const label = (text: string) => div().pt(16).pb(7).text_size(11.5).text_color(t.dim).child(text);
     const button = (id: string, text: string, primary: boolean, action: Click) =>
       h_flex()
@@ -59,8 +62,8 @@ export default class Prompt extends View {
     const body = this.keys
       .popup(v_flex().id("prompt"), {
         rows: [["name"], ["pm-cancel", "pm-save"]],
-        activate: (field) => (field === "pm-cancel" ? cancel() : this.submit()),
-        cancel,
+        activate: (field) => (field === "pm-cancel" ? dismiss() : this.submit()),
+        cancel: dismiss,
       })
       .w_full()
       .min_h(0)
@@ -75,7 +78,7 @@ export default class Prompt extends View {
               .flex_1()
               .text_size(15)
               .font_semibold()
-              .child((p.title ?? "").replace(/^./, (c: string) => c.toUpperCase())),
+              .child((textOption("title") ?? "").replace(/^./, (c: string) => c.toUpperCase())),
           ),
       )
       .child(label("Name"))
@@ -94,13 +97,13 @@ export default class Prompt extends View {
           this.keys.field === "name",
         ),
       )
-      .when(Boolean(p.hint), (el) => el.child(div().pt(6).text_size(11.5).text_color(t.dim).child(p.hint)))
+      .when(Boolean(hint), (el) => el.child(div().pt(6).text_size(11.5).text_color(t.dim).child(hint)))
       .child(
         h_flex()
           .pt(20)
           .gap(8)
           .justify_end()
-          .child(button("pm-cancel", "Cancel", false, cancel))
+          .child(button("pm-cancel", "Cancel", false, dismiss))
           .child(button("pm-save", "Save", true, () => this.submit())),
       );
     return this.keys.frame(body);

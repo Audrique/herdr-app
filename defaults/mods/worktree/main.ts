@@ -1,3 +1,4 @@
+import { blockOptions, textOption, dismiss } from "./host-options.js";
 // Worktree dialog: { space, action: "new" | "open" | "remove" } or
 // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
 
@@ -8,7 +9,7 @@ import { View, div } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
+import { run, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
 
 type Repo = NonNullable<Awaited<ReturnType<typeof repoOf>>>;
 interface Checkout {
@@ -224,7 +225,7 @@ async function repoOf(folder: string, on: string | null | undefined) {
 
 export default class Worktree extends View {
   declare on?: string | null;
-  declare userHome: string | null;
+  declare userHome: string;
   declare opening: boolean;
   declare text: string;
   declare list?: Array<Checkout>;
@@ -243,9 +244,9 @@ export default class Worktree extends View {
 
   init(_props: unknown, cx: AsyncContext) {
     this.on = this.space()?.machine;
-    this.userHome = this.on ? null : home();
-    this.opening = props()?.action === "open";
-    this.text = props()?.branch ?? "";
+    this.userHome = this.on ? "" : home();
+    this.opening = textOption("action") === "open";
+    this.text = textOption("branch") ?? "";
     this.list = undefined; // open: the checkouts, once read
     this.at = 0;
     this.input = InputState.new({ value: this.text, placeholder: this.opening ? "filter worktrees" : "branch name" });
@@ -260,7 +261,7 @@ export default class Worktree extends View {
     });
     this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));
     this.scroll = ScrollHandle.new();
-    this.keys = new DialogKeys(cx, props()?.action === "remove" ? "remove" : "name", { name: this.input });
+    this.keys = new DialogKeys(cx, textOption("action") === "remove" ? "remove" : "name", { name: this.input });
     this.busy = false;
     this.error = "";
     this.repo = undefined; // undefined: looking, null: not in git
@@ -283,13 +284,13 @@ export default class Worktree extends View {
           }
           this.userHome = result.stdout.trim().replaceAll("\\", "/");
         }
-        if (!this.opening && props()?.action !== "remove") {
-          this.root = await root(this.userHome!);
+        if (!this.opening && textOption("action") !== "remove") {
+          this.root = await root(this.userHome);
         }
-        this.folder = props()?.folder || place(this.space()) || this.userHome;
+        this.folder = textOption("folder") || place(this.space()) || this.userHome;
         // The repo is set last: Enter does nothing until the warnings it consents to are known.
         const repo = await repoOf(this.folder, this.on);
-        if (repo && props().action === "remove") {
+        if (repo && textOption("action") === "remove") {
           this.dirty =
             (
               await git(
@@ -308,10 +309,10 @@ export default class Worktree extends View {
         // The list (and with it the filter input) only mounts once loading is
         // done, so the keyboard must move there now — a focus call made while
         // loading lands on nothing and the dialog stays keyboard-dead.
-        if (repo && props().action !== "remove") {
+        if (repo && textOption("action") !== "remove") {
           this.keys.autofocus(cx, 100);
         }
-        if (props().branch) {
+        if (textOption("branch")) {
           await this.work(cx);
         }
       } catch (error) {
@@ -323,15 +324,16 @@ export default class Worktree extends View {
   }
 
   space(): Partial<SpaceInfo> | undefined {
-    const p = props() ?? {};
+    const space = textOption("space");
+    const folder = textOption("folder");
     return (
-      spaces().find((s) => s.id === p.space) ??
-      (p.folder ? { folder: p.folder, machine: p.machine ?? null, name: "" } : undefined)
+      spaces().find((s) => s.id === space) ??
+      (folder ? { folder, machine: textOption("machine") ?? null, name: "" } : undefined)
     );
   }
 
   close() {
-    closeOverlay(props().overlay);
+    dismiss();
   }
 
   go(cx: Context) {
@@ -342,7 +344,7 @@ export default class Worktree extends View {
   }
 
   async work(cx: Context) {
-    const remove = props()?.action === "remove";
+    const remove = textOption("action") === "remove";
     if (this.busy || !this.repo || (remove && !this.repo.linked)) {
       return;
     }
@@ -374,7 +376,7 @@ export default class Worktree extends View {
     if (!r.ok) {
       return r.err || "git worktree add failed.";
     }
-    const p = props();
+    const p = blockOptions();
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
     run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv });
     return "";
@@ -630,7 +632,7 @@ export default class Worktree extends View {
     if (this.opening) {
       return this.renderOpen(t);
     }
-    const remove = props()?.action === "remove";
+    const remove = textOption("action") === "remove";
     const s = this.space();
     const r = this.repo;
     const title = remove ? `Remove worktree ${s?.name ?? ""}?` : `New worktree${r ? ` of ${r.name}` : ""}`;
@@ -638,12 +640,12 @@ export default class Worktree extends View {
       r === undefined
         ? "…"
         : r === null
-          ? `${this.folder ? tilde(this.folder, this.userHome!) : "This folder"} is not in a git repository.`
+          ? `${this.folder ? tilde(this.folder, this.userHome) : "This folder"} is not in a git repository.`
           : remove
             ? !r.linked
               ? "This is the repository's main checkout, not a worktree."
-              : `Closes the session and deletes ${tilde(r.top, this.userHome!)}. The branch stays.`
-            : `A new session on a checkout in ${tilde(this.root, this.userHome!)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
+              : `Closes the session and deletes ${tilde(r.top, this.userHome)}. The branch stays.`
+            : `A new session on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. A branch that exists is checked out; a new one starts from here.`;
     const blocked = !r || (remove && !r.linked);
     const body = this.dialog()
       .size_full()

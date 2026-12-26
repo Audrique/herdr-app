@@ -1,21 +1,19 @@
+import { blockOptions, dismiss } from "./host-options.js";
 import { formatShortcut } from "./shortcut.js";
-// Context menus (Herdr's items). Opened as a popup with
-// props { tab: "pane" | "tab" | "space" | "global", target }.
-// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
-// a command "worktree" opens the worktree dialog instead.
-
+import { isObject } from "./json.js";
+import type { JsonObject } from "./json.js";
 import type { AsyncContext } from "gpui-kit";
 import type { SpaceInfo } from "herdr";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
+import { run, openOverlay, theme, keys, window, terminals, spaces, panes, exec } from "herdr";
 
-interface MenuProps {
-  tab?: string;
-  target?: { id?: string; space?: string; terminal?: string; pane?: string };
+function menuProps() {
+  const { tab, target } = blockOptions();
+  return { tab, target: isObject(target) ? target : {} };
 }
-type Item = [string, string, Record<string, unknown>];
+type Item = [string, string, JsonObject];
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s: SpaceInfo) {
@@ -33,10 +31,9 @@ async function checkout(folder: string, on: string | null) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
-function items(p: MenuProps, git: string | null): Array<Item> {
-  p = p ?? {};
-  const tg = p.target ?? {};
-  switch (p.tab) {
+function items(git: string | null): Array<Item> {
+  const { tab, target: tg } = menuProps();
+  switch (tab) {
     case "pane": {
       // A kept sub-agent can go back under its parent, still running.
       const all = terminals();
@@ -47,27 +44,29 @@ function items(p: MenuProps, git: string | null): Array<Item> {
       // A terminal shown outside a tab (a layout terminal block, a window) has
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
-      return [
-        ...(inTab
-          ? [
-              ["Rename", "pane.rename", { pane: tg.pane }],
-              ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
-              ["Split down", "pane.split", { direction: "down", pane: tg.pane }],
-              ["Zoom", "pane.zoom", { pane: tg.pane }],
-            ]
-          : []),
-        ...(term
-          ? [
-              toProgram
-                ? ["Use Herdr right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" }]
-                : ["Send right-clicks to pane", "terminal.right_click", { terminal: term.address, to: "program" }],
-            ]
-          : []),
-        ...(parent
-          ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]]
-          : []),
-        ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
-      ] as Array<Item>;
+      const actions: Array<Item> = [];
+      if (inTab) {
+        actions.push(
+          ["Rename", "pane.rename", { pane: tg.pane }],
+          ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
+          ["Split down", "pane.split", { direction: "down", pane: tg.pane }],
+          ["Zoom", "pane.zoom", { pane: tg.pane }],
+        );
+      }
+      if (term) {
+        actions.push(
+          toProgram
+            ? ["Use Herdr right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" }]
+            : ["Send right-clicks to pane", "terminal.right_click", { terminal: term.address, to: "program" }],
+        );
+        if (parent) {
+          actions.push([`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]);
+        }
+      }
+      if (inTab) {
+        actions.push(["Close pane", "pane.close", { pane: tg.pane }]);
+      }
+      return actions;
     }
     case "tab":
       return [
@@ -75,18 +74,20 @@ function items(p: MenuProps, git: string | null): Array<Item> {
         ["New tab", "tab.new", { space: tg.space }],
         ["Close", "tab.close", { id: tg.id }],
       ];
-    case "space":
-      return [
-        ["Rename", "space.rename", { id: tg.id }],
-        ...(git
-          ? [
-              ["New worktree", "worktree", { space: tg.id, action: "new" }],
-              ["Open worktree", "worktree", { space: tg.id, action: "open" }],
-            ]
-          : []),
-        ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
-        ["Close", "space.close", { id: tg.id }],
-      ] as Array<Item>;
+    case "space": {
+      const actions: Array<Item> = [["Rename", "space.rename", { id: tg.id }]];
+      if (git) {
+        actions.push(
+          ["New worktree", "worktree", { space: tg.id, action: "new" }],
+          ["Open worktree", "worktree", { space: tg.id, action: "open" }],
+        );
+        if (git === "linked") {
+          actions.push(["Remove worktree", "worktree", { space: tg.id, action: "remove" }]);
+        }
+      }
+      actions.push(["Close", "space.close", { id: tg.id }]);
+      return actions;
+    }
     default:
       return [
         ["New session", "space.new", {}],
@@ -95,7 +96,7 @@ function items(p: MenuProps, git: string | null): Array<Item> {
   }
 }
 
-function menuIcon(command: string, args: Record<string, unknown>) {
+function menuIcon(command: string, args: JsonObject) {
   const name = command.endsWith(".close")
     ? "x"
     : command.endsWith(".rename")
@@ -117,7 +118,7 @@ function menuIcon(command: string, args: Record<string, unknown>) {
 }
 
 // The key bound to a command, for the hint on the right.
-function shortcut(name: string, args: Record<string, unknown>) {
+function shortcut(name: string, args: JsonObject) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
   const k = keys().find((b) => b.section === "global" && (b.action === name || b.action === `${name}:${value}`));
@@ -133,7 +134,7 @@ export default class Menu extends View {
     this.at = 0;
     this.git = null;
     this.keys = new DialogKeys(cx, "menu");
-    const p = props();
+    const p = menuProps();
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
     if (folder) {
@@ -145,11 +146,11 @@ export default class Menu extends View {
   }
 
   choose(i: number) {
-    const it = this.keys.chosen(items(props(), this.git), i);
+    const it = this.keys.chosen(items(this.git), i);
     if (!it) {
       return;
     }
-    closeOverlay(props()?.overlay);
+    dismiss();
     if (it[1] === "worktree") {
       openOverlay({
         mod: "worktree",
@@ -164,7 +165,7 @@ export default class Menu extends View {
 
   render() {
     const t = theme();
-    const list = items(props(), this.git);
+    const list = items(this.git);
     this.at = this.keys.reconcile(list, this.at, JSON.stringify);
     const body = this.keys
       .popup(v_flex().id("menu"), {
@@ -176,7 +177,7 @@ export default class Menu extends View {
           },
         },
         activate: (at: number) => this.choose(at),
-        cancel: () => closeOverlay(props()?.overlay),
+        cancel: dismiss,
       })
       .w_full()
       .min_h(0)

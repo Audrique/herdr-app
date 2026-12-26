@@ -1,3 +1,7 @@
+import type { whistleKeybindings } from "herdr";
+import type Whistle from "../defaults/addons/nix-whistle/main";
+import { DEFAULTS, KEYS, USER } from "../defaults/addons/nix-whistle/config";
+import { mountView, viewSource } from "../scripts/view-fixture";
 import { test } from "bun:test";
 import type { Model, Run, Step, World, Effect } from "../defaults/types/whistle";
 import type { LayoutNode } from "../defaults/frontend";
@@ -52,7 +56,8 @@ function confirmed(out: Step) {
 
 function confirmedSessions(out: Step) {
   const props = confirmed(out);
-  return required(props.sessions);
+  assert.equal(props.selection.kind, "session");
+  return props.selection;
 }
 
 function hasAction(e: Effect) {
@@ -1126,4 +1131,39 @@ test("project edits and hovered panes only act on current targets", () => {
   assert.deepEqual(runs("spaces", "E", { configFiles: { defaults, user: '{"map":{"E":["Help","app.help"]}}' } }), [
     { run: "app.help", args: {} },
   ]);
+});
+
+test("the owner keeps last good keys on a rejected file and forgets them on removal", async () => {
+  let source: ReturnType<typeof whistleKeybindings> = { file: "keybindings.toml", text: typeWith(["w"]) };
+  const owner = mountView<Whistle, object>(
+    viewSource("addons/nix-whistle/main.ts", "Whistle"),
+    {
+      View: class {},
+      DEFAULTS,
+      KEYS,
+      USER,
+      appHome: () => "/fixture",
+      readTextFile: async (path: string) => (path.endsWith(DEFAULTS) ? defaults : null),
+      whistleKeybindings: () => source,
+      hostKeys: () => [],
+      window: () => ({ platform: "linux" }),
+      desktopKeys,
+      nativeStrokes,
+    },
+    "readConfig",
+  );
+  await owner.readConfig();
+  const valid = step(primary, { tick: true }, { ...world, configFiles: owner.configFiles });
+  assert.equal(publication(valid).shortcutLabel, "Q");
+  source = { file: "keybindings.toml", problem: "desktop.whistle would block movement.type" };
+  await owner.readConfig();
+  const bad = step(valid.model, { key: "Q" }, { ...world, configFiles: owner.configFiles });
+  assert.equal(bad.model.problems[0]?.source, "keybindings.toml");
+  assert.match(bad.model.problems[0].detail, /movement.type.*last good/);
+  assert.deepEqual(guideProps(bad).guideKeys, ["Q"]);
+  source = null;
+  await owner.readConfig();
+  const removed = step(bad.model, { tick: true }, { ...world, configFiles: owner.configFiles });
+  assert.equal(publication(removed).shortcutLabel, "?");
+  assert.deepEqual(removed.model.problems, []);
 });

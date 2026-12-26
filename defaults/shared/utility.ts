@@ -1,8 +1,9 @@
+import { textOption } from "./host-options.js";
 // The panel is a Whistle target, not a Core pane. Keep the terminal supplying
 // the folder selected; only the outline and navigation commands move here.
 import type { Context, Element, ActionEvent } from "gpui-kit";
 import type { InputState, TextareaState, EditorState } from "gpui-base";
-import { checking, focused, nextCommand, props, run, shared, spaces } from "herdr";
+import { checking, focused, nextCommand, run, shared, spaces } from "herdr";
 import { managed } from "./dialog-keys.js";
 import { fieldOutline } from "./field-outline.js";
 
@@ -16,7 +17,7 @@ export class Utility {
     move: (key: string, cx: Context) => void,
     onCommand?: (command: string, cx: Context) => void,
   ) {
-    if (checking() || props()?.selectionField !== field) {
+    if (checking() || textOption("selectionField") !== field) {
       return;
     }
     this.field = field;

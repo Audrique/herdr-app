@@ -1,32 +1,28 @@
-// How notifications look. Anything can post one with notify({ title, body,
-// level, icon, action }); replace this mod to restyle them all. Click to
-// run its action (e.g. go to the agent) and dismiss it.
-
-import type { Context } from "gpui-kit";
+import { blockOptions, textOption, dismiss } from "./host-options.js";
+import { readCommand } from "./options.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, run, theme } from "herdr";
+import { run, theme } from "herdr";
 
 const DOT: Record<string, string> = { error: "blocked", warning: "working", success: "done", info: "accent" };
 
 export default class Toast extends View {
   declare copied: boolean;
 
-  render(cx: Context) {
+  render() {
     const t = theme();
-    const p = props() ?? {};
-    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
-    const command = login ? `hc machine login ${login[1]}` : null;
-    const text = (value: string) =>
-      p.fitHeight
-        ? div().child(value)
-        : div()
-            .truncate()
-            .child(typeof value === "string" ? value.split("\n", 1)[0] : value);
+    const p = blockOptions();
+    const body = textOption("body") ?? "";
+    const icon = textOption("icon");
+    const level = textOption("level") ?? "info";
+    const fit = p.fitHeight === true;
+    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(body);
+    const command = login ? `hc machine login ${login[1]}` : "";
+    const text = (value: string) => (fit ? div().child(value) : div().truncate().child(value.split("\n", 1)[0]));
     return h_flex()
       .id("toast")
-      .when(p.fitHeight, (el) => el.w_full().min_h(70).flex_none().py(12))
-      .when(!p.fitHeight, (el) => el.size_full())
+      .when(fit, (el) => el.w_full().min_h(70).flex_none().py(12))
+      .when(!fit, (el) => el.size_full())
       .px(18)
       .gap(12)
       .items_center()
@@ -34,45 +30,39 @@ export default class Toast extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => {
-        if (p.action?.name) {
-          run(p.action.name, p.action.args ?? {});
+        const action = readCommand(p.action);
+        if (action) {
+          run(action.name, action.args);
         }
-        closeOverlay(p.overlay);
+        dismiss();
       })
       .child(
-        p.icon
-          ? image(p.icon).w(18).h(18).flex_none()
+        icon
+          ? image(icon).w(18).h(18).flex_none()
           : div()
               .size(8)
               .rounded(4)
               .flex_none()
-              .bg(t[DOT[p.level] ?? "accent"]),
+              .bg(t[DOT[level] ?? "accent"]),
       )
       .child(
         v_flex()
           .flex_1()
           .overflow_hidden()
           .child(
-            text(login ? `${login[1]} needs a login: run` : (p.title ?? ""))
+            text(login ? `${login[1]} needs a login: run` : (textOption("title") ?? ""))
               .font_semibold()
               .text_size(13)
               .text_color(t.foreground),
           )
-          .when(!login && Boolean(p.body), (el) => el.child(text(p.body).text_size(12).text_color(t.muted)))
+          .when(!login && Boolean(body), (el) => el.child(text(body).text_size(12).text_color(t.muted)))
           .when(Boolean(login), (el) =>
             el.child(
               h_flex()
                 .gap(8)
                 .items_center()
                 .child(
-                  div()
-                    .flex_1()
-                    .min_w(0)
-                    .truncate()
-                    .tooltip(command!)
-                    .text_size(12)
-                    .text_color(t.muted)
-                    .child(command!),
+                  div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command),
                 )
                 .child(
                   div()
@@ -88,7 +78,7 @@ export default class Toast extends View {
                     .hover((s) => s.bg(t.hover))
                     .on_click((_e, cx) => {
                       cx.stop_propagation();
-                      cx.write_to_clipboard(command!);
+                      cx.write_to_clipboard(command);
                       this.copied = true;
                       cx.notify();
                     })

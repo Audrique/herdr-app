@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
@@ -114,7 +115,8 @@ function dialog(
     localBranches: async () => ["Alpha-1"],
     prepareWorktree: async (path: string) => prepared.push(path),
   };
-  const View = new Function(...Object.keys(host), `${source}\nreturn ProjectDialog;`)(...Object.values(host));
+  const bindings = withOptions(host);
+  const View = new Function(...Object.keys(bindings), `${source}\nreturn ProjectDialog;`)(...Object.values(bindings));
   const view = new View();
   view.init({}, cx);
   return {

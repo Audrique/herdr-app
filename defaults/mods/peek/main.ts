@@ -1,3 +1,4 @@
+import { textOption, dismiss } from "./host-options.js";
 // The bar on top of a peeked agent (an overlay the agents list opens for a
 // sub-agent, or a terminal address link): who it is and how it's doing, ↗ to
 // go to its pane (or, without one, keep it as a tab in a space on its machine:
@@ -9,7 +10,7 @@ import type { Theme, Click } from "../../frontend.js";
 import type { Program } from "herdr";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, props, closeOverlay } from "herdr";
+import { agents, terminals, panes, spaces, run, theme } from "herdr";
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 // The icon from the app's program table: a one-color glyph or a picture.
@@ -25,11 +26,11 @@ export default class Peek extends View {
   init(_props: unknown, cx: AsyncContext) {}
 
   term() {
-    return terminals().find((t) => t.address === props()?.terminal);
+    return terminals().find((t) => t.address === textOption("terminal"));
   }
 
   status() {
-    const addr = props()?.terminal;
+    const addr = textOption("terminal");
     return agents().find((a) => a.address === addr)?.status ?? this.term()?.status ?? null;
   }
 
@@ -75,9 +76,9 @@ export default class Peek extends View {
 
   render() {
     const t = theme();
-    const { terminal, overlay } = props() ?? {};
+    const terminal = textOption("terminal") ?? "";
     const k = this.term();
-    const st = this.status();
+    const st = this.status() ?? "";
     const pic = icon(k?.program, 14, t.foreground);
     const parent = k?.parent ? terminals().find((p) => p.address === k.parent) : null;
     const home = panes().some((p) => p.terminal === terminal);
@@ -100,7 +101,7 @@ export default class Peek extends View {
           .when(st === "working", (el) => el.frames(SPIN, 90))
           .child(glyph),
       )
-      .when(Boolean(pic), (el) => el.child(pic!))
+      .children(pic ? [pic] : [])
       .child(
         div()
           .truncate()
@@ -113,7 +114,7 @@ export default class Peek extends View {
           div()
             .flex_none()
             .text_color(t[String(st)] ?? t.dim)
-            .child(WORDS[st!] ?? st!),
+            .child(WORDS[st] ?? st),
         ),
       )
       .when(Boolean(parent), (el) =>
@@ -121,7 +122,7 @@ export default class Peek extends View {
           div()
             .truncate()
             .text_color(t.dim)
-            .child(`from ${parent!.name || parent!.address}`),
+            .child(`from ${parent?.name || parent?.address}`),
         ),
       )
       .child(div().flex_1())
@@ -132,10 +133,10 @@ export default class Peek extends View {
               run("space.select", { id: space.id });
             }
             run(home ? "pane.focus" : "terminal.keep", { terminal });
-            closeOverlay(overlay);
+            dismiss();
           }),
         ),
       )
-      .child(this.button(t, "close", "✕", () => closeOverlay(overlay)));
+      .child(this.button(t, "close", "✕", () => dismiss()));
   }
 }

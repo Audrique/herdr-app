@@ -1,3 +1,4 @@
+import { withOptions } from "./view-fixture";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -48,10 +49,11 @@ function setup(result: any) {
       return { code: 0, stdout: JSON.stringify({ machines }) };
     },
   };
+  const bindings = withOptions(values);
   const MachineAdd = new Function(
-    ...Object.keys(values),
+    ...Object.keys(bindings),
     source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
-  )(...Object.values(values));
+  )(...Object.values(bindings));
   const view = new MachineAdd();
   const cx = {
     notify() {},
@@ -318,13 +320,13 @@ function herdSetup(
   )(...Object.values(values));
   const MachineAdd = new Function(
     "View",
-    "props",
+    "textOption",
     "closeOverlay",
     "run",
     source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
   )(
     values.View,
-    () => ({ overlay: "add" }),
+    () => "add",
     (id: string) => closed.push(id),
     (command: string, args: unknown) => returned.push([command, args]),
   );

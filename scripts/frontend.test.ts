@@ -1,3 +1,4 @@
+import { bindOptions, readCommand } from "../defaults/shared/options.ts";
 import { visibleBlocks, visibleMod, visibleChildren, stackActive } from "../defaults/shared/visibility.ts";
 import { expect, test } from "bun:test";
 import { emitted, frontendSources, installedModules, planBundle } from "./bundle";
@@ -87,4 +88,21 @@ test("utility visibility follows the selected stack child and all its ancestors"
   expect(visibleMod({ ...stack, hidden: true }, "browser", "nix-browser")).toBe(false);
   expect(visibleMod({ ...stack, active: "gone" }, "browser", "nix-browser")).toBe(true);
   expect([...visibleBlocks({ ...stack, children: [prs] })]).toEqual([]);
+});
+
+test("layout options stay live and only valid overlay commands can dispatch", () => {
+  let props: unknown = undefined;
+  const closed: Array<string> = [];
+  const options = bindOptions({ props: () => props, closeOverlay: (id) => closed.push(id) });
+  options.dismiss();
+  props = { overlay: 42, title: [] };
+  expect(options.textOption("title")).toBeUndefined();
+  options.dismiss();
+  props = { overlay: "current", title: "Confirm" };
+  expect(options.textOption("title")).toBe("Confirm");
+  options.dismiss();
+  expect(closed).toEqual(["current"]);
+  expect(readCommand({ name: "command", args: ["argument"] })).toBeUndefined();
+  expect(readCommand({ name: "" })).toBeUndefined();
+  expect(readCommand({ name: "command" })).toEqual({ name: "command", args: {} });
 });

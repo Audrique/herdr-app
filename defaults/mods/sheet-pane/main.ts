@@ -1,9 +1,10 @@
+import { textOption } from "./host-options.js";
 import type { Color } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Program } from "herdr";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, shared } from "herdr";
+import { panes, run, theme, home, shared } from "herdr";
 import { selectedRows, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function icon(p: Program, size: number, color: Color) {
@@ -76,7 +77,7 @@ export default class Pane extends View {
   }
 
   render() {
-    const pane = props()?.pane;
+    const pane = textOption("pane");
     const all = panes();
     const p = all.find((p) => p.pane === pane);
     if (!p) {
@@ -85,7 +86,7 @@ export default class Pane extends View {
     const base = theme();
     const selection = shared("whistle")?.visual;
     const visual = selection?.kind === "pane" && selection.tab === p.tab ? selection : undefined;
-    const marked = visual && selectedRows(visual).includes(pane);
+    const marked = visual && selectedRows(visual).includes(p.pane);
     const background = marked ? VISUAL_BACKGROUND : p.program_background;
     const t = background ? programInk(base, background) : base;
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.

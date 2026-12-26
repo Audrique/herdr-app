@@ -24,7 +24,7 @@ import {
   viewport,
 } from "../defaults/addons/nix-browser/panel.ts";
 import type Browser from "../defaults/addons/nix-browser/main.ts";
-import { mountView } from "./view-fixture";
+import { mountView, withOptions } from "./view-fixture";
 import assert from "node:assert/strict";
 import { isObject, readBatch, readMessage, resultFor } from "../defaults/addons/nix-browser/protocol.mts";
 import { keyLabel, keyName } from "../defaults/addons/nix-whistle/keynames.ts";
@@ -292,7 +292,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     .replaceAll(/^import [^;]+;/gm, "")
     .replace("export class Utility", "class Utility")
     .replace("export default class", "return class");
-  const view = mountView<Browser, typeof cx>(source, globals, "init", "open", "navigate", "render");
+  const view = mountView<Browser, typeof cx>(source, withOptions(globals), "init", "open", "navigate", "render");
   view.init({}, cx);
   view.size = size;
   return {
