@@ -129,7 +129,7 @@ fn drain_runtime_job_batch(
     cx: &mut gpui::App,
 ) -> bool {
     for _ in 0..MAX_JOBS_PER_DRAIN {
-        let pending_checkpoint = runtime.pending_nested.borrow().len();
+        let pending_checkpoint = runtime.nested.checkpoint();
         match runtime.js_runtime.execute_pending_job() {
             Ok(true) => {
                 if let Err(error) = runtime.flush_pending_nested_views(window, cx) {
@@ -141,10 +141,7 @@ fn drain_runtime_job_batch(
             }
             Ok(false) => return true,
             Err(exception) => {
-                runtime
-                    .pending_nested
-                    .borrow_mut()
-                    .truncate(pending_checkpoint);
+                runtime.nested.rollback(pending_checkpoint);
                 let message = exception.0.with(|ctx| {
                     let thrown = ctx.catch();
                     describe_value(&ctx, &thrown)
@@ -193,7 +190,7 @@ pub(crate) fn drain_jobs_transactionally(
         return Err(error);
     }
     for _ in 0..MAX_TRANSACTIONAL_JOBS {
-        let pending_checkpoint = runtime.pending_nested.borrow().len();
+        let pending_checkpoint = runtime.nested.checkpoint();
         match runtime.js_runtime.execute_pending_job() {
             Ok(true) => {
                 if let Err(error) = runtime.flush_pending_nested_views(window, cx) {
@@ -205,10 +202,7 @@ pub(crate) fn drain_jobs_transactionally(
             }
             Ok(false) => return Ok(()),
             Err(exception) => {
-                runtime
-                    .pending_nested
-                    .borrow_mut()
-                    .truncate(pending_checkpoint);
+                runtime.nested.rollback(pending_checkpoint);
                 let message = exception.0.with(|ctx| {
                     let thrown = ctx.catch();
                     describe_value(&ctx, &thrown)

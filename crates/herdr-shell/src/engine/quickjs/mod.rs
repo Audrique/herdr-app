@@ -5,7 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell, RefMut},
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
     rc::{Rc, Weak},
 };
@@ -978,97 +978,9 @@ impl<'js> FromJs<'js> for NestedViewProps {
 
 struct ViewStateCheckpoint(Persistent<Function<'static>>);
 
-#[derive(Clone)]
-struct NestedViewProvenance {
-    application: Option<Rc<ApplicationGeneration>>,
-    policy: Rc<Policy>,
-}
-
-impl NestedViewProvenance {
-    fn is_current(&self) -> bool {
-        let Some(policy) = scope::current_policy() else {
-            return false;
-        };
-        if !Rc::ptr_eq(&self.policy, &policy) {
-            return false;
-        }
-        match (&self.application, scope::current_application_generation()) {
-            (Some(expected), Some(current)) => {
-                expected.is_active() && Rc::ptr_eq(expected, &current)
-            }
-            (None, None) => true,
-            _ => false,
-        }
-    }
-}
-
-#[derive(Clone)]
-struct NestedViewAlias {
-    handle: EntityHandle,
-    provenance: NestedViewProvenance,
-}
-
-/// A synchronous-looking script operation deferred until the active
-/// `Context::with` entry has returned. This is what lets the implementation
-/// reuse the ordinary, non-reentrant transactional job drains.
-enum PendingNestedOperation {
-    Create {
-        runtime: Weak<ShellRuntime>,
-        token: u32,
-        owner: Entity<ScriptView>,
-        view_type: ViewType,
-        policy: Rc<crate::policy::Policy>,
-        props: Persistent<Value<'static>>,
-    },
-    Update {
-        runtime: Weak<ShellRuntime>,
-        token: u32,
-        provenance: NestedViewProvenance,
-        props: Persistent<Value<'static>>,
-    },
-    Notify {
-        runtime: Weak<ShellRuntime>,
-        token: u32,
-        provenance: NestedViewProvenance,
-    },
-    Release {
-        runtime: Weak<ShellRuntime>,
-        token: u32,
-        provenance: NestedViewProvenance,
-    },
-    /// A change to a dock area's layout.
-    ///
-    /// Deferred for the same reason a nested view is, and in two cases it *is*
-    /// one. `load` rebuilds every panel through the registry, which constructs
-    /// views; `add_panel` is given a view from `cx.new(Class)`, which has not
-    /// been constructed yet when the call is made. Neither can happen while
-    /// QuickJS holds its runtime lock, which is exactly where both are called
-    /// from.
-    ///
-    /// Removal is queued too, though nothing about it needs to be: an edit that
-    /// jumped the queue would apply to a layout the script had already asked to
-    /// change, and "the calls take effect in the order they were made" is worth
-    /// more than one saved hop.
-    EditDock {
-        runtime: Weak<ShellRuntime>,
-        dock: EntityHandle,
-        /// Boxed: a whole persisted layout is by far the largest thing this
-        /// enum can carry, and every queued operation would otherwise be
-        /// sized for it.
-        edit: Box<dock_api::DockEdit>,
-        provenance: NestedViewProvenance,
-    },
-}
-
-struct NestedFlushGuard<'a>(&'a Cell<bool>);
-
-impl Drop for NestedFlushGuard<'_> {
-    fn drop(&mut self) {
-        self.0.set(false);
-    }
-}
-
 mod code_cache;
+mod nested;
+use nested::Mutation;
 mod dock_api;
 mod entity_api;
 pub(crate) mod host;
@@ -1359,12 +1271,8 @@ pub struct ShellRuntime {
     /// Operations requested by a native function are applied immediately
     /// after the enclosing QuickJS entry unlocks the context. The queue is
     /// declared before `context` because it owns persistent JS values.
-    pending_nested: RefCell<VecDeque<PendingNestedOperation>>,
-    flushing_nested: Cell<bool>,
-    in_flight_nested: RefCell<HashMap<u32, NestedViewProvenance>>,
+    nested: nested::NestedViews,
     initializing_views: RefCell<Vec<ViewObject>>,
-    nested_view_handles: RefCell<HashMap<u32, NestedViewAlias>>,
-    next_nested_view_token: Cell<u32>,
     /// The panel builders this runtime registered, by their interned name.
     ///
     /// Declared here rather than only in the process-wide
@@ -1704,12 +1612,8 @@ impl ShellRuntime {
             templates: RefCell::new(Vec::new()),
             discovery: RefCell::new(None),
             entities: RefCell::new(entities),
-            pending_nested: RefCell::new(VecDeque::new()),
-            flushing_nested: Cell::new(false),
-            in_flight_nested: RefCell::new(HashMap::new()),
+            nested: nested::NestedViews::default(),
             initializing_views: RefCell::new(Vec::new()),
-            nested_view_handles: RefCell::new(HashMap::new()),
-            next_nested_view_token: Cell::new(0),
             panel_scripts: RefCell::new(HashMap::new()),
             active_context: Cell::new(None),
             code_cache: RefCell::new(BTreeMap::new()),
@@ -1924,12 +1828,6 @@ impl ShellRuntime {
         self.entities.borrow_mut()
     }
 
-    fn purge_released_view_aliases(&self, release: &crate::entities::EntityRelease) {
-        self.nested_view_handles
-            .borrow_mut()
-            .retain(|_, alias| !release.contains(alias.handle));
-    }
-
     /// Resolves a release entirely under the store borrow, then performs all
     /// GPUI and callback/task retirement after the borrow has ended.
     pub(crate) fn release_view_handle(
@@ -1987,11 +1885,6 @@ impl ShellRuntime {
         let release = { self.entities().rollback(entities) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn nested_view_alias_count(&self) -> usize {
-        self.nested_view_handles.borrow().len()
     }
 
     fn job_queue_error(&self) -> Option<anyhow::Error> {
@@ -2268,580 +2161,6 @@ impl ShellRuntime {
             return Err(error);
         }
         Ok(view)
-    }
-
-    /// Constructs, retains and initializes a nested view under its final GPUI
-    /// entity owner.
-    ///
-    /// The handle enters the entity store before `init(props)` runs so anything
-    /// init creates is tagged with the exact child owner. A failed init removes
-    /// that handle and all records/tasks owned by the candidate child without
-    /// touching application-wide state.
-    pub(crate) fn instantiate_nested_view(
-        self: &Rc<Self>,
-        view_type: &ViewType,
-        policy: Rc<crate::policy::Policy>,
-        initial_props: Option<Persistent<Value<'static>>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<EntityHandle> {
-        // Establish an empty queue boundary while the caller's scope is still
-        // installed. Otherwise an older parent reaction would be executed by
-        // the child-init drain and acquire the child's ownership/authority.
-        scheduler::drain_jobs_transactionally(self, window, cx)?;
-        let entity_checkpoint = { self.entities().checkpoint() };
-        let task_checkpoint = scheduler::checkpoint_runtime_tasks(self);
-
-        let application = view_type.application.clone();
-        let (construct_scope, _) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            None,
-            policy.clone(),
-            application.clone(),
-        );
-        let constructed = self.construct(view_type);
-        let construction_jobs = scheduler::drain_jobs_transactionally(self, window, cx);
-        drop(construct_scope);
-        let object = match construction_jobs.and(constructed) {
-            Ok(object) => object,
-            Err(error) => {
-                self.rollback_retained_since(entity_checkpoint, task_checkpoint, cx);
-                return Err(error);
-            }
-        };
-
-        let view =
-            cx.new(|cx| ScriptView::nested(self.clone(), object, policy.clone(), cx.entity_id()));
-        let handle = match self
-            .entities()
-            .create_view(view.clone(), application.clone(), self)
-        {
-            Ok(handle) => handle,
-            Err(_) => {
-                self.rollback_retained_since(entity_checkpoint, task_checkpoint, cx);
-                anyhow::bail!(
-                    "the application reached gpui-shell's retained entity limit; release unused \
-                     handles"
-                );
-            }
-        };
-        let object = view.read(cx).object().clone();
-
-        let (_initialize_scope, _) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            Some(view.clone()),
-            policy,
-            application,
-        );
-        let initialized = self.initialize(&object, initial_props);
-        let nested = self.flush_pending_nested_views(window, cx);
-        // The queue was empty before init entered. Draining its whole causal
-        // wave here therefore assigns only init continuations to the child and
-        // prevents a throwing init from leaving work beyond local rollback.
-        let init_jobs = scheduler::drain_jobs_transactionally(self, window, cx);
-        if let Err(error) = initialized.and(nested).and(init_jobs) {
-            scheduler::rollback_runtime_tasks(task_checkpoint);
-            let released = self.release_view_handle(handle, cx);
-            debug_assert!(released, "the candidate child handle must still be live");
-            let residual = { self.entities().rollback(entity_checkpoint) };
-            self.purge_released_view_aliases(&residual);
-            residual.retire(cx);
-            return Err(error);
-        }
-        Ok(handle)
-    }
-
-    /// Defers creation until the native host call has returned to Rust and the
-    /// active `Context::with` lock has been released. The opaque token is all
-    /// JavaScript keeps; it is resolved to the typed entity handle before the
-    /// enclosing engine entry returns.
-    fn queue_nested_view_creation(
-        self: &Rc<Self>,
-        ctx: &Ctx<'_>,
-        class: Persistent<Object<'static>>,
-        props: Persistent<Value<'static>>,
-    ) -> JsResult<u32> {
-        let parent = scope::current_view().ok_or_else(|| {
-            Exception::throw_type(
-                ctx,
-                "cx.new(Class, props) needs a current script view; call it from a \
-                 view's init(), event handler or task",
-            )
-        })?;
-        let (parent_object, policy) = scope::with_current_app(|cx| {
-            let parent = parent.read(cx);
-            (parent.object().clone(), parent.policy())
-        })
-        .ok_or_else(|| nested_view_needs_call(ctx, "cx.new(Class, props)"))?;
-        let provenance = self
-            .initializing_views
-            .borrow()
-            .last()
-            .cloned()
-            .unwrap_or(parent_object);
-        let application =
-            scope::current_application_generation().or_else(|| provenance.application_generation());
-        let token = self.next_nested_view_token.get();
-        let next = token.checked_add(1).ok_or_else(|| {
-            Exception::throw_range(ctx, "the nested Entity token space is exhausted")
-        })?;
-        self.next_nested_view_token.set(next);
-        self.pending_nested
-            .borrow_mut()
-            .push_back(PendingNestedOperation::Create {
-                runtime: Rc::downgrade(self),
-                token,
-                owner: parent,
-                view_type: ViewType {
-                    value: class,
-                    module_lease: provenance.module_lease.clone(),
-                    application,
-                },
-                policy,
-                props,
-            });
-        Ok(token)
-    }
-
-    fn queue_nested_view_update(
-        self: &Rc<Self>,
-        ctx: &Ctx<'_>,
-        token: u32,
-        props: Persistent<Value<'static>>,
-    ) -> JsResult<()> {
-        let resolved = self.nested_view_handles.borrow().get(&token).cloned();
-        let pending = self.pending_nested.borrow();
-        let pending_create = pending.iter().find_map(|operation| match operation {
-            PendingNestedOperation::Create {
-                token: candidate,
-                view_type,
-                policy,
-                ..
-            } if *candidate == token => Some(NestedViewProvenance {
-                application: view_type.application.clone(),
-                policy: policy.clone(),
-            }),
-            _ => None,
-        });
-        let pending_release = pending.iter().any(|operation| {
-            matches!(operation, PendingNestedOperation::Release { token: candidate, .. } if *candidate == token)
-        });
-        drop(pending);
-        let provenance = resolved
-            .as_ref()
-            .map(|alias| alias.provenance.clone())
-            .or(pending_create)
-            .or_else(|| self.in_flight_nested.borrow().get(&token).cloned());
-        if pending_release || provenance.as_ref().is_none_or(|owner| !owner.is_current()) {
-            return Err(Exception::throw_type(
-                ctx,
-                "this Entity has been released and can no longer be updated",
-            ));
-        }
-        if resolved
-            .as_ref()
-            .is_some_and(|alias| self.entities().view(alias.handle).is_none())
-        {
-            self.nested_view_handles.borrow_mut().remove(&token);
-            return Err(Exception::throw_type(
-                ctx,
-                "this Entity has been released and can no longer be updated",
-            ));
-        }
-        self.pending_nested
-            .borrow_mut()
-            .push_back(PendingNestedOperation::Update {
-                runtime: Rc::downgrade(self),
-                token,
-                provenance: provenance.expect("validated nested provenance"),
-                props,
-            });
-        Ok(())
-    }
-
-    fn queue_nested_view_notify(self: &Rc<Self>, ctx: &Ctx<'_>, token: u32) -> JsResult<()> {
-        let pending = self.pending_nested.borrow();
-        let pending_create = pending.iter().find_map(|operation| match operation {
-            PendingNestedOperation::Create {
-                token: candidate,
-                view_type,
-                policy,
-                ..
-            } if *candidate == token => Some(NestedViewProvenance {
-                application: view_type.application.clone(),
-                policy: policy.clone(),
-            }),
-            _ => None,
-        });
-        let pending_release = pending.iter().any(|operation| {
-            matches!(operation, PendingNestedOperation::Release { token: candidate, .. } if *candidate == token)
-        });
-        drop(pending);
-        let resolved = self.nested_view_handles.borrow().get(&token).cloned();
-        let provenance = resolved
-            .as_ref()
-            .map(|alias| alias.provenance.clone())
-            .or(pending_create)
-            .or_else(|| self.in_flight_nested.borrow().get(&token).cloned());
-        if pending_release || provenance.as_ref().is_none_or(|owner| !owner.is_current()) {
-            return Err(Exception::throw_type(
-                ctx,
-                "cx.notify(entity) expects a live Entity from the current application",
-            ));
-        }
-        if resolved
-            .as_ref()
-            .is_some_and(|alias| self.entities().view(alias.handle).is_none())
-        {
-            self.nested_view_handles.borrow_mut().remove(&token);
-            return Err(Exception::throw_type(
-                ctx,
-                "cx.notify(entity) expects a live Entity from the current application",
-            ));
-        }
-        self.pending_nested
-            .borrow_mut()
-            .push_back(PendingNestedOperation::Notify {
-                runtime: Rc::downgrade(self),
-                token,
-                provenance: provenance.expect("validated nested provenance"),
-            });
-        Ok(())
-    }
-
-    fn queue_nested_view_release(self: &Rc<Self>, ctx: &Ctx<'_>, token: u32) -> JsResult<bool> {
-        let pending = self.pending_nested.borrow();
-        let pending_release = pending.iter().any(|operation| {
-            matches!(operation, PendingNestedOperation::Release { token: candidate, .. } if *candidate == token)
-        });
-        let pending_create = pending.iter().find_map(|operation| match operation {
-            PendingNestedOperation::Create {
-                token: candidate,
-                view_type,
-                policy,
-                ..
-            } if *candidate == token => Some(NestedViewProvenance {
-                application: view_type.application.clone(),
-                policy: policy.clone(),
-            }),
-            _ => None,
-        });
-        drop(pending);
-        let resolved = self.nested_view_handles.borrow().get(&token).cloned();
-        let provenance = resolved
-            .as_ref()
-            .map(|alias| alias.provenance.clone())
-            .or(pending_create)
-            .or_else(|| self.in_flight_nested.borrow().get(&token).cloned());
-        if provenance.as_ref().is_none_or(|owner| !owner.is_current()) {
-            return Err(Exception::throw_type(
-                ctx,
-                "this Entity has been released and can no longer be released",
-            ));
-        }
-        // Authority is checked before resolving entity liveness or changing
-        // the alias table. A foreign caller must not distinguish a live token
-        // from a dead one, nor clean up an alias owned by another application.
-        if resolved
-            .as_ref()
-            .is_some_and(|alias| self.entities().view(alias.handle).is_none())
-        {
-            self.nested_view_handles.borrow_mut().remove(&token);
-            return Ok(false);
-        }
-        if pending_release {
-            return Ok(false);
-        }
-        self.pending_nested
-            .borrow_mut()
-            .push_back(PendingNestedOperation::Release {
-                runtime: Rc::downgrade(self),
-                token,
-                provenance: provenance.expect("validated nested provenance"),
-            });
-        Ok(true)
-    }
-
-    /// Applies native nested-view requests only at an unlocked QuickJS
-    /// boundary. Construction therefore goes through Task 2's exact
-    /// `instantiate_nested_view` seam and its three bounded causal drains.
-    pub(super) fn flush_pending_nested_views(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<()> {
-        if self.flushing_nested.replace(true) {
-            return Ok(());
-        }
-        let _flush_guard = NestedFlushGuard(&self.flushing_nested);
-        loop {
-            let operation = { self.pending_nested.borrow_mut().pop_front() };
-            let Some(operation) = operation else {
-                break;
-            };
-            let result = (|| -> Result<()> {
-                match operation {
-                    PendingNestedOperation::Create {
-                        runtime,
-                        token,
-                        owner,
-                        view_type,
-                        policy,
-                        props,
-                    } => {
-                        let runtime = runtime.upgrade().ok_or_else(|| {
-                            anyhow!("the shell runtime shut down during child creation")
-                        })?;
-                        let provenance = NestedViewProvenance {
-                            application: view_type.application.clone(),
-                            policy: policy.clone(),
-                        };
-                        if !provenance.is_current() {
-                            anyhow::bail!(
-                                "this Entity creation does not belong to the current application"
-                            );
-                        }
-                        runtime
-                            .in_flight_nested
-                            .borrow_mut()
-                            .insert(token, provenance.clone());
-                        let (_owner_scope, _) = scope::enter_with_application(
-                            &runtime,
-                            window,
-                            cx,
-                            ScopePhase::Event,
-                            Some(owner),
-                            policy.clone(),
-                            view_type.application.clone(),
-                        );
-                        let handle = runtime.instantiate_nested_view(
-                            &view_type,
-                            policy,
-                            Some(props),
-                            window,
-                            cx,
-                        );
-                        runtime.in_flight_nested.borrow_mut().remove(&token);
-                        let handle = handle?;
-                        runtime
-                            .nested_view_handles
-                            .borrow_mut()
-                            .insert(token, NestedViewAlias { handle, provenance });
-                        Ok(())
-                    }
-                    PendingNestedOperation::EditDock {
-                        runtime,
-                        dock,
-                        edit,
-                        provenance,
-                    } => {
-                        let runtime = runtime.upgrade().ok_or_else(|| {
-                            anyhow!("the shell runtime shut down before a dock edit was applied")
-                        })?;
-                        if !provenance.is_current() {
-                            anyhow::bail!(
-                                "this dock edit does not belong to the current application"
-                            );
-                        }
-                        let (_scope, _) = scope::enter_with_application(
-                            &runtime,
-                            window,
-                            cx,
-                            ScopePhase::Event,
-                            scope::current_view(),
-                            provenance.policy.clone(),
-                            provenance.application.clone(),
-                        );
-                        dock_api::apply_edit(&runtime, dock, *edit, window, cx)
-                    }
-                    PendingNestedOperation::Update {
-                        runtime,
-                        token,
-                        provenance,
-                        props,
-                    } => {
-                        let runtime = runtime.upgrade().ok_or_else(|| {
-                            anyhow!("the shell runtime shut down during child update")
-                        })?;
-                        if !provenance.is_current() {
-                            anyhow::bail!("this Entity does not belong to the current application");
-                        }
-                        let handle = runtime
-                            .nested_view_handles
-                            .borrow()
-                            .get(&token)
-                            .filter(|alias| {
-                                Rc::ptr_eq(&alias.provenance.policy, &provenance.policy)
-                                    && match (
-                                        &alias.provenance.application,
-                                        &provenance.application,
-                                    ) {
-                                        (Some(left), Some(right)) => Rc::ptr_eq(left, right),
-                                        (None, None) => true,
-                                        _ => false,
-                                    }
-                            })
-                            .map(|alias| alias.handle)
-                            .ok_or_else(|| anyhow!("this Entity was released before its update"))?;
-                        runtime.update_nested_view(handle, props, window, cx)?;
-                        Ok(())
-                    }
-                    PendingNestedOperation::Notify {
-                        runtime,
-                        token,
-                        provenance,
-                    } => {
-                        let runtime = runtime.upgrade().ok_or_else(|| {
-                            anyhow!("the shell runtime shut down during child notification")
-                        })?;
-                        if !provenance.is_current() {
-                            anyhow::bail!("this Entity does not belong to the current application");
-                        }
-                        let view = runtime
-                            .nested_view_handles
-                            .borrow()
-                            .get(&token)
-                            .filter(|alias| {
-                                Rc::ptr_eq(&alias.provenance.policy, &provenance.policy)
-                                    && match (
-                                        &alias.provenance.application,
-                                        &provenance.application,
-                                    ) {
-                                        (Some(left), Some(right)) => Rc::ptr_eq(left, right),
-                                        (None, None) => true,
-                                        _ => false,
-                                    }
-                            })
-                            .and_then(|alias| runtime.entities().view(alias.handle))
-                            .ok_or_else(|| {
-                                anyhow!("this Entity was released before its notification")
-                            })?;
-                        view.update(cx, |view, cx| view.refresh(cx));
-                        Ok(())
-                    }
-                    PendingNestedOperation::Release {
-                        runtime,
-                        token,
-                        provenance,
-                    } => {
-                        let runtime = runtime.upgrade().ok_or_else(|| {
-                            anyhow!("the shell runtime shut down during child release")
-                        })?;
-                        if !provenance.is_current() {
-                            anyhow::bail!("this Entity does not belong to the current application");
-                        }
-                        let alias = runtime
-                            .nested_view_handles
-                            .borrow()
-                            .get(&token)
-                            .cloned()
-                            .filter(|alias| {
-                                Rc::ptr_eq(&alias.provenance.policy, &provenance.policy)
-                                    && match (
-                                        &alias.provenance.application,
-                                        &provenance.application,
-                                    ) {
-                                        (Some(left), Some(right)) => Rc::ptr_eq(left, right),
-                                        (None, None) => true,
-                                        _ => false,
-                                    }
-                            })
-                            .ok_or_else(|| {
-                                anyhow!("this Entity was released before its release operation")
-                            })?;
-                        runtime.nested_view_handles.borrow_mut().remove(&token);
-                        let handle = alias.handle;
-                        let released = runtime.release_view_handle(handle, cx);
-                        if !released {
-                            anyhow::bail!("this Entity was released before its release operation");
-                        }
-                        Ok(())
-                    }
-                }
-            })();
-            if let Err(error) = result {
-                self.pending_nested.borrow_mut().clear();
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-
-    /// Delivers props to the child under a bounded ordinary-state/resource
-    /// rollback boundary, and refreshes only after the causal wave succeeds.
-    /// Ordinary properties on reachable objects and callable objects are
-    /// restorable only while their post-update descriptors remain legally
-    /// redefinable/deletable. Private/internal JS state, non-configurable
-    /// additions/hardening and destructive release of pre-existing native
-    /// handles are outside that boundary.
-    fn update_nested_view(
-        self: &Rc<Self>,
-        handle: EntityHandle,
-        props: Persistent<Value<'static>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<()> {
-        scheduler::drain_jobs_transactionally(self, window, cx)?;
-        // End the store borrow before update or any continuation can re-enter
-        // JavaScript.
-        let view = { self.entities().view(handle) }
-            .ok_or_else(|| anyhow!("this Entity has been released and cannot be updated"))?;
-        let (object, policy, application) = {
-            let child = view.read(cx);
-            (
-                child.object().clone(),
-                child.policy(),
-                child.application_generation(),
-            )
-        };
-        // Only when the child has an `update` to run. Nothing else in this
-        // path is script, so a child without one has nothing that could need
-        // rolling back -- and the checkpoint is the most expensive thing here
-        // by a wide margin: it walks every object reachable from the instance
-        // and reads a descriptor for every property on each. A view that holds
-        // its application, which is the ordinary way to write one, therefore
-        // paid for the whole model on every `set_props`.
-        let state_checkpoint = self.checkpoint_view_object_if_updatable(&object)?;
-        let entity_checkpoint = { self.entities().checkpoint() };
-        let task_checkpoint = scheduler::checkpoint_runtime_tasks(self);
-        let (event_scope, _) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            Some(view.clone()),
-            policy,
-            application,
-        );
-        let updated = self.with_js(|ctx| {
-            let props = props.restore(ctx)?;
-            self.update_in_context(ctx, &object, props)
-        });
-        let update_jobs = scheduler::drain_jobs_transactionally(self, window, cx);
-        drop(event_scope);
-        match update_jobs.and(updated) {
-            Ok(()) => {
-                view.update(cx, |view, cx| view.refresh(cx));
-                Ok(())
-            }
-            Err(error) => {
-                let restored = match state_checkpoint {
-                    Some(checkpoint) => self.restore_view_object(checkpoint),
-                    None => Ok(()),
-                };
-                self.rollback_retained_since(entity_checkpoint, task_checkpoint, cx);
-                if let Err(restore) = restored {
-                    return Err(error.context(format!("failed to restore child state: {restore}")));
-                }
-                Err(error)
-            }
-        }
     }
 
     pub(crate) fn instantiate_for_view(
@@ -3359,40 +2678,6 @@ impl ShellRuntime {
         view.update(cx, |view, cx| view.refresh(cx));
     }
 
-    /// Queues a layout change to be applied at the next unlocked boundary.
-    pub(super) fn queue_dock_edit(
-        self: &Rc<Self>,
-        ctx: &Ctx<'_>,
-        dock: EntityHandle,
-        edit: dock_api::DockEdit,
-        api: &str,
-    ) -> JsResult<()> {
-        let policy = scope::current_policy().ok_or_else(|| nested_view_needs_call(ctx, api))?;
-        let provenance = NestedViewProvenance {
-            application: scope::current_application_generation(),
-            policy,
-        };
-        self.pending_nested
-            .borrow_mut()
-            .push_back(PendingNestedOperation::EditDock {
-                runtime: Rc::downgrade(self),
-                dock,
-                edit: Box::new(edit),
-                provenance,
-            });
-        Ok(())
-    }
-
-    /// The entity handle behind one `cx.new(Class)` token, once the creation it
-    /// was queued alongside has been applied.
-    pub(super) fn nested_view_for_token(&self, token: u32) -> Option<EntityHandle> {
-        self.nested_view_handles
-            .borrow()
-            .get(&token)
-            .filter(|alias| alias.provenance.is_current())
-            .map(|alias| alias.handle)
-    }
-
     pub(crate) fn dispatch_component_callback_value(
         self: &Rc<Self>,
         id: CallbackId,
@@ -3704,7 +2989,7 @@ impl ShellRuntime {
         if let Some(error) = self.job_queue_error() {
             return Err(error);
         }
-        let pending_checkpoint = self.pending_nested.borrow().len();
+        let pending_checkpoint = self.nested.checkpoint();
         sandbox::begin_host_execution();
         let result = self.context.with(|ctx| {
             // Restored rather than cleared, because a `with_js` reached from
@@ -3720,9 +3005,7 @@ impl ShellRuntime {
         match result {
             Ok(value) => Ok(value),
             Err(error) => {
-                self.pending_nested
-                    .borrow_mut()
-                    .truncate(pending_checkpoint);
+                self.nested.rollback(pending_checkpoint);
                 Err(error)
             }
         }
@@ -5703,46 +4986,71 @@ impl ShellRuntime {
             let component_runtime = runtime.clone();
             globals.set(
                 "__component",
-                Func::from(move |ctx: Ctx<'_>, module: String, name: String, id: String, props: host_modules::Argument| -> JsResult<SpecId> {
-                    let props = props.0;
-                    if id.is_empty() {
-                        return Err(Exception::throw_type(&ctx, "a component needs a non-empty string id"));
-                    }
-                    let registry = crate::host_modules::modules();
-                    registry
-                        .get(&module)
-                        .and_then(|found| found.resolve_component(&name))
-                        .map_err(|error| Exception::throw_message(&ctx, error.message()))?;
-                    Ok(upgrade(&component_runtime, &ctx)?.push_node(Component::Module(
-                        crate::spec::ModuleComponentSpec {
-                            module: module.into(),
-                            component: name.into(),
-                            id: id.into(),
-                            props,
-                            policy: crate::scope::policy(),
-                        },
-                    )))
-                }),
+                Func::from(
+                    move |ctx: Ctx<'_>,
+                          module: String,
+                          name: String,
+                          id: String,
+                          props: host_modules::Argument|
+                          -> JsResult<SpecId> {
+                        let props = props.0;
+                        if id.is_empty() {
+                            return Err(Exception::throw_type(
+                                &ctx,
+                                "a component needs a non-empty string id",
+                            ));
+                        }
+                        let registry = crate::host_modules::modules();
+                        registry
+                            .get(&module)
+                            .and_then(|found| found.resolve_component(&name))
+                            .map_err(|error| Exception::throw_message(&ctx, error.message()))?;
+                        Ok(
+                            upgrade(&component_runtime, &ctx)?.push_node(Component::Module(
+                                crate::spec::ModuleComponentSpec {
+                                    module: module.into(),
+                                    component: name.into(),
+                                    id: id.into(),
+                                    props,
+                                    policy: crate::scope::policy(),
+                                },
+                            )),
+                        )
+                    },
+                ),
             )?;
             text_constructor(&globals, "__text", runtime.clone(), Component::Text)?;
             let text_view_runtime = runtime.clone();
             globals.set(
                 "__text_view",
-                Func::from(move |ctx: Ctx<'_>, id: String, text: String, format: String| -> JsResult<SpecId> {
-                    let format = match format.as_str() {
-                        "html" => crate::spec::TextViewFormat::Html,
-                        "markdown" => crate::spec::TextViewFormat::Markdown,
-                        _ => return Err(Exception::throw_type(&ctx, "TextView format must be html or markdown")),
-                    };
-                    Ok(upgrade(&text_view_runtime, &ctx)?.push_node(Component::TextView(
-                        crate::spec::TextViewSpec {
-                            id: id.into(),
-                            text: text.into(),
-                            format,
-                            policy: crate::scope::policy(),
-                        },
-                    )))
-                }),
+                Func::from(
+                    move |ctx: Ctx<'_>,
+                          id: String,
+                          text: String,
+                          format: String|
+                          -> JsResult<SpecId> {
+                        let format = match format.as_str() {
+                            "html" => crate::spec::TextViewFormat::Html,
+                            "markdown" => crate::spec::TextViewFormat::Markdown,
+                            _ => {
+                                return Err(Exception::throw_type(
+                                    &ctx,
+                                    "TextView format must be html or markdown",
+                                ));
+                            }
+                        };
+                        Ok(
+                            upgrade(&text_view_runtime, &ctx)?.push_node(Component::TextView(
+                                crate::spec::TextViewSpec {
+                                    id: id.into(),
+                                    text: text.into(),
+                                    format,
+                                    policy: crate::scope::policy(),
+                                },
+                            )),
+                        )
+                    },
+                ),
             )?;
             text_constructor(&globals, "__svg", runtime.clone(), Component::Svg)?;
             text_constructor(&globals, "__image", runtime.clone(), Component::Image)?;
@@ -6023,11 +5331,7 @@ impl ShellRuntime {
                 "__view_new",
                 Func::from(
                     move |ctx: Ctx<'_>, class: NestedViewClass, props: NestedViewProps| {
-                        refuse_nested_view_mutation(
-                            &ctx,
-                            "cx.new(Class, props)",
-                            "create",
-                        )?;
+                        refuse_nested_view_mutation(&ctx, "cx.new(Class, props)", "create")?;
                         let runtime = upgrade(&create_view, &ctx)?;
                         runtime.queue_nested_view_creation(&ctx, class.0, props.0)
                     },
@@ -6040,7 +5344,9 @@ impl ShellRuntime {
                 Func::from(move |ctx: Ctx<'_>, token: u32, props: NestedViewProps| {
                     refuse_nested_view_mutation(&ctx, "entity.set_props(props)", "update")?;
                     let runtime = upgrade(&update_view, &ctx)?;
-                    runtime.queue_nested_view_update(&ctx, token, props.0)
+                    runtime
+                        .queue_nested_mutation(&ctx, token, Mutation::Update(props.0))
+                        .map(|_| ())
                 }),
             )?;
 
@@ -6050,7 +5356,7 @@ impl ShellRuntime {
                 Func::from(move |ctx: Ctx<'_>, token: u32| -> JsResult<bool> {
                     refuse_nested_view_mutation(&ctx, "entity.release()", "release")?;
                     let runtime = upgrade(&release_view, &ctx)?;
-                    runtime.queue_nested_view_release(&ctx, token)
+                    runtime.queue_nested_mutation(&ctx, token, Mutation::Release)
                 }),
             )?;
 
@@ -6059,26 +5365,12 @@ impl ShellRuntime {
                 "__child_view",
                 Func::from(move |ctx: Ctx<'_>, token: u32| -> JsResult<SpecId> {
                     let runtime = upgrade(&mount_view, &ctx)?;
-                    if runtime.pending_nested.borrow().iter().any(|operation| {
-                        matches!(operation, PendingNestedOperation::Release { token: candidate, .. } if *candidate == token)
-                    }) {
-                        return Err(Exception::throw_type(
+                    let handle = runtime.nested_view_for_mount(token).ok_or_else(|| {
+                        Exception::throw_type(
                             &ctx,
                             "this Entity has been released and can no longer be mounted",
-                        ));
-                    }
-                    let handle = runtime
-                        .nested_view_handles
-                        .borrow()
-                        .get(&token)
-                        .filter(|alias| alias.provenance.is_current())
-                        .map(|alias| alias.handle)
-                        .ok_or_else(|| {
-                            Exception::throw_type(
-                                &ctx,
-                                "this Entity has been released and can no longer be mounted",
-                            )
-                        })?;
+                        )
+                    })?;
                     // Resolve and clone before borrowing the arena. The
                     // snapshot keeps this entity alive after handle release.
                     let view = { runtime.entities().view(handle) }.ok_or_else(|| {
@@ -6115,10 +5407,7 @@ impl ShellRuntime {
             // A `cx` for code the host is not calling with one in hand: the
             // `View` constructor, and `init` through it. Ambient, so it works
             // wherever a call is running and says so where none is.
-            globals.set(
-                "__async_cx",
-                Func::from(async_context_object),
-            )?;
+            globals.set("__async_cx", Func::from(async_context_object))?;
 
             let attach_runtime = runtime.clone();
             globals.set(
@@ -6232,21 +5521,57 @@ impl ShellRuntime {
                     let method_runtime = runtime.clone();
                     let kind = descriptor.kind();
                     let method = method.clone();
-                    component_module.set(format!("{}.{}", descriptor.export(), method.name()), Func::from(move |ctx: Ctx<'_>, proof: String, handle: u64, arguments: PlainDataArguments| -> JsResult<DataResult> {
-                        let runtime = upgrade(&method_runtime, &ctx)?;
-                        if proof != runtime.component_state_proof { return Err(Exception::throw_type(&ctx, "state belongs to another runtime")); }
-                        if !method.is_readonly() && matches!(scope::current_phase(), Some(ScopePhase::Render | ScopePhase::Layout)) {
-                            return Err(Exception::throw_type(&ctx, "state cannot be changed during render or layout"));
-                        }
-                        runtime.flush_component_state_releases();
-                        let call = {
-                            let store = runtime.component_states.try_borrow().map_err(|_| Exception::throw_type(&ctx, "state registry is already borrowed"))?;
-                            method.prepare(&store, handle, kind, arguments.0).map_err(|e| state_operation_error(&ctx, e))?
-                        };
-                        scope::with_current(move |window, cx| call(window, cx))
-                            .ok_or_else(|| Exception::throw_type(&ctx, "state operation requires a live host call"))?
-                            .map(DataResult).map_err(|e| state_operation_error(&ctx, e))
-                    }))?;
+                    component_module.set(
+                        format!("{}.{}", descriptor.export(), method.name()),
+                        Func::from(
+                            move |ctx: Ctx<'_>,
+                                  proof: String,
+                                  handle: u64,
+                                  arguments: PlainDataArguments|
+                                  -> JsResult<DataResult> {
+                                let runtime = upgrade(&method_runtime, &ctx)?;
+                                if proof != runtime.component_state_proof {
+                                    return Err(Exception::throw_type(
+                                        &ctx,
+                                        "state belongs to another runtime",
+                                    ));
+                                }
+                                if !method.is_readonly()
+                                    && matches!(
+                                        scope::current_phase(),
+                                        Some(ScopePhase::Render | ScopePhase::Layout)
+                                    )
+                                {
+                                    return Err(Exception::throw_type(
+                                        &ctx,
+                                        "state cannot be changed during render or layout",
+                                    ));
+                                }
+                                runtime.flush_component_state_releases();
+                                let call = {
+                                    let store =
+                                        runtime.component_states.try_borrow().map_err(|_| {
+                                            Exception::throw_type(
+                                                &ctx,
+                                                "state registry is already borrowed",
+                                            )
+                                        })?;
+                                    method
+                                        .prepare(&store, handle, kind, arguments.0)
+                                        .map_err(|e| state_operation_error(&ctx, e))?
+                                };
+                                scope::with_current(move |window, cx| call(window, cx))
+                                    .ok_or_else(|| {
+                                        Exception::throw_type(
+                                            &ctx,
+                                            "state operation requires a live host call",
+                                        )
+                                    })?
+                                    .map(DataResult)
+                                    .map_err(|e| state_operation_error(&ctx, e))
+                            },
+                        ),
+                    )?;
                 }
                 let state_runtime = runtime.clone();
                 let descriptor = descriptor.clone();
@@ -6265,29 +5590,31 @@ impl ShellRuntime {
                     let constructor = constructor_descriptor.clone();
                     component_module.set(
                         constructor_descriptor.export(),
-                        Func::from(move |ctx: Ctx<'_>, arguments: Arguments| -> JsResult<SpecId> {
-                            let runtime = upgrade(&constructor_runtime, &ctx)?;
-                            if let Some(deprecation) = &constructor.deprecation() {
-                                runtime.warn_deprecated_export(
+                        Func::from(
+                            move |ctx: Ctx<'_>, arguments: Arguments| -> JsResult<SpecId> {
+                                let runtime = upgrade(&constructor_runtime, &ctx)?;
+                                if let Some(deprecation) = &constructor.deprecation() {
+                                    runtime.warn_deprecated_export(
+                                        constructor.export(),
+                                        deprecation.replacement(),
+                                        deprecation.message(),
+                                    );
+                                }
+                                let payload = runtime.component_payload_transaction(
+                                    &ctx,
                                     constructor.export(),
-                                    deprecation.replacement(),
-                                    deprecation.message(),
+                                    constructor.arguments(),
+                                    &arguments,
+                                    |arguments| constructor.payload(arguments),
+                                )?;
+                                let component = crate::spec::RegisteredComponentSpec::new(
+                                    id,
+                                    component_name,
+                                    payload,
                                 );
-                            }
-                            let payload = runtime.component_payload_transaction(
-                                &ctx,
-                                constructor.export(),
-                                constructor.arguments(),
-                                &arguments,
-                                |arguments| constructor.payload(arguments),
-                            )?;
-                            let component = crate::spec::RegisteredComponentSpec::new(
-                                id,
-                                component_name,
-                                payload,
-                            );
-                            Ok(runtime.push_node(Component::Registered(component)))
-                        }),
+                                Ok(runtime.push_node(Component::Registered(component)))
+                            },
+                        ),
                     )?;
                 }
             }
@@ -8127,7 +7454,7 @@ fn context_object<'js>(ctx: &Ctx<'js>, binding: ContextBinding) -> JsResult<Obje
                                 )
                             })?;
                             let runtime = { current.read(app).runtime() };
-                            runtime.queue_nested_view_notify(&notify_ctx, token)?;
+                            runtime.queue_nested_mutation(&notify_ctx, token, Mutation::Notify)?;
                             None
                         }
                     };
@@ -8862,15 +8189,11 @@ export default class Child extends View { render(cx) { return "child"; } }
             })
             .expect("child");
         let token = 91;
-        runtime.nested_view_handles.borrow_mut().insert(
+        runtime.nested.register_for_test(
             token,
-            NestedViewAlias {
-                handle,
-                provenance: NestedViewProvenance {
-                    application: Some(owner_application.clone()),
-                    policy: owner_policy.clone(),
-                },
-            },
+            handle,
+            owner_policy.clone(),
+            owner_application.clone(),
         );
         let release = runtime
             .entities()
@@ -8889,11 +8212,11 @@ export default class Child extends View { render(cx) { return "child"; } }
                 foreign_policy,
                 Some(foreign_application),
             );
-            runtime.with_js(|ctx| runtime.queue_nested_view_release(ctx, token))
+            runtime.with_js(|ctx| runtime.queue_nested_mutation(ctx, token, Mutation::Release))
         });
         assert!(foreign.is_err(), "foreign authority must be rejected");
         assert!(
-            runtime.nested_view_handles.borrow().contains_key(&token),
+            runtime.nested.contains(token),
             "foreign release observed liveness and removed the dead alias"
         );
 
@@ -8907,10 +8230,10 @@ export default class Child extends View { render(cx) { return "child"; } }
                 owner_policy,
                 Some(owner_application),
             );
-            runtime.with_js(|ctx| runtime.queue_nested_view_release(ctx, token))
+            runtime.with_js(|ctx| runtime.queue_nested_mutation(ctx, token, Mutation::Release))
         });
         assert!(!owner.expect("owner call"));
-        assert!(!runtime.nested_view_handles.borrow().contains_key(&token));
+        assert!(!runtime.nested.contains(token));
     }
 
     #[gpui::test]
@@ -8936,15 +8259,11 @@ export default class Child extends View { render(cx) { return "child"; } }
             })
             .expect("child");
         let token = 92;
-        runtime.nested_view_handles.borrow_mut().insert(
+        runtime.nested.register_for_test(
             token,
-            NestedViewAlias {
-                handle,
-                provenance: NestedViewProvenance {
-                    application: Some(owner_application.clone()),
-                    policy: owner_policy.clone(),
-                },
-            },
+            handle,
+            owner_policy.clone(),
+            owner_application.clone(),
         );
 
         let foreign = context.update(|window, cx| {
@@ -8957,11 +8276,11 @@ export default class Child extends View { render(cx) { return "child"; } }
                 foreign_policy,
                 Some(foreign_application),
             );
-            runtime.with_js(|ctx| runtime.queue_nested_view_notify(ctx, token))
+            runtime.with_js(|ctx| runtime.queue_nested_mutation(ctx, token, Mutation::Notify))
         });
         assert!(foreign.is_err(), "foreign application must be rejected");
         assert!(
-            runtime.nested_view_handles.borrow().contains_key(&token),
+            runtime.nested.contains(token),
             "a foreign notify must not invalidate the owner's alias"
         );
 
@@ -8975,7 +8294,7 @@ export default class Child extends View { render(cx) { return "child"; } }
                 owner_policy,
                 Some(owner_application),
             );
-            runtime.with_js(|ctx| runtime.queue_nested_view_notify(ctx, token))
+            runtime.with_js(|ctx| runtime.queue_nested_mutation(ctx, token, Mutation::Notify))
         });
         owner.expect("owner application can notify its live child");
     }
