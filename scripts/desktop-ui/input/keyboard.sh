@@ -715,7 +715,11 @@ TOML
   }
   await both_working
   await shared_state "(.\"nix-whistle.visible-agents\" | sort) == ([\"$first_agent\", \"$second_agent\"] | sort)"
-  key p a g g j
+  # Entering Agents can already select the first row. Observe the header
+  # before waiting for j to move off it, or v may reach the header instead.
+  key p a g g
+  await section working
+  key j
   await shared_state '.whistle.field == "agents" and .["nix-whistle.selected-agent"] == .["nix-whistle.visible-agents"][0]'
   key v j
   await shared_state '.whistle.visual | .kind == "agent" and .cursor == 1 and .anchor == 0'
