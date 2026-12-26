@@ -20,8 +20,8 @@ mod pane_size;
 mod titlebar;
 
 use crate::layout::{
-    Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node, PaneFrame,
-    Size as Span,
+    self, Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node,
+    PaneFrame, Size as Span,
 };
 use crate::layout_sync;
 use crate::model::{self, Model, Tab};
@@ -184,26 +184,6 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     })
 }
 
-/// One fixed layout. Preserve click state, personal files and saved sessions.
-const LAYOUTS: &[(&str, &str)] = &[("main", include_str!("../defaults/layouts/main.json"))];
-
-pub fn shipped_layouts() -> Vec<&'static str> {
-    LAYOUTS.iter().map(|(n, _)| *n).collect()
-}
-
-fn shipped_layout(name: &str) -> &'static str {
-    LAYOUTS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .unwrap_or(&LAYOUTS[0])
-        .1
-}
-
-/// A layout as shipped (main for names Herdr doesn't ship).
-fn default_layout(name: &str) -> Node {
-    serde_json::from_str(shipped_layout(name)).expect("defaults/layouts are valid")
-}
-
 /// `Name key = value`, built rather than parsed: gpui's parser never returns
 /// on a value with a character like `.` (a mod folder `a.b`), so names go in whole.
 fn key_context(name: &'static str, key: &'static str, value: &str) -> KeyContext {
@@ -266,7 +246,7 @@ fn write_atomic(path: &std::path::Path, text: &str) -> bool {
 }
 
 fn install_layouts() {
-    if let Err(e) = mods::sync_layouts(&mods::app_dir(), LAYOUTS) {
+    if let Err(e) = mods::sync_layouts(&mods::app_dir(), &[(layout::MAIN, layout::MAIN_JSON)]) {
         tracing::warn!("cannot install layouts: {e}");
     }
 }
@@ -678,7 +658,7 @@ impl AppWindow {
             load_recovery: None,
             failed_loads: HashSet::new(),
             mod_stamps: RefCell::new(HashMap::new()),
-            chrome: default_layout("main"),
+            chrome: layout::main_layout(),
             layout_name: initial_layout.into(),
             agent: None,
             agent_focused: None,
@@ -715,7 +695,7 @@ impl AppWindow {
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
-            file_chrome: default_layout("main"),
+            file_chrome: layout::main_layout(),
             option_projection: None,
             option_projection_dirty: false,
             written_state: String::new(),
@@ -1311,12 +1291,12 @@ impl AppWindow {
                 Err(e) => {
                     self.report_layout(&e.to_string());
                     self.layout_file_ok = false;
-                    default_layout(name)
+                    layout::main_layout()
                 }
             },
             Err(e) => {
                 self.layout_file_ok = e.kind() == std::io::ErrorKind::NotFound;
-                default_layout(name)
+                layout::main_layout()
             }
         };
         if from_file {
@@ -1446,10 +1426,7 @@ impl AppWindow {
 
     fn save_layout(&mut self) {
         let edited = layout_sync::without_clicks(&self.file_chrome, &self.chrome);
-        if edited != self.file_chrome
-            && self.layout_file_ok
-            && !shipped_layouts().contains(&self.layout_name.as_str())
-        {
+        if edited != self.file_chrome && self.layout_file_ok && self.layout_name != layout::MAIN {
             let path = layout_path(&self.layout_name);
             // Someone (an agent) changed the file since we read it: theirs
             // wins; the watcher loads it next.
@@ -1853,9 +1830,8 @@ impl AppWindow {
     }
 
     fn unseen_link_handlers(&self) -> impl Iterator<Item = &String> {
-        let eligible = self.runtime.is_some()
-            && self.layout_file_ok
-            && !shipped_layouts().contains(&self.layout_name.as_str());
+        let eligible =
+            self.runtime.is_some() && self.layout_file_ok && self.layout_name != layout::MAIN;
         self.folders
             .iter()
             .filter(move |(id, found)| {
@@ -5767,7 +5743,7 @@ impl AppWindow {
                 }
                 self.sync_folders(window, cx);
             }
-            "layout.set" if shipped_layouts().contains(&self.layout_name.as_str()) => {
+            "layout.set" if self.layout_name == layout::MAIN => {
                 let n = match serde_json::from_value::<Node>(
                     a.get("layout").cloned().unwrap_or_default(),
                 ) {
@@ -5849,9 +5825,9 @@ impl AppWindow {
             }
             "layout.reset" => {
                 let name = Self::owned(a, "name").unwrap_or_else(|| self.layout_name.clone());
-                let Some((_, text)) = LAYOUTS.iter().find(|(n, _)| *n == name) else {
+                if name != layout::MAIN {
                     return self.fail(format!("{name:?} isn't a layout Herdr ships"));
-                };
+                }
                 // Theirs is kept under a name nothing else has (never over an older one).
                 if layout_path(&name).exists() {
                     if let Err(e) =
@@ -5860,7 +5836,7 @@ impl AppWindow {
                         return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
                     }
                 }
-                if !write_atomic(&layout_path(&name), text) {
+                if !write_atomic(&layout_path(&name), layout::MAIN_JSON) {
                     return self.fail(format!("cannot write layouts/{name}.json"));
                 }
                 let _ = std::fs::remove_file(state_path(&name));
@@ -7238,7 +7214,7 @@ impl AppWindow {
         }
         // A mod seen for the first time goes where it asked (unless the layout already shows it).
         let seen_before = self.seen.len();
-        let shipped = shipped_layouts().contains(&self.layout_name.as_str());
+        let shipped = self.layout_name == layout::MAIN;
         let mut layout_changed = false;
         for (id, f) in &self.folders {
             let place = f.hint.place.as_deref().unwrap_or("right");
@@ -10654,7 +10630,7 @@ mod tests {
 
     #[test]
     fn main_stacks_the_visible_utility_only_when_the_minimum_widths_do_not_fit() {
-        let mut layout = super::default_layout("main");
+        let mut layout = crate::layout::main_layout();
         let fit = |root: &super::Node, width| super::sheet_fit(root, width).unwrap();
         assert!(!fit(&layout, 520.).stacked);
         layout.find_mut("panel").unwrap().hidden = false;
@@ -10773,7 +10749,7 @@ mod tests {
 
     #[test]
     fn terminal_menu_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = super::default_layout("main");
+        let mut root = crate::layout::main_layout();
         assert_eq!(root.terminal_menu, None);
         assert!(
             serde_json::to_value(&root)
@@ -15271,7 +15247,7 @@ export default class Probe extends View { render() { return div().child("probe")
 
     #[test]
     fn toast_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = super::default_layout("main");
+        let mut root = crate::layout::main_layout();
         assert_eq!(root.toast, None);
         assert!(serde_json::to_value(&root).unwrap().get("toast").is_none());
         root.toast = Some("system-toast".into());
@@ -15578,14 +15554,14 @@ export default class Probe extends View { render() { return div().child("probe")
 
     #[test]
     fn shipped_layouts_parse_and_show_what_they_promise() {
-        let main = super::default_layout("main");
+        let main = crate::layout::main_layout();
         assert!(main.find("main").is_some() && main.find("sidebar").is_some());
         assert!(
             main.walk()
                 .iter()
                 .any(|n| matches!(n.content(), Some(super::Content::Context { .. })))
         );
-        assert_eq!(super::shipped_layouts(), ["main"]);
+        assert_eq!(crate::layout::SHIPPED, ["main"]);
         assert!(main.find("files").is_none());
         assert!(main.find("changes").is_none());
         assert!(main.find("prs").is_some());

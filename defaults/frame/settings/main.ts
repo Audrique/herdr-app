@@ -1,39 +1,46 @@
 import { textOption, dismiss } from "./host-options.js";
-import type { Context, AsyncContext, Element, FocusHandle } from "gpui-kit";
+import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
-import type { Section, Member, SettingsState } from "../../types/settings.js";
+import type { Section, Member } from "../../types/settings.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { theme, settings, nextCommand, window } from "herdr";
 import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
 import { listIndex, listMotion } from "./selection.js";
-import { ui } from "./ui.js";
+import { SettingsUI } from "./ui.js";
 import { surfaces } from "./surfaces.js";
-import { store } from "./store.js";
-import { herdEnabled, herdPage } from "./pages/herd.js";
-import { alertsPage } from "./pages/alerts.js";
+import { SettingsStore } from "./store.js";
+import { herdEnabled, HerdPage } from "./pages/herd.js";
+import { alerts } from "./pages/alerts.js";
 
 const sections = (): Array<{ id: Section; title: string; icon: string }> => [
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "machines", title: herdEnabled() ? "Your herd" : "Machines", icon: "server" },
 ];
 
-type Pages = typeof ui & typeof store & typeof herdPage & typeof alertsPage;
-type SettingsView = abstract new (...args: ConstructorParameters<typeof View>) => View & SettingsState & Pages;
-export default class Settings extends (View as SettingsView) {
+export default class Settings extends View {
+  readonly store = new SettingsStore();
   declare keys: DialogKeys;
-  declare handle: FocusHandle;
+  declare ui: SettingsUI;
+  declare devices: HerdPage;
   declare rootScroll: ScrollHandle;
   declare detailScroll: ScrollHandle;
+  section: Section | null = null;
+  device: Pick<Member, "key" | "name"> | null = null;
+  private active = false;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.person = {};
-    this.stack = [];
-    this.section = null;
-    this.picking = null;
-    this.initHerd();
-    this.keys = new DialogKeys(cx, "section", { name: this.renameInput });
-    this.handle = this.keys.handle;
+    this.keys = new DialogKeys(cx, "section");
+    this.ui = new SettingsUI(this.keys, this.store);
+    this.devices = new HerdPage(this.ui, {
+      open: (member, cx) => this.showDevice(member, cx),
+      removed: (key, cx) => {
+        if (this.device?.key === key) {
+          this.leaveDevice(cx);
+        }
+      },
+    });
+    this.keys.registerInputs({ name: this.devices.renameInput });
     this.selectSection(textOption("section") ?? "alerts", cx);
     cx.spawn(async (cx) => {
       for (;;) {
@@ -49,57 +56,57 @@ export default class Settings extends (View as SettingsView) {
 
   reload(cx: Context) {
     cx.spawn(async (cx) => {
-      await this.load();
+      await this.store.load();
       cx.notify();
     });
   }
 
   focus(cx: Context) {
-    this.keys.move(this.picking || this.machineEdit ? this.keys.field : "section", cx);
+    this.keys.move(this.devices.wsl.open || this.devices.machineEdit ? this.keys.field : "section", cx);
     this.reload(cx);
   }
 
   selectSection(asked: string, cx: Context) {
-    const section = sections().some((option) => option.id === asked) ? (asked as Section) : "alerts";
+    const section = sections().find((option) => option.id === asked)?.id ?? "alerts";
     const previous = this.section;
-    this.picking = null;
+    this.devices.wsl.open = false;
     this.keys.controls.clear();
-    this.stack.length = 0;
-    this.cancelHerdEdit();
+    this.device = null;
+    this.devices.cancelHerdEdit();
     if (previous !== section) {
       if (previous === "machines") {
-        this.leaveHerd();
+        this.devices.leaveHerd();
       }
       this.section = section;
       this.rootScroll?.release();
       this.rootScroll = ScrollHandle.new();
       if (section === "machines") {
-        this.enterHerd(cx);
+        this.devices.enterHerd(cx);
       }
     }
     this.focus(cx);
   }
 
-  pushDevice(member: Member, cx: Context) {
-    this.cancelHerdEdit();
-    this.stack.push({ key: member.key, name: member.name });
+  showDevice(member: Member, cx: Context) {
+    this.devices.cancelHerdEdit();
+    this.device = { key: member.key, name: member.name };
     this.detailScroll?.release();
     this.detailScroll = ScrollHandle.new();
     this.keys.move("section", cx);
   }
 
-  popPage(cx: Context) {
-    this.stack.pop();
-    this.cancelHerdEdit();
+  leaveDevice(cx: Context) {
+    this.device = null;
+    this.devices.cancelHerdEdit();
     this.keys.move("section", cx);
   }
 
   dismiss(cx: Context) {
-    if (this.picking) {
-      this.picking = null;
-    } else if (!this.cancelHerdEdit()) {
-      if (this.stack.length) {
-        this.popPage(cx);
+    if (this.devices.wsl.open) {
+      this.devices.wsl.open = false;
+    } else if (!this.devices.cancelHerdEdit()) {
+      if (this.device) {
+        this.leaveDevice(cx);
       } else {
         this.closeWindow();
       }
@@ -108,17 +115,20 @@ export default class Settings extends (View as SettingsView) {
     this.keys.move("section", cx);
   }
 
-  key(key: string, cx: Context) {
+  key(key: string | undefined, cx: Context) {
+    if (!key) {
+      return;
+    }
     if (key === "escape") {
       this.dismiss(cx);
       cx.stop_propagation();
       return;
     }
-    if (this.picking === "wsl") {
-      return this.wslKey(key, cx);
+    if (this.devices.wsl.open) {
+      return this.devices.wsl.key(key, cx);
     }
-    if (this.machineEdit) {
-      return this.machineKey(key, cx);
+    if (this.devices.machineEdit) {
+      return this.devices.machineKey(key, cx);
     }
     if (this.keys.controlKey(key, cx, "section")) {
       return;
@@ -141,7 +151,7 @@ export default class Settings extends (View as SettingsView) {
   header(
     t: Theme,
     padding: number,
-    detail: Pick<Member, "key" | "name"> | undefined,
+    detail: Pick<Member, "key" | "name"> | null,
     title: string,
     action: Element | null,
   ) {
@@ -174,7 +184,7 @@ export default class Settings extends (View as SettingsView) {
               .role("button")
               .hover((s) => s.bg(t.controlHover).text_color(t.foreground))
               .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .on_click((_e, cx) => this.popPage(cx))
+              .on_click((_e, cx) => this.leaveDevice(cx))
               .child(svg("mods/workspace-chrome/chevron-left.svg").size(13))
               .child("Your herd"),
           )
@@ -190,7 +200,7 @@ export default class Settings extends (View as SettingsView) {
           .text_color(t.foreground)
           .child(title),
       )
-      .when(Boolean(action), (el) => el.child(action!))
+      .map((el) => (action ? el.child(action) : el))
       .child(
         div()
           .id("st-close")
@@ -273,7 +283,7 @@ export default class Settings extends (View as SettingsView) {
                         .child(div().absolute().left(0).top(6).w(2).h(16).rounded(1).bg(t.accent)),
                     )
                     .when(
-                      selected && this.keys.field === "section" && !this.machineEdit && !this.picking,
+                      selected && this.keys.field === "section" && !this.devices.machineEdit && !this.devices.wsl.open,
                       dialogOutline,
                     )
                     .when(!selected, (el) => el.hover((s) => s.bg(t.navHover).text_color(t.foreground)))
@@ -295,7 +305,7 @@ export default class Settings extends (View as SettingsView) {
   render(cx: Context) {
     const colors = theme();
     const t: Theme = { ...colors, ...surfaces };
-    const active = Boolean(window()?.active && this.handle.is_focused());
+    const active = Boolean(window()?.active && this.keys.handle.is_focused());
     if (active && !this.active) {
       this.reload(cx);
     }
@@ -304,15 +314,17 @@ export default class Settings extends (View as SettingsView) {
     const zoom = settings().zoom;
     const compact = width / zoom < 700;
     const padding = compact ? 14 : 28;
-    const detail = this.stack.at(-1);
-    const member = detail && this.herd?.members?.find(({ key }) => key === detail.key);
+    const detail = this.device;
+    const member = detail && this.devices.herd?.members?.find(({ key }) => key === detail.key);
     this.keys.controls.clear();
-    const action = !detail && this.section === "machines" ? this.machineHeaderAction(t) : null;
+    const action = !detail && this.section === "machines" ? this.devices.machineHeaderAction(t) : null;
     const page = detail
       ? member
-        ? this.deviceDetail(t, member)
-        : this.notice(t, "This device is no longer available.")
-      : this[this.section ?? "alerts"](t);
+        ? this.devices.deviceDetail(t, member)
+        : this.ui.notice(t, "This device is no longer available.")
+      : this.section === "machines"
+        ? this.devices.machines(t)
+        : alerts(this.ui, t);
     const title = detail
       ? (member?.name ?? detail.name)
       : (sections().find(({ id }) => id === this.section)?.title ?? "Alerts");
@@ -320,10 +332,10 @@ export default class Settings extends (View as SettingsView) {
     const body = this.keys
       .bind(
         h_flex().id("settings"),
-        (key, cx) => this.key(key!, cx),
-        () => this.machineEdit?.action === "rename",
+        (key, cx) => this.key(key, cx),
+        () => this.devices.machineEdit?.action === "rename",
       )
-      .when(Boolean(this.picking || this.machineEdit || this.herdConfirm || detail), (el) =>
+      .when(Boolean(this.devices.wsl.open || this.devices.machineEdit || this.devices.herdConfirm || detail), (el) =>
         el.on_action("overlay.close", (_e, cx) => {
           this.dismiss(cx);
           cx.stop_propagation();
@@ -336,8 +348,8 @@ export default class Settings extends (View as SettingsView) {
         v_flex()
           .id("st-content")
           .when(
-            !this.machineEdit &&
-              !this.picking &&
+            !this.devices.machineEdit &&
+              !this.devices.wsl.open &&
               this.keys.field !== "section" &&
               !this.keys.controls.has(this.keys.field),
             dialogOutline,
@@ -353,7 +365,7 @@ export default class Settings extends (View as SettingsView) {
               .min_h(0)
               .id("st-page")
               .on_mouse_down("left", (_e, cx) => {
-                if (!this.picking && !this.keys.typing && !this.handle.is_focused()) {
+                if (!this.devices.wsl.open && !this.keys.typing && !this.keys.handle.is_focused()) {
                   this.focus(cx);
                 }
                 cx.stop_propagation();
@@ -372,7 +384,7 @@ export default class Settings extends (View as SettingsView) {
                       .px(padding)
                       .py(20)
                       .gap(14)
-                      .when(this.broken || Boolean(this.readError), (el) =>
+                      .when(this.store.broken || Boolean(this.store.readError), (el) =>
                         el.child(
                           div()
                             .px(12)
@@ -382,11 +394,11 @@ export default class Settings extends (View as SettingsView) {
                             .border_color(`${t.blocked}45`)
                             .bg(`${t.blocked}12`)
                             .child(
-                              this.notice(
+                              this.ui.notice(
                                 t,
-                                this.broken
+                                this.store.broken
                                   ? "settings.json has errors. Check settings.error before making changes."
-                                  : this.readError!,
+                                  : (this.store.readError ?? ""),
                               ),
                             ),
                         ),
@@ -397,7 +409,7 @@ export default class Settings extends (View as SettingsView) {
               .child(Scrollbar.vertical(scrollId).mode("always").absolute().inset_0()),
           ),
       );
-    const browsing = !this.picking && !this.machineEdit;
+    const browsing = !this.devices.wsl.open && !this.devices.machineEdit;
     const label =
       this.keys.field === "section"
         ? dialogHints(["vertical", "Section"], ["right", "Controls"], ["cancel", "Close"])
@@ -408,5 +420,3 @@ export default class Settings extends (View as SettingsView) {
     });
   }
 }
-
-Object.assign(Settings.prototype, ui, store, herdPage, alertsPage);

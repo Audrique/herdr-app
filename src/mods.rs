@@ -94,42 +94,7 @@ const AGENTS_MD: &str = include_str!("../defaults/AGENTS.md");
 /// mods. Shipped mods are replaced whole; edits are first moved to a clone.
 pub fn write_workspace() -> std::io::Result<()> {
     let dir = app_dir();
-    for (legacy, destination, keys) in [
-        (
-            "spaces",
-            Instance {
-                name: "sheet-side".into(),
-                props: json!({"part": "spaces"}),
-            },
-            &[
-                ("machines.reconnecting", "machines.reconnecting"),
-                ("machines.folded", "machines.folded"),
-            ][..],
-        ),
-        (
-            "tabs",
-            Instance {
-                name: "sheet-tabs".into(),
-                props: Value::Null,
-            },
-            &[("panels", "panels")][..],
-        ),
-        (
-            "agents",
-            Instance {
-                name: "sheet-side".into(),
-                props: json!({"part": "agents"}),
-            },
-            &[
-                ("pins", "agents.pendingPins"),
-                ("changed", "agents.changed"),
-            ][..],
-        ),
-    ] {
-        if let Err(error) = import_shipped_store(&dir, legacy, &destination, keys) {
-            tracing::warn!("cannot import the old {legacy} store: {error}");
-        }
-    }
+    import_shipped_stores(&dir);
     std::fs::create_dir_all(mods_dir())?;
     write_if_changed(&dir.join("AGENTS.md"), AGENTS_MD)?;
     // Agents read AGENTS.md now; the pointer file we used to write goes (only ours).
@@ -155,8 +120,43 @@ pub fn write_workspace() -> std::io::Result<()> {
     )
 }
 
-// Seed a shipped replacement before any view can open its store. A store the
-// replacement has already written stays authoritative across downgrades.
+// The store is keyed by the complete props. Use the same block as the live view
+// so a layout change cannot silently seed an unused file.
+fn import_shipped_stores(dir: &Path) {
+    let layout = crate::layout::main_layout();
+    for (id, keys) in [
+        (
+            "spaces",
+            &[
+                ("machines.reconnecting", "machines.reconnecting"),
+                ("machines.folded", "machines.folded"),
+            ][..],
+        ),
+        ("tabs", &[("panels", "panels")][..]),
+        (
+            "agents",
+            &[
+                ("pins", "agents.pendingPins"),
+                ("changed", "agents.changed"),
+            ][..],
+        ),
+    ] {
+        let Some(crate::layout::Content::Mod { name, props }) =
+            layout.find(id).and_then(Node::content)
+        else {
+            tracing::warn!("missing layout mod {id}");
+            continue;
+        };
+        let destination = Instance {
+            name: name.clone(),
+            props: props.clone(),
+        };
+        if let Err(error) = import_shipped_store(dir, id, &destination, keys) {
+            tracing::warn!("cannot import the old {id} store: {error}");
+        }
+    }
+}
+
 fn import_shipped_store(
     home: &Path,
     legacy: &str,
@@ -2261,9 +2261,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             "layoutOptions",
             reader(reads.clone(), "layoutOptions", |s| &s.layout_options),
         )
-        .function("layouts", |_| {
-            Ok(to_host(&json!(crate::window::shipped_layouts())))
-        })
+        .function("layouts", |_| Ok(to_host(&json!(crate::layout::SHIPPED))))
         .function("commands", |_| {
             let list: Vec<Value> = crate::commands::COMMANDS
                 .iter()
@@ -3525,6 +3523,73 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(path).unwrap(), oversized_copy);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imported_state_goes_to_the_stores_the_main_layout_actually_reads() {
+        let home = std::env::temp_dir().join(format!(
+            "herdr-active-stores-{}-{}",
+            std::process::id(),
+            std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
+        ));
+        let main: Node =
+            serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
+        let cases = [
+            ("agents", "pins", "agents.pendingPins", r#"["cloud/t1"]"#),
+            (
+                "agents",
+                "changed",
+                "agents.changed",
+                r#"{"t1":{"s":"working","at":1}}"#,
+            ),
+            (
+                "spaces",
+                "machines.folded",
+                "machines.folded",
+                r#"[null,"cloud"]"#,
+            ),
+            (
+                "spaces",
+                "machines.reconnecting",
+                "machines.reconnecting",
+                r#"{"cloud":{"removed":true}}"#,
+            ),
+            ("tabs", "panels", "panels", r#"{"s1":"tasks"}"#),
+        ];
+        for id in ["agents", "spaces", "tabs"] {
+            let path = home.join("data").join(id).join("store.json");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut store = json!({"ignore": "unrelated"});
+            for (block, from, _, text) in cases {
+                if block == id {
+                    store[from] = json!(text);
+                }
+            }
+            std::fs::write(path, store.to_string()).unwrap();
+        }
+        import_shipped_stores(&home);
+        for (id, _, to, text) in cases {
+            let Some(crate::layout::Content::Mod { name, props }) =
+                main.find(id).and_then(Node::content)
+            else {
+                panic!("missing layout mod {id}");
+            };
+            let instance = Instance {
+                name: name.clone(),
+                props: props.clone(),
+            };
+            let path = mod_store_path(&home, &instance);
+            let bytes = std::fs::read(&path)
+                .unwrap_or_else(|e| panic!("missing {id} state at {}: {e}", path.display()));
+            let mut store: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(store[to], text);
+            assert!(store.get("ignore").is_none());
+            store[to] = json!("edited");
+            std::fs::write(&path, store.to_string()).unwrap();
+            import_shipped_stores(&home);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), store.to_string());
+        }
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

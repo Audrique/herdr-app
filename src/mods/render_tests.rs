@@ -198,7 +198,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("spaces".into(), json!([])), ("agents".into(), json!([])), ("terminals".into(), json!([])), ("terminalRows".into(), Value::Null), ("panes".into(), json!([])), ("focused".into(), Value::Null),
         ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap()),
         ("layoutOptions".into(), json!({})),
-        ("layouts".into(), json!(crate::window::shipped_layouts())),
+        ("layouts".into(), json!(crate::layout::SHIPPED)),
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
         ("themes".into(), json!([{"name":crate::settings::THEME, "light":false, "colors": &*crate::settings::theme()}])),
@@ -327,7 +327,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
                     .and_then(|p| p.strip_suffix(".json"))
-                    .filter(|n| crate::window::shipped_layouts().contains(n))
+                    .filter(|n| crate::layout::SHIPPED.contains(n))
                     .map(|_| json!("{}")),
                 "hc" if first == json!(["machine", "ls", "--json"]) => {
                     Some(json!({"code":0,"stdout":"{\"machines\":[{\"name\":\"remote\",\"state\":\"online\"}]}","stderr":""}))
@@ -1847,7 +1847,7 @@ fn shipped_layouts_and_keys(cx: &mut gpui::TestAppContext) {
     }
     assert_eq!(
         layouts,
-        crate::window::shipped_layouts()
+        crate::layout::SHIPPED
             .into_iter()
             .map(str::to_owned)
             .collect()

@@ -13,12 +13,19 @@ prepare_upgrade() {
     app check "$mods/$mod"
   done
   app check "$mods/sheet-tabs"
-  action space.new --name Upgrade --argv "$(argv left 'Upgrade fixture')" >/dev/null
+  local terminal
+  terminal=$(action space.new --name Upgrade --argv "$(argv left 'Upgrade fixture')" | jq -er .terminal)
   await test -f "$HOME/left.input"
   action layout.select --stack panel-body --child tasks >/dev/null
   action layout.show --id panel >/dev/null
   action layout.resize --id sidebar --px 302 >/dev/null
   stop_desktop
+
+  # Start the sidebar with saved pins for this terminal and one offline machine.
+  if [[ -d $home/data/sheet-side ]]; then mv "$home/data/sheet-side" "$root/first-sidebar"; fi
+  mkdir -p "$home/data/agents"
+  jq -n --arg id "$terminal" '{pins: ([$id, "offline/t1"] | tojson)}' >"$home/data/agents/store.json"
+  cp "$home/data/agents/store.json" "$root/original-agents.json"
 
   # Reproduce an old Nix basename and two retired add-ons. One has personal edits.
   for mod in nix-space-{create,edit,remove,session}; do
@@ -50,6 +57,12 @@ prepare_upgrade() {
     chmod -R u+w "$mods"/whistle{,-ui}
   fi
   start_desktop
+  pin_restored() {
+    core get --json "$terminal" | jq -e '.labels["herdr.pinned"] == "1"' >/dev/null &&
+      jq -se 'any(.[]; .["agents.pendingPins"]? == "[\"offline/t1\"]")' "$home/data/sheet-side"/store-*.json >/dev/null
+  }
+  await pin_restored
+  cmp "$root/original-agents.json" "$home/data/agents/store.json"
   for mod in nix-space-{create,edit,remove,session}; do
     [[ -s $mods/$mod/field-outline.js && ! -e $mods/$mod/$stale ]]
     app check "$mods/$mod"

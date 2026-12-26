@@ -1,17 +1,24 @@
 import type { Context, Element, Color } from "gpui-kit";
-import type { ControlAction as Click } from "./dialog-keys.js";
+import type { ControlAction as Click, DialogKeys } from "./dialog-keys.js";
 import type { Theme } from "../../frontend.js";
-import type Settings from "./main.js";
+import type { SettingsStore } from "./store.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { dialogOutline } from "./dialog-keys.js";
 
 export const MONO = "JetBrains Mono";
 
-export const ui = {
+export class SettingsUI {
+  readonly keys: DialogKeys;
+  readonly store: SettingsStore;
+  constructor(keys: DialogKeys, store: SettingsStore) {
+    this.keys = keys;
+    this.store = store;
+  }
+
   notice(t: Theme, message: string) {
     return div().text_size(12.5).text_color(t.danger).child(message);
-  },
+  }
 
   confirmStrip(t: Theme, id: string, message: string | null, cancel: Click, confirm: Click, field?: string) {
     return h_flex()
@@ -41,7 +48,7 @@ export const ui = {
           .child(this.button(t, id + "-cancel", "Cancel", cancel).when(field === "cancel", dialogOutline))
           .child(this.button(t, id + "-confirm", "Confirm", confirm, "confirm").when(field === "save", dialogOutline)),
       );
-  },
+  }
 
   heading(t: Theme, title: string, hint?: string | number) {
     return h_flex()
@@ -53,44 +60,35 @@ export const ui = {
       .pb(6)
       .child(div().text_size(12).line_height("16px").font_medium().text_color(t.dim).child(title))
       .when(hint !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(String(hint))));
-  },
+  }
 
   caption(t: Theme, text: string) {
     return div().px(2).pt(8).text_size(12).line_height("17px").text_color(t.muted).child(text);
-  },
+  }
 
   rows(t: Theme, rows: Array<Element>) {
     return v_flex()
       .w_full()
       .children(rows.map((row, i) => (i ? row.border_t(1).border_color(t.subtleBorder) : row)));
-  },
+  }
 
   card(t: Theme, rows: Array<Element>) {
     return this.rows(t, rows).rounded(8).border_1().border_color(t.subtleBorder).bg(t.card);
-  },
+  }
 
   group(t: Theme, title: string, rows: Array<Element>, caption?: string | null, hint?: string | number) {
     return v_flex()
       .w_full()
       .child(this.heading(t, title, hint))
       .child(this.card(t, rows))
-      .when(Boolean(caption), (el) => el.child(this.caption(t, caption!)));
-  },
+      .map((el) => (caption ? el.child(this.caption(t, caption)) : el));
+  }
 
   pill(t: Theme, label: string, tone = "muted") {
     const color = tone === "accent" ? t.accent : tone === "warn" ? t.working : t.muted;
-    const bg = tone === "warn" ? t.working + "1a" : tone === "accent" ? t.accent + "1a" : t.control;
-    return div()
-      .flex_none()
-      .px(6)
-      .py(1)
-      .rounded(4)
-      .bg(bg as Color)
-      .text_size(10.5)
-      .font_medium()
-      .text_color(color)
-      .child(label);
-  },
+    const bg: Color = tone === "warn" ? `${t.working}1a` : tone === "accent" ? `${t.accent}1a` : t.control;
+    return div().flex_none().px(6).py(1).rounded(4).bg(bg).text_size(10.5).font_medium().text_color(color).child(label);
+  }
 
   iconBox(t: Theme, name: string) {
     const dir = name === "smartphone" ? "frame/settings/" : "mods/workspace-chrome/";
@@ -105,7 +103,7 @@ export const ui = {
           .size(15)
           .text_color(t.dim),
       );
-  },
+  }
 
   row(
     t: Theme,
@@ -114,7 +112,7 @@ export const ui = {
     control?: Element | string | null,
     errorKey?: string,
   ) {
-    const error = this.settingsErrors?.[errorKey!];
+    const error = errorKey ? this.store.errors[errorKey] : undefined;
     return h_flex()
       .w_full()
       .min_h(44)
@@ -130,13 +128,13 @@ export const ui = {
           .min_w(0)
           .gap(2)
           .child(div().text_size(13).font_medium().text_color(t.foreground).child(title))
-          .when(Boolean(about), (el) =>
-            el.child(div().text_size(11.5).line_height("16px").text_color(t.muted).child(about!)),
+          .map((el) =>
+            about ? el.child(div().text_size(11.5).line_height("16px").text_color(t.muted).child(about)) : el,
           )
-          .when(Boolean(error), (el) => el.child(this.notice(t, error!))),
+          .map((el) => (error ? el.child(this.notice(t, error)) : el)),
       )
-      .when(Boolean(control), (el) => el.child(div().flex_none().max_w_full().child(control!)));
-  },
+      .map((el) => (control ? el.child(div().flex_none().max_w_full().child(control)) : el));
+  }
 
   button(t: Theme, id: string, label: string, onClick: Click | undefined, kind = "secondary") {
     const primary = kind === "primary";
@@ -163,23 +161,22 @@ export const ui = {
       .when(confirm, (el) => el.bg(t.dangerFill).text_color("#ffffff").font_semibold())
       .when(danger, (el) => el.text_color(t.danger))
       .when(kind === "secondary", (el) => el.border_1().border_color(t.border).bg(t.control).text_color(t.foreground))
-      .when(Boolean(onClick), (el) =>
-        el
-          .role("button")
-          .cursor_pointer()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .hover((s) =>
-            primary || confirm ? s.opacity(0.88) : s.bg(danger ? (`${t.blocked}16` as Color) : t.controlHover),
-          )
-          .map(this.keys.control(id, onClick!)),
+      .map((el) =>
+        onClick
+          ? el
+              .role("button")
+              .cursor_pointer()
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .hover((s) => (primary || confirm ? s.opacity(0.88) : s.bg(danger ? `${t.blocked}16` : t.controlHover)))
+              .map(this.keys.control(id, onClick))
+          : el.opacity(0.6),
       )
-      .when(!onClick, (el) => el.opacity(0.6))
       .child(label);
-  },
+  }
 
   primaryButton(t: Theme, id: string, label: string, onClick: Click | undefined) {
     return this.button(t, id, label, onClick, "primary");
-  },
+  }
 
   toggle(t: Theme, id: string, on: boolean, onClick: Click | undefined) {
     return div()
@@ -191,20 +188,21 @@ export const ui = {
       .flex()
       .bg(on ? t.accent : t.switchOff)
       .when(on, (el) => el.justify_end())
-      .when(Boolean(onClick), (el) =>
-        el
-          .cursor_pointer()
-          .map(this.keys.control(id, onClick!))
-          .when(!on, (track) => track.hover((s) => s.bg(t.switchOffHover))),
+      .map((el) =>
+        onClick
+          ? el
+              .cursor_pointer()
+              .map(this.keys.control(id, onClick))
+              .when(!on, (track) => track.hover((s) => s.bg(t.switchOffHover)))
+          : el.opacity(0.55),
       )
-      .when(!onClick, (el) => el.opacity(0.55))
       .child(
         div()
           .size(16)
           .rounded_full()
           .bg(on ? t.accent_foreground : "#ffffff"),
       );
-  },
+  }
 
   segmented<T extends string | null>(
     t: Theme,
@@ -240,5 +238,5 @@ export const ui = {
             .child(label);
         }),
       );
-  },
-} satisfies ThisType<Settings>;
+  }
+}

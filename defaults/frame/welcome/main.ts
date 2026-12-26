@@ -1,3 +1,4 @@
+import { listMachines } from "./core-results.js";
 import { dismiss } from "./host-options.js";
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
@@ -12,7 +13,6 @@ import { spaces, run, theme, setShared, shared, hc, window } from "herdr";
 
 const I = (name: string) => `frame/welcome/${name}.svg`;
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
-const PAGES = 4;
 const MIGRATE = "Read `herdr-app --skill`, then migrate my keybinds and settings from ~/.config/herdr/config.toml";
 // The panels the layout offers (its "panel-body" stack), as the tab bar's buttons.
 const panels = () => offered(window()?.platform);
@@ -49,9 +49,9 @@ export default class Welcome extends View {
   }
 
   async loadMachines() {
-    const r = await hc(["machine", "ls", "--json"]).catch(() => null);
     try {
-      this.machines = r?.code === 0 ? (JSON.parse(r.stdout).machines ?? []).filter((m: Machine) => !m.temporary) : [];
+      const current = await listMachines(hc);
+      this.machines = current.filter((m) => !m.temporary);
     } catch {
       this.machines = [];
     }
@@ -77,7 +77,7 @@ export default class Welcome extends View {
     return v_flex()
       .gap(6)
       .child(div().text_size(18).font_semibold().text_color(t.foreground).child(text))
-      .when(Boolean(sub), (el) => el.child(this.para(t, sub!)));
+      .map((el) => (sub ? el.child(this.para(t, sub)) : el));
   }
 
   button(t: Theme, id: string, label: string, primary: boolean, onClick: Click, icon?: string) {
@@ -101,7 +101,7 @@ export default class Welcome extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(onClick)
       .child(label)
-      .when(Boolean(icon), (el) => el.child(svg(I(icon!)).size(14)));
+      .map((el) => (icon ? el.child(svg(I(icon)).size(14)) : el));
   }
 
   feature(t: Theme, icon: string, title: string, body: string) {
@@ -377,22 +377,21 @@ export default class Welcome extends View {
 
   render() {
     const t = theme();
+    const pages = [() => this.pageOne(t), () => this.pageTwo(t), () => this.pageThree(t), () => this.pageFour(t)];
     const go = (page: number, cx: Context) => {
-      this.page = Math.max(1, Math.min(PAGES, page));
+      this.page = Math.max(1, Math.min(pages.length, page));
       cx.notify();
     };
     const dots = h_flex()
       .gap(5)
       .children(
-        [...Array(PAGES)]
-          .map((_, i) => i + 1)
-          .map((p) =>
-            div()
-              .w(p === this.page ? 16 : 6)
-              .h(6)
-              .rounded(3)
-              .bg(p === this.page ? t.foreground : t.input),
-          ),
+        pages.map((_, i) =>
+          div()
+            .w(i + 1 === this.page ? 16 : 6)
+            .h(6)
+            .rounded(3)
+            .bg(i + 1 === this.page ? t.foreground : t.input),
+        ),
       );
     const body = v_flex()
       .id("welcome")
@@ -405,7 +404,7 @@ export default class Welcome extends View {
           return this.done("skipped");
         }
         if (k === "enter" || k === "right") {
-          if (this.page === PAGES) {
+          if (this.page === pages.length) {
             return k === "enter" ? this.start() : undefined;
           }
           go(this.page + 1, cx);
@@ -480,7 +479,7 @@ export default class Welcome extends View {
                   .px(22)
                   .pt(22)
                   .pb(20)
-                  .child([this.pageOne, this.pageTwo, this.pageThree, this.pageFour][this.page - 1].call(this, t)),
+                  .child(pages[this.page - 1]()),
               ),
           )
           .child(Scrollbar.vertical("w-body").mode("always").absolute().inset_0()),
@@ -501,7 +500,7 @@ export default class Welcome extends View {
             el.child(this.button(t, "w-back", "Back", false, (_e, cx) => go(this.page - 1, cx))),
           )
           .child(
-            this.page < PAGES
+            this.page < pages.length
               ? this.button(
                   t,
                   "w-next",
