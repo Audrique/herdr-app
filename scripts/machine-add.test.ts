@@ -1,39 +1,26 @@
-import {
-  checkCore,
-  coreData,
-  coreIssue,
-  herdFailure,
-  herdStatus,
-  listMachines,
-  unsupported,
-} from "../defaults/shared/core-results.ts";
-import {
-  inviteMember,
-  inviteTicket,
-  loginApproval,
-  serverName,
-  sshTarget,
-} from "../defaults/mods/machine-add/invitations.ts";
-import { withOptions } from "./view-fixture";
-import { frontend } from "./frontend";
+import type { JsonObject } from "../defaults/shared/json";
+import type MachineAdd from "../defaults/mods/machine-add/main.ts";
+import type { HerdAdd } from "../defaults/mods/machine-add/herd.ts";
+import type { parseConfig } from "../defaults/mods/machine-add/ssh-config.ts";
+import { isObject } from "../defaults/shared/json.ts";
+import { mountInstalled, installedFunctions } from "./view-fixture";
+import type { Windowless } from "./view-fixture";
+import { Element } from "./element-fixture";
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const source = frontend("mods/machine-add/main.ts").replace("export function surfaces", "function surfaces");
-
-function setup(result: any) {
+const main = "mods/machine-add/main.js";
+type MachineFixture = Omit<MachineAdd, "herd"> & { herd?: Windowless<HerdAdd, object> };
+function setup(result: { code: number; stdout?: string; stderr?: string }) {
   const calls: Array<Array<string>> = [];
   const overlays: Array<unknown> = [];
-  const machines: Array<any> = [];
+  const machines: Array<{ target: string; name: string }> = [];
   const probes: Array<unknown> = [];
-  const timers: Array<(cx: any) => void> = [];
+  const timers: Array<(cx: object) => void> = [];
   let task: Promise<void>;
   const values = {
-    DialogKeys: class {
-      autofocus() {}
-    },
     ScrollHandle: { new: () => ({}) },
     View: class {},
     div() {},
@@ -50,7 +37,7 @@ function setup(result: any) {
     props: () => ({ tab: "ssh" }),
     closeOverlay() {},
     openOverlay: (...args: Array<unknown>) => overlays.push(args),
-    exec: async (_cmd: string, _args: Array<string>, options: any) => {
+    exec: async (_cmd: string, _args: Array<string>, options: { on: string }) => {
       probes.push(options.on);
       return { stdout: "Darwin\n/remote/herdr-core\n" };
     },
@@ -65,25 +52,20 @@ function setup(result: any) {
       return { code: 0, stdout: JSON.stringify({ machines }) };
     },
   };
-  const bindings = { ...withOptions(values), listMachines, coreIssue, checkCore };
-  const MachineAdd = new Function(
-    ...Object.keys(bindings),
-    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
-  )(...Object.values(bindings));
-  const view = new MachineAdd();
   const cx = {
     notify() {},
     focus_handle: () => ({ focus() {} }),
-    spawn(fn: any) {
+    spawn(fn: (cx: object) => Promise<void>) {
       task = fn(cx);
     },
     timer: {
       after() {},
-      every(_ms: number, fn: any) {
+      every(_ms: number, fn: (cx: object) => void) {
         timers.push(fn);
       },
     },
   };
+  const view = mountInstalled<MachineAdd, typeof cx>(main, values, { methods: ["init", "add"] });
   view.init({}, cx);
   return {
     view,
@@ -191,19 +173,6 @@ async function hostsUnder(prefix: string) {
     await writeFile(join(home, ".ssh", "config.d", "a-work"), "Host work\n  HostName 10.0.0.1\n");
     await writeFile(join(home, ".ssh", "config.d", "b-lab"), "Host lab\n");
     const values = {
-      View: class {},
-      div() {},
-      svg() {},
-      TextView: {},
-      v_flex() {},
-      h_flex() {},
-      InputState: {},
-      Input: {},
-      hc() {},
-      theme() {},
-      props: () => ({ tab: "ssh" }),
-      closeOverlay() {},
-      openOverlay() {},
       home: () => home,
       readTextFile: (file: string) => readFile(file, "utf8"),
       exec: async (program: string, args: Array<string>) => {
@@ -211,11 +180,12 @@ async function hostsUnder(prefix: string) {
         return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
       },
     };
-    const body = source
-      .replaceAll(/^import [^;]+;/gm, "")
-      .replace("export default class MachineAdd", "class MachineAdd");
-    const parseConfig = new Function(...Object.keys(values), `${body}; return parseConfig;`)(...Object.values(values));
-    return (await parseConfig(config)).map((h: any) => [h.alias, h.hostname]);
+    const configReader = installedFunctions<{ parseConfig: typeof parseConfig }>(
+      "mods/machine-add/ssh-config.js",
+      values,
+      "parseConfig",
+    );
+    return (await configReader.parseConfig(config)).map((h) => [h.alias, h.hostname]);
   } finally {
     await rm(home, { recursive: true, force: true });
   }
@@ -237,68 +207,57 @@ test("a wildcard Include is listed under a home with a space", async () => {
   ]);
 });
 
-const herdSource = frontend("mods/machine-add/herd.ts");
-
 function herdSetup(
-  respond: (args: Array<string>, options: { on?: string }) => unknown,
+  respond: (args: Array<string>, options: { on?: string }) => JsonObject | Promise<JsonObject>,
   status = { joined: true, admin: true },
 ) {
   const calls: Array<Array<string>> = [];
   const closed: Array<string> = [];
   const returned: Array<Array<unknown>> = [];
-  const saved = new Map();
+  const saved = new Map<string, unknown>();
   const tasks: Array<Promise<void>> = [];
-  const timers: Array<(cx: any) => void> = [];
+  const timers: Array<(cx: object) => void> = [];
   const buttons = new Map<string, () => void>();
   const polygons: Array<Array<Array<number>>> = [];
   let visible = true;
   const cx = {
     notify() {},
     stop_propagation() {},
+    focus_handle: () => ({ focus() {} }),
     write_to_clipboard(_value: string) {},
     open_url() {},
-    spawn(task: (cx: any) => Promise<void>) {
+    spawn(task: (cx: object) => Promise<void>) {
       tasks.push(task(cx));
     },
     timer: {
-      every(_ms: number, tick: (cx: any) => void) {
+      every(_ms: number, tick: (cx: object) => void) {
         timers.push(tick);
       },
     },
   };
   function element() {
     let id = "";
-    const el: any = new Proxy(
-      {},
-      {
-        get: (_, method) => {
-          if (method === "map") {
-            return (transform: (el: unknown) => unknown) => transform(el);
-          }
-          if (method === "id") {
-            return (value: string) => {
-              id = value;
-              return el;
-            };
-          }
-          if (method === "on_click") {
-            return (click: any) => {
-              buttons.set(id, () => click(null, cx));
-              return el;
-            };
-          }
-          if (method === "when") {
-            return (show: boolean, build: any) => (show ? build(el) : el);
-          }
-          return () => el;
-        },
-      },
-    );
+    const el = new Element((name, [argument]) => {
+      if (name === "id" && typeof argument === "string") {
+        id = argument;
+      }
+      if (name === "on_click") {
+        buttons.set(id, () => el.handler("on_click")({}, cx));
+      }
+    });
     return el;
   }
   const values = {
     View: class {},
     div: element,
+    ScrollHandle: { new: () => ({}) },
+    props: () => ({ overlay: "add" }),
+    closeOverlay: (id: string) => closed.push(id),
+    run: (command: string, args: unknown) => returned.push([command, args]),
+    home: () => "/home/test",
+    readTextFile: async () => null,
+    hc: async () => ({ code: 0, stdout: '{"machines":[]}' }),
+    shared: (key: string) => key === "herd.enabled",
     h_flex: element,
     v_flex: element,
     svg: element,
@@ -322,50 +281,19 @@ function herdSetup(
     window: () => ({ visible }),
     exec: async (_program: string, [_, ...args]: Array<string>, options: { on?: string }) => {
       calls.push(args);
-      const data = await (args.join(" ") === "network status"
+      const data: unknown = await (args.join(" ") === "network status"
         ? status
         : args.join(" ") === "server status"
           ? { core: { name: "desktop" } }
           : respond(args, options));
-      return { code: (data as any)?.error ? 1 : 0, stdout: JSON.stringify(data) };
+      return { code: isObject(data) && data.error ? 1 : 0, stdout: JSON.stringify(data) };
     },
   };
-  const bindings = {
-    ...values,
-    checkCore,
-    coreData,
-    coreIssue,
-    herdFailure,
-    herdStatus,
-    unsupported,
-    inviteMember,
-    inviteTicket,
-    loginApproval,
-    serverName,
-    sshTarget,
-  };
-  const HerdAdd = new Function(
-    ...Object.keys(bindings),
-    herdSource.replaceAll(/^import [^;]+;/gm, "").replace("export class HerdAdd", "return class HerdAdd"),
-  )(...Object.values(bindings));
-  const MachineAdd = new Function(
-    "View",
-    "textOption",
-    "closeOverlay",
-    "run",
-    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
-  )(
-    values.View,
-    () => "add",
-    (id: string) => closed.push(id),
-    (command: string, args: unknown) => returned.push([command, args]),
-  );
-  const view = new MachineAdd();
-  view.keys = {
-    registerInputs() {},
-    control: (_id: string, action: unknown) => (el: any) => el.on_click(action),
-  };
-  view.herd = new HerdAdd(view, {}, cx);
+  const view = mountInstalled<MachineFixture, typeof cx>(main, values, { methods: ["init", "key"] });
+  view.init({}, cx);
+  if (!view.herd) {
+    throw new Error("Herd tab did not initialize");
+  }
   async function settled() {
     while (tasks.length) {
       await Promise.all(tasks.splice(0));
@@ -392,7 +320,7 @@ function herdSetup(
 }
 
 const fullInvite = { id: "full", token: "herdr-invite/2:full", expires_at: 4_000_000_000, admin: true };
-const herdTheme = { muted: "#ccc", accent: "#abc", foreground: "#eee" };
+const herdTheme = { muted: "#ccc", accent: "#abc", foreground: "#eee" } as const;
 
 test("dismissing waits for a slow invite to be created and cancels it before closing", async () => {
   const creation = Promise.withResolvers<typeof fullInvite>();
@@ -522,7 +450,7 @@ test("non-admin members dismiss discovery without starting the invite or reading
 });
 
 test("failed login cancellation clears the pending approval and permits another login", async () => {
-  const wait = Promise.withResolvers<unknown>();
+  const wait = Promise.withResolvers<{ error: { message: string } }>();
   const waiting = Promise.withResolvers<void>();
   const screen = herdSetup(
     (args) => {
