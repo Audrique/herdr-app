@@ -1,8 +1,9 @@
 # Current architecture
 
 Herdr Desktop owns the window. Core is an external process that owns running
-terminals. [The app](../../src/main.rs) connects three independent pieces of
-Rust code. [Workspace tests](../../tests/workspace.rs) check the Cargo edges.
+terminals. [The app](../../src/main.rs) connects the model, shell and terminal.
+The app and shell share storage. [Workspace tests](../../tests/workspace.rs)
+check the dependency directions below.
 
 | Owner | What belongs here | First regression to run |
 | --- | --- | --- |
