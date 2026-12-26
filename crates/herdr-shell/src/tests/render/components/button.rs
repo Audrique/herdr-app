@@ -123,7 +123,7 @@ fn registered_button_receives_common_parts_and_dispatches_click(cx: &mut TestApp
             ]),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
 import { View, div } from "gpui-kit";

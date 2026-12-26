@@ -54,7 +54,7 @@ fn materialize_request_resolves_opaque_component_arguments(cx: &mut TestAppConte
                 .with_methods(Vec::new()),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let view_type = runtime
         .load_source(
             "resolved-component.js",
@@ -163,7 +163,7 @@ fn registered_parent_can_inspect_and_materialize_a_registered_typed_child(cx: &m
     registry
         .register(descriptor("TypedParent", Arc::new(ParentMaterializer)))
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let view_type = runtime
         .load_source(
             "typed-child.js",

@@ -101,7 +101,7 @@ fn a_registered_component_payload_reaches_its_materializer(cx: &mut TestAppConte
                 .with_methods(Vec::new()),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
 
     let mut arena = SpecArena::new();
     let child = arena.push(Component::Registered(RegisteredComponentSpec::new(
@@ -240,7 +240,7 @@ fn a_registered_slot_factory_rebuilds_after_its_request_and_snapshot_owner_retur
                 .with_methods(Vec::new()),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let mut arena = SpecArena::new();
     let content = arena.push(Component::Div);
     let failing = arena.push(Component::Registered(RegisteredComponentSpec::new(

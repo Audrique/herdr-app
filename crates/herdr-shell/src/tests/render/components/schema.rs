@@ -70,7 +70,7 @@ fn descriptor_drives_runtime_and_typescript(cx: &mut TestAppContext) {
             .with_documentation("A test component."),
         )
         .unwrap();
-    let components = registry.freeze().unwrap();
+    let components = registry.freeze();
     let declarations = crate::typings::type_declarations(&components);
     assert!(declarations.contains("declare module \"gpui-component\""));
     // `disabled`, `selected` and `on_click` join the omission because this
@@ -154,7 +154,7 @@ fn registered_method_schema_overrides_legacy_dispatch(cx: &mut TestAppContext) {
                 ]),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let view_type = runtime
         .load_source(
             "strict.js",
@@ -207,7 +207,7 @@ fn registered_argument_conversion_has_recursive_depth_and_aggregate_budgets(
                 .with_methods(Vec::new()),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let mut context = blank_window(cx);
 
     for (name, body, expected) in [
@@ -296,7 +296,7 @@ fn failed_registered_factory_does_not_claim_elements_or_persist_callbacks(cx: &m
                 ]),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let view_type = runtime
         .load_source(
             "transactional-component.js",
@@ -380,7 +380,7 @@ fn registered_entity_arguments_validate_the_actual_entity_kind(cx: &mut TestAppC
                 ]),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let view_type = runtime
         .load_source(
             "wrong-entity-kind.js",

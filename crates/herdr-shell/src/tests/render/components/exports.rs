@@ -32,7 +32,7 @@ fn deprecated_alias_constructs_the_same_component_and_warns_once(cx: &mut TestAp
                 .with_documentation("A test box."),
         )
         .unwrap();
-    let components = registry.freeze().unwrap();
+    let components = registry.freeze();
     let declarations = crate::typings::type_declarations(&components);
     assert!(declarations.contains("@deprecated Use TestBox instead."));
     let runtime = ShellRuntime::new_isolated_with_components(components).unwrap();
@@ -82,7 +82,7 @@ fn isolated_runtimes_write_their_own_component_declarations() {
                     .with_methods(Vec::new()),
             )
             .unwrap();
-        ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap()
+        ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap()
     };
 
     let temp = crate::tests::TempTree::new("component-types");

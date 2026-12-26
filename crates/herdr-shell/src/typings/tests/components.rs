@@ -23,7 +23,7 @@ fn registered_state_factories_are_declared_from_the_runtime_catalog() {
         )
         .unwrap();
 
-    let declarations = type_declarations(&registry.freeze().unwrap());
+    let declarations = type_declarations(&registry.freeze());
 
     assert!(declarations.contains("export interface InputState"));
     assert!(declarations.contains("export function InputState(text: string): InputState;"));
@@ -67,7 +67,7 @@ fn withheld_common_behaviors_are_declared_uncallable_rather_than_removed() {
         )
         .unwrap();
     let _ = &registry as &ComponentRegistry;
-    let declarations = type_declarations(&registry.freeze().unwrap());
+    let declarations = type_declarations(&registry.freeze());
 
     for behavior in crate::components::registry::REGISTERED_COMMON_BEHAVIORS
         .into_iter()

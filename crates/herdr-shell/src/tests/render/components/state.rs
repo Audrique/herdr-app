@@ -80,7 +80,7 @@ fn registered_component_state_is_created_once_and_updated_during_materialization
                 .with_methods(vec![]),
         )
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let class = runtime
         .load_source(
             "stateful.js",
@@ -209,7 +209,7 @@ fn failed_registered_state_factory_rolls_back_without_retaining_a_slot(cx: &mut 
             |_, _, _| Err("state factory refused creation".into()),
         ))
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let class = runtime
         .load_source(
             "broken-state.js",
@@ -252,7 +252,7 @@ fn failed_application_load_releases_states_created_during_module_evaluation(
             |_, _, _| Ok(Box::new(())),
         ))
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let temp = crate::tests::TempTree::new("failed-state-load");
     let directory = temp.path();
     std::fs::write(
@@ -307,7 +307,7 @@ fn successful_application_reload_purges_old_state_and_keeps_new_generation(
             |_, _, _| Ok(Box::new(())),
         ))
         .unwrap();
-    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(registry.freeze()).unwrap();
     let temp = crate::tests::TempTree::new("successful-state-reload");
     let directory = temp.path();
     let source = |version| {
