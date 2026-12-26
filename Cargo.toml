@@ -8,6 +8,14 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lints]
+workspace = true
+
 [package]
 name = "herdr-app"
 version = "0.1.21"
