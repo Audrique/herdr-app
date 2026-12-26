@@ -122,7 +122,7 @@ fn show_fixture(
     window: &mut gpui::Window,
     cx: &mut gpui::Context<super::AppWindow>,
 ) {
-    this.save();
+    this.save_layout_changes();
     if this.layout_name != name {
         this.drop_layout_copies(window, cx);
     }
@@ -130,7 +130,7 @@ fn show_fixture(
     this.apply_look(window, cx);
     this.focused_pane = None;
     this.agent_focused = None;
-    this.sync(window, cx);
+    this.sync_views(window, cx);
     this.open_kept_windows(window, cx);
 }
 

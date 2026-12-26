@@ -321,7 +321,7 @@ impl AppWindow {
             );
         }
         if !self.draining {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
             self.flush_documents(false, window, cx);
         }
     }
@@ -379,7 +379,7 @@ impl AppWindow {
             doomed.reverse();
         }
         let closed = review.and_then(|_| self.closed_agent(address));
-        self.kill(doomed, closed, cx);
+        self.kill_terminals(doomed, closed, cx);
         Ok(())
     }
 
@@ -392,10 +392,10 @@ impl AppWindow {
         let legacy =
             |address: &str| legacy_terminal_core(address, &self.core.hello, &self.documents);
         let doomed = kill_targets(addresses, &self.model, &self.inventory.live, false, legacy);
-        self.kill(doomed, closed, cx);
+        self.kill_terminals(doomed, closed, cx);
     }
 
-    pub(in crate::window) fn kill(
+    pub(in crate::window) fn kill_terminals(
         &mut self,
         addresses: Vec<String>,
         closed: Option<reopen::Entry>,

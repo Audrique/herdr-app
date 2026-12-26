@@ -135,7 +135,7 @@ impl Host {
             .items_center()
             .justify_center()
             .text_size(settings::z(12.))
-            .text_color(c("muted"))
+            .text_color(settings::color_or_literal("muted"))
             .child(placeholder)
             .child(
                 canvas(

@@ -72,7 +72,7 @@ impl Host {
             unsafe { herdr_browser_release(native.as_ptr()) };
             "This window cannot host a native browser."
         })?;
-        view.set_background(c("background"), cx);
+        view.set_background(settings::color_or_literal("background"), cx);
         let focus = view.focus_handle(cx);
         let gained = events.clone();
         let subscriptions = [

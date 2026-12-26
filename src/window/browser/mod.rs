@@ -73,7 +73,7 @@ impl Session {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(c("background"))
+            .bg(settings::color_or_literal("background"))
             .child(
                 div()
                     .flex_1()
@@ -90,9 +90,9 @@ impl Session {
                     .h(settings::z(30.))
                     .px(settings::z(8.))
                     .text_size(settings::z(11.))
-                    .text_color(c("muted"))
+                    .text_color(settings::color_or_literal("muted"))
                     .border_t_1()
-                    .border_color(c("border"))
+                    .border_color(settings::color_or_literal("border"))
                     .child(div().min_w_0().truncate().child(footer))
                     .child(
                         div()
@@ -102,8 +102,8 @@ impl Session {
                             .px(settings::z(8.))
                             .py(settings::z(3.))
                             .rounded(settings::z(5.))
-                            .text_color(c("foreground"))
-                            .hover(|style| style.bg(c("hover")))
+                            .text_color(settings::color_or_literal("foreground"))
+                            .hover(|style| style.bg(settings::color_or_literal("hover")))
                             .on_click(cx.listener(|app, _, window, cx| {
                                 app.close_browser(window, cx);
                             }))
@@ -163,7 +163,7 @@ impl AppWindow {
             session.host.focus(window, cx);
             return Ok(());
         }
-        let settings = crate::mods::files::read(&file("settings.json"))
+        let settings = crate::mods::files::read(&workspace_file("settings.json"))
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())

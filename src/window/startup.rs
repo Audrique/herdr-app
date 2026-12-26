@@ -43,7 +43,7 @@ impl AppWindow {
             runtime.set_source_revision_provider(events.revision_provider());
         }
         mods::note_fonts(cx);
-        let seen = std::fs::read_to_string(file("seen.json"))
+        let seen = std::fs::read_to_string(workspace_file("seen.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
@@ -107,7 +107,7 @@ impl AppWindow {
                 local.connection(true, None, None);
                 [(String::new(), local)].into()
             },
-            initial_view: std::fs::read_to_string(file("view.json"))
+            initial_view: std::fs::read_to_string(workspace_file("view.json"))
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
@@ -170,12 +170,12 @@ impl AppWindow {
         w.load_initial_layout(window, cx);
         #[cfg(target_os = "macos")]
         crate::platform::macos::refresh_menus(cx);
-        w.publish(cx);
+        w.publish_snapshot(cx);
         w.publish_layout_options();
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 if this
-                    .update_in(cx, |this, window, cx| this.poll(window, cx))
+                    .update_in(cx, |this, window, cx| this.poll_workspace(window, cx))
                     .is_err()
                 {
                     break;
@@ -233,7 +233,7 @@ impl AppWindow {
                     other => other,
                 };
                 if this
-                    .update_in(cx, |this, window, cx| this.handle(req, window, cx))
+                    .update_in(cx, |this, window, cx| this.handle_request(req, window, cx))
                     .is_err()
                 {
                     break;
@@ -290,7 +290,7 @@ impl AppWindow {
                                 .or_default()
                                 .connection(true, None, None);
                             this.documents_updated(None, vec![result], window, cx);
-                            this.sync(window, cx);
+                            this.sync_views(window, cx);
                         })
                         .is_err()
                     {
@@ -377,7 +377,7 @@ impl AppWindow {
                             None => this.tend_terminals(false, window, cx),
                         }
                         if changed {
-                            this.sync(window, cx);
+                            this.sync_views(window, cx);
                         }
                         this.fit_hidden_tabs(window, cx);
                         this.flush_documents(refresh, window, cx);
@@ -422,7 +422,7 @@ impl AppWindow {
             }
         }
     }));
-        w.sync(window, cx);
+        w.sync_views(window, cx);
         w.restore_focus(window, cx);
         // The first time the app opens: the frame's welcome (it sets
         // "frame.welcomed" when you start or skip).
@@ -457,7 +457,7 @@ impl AppWindow {
             slot.blocked = false;
         }
         self.core = core.clone();
-        self.publish(cx);
+        self.publish_snapshot(cx);
         for t in self.terms.values() {
             t.view.update(cx, |v, cx| v.reattach(core.clone(), cx));
         }

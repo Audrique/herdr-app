@@ -53,8 +53,8 @@ impl AppWindow {
             .map(|c| c.id.clone())
             && self.model.unsettle(&ctx)
         {
-            self.save();
-            self.publish(cx);
+            self.save_layout_changes();
+            self.publish_snapshot(cx);
         }
         if looking {
             return;

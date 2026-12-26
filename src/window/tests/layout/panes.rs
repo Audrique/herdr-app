@@ -63,7 +63,7 @@ fn the_veil_covers_the_panes_that_are_not_selected(cx: &mut gpui::TestAppContext
             assert!(this.model.split("pa", crate::layout::Axis::Row, "pb", "t2"));
             this.model.select_tab("a");
             assert!(this.model.focus_pane("pa"));
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             let veils = |this: &crate::window::AppWindow| {
                 let v = this.pane_frame().and_then(|f| f.style.veil);
                 (this.veil(v, "pa"), this.veil(v, "pb"))
@@ -77,7 +77,7 @@ fn the_veil_covers_the_panes_that_are_not_selected(cx: &mut gpui::TestAppContext
                 "the keyboard elsewhere veils nothing more"
             );
             assert!(this.model.focus_pane("pb"));
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             assert_eq!(veils(this), (Some(0.5), None));
         })
     });
@@ -137,7 +137,7 @@ fn terminal_viewports_track_visible_splits(cx: &mut gpui::TestAppContext) {
                     .live
                     .insert(addr.into(), json!({"address": addr}));
             }
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             (this.terms["pa"].view.clone(), this.terms["pb"].view.clone())
         })
     });
@@ -197,7 +197,7 @@ export default class Probe extends View {
             this.inventory
                 .live
                 .insert("t1".into(), json!({"address": "t1"}));
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             this.terms["pa"].view.clone()
         })
     });
@@ -310,7 +310,7 @@ export default class Probe extends View {
                 panic!("expected a pane frame")
             };
             frame.header.as_mut().unwrap().program_background = false;
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     draw(cx);

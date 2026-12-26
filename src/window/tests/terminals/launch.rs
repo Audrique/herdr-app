@@ -159,7 +159,7 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
                   window: &mut gpui::Window,
                   cx: &mut gpui::Context<crate::window::AppWindow>| {
         let (reply, result) = std::sync::mpsc::channel();
-        this.handle(
+        this.handle_request(
             crate::window::Request::Control {
                 cmd: json!({"do":name,"args":args}),
                 reply,
@@ -307,7 +307,7 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
         assert!(this.launches.pending.is_empty());
         assert!(!this.terminal_changes.closing.contains_key("t-reused"));
 
-        this.kill(vec!["t-close".into()], None, ctx);
+        this.kill_terminals(vec!["t-close".into()], None, ctx);
         this.reconnected(connection("next"), ctx);
         assert!(this.terminal_changes.closing.is_empty());
         this.terminal_changes

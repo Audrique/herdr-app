@@ -29,10 +29,9 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
     let cover_painted = |cx: &mut gpui::VisualTestContext| {
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
-            window
-                .painted_quads()
-                .iter()
-                .any(|quad| quad.border_color == crate::window::c("#d8295f"))
+            window.painted_quads().iter().any(|quad| {
+                quad.border_color == crate::workspace::settings::color_or_literal("#d8295f")
+            })
         })
     };
     assert!(!cover_painted(cx), "no space");
@@ -44,7 +43,7 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
             "/",
             crate::window::Tab::new("tab", "", "a", "term-a"),
         );
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     assert!(!cover_painted(cx), "one pane");
 
@@ -57,7 +56,7 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
             "row".into(),
         );
         tab.zoomed = Some("a".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     assert!(!cover_painted(cx), "zoomed split");
 
@@ -126,15 +125,27 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
         masks
     };
     let covers = |cx: &mut gpui::VisualTestContext, color| {
-        corner_masks(&painted(cx), crate::window::c(color), false)
+        corner_masks(
+            &painted(cx),
+            crate::workspace::settings::color_or_literal(color),
+            false,
+        )
     };
     let corners_with_border_arcs = |cx: &mut gpui::VisualTestContext| {
         let quads = painted(cx);
-        let arcs = corner_masks(&quads, crate::window::c(border), true);
-        corner_masks(&quads, crate::window::c(desk), false)
-            .iter()
-            .filter(|cover| arcs.iter().any(|line| cover.intersect(line) == *line))
-            .count()
+        let arcs = corner_masks(
+            &quads,
+            crate::workspace::settings::color_or_literal(border),
+            true,
+        );
+        corner_masks(
+            &quads,
+            crate::workspace::settings::color_or_literal(desk),
+            false,
+        )
+        .iter()
+        .filter(|cover| arcs.iter().any(|line| cover.intersect(line) == *line))
+        .count()
     };
     assert!(covers(cx, desk).is_empty(), "no tab");
 
@@ -154,7 +165,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
         this.model.add_space("space", "test", "/", one);
         this.model.add_tab_unselected("space", split);
         this.model.add_tab_unselected("space", empty);
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     let single = covers(cx, desk);
     assert!(!single.is_empty(), "the lone pane rounds without its frame");
@@ -179,7 +190,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
     let select = |cx: &mut gpui::VisualTestContext, id| {
         view.update_in(cx, |this, window, cx| {
             assert!(this.model.select_tab(id));
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         });
     };
     select(cx, "split");
@@ -195,7 +206,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
     );
     view.update_in(cx, |this, window, cx| {
         this.model.tab_mut("split").unwrap().zoomed = Some("b".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     assert_eq!(
         covers(cx, desk),
@@ -220,7 +231,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
         let tab = this.model.tab_mut("split").unwrap();
         tab.root.find_mut("c").unwrap().background =
             Some(crate::window::Paint::Color("#222222".into()));
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     select(cx, "split");
     assert!(

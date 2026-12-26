@@ -105,13 +105,13 @@ impl AppWindow {
             focus.focus(window, cx);
         }
         for (slot, inst, fit) in reopen {
-            let copy = self.load(inst, window, cx);
+            let copy = self.load_mod_copy(inst, window, cx);
             if fit && let Some(root) = &copy.root {
                 root.update(cx, |r, cx| r.set_fit_content(true, cx));
             }
             self.copies.insert(slot, copy);
         }
-        self.sync(window, cx);
+        self.sync_views(window, cx);
         self.reload.restarting = false;
         if self.copies.values().any(|c| c.error.is_some()) {
             self.reload.last_recovery = Some(Instant::now());
@@ -204,7 +204,7 @@ impl AppWindow {
         }
         if self.seen.len() != seen_before {
             write_atomic(
-                &file("seen.json"),
+                &workspace_file("seen.json"),
                 &serde_json::to_string(&self.seen).unwrap_or_default(),
             );
         }
@@ -215,7 +215,7 @@ impl AppWindow {
             || layout_changed
             || self.unseen_link_handlers().next().is_some()
         {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
         } else {
             self.refresh_link_handlers();
             if !edited.is_empty() {

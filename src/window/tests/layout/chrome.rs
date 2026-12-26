@@ -105,7 +105,7 @@ export default class Probe extends View { render() { return div().child("probe")
     .unwrap();
     view.update_in(cx, |this, window, cx| {
         this.load_layout("my.copy");
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.run_until_parked();
     view.update(cx, |this, _| {
@@ -183,12 +183,12 @@ fn docking_keeps_the_layouts_notification_and_menu_mods(cx: &mut gpui::TestAppCo
         assert!(this.chrome.walk().iter().any(|n| matches!(
             n.content(), Some(crate::layout::Content::Mod { name, .. }) if name == "new-top"
         )));
-        this.save();
+        this.save_layout_changes();
     });
     check_handlers(cx);
     view.update_in(cx, |this, window, cx| {
         this.load_layout("test");
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     check_handlers(cx);
 }

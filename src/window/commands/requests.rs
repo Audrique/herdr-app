@@ -1,7 +1,7 @@
 use super::*;
 
 impl AppWindow {
-    pub(in crate::window) fn handle(
+    pub(in crate::window) fn handle_request(
         &mut self,
         req: Request,
         window: &mut Window,
@@ -51,32 +51,33 @@ impl AppWindow {
             return json!({ "ok": true });
         }
         if cmd.get("ls").is_some() {
-            return self.world();
+            return self.list_spaces();
         }
         if cmd.get("status").is_some() {
             let round = |v: f32| (v as f64 * 100.0).round() / 100.0;
-            let errors: Vec<String> =
-                ["settings", "keys", "layout", "programs"]
-                    .iter()
-                    .filter_map(|w| std::fs::read_to_string(file(&format!("{w}.error"))).ok())
-                    .chain(self.copies.values().filter_map(|c| {
+            let errors: Vec<String> = ["settings", "keys", "layout", "programs"]
+                .iter()
+                .filter_map(|w| std::fs::read_to_string(workspace_file(&format!("{w}.error"))).ok())
+                .chain(
+                    self.copies.values().filter_map(|c| {
                         Some(format!("mod {}: {}", c.inst.name, c.error.as_ref()?))
-                    }))
-                    .chain(self.folders.iter().filter_map(|(id, f)| {
-                        Some(format!("mod {id}: {}", f.manifest_error.as_ref()?))
-                    }))
-                    .chain(
-                        self.links
-                            .errors
-                            .iter()
-                            .map(|(id, err)| format!("mod {id}: link.js: {err}")),
-                    )
-                    .chain(self.documents.iter().filter_map(|(m, s)| {
-                        s.error.as_ref().map(|e| {
-                            format!("layout {}: {e}", if m.is_empty() { "local" } else { m })
-                        })
-                    }))
-                    .collect();
+                    }),
+                )
+                .chain(self.folders.iter().filter_map(|(id, f)| {
+                    Some(format!("mod {id}: {}", f.manifest_error.as_ref()?))
+                }))
+                .chain(
+                    self.links
+                        .errors
+                        .iter()
+                        .map(|(id, err)| format!("mod {id}: link.js: {err}")),
+                )
+                .chain(self.documents.iter().filter_map(|(m, s)| {
+                    s.error
+                        .as_ref()
+                        .map(|e| format!("layout {}: {e}", if m.is_empty() { "local" } else { m }))
+                }))
+                .collect();
             return json!({
                 "zoom": round(settings::zoom()),
                 "font_size": round(settings::font_size()),
@@ -99,7 +100,7 @@ impl AppWindow {
 
     /// Spaces, their tabs and terminals, for `herdr-app ls`. Sub-agents are listed
     /// under the terminal that started them.
-    fn world(&self) -> Value {
+    fn list_spaces(&self) -> Value {
         let m = &self.model;
         let children = |addr: &str| -> Vec<String> {
             let mut out: Vec<String> = self

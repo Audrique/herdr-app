@@ -145,7 +145,7 @@ impl AppWindow {
     ) -> Result<(), String> {
         let target = scroll_target(args)?;
 
-        let view = match Self::owned(args, "terminal") {
+        let view = match Self::string_arg(args, "terminal") {
             Some(address) => self.shown_terminal_view(&address, window, cx)?,
             None => self
                 .focused_terminal(window, cx)
@@ -217,8 +217,8 @@ impl AppWindow {
         }
         // Close the dialog holding the keyboard, not the terminal behind it.
         let implicit_close = match name {
-            "tab.close" => Self::arg(&args, "id").is_none(),
-            "pane.close" => Self::arg(&args, "pane").is_none(),
+            "tab.close" => Self::text_arg(&args, "id").is_none(),
+            "pane.close" => Self::text_arg(&args, "pane").is_none(),
             _ => false,
         };
         if implicit_close && self.overlays.iter().any(|o| o.kind.modal_keys()) {
@@ -259,7 +259,7 @@ impl AppWindow {
             self.focused_pane = None;
         }
         self.focused_block = Some(id.to_owned());
-        self.sync(window, cx);
+        self.sync_views(window, cx);
         if !self.overlays.iter().any(|o| o.kind.modal_keys()) {
             self.focus.focus(window, cx);
             self.hand_keyboard();

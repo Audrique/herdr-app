@@ -134,7 +134,7 @@ impl AppWindow {
             .retain(|a, _| self.inventory.live.contains_key(a));
         // Refresh unnamed spaces when a terminal moves.
         if moved {
-            self.save();
+            self.save_layout_changes();
         }
         // Once per machine and folder, however many terminals are there.
         for ((on, cwd), addrs) in todo {
@@ -161,7 +161,7 @@ impl AppWindow {
                         }
                     }
                     if changed {
-                        this.publish(cx);
+                        this.publish_snapshot(cx);
                         cx.notify();
                     }
                 });

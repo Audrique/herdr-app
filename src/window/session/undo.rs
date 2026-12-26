@@ -10,7 +10,7 @@ impl AppWindow {
         let target = match name {
             "tab.new" => {
                 return Some((
-                    match Self::arg(args, "space") {
+                    match Self::text_arg(args, "space") {
                         Some(id) => self.model.space(id),
                         None => self.model.active_space(),
                     }?
@@ -20,10 +20,13 @@ impl AppWindow {
             }
             "terminal.open" => return Some((self.model.active_space()?.clone(), None)),
             "tab.rename" | "tab.move" | "tab.close" | "tab.settle" | "tab.unsettle" => {
-                Self::owned(args, "id").or_else(|| self.model.active_tab().map(|t| t.id.clone()))?
+                Self::string_arg(args, "id")
+                    .or_else(|| self.model.active_tab().map(|t| t.id.clone()))?
             }
             "pane.rename" | "pane.close" | "pane.swap" | "pane.resize" | "pane.zoom"
-            | "pane.split" => Self::owned(args, "pane").or_else(|| self.model.focused_pane())?,
+            | "pane.split" => {
+                Self::string_arg(args, "pane").or_else(|| self.model.focused_pane())?
+            }
             _ => return None,
         };
         Some((self.model.space_of(&target)?.clone(), Some(target)))

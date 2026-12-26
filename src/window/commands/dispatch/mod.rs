@@ -68,7 +68,7 @@ impl AppWindow {
             self.history
                 .push(format!("New session · {space} · processes started"), None);
         }
-        self.sync(window, cx);
+        self.sync_views(window, cx);
         Ok(reply)
     }
 }

@@ -42,14 +42,14 @@ pub(in crate::window) fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
     let mut el = el;
     let focus = n.focus.as_ref().filter(|_| focused);
     if let Some(bg) = focus.and_then(|f| f.background.as_ref()) {
-        el = el.bg(c(bg));
+        el = el.bg(settings::color_or_literal(bg));
     } else if let Some(bg) = &n.background {
         el = paint(el, bg);
     }
     if let Some(line) = pane_size::node_border(n, focused) {
         el = el
             .border(settings::z(line.width))
-            .border_color(c(&line.color));
+            .border_color(settings::color_or_literal(&line.color));
     }
     if let Some(r) = n.radius {
         el = el.rounded(settings::z(r));
@@ -65,14 +65,14 @@ pub(in crate::window) fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
 /// whatever comes after it (call before adding content).
 pub(in crate::window) fn paint(el: Div, bg: &Paint) -> Div {
     match bg {
-        Paint::Color(name) => el.bg(c(name)),
+        Paint::Color(name) => el.bg(settings::color_or_literal(name)),
         Paint::Gradient {
             gradient: [a, b],
             angle,
         } => el.bg(linear_gradient(
             *angle,
-            linear_color_stop(c(a), 0.),
-            linear_color_stop(c(b), 1.),
+            linear_color_stop(settings::color_or_literal(a), 0.),
+            linear_color_stop(settings::color_or_literal(b), 1.),
         )),
         Paint::Image { image, fit } => {
             let fit = match fit {
@@ -285,8 +285,8 @@ impl AppWindow {
                                 this.model.focus_pane(&id);
                                 this.focused_pane = Some(id.clone());
                                 this.synced_model_pane = this.model.focused_pane();
-                                this.publish(cx);
-                                this.save();
+                                this.publish_snapshot(cx);
+                                this.save_layout_changes();
                                 cx.notify();
                             }
                         }))
@@ -309,7 +309,7 @@ impl AppWindow {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(c("dim"))
+                    .text_color(settings::color_or_literal("dim"))
                     .child("no agents yet. start claude, codex or pi in a terminal")
                     .into_any_element(),
             },
@@ -373,7 +373,7 @@ impl AppWindow {
                             };
                             Some((line.width, color))
                         });
-                        let surface = c("surface");
+                        let surface = settings::color_or_literal("surface");
                         let opacity = settings::get().terminal_opacity;
                         let radius = settings::z(
                             pane.as_ref()
@@ -388,7 +388,8 @@ impl AppWindow {
                             .bg(surface.opacity(opacity))
                             .rounded(radius)
                             .when_some(selection, |el, (width, color)| {
-                                el.border(settings::z(width)).border_color(c(color))
+                                el.border(settings::z(width))
+                                    .border_color(settings::color_or_literal(color))
                             })
                             .child(
                                 div()
@@ -407,7 +408,7 @@ impl AppWindow {
                                         div()
                                             .text_size(settings::z(16.0))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(c("foreground"))
+                                            .text_color(settings::color_or_literal("foreground"))
                                             .child(if main {
                                                 "No session open"
                                             } else {
@@ -418,7 +419,7 @@ impl AppWindow {
                                         div()
                                             .w_full()
                                             .text_size(settings::z(13.0))
-                                            .text_color(c("muted"))
+                                            .text_color(settings::color_or_literal("muted"))
                                             .child(hint),
                                     ),
                             )
@@ -468,8 +469,8 @@ impl AppWindow {
                         if this.focused_pane.as_deref() != Some(id.as_str()) {
                             this.model.focus_pane(&id);
                             this.focused_pane = Some(id.clone());
-                            this.publish(cx);
-                            this.save();
+                            this.publish_snapshot(cx);
+                            this.save_layout_changes();
                             cx.notify();
                         }
                     }))
@@ -499,7 +500,7 @@ impl AppWindow {
                 .size_full()
                 .p_2()
                 .text_xs()
-                .text_color(c("blocked"))
+                .text_color(settings::color_or_literal("blocked"))
                 .overflow_y_scroll()
                 .child(format!(
                     "{} did not load:\n\n{}\n\nFix the files; Herdr retries on save.",
@@ -519,7 +520,7 @@ impl AppWindow {
             .size_full()
             .flex()
             .flex_row()
-            .bg(c("surface"))
+            .bg(settings::color_or_literal("surface"))
             .text_xs();
         for (i, ch) in n.children().iter().enumerate() {
             let (s, id) = (stack.clone(), ch.id.clone());
@@ -530,8 +531,12 @@ impl AppWindow {
                     .px_3()
                     .flex()
                     .items_center()
-                    .text_color(if on { c("foreground") } else { c("muted") })
-                    .when(on, |d| d.bg(c("raised")))
+                    .text_color(if on {
+                        settings::color_or_literal("foreground")
+                    } else {
+                        settings::color_or_literal("muted")
+                    })
+                    .when(on, |d| d.bg(settings::color_or_literal("raised")))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.run("layout.select", json!({ "stack": s, "child": id }), w, cx)
                     }))

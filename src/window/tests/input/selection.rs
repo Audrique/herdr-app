@@ -47,7 +47,7 @@ export default class Probe extends View {
                     .insert(address.into(), json!({"address": address}));
             }
             this.agent = Some("t3".into());
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();
@@ -104,7 +104,7 @@ export default class Probe extends View {
             .live
             .insert("t4".into(), json!({"address":"t4"}));
         this.swapped.insert("pa".into(), "t4".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(
             this.terms.contains_key("pa"),
             "swapping retains the original view"
@@ -113,7 +113,7 @@ export default class Probe extends View {
 
         // The agent block can still display the covered pane's original terminal.
         this.agent = Some("t1".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(this.agent_view("agent", "t1").is_some());
         assert!(
             !this.terms.contains_key("agent"),

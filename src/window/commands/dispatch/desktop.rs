@@ -28,15 +28,15 @@ impl AppWindow {
                 self.undo_action(args, window, cx)?;
             }
             "mod.clone" => {
-                let name = Self::arg(args, "name").unwrap_or_default();
-                let to = Self::owned(args, "as").unwrap_or_else(|| format!("{name}-copy"));
+                let name = Self::text_arg(args, "name").unwrap_or_default();
+                let to = Self::string_arg(args, "as").unwrap_or_else(|| format!("{name}-copy"));
                 if let Err(e) = crate::workspace::clone_mod(name, &to) {
                     return Err(format!("cannot clone mod: {e}"));
                 }
                 self.sync_folders(window, cx);
             }
             "mod.open" => {
-                let name = Self::arg(args, "name").unwrap_or_default();
+                let name = Self::text_arg(args, "name").unwrap_or_default();
                 let Some(f) = self.view_mod(name) else {
                     return Err(format!("no mod folder {name:?}"));
                 };
@@ -51,7 +51,7 @@ impl AppWindow {
                 }
             }
             "overlay.close" => {
-                let id = Self::owned(args, "id").or_else(|| {
+                let id = Self::string_arg(args, "id").or_else(|| {
                     self.overlays
                         .iter()
                         .rev()
@@ -68,7 +68,7 @@ impl AppWindow {
                 return Ok(Update::Handled);
             }
             "app.settings" => {
-                let section = Self::owned(args, "section");
+                let section = Self::string_arg(args, "section");
                 if self.overlays.iter().any(|o| o.id == "settings") {
                     self.raise_window("settings", cx);
                     if let Some(copy) = self.copies.get("overlay:settings") {
@@ -98,7 +98,7 @@ impl AppWindow {
                 }
                 return Ok(Update::Handled);
             }
-            "app.reset" => self.reset(window, cx)?,
+            "app.reset" => self.reset_configuration(window, cx)?,
             "app.quit" => cx.quit(),
             "app.restart" => {
                 if !crate::platform::spawn::relaunch() {

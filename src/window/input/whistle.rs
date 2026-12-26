@@ -106,7 +106,7 @@ impl AppWindow {
         };
         let (result, effects) = mods::whistle_input(id, navigation, || dispatch(window, cx));
         for effect in effects {
-            self.handle(effect, window, cx);
+            self.handle_request(effect, window, cx);
         }
         if normal != mods::whistle_normal() {
             window.refresh();

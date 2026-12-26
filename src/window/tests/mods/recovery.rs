@@ -151,7 +151,7 @@ fn failed_mass_mounts_retry_on_a_fresh_vm(cx: &mut gpui::TestAppContext) {
                 serde_json::json!({"id":"empty","type":"column","children":[]}),
             )
             .unwrap();
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     assert_eq!(edit_heavy(&view, 1, 140, cx), (0, vec![]));
@@ -166,7 +166,7 @@ fn failed_mass_mounts_retry_on_a_fresh_vm(cx: &mut gpui::TestAppContext) {
                 })).collect::<Vec<_>>()
             }))
             .unwrap();
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             eprintln!(
                 "heap share after mount: {}",
                 this.runtime.as_ref().unwrap().memory_share()
@@ -232,7 +232,7 @@ fn check_failed_load_recovery(cx: &mut gpui::TestAppContext, held_mib: usize, br
                 ]
             }))
             .unwrap();
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();

@@ -114,7 +114,7 @@ fn tab_move_by_steps_the_active_tab(cx: &mut gpui::TestAppContext) {
         this.model
             .add_tab_unselected("space", crate::window::Tab::new("t3", "", "c", "term-c"));
         this.documents.entry(String::new()).or_default().available = true;
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         for (by, expected) in [
             (1, ["t2", "t1", "t3"]),
             (1, ["t2", "t3", "t1"]),
@@ -169,7 +169,7 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
     tab.zoomed = Some("c".into());
     view.update_in(cx, |this, window, cx| {
         this.model.add_space("space", "test", "/", tab);
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     view.update(cx, |this, _| {

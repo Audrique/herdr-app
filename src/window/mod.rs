@@ -110,15 +110,11 @@ pub(crate) fn open(core: Arc<Core>, requests: async_channel::Receiver<Request>, 
 
 const HEADER_HEIGHT: f32 = 30.0;
 
-fn c(name: &str) -> Hsla {
-    settings::color_or_literal(name)
-}
-
-fn file(name: &str) -> PathBuf {
+fn workspace_file(name: &str) -> PathBuf {
     crate::workspace::app_dir().join(name)
 }
 
-fn mtime(p: &std::path::Path) -> Option<SystemTime> {
+fn modified_at(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).ok()?.modified().ok()
 }
 

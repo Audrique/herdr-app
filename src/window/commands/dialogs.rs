@@ -15,7 +15,7 @@ impl AppWindow {
         }
         let (title, hint, current) = match name {
             "space.rename" => {
-                let id = Self::owned(&args, "id").or_else(|| self.model.active.clone());
+                let id = Self::string_arg(&args, "id").or_else(|| self.model.active.clone());
                 let current = id
                     .as_deref()
                     .and_then(|i| self.model.space(i))
@@ -29,7 +29,7 @@ impl AppWindow {
                 (title, "empty: named after its folder", current)
             }
             "pane.rename" => {
-                let id = Self::owned(&args, "pane").or_else(|| self.model.focused_pane());
+                let id = Self::string_arg(&args, "pane").or_else(|| self.model.focused_pane());
                 let current = id
                     .as_deref()
                     .and_then(|i| self.model.tab_of(i)?.root.find(i)?.title.clone());
@@ -37,14 +37,14 @@ impl AppWindow {
                 ("rename pane", "empty: unnamed", current)
             }
             "agent.rename" => {
-                let current = Self::arg(&args, "terminal")
+                let current = Self::text_arg(&args, "terminal")
                     .and_then(|addr| self.inventory.live.get(addr))
                     .and_then(|r| r["labels"][Self::AGENT_NAME_LABEL].as_str())
                     .map(str::to_owned);
                 ("rename agent", "empty: automatic name", current)
             }
             _ => {
-                let id = Self::owned(&args, "id")
+                let id = Self::string_arg(&args, "id")
                     .or_else(|| self.model.active_tab().map(|c| c.id.clone()));
                 let current = id
                     .as_deref()

@@ -93,8 +93,8 @@ impl AppWindow {
                 .w(settings::z(28.))
                 .h(settings::z(18.))
                 .rounded(settings::z(4.))
-                .bg(c("background").opacity(0.85))
-                .hover(|s| s.bg(c("hover")))
+                .bg(settings::color_or_literal("background").opacity(0.85))
+                .hover(|s| s.bg(settings::color_or_literal("hover")))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -119,8 +119,14 @@ impl AppWindow {
                         div()
                             .size(settings::z(2.))
                             .rounded_full()
-                            .bg(if dragging { c("foreground") } else { c("dim") })
-                            .group_hover("pane-grip", |s| s.bg(c("foreground")))
+                            .bg(if dragging {
+                                settings::color_or_literal("foreground")
+                            } else {
+                                settings::color_or_literal("dim")
+                            })
+                            .group_hover("pane-grip", |s| {
+                                s.bg(settings::color_or_literal("foreground"))
+                            })
                     }))
                 }))
                 .into_any_element(),
@@ -226,7 +232,7 @@ impl AppWindow {
                     &self.inventory.live,
                 );
             }
-            self.sync(window, cx);
+            self.sync_views(window, cx);
         }
         cx.defer_in(window, |this, window, cx| this.restore_focus(window, cx));
         cx.notify();
@@ -260,9 +266,9 @@ impl AppWindow {
                         .top(b.origin.y)
                         .w(b.size.width)
                         .h(b.size.height)
-                        .bg(c("accent").opacity(0.18))
+                        .bg(settings::color_or_literal("accent").opacity(0.18))
                         .border_2()
-                        .border_color(c("accent"))
+                        .border_color(settings::color_or_literal("accent"))
                         .into_any_element(),
                 )
             });

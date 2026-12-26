@@ -66,7 +66,7 @@ impl AppWindow {
     }
 
     /// Creates what's visible, drops what isn't, publishes state, saves, focuses.
-    pub(in crate::window) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn sync_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_with_launch(None, window, cx);
     }
 
@@ -169,7 +169,7 @@ impl AppWindow {
                     TerminalEvent::Link(click) => {
                         this.handle_link(&block, &addr, click, window, cx)
                     }
-                    TerminalEvent::TitleChanged => this.publish(cx),
+                    TerminalEvent::TitleChanged => this.publish_snapshot(cx),
                     TerminalEvent::ScrollChanged => {
                         mods::panes_scrolled();
                         this.refresh_snapshot_mods(cx);
@@ -227,7 +227,7 @@ impl AppWindow {
         }
         for (slot, inst) in self.mod_slots(slots::Copies::Shown) {
             if !self.copies.contains_key(&slot) {
-                let copy = self.load(inst, window, cx);
+                let copy = self.load_mod_copy(inst, window, cx);
                 if slot.starts_with("float:")
                     && let Some(root) = &copy.root
                 {
@@ -311,7 +311,7 @@ impl AppWindow {
         }
         self.share_seen(cx);
         self.publish_model(cx);
-        self.save();
+        self.save_layout_changes();
         cx.notify();
     }
 
@@ -334,7 +334,7 @@ impl AppWindow {
         self.folders.get(name).filter(|folder| folder.has_view)
     }
 
-    pub(in crate::window) fn load(
+    pub(in crate::window) fn load_mod_copy(
         &self,
         inst: Instance,
         window: &mut Window,

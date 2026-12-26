@@ -8,7 +8,7 @@ impl AppWindow {
         window: &Window,
         cx: &App,
     ) -> Result<Entity<TerminalView>, String> {
-        if let Some(address) = Self::arg(args, "terminal") {
+        if let Some(address) = Self::text_arg(args, "terminal") {
             return self.shown_terminal_view(address, window, cx);
         }
         self.focused_terminal(window, cx)
@@ -27,20 +27,23 @@ impl AppWindow {
         match name {
             "terminal.keep" => {
                 let r = self.keep_terminal(
-                    Self::arg(args, "terminal").unwrap_or_default(),
-                    Self::arg(args, "place").unwrap_or("tab"),
+                    Self::text_arg(args, "terminal").unwrap_or_default(),
+                    Self::text_arg(args, "place").unwrap_or("tab"),
                     window,
                     cx,
                 );
                 return r.map(Update::SyncWithReply);
             }
             "terminal.park" => {
-                let r =
-                    self.park_terminal(Self::arg(args, "terminal").unwrap_or_default(), window, cx);
+                let r = self.park_terminal(
+                    Self::text_arg(args, "terminal").unwrap_or_default(),
+                    window,
+                    cx,
+                );
                 return r.map(Update::SyncWithReply);
             }
             "terminal.right_click" => {
-                let to = match Self::arg(args, "to") {
+                let to = match Self::text_arg(args, "to") {
                     Some("program") => "program",
                     Some("menu") => "",
                     other => {
@@ -49,7 +52,7 @@ impl AppWindow {
                         ));
                     }
                 };
-                let t = Self::owned(args, "terminal")
+                let t = Self::string_arg(args, "terminal")
                     .or_else(|| self.focused_terminal(window, cx).map(|t| t.address.clone()));
                 let Some(t) = t.filter(|t| self.inventory.live.contains_key(t)) else {
                     return Err("no such running terminal".into());
@@ -69,7 +72,9 @@ impl AppWindow {
                 let Some(pinned) = args.get("pinned").and_then(Value::as_bool) else {
                     return Err("terminal.pin pinned is true or false".into());
                 };
-                let t = Self::arg(args, "terminal").unwrap_or_default().to_owned();
+                let t = Self::text_arg(args, "terminal")
+                    .unwrap_or_default()
+                    .to_owned();
                 if !self.inventory.live.contains_key(&t) {
                     return Err(format!("no running terminal {t:?}"));
                 }
@@ -83,7 +88,7 @@ impl AppWindow {
                 );
             }
             "terminal.kill" => {
-                let t = Self::arg(args, "terminal").unwrap_or_default();
+                let t = Self::text_arg(args, "terminal").unwrap_or_default();
                 if !self.inventory.live.contains_key(t) {
                     return Err(format!("no running terminal {t:?}"));
                 }
@@ -106,15 +111,15 @@ impl AppWindow {
                 self.kill_tree(t, include_placed, review, window, cx)?;
             }
             "terminal.peek" => {
-                let t = Self::arg(args, "terminal").unwrap_or_default();
+                let t = Self::text_arg(args, "terminal").unwrap_or_default();
                 if !self.inventory.live.contains_key(t) {
                     return Err(format!("no running terminal {t:?}"));
                 }
                 self.peek_terminal(t, window, cx);
             }
             "terminal.show" => {
-                let pane = Self::owned(args, "pane").or_else(|| self.model.focused_pane());
-                let target = Self::arg(args, "terminal")
+                let pane = Self::string_arg(args, "pane").or_else(|| self.model.focused_pane());
+                let target = Self::text_arg(args, "terminal")
                     .filter(|t| self.inventory.live.contains_key(*t))
                     .map(str::to_owned);
                 if let Some(p) = pane {
@@ -136,7 +141,7 @@ impl AppWindow {
                 }
             }
             "terminal.send_key" => {
-                let Some(keys) = Self::arg(args, "keys") else {
+                let Some(keys) = Self::text_arg(args, "keys") else {
                     return Err("terminal.send_key keys must be a string".into());
                 };
                 self.input_target(args, "send a key to", window, cx)?

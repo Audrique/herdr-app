@@ -61,7 +61,7 @@ impl AppWindow {
         }
         if self.seen.len() != seen_before {
             write_atomic(
-                &file("seen.json"),
+                &workspace_file("seen.json"),
                 &serde_json::to_string(&self.seen).unwrap_or_default(),
             );
         }

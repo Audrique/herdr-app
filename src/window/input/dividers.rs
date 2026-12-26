@@ -107,10 +107,12 @@ impl AppWindow {
                 .drag
                 .as_ref()
                 .is_some_and(|d| d.container == n.id && d.index == index && d.axis == axis);
-        let line = n
-            .divider
-            .as_ref()
-            .map(|d| (d.width * zoom, c(d.color_for(hovered, dragging))));
+        let line = n.divider.as_ref().map(|d| {
+            (
+                d.width * zoom,
+                settings::color_or_literal(d.color_for(hovered, dragging)),
+            )
+        });
         let width = pane_size::separator_width(n, gap) * zoom;
         let mut sep = div()
             .flex_none()
@@ -134,7 +136,7 @@ impl AppWindow {
                     .nth(index)
                     .and_then(|child| child.background.as_ref())
             {
-                sep = sep.bg(c(background));
+                sep = sep.bg(settings::color_or_literal(background));
             }
             sep = sep.child(separator_line(row, w, color, top));
         }
@@ -212,9 +214,9 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         if self.dividers.drag.take().is_some() {
-            self.save();
+            self.save_layout_changes();
             // Mods see the new sizes (the sidebar picks its rail by width).
-            self.publish(cx);
+            self.publish_snapshot(cx);
             self.flush_documents(false, window, cx);
             cx.notify();
         }

@@ -265,7 +265,7 @@ enum Outline {
 }
 
 fn visible_color(line: &Line) -> Option<Hsla> {
-    let color = c(&line.color);
+    let color = settings::color_or_literal(&line.color);
     (line.width != 0. && color.a > 0.).then_some(color)
 }
 
@@ -295,7 +295,7 @@ fn frame_outline(style: &PaneFrame, base: Option<Hsla>) -> Outline {
                 .into_iter()
                 .chain(outline.resize_color.iter())
         })
-        .map(|color| c(color))
+        .map(|color| settings::color_or_literal(color))
         .filter(|color| color.a > 0.);
     let mut colors = style
         .border
@@ -496,7 +496,7 @@ fn mask_bounds(bounds: Bounds<ScaledPixels>, scale: f32) -> Bounds<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Corner, Cover, Frame, Scope, arc_color, c, cover_bounds, mask_bounds, snap_bounds,
+        Corner, Cover, Frame, Scope, arc_color, cover_bounds, mask_bounds, settings, snap_bounds,
         stroke_pixels,
     };
     use crate::layout::Node;
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn corner_eligibility_respects_background_scope_and_look() {
         let ordinary = node(json!({}));
-        let opaque = c("#101010");
+        let opaque = settings::color_or_literal("#101010");
         let available = Scope::root(false, opaque);
         let cover = Cover::new(&ordinary, available).unwrap();
         assert!(Cover::new(&ordinary, Scope::Active(&cover)).is_none());
@@ -552,7 +552,13 @@ mod tests {
         ] {
             let container = node(look);
             assert!(!super::conflicting_look(&container));
-            assert!(Cover::new(&container, Scope::root(false, c("#101010"))).is_some());
+            assert!(
+                Cover::new(
+                    &container,
+                    Scope::root(false, settings::color_or_literal("#101010"))
+                )
+                .is_some()
+            );
         }
         for look in [
             json!({"focus": {"border": {"width": 1, "color": "#ffffff00"}}}),
@@ -566,7 +572,13 @@ mod tests {
         ] {
             let container = node(look);
             assert!(super::conflicting_look(&container));
-            assert!(Cover::new(&container, Scope::root(false, c("#101010"))).is_none());
+            assert!(
+                Cover::new(
+                    &container,
+                    Scope::root(false, settings::color_or_literal("#101010"))
+                )
+                .is_none()
+            );
         }
     }
 
@@ -585,7 +597,7 @@ mod tests {
                 bounds: Bounds::new(point(px(x), px(y)), size(px(40.), px(40.))),
                 clip: bounds,
                 width: px(1.),
-                color: c("#ffffff"),
+                color: settings::color_or_literal("#ffffff"),
             };
             assert_eq!(!corner.frame_clip(&pane, snapped, 1.).is_empty(), draws_arc);
         }
@@ -593,7 +605,7 @@ mod tests {
 
     #[test]
     fn pane_corners_require_a_stable_backdrop_and_supported_frame() {
-        let scope = Scope::root(false, c("#101010"));
+        let scope = Scope::root(false, settings::color_or_literal("#101010"));
         let frame = |fields: Value| {
             let mut style = json!({"corners": {"radii": [11, 8, 0, 4], "outside": "#101010"}});
             style
@@ -659,8 +671,11 @@ mod tests {
 
     #[test]
     fn translucent_arcs_match_lines_over_solid_frame_backgrounds() {
-        let white = c("#ffffff80");
-        assert_eq!(arc_color(white, Some(c("#101010"))), c("#888888"));
+        let white = settings::color_or_literal("#ffffff80");
+        assert_eq!(
+            arc_color(white, Some(settings::color_or_literal("#101010"))),
+            settings::color_or_literal("#888888")
+        );
     }
 
     #[test]
@@ -674,7 +689,7 @@ mod tests {
             .unwrap();
             assert_eq!(super::frame_outline(&style, None), super::Outline::Conflict);
             assert_eq!(
-                super::frame_outline(&style, Some(c("#101010"))),
+                super::frame_outline(&style, Some(settings::color_or_literal("#101010"))),
                 super::Outline::Supported
             );
         }
@@ -702,7 +717,7 @@ mod tests {
         let rounded = node(json!({"radius": 11, "corners": null}));
         let plain = node(json!({"corners": null}));
         let cut = node(json!({}));
-        let scope = Scope::root(false, c("#101010"));
+        let scope = Scope::root(false, settings::color_or_literal("#101010"));
         assert!(Cover::new(&cut, scope.below(&rounded).below(&plain)).is_none());
         assert!(Cover::new(&cut, scope.below(&plain)).is_some());
     }

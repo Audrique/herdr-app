@@ -11,7 +11,8 @@ impl AppWindow {
     ) -> Result<Update, String> {
         match name {
             "space.close" => {
-                let Some(id) = Self::owned(args, "id").or_else(|| self.model.active.clone()) else {
+                let Some(id) = Self::string_arg(args, "id").or_else(|| self.model.active.clone())
+                else {
                     return Err("no space to close".into());
                 };
                 let Some(p) = self.model.space(&id) else {
@@ -48,10 +49,11 @@ impl AppWindow {
                 self.close_terminals(addrs, closed, cx);
             }
             "space.rename" => {
-                let Some(id) = Self::owned(args, "id").or_else(|| self.model.active.clone()) else {
+                let Some(id) = Self::string_arg(args, "id").or_else(|| self.model.active.clone())
+                else {
                     return Err("no space to rename".into());
                 };
-                let Some(name) = Self::arg(args, "name") else {
+                let Some(name) = Self::text_arg(args, "name") else {
                     return Err("space.rename needs name (empty: automatic)".into());
                 };
                 let Some(p) = self.model.space_mut(&id) else {
@@ -72,7 +74,7 @@ impl AppWindow {
             }
             "space.move" => {
                 let (Some(id), Some(i)) = (
-                    Self::arg(args, "id"),
+                    Self::text_arg(args, "id"),
                     args.get("index").and_then(Value::as_u64),
                 ) else {
                     return Err("space.move needs id and index".into());
@@ -96,7 +98,7 @@ impl AppWindow {
                 }
             }
             "space.select" => {
-                let id = Self::owned(args, "id").or_else(|| {
+                let id = Self::string_arg(args, "id").or_else(|| {
                     let i = args.get("index").and_then(Value::as_u64)? as usize;
                     self.model
                         .spaces

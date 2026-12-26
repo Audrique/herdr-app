@@ -197,9 +197,9 @@ impl AppWindow {
                     if o.fit { d.max_h(h) } else { d.h(h) }
                 })
                 .when(!o.bare, |d| {
-                    d.bg(c("popover"))
+                    d.bg(settings::color_or_literal("popover"))
                         .border_1()
-                        .border_color(c("border"))
+                        .border_color(settings::color_or_literal("border"))
                         .rounded(settings::z(8.0))
                         .shadow_lg()
                 })

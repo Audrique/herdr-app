@@ -194,7 +194,7 @@ impl AppWindow {
             focus.focus(window, cx);
         }
         if layout.is_none() {
-            let copy = self.load(Instance { name, props }, window, cx);
+            let copy = self.load_mod_copy(Instance { name, props }, window, cx);
             // Popups (menus) are as tall as what's in them; `height` is the most.
             if fit && let Some(root) = &copy.root {
                 root.update(cx, |r, cx| r.set_fit_content(true, cx));
@@ -241,7 +241,7 @@ impl AppWindow {
             self.toast_scroll.set_offset(Point::default());
         }
         if has_layout {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
             if kind.modal_keys()
                 && let Some(t) = first_term.and_then(|b| self.terms.get(&b))
             {
@@ -324,7 +324,7 @@ impl AppWindow {
             self.bounds.borrow_mut().remove(&o.slot);
             self.remove_copy(&o.slot, window, cx);
             if o.layout.is_some() {
-                self.sync(window, cx);
+                self.sync_views(window, cx);
             } else {
                 self.publish_shown_copies();
             }

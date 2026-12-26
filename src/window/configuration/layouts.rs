@@ -1,11 +1,11 @@
 use super::*;
 
 pub(in crate::window) fn layout_path(name: &str) -> PathBuf {
-    file(&format!("layouts/{name}.json"))
+    workspace_file(&format!("layouts/{name}.json"))
 }
 
 pub(in crate::window) fn state_path(name: &str) -> PathBuf {
-    file(&format!("layouts/.state/{name}.json"))
+    workspace_file(&format!("layouts/.state/{name}.json"))
 }
 
 /// The clicks on a layout (layout_sync.rs), none if unreadable.
@@ -72,7 +72,7 @@ impl AppWindow {
             }
         };
         if from_file {
-            self.keep_ids(&mut chrome);
+            self.persist_node_ids(&mut chrome);
         } else {
             fill_ids(&mut chrome, &mut self.model);
         }
@@ -94,7 +94,7 @@ impl AppWindow {
     }
 
     pub(in crate::window) fn report_skipped_layout_options(&self, layout: &Node) {
-        let path = file("layout.error");
+        let path = workspace_file("layout.error");
         let skipped: Vec<_> = layout.skipped_options().collect();
         if skipped.is_empty() {
             let _ = std::fs::remove_file(path);
@@ -113,7 +113,7 @@ impl AppWindow {
         let name = &self.layout_name;
         tracing::warn!("layouts/{name}.json not applied: {message}");
         let _ = std::fs::write(
-            file("layout.error"),
+            workspace_file("layout.error"),
             format!("layouts/{name}.json was not applied: {message}\n"),
         );
     }
@@ -135,7 +135,7 @@ impl AppWindow {
                 self.written_layout = text;
                 let was_broken = !self.layout_file_ok;
                 self.layout_file_ok = true;
-                self.keep_ids(&mut n);
+                self.persist_node_ids(&mut n);
                 // What the file now sets on purpose wins over a click on it.
                 // Coming back from a broken file, the clicks are the saved ones
                 // (what showed meanwhile was only the shipped stand-in).
@@ -155,7 +155,7 @@ impl AppWindow {
                 self.write_state(&state);
                 self.report_skipped_layout_options(&self.chrome);
                 self.apply_look(window, cx);
-                self.sync(window, cx);
+                self.sync_views(window, cx);
             }
             Err(e) => {
                 self.written_layout = text;
@@ -185,7 +185,7 @@ impl AppWindow {
 
     /// Writes the clicks to the layout's state file and, only when something
     /// else changed (a mod docked, `layout.set`), the layout file.
-    pub(in crate::window) fn save(&mut self) {
+    pub(in crate::window) fn save_layout_changes(&mut self) {
         // Quitting (also the OS ending the session): programs may end in any
         // order now. Their panes aren't closing; the next start brings them back.
         if QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
@@ -237,7 +237,7 @@ impl AppWindow {
         let view = serde_json::to_string_pretty(&view).unwrap_or_default() + "\n";
         if self.documents.values().any(|s| s.document.is_some())
             && view != self.written_view
-            && write_atomic(&file("view.json"), &view)
+            && write_atomic(&workspace_file("view.json"), &view)
         {
             self.written_view = view;
         }
@@ -258,7 +258,7 @@ impl AppWindow {
         let ok = if state.is_empty() {
             std::fs::remove_file(&path).is_ok() || !path.exists()
         } else {
-            let _ = std::fs::create_dir_all(file("layouts/.state"));
+            let _ = std::fs::create_dir_all(workspace_file("layouts/.state"));
             write_atomic(&path, &text)
         };
         if ok {
@@ -268,7 +268,7 @@ impl AppWindow {
 
     /// Gives nodes without an id one and writes it into the file, so clicks
     /// on them (keyed by id) still find them next time.
-    fn keep_ids(&mut self, n: &mut Node) {
+    fn persist_node_ids(&mut self, n: &mut Node) {
         let before = n.clone();
         // Never one the tree (or yesterday's generated ids in it) already has.
         let taken: std::collections::HashSet<String> =

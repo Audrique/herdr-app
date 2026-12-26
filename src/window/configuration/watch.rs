@@ -68,7 +68,11 @@ pub(in crate::window) fn changed_asset_paths(
 }
 
 impl AppWindow {
-    pub(in crate::window) fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn poll_workspace(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.flush_documents(false, window, cx);
         if let Some(r) = &self.runtime {
             crate::bench::note_mods(&r.read_metrics());
@@ -100,7 +104,7 @@ impl AppWindow {
         if active != self.window_active {
             self.window_active = active;
             if active {
-                self.sync(window, cx);
+                self.sync_views(window, cx);
             } else {
                 self.shared_activity.looked.clear();
             }
@@ -186,7 +190,7 @@ impl AppWindow {
         let retry = self.copies.len() != count;
         self.sync_folders(window, cx);
         if retry {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
         }
         let Some(runtime) = self.runtime.clone() else {
             return;

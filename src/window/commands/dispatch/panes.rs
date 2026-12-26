@@ -11,11 +11,12 @@ impl AppWindow {
     ) -> Result<Update, String> {
         match name {
             "pane.rename" => {
-                let Some(pane) = Self::owned(args, "pane").or_else(|| self.model.focused_pane())
+                let Some(pane) =
+                    Self::string_arg(args, "pane").or_else(|| self.model.focused_pane())
                 else {
                     return Err("no pane to rename".into());
                 };
-                let Some(name) = Self::arg(args, "name") else {
+                let Some(name) = Self::text_arg(args, "name") else {
                     return Err("pane.rename needs name (empty: unnamed)".into());
                 };
                 let tab = self.model.tab_of(&pane).map(|c| c.id.clone());
@@ -31,11 +32,11 @@ impl AppWindow {
             }
             "pane.split" => {
                 let axis = Self::split_axis(args)?;
-                let Some(name) = Self::owned(args, "mod") else {
+                let Some(name) = Self::string_arg(args, "mod") else {
                     return Ok(Update::Handled);
                 };
                 let r = self.split_mod(
-                    Self::owned(args, "pane"),
+                    Self::string_arg(args, "pane"),
                     axis,
                     name,
                     args.get("props").cloned().unwrap_or(Value::Null),
@@ -43,7 +44,8 @@ impl AppWindow {
                 return r.map(Update::SyncWithReply);
             }
             "pane.close" => {
-                let Some(pane) = Self::owned(args, "pane").or_else(|| self.model.focused_pane())
+                let Some(pane) =
+                    Self::string_arg(args, "pane").or_else(|| self.model.focused_pane())
                 else {
                     return Err("no pane to close".into());
                 };
@@ -75,14 +77,15 @@ impl AppWindow {
                 self.close_terminals(addr.into_iter().collect(), closed, cx);
             }
             "pane.zoom" => {
-                if let Some(pane) = Self::owned(args, "pane").or_else(|| self.model.focused_pane())
+                if let Some(pane) =
+                    Self::string_arg(args, "pane").or_else(|| self.model.focused_pane())
                 {
                     self.model.toggle_zoom(&pane);
                 }
             }
             "pane.focus" => {
-                if Self::arg(args, "pane").is_none()
-                    && let Some(terminal) = Self::arg(args, "terminal")
+                if Self::text_arg(args, "pane").is_none()
+                    && let Some(terminal) = Self::text_arg(args, "terminal")
                     && let Some(block) = self
                         .shown_chrome()
                         .visible_blocks()
@@ -98,12 +101,13 @@ impl AppWindow {
                     {
                         f.focus(window, cx);
                     }
-                    self.publish(cx);
+                    self.publish_snapshot(cx);
                     cx.notify();
                     return Ok(Update::Handled);
                 }
-                let pane = Self::owned(args, "pane")
-                    .or_else(|| Self::arg(args, "terminal").and_then(|t| self.model.pane_of(t)));
+                let pane = Self::string_arg(args, "pane").or_else(|| {
+                    Self::text_arg(args, "terminal").and_then(|t| self.model.pane_of(t))
+                });
                 let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else {
                     return Err("no such pane".into());
                 };
@@ -114,38 +118,36 @@ impl AppWindow {
                 self.swapped.remove(&p);
             }
             "pane.go" => {
-                let dir = Self::arg(args, "direction").unwrap_or_default();
+                let dir = Self::text_arg(args, "direction").unwrap_or_default();
                 if !matches!(dir, "left" | "right" | "up" | "down") {
                     return Err(format!(
                         "{name} direction is left, right, up or down, not {dir:?}"
                     ));
                 }
-                self.go(dir, window, cx);
+                self.move_focus(dir, window, cx);
                 return Ok(Update::Handled);
             }
             "pane.resize" => {
-                let dir = Self::owned(args, "direction").unwrap_or_default();
+                let dir = Self::string_arg(args, "direction").unwrap_or_default();
                 let amount = args.get("px").and_then(Value::as_f64).unwrap_or(40.0) as f32;
-                let Some(pane) = Self::owned(args, "pane").or_else(|| self.model.focused_pane())
+                let Some(pane) =
+                    Self::string_arg(args, "pane").or_else(|| self.model.focused_pane())
                 else {
                     return Err("no pane to resize".into());
                 };
                 self.resize_pane(&pane, &dir, amount)?;
-                self.save();
+                self.save_layout_changes();
             }
             "pane.swap" => {
                 let by = swap_by(args)?;
-                let explicit = Self::arg(args, "pane").is_some();
-                let pane = Self::owned(args, "pane").or_else(|| self.model.focused_pane());
-                let r = match (by, pane) {
+                let explicit = Self::text_arg(args, "pane").is_some();
+                let pane = Self::string_arg(args, "pane").or_else(|| self.model.focused_pane());
+                match (by, pane) {
                     (SwapBy::Direction(dir), Some(pane)) => self.swap_pane(&pane, explicit, dir),
                     (SwapBy::Direction(_), None) => Ok(()),
                     (SwapBy::Target(target), Some(pane)) => self.model.swap_panes(&pane, target),
                     (SwapBy::Target(_), None) => Err("no pane to swap".into()),
-                };
-                if let Err(e) = r {
-                    return Err(e);
-                }
+                }?;
             }
             _ => return Err(format!("unhandled command {name:?}")),
         }

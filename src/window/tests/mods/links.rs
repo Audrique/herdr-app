@@ -143,7 +143,7 @@ fn link_enrollment_retries_after_an_external_layout_edit(cx: &mut gpui::TestAppC
     // The same loaded layout would save now, but an ordinary sync must not retry.
     let original = json!({ "id": "root", "type": "row", "children": [] });
     std::fs::write(&path, original.to_string()).unwrap();
-    view.update_in(cx, |this, window, cx| this.sync(window, cx));
+    view.update_in(cx, |this, window, cx| this.sync_views(window, cx));
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
         original.to_string()
@@ -156,7 +156,7 @@ fn link_enrollment_retries_after_an_external_layout_edit(cx: &mut gpui::TestAppC
     std::fs::copy(folder.join("mod.json"), new_handler.join("mod.json")).unwrap();
     view.update_in(cx, |this, window, cx| {
         this.sync_folders(window, cx);
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(this.seen.contains("links:new-link"));
         assert!(!this.seen.contains("links:example"));
     });

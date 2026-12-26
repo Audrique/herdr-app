@@ -141,7 +141,7 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             let saved = |this: &mut crate::window::AppWindow| -> crate::layout::Node {
-                this.save();
+                this.save_layout_changes();
                 serde_json::from_str(
                     &std::fs::read_to_string(crate::window::layout_path("test")).unwrap(),
                 )
@@ -197,7 +197,7 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
                 ),
             ] {
                 this.chrome = original.clone();
-                this.sync(window, cx);
+                this.sync_views(window, cx);
                 let generation = this.core_generation;
                 if stale {
                     this.core_generation += 1;

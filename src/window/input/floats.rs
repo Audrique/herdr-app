@@ -190,9 +190,9 @@ impl AppWindow {
                 .max_w(settings::z(360.0))
                 .p_2()
                 .rounded(settings::z(8.0))
-                .bg(c("popover"))
+                .bg(settings::color_or_literal("popover"))
                 .text_xs()
-                .text_color(c("blocked"))
+                .text_color(settings::color_or_literal("blocked"))
                 .child(format!("{} did not load: {e}", inst.name))
                 .into_any_element(),
             _ => div().into_any_element(),
@@ -268,9 +268,13 @@ impl AppWindow {
             .relative()
             .when(!empty, |b| {
                 b.py(pad)
-                    .bg(c("popover"))
+                    .bg(settings::color_or_literal("popover"))
                     .border_1()
-                    .border_color(c(if drag.is_some() { "accent" } else { "border" }))
+                    .border_color(settings::color_or_literal(if drag.is_some() {
+                        "accent"
+                    } else {
+                        "border"
+                    }))
                     .rounded(settings::z(12.0))
                     .shadow_lg()
             })
@@ -444,7 +448,7 @@ impl AppWindow {
         if let Some(a) = anim {
             self.floating.animations.insert(d.id, a);
         }
-        self.save();
+        self.save_layout_changes();
         if mods::publish_layout(&self.chrome) | mods::publish_floats(self.float_placements()) {
             self.refresh_mods(cx);
         }

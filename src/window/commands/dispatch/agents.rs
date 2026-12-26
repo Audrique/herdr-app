@@ -10,8 +10,8 @@ impl AppWindow {
     ) -> Result<Update, String> {
         match name {
             "agent.rename" => {
-                let terminal = Self::arg(args, "terminal").unwrap_or_default();
-                let Some(name) = Self::arg(args, "name") else {
+                let terminal = Self::text_arg(args, "terminal").unwrap_or_default();
+                let Some(name) = Self::text_arg(args, "name") else {
                     return Err("agent.rename needs name (empty: automatic)".into());
                 };
                 if !self.inventory.live.contains_key(terminal) {
@@ -27,7 +27,9 @@ impl AppWindow {
                 );
             }
             "agent.focus" => {
-                let t = Self::arg(args, "terminal").unwrap_or_default().to_owned();
+                let t = Self::text_arg(args, "terminal")
+                    .unwrap_or_default()
+                    .to_owned();
                 if !self.inventory.live.contains_key(&t) {
                     return Err(format!("no running terminal {t:?}"));
                 }
@@ -40,12 +42,13 @@ impl AppWindow {
                 }
                 let current = self.shown_agent().map(|address| self.root_agent(&address));
                 let n = order.len();
-                let next = match current.and_then(|c| order.iter().position(|address| *address == c)) {
-                    Some(i) if name == "agent.next" => (i + 1) % n,
-                    Some(i) => (i + n - 1) % n,
-                    None if name == "agent.next" => 0,
-                    None => n - 1,
-                };
+                let next =
+                    match current.and_then(|c| order.iter().position(|address| *address == c)) {
+                        Some(i) if name == "agent.next" => (i + 1) % n,
+                        Some(i) => (i + n - 1) % n,
+                        None if name == "agent.next" => 0,
+                        None => n - 1,
+                    };
                 let addr = order[next].clone();
                 self.focus_agent(&addr);
             }

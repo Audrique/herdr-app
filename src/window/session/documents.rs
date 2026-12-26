@@ -56,7 +56,7 @@ impl AppWindow {
                     if let Some(result) = result
                         && this.documents_updated(None, vec![(machine, result)], window, cx)
                     {
-                        this.sync(window, cx);
+                        this.sync_views(window, cx);
                     }
                 });
             })
@@ -81,7 +81,7 @@ impl AppWindow {
         if self.draining {
             return;
         }
-        self.save();
+        self.save_layout_changes();
         self.draining = true;
         QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
         while let Some(address) = self.terminal_changes.pending.keys().next().cloned() {
@@ -317,7 +317,7 @@ impl AppWindow {
             changed |= before != self.model.spaces.len();
         }
         if !listing || changed || shown(&self.documents) != was {
-            self.publish(cx);
+            self.publish_snapshot(cx);
             cx.notify();
         }
         changed

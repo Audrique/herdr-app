@@ -48,7 +48,7 @@ impl AppWindow {
     }
 
     /// Tells mods what changed (they re-render only if something did).
-    pub(in crate::window) fn publish(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::window) fn publish_snapshot(&mut self, cx: &mut Context<Self>) {
         if mods::publish_layout(&self.chrome) {
             self.refresh_snapshot_mods(cx);
         }

@@ -25,7 +25,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     view.update_in(cx, |this, window, cx| {
         this.model.add_space("sp1", "", "/tmp", split);
         this.documents.entry(String::new()).or_default().available = true;
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let sizes = |this: &crate::window::AppWindow| {
@@ -81,7 +81,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
             crate::model::pane("p3", "t3"),
             "col".into(),
         );
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let hide = |this: &mut crate::window::AppWindow, hidden: bool| {
@@ -138,7 +138,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
         }
         this.model
             .add_tab("sp1", crate::model::Tab::new("tb2", "", "q1", "u1"));
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     view.update_in(cx, |this, window, cx| {
@@ -192,7 +192,7 @@ fn panes_take_names(cx: &mut gpui::TestAppContext) {
                 crate::model::Tab::new("tb1", "", "p1", "t1"),
             );
             this.documents.entry(String::new()).or_default().available = true;
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             let title = |this: &crate::window::AppWindow| {
                 this.model
                     .tab("tb1")

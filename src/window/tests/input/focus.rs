@@ -123,7 +123,7 @@ export default class Probe extends View {
             this.inventory
                 .live
                 .insert("t1".into(), json!({ "address": "t1" }));
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         });
     });
     let settle = |cx: &mut gpui::VisualTestContext| {

@@ -96,10 +96,10 @@ impl LaunchSequence {
         if launch.machine.is_some() {
             return Err("saved projects are local".into());
         }
-        let path = AppWindow::owned(args, "project")
+        let path = AppWindow::string_arg(args, "project")
             .filter(|p| !p.is_empty())
             .ok_or("missing project")?;
-        let folder = AppWindow::owned(args, "folder")
+        let folder = AppWindow::string_arg(args, "folder")
             .filter(|p| !p.is_empty())
             .ok_or("missing folder")?;
         let mut tabs = args

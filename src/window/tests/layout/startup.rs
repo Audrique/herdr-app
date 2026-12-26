@@ -216,7 +216,7 @@ export default class Probe extends View {
     view.update_in(cx, |this, window, cx| {
         this.sync_folders(window, cx);
         this.load_layout("test");
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(this.shown_chrome().find("meter").unwrap().hidden);
         for name in ["layout.show", "layout.hide", "layout.toggle"] {
             assert_eq!(

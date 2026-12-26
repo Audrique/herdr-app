@@ -17,10 +17,10 @@ fn a_pane_hidden_before_first_paint_still_attaches(cx: &mut gpui::TestAppContext
             "split".into(),
         );
         this.model.add_space("space", "test", "/", tab);
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(!this.terms["b"].view.read(cx).lost);
         this.model.tab_mut("tab").unwrap().zoomed = Some("a".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.run_until_parked();
     cx.executor()
@@ -47,12 +47,12 @@ fn a_covered_pane_attaches_without_painting(cx: &mut gpui::TestAppContext) {
             "/",
             crate::window::Tab::new("tab", "", "a", "probe-a"),
         );
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         this.inventory
             .live
             .insert("replacement".into(), serde_json::json!({"state": "live"}));
         this.swapped.insert("a".into(), "replacement".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.run_until_parked();
     cx.executor()
@@ -84,7 +84,7 @@ fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppCon
             .live
             .insert("probe-a".into(), serde_json::json!({"state": "live"}));
         this.agent = Some("probe-a".into());
-        this.sync(window, cx);
+        this.sync_views(window, cx);
         assert!(!this.terms["a"].view.read(cx).lost);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -165,7 +165,7 @@ fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext
             tab.root = root.clone();
             tab.focus(&target);
             this.model.add_space("space", "test", "/", tab);
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         if let Some(&axis) = steps.last() {
@@ -195,7 +195,7 @@ fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext
             let tab = &mut this.model.spaces[0].tabs[0];
             tab.root = root.clone();
             tab.focus(&target);
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let actual = view.update(cx, |this, cx| {
@@ -244,7 +244,7 @@ fn hidden_tabs_follow_the_window(cx: &mut gpui::TestAppContext) {
         this.model.add_space("space", "test", "/", tab);
         this.model
             .add_tab("space", crate::window::Tab::new("tb", "", "b", "probe-b"));
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let dims = |cx: &mut gpui::VisualTestContext| {
@@ -309,7 +309,7 @@ fn hidden_tabs_follow_the_window(cx: &mut gpui::TestAppContext) {
     // Shown, the panes draw with the size they were given: nothing changes.
     view.update_in(cx, |this, window, cx| {
         this.model.select_tab("ta");
-        this.sync(window, cx);
+        this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(

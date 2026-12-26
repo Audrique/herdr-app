@@ -80,7 +80,7 @@ export default class Probe extends View {
                 this.person.layouts = json!({(name):{"gap":gap,"meter":meter}});
                 this.load_layout(name);
                 this.apply_look(window, cx);
-                this.sync(window, cx);
+                this.sync_views(window, cx);
                 let expected = if with_sets {
                     gap.parse().unwrap_or(1.0)
                 } else {

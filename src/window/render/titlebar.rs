@@ -399,7 +399,7 @@ mod win {
                     svg()
                         .data(icon)
                         .size(settings::z(16.0))
-                        .text_color(c("dim"))
+                        .text_color(settings::color_or_literal("dim"))
                         .group_hover(id, move |s| s.text_color(hover_text)),
                 )
         };
@@ -419,8 +419,8 @@ mod win {
                 "win-min",
                 include_bytes!("../../../defaults/mods/tabs/win-min.svg"),
                 WindowControlArea::Min,
-                c("raised"),
-                c("foreground"),
+                settings::color_or_literal("raised"),
+                settings::color_or_literal("foreground"),
             ))
             .child(button(
                 "win-max",
@@ -430,8 +430,8 @@ mod win {
                     include_bytes!("../../../defaults/mods/tabs/win-max.svg")
                 },
                 WindowControlArea::Max,
-                c("raised"),
-                c("foreground"),
+                settings::color_or_literal("raised"),
+                settings::color_or_literal("foreground"),
             ))
             .child(button(
                 "win-close",

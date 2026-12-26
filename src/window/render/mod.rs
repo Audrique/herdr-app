@@ -60,14 +60,14 @@ impl Render for AppWindow {
             .find(|(_, t)| t.focus.is_focused(window))
             .map(|(id, _)| id.clone());
         if clicked.is_some() && self.focused_block.take().is_some() {
-            self.publish(cx);
+            self.publish_snapshot(cx);
         }
         // A window's terminal with the keyboard is what focused() reports; the pane under it stays.
         let in_window =
             overlay_terminal_block(&self.overlays, clicked.as_deref()).map(|n| n.id.clone());
         if in_window != self.window_terminal {
             self.window_terminal = in_window;
-            self.publish(cx);
+            self.publish_snapshot(cx);
         }
         if let Some(id) = clicked
             && self.focused_pane.as_deref() != Some(id.as_str())
@@ -77,7 +77,7 @@ impl Render for AppWindow {
             self.model.focus_pane(&id);
             self.focused_pane = Some(id);
             self.synced_model_pane = self.model.focused_pane();
-            self.publish(cx);
+            self.publish_snapshot(cx);
         }
         self.publish_focused_selection(window, cx);
         self.tick_floats(window);
@@ -108,7 +108,7 @@ impl Render for AppWindow {
                 f32::from(viewport.width) / settings::zoom(),
             );
         }
-        let background = c("background");
+        let background = settings::color_or_literal("background");
         let scope = corners::Scope::root(self.chrome.window_blur, background);
         let tree = self.render_node(self.shown_chrome(), &focused, None, scope, &mut pass, cx);
         let tree = self.window_frame(tree, window, cx);
@@ -132,7 +132,7 @@ impl Render for AppWindow {
             .size_full()
             .relative()
             .bg(background)
-            .text_color(c("foreground"))
+            .text_color(settings::color_or_literal("foreground"))
             .font_family(settings::get().ui_font_family.clone())
             .on_action(cx.listener(|this, a: &ShellAction, w, cx| {
                 #[cfg(any(target_os = "macos", test))]

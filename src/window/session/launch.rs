@@ -291,7 +291,7 @@ impl AppWindow {
             .commit_launch(launch, address, &started.cwd, same_view)
             .inspect_err(|_| {
                 if self.model.pane_of(address).is_none() {
-                    self.kill(vec![address.clone()], None, cx);
+                    self.kill_terminals(vec![address.clone()], None, cx);
                 }
             })?;
         // A reopened split can belong to a different tab than the active one.
@@ -615,49 +615,50 @@ impl AppWindow {
         person: bool,
         window: &Window,
     ) -> Result<Option<TerminalLaunch>, String> {
-        let title = Self::arg(args, "name").unwrap_or_default();
+        let title = Self::text_arg(args, "name").unwrap_or_default();
         let tab_spec = |tab| -> Result<TabSpec<'_>, String> {
             Ok(TabSpec {
                 name: tab,
-                folder: Self::owned(args, "folder"),
-                argv: Self::argv(args),
-                task: Self::arg(args, "task"),
-                focus: Self::focus(args).ok_or_else(|| format!("{name} focus is true or false"))?,
+                folder: Self::string_arg(args, "folder"),
+                argv: Self::command_argv(args),
+                task: Self::text_arg(args, "task"),
+                focus: Self::focus_requested(args)
+                    .ok_or_else(|| format!("{name} focus is true or false"))?,
             })
         };
         let launch = match name {
             "space.new" => {
-                let machine = Self::owned(args, "machine").filter(|m| !m.is_empty());
+                let machine = Self::string_arg(args, "machine").filter(|m| !m.is_empty());
                 self.prepare_space(
                     title,
                     machine,
-                    tab_spec(Self::arg(args, "tab").unwrap_or_default())?,
+                    tab_spec(Self::text_arg(args, "tab").unwrap_or_default())?,
                     window,
                 )
             }
-            "tab.new" if Self::arg(args, "mod").is_none() => {
+            "tab.new" if Self::text_arg(args, "mod").is_none() => {
                 let spec = tab_spec(title)?;
                 if person && args.get("space").is_none() && self.model.active_space().is_none() {
                     self.prepare_space("", None, spec, window)
                 } else {
-                    self.prepare_tab(Self::owned(args, "space"), spec, window)?
+                    self.prepare_tab(Self::string_arg(args, "space"), spec, window)?
                 }
             }
-            "pane.split" if Self::arg(args, "mod").is_none() => self.prepare_split(
-                Self::owned(args, "pane"),
+            "pane.split" if Self::text_arg(args, "mod").is_none() => self.prepare_split(
+                Self::string_arg(args, "pane"),
                 Self::split_axis(args)?,
-                Self::argv(args),
+                Self::command_argv(args),
                 None,
                 window,
             )?,
             "terminal.open" => {
-                let folder = Self::owned(args, "folder");
-                let argv = Self::argv(args);
-                match Self::arg(args, "place").unwrap_or("tab") {
+                let folder = Self::string_arg(args, "folder");
+                let argv = Self::command_argv(args);
+                match Self::text_arg(args, "place").unwrap_or("tab") {
                     "right" => self.prepare_split(None, Axis::Row, argv, folder, window)?,
                     "down" => self.prepare_split(None, Axis::Column, argv, folder, window)?,
                     _ => {
-                        let title = Self::arg(args, "name")
+                        let title = Self::text_arg(args, "name")
                             .or_else(|| {
                                 argv.as_ref()?
                                     .first()

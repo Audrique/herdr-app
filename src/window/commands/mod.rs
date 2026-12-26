@@ -8,10 +8,10 @@ use super::*;
 pub(in crate::window) fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {
         "pane.split" | "pane.close" | "pane.zoom" | "pane.swap" | "pane.rename" | "pane.resize"
-        | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
+        | "terminal.show" => AppWindow::text_arg(args, "pane").is_none(),
         "pane.go" => true,
         "terminal.open" | "terminal.keep" => {
-            matches!(AppWindow::arg(args, "place"), Some("right" | "down"))
+            matches!(AppWindow::text_arg(args, "place"), Some("right" | "down"))
         }
         _ => false,
     }
@@ -40,21 +40,21 @@ pub(in crate::window) fn fill_ids(n: &mut Node, m: &mut Model) {
 }
 
 impl AppWindow {
-    pub(in crate::window) fn argv(args: &Value) -> Option<Vec<String>> {
+    pub(in crate::window) fn command_argv(args: &Value) -> Option<Vec<String>> {
         args.get("argv")
             .and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
-    pub(in crate::window) fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
+    pub(in crate::window) fn text_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
         args.get(k).and_then(Value::as_str)
     }
 
-    pub(in crate::window) fn owned(args: &Value, k: &str) -> Option<String> {
-        Self::arg(args, k).map(str::to_owned)
+    pub(in crate::window) fn string_arg(args: &Value, k: &str) -> Option<String> {
+        Self::text_arg(args, k).map(str::to_owned)
     }
 
     /// Whether a new space or tab is shown: `focus`, true when omitted; None when it isn't a boolean.
-    pub(in crate::window) fn focus(args: &Value) -> Option<bool> {
+    pub(in crate::window) fn focus_requested(args: &Value) -> Option<bool> {
         match args.get("focus") {
             None | Some(Value::Null) => Some(true),
             Some(v) => v.as_bool(),
@@ -179,14 +179,14 @@ impl AppWindow {
         ) {
             let node = ["id", "space", "pane"]
                 .into_iter()
-                .find_map(|k| Self::arg(&args, k));
+                .find_map(|k| Self::text_arg(&args, k));
             let target = node
                 .and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id)))
                 .or_else(|| self.model.active_space());
             let machine = if name == "space.new" {
-                Self::arg(&args, "machine")
+                Self::text_arg(&args, "machine")
             } else if name == "terminal.park" {
-                Self::arg(&args, "terminal").and_then(|a| a.split_once('/').map(|(m, _)| m))
+                Self::text_arg(&args, "terminal").and_then(|a| a.split_once('/').map(|(m, _)| m))
             } else {
                 target.and_then(|s| s.machine.as_deref())
             };
@@ -195,7 +195,7 @@ impl AppWindow {
             }
         }
         if name == "layout.resize"
-            && let Some(space) = Self::arg(&args, "id").and_then(|id| self.model.space_of(id))
+            && let Some(space) = Self::text_arg(&args, "id").and_then(|id| self.model.space_of(id))
             && let Err(error) = self.require_document(space.machine.as_deref())
         {
             return json!({"error":error});
@@ -229,7 +229,7 @@ impl AppWindow {
     }
 
     pub(in crate::window) fn split_axis(args: &Value) -> Result<Axis, String> {
-        match Self::arg(args, "direction") {
+        match Self::text_arg(args, "direction") {
             Some("right") => Ok(Axis::Row),
             Some("down") => Ok(Axis::Column),
             other => Err(format!(

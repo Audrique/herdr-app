@@ -152,7 +152,7 @@ export default class Probe extends View {
                     .live
                     .insert(address.into(), json!({"address": address}));
             }
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();
@@ -233,7 +233,7 @@ export default class Probe extends View {
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.select_tab("b");
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             this.terms["pb"].focus.focus(window, cx);
         })
     });
@@ -247,7 +247,7 @@ export default class Probe extends View {
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.chrome.floating.clear();
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();
@@ -255,7 +255,7 @@ export default class Probe extends View {
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.remove_tab("a");
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();

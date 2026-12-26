@@ -52,7 +52,7 @@ impl AppWindow {
                 }
             }
             "layout.toggle" | "layout.show" | "layout.hide" => {
-                let id = Self::arg(args, "id").unwrap_or_default();
+                let id = Self::text_arg(args, "id").unwrap_or_default();
                 if let Some(mod_name) = self
                     .option_projection
                     .as_ref()
@@ -75,7 +75,7 @@ impl AppWindow {
                 };
             }
             "layout.resize" => {
-                let id = Self::arg(args, "id").unwrap_or_default();
+                let id = Self::text_arg(args, "id").unwrap_or_default();
                 if self.option_binds(id, "size") {
                     return Err(format!(
                         "{id:?} size is controlled by a layout option in settings.json"
@@ -91,7 +91,8 @@ impl AppWindow {
                 }
             }
             "layout.reset" => {
-                let name = Self::owned(args, "name").unwrap_or_else(|| self.layout_name.clone());
+                let name =
+                    Self::string_arg(args, "name").unwrap_or_else(|| self.layout_name.clone());
                 if name != crate::workspace::MAIN {
                     return Err(format!("{name:?} isn't a layout Herdr ships"));
                 }
@@ -111,8 +112,8 @@ impl AppWindow {
             }
             "layout.select" => {
                 let (s, ch) = (
-                    Self::arg(args, "stack").unwrap_or_default(),
-                    Self::arg(args, "child").unwrap_or_default(),
+                    Self::text_arg(args, "stack").unwrap_or_default(),
+                    Self::text_arg(args, "child").unwrap_or_default(),
                 );
                 if !self.chrome_mut().select(s, ch) {
                     return Err(format!("no stack {s:?} with a child {ch:?}"));

@@ -4,10 +4,10 @@ pub(in crate::window) mod watch;
 use super::*;
 
 impl AppWindow {
-    fn report(&self, what: &str, message: &str) {
+    fn report_config_error(&self, what: &str, message: &str) {
         tracing::warn!("{what}.json not applied: {message}");
         let _ = std::fs::write(
-            file(&format!("{what}.error")),
+            workspace_file(&format!("{what}.error")),
             format!("{what}.json was not applied: {message}\n"),
         );
     }
@@ -89,7 +89,7 @@ impl AppWindow {
     }
 
     pub(in crate::window) fn read_config(&mut self, cx: &mut Context<Self>) -> (bool, bool) {
-        let s_time = mtime(&settings::path());
+        let s_time = modified_at(&settings::path());
         let settings_changed = s_time.is_none() || s_time != self.watched.settings;
         if settings_changed {
             let loaded = settings::load_person();
@@ -97,13 +97,13 @@ impl AppWindow {
                 Ok(p) => {
                     self.option_projection_dirty = true;
                     self.person = p;
-                    let _ = std::fs::remove_file(file("settings.error"));
+                    let _ = std::fs::remove_file(workspace_file("settings.error"));
                 }
-                Err(e) => self.report("settings", &e),
+                Err(e) => self.report_config_error("settings", &e),
             }
             self.watched.settings = s_time;
         }
-        let k_time = mtime(&crate::keys::path());
+        let k_time = modified_at(&crate::keys::path());
         let client = crate::keys::source::read();
         if k_time.is_none() || k_time != self.watched.keys || client != self.watched.client_keys {
             let mut document = crate::keys::source::prepare(client.as_ref());
@@ -116,10 +116,10 @@ impl AppWindow {
                     if let Some(session) = &self.browser {
                         session.sync_keys(cx);
                     }
-                    let _ = std::fs::remove_file(file("keys.error"));
+                    let _ = std::fs::remove_file(workspace_file("keys.error"));
                 }
                 Err(e) => {
-                    self.report("keys", &e);
+                    self.report_config_error("keys", &e);
                     if self.watched.keys.is_none() {
                         // A bad client file on first launch must not disable
                         // existing terminal shortcuts or entry into Whistle.
@@ -128,17 +128,17 @@ impl AppWindow {
                     }
                 }
             }
-            self.watched.keys = mtime(&crate::keys::path());
+            self.watched.keys = modified_at(&crate::keys::path());
             self.watched.client_keys = client;
         }
-        let p_time = mtime(&crate::workspace::programs::path());
+        let p_time = modified_at(&crate::workspace::programs::path());
         let programs_changed = p_time != self.watched.programs;
         if programs_changed {
             match crate::workspace::programs::load() {
                 Ok(()) => {
-                    let _ = std::fs::remove_file(file("programs.error"));
+                    let _ = std::fs::remove_file(workspace_file("programs.error"));
                 }
-                Err(e) => self.report("programs", &e),
+                Err(e) => self.report_config_error("programs", &e),
             }
             self.watched.programs = p_time;
         }
@@ -152,25 +152,25 @@ impl AppWindow {
             self.apply_look(window, cx);
             if changed {
                 self.reset_divider_interaction();
-                self.sync(window, cx);
+                self.sync_views(window, cx);
             } else if self.publish_layout_options() {
                 self.refresh_snapshot_mods(cx);
             }
         }
         if programs_changed {
-            self.publish(cx);
+            self.publish_snapshot(cx);
         }
     }
 
     /// An explicit app.reset preserves a backup of the workspace and key file.
-    pub(in crate::window) fn reset(
+    pub(in crate::window) fn reset_configuration(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
-            match herdr_storage::move_aside(&file(name), "reset") {
+            match herdr_storage::move_aside(&workspace_file(name), "reset") {
                 Ok(backup) => tracing::warn!("app.reset saved {name} in {}", backup.display()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(format!("cannot set {name} aside: {error}")),

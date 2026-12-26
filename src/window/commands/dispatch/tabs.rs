@@ -12,15 +12,15 @@ impl AppWindow {
         let active_tab = self.model.active_tab().map(|c| c.id.clone());
         match name {
             "tab.new" => {
-                let Some(focus) = Self::focus(args) else {
+                let Some(focus) = Self::focus_requested(args) else {
                     return Err("tab.new focus is true or false".into());
                 };
-                let name = Self::arg(args, "name").unwrap_or_default();
-                let Some(m) = Self::owned(args, "mod") else {
+                let name = Self::text_arg(args, "name").unwrap_or_default();
+                let Some(m) = Self::string_arg(args, "mod") else {
                     return Ok(Update::Handled);
                 };
                 let r = self.new_mod_tab(
-                    Self::owned(args, "space"),
+                    Self::string_arg(args, "space"),
                     name,
                     m,
                     args.get("props").cloned().unwrap_or(Value::Null),
@@ -29,7 +29,7 @@ impl AppWindow {
                 return r.map(Update::SyncWithReply);
             }
             "tab.close" => {
-                let Some(id) = Self::owned(args, "id").or(active_tab) else {
+                let Some(id) = Self::string_arg(args, "id").or(active_tab) else {
                     return Err("no tab to close".into());
                 };
                 let Some(p) = self.model.space_of(&id).filter(|p| p.tab(&id).is_some()) else {
@@ -54,10 +54,10 @@ impl AppWindow {
                 self.close_terminals(addrs, closed, cx);
             }
             "tab.rename" => {
-                let Some(id) = Self::owned(args, "id").or(active_tab) else {
+                let Some(id) = Self::string_arg(args, "id").or(active_tab) else {
                     return Err("no tab to rename".into());
                 };
-                let Some(name) = Self::arg(args, "name") else {
+                let Some(name) = Self::text_arg(args, "name") else {
                     return Err("tab.rename needs name (empty: its number)".into());
                 };
                 let Some(c) = self.model.tab_mut(&id) else {
@@ -66,7 +66,7 @@ impl AppWindow {
                 c.name = name.trim().to_owned();
             }
             "tab.move" => {
-                let Some(id) = Self::owned(args, "id").or(active_tab) else {
+                let Some(id) = Self::string_arg(args, "id").or(active_tab) else {
                     return Err("no tab".into());
                 };
                 let moved = match (
@@ -82,7 +82,7 @@ impl AppWindow {
                 }
             }
             "tab.settle" | "tab.unsettle" => {
-                let Some(id) = Self::owned(args, "id").or(active_tab) else {
+                let Some(id) = Self::string_arg(args, "id").or(active_tab) else {
                     return Err("no tab".into());
                 };
                 let found = if name == "tab.settle" {
@@ -99,7 +99,7 @@ impl AppWindow {
             }
             "tab.select" => {
                 // By position among the tabs the lists show (settled ones are put away).
-                let id = Self::owned(args, "id").or_else(|| {
+                let id = Self::string_arg(args, "id").or_else(|| {
                     let i = args.get("index").and_then(Value::as_u64)? as usize;
                     self.model
                         .active_space()?

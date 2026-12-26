@@ -213,7 +213,7 @@ impl AppWindow {
                     .collect::<Vec<_>>();
                 if !verified.is_empty() {
                     this.adopt(verified);
-                    this.sync(window, cx);
+                    this.sync_views(window, cx);
                     this.flush_documents(false, window, cx);
                 }
             });

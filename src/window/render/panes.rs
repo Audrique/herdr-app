@@ -177,7 +177,9 @@ impl AppWindow {
             el = paint(el, bg);
         }
         if let Some(l) = line {
-            el = el.border(settings::z(l.width)).border_color(c(&l.color));
+            el = el
+                .border(settings::z(l.width))
+                .border_color(settings::color_or_literal(&l.color));
         }
         // A resting border in the frame's own opaque color is spacing, not a line. While a
         // program colors the header, that strip takes the program's color too, so nothing
@@ -189,7 +191,7 @@ impl AppWindow {
                     && l == border
                     && border.width > 0.
                     && h.program_background
-                    && c(bg).a >= 1.
+                    && settings::color_or_literal(bg).a >= 1.
                     && f.radius.unwrap_or(0.) == 0.
                     && n.radius.unwrap_or(0.) == 0. =>
             {

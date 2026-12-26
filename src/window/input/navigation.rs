@@ -95,8 +95,8 @@ pub(in crate::window) fn swap_by(args: &Value) -> Result<SwapBy<'_>, String> {
         return Err("pane.swap direction must be a string (or null to omit it)".into());
     }
     match (
-        AppWindow::arg(args, "direction"),
-        AppWindow::arg(args, "target"),
+        AppWindow::text_arg(args, "direction"),
+        AppWindow::text_arg(args, "target"),
     ) {
         (Some(_), Some(_)) => Err("pane.swap takes direction or target, not both".into()),
         (None, None) => Err("pane.swap needs direction or target".into()),
@@ -166,7 +166,12 @@ impl AppWindow {
     }
 
     /// `pane.go`: the nearest pane or focusable mod.
-    pub(in crate::window) fn go(&mut self, dir: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn move_focus(
+        &mut self,
+        dir: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(from) = self
             .focused_block
             .clone()
@@ -182,7 +187,7 @@ impl AppWindow {
         self.focused_block = None;
         self.model.focus_pane(&to);
         self.focused_pane = None;
-        self.sync(window, cx);
+        self.sync_views(window, cx);
     }
 
     /// Moves the divider nearest a pane along `dir`'s axis, as a mouse drag would.

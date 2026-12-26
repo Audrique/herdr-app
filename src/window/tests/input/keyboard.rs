@@ -41,7 +41,7 @@ fn showing_the_tab_again_gives_its_pane_the_keyboard(cx: &mut gpui::TestAppConte
                 "/tmp",
                 crate::model::Tab::new("tb1", "", "p1", "t1"),
             );
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     cx.run_until_parked();
@@ -83,7 +83,7 @@ fn close_keys_dismiss_the_top_dialog_without_closing_the_tab(cx: &mut gpui::Test
                 "/tmp",
                 crate::model::Tab::new("tb1", "", "p1", "t1"),
             );
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             this.open_overlay("bottom".into(), json!({"kind": "dialog"}), window, cx);
             for kind in ["dialog", "popup"] {
                 for name in ["tab.close", "pane.close"] {
@@ -137,7 +137,7 @@ fn a_second_rename_press_closes_the_prompt(cx: &mut gpui::TestAppContext) {
                 "/tmp",
                 crate::model::Tab::new("tb1", "", "p1", "t1"),
             );
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             let prompts = |this: &crate::window::AppWindow| {
                 this.overlays.iter().filter(|o| o.id == "rename").count()
             };
@@ -270,7 +270,7 @@ fn new_tabs_without_focus_leave_the_shown_tab(cx: &mut gpui::TestAppContext) {
                 crate::model::Tab::new("b", "b", "pb", "t2"),
             );
             this.model.select_tab("a");
-            this.sync(window, cx);
+            this.sync_views(window, cx);
         })
     });
     assert_eq!(shown(cx), ("s1".into(), "a".into()));
@@ -340,7 +340,7 @@ fn find_focus_survives_tab_and_space_switches(cx: &mut gpui::TestAppContext) {
                 crate::model::Tab::new("c", "c", "pc", "t3"),
             );
             this.model.select_tab("a");
-            this.sync(window, cx);
+            this.sync_views(window, cx);
             this.dispatch("terminal.search", &json!({}), true, window, cx)
                 .unwrap();
         })

@@ -188,9 +188,9 @@ impl AppWindow {
         }
         self.inventory.listed_once = true;
         if changed {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
         } else if listed {
-            self.publish(cx);
+            self.publish_snapshot(cx);
         }
     }
 
@@ -203,7 +203,7 @@ impl AppWindow {
         if let Some(pane) = block.strip_suffix(SWAP) {
             self.swapped.remove(pane);
             self.focused_pane = None;
-            return self.sync(window, cx);
+            return self.sync_views(window, cx);
         }
         if let Some(address) = self.model.address_of(block) {
             self.notify_launch_failure(&address, window, cx);
@@ -227,11 +227,11 @@ impl AppWindow {
                 && self.chrome.find(block).and_then(Node::terminal) == Some(t.address.as_str())
             {
                 self.chrome_mut().remove_slot(block);
-                return self.sync(window, cx);
+                return self.sync_views(window, cx);
             }
             if closed && self.model.address_of(block).as_deref() == Some(t.address.as_str()) {
                 self.model.remove_pane(block);
-                self.sync(window, cx)
+                self.sync_views(window, cx)
             }
         }
         // Otherwise the next listing checks closure; core owns lost terminals.
@@ -325,7 +325,7 @@ impl AppWindow {
             }
         }
         if changed {
-            self.sync(window, cx);
+            self.sync_views(window, cx);
         }
     }
 
