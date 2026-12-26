@@ -230,7 +230,7 @@ fn layout_formatting_is_not_an_edit_and_rescued_clicks_still_apply() {
 
     std::fs::write(dir.join("main.json"), crate::layout_sync::text_of(&file)).unwrap();
     let oversized_copy =
-        json!({"layouts":{"main":{"keep":"x".repeat(crate::mod_files::LIMIT as usize * 3 / 4)}}})
+        json!({"layouts":{"main":{"keep":"x".repeat(crate::mods::files::LIMIT as usize * 3 / 4)}}})
             .to_string();
     std::fs::write(&path, &oversized_copy).unwrap();
     sync_layouts(root, &[("main", shipped)]).unwrap();

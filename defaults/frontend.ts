@@ -146,7 +146,7 @@ declare module "gpui-shell" {
 }
 
 declare module "herdr" {
-  // Top-aligned popups also accept a vertical offset (src/window.rs).
+  // Top-aligned popups also accept a vertical offset (src/window/mod.rs).
   function openOverlay(spec: Omit<OverlaySpec, "at"> & { at: "top"; offset: number }): string;
   function theme(): Theme;
   function settings(): Preferences;

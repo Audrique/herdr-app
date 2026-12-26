@@ -2,7 +2,7 @@
 //! only an open bar may start a search or claim input from the terminal.
 use super::{FRAME, TerminalView};
 use crate::layout::SelectionOutline;
-use crate::vt::{self, Rgb, SearchProgress};
+use crate::terminal::vt::{self, Rgb, SearchProgress};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
@@ -333,11 +333,11 @@ impl TerminalView {
                     &style.type_color
                 };
                 (
-                    crate::settings::z(*width),
-                    crate::settings::color_or_literal(color),
+                    crate::workspace::settings::z(*width),
+                    crate::workspace::settings::color_or_literal(color),
                 )
             })
-            .unwrap_or_else(|| (px(1.), crate::settings::color("accent")));
+            .unwrap_or_else(|| (px(1.), crate::workspace::settings::color("accent")));
         let button = |target, id: &'static str, selector: &'static str, label: &'static str| {
             div()
                 .id(SharedString::from(format!("find-{id}-{address}")))
@@ -353,7 +353,7 @@ impl TerminalView {
                 .items_center()
                 .justify_center()
                 .rounded_sm()
-                .hover(|d| d.bg(crate::settings::color("hover")))
+                .hover(|d| d.bg(crate::workspace::settings::color("hover")))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if target == Control::Close {
@@ -381,8 +381,8 @@ impl TerminalView {
             .overflow_hidden()
             .rounded_md()
             .border_1()
-            .border_color(crate::settings::color("border"))
-            .bg(crate::settings::color("popover"))
+            .border_color(crate::workspace::settings::color("border"))
+            .bg(crate::workspace::settings::color("popover"))
             .shadow_md()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -421,7 +421,7 @@ impl TerminalView {
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .text_xs()
-                                        .text_color(crate::settings::color("muted"))
+                                        .text_color(crate::workspace::settings::color("muted"))
                                         .child(search_label),
                                 ),
                         )
@@ -445,13 +445,13 @@ impl TerminalView {
                     div()
                         .flex_none()
                         .w_full()
-                        .h(crate::settings::z(22.))
+                        .h(crate::workspace::settings::z(22.))
                         .flex()
                         .items_center()
-                        .gap(crate::settings::z(10.))
-                        .px(crate::settings::z(10.))
+                        .gap(crate::workspace::settings::z(10.))
+                        .px(crate::workspace::settings::z(10.))
                         .overflow_hidden()
-                        .text_size(crate::settings::z(11.5))
+                        .text_size(crate::workspace::settings::z(11.5))
                         .bg(color)
                         .text_color(ink)
                         .child(
@@ -477,12 +477,12 @@ impl TerminalView {
 /// The find field's editor colors, following the theme at open time.
 fn find_input_style() -> InputEditorStyle {
     InputEditorStyle {
-        foreground: crate::settings::color("foreground"),
-        muted_foreground: crate::settings::color("muted"),
-        background: crate::settings::color("input"),
-        border: crate::settings::color("border"),
-        selection: crate::settings::color("selection"),
-        caret: crate::settings::color("foreground"),
+        foreground: crate::workspace::settings::color("foreground"),
+        muted_foreground: crate::workspace::settings::color("muted"),
+        background: crate::workspace::settings::color("input"),
+        border: crate::workspace::settings::color("border"),
+        selection: crate::workspace::settings::color("selection"),
+        caret: crate::workspace::settings::color("foreground"),
         ..InputEditorStyle::default()
     }
 }

@@ -4,7 +4,7 @@ use super::{
     BidiRow, bidi_row, bidi_shaping_order, cell_font, fallback_icon, fallback_size, hsla,
     ligature_features, needs_ligatures,
 };
-use crate::vt;
+use crate::terminal::vt;
 use gpui::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -32,13 +32,13 @@ impl PaintedRows {
         cell: Size<Pixels>,
         window: &mut Window,
     ) -> Self {
-        let settings = crate::settings::get();
+        let settings = crate::workspace::settings::get();
         let key = DrawKey {
-            font_size: crate::settings::font_size().to_bits(),
+            font_size: crate::workspace::settings::font_size().to_bits(),
             cell,
             font: cell_font(false, false),
             bold_weight: settings.font_weight_bold,
-            fonts_added: crate::settings::fonts_added(),
+            fonts_added: crate::workspace::settings::fonts_added(),
             ligatures: settings.font_ligatures,
             rtl: settings.terminal_rtl,
         };
@@ -158,7 +158,7 @@ pub(super) fn row_ops(
 ) -> Vec<RowOp> {
     crate::bench::count(&crate::bench::ROWS);
     // Right-to-left text is drawn in visual order; the cursor follows its cell.
-    let settings = crate::settings::get();
+    let settings = crate::workspace::settings::get();
     let visual = if settings.terminal_rtl {
         bidi_row(row)
     } else {
@@ -224,7 +224,7 @@ fn row_foreground(
             continue;
         }
         let color = cell_color(c);
-        if crate::sprites::is_sprite(&c.text) {
+        if crate::terminal::sprites::is_sprite(&c.text) {
             ops.push(RowOp::Sprite {
                 x: start,
                 text: c.text.clone(),
@@ -253,7 +253,7 @@ fn row_foreground(
             let baseline = (h - gh * scale) / 2.0 + icon.y1 * scale;
             let font = window
                 .text_system()
-                .resolve_font(&font(crate::settings::SYMBOLS_FONT));
+                .resolve_font(&font(crate::workspace::settings::SYMBOLS_FONT));
             let size = px(scale * icon.units_per_em);
             ops.push(RowOp::Icon {
                 x: start,
@@ -282,7 +282,7 @@ fn row_foreground(
                 if !same
                     || cursor == Some(x)
                     || (d.text.is_empty() && d.underline.is_none() && !d.strike)
-                    || crate::sprites::is_sprite(&d.text)
+                    || crate::terminal::sprites::is_sprite(&d.text)
                     || fallback_icon(&d.text, &text_font, window.text_system()).is_some()
                     || fallback_size(d, &text_font, cell.width, window.text_system()).is_some()
                 {
@@ -325,7 +325,7 @@ fn row_foreground(
             .text_system()
             .shape_line(
                 text.into(),
-                fitted_size.unwrap_or_else(|| px(crate::settings::font_size())),
+                fitted_size.unwrap_or_else(|| px(crate::workspace::settings::font_size())),
                 &[run],
                 None,
             )
@@ -381,7 +381,7 @@ fn row_decorations(row: &[vt::Cell], ops: &mut Vec<RowOp>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::vt::Vt;
+    use crate::terminal::vt::Vt;
     #[test]
     fn only_rows_that_changed_are_built_again() {
         use super::*;

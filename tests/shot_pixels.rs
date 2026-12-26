@@ -1,7 +1,7 @@
 //! Real GPU readback, not a mocked image. Linux CI uses Vulkan software rendering.
 use gpui::{prelude::*, *};
 
-#[path = "../src/sprites.rs"]
+#[path = "../src/terminal/sprites.rs"]
 #[allow(unused_imports)]
 mod sprites;
 

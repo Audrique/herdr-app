@@ -9,13 +9,13 @@ check the dependency directions below.
 | --- | --- | --- |
 | [herdr-model](../../crates/herdr-model/src/lib.rs) | Spaces, tabs, splits, layout files and per-machine documents. No GPUI, filesystem writes or RPCs. | `cargo test --locked -p herdr-model` |
 | [herdr-shell](../../crates/herdr-shell/src/) | GPUI views, the QuickJS runtime, host capabilities and per-copy lifetimes. | `cargo test --locked -p herdr-shell --lib` |
-| [ghostty-sys](../../crates/ghostty-sys/) | Bindings to the pinned terminal library. [VT](../../src/vt.rs) owns native handles and [the pane](../../src/terminal.rs) turns snapshots into frames. | `cargo test --locked -p herdr-app --bin herdr-app -- vt:: terminal::` |
+| [ghostty-sys](../../crates/ghostty-sys/) | Bindings to the pinned terminal library. [VT](../../src/terminal/vt/mod.rs) owns native handles and [the pane](../../src/terminal/mod.rs) turns snapshots into frames. | `cargo test --locked -p herdr-app --bin herdr-app -- vt:: terminal::` |
 | [herdr-storage](../../crates/herdr-storage/src/) | Atomic file replacement and the on-disk mod store format, shared by Desktop and the shell. | `cargo test --locked -p herdr-storage` |
 
 ## Follow an action
 
-- A key, menu, mod or [control request](../../src/control.rs) enters the
-  [command catalog](../../src/commands.rs). The [window](../../src/window.rs)
+- A key, menu, mod or [control request](../../src/commands/control.rs) enters the
+  [command catalog](../../src/commands/mod.rs). The [window](../../src/window/mod.rs)
   applies it. A [terminal launch](../../src/window/launch.rs) captures its Core
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/slots.rs) decides
@@ -27,9 +27,9 @@ check the dependency directions below.
 - [Nested views](../../crates/herdr-shell/src/engine/quickjs/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
-- The [mod bridge](../../src/mods.rs) publishes snapshots, records reads and
-  queues requests back to the window. [Commands](../../src/exec.rs) select
-  local, WSL or remote execution. [Text previews](../../src/mod_files.rs) own
+- The [mod bridge](../../src/mods/mod.rs) publishes snapshots, records reads and
+  queues requests back to the window. [Commands](../../src/core/exec.rs) select
+  local, WSL or remote execution. [Text previews](../../src/mods/files.rs) own
   file limits and coalesce concurrent reads by machine and path.
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
   input to a visible target. A mod owns its cursor, draft and action. Publish
@@ -52,7 +52,7 @@ check the dependency directions below.
 - [Mirror documents](../../crates/herdr-model/src/mirror.rs) carry shared
   structure. Focus and zoom remain local. [Layout edits](../../crates/herdr-model/src/layout_sync.rs)
   take precedence over older clicks on the same field.
-- [Installation](../../src/workspace/install.rs) reconciles embedded files
+- [Installation](../../src/workspace/install/mod.rs) reconciles embedded files
   with the app home. Edited defaults, managed add-ons and personal files have
   different ownership. Cover both first run and `just test-ui --upgrade`.
 - [Mod storage](../../crates/herdr-shell/src/storage.rs) tracks revisions for

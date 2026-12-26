@@ -19,7 +19,7 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    accept text even when the Whistle field is still selected.
    Check the props it receives and whether other copies share its saved state.
    For terminal links, follow `link_handlers` to `link.ts`.
-2. Trace `herdr` imports to `module()` in [src/mods.rs](../../../src/mods.rs),
+2. Trace `herdr` imports to `module()` in [src/mods/mod.rs](../../../src/mods/mod.rs),
    or `gpui-kit` imports to [herdr-shell](../../../crates/herdr-shell/src/).
    Match argument validation, return values and sync versus Promise behavior
    to the declaration. Preserve frame-only guards.

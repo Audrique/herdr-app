@@ -4,13 +4,13 @@
 
 Consult the [component map](knowledge/architecture.md) before choosing a crate.
 
-- Resolve aliases and arguments in [the catalog](../src/commands.rs). Exercise
-  both the [control socket](../src/control.rs) and the [window](../src/window.rs)
+- Resolve aliases and arguments in [the catalog](../src/commands/mod.rs). Exercise
+  both the [control socket](../src/commands/control.rs) and the [window](../src/window/mod.rs)
   for a routing change. Regenerate references with `just docs-generate`.
 - In [the mirror](../crates/herdr-model/src/mirror.rs), preserve unknown space
-  and tab fields. [Sync](../src/mirror_sync.rs) flushes versioned snapshots.
+  and tab fields. [Sync](../src/core/sync.rs) flushes versioned snapshots.
   Test a conflict, reconnect or offline file edit before relying on persistence.
-- A [Core](../src/hc.rs) address identifies a terminal. A pane ID identifies
+- A [Core](../src/core/mod.rs) address identifies a terminal. A pane ID identifies
   its place on screen. Qualify remote identities only where they cross the
   machine boundary. Respect [shared label semantics](../docs/labels.md).
 - [Rendered callbacks](../crates/herdr-shell/src/engine/quickjs/callbacks.rs)

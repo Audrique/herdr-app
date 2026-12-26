@@ -303,7 +303,7 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
         assert_eq!(this.initial_size(root, "a", window), Some(before_click));
     });
 
-    let settings = crate::settings::path();
+    let settings = crate::workspace::settings::path();
     std::fs::write(&settings, r#"{"layouts":{"test":{"gap":true}}}"#).unwrap();
     view.update_in(cx, |this, window, cx| {
         this.watched.settings = None;

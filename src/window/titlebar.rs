@@ -321,7 +321,7 @@ impl AppWindow {
                     window,
                     cx,
                 );
-                crate::place::save(window, cx);
+                crate::window::placement::save(window, cx);
                 window.remove_window();
             }
             "window.minimize" => window.minimize_window(),

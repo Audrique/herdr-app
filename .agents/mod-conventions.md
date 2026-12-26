@@ -8,7 +8,7 @@ with `.js` extensions. A new entry outside `main.ts`, such as a separate link
 handler, needs a root in [the bundle graph](../scripts/frontend/bundle.ts). Test its
 [installed path](../scripts/frontend/bundle.test.ts).
 
-[The installer](../src/workspace/install.rs) reconciles the app home on startup.
+[The installer](../src/workspace/install/mod.rs) reconciles the app home on startup.
 
 - Herdr replaces shipped [mods](../defaults/mods/) and [layouts](../defaults/layouts/),
   moving edited versions to personal copies. On upgrade or retirement, remove
@@ -25,7 +25,7 @@ handler, needs a root in [the bundle graph](../scripts/frontend/bundle.ts). Test
   [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte
   matches of earlier shipped originals, never edited files. When changing defaults,
   keep release originals in [shipped keys](../src/keys/shipped/) and register them
-  in the [platform lists](../src/keys.rs).
+  in the [platform lists](../src/keys/mod.rs).
 
 ## View State
 
@@ -68,7 +68,7 @@ terminal input, since a correct-looking hint alone can hide a captured key.
 ## Mod API Lock
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
-Keep the `herdr` exports in [the Rust bridge](../src/mods.rs) in sync with
+Keep the `herdr` exports in [the Rust bridge](../src/mods/mod.rs) in sync with
 [the installed declarations](../api/herdr.d.ts). The [kitchen-sink test](../tests/kitchen_sink.rs)
 exercises those exports and [smoke](../scripts/desktop/smoke) checks the installed file.
 

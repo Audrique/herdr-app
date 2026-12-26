@@ -158,7 +158,7 @@ split_fixture() {
   await test -f "$HOME/right.input"
 }
 
-# Pin the logical client area before the server maps the window (src/place.rs).
+# Pin the logical client area before the server maps the window (src/window/placement.rs).
 printf '%s\n' '{"state":"windowed","bounds":[0,0,1280,800]}' >"$HERDR_APP_HOME/window.json"
 if [[ $suite != first-session ]]; then
   printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"

@@ -16,7 +16,7 @@
 //!   exact event payloads in the rendered `events:...` line, bounded completion
 //!   of the async `herdr` chain and timers, and execution of every exported
 //!   function in `api/herdr.d.ts` (against deterministic in-memory stubs;
-//!   real `src/mods.rs` handlers are tested separately).
+//!   real `src/mods/mod.rs` handlers are tested separately).
 
 use gpui::{
     Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
@@ -132,7 +132,7 @@ struct StubState {
 /// Deterministic in-memory stub for the `herdr` host module, validated against
 /// `api/herdr.d.ts` via `HostModule::declarations`. This exercises the
 /// JS -> host binding path without spawning real processes or touching disk;
-/// production `src/mods.rs` handlers are tested separately by unit tests.
+/// production `src/mods/mod.rs` handlers are tested separately by unit tests.
 fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
     let declarations = include_str!("../api/herdr.d.ts");
     let program = json!({

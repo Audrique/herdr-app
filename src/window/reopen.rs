@@ -204,7 +204,7 @@ impl Check {
         for address in &self.ended {
             let gone = match core.call("terminal.get", json!({"terminal":address})) {
                 Ok(record) => record["state"] == "finished",
-                Err(e) => crate::hc::error_kind(&e) == Some("not_found"),
+                Err(e) => crate::core::error_kind(&e) == Some("not_found"),
             };
             if !gone {
                 return Err(
@@ -309,7 +309,7 @@ impl AppWindow {
         id: &str,
     ) -> Option<Entry> {
         // Only a scoped review, not CLI cleanup or Remove worktree's confirmed:true.
-        if !person || !args["confirmed"].is_array() || crate::wsl::active().is_some() {
+        if !person || !args["confirmed"].is_array() || crate::platform::wsl::active().is_some() {
             return None;
         }
         let space = self.model.space(id).or_else(|| self.model.space_of(id))?;
@@ -358,7 +358,7 @@ impl AppWindow {
     }
 
     pub(super) fn closed_agent(&self, address: &str) -> Option<Entry> {
-        if crate::wsl::active().is_some() {
+        if crate::platform::wsl::active().is_some() {
             return None;
         }
         let pane = self.model.pane_of(address);

@@ -6,7 +6,7 @@
 use super::linux as platform;
 use super::*;
 #[cfg(windows)]
-use crate::webview2 as platform;
+use crate::window::browser::webview2 as platform;
 use std::io::{BufReader, Read, Write};
 use std::sync::mpsc;
 

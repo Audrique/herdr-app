@@ -143,7 +143,7 @@ impl TerminalLaunch {
                 Err(e)
                     if on.is_some()
                         && argv.first().map(String::as_str) == Some("sh")
-                        && crate::hc::error_kind(&e) == Some("spawn_failed")
+                        && crate::core::error_kind(&e) == Some("spawn_failed")
                         && format!("{e:#}").contains("not found") =>
                 {
                     run(AppWindow::powershell_argv(argv), cwd)
@@ -155,7 +155,7 @@ impl TerminalLaunch {
             // Core's spawn error can name the shell even when only the cwd is missing.
             if saved_session
                 && on.is_none()
-                && crate::wsl::active().is_none()
+                && crate::platform::wsl::active().is_none()
                 && let Some(message) = project::folder_error(&self.cwd)
             {
                 return message;
@@ -438,7 +438,7 @@ impl AppWindow {
             "-NoLogo".into(),
             "-NoExit".into(),
             "-Command".into(),
-            crate::programs::powershell_line(cmd),
+            crate::workspace::programs::powershell_line(cmd),
         ]
     }
 
@@ -453,23 +453,23 @@ impl AppWindow {
         argv.filter(|a| !a.is_empty()).map(|mut cmd| {
             cmd.extend(task.map(str::to_owned));
             if on.is_some() {
-                return crate::remote_shell::launch(cmd);
+                return crate::core::remote_shell::launch(cmd);
             }
-            let sh = crate::exec::shell();
-            if cfg!(windows) && crate::wsl::active().is_none() {
+            let sh = crate::core::exec::shell();
+            if cfg!(windows) && crate::platform::wsl::active().is_none() {
                 // PowerShell has no `-ic`: run it, then stay. `&` finds npm's `.cmd` shims too.
                 return vec![
                     sh,
                     "-NoExit".into(),
                     "-Command".into(),
-                    crate::programs::powershell_line(&cmd),
+                    crate::workspace::programs::powershell_line(&cmd),
                 ];
             }
             // macOS and WSL terminal sessions load login profiles, including their PATH.
             unix_agent_argv(
                 sh,
                 cmd,
-                cfg!(target_os = "macos") || crate::wsl::active().is_some(),
+                cfg!(target_os = "macos") || crate::platform::wsl::active().is_some(),
             )
         })
     }
@@ -690,7 +690,7 @@ fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
         // Other shells cannot parse our wrapper: sh uses the same runtime PATH as the
         // installed check (`programs::installed_here`), then the person's shell takes over.
         // Under WSL, keep the inherited guest PATH instead of exporting the Windows PATH.
-        let path = if crate::wsl::active().is_some() {
+        let path = if crate::platform::wsl::active().is_some() {
             String::new()
         } else {
             std::env::var("PATH")
@@ -737,7 +737,7 @@ fn run_following_folder(
         Err(e)
             if follow
                 && !folder.is_empty()
-                && crate::hc::error_kind(&e) == Some("spawn_failed")
+                && crate::core::error_kind(&e) == Some("spawn_failed")
                 && !format!("{e:#}").contains("the holder did not answer") =>
         {
             folder = if on.is_some() { String::new() } else { home() };
@@ -753,7 +753,7 @@ mod tests {
     #[test]
     fn terminal_folders_retry_only_definite_spawn_failures_in_home() {
         let failed = |message| {
-            anyhow::Error::new(crate::hc::RpcError(
+            anyhow::Error::new(crate::core::RpcError(
                 serde_json::json!({"message": message, "data": {"kind": "spawn_failed"}}),
             ))
         };
@@ -845,7 +845,7 @@ mod tests {
                 // Whatever the wrapper, a pane shows the agent it runs, not the shell.
                 let agent = super::unix_agent_argv(sh.into(), vec!["cursor-agent".into()], login);
                 assert_eq!(
-                    crate::programs::of(None, &agent)["key"],
+                    crate::workspace::programs::of(None, &agent)["key"],
                     "cursor",
                     "{agent:?}"
                 );

@@ -9,7 +9,7 @@ These are modified sources, not a submodule or a patch application step.
 The `nix-` names are existing installation identities. Changing them would
 strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
-pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
+pair does not supply standalone `keys.json` files. [Desktop](../src/keys/mod.rs)
 adds the mode switch in memory. The bundled anchor reads `keys.json` for
 [diagnostics](addons/nix-whistle/bindings/composition.ts), never to claim or rewrite keys.
 Its settings edits target only `whistle.json` and must match the last read;
@@ -67,7 +67,7 @@ session because Desktop promotes the last tab close to a session close.
 Likewise review all panes as one tab. Close partial pane ranges in reverse
 split order because the first terminal can supply the session name.
 Keep the scopes in sync with `AppWindow::ask_close`
-in [the window](../src/window.rs) so native validation and Recently Closed
+in [the window](../src/window/mod.rs) so native validation and Recently Closed
 still apply to each session. The [keyboard scenario](../scripts/desktop-ui/input/keyboard.sh)
 exercises a reversed range and confirms both sessions together. The
 [first session scenario](../scripts/desktop-ui/workspaces/spaces.sh) scrolls through a
@@ -90,7 +90,7 @@ removed control cannot redirect Enter. The [dialog tests](../tests/frontend/inpu
 check mode changes and the [desktop suite](../scripts/desktop-ui/input/dialogs.sh)
 checks that moving between the sidebar and page keeps input in the dialog.
 
-A [terminal peek](../src/window.rs) contains a live terminal between two
+A [terminal peek](../src/window/mod.rs) contains a live terminal between two
 blocks. The last block uses the Whistle UI's `peek` part to show the mode
 without another key handler. The [input safety test](../scripts/desktop-ui/input/safety.sh)
 checks the footer and where Escape goes in each mode.

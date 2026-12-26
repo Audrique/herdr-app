@@ -3,70 +3,22 @@
 
 use herdr_model::{self as model, layout, layout_sync, mirror};
 
-mod alert;
-mod badge;
 mod bench;
-#[cfg(any(windows, test))]
-#[path = "window/browser/navigation.rs"]
-mod browser_navigation;
 mod commands;
-mod control;
-mod core_bin;
-mod exec;
-mod files;
-mod hc;
-mod history;
+mod core;
 mod keys;
-mod links;
-#[cfg(any(target_os = "macos", test))]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod macos;
-#[cfg(target_os = "macos")]
-mod macos_check;
-mod mirror_sync;
-mod mod_files;
 mod mods;
-mod place;
-mod process_cwd;
-mod programs;
-mod remote_shell;
-mod settings;
-mod setup;
-mod sound;
-mod spawn;
-mod sprites;
+mod platform;
 mod terminal;
-mod vt;
-#[cfg(windows)]
-#[path = "window/browser/webview2.rs"]
-mod webview2;
-mod win32_keys;
 mod window;
 mod workspace;
-mod wsl;
 
-use gpui::*;
-
-const HELP: &str = "\
-herdr-app: the Herdr desktop app. With no arguments it opens the window.
-
-Usage:
-  herdr-app                        open the window
-  herdr-app ls                     spaces, their tabs and terminals, in the open window
-  herdr-app do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
-  herdr-app commands               every command, its arguments, what it does
-  herdr-app status                 what the window shows, and any errors
-  herdr-app shot [file.png]        save the current window frame (default: herdr-shot.png)
-  herdr-app check <mod folder>     load a mod once and report what's wrong
-  herdr-app --skill                Agent Skill: driving the window, and where hc fits
-  herdr-app --version
-
-The terminals run in herdr-core (`hc`), which keeps them alive when the
-window closes. `hc --help`: start, read, wait on and talk to terminals and
-agents. The app shows them and arranges them in spaces and tabs.
-
-Home: ~/.config/herdr-app (HERDR_APP_HOME picks another).
-";
+use commands::control;
+use core::setup;
+#[cfg(target_os = "macos")]
+use platform::macos;
+use platform::wsl;
+use workspace::settings;
 
 #[cfg(test)]
 fn test_tmp() -> std::path::PathBuf {
@@ -105,99 +57,27 @@ fn attach_console() {
     }
 }
 
-fn link_check_path(args: &[String]) -> Option<&std::path::Path> {
-    let mut paths = args
-        .iter()
-        .filter(|arg| !matches!(arg.as_str(), "--print-spec" | "--watch" | "--dev"));
-    let path = paths.next()?;
-    (!path.starts_with('-') && paths.next().is_none()).then(|| std::path::Path::new(path))
-}
-
-fn prepare_wsl_check() -> Result<(), String> {
-    if !cfg!(windows) || !settings::path().try_exists().map_err(|e| e.to_string())? {
-        return Ok(());
-    }
-    let Ok(choices) = settings::load_connection_choices() else {
-        return Ok(());
-    };
-    wsl::init(choices.wsl);
-    if let Some(distro) = wsl::active() {
-        // A check runs real mod operations. Never fall back to an unvalidated `hc`.
-        let bin = core_bin::find(choices.core.as_deref())?.ok_or_else(|| format!("No guest herdr-core found in WSL ({distro}); install it in Setup before checking mods."))?;
-        core_bin::use_core(bin);
-    }
-    Ok(())
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(target_os = "macos")]
-    macos_check::startup(&args);
+    macos::check::startup(&args);
     #[cfg(windows)]
-    if args.get(1).map(String::as_str) == Some(webview2::HELPER) {
+    if args.get(1).map(String::as_str) == Some(window::browser::webview2::HELPER) {
         // Start before logging, commands, Core and the GPUI keyboard filters.
-        std::process::exit(webview2::run(&args[2..]));
+        std::process::exit(window::browser::webview2::run(&args[2..]));
     }
     #[cfg(windows)]
     if args.len() > 1 {
         attach_console();
     }
-    // `herdr-app check <mod>` / `herdr-app types <mod>`: gpui-shell's own checker, with Herdr's module installed.
-    if matches!(args.get(1).map(String::as_str), Some("check" | "types")) {
-        if args[1] == "check"
-            && let Err(error) = prepare_wsl_check()
-        {
-            eprintln!("herdr-app check: {error}");
-            std::process::exit(1);
-        }
-        mods::install_check_policy();
-        if args[1] == "check"
-            && let Some(path) = link_check_path(&args[2..])
-        {
-            let dir = if path.is_file() {
-                path.parent().unwrap_or(path)
-            } else {
-                path
-            };
-            match mods::check_link_mod(dir) {
-                Ok(true) if dir.join("link.js").is_file() && !dir.join("main.js").is_file() => {
-                    println!("check passed: {}", dir.display());
-                    return;
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    eprintln!("herdr-app check: {error:#}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        herdr_shell::host::main_with_components(herdr_shell::FrozenComponentRegistry::default());
-        return;
-    }
-    if matches!(
-        args.get(1).map(String::as_str),
-        Some("do" | "status" | "ls" | "commands" | "shot")
-    ) {
-        std::process::exit(control::client(&args[1..]));
-    }
-    // Anything else from a shell answers in the shell; only a bare launch opens the window.
-    match args.get(1).map(String::as_str) {
-        // Already open on this home: that window comes to the front.
-        None if control::raise_running() => return,
+    match commands::cli::run(&args) {
+        Some(0) => return,
+        Some(code) => std::process::exit(code),
         None => {}
-        Some("-h" | "--help" | "help") => return print!("{HELP}"),
-        Some("--skill") => return print!("{}", include_str!("SKILL.md")),
-        Some("-V" | "--version" | "version") => {
-            return println!("herdr-app {}", env!("CARGO_PKG_VERSION"));
-        }
-        Some(other) => {
-            eprint!("herdr-app: unknown argument {other:?}\n\n{HELP}");
-            std::process::exit(2);
-        }
     }
 
     #[cfg(target_os = "macos")]
-    core_bin::fill_path();
+    core::executable::fill_path();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("HERDR_APP_LOG")
@@ -211,26 +91,9 @@ fn main() {
     // The core people installed; without one, the setup screen installs it.
     let choices = settings::load_connection_choices().unwrap_or_default();
     wsl::init(choices.wsl);
-    let core: Result<std::sync::Arc<hc::Core>, setup::Need> =
-        match core_bin::find(choices.core.as_deref()) {
-            Err(error) => Err(setup::Need::Connect(error)),
-            Ok(None) => Err(setup::Need::Install),
-            Ok(Some(bin)) => {
-                core_bin::use_core(bin);
-                match hc::Core::connect() {
-                    // One that can't serve this app gets the screen that fixes it.
-                    Ok(core) => hc::check(&core.hello)
-                        .map(|()| core)
-                        .map_err(setup::Need::Fix),
-                    Err(e) => {
-                        eprintln!("herdr-app: {e:#}");
-                        Err(setup::Need::connection(e))
-                    }
-                }
-            }
-        };
+    let core = setup::connect_configured(choices.core.as_deref());
     #[cfg(target_os = "macos")]
-    core_bin::install_cli_link();
+    core::executable::install_cli_link();
     bench::start();
     let recovered = workspace::install().unwrap_or_else(|error| {
         eprintln!(
@@ -269,7 +132,7 @@ fn main() {
                         let _ = w.update(cx, |this, window, cx| {
                             this.drain_documents(window, cx);
                             this.close_mods_now(deadline, window, cx);
-                            place::save(window, cx);
+                            window::placement::save(window, cx);
                         });
                     }
                 }
@@ -298,47 +161,8 @@ fn main() {
                 control::listen(tx);
             }
             match core {
-                Ok(core) => open_main(core, requests, cx),
+                Ok(core) => window::open(core, requests, cx),
                 Err(need) => setup::open(need, requests, cx),
             }
         });
-}
-
-/// The main window, on a connected core.
-pub fn open_main(
-    core: std::sync::Arc<hc::Core>,
-    requests: async_channel::Receiver<mods::Request>,
-    cx: &mut App,
-) {
-    let (window_bounds, display_id) = place::initial(cx);
-    let options = WindowOptions {
-        window_bounds: Some(window_bounds),
-        display_id,
-        // macOS: always see-through, so a layout can draw its own title bar
-        // live; the app drags the window (window/titlebar.rs).
-        titlebar: Some(TitlebarOptions {
-            title: Some("Herdr".into()),
-            // Windows: hidden for good (it can't change live); the app draws it.
-            appears_transparent: cfg!(any(target_os = "macos", windows)),
-            traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),
-        }),
-        app_owns_titlebar_drag: cfg!(target_os = "macos"),
-        // Linux: open with the title bar the shipped layouts draw. Turning the
-        // system's off on the first render, while KWin maps the window, shrinks
-        // it to 20x20; turning it on later (a "system" layout) is fine.
-        window_decorations: Some(WindowDecorations::Client),
-        // Herdr Dev and other side-by-side builds get their own dock icon.
-        app_id: Some(
-            std::env::var("HERDR_APP_ID")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "herdr-app".into()),
-        ),
-        ..Default::default()
-    };
-    cx.open_window(options, |window, cx| {
-        cx.new(|cx| window::AppWindow::new(core, requests, window, cx))
-    })
-    .expect("cannot open the Herdr window");
-    cx.activate(true);
 }

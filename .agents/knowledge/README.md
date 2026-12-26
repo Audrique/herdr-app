@@ -28,7 +28,7 @@ a safety property. Keep proposals in [direction](direction.md) until shipped.
   [app home guide](../../defaults/AGENTS.md) alongside the code. Give a short
   example. Tests can check a name but cannot check an explanation.
 - For agent-facing window behavior update [the --skill manual](../../src/SKILL.md).
-  Regenerate [commands](../../docs/commands.md) from [the catalog](../../src/commands.rs)
+  Regenerate [commands](../../docs/commands.md) from [the catalog](../../src/commands/mod.rs)
   with `just docs-generate`.
 - Link new repository guides here. Run [the guidance tests](../../scripts/quality/agent-guidance.test.ts)
   to check reachability, links and skill metadata. A review-only task reports gaps.
