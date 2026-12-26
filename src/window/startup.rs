@@ -4,7 +4,7 @@ use crate::mods;
 use crate::mods::Request;
 use crate::window::configuration::layouts::install_layouts;
 use crate::window::session::launch::Launches;
-use crate::window::session::{history, reopen};
+use crate::window::session::{history, launch::reopen};
 use crate::window::{AppWindow, Watched, workspace_file};
 use crate::workspace::settings;
 use gpui::*;

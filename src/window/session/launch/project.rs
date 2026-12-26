@@ -1,6 +1,6 @@
 //! Run saved local session layouts through the same asynchronous path as ordinary
 //! launches. The next pane needs the preceding pane's committed ID and geometry.
-use super::launch::{LaunchTarget, TabSpec, TerminalLaunch};
+use super::{LaunchTarget, Program, TabSpec, TerminalLaunch};
 use crate::layout::Axis;
 use crate::window::AppWindow;
 use gpui::Window;
@@ -35,7 +35,7 @@ enum Plan {
 
 /// Only probe on a failed local launch, off the window thread. Never substitute
 /// another folder: a saved command must run in the directory the user chose.
-pub(in crate::window) fn folder_error(folder: &str) -> Option<String> {
+pub(super) fn folder_error(folder: &str) -> Option<String> {
     let reason = match std::fs::metadata(folder) {
         Ok(info) if info.is_dir() => return None,
         Ok(_) => "Not a directory",
@@ -116,8 +116,7 @@ impl LaunchSequence {
                 unreachable!()
             };
             *tab_name = first.name.trim().to_owned();
-            // Literal argv, not the interactive shell wrapper for space.new --argv.
-            launch.argv = first.panes.pop_front();
+            launch.program = Program::direct(first.panes.pop_front());
         }
         Ok(Some(Self {
             project: Some(path),
@@ -148,8 +147,13 @@ impl LaunchSequence {
             } else {
                 Axis::Row
             };
-            let mut split =
-                app.prepare_split(Some(pane), axis, Some(argv), Some(folder.clone()), window)?;
+            let mut split = app.prepare_split(
+                Some(pane),
+                axis,
+                Program::Direct(argv),
+                Some(folder.clone()),
+                window,
+            )?;
             split.focus = false;
             return Ok(Some(split));
         }
@@ -167,7 +171,7 @@ impl LaunchSequence {
             },
             window,
         )?;
-        launch.argv = tab.panes.pop_front();
+        launch.program = Program::direct(tab.panes.pop_front());
         Ok(Some(launch))
     }
 }

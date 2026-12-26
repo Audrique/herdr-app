@@ -151,7 +151,7 @@ fn installed_here(shell: &str, commands: &[String]) -> Result<Vec<String>, Strin
     )
     .or_else(|err| {
         // A shell that can't run the check (nushell): sh searches the runtime PATH,
-        // which is where agents for such shells start (`window::unix_agent_argv`).
+        // which is where agents for such shells start.
         let sh = exec::run(
             "/bin/sh",
             &["-c".into(), installed_line(commands, false)],

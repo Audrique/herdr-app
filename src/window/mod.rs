@@ -21,7 +21,7 @@ use crate::terminal::TerminalView;
 use crate::window::input::{movable, pane_drag};
 use crate::window::render::pane_size;
 use crate::window::session::launch::Launches;
-use crate::window::session::{history, reopen};
+use crate::window::session::{history, launch::reopen};
 use crate::workspace::settings;
 use gpui::*;
 use herdr_shell::{ShellRoot, ShellRuntime, Watcher};
@@ -287,13 +287,13 @@ pub struct AppWindow {
     shared_activity: session::AgentActivity,
     watched: Watched,
     inventory: session::terminals::Inventory,
-    directories: session::folders::Directories,
+    directories: session::terminals::Directories,
     /// Connection epoch: ignore replies from an old connection.
     core_generation: u64,
     launches: Launches,
     documents_watching: bool,
     draining: bool,
-    terminal_changes: session::changes::TerminalChanges,
+    terminal_changes: session::terminals::TerminalChanges,
     /// Each machine owns a document; the empty key is this core.
     documents: std::collections::BTreeMap<String, crate::core::sync::Slot>,
     initial_view: Option<crate::mirror::View>,

@@ -1,8 +1,7 @@
 //! Recently Closed is local and volatile. Capture intent before removing a layout,
 //! publish only after Core accepts the kills. No inference from vanished panes,
 //! no executable history, and no restoring a model containing dead addresses.
-use super::launch::{TabSpec, TerminalLaunch};
-use super::project::LaunchSequence;
+use super::{LaunchSequence, Program, TabSpec, TerminalLaunch};
 use crate::window::{AppWindow, home};
 use crate::{
     core::Core,
@@ -282,7 +281,13 @@ impl Plan {
                 {
                     return Err(STALE.into());
                 }
-                app.prepare_split(Some(anchor.clone()), axis, None, Some(step.folder), window)?
+                app.prepare_split(
+                    Some(anchor.clone()),
+                    axis,
+                    Program::direct(None),
+                    Some(step.folder),
+                    window,
+                )?
             }
             Target::Neighbor { .. } => return Err(STALE.into()),
         };
@@ -486,7 +491,7 @@ impl AppWindow {
                 self.prepare_split(
                     Some(pane.clone()),
                     *axis,
-                    Self::agent_argv(spec.argv, None, None),
+                    Program::agent(spec.argv, None, false),
                     spec.folder,
                     window,
                 )?

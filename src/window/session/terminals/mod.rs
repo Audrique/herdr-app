@@ -1,3 +1,10 @@
+mod adoption;
+mod changes;
+mod folders;
+
+pub(in crate::window) use changes::TerminalChanges;
+pub(in crate::window) use folders::Directories;
+
 use crate::layout::Node;
 use crate::mods;
 use crate::terminal::TerminalView;
@@ -19,7 +26,7 @@ pub(in crate::window) struct Inventory {
     pub(in crate::window) checking_adoptions: HashSet<String>,
 }
 
-pub(in crate::window) fn launch_failure(record: &Value, output: &str) -> Option<String> {
+fn launch_failure(record: &Value, output: &str) -> Option<String> {
     let code = record["exit_code"].as_i64().filter(|c| *c != 0)?;
     let elapsed = record["finished_ms"]
         .as_u64()?
@@ -343,5 +350,32 @@ impl AppWindow {
         born.retain(|_, t| t.elapsed() < Duration::from_secs(30));
         born.get(addr)
             .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn early_launch_failures_show_exit_code_and_last_output_lines() {
+        let mut record = serde_json::json!({"reason":"exited", "exit_code":127, "created_ms":1000, "finished_ms":3000});
+        assert_eq!(
+            super::launch_failure(&record, "old\none\ntwo\nthree\nfour\nfive\n\n").as_deref(),
+            Some("Exit code 127\none\ntwo\nthree\nfour\nfive")
+        );
+        assert_eq!(
+            super::launch_failure(&record, "").as_deref(),
+            Some("Exit code 127")
+        );
+        record["exit_code"] = 0.into();
+        assert!(super::launch_failure(&record, "").is_none());
+        record["exit_code"] = 1.into();
+        record["finished_ms"] = 3001.into();
+        assert!(super::launch_failure(&record, "").is_none());
+        record["finished_ms"] = 999.into();
+        assert!(super::launch_failure(&record, "").is_none());
+        record["finished_ms"] = 2000.into();
+        record["reason"] = "killed".into();
+        assert!(super::launch_failure(&record, "").is_none());
+        assert!(super::launch_failure(&serde_json::Value::Null, "").is_none());
     }
 }

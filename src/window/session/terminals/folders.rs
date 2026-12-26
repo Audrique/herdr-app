@@ -15,11 +15,11 @@ pub(in crate::window) struct Directories {
 
 /// Changes made outside Herdr (a commit in another app): looked for this often,
 /// in repos, while the window is in front.
-pub(in crate::window) const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
+const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
 
 /// An agent working, or a program other than the shell in front (an agent
 /// between turns isn't, even started from a shell).
-pub(in crate::window) fn busy(rec: &Value) -> bool {
+fn busy(rec: &Value) -> bool {
     let program = |k: &str| rec["program"][k].as_bool() == Some(true);
     rec["status"] == "working" || !(program("shell") || program("agent"))
 }
@@ -27,12 +27,7 @@ pub(in crate::window) fn busy(rec: &Value) -> bool {
 /// Whether to ask a terminal's folder for its repo and branch again: only when
 /// the answer could have changed. It moved, a command or an agent's turn just
 /// ended there (a checkout, a commit), or a repo's fallback is due.
-pub(in crate::window) fn recheck(
-    last: Option<&FolderCheck>,
-    cwd: &str,
-    busy: bool,
-    active: bool,
-) -> bool {
+fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, active: bool) -> bool {
     let Some(last) = last else { return true };
     last.cwd != cwd
         || (last.busy && !busy)
@@ -41,11 +36,7 @@ pub(in crate::window) fn recheck(
 
 /// The repo a folder is in (a worktree counts as its main checkout's), else the
 /// folder itself, and the branch; and whether it is a repo (or git couldn't say).
-pub(in crate::window) fn folder_info(
-    cwd: &str,
-    home: &str,
-    on: Option<&str>,
-) -> (model::FolderInfo, bool) {
+fn folder_info(cwd: &str, home: &str, on: Option<&str>) -> (model::FolderInfo, bool) {
     let none = model::FolderInfo {
         top: cwd.into(),
         branch: None,
@@ -186,5 +177,66 @@ impl AppWindow {
             .and_then(|a| self.directories.cwds.get(&a).cloned());
         here.or_else(|| p.map(|p| p.folder.clone()))
             .unwrap_or_else(crate::window::home)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_folder_is_asked_again_only_when_its_answer_could_have_changed() {
+        use super::{FOLDER_FALLBACK, recheck};
+        use crate::window::FolderCheck;
+        use std::time::{Duration, Instant};
+        let checked = |busy, repo, ago: Duration| FolderCheck {
+            at: Instant::now() - ago,
+            cwd: "/src".into(),
+            busy,
+            repo,
+        };
+        let (now, later) = (Duration::ZERO, FOLDER_FALLBACK + Duration::from_secs(1));
+        assert!(recheck(None, "/src", false, false), "never asked");
+        assert!(
+            !recheck(Some(&checked(false, true, now)), "/src", false, true),
+            "nothing happened"
+        );
+        assert!(
+            recheck(Some(&checked(false, true, now)), "/elsewhere", false, false),
+            "it moved"
+        );
+        assert!(
+            recheck(Some(&checked(true, true, now)), "/src", false, false),
+            "a command or turn ended"
+        );
+        assert!(
+            !recheck(Some(&checked(false, true, now)), "/src", true, true),
+            "one started"
+        );
+        assert!(
+            recheck(Some(&checked(false, true, later)), "/src", false, true),
+            "a repo, a minute on, in front"
+        );
+        assert!(
+            !recheck(Some(&checked(false, true, later)), "/src", false, false),
+            "not while the window is behind"
+        );
+        assert!(
+            !recheck(Some(&checked(false, false, later)), "/src", false, true),
+            "not a repo: never on a timer"
+        );
+    }
+
+    #[test]
+    fn busy_is_an_agent_working_or_a_program_in_front_of_the_shell() {
+        let rec = |status: &str, shell: bool, agent: bool| serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } });
+        assert!(super::busy(&rec("working", false, true)), "an agent's turn");
+        assert!(
+            !super::busy(&rec("done", false, true)),
+            "an agent started from a shell, its turn over"
+        );
+        assert!(
+            super::busy(&rec("", false, false)),
+            "vim in front of the shell"
+        );
+        assert!(!super::busy(&rec("", true, false)), "the shell's prompt");
     }
 }

@@ -35,8 +35,6 @@ esac"#,
         quote(posix),
         quote(fallback),
     );
-    // Keep the command at argv[4..]: the Windows fallback reads it there when
-    // sh is unavailable. Passing it separately also preserves literal arguments.
     let mut argv = vec!["sh".into(), "-c".into(), script, "sh".into()];
     argv.extend(args);
     argv
@@ -305,10 +303,10 @@ mod tests {
     }
 
     #[test]
-    fn remote_commands_keep_windows_fallback_arguments() {
+    fn remote_commands_preserve_literal_arguments() {
         let command = vec!["codex".into(), "a 'quoted' task".into(), "".into()];
         let argv = launch(command.clone());
         assert_eq!(argv[0], "sh");
-        assert_eq!(argv[4..], command);
+        assert!(argv.ends_with(&command));
     }
 }

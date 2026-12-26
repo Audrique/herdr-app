@@ -8,7 +8,7 @@ use crate::model::Model;
 use crate::mods;
 use crate::window::AppWindow;
 use crate::window::input::terminal_block;
-use crate::window::session::project::LaunchSequence;
+use crate::window::session::launch::LaunchSequence;
 use gpui::*;
 use serde_json::{Value, json};
 

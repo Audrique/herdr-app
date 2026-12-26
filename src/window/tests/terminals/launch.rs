@@ -1,35 +1,5 @@
 use crate::window::tests::*;
 
-#[test]
-fn early_launch_failures_show_exit_code_and_last_output_lines() {
-    let mut record = serde_json::json!({"reason":"exited", "exit_code":127, "created_ms":1000, "finished_ms":3000});
-    assert_eq!(
-        crate::window::session::terminals::launch_failure(
-            &record,
-            "old\none\ntwo\nthree\nfour\nfive\n\n"
-        )
-        .as_deref(),
-        Some("Exit code 127\none\ntwo\nthree\nfour\nfive")
-    );
-    assert_eq!(
-        crate::window::session::terminals::launch_failure(&record, "").as_deref(),
-        Some("Exit code 127")
-    );
-    record["exit_code"] = 0.into();
-    assert!(crate::window::session::terminals::launch_failure(&record, "").is_none());
-    record["exit_code"] = 1.into();
-    record["finished_ms"] = 3001.into();
-    assert!(crate::window::session::terminals::launch_failure(&record, "").is_none());
-    record["finished_ms"] = 999.into();
-    assert!(crate::window::session::terminals::launch_failure(&record, "").is_none());
-    record["finished_ms"] = 2000.into();
-    record["reason"] = "killed".into();
-    assert!(crate::window::session::terminals::launch_failure(&record, "").is_none());
-    assert!(
-        crate::window::session::terminals::launch_failure(&serde_json::Value::Null, "").is_none()
-    );
-}
-
 #[gpui::test]
 fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppContext) {
     use serde_json::json;
