@@ -14,20 +14,67 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as panel from "../defaults/addons/nix-browser/panel.ts";
+import {
+  address,
+  keyEvent,
+  pointer,
+  readPreviewState,
+  sessionKey,
+  shown,
+  viewport,
+} from "../defaults/addons/nix-browser/panel.ts";
+import type Browser from "../defaults/addons/nix-browser/main.ts";
+import { mountView } from "./view-fixture";
+import assert from "node:assert/strict";
+import { isObject, readBatch, readMessage, resultFor } from "../defaults/addons/nix-browser/protocol.mts";
 import { keyLabel, keyName } from "../defaults/addons/nix-whistle/keynames.ts";
 
 const size = { width: 400, height: 500 };
-const click = { local_position: { x: 30, y: 25 }, bounds: size, modifiers: {}, click_count: 1 };
-const key = { key: "j", key_char: "j", keystroke: "j", modifiers: {} };
+const origin = { x: 0, y: 0 };
+const modifiers = { control: false, alt: false, platform: false, function: false, shift: false };
+const click = {
+  position: origin,
+  local_position: { x: 30, y: 25 },
+  bounds: { ...size, ...origin },
+  modifiers,
+  click_count: 1,
+  button: "left" as const,
+};
+const key = { key: "j", key_char: "j", keystroke: "j", modifiers };
+
+test("a mailbox acknowledges only valid preview states, bounded inputs and frame sizes", () => {
+  const empty = { live: false, seq: 0, frame: 0, url: "", error: "" };
+  expect(readPreviewState(JSON.stringify(empty))).toEqual(empty);
+  for (const patch of [{ frame: 1 }, { seq: -1 }, { frame: 1, size: { width: 2000, height: 1 } }, { live: "yes" }]) {
+    expect(() => readPreviewState(JSON.stringify({ ...empty, ...patch }))).toThrow();
+  }
+  const action = { action: "open", data: "https://site.test" } as const;
+  const batch = { seq: 1, size, events: [action] };
+  expect(readBatch(JSON.stringify(batch))).toEqual(batch);
+  for (const events of [[{}], [{ action: "open", data: 42 }], Array.from({ length: 129 }, () => action)]) {
+    expect(() => readBatch(JSON.stringify({ ...batch, events }))).toThrow();
+  }
+});
+
+test("DevTools ignores unrelated events and rejects malformed frames, history and target IDs", () => {
+  expect(readMessage('{"method":"Runtime.consoleAPICalled"}')).toBeUndefined();
+  expect(() => readMessage('{"method":"Page.screencastFrame","params":{"sessionId":1}}')).toThrow();
+  expect(readMessage('{"method":"Page.loadEventFired","sessionId":"own"}')).toMatchObject({
+    sessionId: "own",
+    event: { method: "Page.loadEventFired" },
+  });
+  expect(resultFor("Target.createTarget", { targetId: "own" })).toEqual({ targetId: "own" });
+  expect(() => resultFor("Target.createTarget", { targetId: 12 })).toThrow();
+  expect(() => resultFor("Page.getNavigationHistory", { currentIndex: 0, entries: [{ id: 1 }] })).toThrow();
+});
 
 test("addresses default to HTTPS for DNS names, HTTP and an explicit port for loopback", () => {
-  expect(panel.address("github.com")).toBe("https://github.com");
-  expect(panel.address(" HTTP://Demo.Test/Case?x=1#y ")).toBe("http://demo.test/Case?x=1#y");
-  expect(panel.address("cdn.example.test:443?q=@")).toBe("https://cdn.example.test:443?q=@");
-  expect(panel.address(" LOCALHOST:3000/Case?x=1 ")).toBe("http://localhost:3000/Case?x=1");
-  expect(panel.address("https://[::1]:444/#preview")).toBe("https://[::1]:444/#preview");
-  expect(panel.address("127.0.0.1:80")).toBe("http://127.0.0.1:80");
+  expect(address("github.com")).toBe("https://github.com");
+  expect(address(" HTTP://Demo.Test/Case?x=1#y ")).toBe("http://demo.test/Case?x=1#y");
+  expect(address("cdn.example.test:443?q=@")).toBe("https://cdn.example.test:443?q=@");
+  expect(address(" LOCALHOST:3000/Case?x=1 ")).toBe("http://localhost:3000/Case?x=1");
+  expect(address("https://[::1]:444/#preview")).toBe("https://[::1]:444/#preview");
+  expect(address("127.0.0.1:80")).toBe("http://127.0.0.1:80");
   for (const value of [
     "",
     "localhost",
@@ -62,28 +109,32 @@ test("addresses default to HTTPS for DNS names, HTTP and an explicit port for lo
     "localhost:80/a\nb",
     `localhost:80/${"a".repeat(4096)}`,
   ]) {
-    expect(panel.address(value)).toBeUndefined();
+    expect(address(value)).toBeUndefined();
   }
 });
 
 test("only web origins share a session key; loopback is pinned by scheme, host and port", () => {
-  expect(panel.sessionKey("https://example.test")).toBe("web");
-  expect(panel.sessionKey("http://other.test:80/path")).toBe("web");
-  expect(panel.sessionKey("https://localhost.example.test/path")).toBe("web");
+  expect(sessionKey("https://example.test")).toBe("web");
+  expect(sessionKey("http://other.test:80/path")).toBe("web");
+  expect(sessionKey("https://localhost.example.test/path")).toBe("web");
   for (const origin of ["http://localhost:3000", "https://localhost:3000", "http://127.0.0.1:80", "http://[::1]:443"]) {
-    expect(panel.sessionKey(`${origin}/path?q=a#b`)).toBe(origin);
-    expect(panel.sessionKey(`${origin}?q=a`)).toBe(origin);
+    expect(sessionKey(`${origin}/path?q=a#b`)).toBe(origin);
+    expect(sessionKey(`${origin}?q=a`)).toBe(origin);
   }
 });
 
 test("pointer respects letterboxing, scroll direction and maximum viewport; normal keys reach Chromium", () => {
-  expect(panel.viewport({ width: 2560, height: 1500 })).toEqual({ width: 1280, height: 750 });
-  const move = { ...click, bounds: { width: 1000, height: 1000 }, local_position: { x: 200, y: 100 } };
-  expect(panel.pointer("mousePressed", move, size)).toMatchObject({ x: 50, y: 50, button: "left", buttons: 1 });
-  expect(panel.pointer("mouseWheel", { ...move, delta: { x: 0, y: -40 } }, size)).toMatchObject({ deltaY: 20 });
-  expect(panel.keyEvent(key, false)).toMatchObject({ code: "KeyJ", text: "j", type: "keyDown" });
-  expect(panel.keyEvent(key, true)).toMatchObject({ text: "", type: "keyUp" });
-  expect(panel.keyEvent({ key: "left", modifiers: { shift: true } }, false)).toMatchObject({
+  expect(viewport({ width: 2560, height: 1500 })).toEqual({ width: 1280, height: 750 });
+  const move = { ...click, bounds: { ...origin, width: 1000, height: 1000 }, local_position: { x: 200, y: 100 } };
+  expect(pointer("mousePressed", move, size)).toMatchObject({ x: 50, y: 50, button: "left", buttons: 1 });
+  expect(pointer("mouseWheel", { ...move, touch_phase: "moved", delta: { x: 0, y: -40 } }, size)).toMatchObject({
+    deltaY: 20,
+  });
+  expect(keyEvent(key, false)).toMatchObject({ code: "KeyJ", text: "j", type: "keyDown" });
+  expect(keyEvent(key, true)).toMatchObject({ text: "", type: "keyUp" });
+  expect(
+    keyEvent({ key: "left", keystroke: "shift-left", modifiers: { ...modifiers, shift: true } }, false),
+  ).toMatchObject({
     key: "ArrowLeft",
     modifiers: 8,
   });
@@ -109,9 +160,9 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
   const handoffs: Array<unknown> = [];
   const native: Array<Array<unknown>> = [];
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
-  const calls: Array<Array<unknown>> = [];
+  const calls: Array<[string, Array<string>, object?]> = [];
   const writes: Array<[string, string]> = [];
-  const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
+  const state = { live: chrome, seq: 0, frame: 1, size, error: "", url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
     command: (name: string) => void,
@@ -142,7 +193,13 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     },
   );
   const globals = {
-    ...panel,
+    address,
+    keyEvent,
+    pointer,
+    readPreviewState,
+    sessionKey,
+    shown,
+    viewport,
     keyName,
     keyLabel,
     localStorage: {
@@ -217,7 +274,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
             utilityInput: host.typing ? "browser" : null,
           },
     appHome: () => "/synthetic",
-    exec: (...args: Array<unknown>) => {
+    exec: (...args: [string, Array<string>, object?]) => {
       calls.push(args);
       return new Promise((resolve) => {
         exit = resolve;
@@ -228,9 +285,6 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
       expect(expected).toBe("");
       writes.push([path, text]);
     },
-    writeFile: async (path: string, text: string) => {
-      writes.push([path, text]);
-    },
   };
   const source = ["shared/utility.ts", "addons/nix-browser/main.ts"]
     .map(frontend)
@@ -238,8 +292,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     .replaceAll(/^import [^;]+;/gm, "")
     .replace("export class Utility", "class Utility")
     .replace("export default class", "return class");
-  const Browser = new Function(...Object.keys(globals), source)(...Object.values(globals));
-  const view = new Browser();
+  const view = mountView<Browser, typeof cx>(source, globals, "init", "open", "navigate", "render");
   view.init({}, cx);
   view.size = size;
   return {
@@ -371,6 +424,7 @@ test("Browser Normal scrolls the loaded page and reserves TYPE for the page and 
   await Bun.sleep(0);
   h.view.leave(h.cx);
   const session = h.view.session;
+  assert.ok(session);
   h.move("page-down");
   h.move("page-up");
   expect(session.events).toEqual(
@@ -387,11 +441,11 @@ test("Browser Normal scrolls the loaded page and reserves TYPE for the page and 
     expect(h.host.typing).toBe(false);
   }
   h.move("pick");
-  expect(session.events.at(-1).action).toBe("back");
+  expect(session.events.at(-1)?.action).toBe("back");
   h.move("last");
   h.move("type");
   expect(h.host).toMatchObject({ focus: "page", typing: true });
-  await h.view.close();
+  h.view.close();
 });
 
 test("a pending native focus transfer cannot capture Escape after leaving Browser TYPE", async () => {
@@ -425,7 +479,7 @@ test("a pending native focus transfer cannot capture Escape after leaving Browse
   h.wake();
   await Bun.sleep(0);
   expect(h.host.typing).toBe(true);
-  await h.view.close();
+  h.view.close();
 });
 
 test("explicit Go reuses web history but never the same session for localhost", async () => {
@@ -435,6 +489,7 @@ test("explicit Go reuses web history but never the same session for localhost", 
   await Bun.sleep(0);
   expect(h.writes[0][1]).toContain("https://github.com");
   const session = h.view.session;
+  assert.ok(session);
   h.view.input.set_value("example.com");
   h.view.open(h.cx);
   expect(h.calls).toHaveLength(1);
@@ -443,7 +498,7 @@ test("explicit Go reuses web history but never the same session for localhost", 
   h.view.open(h.cx);
   expect(h.calls).toHaveLength(2);
   expect(h.writes).toContainEqual([`${session.dir}/stop`, "1"]);
-  await h.view.close();
+  h.view.close();
 });
 
 test("ordinary Go uses the live session for web navigation but never for local previews", async () => {
@@ -456,13 +511,13 @@ test("ordinary Go uses the live session for web navigation but never for local p
   h.state.url = "https://site.test/inbox";
   h.move("pick");
   await Bun.sleep(0);
-  expect((h.calls[0][1] as Array<string>).at(-1)).toBe("web");
-  expect(h.view.session.live).toBe(true);
+  expect(h.calls[0][1].at(-1)).toBe("web");
+  expect(h.view.session?.live).toBe(true);
   expect(JSON.stringify(h.calls)).not.toContain("inbox");
   expect(h.writes[0][1]).toContain("https://site.test/inbox");
   h.view.input.set_value("another.test");
   h.view.open(h.cx);
-  expect(h.view.session.events).toEqual([{ action: "open", data: "https://another.test" }]);
+  expect(h.view.session?.events).toEqual([{ action: "open", data: "https://another.test" }]);
   expect(h.calls).toHaveLength(1);
   h.space.id = "another";
   h.wake();
@@ -472,15 +527,15 @@ test("ordinary Go uses the live session for web navigation but never for local p
   expect(h.writes.at(-1)?.[0]).toEndWith("/stop");
   h.view.input.set_value("localhost:3000");
   h.view.open(h.cx);
-  expect((h.calls[1][1] as Array<string>).at(-1)).toBe("local");
-  await h.view.close();
+  expect(h.calls[1][1].at(-1)).toBe("local");
+  h.view.close();
 });
 
 test("successive frames keep the previous image underneath and never reuse a watched or cached path", async () => {
   const h = harness();
   h.view.open(h.cx);
   await Bun.sleep(0);
-  const mailbox = `.nix-browser-${h.view.session.id}`;
+  const mailbox = `.nix-browser-${h.view.session?.id}`;
   // Cross the old six-slot wrap, then skip a frame between polls.
   let previous = 1;
   for (const frame of [2, 3, 4, 5, 6, 7, 9]) {
@@ -492,7 +547,7 @@ test("successive frames keep the previous image underneath and never reuse a wat
     expect(h.images).toEqual([`${mailbox}/${previous}.jpg`, `${mailbox}/${frame}.jpg`]);
     previous = frame;
   }
-  await h.view.close();
+  h.view.close();
 });
 
 test("switch and close retire only their mailbox; Ctrl+Space restores Browser Normal before the frame", async () => {
@@ -503,12 +558,13 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   expect(JSON.stringify(h.calls)).not.toContain("localhost");
   expect(h.writes[0][1]).toContain("http://localhost:3000");
   const session = h.view.session;
+  assert.ok(session);
   h.view.key(key, h.cx, false);
   h.focused.shown = "machine/helper";
-  h.view.key({ key: "space", modifiers: { control: true }, keystroke: "ctrl-space" }, h.cx, false);
+  h.view.key({ key: "space", modifiers: { ...modifiers, control: true }, keystroke: "ctrl-space" }, h.cx, false);
   expect(h.handoffs).toEqual([["terminal.show", { pane: "p", terminal: "machine/helper" }]]);
   expect(session.events).toHaveLength(1);
-  expect(session.events[0].data.text).toBe("j");
+  expect(session.events[0]).toMatchObject({ action: "key", data: { text: "j" } });
   expect(h.host).toMatchObject({ back: 0, focus: "pane", typing: false });
   expect(h.view.selected).toBe("page");
   h.move("up");
@@ -533,8 +589,9 @@ test("switch and close retire only their mailbox; Ctrl+Space restores Browser No
   h.view.input.set_value("localhost:4000");
   h.view.open(h.cx);
   const second = h.view.session;
+  assert.ok(second);
   expect(second.dir).not.toBe(session.dir);
-  await h.view.close();
+  h.view.close();
   expect(h.writes.at(-1)).toEqual([`${second.dir}/stop`, "1"]);
 });
 
@@ -543,7 +600,9 @@ test("Preview follows the live browser map without eating page keys or repeating
   h.view.open(h.cx);
   await Bun.sleep(0);
   const session = h.view.session;
-  const press = (key: string, up = false, held = false) => h.view.key({ key, modifiers: {}, is_held: held }, h.cx, up);
+  assert.ok(session);
+  const press = (key: string, up = false, held = false) =>
+    h.view.key({ key, keystroke: key, modifiers, is_held: held }, h.cx, up);
   h.host.browser = { address: ["f6"], leave: ["f7"], reload: ["f8", "f9"], back: ["f10"], forward: ["f11"] };
   press("f8");
   press("f8", true);
@@ -555,7 +614,9 @@ test("Preview follows the live browser map without eating page keys or repeating
   press("escape"); // disabled by the user
   press("enter");
   expect(h.host).toMatchObject({ focus: "page", typing: true });
-  expect(session.events.slice(-2).map((event) => event.data.key)).toEqual(["Escape", "Enter"]);
+  expect(
+    session.events.slice(-2).map((event) => event.action === "key" && "key" in event.data && event.data.key),
+  ).toEqual(["Escape", "Enter"]);
   press("f6");
   expect(h.host.focus).toBe("address");
   h.view.focusPage();
@@ -565,7 +626,7 @@ test("Preview follows the live browser map without eating page keys or repeating
   h.view.focusPage();
   press("f5");
   expect(h.host).toMatchObject({ focus: "pane", typing: false });
-  await h.view.close();
+  h.view.close();
 });
 
 test("missing local runtime is actionable and does not retry", async () => {
@@ -585,7 +646,7 @@ let dir: string;
 if (process.env.HERDR_BROWSER_SMOKE === "1") {
   dir = mkdtempSync(join(tmpdir(), "browser-mod-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  for (const name of ["chrome", "preview"]) {
+  for (const name of ["chrome", "protocol", "preview"]) {
     writeFileSync(join(dir, `${name}.mjs`), frontend(`addons/nix-browser/${name}.mts`));
   }
 }
@@ -608,20 +669,18 @@ function helper(preload = "", profile?: string, mode = "web") {
   });
   let seq = 0;
   let renew = 0;
-  async function wait(
-    ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
-  ) {
+  async function wait(ok: (s: ReturnType<typeof readPreviewState>) => boolean) {
     const deadline = Date.now() + 45_000;
     while (Date.now() < deadline) {
-      if (child.exitCode != null) {
+      if (child.exitCode !== null) {
         throw new Error(`Helper exited with code ${child.exitCode}`);
       }
       if (existsSync(join(box, "state"))) {
-        const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
+        const s = readPreviewState(readFileSync(join(box, "state"), "utf8"));
         if (s.seq === seq && ok(s)) {
           return s;
         }
-        // Match the visible panel. Renew only an acknowledged batch, so
+        // Match the visible  Renew only an acknowledged batch, so
         // a slow startup cannot overwrite pending keystrokes or clicks.
         if (seq && s.seq === seq && Date.now() >= renew) {
           send();
@@ -637,14 +696,14 @@ function helper(preload = "", profile?: string, mode = "web") {
   }
   async function close(code = 0) {
     try {
-      if (!code && child.exitCode == null) {
+      if (!code && child.exitCode === null) {
         writeFileSync(join(box, "stop"), "1");
       }
       expect(await child.exited).toBe(code);
       expect(readdirSync(home).sort()).toEqual(profile ? ["mods", "settings.json"] : ["mods"]);
       expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
     } finally {
-      if (child.exitCode == null) {
+      if (child.exitCode === null) {
         child.kill();
       }
       await child.exited;
@@ -662,7 +721,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
     const denied = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(req) {
+      fetch(req): Response {
         requests.push(new URL(req.url).pathname);
         return new Response(null, { status: 403 });
       },
@@ -689,7 +748,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await h.close(5);
       expect(requests).toEqual(["/devtools/browser"]);
     } finally {
-      denied.stop(true);
+      await denied.stop(true);
       rmSync(profile, { recursive: true, force: true });
     }
   },
@@ -733,7 +792,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       hostname: "127.0.0.1",
       port: 0,
       tls: { key: Bun.file(join(home, "key")), cert: Bun.file(join(home, "cert")) },
-      fetch(req) {
+      fetch(req): Response {
         const path = new URL(req.url).pathname;
         if (path === "/ready") {
           seeded = true;
@@ -791,9 +850,9 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         h.send(
           ...["mousePressed", "mouseReleased"].map((type) => ({
             action: "mouse",
-            data: panel.pointer(type, click, size),
+            data: pointer(type, click, size),
           })),
-          { action: "key", data: panel.keyEvent(key, false) },
+          { action: "key", data: keyEvent(key, false) },
         );
         await h.wait((s) => s.url.endsWith("#j"));
         h.send({ action: "open", data: "https://site.test/leave" });
@@ -802,10 +861,13 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         await h.close();
       }
       expect(existsSync(ram)).toBe(false);
-      const pages = async () =>
-        (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json())
-          .filter((t: { type: string }) => t.type === "page")
-          .map((t: { url: string }) => t.url);
+      const pages = async () => {
+        const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+        assert.ok(Array.isArray(tabs));
+        return tabs.flatMap((t: unknown) =>
+          isObject(t) && t.type === "page" && typeof t.url === "string" ? [t.url] : [],
+        );
+      };
       for (let i = 0; i < 80 && (await pages()).length > 1; i++) {
         await Bun.sleep(25);
       }
@@ -813,7 +875,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
     } finally {
       chrome.kill();
       await chrome.exited;
-      site.stop(true);
+      await site.stop(true);
       rmSync(home, { recursive: true, force: true, maxRetries: 3 });
     }
   },
@@ -836,7 +898,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(req) {
+      fetch(req): Response {
         const path = new URL(req.url).pathname;
         if (path === "/next") {
           loads++;
@@ -867,12 +929,15 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       send(
         ...["mousePressed", "mouseReleased"].map((type) => ({
           action: "mouse",
-          data: panel.pointer(type, click, size),
+          data: pointer(type, click, size),
         })),
-        ...[false, true].map((up) => ({ action: "key", data: panel.keyEvent(key, up) })),
+        ...[false, true].map((up) => ({ action: "key", data: keyEvent(key, up) })),
       );
       await wait((s) => s.url.endsWith("#j"));
-      send({ action: "mouse", data: panel.pointer("mouseWheel", { ...click, delta: { x: 0, y: -280 } }, size) });
+      send({
+        action: "mouse",
+        data: pointer("mouseWheel", { ...click, touch_phase: "moved", delta: { x: 0, y: -280 } }, size),
+      });
       await wait((s) => s.url.endsWith("#scrolled"));
       send({ action: "open", data: `${url}next` });
       await wait((s) => s.url.endsWith("/next"));
@@ -884,7 +949,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       send({ action: "reload" });
       await wait(() => loads > before);
       send({ action: "resize", data: { width: 380, height: 470 } });
-      const resized = await wait((s) => s.size.width === 380);
+      const resized = await wait((s) => s.size?.width === 380);
       const jpeg = readFileSync(join(box, `${resized.frame}.jpg`));
       const sof = jpeg.indexOf(Buffer.from([0xff, 0xc0]));
       expect(sof).toBeGreaterThan(0);
@@ -899,8 +964,8 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       }
       expect(readdirSync(box).filter((name) => name.endsWith(".jpg")).length).toBeLessThanOrEqual(6);
     } finally {
-      server.stop(true);
-      other.stop(true);
+      await server.stop(true);
+      await other.stop(true);
       await close();
     }
   },
@@ -914,7 +979,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(req) {
+      fetch(req): Response {
         const path = `${req.headers.get("host")}${new URL(req.url).pathname}`;
         requests.push(path);
         if (path === "start.test/") {
@@ -973,7 +1038,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       send(
         ...["mousePressed", "mouseReleased"].map((type) => ({
           action: "mouse",
-          data: panel.pointer(type, click, size),
+          data: pointer(type, click, size),
         })),
       );
       await wait((s) => s.url === "http://next.test/page");
@@ -985,7 +1050,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await wait((s) => !!s.error);
       expect(requests.filter((r) => r.includes("private") || r.startsWith("127."))).toEqual([]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
       await close();
     }
   },

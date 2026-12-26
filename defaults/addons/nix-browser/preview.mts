@@ -1,7 +1,7 @@
 // Local previews always use pipes and a fresh profile. Only a web session
 // with Herdr's explicit opt-in can request a live Chrome connection.
-import { connectChrome, liveMailbox, useChrome } from "./chrome.mjs";
-import type { AddressInfo, Socket } from "node:net";
+import { connectChrome, liveMailbox, chromeEnabled } from "./chrome.mjs";
+import type { Socket } from "node:net";
 import type { Readable, Writable } from "node:stream";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -21,63 +21,10 @@ import { BlockList, connect, createServer, isIPv4 } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
-interface Size {
-  width: number;
-  height: number;
-}
-interface PreviewState {
-  live: boolean;
-  seq: number;
-  frame: number;
-  url: string;
-  error: string;
-  size?: Size;
-}
-type Input =
-  | { action: "open"; data: string }
-  | { action: "back" | "forward" | "reload"; data?: never }
-  | { action: "resize"; data: Size }
-  | { action: "mouse" | "key"; data: object };
-interface Batch {
-  seq: number;
-  events: Array<Input>;
-  size: Size;
-}
-
-// Only the CDP fields consumed by this helper. The child pipes and the
-// approved socket use the same event and response formats.
-interface Results {
-  "Target.createBrowserContext": { browserContextId: string };
-  "Target.createTarget": { targetId: string };
-  "Target.attachToTarget": { sessionId: string };
-  "Page.captureScreenshot": { data: string };
-  "Page.getNavigationHistory": { entries: Array<{ id: number; url: string }>; currentIndex: number };
-}
-interface Frame {
-  data: string;
-  metadata: { deviceWidth: number; deviceHeight: number };
-  sessionId: number;
-}
-interface Events {
-  "Target.detachedFromTarget": { sessionId: string };
-  "Target.targetCreated": { targetInfo: { type: string; targetId: string } };
-  "Inspector.targetCrashed": unknown;
-  "Inspector.detached": unknown;
-  "Fetch.authRequired": { requestId: string };
-  "Fetch.requestPaused": { requestId: string; request: { url: string }; resourceType: string; frameId: string };
-  "Page.javascriptDialogOpening": unknown;
-  "Page.frameNavigated": {
-    frame: { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
-  };
-  "Page.navigatedWithinDocument": { frameId: string; url: string };
-  "Page.loadEventFired": unknown;
-  "Page.screencastFrame": Frame;
-}
-type BrowserEvent = {
-  [M in keyof Events]: { method: M; params: Events[M]; sessionId?: string; id?: never };
-}[keyof Events];
-type Reply = { id: number; error?: { code: number; message: string }; result?: unknown };
-type Chrome = ChildProcess & { stdio: [null, null, null, Writable, Readable] };
+import type { BrowserInput as Input, PreviewState, Size } from "../../types/browser.js";
+import type { BrowserEvent, Frame, Results, Result } from "./protocol.mjs";
+import { readBatch, readMessage, resultFor, isObject } from "./protocol.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const [, , home, id, mode] = process.argv;
 if (process.platform !== "linux" || Number.parseInt(process.versions.node, 10) < 22 || !/^[0-9a-f]{24}$/.test(id)) {
@@ -88,12 +35,13 @@ const mailbox = join(home, `.nix-browser-${id}`);
 const owned: Array<string> = [];
 let live: boolean;
 try {
-  live = mode === "web" && useChrome(home);
+  live = mode === "web" && chromeEnabled(home);
 } catch {
   process.exit(6);
 }
 const state: PreviewState = { live, seq: 0, frame: 0, url: "", error: "" };
-let chrome: Chrome,
+let chrome: ChildProcess,
+  pipe: Writable,
   session: string | undefined,
   origin: string | undefined,
   target: string,
@@ -105,7 +53,10 @@ let chrome: Chrome,
 let socket: WebSocket, creating: Promise<Results["Target.createTarget"]> | undefined, connecting: boolean | undefined;
 let opening: Array<Input> | undefined;
 let heartbeat = Date.now();
-const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+const pending = new Map<
+  number,
+  { method: string; resolve: (result: Result | void) => void; reject: (error: Error) => void }
+>();
 const inactivePage = new Error("Page is changing");
 const acks: Array<number> = [];
 let nextId = 0;
@@ -118,7 +69,7 @@ function publish() {
   renameSync(join(mailbox, "next"), join(mailbox, "state"));
 }
 
-function stop(code: number) {
+function stop(code: number): void {
   if (closing) {
     return;
   }
@@ -131,16 +82,15 @@ function stop(code: number) {
       return process.exit(code);
     }
     setTimeout(() => process.exit(code), 1500);
-    return creating
-      .then(({ targetId }) => call("Target.closeTarget", { targetId }, null))
-      .catch(() => {})
-      .finally(() => process.exit(code));
+    const finish = () => process.exit(code);
+    creating.then(({ targetId }) => call("Target.closeTarget", { targetId }, null)).then(finish, finish);
+    return;
   }
   if (!chrome?.pid || chrome.exitCode !== null || chrome.signalCode !== null) {
     return process.exit(code);
   }
   // Closing the debugging pipe also terminates Chrome if the helper dies.
-  chrome.stdio[3].end();
+  pipe.end();
   setTimeout(() => chrome.kill("SIGTERM"), 300).unref();
   setTimeout(() => chrome.kill("SIGKILL"), 1200).unref();
 }
@@ -166,7 +116,7 @@ setInterval(() => {
     return;
   }
   const file = join(mailbox, "stop");
-  if (live ? readFileSync(file, "utf8") : existsSync(file)) {
+  if (readFileSync(file, "utf8")) {
     stop(0);
   } else if (Date.now() - heartbeat > 5000) {
     stop(4);
@@ -174,19 +124,20 @@ setInterval(() => {
 }, 100);
 
 function call<M extends keyof Results>(method: M, params?: object, sessionId?: string | null): Promise<Results[M]>;
-function call(method: string, params?: object, sessionId?: string | null): Promise<unknown>;
+function call(method: string, params?: object, sessionId?: string | null): Promise<void>;
 function call(method: string, params: object = {}, sessionId: string | null | undefined = session) {
-  return new Promise((resolve, reject) => {
+  return new Promise<Result | void>((resolve, reject) => {
     if (method !== "Target.closeTarget" && (closing || pending.size >= 256)) {
-      return reject(new Error("Preview unavailable"));
+      reject(new Error("Preview unavailable"));
+      return;
     }
     const id = ++nextId;
-    pending.set(id, { resolve, reject });
+    pending.set(id, { method, resolve, reject });
     const message = JSON.stringify({ id, method, params, sessionId: sessionId ?? undefined });
     if (live) {
       socket.send(message);
     } else {
-      chrome.stdio[3].write(`${message}\0`);
+      pipe.write(`${message}\0`);
     }
   });
 }
@@ -260,7 +211,7 @@ async function tunnel(client: Socket, host: string, port: number) {
   if (
     !answers.length ||
     answers.some(
-      ({ address }) => !isIPv4(address) || reserved.check(address) || local.some((nic) => nic!.address === address),
+      ({ address }) => !isIPv4(address) || reserved.check(address) || local.some((nic) => nic?.address === address),
     )
   ) {
     return client.destroy();
@@ -314,7 +265,11 @@ async function webProxy() {
   });
   server.maxConnections = 128;
   await once(server.listen(0, "127.0.0.1"), "listening");
-  return `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const bound = server.address();
+  if (!bound || typeof bound === "string") {
+    throw new Error("Missing proxy address");
+  }
+  return `127.0.0.1:${bound.port}`;
 }
 
 function committed(value: string) {
@@ -325,7 +280,7 @@ function committed(value: string) {
   return `${url.protocol}//${endpoint(url)}${url.pathname}${url.search}${url.hash}`.slice(0, 4096);
 }
 
-function event({ method, params: p, sessionId }: BrowserEvent) {
+function event({ method, params: p }: BrowserEvent, sessionId: string | undefined) {
   if (live) {
     if (method === "Target.detachedFromTarget" && session && p.sessionId === session) {
       return stop(5);
@@ -396,10 +351,10 @@ function event({ method, params: p, sessionId }: BrowserEvent) {
     lastFrame = p;
     if (acks.push(p.sessionId) === 1) {
       setTimeout(() => {
-        if (closing) {
+        if (closing || !lastFrame) {
           return;
         }
-        const { metadata, data } = lastFrame!;
+        const { metadata, data } = lastFrame;
         lastFrame = null;
         if (metadata.deviceWidth === viewport.width && metadata.deviceHeight === viewport.height) {
           paint(data);
@@ -438,39 +393,49 @@ function paint(data: string) {
 function recoverFrame() {
   clearTimeout(recovery);
   const size = viewport;
-  recovery = setTimeout(async () => {
+  recovery = setTimeout(() => {
     if (closing) {
       return;
     }
     const frame = state.frame;
-    const image = await call("Page.captureScreenshot", { format: "jpeg", quality: 78 }).catch((error) => {
-      // A renderer swap can invalidate this still. The next screencast
-      // frame or loadEventFired will paint the new page.
-      if (error !== inactivePage) {
-        stop(3);
-      }
-    });
-    if (image && size === viewport && frame === state.frame) {
-      paint(image.data);
-    }
+    call("Page.captureScreenshot", { format: "jpeg", quality: 78 })
+      .then((image) => {
+        if (size === viewport && frame === state.frame) {
+          paint(image.data);
+        }
+      })
+      .catch((error: unknown) => {
+        // A renderer swap drops this still. The next frame or load repairs it.
+        if (error !== inactivePage) {
+          stop(3);
+        }
+      });
   }, 250);
 }
 
-function receive(message: BrowserEvent | Reply) {
-  if (!message.id) {
+function receive(text: string) {
+  const message = readMessage(text);
+  if (!message) {
+    return;
+  }
+  if (message.event) {
     if (!closing) {
-      event(message as BrowserEvent)?.catch(() => stop(3));
+      event(message.event, message.sessionId)?.catch(() => stop(3));
     }
     return;
   }
-  const request = pending.get(message.id)!;
-  pending.delete(message.id);
-  if (message.error?.code === -32_000 && message.error.message === "Not attached to an active page") {
+  const { id, error, result } = message;
+  const request = pending.get(id);
+  if (!request) {
+    return;
+  }
+  pending.delete(id);
+  if (isObject(error) && error.code === -32_000 && error.message === "Not attached to an active page") {
     request.reject(inactivePage);
-  } else if (message.error) {
+  } else if (error) {
     request.reject(new Error("Chromium refused the request"));
   } else {
-    request.resolve(message.result);
+    request.resolve(resultFor(request.method, result));
   }
 }
 
@@ -483,7 +448,7 @@ function readPipe(stream: Readable) {
       return stop(3);
     }
     for (let at = buffer.indexOf("\0"); at >= 0 && !closing; at = buffer.indexOf("\0")) {
-      const message = JSON.parse(buffer.slice(0, at));
+      const message = buffer.slice(0, at);
       buffer = buffer.slice(at + 1);
       receive(message);
     }
@@ -573,13 +538,18 @@ async function start(value: string, size: Size) {
       FONTCONFIG_FILE: "/etc/fonts/fonts.conf",
     },
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-  }) as Chrome;
+  });
   chrome.on("error", (e: NodeJS.ErrnoException) => stop(e.code === "ENOENT" ? 2 : 3));
   chrome.on("exit", () => process.exit(closing ? process.exitCode : 3));
   if (!chrome.pid) {
     return stop(2);
   }
-  readPipe(chrome.stdio[4]);
+  const [, , , output, input] = chrome.stdio;
+  if (!output || !("write" in output) || !input || !("read" in input)) {
+    throw new Error("Chrome did not provide the debugging pipes");
+  }
+  pipe = output;
+  readPipe(input);
   // Remove Chrome's implicit bypass of *all* loopback ports in both
   // modes. Local previews get exactly one exception and no web proxy.
   const { browserContextId } = await call("Target.createBrowserContext", {
@@ -616,7 +586,7 @@ async function navigationHistory() {
       if (closing || error !== inactivePage || delay > 400) {
         throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await sleep(delay);
     }
   }
 }
@@ -652,8 +622,12 @@ async function dispatch({ action, data }: Input) {
 async function openDisposable(url: string, size: Size, events: Array<Input>) {
   const deadline = setTimeout(() => stop(3), 45_000);
   await start(url, size);
-  while (events.length && !closing) {
-    await dispatch(events.shift()!);
+  while (!closing) {
+    const next = events.shift();
+    if (!next) {
+      break;
+    }
+    await dispatch(next);
   }
   clearTimeout(deadline);
   opening = undefined;
@@ -670,15 +644,11 @@ async function poll() {
   if (!input.endsWith("\n")) {
     return;
   }
-  const batch: Batch = JSON.parse(input);
-  if (batch.seq !== state.seq + 1 || batch.events.length > 128) {
+  const batch = readBatch(input);
+  if (batch.seq !== state.seq + 1) {
     return stop(3);
   }
-  if (live) {
-    writeFileSync(join(mailbox, "input"), "");
-  } else {
-    unlinkSync(join(mailbox, "input"));
-  }
+  writeFileSync(join(mailbox, "input"), "");
   heartbeat = Date.now();
   if (live && !socket) {
     // Keep acknowledging the View's lease while Chrome asks permission.
@@ -719,8 +689,12 @@ if (live) {
   mkdirSync(mailbox);
   owned.push(mailbox);
 }
+// The View replaces empty slots only. Publish the handshake after both exist.
+for (const name of ["input", "stop"]) {
+  writeFileSync(join(mailbox, name), "", { flag: "wx" });
+}
 publish();
 while (!closing) {
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await sleep(20);
   await poll();
 }

@@ -1,23 +1,26 @@
 // Only for an opted-in web session. No profile scanning, browser launch,
 // tab enumeration, credential access, or saved debugging authorizations.
-import { lstatSync, mkdtempSync, readFileSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, statfsSync, symlinkSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { isObject } from "./protocol.mjs";
 
 // Read once per new web session, never while rendering or on each frame.
 // A settings edit must not switch the profile underneath an active page.
-export function useChrome(home: string) {
+export function chromeEnabled(home: string) {
   try {
-    return JSON.parse(readFileSync(join(home, "settings.json"), "utf8")).browser_use_chrome === true;
+    const settings: unknown = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+    if (!isObject(settings)) {
+      throw new Error("Invalid browser settings");
+    }
+    return settings.browser_use_chrome === true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
       return false;
     }
     throw error;
   }
 }
 
-// AppAssets follows links, but fs/promises is confined to the app directory.
-// Herdr's compare-and-swap writer replaces only pre-existing empty files.
 // Never fall back to writing a signed-in frame, URL or input batch to disk.
 export function liveMailbox(path: string, owned: Array<string>) {
   if (statfsSync("/dev/shm").type !== 0x01_02_19_94) {
@@ -25,21 +28,18 @@ export function liveMailbox(path: string, owned: Array<string>) {
   }
   const dir = mkdtempSync("/dev/shm/herdr-browser-");
   owned.push(dir);
-  for (const file of ["input", "stop"]) {
-    writeFileSync(join(dir, file), "");
-  }
   symlinkSync(dir, path);
   owned.unshift(path);
 }
 
-export function connectChrome<Message>(receive: (message: Message) => void, disconnected: () => void) {
-  const userDataDir = process.env.CHROME_USER_DATA_DIR!;
-  if (!isAbsolute(userDataDir)) {
+export function connectChrome(receive: (message: string) => void, disconnected: () => void) {
+  const userDataDir = process.env.CHROME_USER_DATA_DIR;
+  if (!userDataDir || !isAbsolute(userDataDir)) {
     throw new Error("Invalid Chrome data directory");
   }
   const file = join(userDataDir, "DevToolsActivePort");
   const info = lstatSync(file);
-  if (!info.isFile() || info.uid !== process.getuid!() || info.size > 256) {
+  if (!info.isFile() || info.uid !== process.getuid?.() || info.size > 256) {
     throw new Error("Invalid Chrome endpoint");
   }
   const match = /^(\d{1,5})\n\/devtools\/browser(?:\/[a-f0-9-]+)?\n?$/.exec(readFileSync(file, "ascii"));
@@ -53,7 +53,7 @@ export function connectChrome<Message>(receive: (message: Message) => void, disc
     if (typeof data !== "string" || data.length > 9 * 1024 * 1024) {
       return disconnected();
     }
-    receive(JSON.parse(data));
+    receive(data);
   };
   socket.onerror = socket.onclose = disconnected;
   return socket;

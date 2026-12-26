@@ -1,5 +1,42 @@
+import type { PreviewState } from "../../types/browser.js";
+import { isObject } from "./json.js";
+
 import type { KeyEvent, ScrollWheelEvent, MouseButtonEvent, MouseMoveEvent, Size, Modifiers } from "gpui-kit";
 import type { LayoutNode } from "../../frontend.js";
+
+export function readPreviewState(text: string): PreviewState {
+  const value: unknown = JSON.parse(text);
+  if (!isObject(value)) {
+    throw new Error("Missing preview state");
+  }
+  const { live, seq, frame, url, error, size } = value;
+  if (
+    typeof live !== "boolean" ||
+    typeof seq !== "number" ||
+    !Number.isSafeInteger(seq) ||
+    seq < 0 ||
+    typeof frame !== "number" ||
+    !Number.isSafeInteger(frame) ||
+    frame < 0 ||
+    typeof url !== "string" ||
+    typeof error !== "string"
+  ) {
+    throw new Error("Invalid preview state");
+  }
+  const state = { live, seq, frame, url, error };
+  if (!frame && size === undefined) {
+    return state;
+  }
+  if (
+    !isObject(size) ||
+    typeof size.width !== "number" ||
+    typeof size.height !== "number" ||
+    !(size.width > 0 && size.width <= 1280 && size.height > 0 && size.height <= 1440)
+  ) {
+    throw new Error("Invalid preview size");
+  }
+  return { ...state, size: { width: size.width, height: size.height } };
+}
 
 export type PointerEvent = MouseButtonEvent | MouseMoveEvent | ScrollWheelEvent;
 
@@ -56,7 +93,11 @@ export function address(value: string) {
 // Only explicit Go can cross this boundary, by starting a new helper. Keep
 // history across ordinary web origins, but never across local origins.
 export function sessionKey(url: string) {
-  const [origin, host] = /^https?:\/\/(\[::1\]|[^:/?#]+)(?::\d+)?/.exec(url)!;
+  const match = /^https?:\/\/(\[::1\]|[^:/?#]+)(?::\d+)?/.exec(url);
+  if (!match) {
+    throw new Error("Preview address required");
+  }
+  const [origin, host] = match;
   return local.test(host) ? origin : "web";
 }
 
@@ -127,13 +168,16 @@ export function pointer(type: string, e: PointerEvent, size: Size | undefined) {
     modifiers: modifiers(e.modifiers),
   };
   if (type === "mouseWheel") {
-    return { ...p, deltaX: -(e as ScrollWheelEvent).delta.x / scale, deltaY: -(e as ScrollWheelEvent).delta.y / scale };
+    if (!("delta" in e)) {
+      return;
+    }
+    return { ...p, deltaX: -e.delta.x / scale, deltaY: -e.delta.y / scale };
   }
-  const left = type !== "mouseMoved" || (e as MouseMoveEvent).pressed_button === "left";
+  const left = type !== "mouseMoved" || ("pressed_button" in e && e.pressed_button === "left");
   return {
     ...p,
     button: left ? "left" : "none",
     buttons: left && type !== "mouseReleased" ? 1 : 0,
-    clickCount: type === "mouseMoved" ? 0 : (e as MouseButtonEvent).click_count || 1,
+    clickCount: type === "mouseMoved" ? 0 : ("click_count" in e && e.click_count) || 1,
   };
 }

@@ -1,8 +1,7 @@
 import type { Context, AsyncContext, Element, KeyEvent, Size, FocusHandle } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { PointerEvent } from "./panel.js";
-// biome-ignore lint/style/useNodejsImportProtocol: QuickJS provides fs/promises.
-import { writeFile } from "fs/promises";
+import type { BrowserInput, PreviewState } from "../../types/browser.js";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
 import {
@@ -18,27 +17,18 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
+import { address, keyEvent, pointer, readPreviewState, sessionKey, shown, viewport } from "./panel.js";
 import { dialogOutline } from "./dialog-keys.js";
 import { keyLabel, keyName } from "./keynames.js";
 import { Utility } from "./utility.js";
 
 type Action = ((cx: Context) => void) | null | undefined | false | "" | 0;
-type EventData = string | Size | NonNullable<ReturnType<typeof keyEvent>> | NonNullable<ReturnType<typeof pointer>>;
-interface PreviewState {
-  live: boolean;
-  seq: number;
-  url: string;
-  frame: number;
-  size: Size;
-  error: string;
-}
 interface Session extends Partial<PreviewState> {
   id: string;
   dir: string;
   owner: string;
   origin: string;
-  events: Array<{ action: string; data?: EventData }>;
+  events: Array<BrowserInput>;
   seq: number;
   previous?: number;
   renew?: number;
@@ -50,11 +40,17 @@ const chromeDenied =
   "Chrome unavailable. Enable chrome://inspect/#remote-debugging and approve the connection in Chrome.";
 const chromeAddress = "Your Chrome session requires an HTTPS website. Local previews use a temporary profile.";
 
-// A live mailbox is a link to private tmpfs. Never create missing files:
-// after teardown even a late write must not land under the app home.
-function send(s: Session, file: string, text: string) {
-  const path = `${s.dir}/${file}`;
-  return s.live ? writeTextFile(path, text, "") : writeFile(path, text);
+// Both helpers create empty slots. A late write must never recreate a
+// mailbox after teardown or land under app home instead of private tmpfs.
+async function send(s: Session, file: "stop" | "input", text: string) {
+  await writeTextFile(`${s.dir}/${file}`, text, "");
+}
+
+const isMotion = (event?: BrowserInput) =>
+  event?.action === "mouse" && "type" in event.data && event.data.type === "mouseMoved";
+
+function isHistoryAction(action: string) {
+  return action === "back" || action === "forward" || action === "reload";
 }
 
 const nativeOnly = (platform = window()?.platform) => platform === "macos" || platform === "windows";
@@ -121,7 +117,11 @@ function button(id: string, label: string, title: string, action: Action, t: The
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => (action as (cx: Context) => void)(cx)),
+        .on_click((_e, cx) => {
+          if (action) {
+            action(cx);
+          }
+        }),
     )
     .child(label);
 }
@@ -210,13 +210,16 @@ export default class Browser extends View {
         return;
       }
       const { width, height } = this.session.size;
-      return this.queue("mouse", {
-        type: "mouseWheel",
-        x: Math.floor(width / 2),
-        y: Math.floor(height / 2),
-        deltaX: 0,
-        deltaY: height * (key === "page-up" ? -0.5 : 0.5),
-        modifiers: 0,
+      return this.queue({
+        action: "mouse",
+        data: {
+          type: "mouseWheel",
+          x: Math.floor(width / 2),
+          y: Math.floor(height / 2),
+          deltaX: 0,
+          deltaY: height * (key === "page-up" ? -0.5 : 0.5),
+          modifiers: 0,
+        },
       });
     }
     const toolbar = ["address", "go"];
@@ -251,8 +254,8 @@ export default class Browser extends View {
         this.open(cx);
       } else if (this.selected === "stop") {
         this.stop(cx);
-      } else if (index >= 0) {
-        this.queue(this.selected);
+      } else if (index >= 0 && isHistoryAction(this.selected)) {
+        this.queue({ action: this.selected });
       }
     }
     cx.notify();
@@ -310,7 +313,7 @@ export default class Browser extends View {
     const origin = sessionKey(url);
     if (this.session?.owner === owner && this.session.origin === origin) {
       this.focusPage();
-      this.queue("open", url);
+      this.queue({ action: "open", data: url });
       cx.notify();
       return;
     }
@@ -385,9 +388,9 @@ export default class Browser extends View {
             return;
           }
           if (text && context() === owner) {
-            const state: PreviewState = JSON.parse(text);
-            s.live = state.live === true;
-            if (state.seq === s.seq && (s.events.length || Date.now() >= s.renew!)) {
+            const state = readPreviewState(text);
+            s.live = state.live;
+            if (state.seq === s.seq && (s.events.length || Date.now() >= (s.renew ?? 0))) {
               const batch = { seq: ++s.seq, events: s.events.splice(0), size: this.size };
               s.renew = Date.now() + 1000;
               await send(s, "input", `${JSON.stringify(batch)}\n`);
@@ -407,9 +410,11 @@ export default class Browser extends View {
               if (
                 s.live &&
                 first &&
-                (state.size.width !== this.size!.width || state.size.height !== this.size!.height)
+                state.size &&
+                this.size &&
+                (state.size.width !== this.size.width || state.size.height !== this.size.height)
               ) {
-                this.queue("resize", this.size);
+                this.queue({ action: "resize", data: this.size });
               }
               s.size = state.size;
               s.url = state.url;
@@ -427,16 +432,14 @@ export default class Browser extends View {
     });
   }
 
-  async close() {
+  close() {
     const s = this.session;
     this.session = null;
     this.pressed = false;
     if (s) {
-      try {
-        await send(s, "stop", "1");
-      } catch {
-        /* Not up yet or already gone. Lease is the fallback. */
-      }
+      send(s, "stop", "1").catch(() => {
+        /* Not up yet or already gone. Lease expiry is the fallback. */
+      });
     }
   }
 
@@ -455,21 +458,17 @@ export default class Browser extends View {
     cx.notify();
   }
 
-  queue(action: string, data?: EventData) {
+  queue(event: BrowserInput) {
     const s = this.session;
     if (!s || s.owner !== context() || (s.live && !s.frame)) {
       return;
     }
     const tail = s.events.at(-1);
-    if (
-      (action === "resize" && tail?.action === action) ||
-      ((data as { type?: string })?.type === "mouseMoved" &&
-        (tail?.data as { type?: string })?.type === (data as { type: string }).type)
-    ) {
+    if ((event.action === "resize" && tail?.action === "resize") || (isMotion(event) && isMotion(tail))) {
       s.events.pop();
     }
     if (s.events.length < 128) {
-      s.events.push({ action, data });
+      s.events.push(event);
     }
   }
 
@@ -497,7 +496,7 @@ export default class Browser extends View {
     } else if (type !== "mouseMoved") {
       cx.stop_propagation();
     }
-    this.queue("mouse", data);
+    this.queue({ action: "mouse", data });
   }
 
   key(e: KeyEvent, cx: Context, up: boolean) {
@@ -513,11 +512,14 @@ export default class Browser extends View {
       if (action === "address") {
         return this.edit();
       }
-      return this.queue(action);
+      if (isHistoryAction(action)) {
+        this.queue({ action });
+      }
+      return;
     }
     const data = keyEvent(e, up);
     if (data) {
-      this.queue("key", data);
+      this.queue({ action: "key", data });
     }
   }
 
@@ -539,9 +541,9 @@ export default class Browser extends View {
       .gap(2)
       .border_b(1)
       .border_color(t.border)
-      .child(control("back", "←", "Back", s?.url && (() => this.queue("back"))))
-      .child(control("forward", "→", "Forward", s?.url && (() => this.queue("forward"))))
-      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue("reload"))))
+      .child(control("back", "←", "Back", s?.url && (() => this.queue({ action: "back" }))))
+      .child(control("forward", "→", "Forward", s?.url && (() => this.queue({ action: "forward" }))))
+      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue({ action: "reload" }))))
       .child(
         mark(
           div()
@@ -629,7 +631,7 @@ export default class Browser extends View {
         }
         this.size = viewport(size);
         if (this.session) {
-          this.queue("resize", this.size);
+          this.queue({ action: "resize", data: this.size });
         }
       })
       .on_key_down((e, cx) => this.key(e, cx, false))
@@ -641,9 +643,11 @@ export default class Browser extends View {
           .on_mouse_move((e, cx) => this.mouse("mouseMoved", e, cx))
           .on_scroll_wheel((e, cx) => this.mouse("mouseWheel", e, cx))
           .children(
-            [s!.previous, s!.frame]
-              .filter(Boolean)
-              .map((n) => image(`.nix-browser-${s!.id}/${n}.jpg`).absolute().inset_0().size_full()),
+            s
+              ? [s.previous, s.frame].flatMap((n) =>
+                  n ? [image(`.nix-browser-${s.id}/${n}.jpg`).absolute().inset_0().size_full()] : [],
+                )
+              : [],
           ),
       )
       .when(!s?.frame, (el) =>
@@ -699,7 +703,15 @@ export default class Browser extends View {
         }
       })
       .child(controls)
-      .when(!!notice, (el) => el.child(div().px(10).py(6).text_color(t.ansi3).child(notice!)))
+      .when(!!notice, (el) =>
+        el.child(
+          div()
+            .px(10)
+            .py(6)
+            .text_color(t.ansi3)
+            .child(notice ?? ""),
+        ),
+      )
       .when(!s, (el) => el.child(persistent))
       .child(
         mark(
@@ -716,7 +728,7 @@ export default class Browser extends View {
             .text_size(11)
             .text_color(t.muted)
             .child(
-              s!.live
+              s?.live
                 ? "Live Chrome · real profile · × disconnect · 9 min max"
                 : this.nav.typing
                   ? previewHints()
