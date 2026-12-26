@@ -207,23 +207,11 @@ pub fn save_shot<C: gpui::AppContext>(
         encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
         encoder.write_header()?.write_image_data(image.as_raw())?;
     }
-    // A sibling temporary file keeps publication on the same filesystem.
-    let temporary = path.with_file_name(format!(".herdr-shot-{}.png", std::process::id()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    let result = (|| -> anyhow::Result<()> {
+    crate::persist::replace_file(path, |file| {
         file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temporary, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result
+        file.sync_all()
+    })?;
+    Ok(())
 }
 
 fn fail(message: &str) -> i32 {

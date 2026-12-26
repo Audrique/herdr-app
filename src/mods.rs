@@ -402,7 +402,7 @@ pub fn sync_layouts(home: &Path, layouts: &[(&str, &str)]) -> std::io::Result<()
                 }
             }
         }
-        std::fs::write(&path, text)?;
+        crate::persist::write_atomic(&path, text)?;
         installed.insert(
             key,
             [
@@ -643,7 +643,7 @@ fn untouched(dir: &Path, files: &Files) -> bool {
 fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     let content = content.as_ref();
     if std::fs::read(path).ok().as_deref() != Some(content) {
-        std::fs::write(path, content)?;
+        crate::persist::write_atomic(path, content)?;
     }
     Ok(())
 }
@@ -902,9 +902,8 @@ impl SharedStore {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(values) => values,
                 Err(error) => {
-                    let backup = crate::window::aside(&path, "corrupt");
-                    match std::fs::rename(&path, &backup) {
-                        Ok(()) => tracing::warn!(
+                    match crate::persist::move_aside(&path, "corrupt") {
+                        Ok(backup) => tracing::warn!(
                             "{} is invalid ({error}); kept in {}",
                             path.display(),
                             backup.display()

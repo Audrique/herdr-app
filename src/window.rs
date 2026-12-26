@@ -175,28 +175,6 @@ fn state_text(s: &layout_sync::State) -> String {
     serde_json::to_string_pretty(s).unwrap_or_default() + "\n"
 }
 
-/// Where to set `path` aside: `<path>.<tag>-<time>`, with `-2`, `-3` ... when
-/// that's taken, so an older one is never replaced.
-pub(crate) fn aside(path: &std::path::Path, tag: &str) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    (1..)
-        .map(|i| {
-            path.with_file_name(if i == 1 {
-                format!("{name}.{tag}-{stamp}")
-            } else {
-                format!("{name}.{tag}-{stamp}-{i}")
-            })
-        })
-        .find(|p| !p.exists())
-        .unwrap_or_else(|| path.to_path_buf())
-}
-
-/// Writes through a temporary file and a rename, so a reader never sees half
-/// a file. Says whether it worked.
 fn write_atomic(path: &std::path::Path, text: &str) -> bool {
     match crate::persist::write_atomic(path, text) {
         Ok(()) => true,
@@ -4966,10 +4944,8 @@ impl AppWindow {
                 if name != layout::MAIN {
                     return self.fail(format!("{name:?} isn't a layout Herdr ships"));
                 }
-                // Theirs is kept under a name nothing else has (never over an older one).
-                if layout_path(&name).exists()
-                    && let Err(e) =
-                        std::fs::rename(layout_path(&name), aside(&layout_path(&name), "old"))
+                if let Err(e) = crate::persist::move_aside(&layout_path(&name), "old")
+                    && e.kind() != std::io::ErrorKind::NotFound
                 {
                     return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
                 }
@@ -5888,12 +5864,13 @@ impl AppWindow {
     fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
-            if file(name).exists() {
-                let _ = std::fs::rename(file(name), aside(&file(name), "reset"));
+            match crate::persist::move_aside(&file(name), "reset") {
+                Ok(backup) => tracing::warn!("app.reset saved {name} in {}", backup.display()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return self.fail(format!("cannot set {name} aside: {error}")),
             }
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
-        tracing::warn!("app.reset saved {layout} and keys.json as *.reset-<time>");
         self.watched.keys = None;
         install_layouts();
         self.drop_layout_copies(window, cx);
