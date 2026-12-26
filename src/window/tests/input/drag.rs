@@ -1,13 +1,10 @@
-#[test]
-fn dividers_follow_the_current_layout() {
-    in_own_process("divider_interaction");
-}
+use crate::window::tests::*;
 
 #[gpui::test]
-fn divider_interaction(cx: &mut gpui::TestAppContext) {
+fn dividers_follow_the_current_layout(cx: &mut gpui::TestAppContext) {
     use gpui::{Background, Modifiers, MouseButton, VisualTestContext, point, px, size};
     use serde_json::json;
-    if !running_alone("divider_interaction") {
+    if !in_private_process(&[]) {
         return;
     }
 
@@ -111,21 +108,16 @@ fn divider_interaction(cx: &mut gpui::TestAppContext) {
     cx.simulate_mouse_up(elsewhere, MouseButton::Left, Modifiers::default());
     assert_eq!(
         view.read_with(cx, |this, _| this.chrome.children()[0].size),
-        Some(super::Span::Px { px: 160.0 }),
+        Some(crate::window::Span::Px { px: 160.0 }),
         "the remainder of that gesture cannot resize the new layout",
     );
 }
 
-#[test]
-fn dragging_squeezed_layout_blocks_never_crashes() {
-    in_own_process("squeezed_layout_drag");
-}
-
 #[gpui::test]
-fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
+fn dragging_squeezed_layout_blocks_never_crashes(cx: &mut gpui::TestAppContext) {
     use gpui::{point, px, size};
     use serde_json::json;
-    if !running_alone("squeezed_layout_drag") {
+    if !in_private_process(&[]) {
         return;
     }
     let block = |id: &str, height: f32| {
@@ -166,13 +158,13 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
                         let bounds = this.bounds.borrow();
                         let total =
                             f32::from(bounds[&a.id].size.height + bounds[&b.id].size.height)
-                                / super::settings::zoom();
+                                / crate::window::settings::zoom();
                         drop(bounds);
                         let before = serde_json::to_value(parent).unwrap();
-                        this.drag = Some(super::Drag {
+                        this.drag = Some(crate::window::Drag {
                             container: container.into(),
                             index,
-                            axis: super::Axis::Column,
+                            axis: crate::window::Axis::Column,
                         });
                         this.drag_to(point(px(100.0), px(y)));
                         let after = this.chrome.find(container).unwrap();
@@ -184,7 +176,7 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
                             );
                         } else {
                             for child in &after.children()[index..=index + 1] {
-                                if let Some(super::Span::Px { px }) = child.size {
+                                if let Some(crate::window::Span::Px { px }) = child.size {
                                     assert!(
                                         px >= 0.0 && px <= total,
                                         "{}: {px} out of {total}",
@@ -201,16 +193,11 @@ fn squeezed_layout_drag(cx: &mut gpui::TestAppContext) {
     }
 }
 
-#[test]
-fn divider_drags_respect_only_the_sizes_they_write() {
-    in_own_process("divider_option_sizes");
-}
-
 #[gpui::test]
-fn divider_option_sizes(cx: &mut gpui::TestAppContext) {
+fn divider_drags_respect_only_the_sizes_they_write(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px, size};
     use serde_json::json;
-    if !running_alone("divider_option_sizes") {
+    if !in_private_process(&[]) {
         return;
     }
 
@@ -238,24 +225,24 @@ fn divider_option_sizes(cx: &mut gpui::TestAppContext) {
 
     // Both sides are fixed widths. The divider writes the earlier one.
     drag(cx, "sidebar");
-    let changed = super::read_state("test");
+    let changed = crate::window::read_state("test");
     assert_eq!(
         changed.nodes["sidebar"].size,
-        Some(super::Span::Px { px: 160.0 })
+        Some(crate::window::Span::Px { px: 160.0 })
     );
     assert!(!changed.nodes.contains_key("panel"));
     view.read_with(cx, |this, _| {
         assert_eq!(
             this.shown_chrome().find("panel").unwrap().size,
-            Some(super::Span::Px { px: 100.0 })
+            Some(crate::window::Span::Px { px: 100.0 })
         );
         assert_eq!(
             this.chrome.find("panel").unwrap().size,
-            Some(super::Span::Px { px: 80.0 })
+            Some(crate::window::Span::Px { px: 80.0 })
         );
     });
 
     // The next divider would write the bound panel's width.
     drag(cx, "panel");
-    assert_eq!(super::read_state("test"), changed);
+    assert_eq!(crate::window::read_state("test"), changed);
 }

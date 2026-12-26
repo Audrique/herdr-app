@@ -1,21 +1,18 @@
-#[test]
-fn a_pane_hidden_before_first_paint_still_attaches() {
-    in_own_process("unpainted_hidden_pane");
-}
+use crate::window::tests::*;
 
 #[gpui::test]
-fn unpainted_hidden_pane(cx: &mut gpui::TestAppContext) {
-    if !running_alone("unpainted_hidden_pane") {
+fn a_pane_hidden_before_first_paint_still_attaches(cx: &mut gpui::TestAppContext) {
+    if !in_private_process(&[]) {
         return;
     }
     let plain = serde_json::json!({"id": "context", "type": "block", "content": {"tab": "active"}});
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain);
     view.update_in(cx, |this, window, cx| {
         this.model = crate::model::Model::default();
-        let mut tab = super::Tab::new("tab", "", "a", "probe-a");
+        let mut tab = crate::window::Tab::new("tab", "", "a", "probe-a");
         tab.root.split(
             "a",
-            super::Axis::Row,
+            crate::window::Axis::Row,
             crate::model::pane("b", "probe-b"),
             "split".into(),
         );
@@ -35,14 +32,9 @@ fn unpainted_hidden_pane(cx: &mut gpui::TestAppContext) {
     );
 }
 
-#[test]
-fn a_covered_pane_attaches_without_painting() {
-    in_own_process("covered_pane_deadline");
-}
-
 #[gpui::test]
-fn covered_pane_deadline(cx: &mut gpui::TestAppContext) {
-    if !running_alone("covered_pane_deadline") {
+fn a_covered_pane_attaches_without_painting(cx: &mut gpui::TestAppContext) {
+    if !in_private_process(&[]) {
         return;
     }
     let plain = serde_json::json!({"id": "context", "type": "block", "content": {"tab": "active"}});
@@ -53,7 +45,7 @@ fn covered_pane_deadline(cx: &mut gpui::TestAppContext) {
             "space",
             "test",
             "/",
-            super::Tab::new("tab", "", "a", "probe-a"),
+            crate::window::Tab::new("tab", "", "a", "probe-a"),
         );
         this.sync(window, cx);
         this.live
@@ -71,14 +63,9 @@ fn covered_pane_deadline(cx: &mut gpui::TestAppContext) {
     );
 }
 
-#[test]
-fn an_agent_only_layout_fits_its_pane_before_attaching() {
-    in_own_process("agent_only_first_fit");
-}
-
 #[gpui::test]
-fn agent_only_first_fit(cx: &mut gpui::TestAppContext) {
-    if !running_alone("agent_only_first_fit") {
+fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppContext) {
+    if !in_private_process(&[]) {
         return;
     }
     let layout =
@@ -90,7 +77,7 @@ fn agent_only_first_fit(cx: &mut gpui::TestAppContext) {
             "space",
             "test",
             "/",
-            super::Tab::new("tab", "", "a", "probe-a"),
+            crate::window::Tab::new("tab", "", "a", "probe-a"),
         );
         this.live
             .insert("probe-a".into(), serde_json::json!({"state": "live"}));
@@ -114,16 +101,11 @@ fn agent_only_first_fit(cx: &mut gpui::TestAppContext) {
     });
 }
 
-#[test]
-fn initial_pane_size_matches_the_rendered_terminal() {
-    in_own_process("initial_pane_size");
-}
-
 #[gpui::test]
-fn initial_pane_size(cx: &mut gpui::TestAppContext) {
-    use super::Axis::{Column, Row};
+fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext) {
+    use crate::window::Axis::{Column, Row};
     use serde_json::json;
-    if !running_alone("initial_pane_size") {
+    if !in_private_process(&[]) {
         return;
     }
     let plain = json!({"id": "context", "type": "block", "content": {"tab": "active"}});
@@ -135,7 +117,7 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
         }}
     });
     let main: serde_json::Value =
-        serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../defaults/layouts/main.json")).unwrap();
     let (view, cx) = open_window(
         cx,
         "size-probe",
@@ -177,7 +159,7 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
             this.chrome = serde_json::from_value(layout).unwrap();
             this.bounds.borrow_mut().clear();
             this.model = crate::model::Model::default();
-            let mut tab = super::Tab::new("tab", "", "a", "probe-a");
+            let mut tab = crate::window::Tab::new("tab", "", "a", "probe-a");
             tab.root = root.clone();
             tab.focus(&target);
             this.model.add_space("space", "test", "/", tab);
@@ -229,19 +211,14 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
     }
 }
 
-#[test]
-fn hidden_tabs_follow_the_window() {
-    in_own_process("hidden_tabs_follow");
-}
-
 #[gpui::test]
-fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
+fn hidden_tabs_follow_the_window(cx: &mut gpui::TestAppContext) {
     use gpui::{px, size};
-    if !running_alone("hidden_tabs_follow") {
+    if !in_private_process(&[]) {
         return;
     }
     let mut main: serde_json::Value =
-        serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../defaults/layouts/main.json")).unwrap();
     main["options"] = serde_json::json!({"gap":{"kind":"switch","label":"Wide gap","default":false,
         "set":{"on":{"main":{"content":{"pane":{"gap":120}}}}}}});
     main["children"].as_array_mut().unwrap().push(serde_json::json!({
@@ -253,18 +230,18 @@ fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
     let mut root = crate::model::pane("a", "probe-a");
     root.split(
         "a",
-        super::Axis::Row,
+        crate::window::Axis::Row,
         crate::model::pane("a2", "probe-a2"),
         "s".into(),
     );
     view.update_in(cx, |this, window, cx| {
         this.model = crate::model::Model::default();
-        let mut tab = super::Tab::new("ta", "", "a", "probe-a");
+        let mut tab = crate::window::Tab::new("ta", "", "a", "probe-a");
         tab.root = root;
         tab.focus("a2");
         this.model.add_space("space", "test", "/", tab);
         this.model
-            .add_tab("space", super::Tab::new("tb", "", "b", "probe-b"));
+            .add_tab("space", crate::window::Tab::new("tb", "", "b", "probe-b"));
         this.sync(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
