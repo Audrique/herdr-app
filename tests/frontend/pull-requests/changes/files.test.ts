@@ -1,6 +1,7 @@
 import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { FileBrowser, commonDirectory, fileBatches } from "../../../../defaults/mods/prs/review/files.ts";
+import { FileBrowser, commonDirectory } from "../../../../defaults/mods/prs/pages/changes/browser.ts";
+import { fileBatches } from "../../../../defaults/mods/prs/github/files.ts";
 import { ListSelection } from "../../../../defaults/shared/input/selection.ts";
 import type { FileChange } from "../../../../defaults/types/pulls.ts";
 import { currentPage, fakeClient, place, required, tasks, view, visiblePage } from "../fixtures/panel";
@@ -22,7 +23,7 @@ test("previous and next files share one Changes page and retain the cursor, scro
   });
   panel.page = parent;
   Object.assign(panel, { lines: { offset: () => ({ y: 48 }) } });
-  panel.diff(visiblePage(panel, "files"), file, cx);
+  panel.changes.openFile(visiblePage(panel, "files"), file, cx);
   visiblePage(panel, "diff").top = undefined;
   visiblePage(panel, "diff").pan = 48;
   currentPage(panel).at = 4;
@@ -31,7 +32,7 @@ test("previous and next files share one Changes page and retain the cursor, scro
   expect(currentPage(panel)).toBe(first);
   panel.navigate("next-file", cx);
   expect(visiblePage(panel, "diff").file.filename).toBe("next");
-  panel.stepFile(first, 1, cx);
+  panel.changes.stepFile(first, 1, cx);
   expect(visiblePage(panel, "diff").file.filename).toBe("next");
   panel.navigate("next-file", cx);
   expect(visiblePage(panel, "diff").rows[0].text).toContain("No patch");
@@ -50,18 +51,18 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   const files = Array.from({ length: 10 }, (_, n) => ({ ...file, filename: `dir-${n}/index.ts` }));
   const changed = { ...pr, changedFiles: files.length };
   place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, selection: new ListSelection(), pr: changed });
-  panel.diff(visiblePage(panel, "files"), files[2], cx);
+  panel.changes.openFile(visiblePage(panel, "files"), files[2], cx);
   const original = visiblePage(panel, "diff");
   original.at = 4;
   original.pan = 80;
   original.visual = 2;
-  expect(panel.fileCount(original)).toBe(3);
+  expect(panel.changes.fileCount(original)).toBe(3);
   panel.short = true;
-  expect(panel.fileCount(original)).toBe(0);
+  expect(panel.changes.fileCount(original)).toBe(0);
   for (const key of ["browse-files", "down", "page-down"]) {
     panel.navigate(key, cx);
   }
-  expect(panel.fileCount(original)).toBe(3);
+  expect(panel.changes.fileCount(original)).toBe(3);
   expect(required(original.browsing).at).toBe(6);
   expect(original.visual).toBeUndefined();
   panel.navigate("cancel", cx);
@@ -72,16 +73,16 @@ test("the diff file browser is a reversible second cursor, even when compact or 
     panel.navigate(key, cx);
   }
   expect(visiblePage(panel, "diff").file).toBe(files[9]);
-  panel.chooseFile(original, files[0].filename, cx);
+  panel.changes.chooseFile(original, files[0].filename, cx);
   expect(visiblePage(panel, "diff").file).toBe(files[9]);
-  panel.chooseFile(visiblePage(panel, "diff"), files[2].filename, cx);
+  panel.changes.chooseFile(visiblePage(panel, "diff"), files[2].filename, cx);
   expect(currentPage(panel)).toMatchObject({ file: files[2], at: 4, pan: 80 });
   panel.navigate("next-hunk", cx);
   expect(visiblePage(panel, "diff").rows[currentPage(panel).at].oldLine).toBe(30);
   panel.navigate("previous-hunk", cx);
   expect(currentPage(panel).at).toBe(1);
   switchSession();
-  panel.chooseFile(visiblePage(panel, "diff"), files[5].filename, cx);
+  panel.changes.chooseFile(visiblePage(panel, "diff"), files[5].filename, cx);
   expect(visiblePage(panel, "diff").file).toBe(files[2]);
 });
 
@@ -102,30 +103,30 @@ test("the side file column pages by its actual viewport and keeps the selected f
   const files = Array.from({ length: 60 }, (_, i) => ({ ...file, filename: `src/${i}.ts` }));
   const changed = { ...pr, changedFiles: files.length };
   place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, selection: new ListSelection(), pr: changed });
-  panel.diff(visiblePage(panel, "files"), files[2], cx);
+  panel.changes.openFile(visiblePage(panel, "files"), files[2], cx);
   const original = visiblePage(panel, "diff");
   original.at = 4;
   original.pan = 80;
   panel.columnWidth = 256;
   Object.assign(panel, { fileScroll: { viewport_size: () => ({ height: 493 }) } });
-  expect(panel.fileColumn(original)).toBe(256);
-  expect(panel.fileCount(original)).toBe(20);
+  expect(panel.changes.fileColumn(original)).toBe(256);
+  expect(panel.changes.fileCount(original)).toBe(20);
   for (const key of ["browse-files", "page-down"]) {
     panel.navigate(key, cx);
   }
   expect(required(original.browsing).at).toBe(22);
   panel.columnWidth = 0;
-  expect(panel.fileCount(original)).toBe(8);
+  expect(panel.changes.fileCount(original)).toBe(8);
   panel.navigate("page-up", cx);
   expect(required(original.browsing).at).toBe(14);
   panel.columnWidth = 280;
   panel.navigate("pick", cx);
   expect(visiblePage(panel, "diff").file).toBe(files[14]);
-  panel.chooseFile(visiblePage(panel, "diff"), files[2].filename, cx);
+  panel.changes.chooseFile(visiblePage(panel, "diff"), files[2].filename, cx);
   expect(currentPage(panel)).toMatchObject({ file: files[2], at: 4, pan: 80 });
   visiblePage(panel, "diff").parent.files = [files[2]];
-  expect(panel.fileColumn(visiblePage(panel, "diff"))).toBe(0);
-  expect(panel.fileCount(visiblePage(panel, "diff"))).toBe(0);
+  expect(panel.changes.fileColumn(visiblePage(panel, "diff"))).toBe(0);
+  expect(panel.changes.fileCount(visiblePage(panel, "diff"))).toBe(0);
 });
 
 test("path filtering includes previous names, preserves matches and never treats the query as a pattern", async () => {
@@ -201,7 +202,7 @@ test("browsing across batches keeps the patch in place until selection and ignor
       continue;
     }
     if (action === "session") {
-      panel.chooseFile(original, last.filename, cx);
+      panel.changes.chooseFile(original, last.filename, cx);
       expect(currentPage(panel)).toBe(original);
       continue;
     }
@@ -242,7 +243,7 @@ test("file navigation crosses a verified page boundary, and leaving during the r
         },
       });
     place(panel, { kind: "files", files, parent: overview, n: 1, selection: new ListSelection(), pr: changed });
-    panel.diff(visiblePage(panel, "files"), files[99], cx);
+    panel.changes.openFile(visiblePage(panel, "files"), files[99], cx);
     const previous = visiblePage(panel, "diff");
     dispatch((event) => panel.navigate("next-file", event));
     if (canceled) {

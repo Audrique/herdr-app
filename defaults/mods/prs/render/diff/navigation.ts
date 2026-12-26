@@ -1,4 +1,5 @@
 import type { Theme } from "../../../../frontend.js";
+import { fileOffset, availableFiles } from "../../github/files.js";
 import type { PageOf } from "../../pages/navigation.js";
 import { VISUAL_ACCENT } from "../../shared/input/visual-lines.js";
 import type { Frame, Navigation, PanelControls } from "../controls.js";
@@ -8,11 +9,11 @@ import { div } from "gpui-kit";
 
 export function renderFileStrip(panel: PanelControls, page: PageOf<"diff">, t: Theme, keys: Navigation) {
   const { parent, file, pr } = page;
-  const position = (parent.n - 1) * 100 + parent.files.indexOf(file) + 1;
-  const total = Math.min(3000, pr.changedFiles);
+  const position = fileOffset(parent.n, parent.files.indexOf(file)) + 1;
+  const total = availableFiles(pr.changedFiles);
   const step = (by: -1 | 1, title: string, enabled: boolean) =>
     enabled
-      ? actionButton(panel, `pr-file-${by}`, title, (cx) => panel.stepFile(page, by, cx), t).tooltip(
+      ? actionButton(panel, `pr-file-${by}`, title, (cx) => panel.changes.stepFile(page, by, cx), t).tooltip(
           by < 0 ? tooltip("Previous file", keys?.previous) : tooltip("Next file", keys?.next),
         )
       : div().px(6).text_color(t.dim).child(title);
@@ -33,7 +34,7 @@ export function renderFileStrip(panel: PanelControls, page: PageOf<"diff">, t: T
         panel,
         "pr-browse-files",
         shortcut(keys?.files, files) || files,
-        (cx) => panel.browse(page, "browse-files", cx),
+        (cx) => panel.changes.browse(page, "browse-files", cx),
         t,
       )
         .font_semibold()

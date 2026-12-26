@@ -1,7 +1,8 @@
-import type { Anchor, Detail, Draft, FileChange } from "../../../types/pulls.js";
+import type { Anchor, Detail, Draft } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
 import type { PullAction } from "../github/mutations.js";
 import type { PullSession, Visit } from "../session.js";
+import type { ChangeNavigator } from "./changes/navigation.js";
 import type { Agent, NewPage, Page, PageOf } from "./navigation.js";
 import type { AsyncContext, Context } from "gpui-kit";
 
@@ -45,11 +46,9 @@ export interface RowActions {
   linkForm(cx: Context): void;
   link(page: PageOf<"link">, cx: Context, value?: string): void;
   switchTab(page: Page, tab: number, cx: Context): void;
-  files(pr: Detail, n: number, cx: Context): void;
-  diff(parent: PageOf<"files">, file: FileChange, cx: Context): void;
+  readonly changes: Pick<ChangeNavigator, "showBatch" | "openFile" | "showComment">;
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft): void;
   agents(pr: Detail, drafts: Array<Draft>, cx: Context): void;
-  jump(page: PageOf<"review">, anchor: Anchor, cx: Context): void;
   start(page: PageOf<"agents">, agent: Pick<Agent, "run">, cx: Context): void;
   deliver(page: PageOf<"deliver">, cx: Context): void;
   post(page: PageOf<"confirm">, cx: Context): void;

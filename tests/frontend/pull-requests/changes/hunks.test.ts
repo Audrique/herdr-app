@@ -33,7 +33,7 @@ test("old/new side line numbers reset at each hunk and skip metadata", () => {
 test("a large deleted line reserves both line-number gutters without counting patch metadata", () => {
   const { panel } = view();
   panel.page = preparePage({ kind: "files", parent: currentPage(panel), files: [], n: 1, pr });
-  panel.diff(
+  panel.changes.openFile(
     visiblePage(panel, "files"),
     { ...file, filename: "long.txt", patch: "@@ -100000,1 +1,0 @@\n-old" },
     { notify() {} },
@@ -72,7 +72,7 @@ test("hunk controls reveal the next group with its heading and never wrap into a
   const { panel } = view();
   const { cx } = tasks();
   place(panel, { kind: "files", files: [file], parent: currentPage(panel), n: 1, pr });
-  panel.diff(visiblePage(panel, "files"), file, cx);
+  panel.changes.openFile(visiblePage(panel, "files"), file, cx);
   const page = visiblePage(panel, "diff");
   panel.stepHunk(page, 1, cx);
   expect(page.rows[page.at].oldLine).toBe(30);
@@ -117,7 +117,7 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
       ],
     }),
   });
-  panel.diff(visiblePage(panel, "files"), source, cx);
+  panel.changes.openFile(visiblePage(panel, "files"), source, cx);
   const page = visiblePage(panel, "diff");
   page.at = 5;
   for (const key of ["visual", "up", "up"]) {

@@ -15,6 +15,7 @@ import {
   policyOf,
   snapshot,
 } from "./responses.js";
+import { FILES_PER_BATCH } from "./files.js";
 import { urlFor } from "../shared/projects/checkout.js";
 
 type Execute = (command: string, args: Array<string>) => Promise<ExecResult>;
@@ -170,7 +171,7 @@ export function github(exec: Execute, repo: string) {
       return activityOf(await verify(pr, true));
     },
     async files(pr: Detail, page: number) {
-      const files = filesOf(await api(`pulls/${pr.number}/files?per_page=100&page=${page}`));
+      const files = filesOf(await api(`pulls/${pr.number}/files?per_page=${FILES_PER_BATCH}&page=${page}`));
       // A file response doesn't identify its revision. Bracket it with the
       // selected PR snapshot and a fresh read before attaching line numbers.
       await verify(pr);

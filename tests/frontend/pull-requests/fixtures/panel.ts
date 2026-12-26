@@ -2,6 +2,7 @@ import { github } from "../../../../defaults/mods/prs/github/client.ts";
 import type PullRequests from "../../../../defaults/mods/prs/main.ts";
 import type { NewPage, Page, PageOf } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { preparePage, rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import type { Windowless } from "../../fixtures/mount";
 import { mountInstalled } from "../../fixtures/mount";
 import { repo, store } from "./pulls";
 import { ok } from "node:assert/strict";
@@ -80,7 +81,8 @@ export function view(host: object = {}) {
     },
     ...host,
   };
-  const panel = mountInstalled<PullRequests, TestHost>("mods/prs/main.js", bindings, {
+  type Panel = Omit<PullRequests, "changes"> & { changes: Windowless<PullRequests["changes"], TestHost> };
+  const panel = mountInstalled<Panel, TestHost>("mods/prs/main.js", bindings, {
     methods: ["syncVisit", "reset", "navigate", "pick"],
   });
   Object.assign(panel, {

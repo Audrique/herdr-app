@@ -16,7 +16,7 @@ check the dependency directions below.
 
 Name a directory for the behavior it owns. Read the file name together with
 its path. For example, [render/diff/files.ts](../../defaults/mods/prs/render/diff/files.ts)
-draws the list of changed files. [review/files.ts](../../defaults/mods/prs/review/files.ts)
+draws the list of changed files. [changes/browser.ts](../../defaults/mods/prs/pages/changes/browser.ts)
 owns filtering and selection. Name a function for the action it performs.
 
 Keep the entry point small enough to show what a caller can do. Hide the
@@ -58,7 +58,9 @@ modules in individual files.
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session.ts) binds list and review
   reads to a checkout. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
-  determines the selected row. [Pages](../../defaults/mods/prs/pages/) build actions
+  determines the selected row. [File navigation](../../defaults/mods/prs/pages/changes/navigation.ts)
+  keeps one Back destination across batches and restores the cursor per path.
+  [Pages](../../defaults/mods/prs/pages/) build actions
   from that selection. [Rendering](../../defaults/mods/prs/render/panel.ts) draws
   the same rows and keyboard hints. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use

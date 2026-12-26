@@ -1,4 +1,4 @@
-import type { FileChange } from "../../../types/pulls.js";
+import type { FileChange } from "../../../../types/pulls.js";
 
 // Show a shared directory just once in a narrow file column. Derive it
 // from the whole batch so filtering never changes the displayed paths.
@@ -71,5 +71,3 @@ export class FileBrowser {
     }
   }
 }
-
-export const fileBatches = (total: number) => Math.ceil(Math.min(3000, total) / 100);

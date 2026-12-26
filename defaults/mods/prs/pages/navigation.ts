@@ -4,10 +4,10 @@ import type { Detail, FileChange, Comment, Anchor, Draft, Activity, PullRow } fr
 import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
-import type { FileBrowser } from "../review/files.js";
+import type { FileBrowser } from "./changes/browser.js";
 import type { VisualSelection } from "../shared/input/visual-lines.js";
 import { ListSelection } from "../shared/input/selection.js";
-import { fileBatches } from "../review/files.js";
+import { fileBatches } from "../github/files.js";
 import { visualLines, selectedRows } from "../shared/input/visual-lines.js";
 
 export function publicationKeys(page: PageOf<"confirm" | "deliver" | "batch" | "confirm-action">, repo: string) {

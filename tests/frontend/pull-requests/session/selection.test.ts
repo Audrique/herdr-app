@@ -163,7 +163,7 @@ test("tab motions never launch helpers and Back keeps priority over a pending ac
   panel.session.checkout = new Review(store(), "s", repo);
   const cx = { notify() {} };
   const calls: Array<number> = [];
-  panel.files = (_pr: object, n: number) => calls.push(n);
+  panel.changes.showBatch = (_pr: object, n: number) => calls.push(n);
   page.selection.reconcile(panel.rows(page), 1, rowId);
   for (const key of ["last", "page-up", "page-down", "left", "right", "first"]) {
     panel.navigate(key, cx);

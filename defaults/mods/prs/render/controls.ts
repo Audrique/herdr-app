@@ -1,5 +1,6 @@
 import type { Shared, Theme } from "../../../frontend.js";
 import type { PullRow } from "../../../types/pulls.js";
+import type { ChangeNavigator } from "../pages/changes/navigation.js";
 import type { Action } from "../pages/controls.js";
 import type { NewPage, Page, PageOf } from "../pages/navigation.js";
 import type { PullSession, Visit } from "../session.js";
@@ -53,13 +54,11 @@ export interface PanelControls {
   pick(page: Page, index: number, cx: Context, clickedId?: string): void;
   reviewPage(page: Page, cx: Context): void;
   switchTab(page: Page, tab: number, cx: Context): void;
-  browse(page: PageOf<"diff">, key: string, cx: Context): void;
-  stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context): void;
+  readonly changes: Pick<
+    ChangeNavigator,
+    "browse" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"
+  >;
   stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context): void;
-  chooseFile(page: PageOf<"diff">, filename: string, cx: Context): void;
-  turnFiles(page: PageOf<"diff">, by: -1 | 1, cx: Context): void;
-  fileColumn(page: PageOf<"diff">): number;
-  fileCount(page: PageOf<"diff">): number;
   pan(page: PageOf<"diff">, x: number, cx: Context): void;
   panLimit(page: PageOf<"diff">): number;
   visual(page: PageOf<"diff">, key: string, cx: Context): void;

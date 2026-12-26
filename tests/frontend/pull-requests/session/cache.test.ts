@@ -32,7 +32,7 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
     panel.open(11, cx);
     await done();
     expect(required(currentPage(panel).pr).number).toBe(11);
-    panel.files(required(currentPage(panel).pr), 1, cx);
+    panel.changes.showBatch(required(currentPage(panel).pr), 1, cx);
     await done();
     expect(visiblePage(panel, "files").files).toEqual([file]);
     panel.back(cx);
@@ -46,7 +46,7 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
   pickAction(panel, "Refresh", cx, "refresh");
   await done();
   expect(calls).toHaveLength(10);
-  panel.files(required(currentPage(panel).pr), 1, cx);
+  panel.changes.showBatch(required(currentPage(panel).pr), 1, cx);
   await done();
   expect(calls).toHaveLength(12);
   panel.reset(null);

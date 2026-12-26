@@ -1,4 +1,4 @@
-import type { Anchor, Detail, Draft, FileChange, PullRow } from "../../types/pulls.js";
+import type { Anchor, Detail, Draft, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
@@ -12,24 +12,23 @@ import { confirmationRows } from "./pages/merge/confirmation.js";
 import { mergeRows } from "./pages/merge/options.js";
 import type { Agent, NewPage, Page, PageOf } from "./pages/navigation.js";
 import { preparePage, previousPage, publicationKeys, rowId, viewContext } from "./pages/navigation.js";
-import { fileRows } from "./pages/pulls/files.js";
+import { fileRows } from "./pages/changes/list.js";
+import { ChangeNavigator } from "./pages/changes/navigation.js";
 import { linkRows, listRows } from "./pages/pulls/list.js";
 import { overviewRows } from "./pages/pulls/overview.js";
 import { stackRows } from "./pages/pulls/stack.js";
 import { conversationRows } from "./pages/review/conversation.js";
 import { agentRows, deliveryRows } from "./pages/review/delivery.js";
 import { confirmDraftRows, editorRows, reviewRows, staleNotes } from "./pages/review/drafts.js";
-import { FILE_HEIGHT, patchHeight } from "./render/diff/geometry.js";
+import { patchHeight } from "./render/diff/geometry.js";
 import { renderPanel } from "./render/panel.js";
 import { sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
 import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
-import { FileBrowser, fileBatches } from "./review/files.js";
-import { patchView } from "./review/patch.js";
 import { PullSession } from "./session.js";
 import type { Visit } from "./session.js";
 import { Utility } from "./shared/desktop/utility.js";
-import { ListSelection, listIndex } from "./shared/input/selection.js";
+import { listIndex } from "./shared/input/selection.js";
 import { selectedRows, visualLines } from "./shared/input/visual-lines.js";
 import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
@@ -37,7 +36,8 @@ import { View } from "gpui-kit";
 import { checking, exec, knownAgents, panes, run, setShared, settings, shared, spaces, terminals, theme } from "herdr";
 
 export default class PullRequests extends View {
-  session = new PullSession();
+  readonly session = new PullSession();
+  readonly changes = new ChangeNavigator(this);
 
   declare nav: Utility;
 
@@ -123,7 +123,7 @@ export default class PullRequests extends View {
     this.fileInput.on("submit", (_e, cx) => {
       const page = this.page;
       if (page?.kind === "diff" && page.browsing && this.typing) {
-        this.browse(page, "pick", cx);
+        this.changes.browse(page, "pick", cx);
       }
     });
     this.linkInput.on("submit", (_e, cx) => {
@@ -223,17 +223,16 @@ export default class PullRequests extends View {
     this.schedule(page, cx, (task) => request(this.client(page), task));
   }
 
+  reviewReads(page: NewPage, active = () => this.current(page)) {
+    return this.session.cache.forPage(this.client(page), active);
+  }
+
   loadReview(
     page: NewPage & { kind: "files" | "detail" },
     cx: Context,
     read: (api: PageReads, task: AsyncContext) => PageUpdate,
   ) {
-    this.schedule(page, cx, (task) =>
-      read(
-        this.session.cache.forPage(this.client(page), () => this.current(page)),
-        task,
-      ),
-    );
+    this.schedule(page, cx, (task) => read(this.reviewReads(page), task));
   }
 
   schedule(page: NewPage, cx: Context, request: (task: AsyncContext) => PageUpdate) {
@@ -410,188 +409,6 @@ export default class PullRequests extends View {
     });
   }
 
-  files(pr: Detail, n: number, cx: Context) {
-    const parent = this.page?.kind === "files" ? this.page.parent : this.page;
-    if (!parent) {
-      return;
-    }
-    const positions = (parent.positions ??= new Map());
-    this.loadReview(
-      { kind: "files", files: [], title: `#${pr.number} · Changes`, parent, pr, n, at: 2, positions },
-      cx,
-      async (api) => ({
-        files: await api.files(pr, n),
-      }),
-    );
-  }
-
-  diff(parent: PageOf<"files">, file: FileChange, cx: Context) {
-    const { pr } = parent;
-    const saved = parent.positions?.get(file.filename);
-    const patch = patchView(pr, file, parent.parent.groups ?? []);
-    const page: PageOf<"diff"> = preparePage({
-      kind: "diff",
-      parent,
-      file,
-      title: file.filename,
-      revealFile: true,
-      pr,
-      ...patch,
-      pan: saved?.pan ?? 0,
-      top: saved?.top ?? 0,
-      at: saved?.at ?? patch.at,
-    });
-    this.show(page, cx);
-    return page;
-  }
-
-  // The compact list has its own cursor. Looking around, then cancelling,
-  // must leave the patch's cursor and horizontal scroll untouched.
-  browse(page: PageOf<"diff">, key: string, cx: Context) {
-    if (!this.current(page)) {
-      return;
-    }
-    const browser = page.browsing;
-    if (!browser) {
-      if (key !== "browse-files") {
-        return;
-      }
-      this.nav.select();
-      this.fileInput.set_value("");
-      page.browsing = new FileBrowser(page.parent.n, page.parent.files, page.file);
-      page.onBack = false;
-      page.visual = undefined;
-      page.note = undefined;
-    } else if (key === "pick") {
-      const file = browser.matches[browser.at];
-      if (file) {
-        this.chooseFile(page, file.filename, cx);
-      }
-      return;
-    } else if (key === "cancel" || key === "back" || key === "browse-files") {
-      if (this.typing) {
-        this.leaveInput(cx);
-      }
-      page.browsing = undefined;
-    } else if (key === "type") {
-      this.fileInput.focus();
-    } else if (key === "left" || key === "right") {
-      return this.turnFiles(page, key === "left" ? -1 : 1, cx);
-    } else if (browser.matches.length) {
-      const step = key === "page-down" ? 1 : key === "page-up" ? -1 : 0;
-      browser.at = listIndex(browser.at + step * this.fileCount(page), key, browser.matches.length);
-    }
-    page.revealFile = true;
-    cx.notify();
-  }
-
-  turnFiles(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
-    const browser = page.browsing;
-    if (!browser || browser.pending || !this.current(page)) {
-      return;
-    }
-    if (this.typing) {
-      this.leaveInput(cx);
-    }
-    const active = () => this.current(page) && page.browsing === browser;
-    cx.spawn(async (cx) => {
-      if (!active()) {
-        return;
-      }
-      await browser.turn(by, fileBatches(page.pr.changedFiles), (n) => {
-        cx.notify();
-        if (n === page.parent.n) {
-          return Promise.resolve(page.parent.files);
-        }
-        const api = this.session.cache.forPage(this.client(page), active);
-        return api.files(page.pr, n);
-      });
-      if (!active()) {
-        return;
-      }
-      page.revealFile = true;
-      cx.notify();
-    });
-  }
-
-  chooseFile(page: PageOf<"diff">, filename: string, cx: Context) {
-    if (!this.current(page)) {
-      return;
-    }
-    const browser = page.browsing;
-    const next = (browser?.matches ?? page.parent.files).find((file) => file.filename === filename);
-    if (!next || browser?.pending) {
-      return;
-    }
-    if (this.typing) {
-      this.leaveInput(cx);
-    }
-    this.nav.select();
-    if (next === page.file) {
-      page.browsing = undefined;
-      page.revealFile = true;
-      cx.notify();
-      return;
-    }
-    const list =
-      browser && browser.n !== page.parent.n
-        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>() }
-        : page.parent;
-    this.goToFile(list, next, cx);
-  }
-
-  goToFile(list: PageOf<"files">, file: FileChange, cx: Context) {
-    list.at = this.rows(list).findIndex((r) => r.file === file);
-    list.selection.resetList();
-    this.diff(list, file, cx);
-  }
-
-  // Keep the file list as the single Back destination. Even across a
-  // GitHub page boundary, reveal the file currently being read on return.
-  stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
-    if (!this.current(page)) {
-      return;
-    }
-    const { pr, parent, file } = page;
-    const files = parent.files;
-    const index = files.indexOf(file);
-    if (index < 0) {
-      return;
-    }
-    const position = (parent.n - 1) * 100 + index + by;
-    if (position < 0 || position >= Math.min(3000, pr.changedFiles)) {
-      return;
-    }
-    this.nav.select();
-    if (files[index + by]) {
-      return this.goToFile(parent, files[index + by], cx);
-    }
-    const n = parent.n + by;
-    const loading: PageOf<"files"> = preparePage({
-      kind: "files",
-      files: [],
-      title: `#${pr.number} · Changes`,
-      parent: page,
-      pr,
-      n,
-      positions: parent.positions,
-    });
-    this.loadReview(loading, cx, async (api, task) => {
-      const batch = await api.files(pr, n);
-      if (!this.current(loading)) {
-        return;
-      }
-      const next = by > 0 ? batch[0] : batch.at(-1);
-      if (!next) {
-        throw new Error("No more files available.");
-      }
-      loading.parent = parent.parent;
-      loading.files = batch;
-      loading.loading = false;
-      this.goToFile(loading, next, task);
-    });
-  }
-
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
     const draft = existing ? { ...existing } : { body: "", anchor, id: `${Date.now()}-${Math.random()}` };
     const parent = this.page;
@@ -713,57 +530,6 @@ export default class PullRequests extends View {
       }
     }
     this.show({ kind: "review", title: `#${page.pr.number} · Review`, pr: page.pr, parent }, cx);
-  }
-
-  // Load on demand, including drafts saved before this visit. A failed
-  // lookup or Back during a request returns to the review without edits.
-  jump(page: PageOf<"review">, anchor: Anchor, cx: Context) {
-    const { pr } = page;
-    let detail = page.parent;
-    while (detail && detail.kind !== "detail") {
-      detail = detail.parent;
-    }
-    if (!detail) {
-      return;
-    }
-    const overview = detail;
-    const list: PageOf<"files"> = preparePage({
-      kind: "files",
-      files: [],
-      parent: page,
-      pr,
-      n: 1,
-      title: `#${pr.number} · Changes`,
-      positions: (overview.positions ??= new Map()),
-    });
-    this.loadReview(list, cx, async (api, task) => {
-      for (let n = 1; n <= 30; n++) {
-        const files = await api.files(pr, n);
-        if (!this.current(list)) {
-          return;
-        }
-        const file = files.find((f) => f.filename === anchor.path);
-        if (file?.patch) {
-          list.n = n;
-          list.files = files;
-          list.loading = false;
-          list.parent = overview;
-          list.at = this.rows(list).findIndex((r) => r.file === file);
-          const diff = this.diff(list, file, task);
-          diff.fromReview = page;
-          const at = diff.rows.findIndex((r) => (anchor.side === "LEFT" ? r.oldLine : r.newLine) === anchor.line);
-          if (at >= 0) {
-            diff.at = at;
-            diff.top = Math.max(0, at - 3);
-          }
-          return;
-        }
-        if (files.length < 100 || n * 100 >= pr.changedFiles || file) {
-          break;
-        }
-      }
-      throw new Error("No patch available for this comment.");
-    });
   }
 
   deliver(page: PageOf<"deliver">, cx: Context) {
@@ -1018,7 +784,7 @@ export default class PullRequests extends View {
       return;
     }
     if (tab === 1 && page.kind === "detail" && page.pr) {
-      this.files(page.pr, 1, cx);
+      this.changes.showBatch(page.pr, 1, cx);
     }
     if (tab === 0 && page.kind === "files") {
       this.back(cx);
@@ -1160,25 +926,22 @@ export default class PullRequests extends View {
     }
     if (page && key === "browse-files" && this.current(page) && !page.loading && !page.error) {
       if (page.kind === "detail" && page.pr) {
-        return this.files(page.pr, 1, cx);
+        return this.changes.showBatch(page.pr, 1, cx);
       }
       if (page.kind === "files" && page.files?.length) {
-        this.goToFile(page, this.rows(page)[page.at]?.file ?? page.files[0], cx);
-        if (this.page?.kind === "diff") {
-          this.browse(this.page, key, cx);
-        }
+        this.changes.browseList(page, cx);
         return;
       }
     }
     if (page?.kind === "diff") {
       if (key === "previous-file" || key === "next-file") {
-        return this.stepFile(page, key === "next-file" ? 1 : -1, cx);
+        return this.changes.stepFile(page, key === "next-file" ? 1 : -1, cx);
       }
       if (key === "previous-hunk" || key === "next-hunk") {
         return this.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
       }
       if (key === "browse-files" || page.browsing !== undefined) {
-        return this.browse(page, key, cx);
+        return this.changes.browse(page, key, cx);
       }
     }
     if (
@@ -1298,22 +1061,6 @@ export default class PullRequests extends View {
     page.top = start;
     this.reveal = true;
     cx.notify();
-  }
-
-  fileColumn(page: PageOf<"diff">) {
-    return this.columnWidth && (page.browsing || page.parent.files.length > 1) ? this.columnWidth : 0;
-  }
-
-  fileCount(page: PageOf<"diff">) {
-    const count = (page.browsing?.matches ?? page.parent.files).length;
-    if (this.fileColumn(page)) {
-      const height = this.fileScroll.viewport_size().height;
-      return Math.min(count, Math.max(1, Math.floor(height / FILE_HEIGHT)));
-    }
-    if (page.browsing !== undefined) {
-      return Math.min(count, this.short ? 3 : 8);
-    }
-    return count < 2 || this.short ? 0 : Math.min(count, 3);
   }
 
   pan(page: PageOf<"diff">, x: number, cx: Context) {

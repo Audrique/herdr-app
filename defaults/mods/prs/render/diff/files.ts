@@ -1,7 +1,8 @@
 import type { Theme } from "../../../../frontend.js";
 import type { PageOf } from "../../pages/navigation.js";
-import type { FileBrowser } from "../../review/files.js";
-import { commonDirectory, fileBatches } from "../../review/files.js";
+import type { FileBrowser } from "../../pages/changes/browser.js";
+import { commonDirectory } from "../../pages/changes/browser.js";
+import { fileBatches } from "../../github/files.js";
 import { fieldOutline } from "../../shared/input/field-outline.js";
 import type { Navigation, PanelControls } from "../controls.js";
 import { actionButton, shortcut } from "../controls.js";
@@ -22,7 +23,7 @@ function renderFileFilter(
   const step = (by: -1 | 1, title: string) =>
     browser.pending || browser.n + by < 1 || browser.n + by > total
       ? div().px(6).text_color(t.dim).child(title)
-      : actionButton(panel, `pr-batch-${by}`, title, (cx) => panel.turnFiles(page, by, cx), t);
+      : actionButton(panel, `pr-batch-${by}`, title, (cx) => panel.changes.turnBatch(page, by, cx), t);
   return v_flex()
     .flex_none()
     .px(8)
@@ -119,12 +120,12 @@ function renderFiles(panel: PanelControls, page: PageOf<"diff">, t: Theme, direc
   )
     .size_full()
     .track_scroll(panel.fileScroll)
-    .on_item_click((filename, cx) => panel.chooseFile(page, filename, cx));
+    .on_item_click((filename, cx) => panel.changes.chooseFile(page, filename, cx));
   const container = div().relative().overflow_hidden();
-  if (panel.fileColumn(page)) {
+  if (panel.changes.fileColumn(page)) {
     container.flex_1().min_h(0);
   } else {
-    container.flex_none().h(panel.fileCount(page) * height);
+    container.flex_none().h(panel.changes.fileCount(page) * height);
   }
   return container.child(list).child(Scrollbar.vertical("pr-file-list").absolute().inset_0());
 }
@@ -132,7 +133,7 @@ function renderFiles(panel: PanelControls, page: PageOf<"diff">, t: Theme, direc
 // Keep the entire height available to both virtual lists when there is
 // room for a column. Resizing reuses the same file cursor and patch.
 export function renderDiff(panel: PanelControls, page: PageOf<"diff">, t: Theme, keys: Navigation) {
-  const column = panel.fileColumn(page);
+  const column = panel.changes.fileColumn(page);
   const body = (column ? h_flex().items_stretch() : v_flex()).flex_1().min_h(0).min_w(0);
   const files = column ? v_flex().flex_none().w(column).min_h(0).border_r(1).border_color(t.border) : body;
   const directory = column ? commonDirectory(page.browsing?.files ?? page.parent.files) : "";
@@ -153,7 +154,7 @@ export function renderDiff(panel: PanelControls, page: PageOf<"diff">, t: Theme,
         .child(directory),
     );
   }
-  if (panel.fileCount(page)) {
+  if (panel.changes.fileCount(page)) {
     files.child(renderFiles(panel, page, t, directory));
   }
   if (column) {

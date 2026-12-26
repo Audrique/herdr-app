@@ -65,7 +65,7 @@ export function reviewRows(panel: RowActions, page: PageOf<"review">): Array<Pul
         ),
         ...paragraphs(d.body, `draft:${d.id}`),
         ...(anchor && !stale(d)
-          ? [row("Show in diff", (cx) => panel.jump(page, anchor, cx), null, null, `jump:${d.id}`)]
+          ? [row("Show in diff", (cx) => panel.changes.showComment(page, anchor, cx), null, null, `jump:${d.id}`)]
           : []),
       ];
     }),
