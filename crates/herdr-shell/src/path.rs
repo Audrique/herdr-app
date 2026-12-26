@@ -1,8 +1,8 @@
 //! Native GPUI path materialization.
 
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
-    Pixels, Point, Refineable as _, Style, StyleRefinement, Window, point, px,
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Point,
+    Refineable as _, Style, StyleRefinement, Window, point, px,
 };
 
 use crate::{

@@ -23,7 +23,12 @@ fn parse(system_tag: &str) -> Option<(&str, &str)> {
 }
 
 pub fn notification(mod_name: &str, tag: &str, title: String, body: String) -> SystemNotification {
-    SystemNotification { tag: system_tag(mod_name, tag).into(), title: title.into(), body: body.into(), actions: Vec::new() }
+    SystemNotification {
+        tag: system_tag(mod_name, tag).into(),
+        title: title.into(),
+        body: body.into(),
+        actions: Vec::new(),
+    }
 }
 
 /// What Settings > Alerts sends on request: the person is there when macOS
@@ -62,7 +67,9 @@ pub fn listen(mod_name: &str) -> async_channel::Receiver<String> {
 /// Delivers a click to every listening copy of the mod that posted it, or
 /// holds it until a copy listens. Returns whether a mod posted it.
 pub fn clicked(system_tag: &str) -> bool {
-    let Some((name, tag)) = parse(system_tag) else { return false };
+    let Some((name, tag)) = parse(system_tag) else {
+        return false;
+    };
     let delivered = LISTENERS.with_borrow_mut(|listeners| {
         listeners.retain(|(_, tx)| !tx.is_closed());
         let mut any = false;
@@ -91,7 +98,10 @@ mod tests {
     #[test]
     fn a_tag_names_the_posting_mod() {
         assert_eq!(system_tag("toast", "agent:t1"), "herdr-mod/toast/agent:t1");
-        assert_eq!(parse("herdr-mod/toast/agent:t1"), Some(("toast", "agent:t1")));
+        assert_eq!(
+            parse("herdr-mod/toast/agent:t1"),
+            Some(("toast", "agent:t1"))
+        );
         assert_eq!(parse("herdr-mod/toast/a/b"), Some(("toast", "a/b")));
         assert_eq!(parse("herdr-mod/toast/"), Some(("toast", "")));
         assert_eq!(parse("herdr-mod//x"), None);

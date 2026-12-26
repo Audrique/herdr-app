@@ -39,7 +39,10 @@
 //! Rust, and `script_render_time` is no longer all of the script's cost. Both
 //! remain the right number for the question each asks.
 
-use std::{cell::Cell, time::{Duration, Instant}};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
 /// A reading of the runtime's counters.
 ///
