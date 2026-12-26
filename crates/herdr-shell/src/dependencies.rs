@@ -602,17 +602,13 @@ mod tests {
         dependency_cache_root, digest,
     };
     use crate::plugin::PluginManifest;
+    use crate::tests::TempTree;
     use std::{
         ffi::OsString,
         path::{Path, PathBuf},
         process::Command,
-        sync::{
-            Arc, Barrier,
-            atomic::{AtomicU64, Ordering},
-        },
+        sync::{Arc, Barrier},
     };
-
-    static NEXT: AtomicU64 = AtomicU64::new(1);
 
     fn absolute_test_path(parts: &[&str]) -> PathBuf {
         let mut path = if cfg!(windows) {
@@ -722,18 +718,15 @@ mod tests {
     }
 
     struct GitFixture {
-        root: PathBuf,
+        _tree: TempTree,
         remote: PathBuf,
         cache: PathBuf,
     }
 
     impl GitFixture {
         fn new() -> Self {
-            let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "gpui-shell-git-dependency-{}-{unique}",
-                std::process::id()
-            ));
+            let tree = TempTree::new("git-dependency");
+            let root = tree.path();
             let remote = root.join("remote");
             let cache = root.join("cache");
             std::fs::create_dir_all(&remote).expect("fixture directory");
@@ -744,7 +737,7 @@ mod tests {
                 &["config", "user.email", "gpui-shell@example.invalid"],
             );
             Self {
-                root,
+                _tree: tree,
                 remote,
                 cache,
             }
@@ -816,31 +809,11 @@ mod tests {
         }
 
         fn head(&self) -> String {
-            git_output(&self.remote, &["rev-parse", "HEAD"])
+            git(&self.remote, &["rev-parse", "HEAD"])
         }
     }
 
-    impl Drop for GitFixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
-        }
-    }
-
-    fn git(directory: &Path, arguments: &[&str]) {
-        let output = Command::new("git")
-            .args(arguments)
-            .current_dir(directory)
-            .output()
-            .expect("git must be installed for the test");
-        assert!(
-            output.status.success(),
-            "git {} failed: {}",
-            arguments.join(" "),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    fn git_output(directory: &Path, arguments: &[&str]) -> String {
+    fn git(directory: &Path, arguments: &[&str]) -> String {
         let output = Command::new("git")
             .args(arguments)
             .current_dir(directory)
@@ -1089,7 +1062,7 @@ mod tests {
     /// A store, an application, and checkouts under the store's own cache —
     /// everything linking needs, and nothing Git does.
     struct LinkFixture {
-        root: PathBuf,
+        _tree: TempTree,
         store: GitDependencyStore,
         app: PathBuf,
         cache: PathBuf,
@@ -1097,18 +1070,15 @@ mod tests {
 
     impl LinkFixture {
         fn new() -> Self {
-            let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "gpui-shell-dependency-link-{}-{unique}",
-                std::process::id()
-            ));
+            let tree = TempTree::new("dependency-link");
+            let root = tree.path();
             let cache = root.join("cache");
             let app = root.join("app");
             std::fs::create_dir_all(&app).expect("application directory");
             std::fs::create_dir_all(&cache).expect("cache directory");
             Self {
                 store: GitDependencyStore::new(cache.clone()),
-                root,
+                _tree: tree,
                 app,
                 cache,
             }
@@ -1135,12 +1105,6 @@ mod tests {
             self.store
                 .link_for_editor(&self.app, &map)
                 .expect("linking is writable")
-        }
-    }
-
-    impl Drop for LinkFixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 

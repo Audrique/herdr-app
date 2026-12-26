@@ -450,39 +450,7 @@ pub(crate) fn reload(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    struct TempTree(PathBuf);
-
-    impl TempTree {
-        fn new(label: &str) -> Self {
-            static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-            let unique = format!(
-                "gpui-shell-watch-{label}-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            );
-            let path = std::env::temp_dir().join(unique);
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("creating the temporary tree");
-            Self(path)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-
-        fn write(&self, name: &str, contents: &str) {
-            std::fs::write(self.0.join(name), contents).expect("writing a source file");
-        }
-    }
-
-    impl Drop for TempTree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::tests::TempTree;
 
     #[test]
     fn quiet_directory_reports_no_change() {
@@ -575,7 +543,8 @@ mod tests {
 
     #[test]
     fn never_existing_directory_is_quiet() {
-        let path = std::env::temp_dir().join("gpui-shell-watch-does-not-exist");
+        let tree = TempTree::new("missing-parent");
+        let path = tree.path().join("missing");
         let mut watcher = SourceWatcher::new(path)
             .unwrap()
             .with_debounce(Duration::ZERO);

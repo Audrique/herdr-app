@@ -512,20 +512,9 @@ export default class Panel extends View { render() { return div(); } }
     #[cfg(unix)]
     #[test]
     fn generation_tags_do_not_truncate_real_module_paths() {
-        let directory = tempfile::Builder::new()
-            .prefix("shell?v=app-")
-            .tempdir()
-            .unwrap();
-        std::fs::write(
-            directory.path().join("main.js"),
-            "export { start } from './feature.js';",
-        )
-        .unwrap();
-        std::fs::write(
-            directory.path().join("feature.js"),
-            "export function start() {}",
-        )
-        .unwrap();
+        let directory = crate::tests::TempTree::new("shell?v=app");
+        directory.write("main.js", "export { start } from './feature.js';");
+        directory.write("feature.js", "export function start() {}");
         ShellRuntime::check_module(directory.path(), "main.js", "start").unwrap();
     }
 
@@ -559,12 +548,8 @@ export default class Panel extends View { render() { return div(); } }
     #[test]
     fn an_older_same_root_class_keeps_its_import_generation() {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
-        let root = std::env::temp_dir().join(format!(
-            "gpui-shell-same-root-generation-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("application directory");
+        let temp = crate::tests::TempTree::new("same-root-generation");
+        let root = temp.path();
         std::fs::write(
             root.join("main.js"),
             "import './feature.js';\n\
@@ -576,10 +561,10 @@ export default class Panel extends View { render() { return div(); } }
         std::fs::write(root.join("feature.js"), "export const label = 'first';")
             .expect("first feature");
 
-        let first = runtime.load_app(&root, "main.js").expect("first load");
+        let first = runtime.load_app(root, "main.js").expect("first load");
         std::fs::write(root.join("feature.js"), "export const label = 'second';")
             .expect("second feature");
-        let second = runtime.load_app(&root, "main.js").expect("second load");
+        let second = runtime.load_app(root, "main.js").expect("second load");
 
         let label = |view_type: &super::ViewType| {
             runtime
@@ -600,18 +585,13 @@ export default class Panel extends View { render() { return div(); } }
             2,
             "evaluated versions stay registered for reopened copies and dynamic imports"
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn a_failed_load_releases_its_module_registration() {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
-        let root = std::env::temp_dir().join(format!(
-            "gpui-shell-failed-module-generation-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("application directory");
+        let temp = crate::tests::TempTree::new("failed-module-generation");
+        let root = temp.path();
         std::fs::write(
             root.join("main.js"),
             "import './missing.js'; export default class Panel {}",
@@ -619,22 +599,18 @@ export default class Panel extends View { render() { return div(); } }
         .expect("entry module");
 
         runtime
-            .load_app(&root, "main.js")
+            .load_app(root, "main.js")
             .expect_err("missing import must reject the load");
         assert_eq!(runtime.app_modules.registration_count(), 0);
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn a_bare_dependency_import_loads_its_entry_and_relative_modules() {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
-        let root = std::env::temp_dir().join(format!(
-            "gpui-shell-third-party-module-{}",
-            std::process::id()
-        ));
+        let temp = crate::tests::TempTree::new("third-party-module");
+        let root = temp.path();
         let application = root.join("application");
         let dependency = root.join("dependency");
-        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&application).expect("application directory");
         std::fs::create_dir_all(&dependency).expect("dependency directory");
         std::fs::write(
@@ -679,19 +655,15 @@ export default class Panel extends View { render() { return div(); } }
             })
             .expect("dependency export");
         assert_eq!(label, "third party:dark");
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn a_dependency_relative_import_cannot_escape_its_checkout() {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
-        let root = std::env::temp_dir().join(format!(
-            "gpui-shell-third-party-escape-{}",
-            std::process::id()
-        ));
+        let temp = crate::tests::TempTree::new("third-party-escape");
+        let root = temp.path();
         let application = root.join("application");
         let dependency = root.join("dependency");
-        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&application).expect("application directory");
         std::fs::create_dir_all(&dependency).expect("dependency directory");
         std::fs::write(root.join("secret.js"), "export const secret = true;")
@@ -726,17 +698,15 @@ export default class Panel extends View { render() { return div(); } }
             .expect_err("dependency traversal must be refused");
 
         assert!(error.to_string().contains("outside"), "{error:#}");
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn loading_an_application_fetches_its_manifest_git_dependencies() {
-        let root =
-            std::env::temp_dir().join(format!("gpui-shell-fetch-module-{}", std::process::id()));
+        let temp = crate::tests::TempTree::new("fetch-module");
+        let root = temp.path();
         let application = root.join("application");
         let remote = root.join("remote");
         let cache = root.join("cache");
-        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&application).expect("application directory");
         std::fs::create_dir_all(&remote).expect("remote directory");
         let git = |arguments: &[&str]| {
@@ -803,6 +773,5 @@ export default class Panel extends View { render() { return div(); } }
             })
             .expect("dependency export");
         assert_eq!(label, "downloaded from package main");
-        let _ = std::fs::remove_dir_all(root);
     }
 }

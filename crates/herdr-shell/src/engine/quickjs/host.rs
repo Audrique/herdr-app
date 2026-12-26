@@ -1044,39 +1044,11 @@ impl<'js> FromJs<'js> for Printable {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use crate::tests::TempTree;
 
     use rquickjs::{Context as JsContext, Runtime as JsRuntime};
 
     use super::*;
-
-    /// A directory of our own under the system temporary directory. `tempfile`
-    /// is not a dependency of this crate and one test module is not a reason to
-    /// add one.
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let path = std::env::temp_dir().join(format!(
-                "gpui-shell-host-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::Relaxed)
-            ));
-            std::fs::create_dir_all(&path).expect("creating the test directory");
-            Self(path)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     /// Builds a real VM with the host surface bound to `gpui`, the way the
     /// engine binds it. Each `#[test]` runs on its own thread, so the
@@ -1118,7 +1090,7 @@ mod tests {
 
     #[test]
     fn a_read_outside_the_granted_root_names_the_manifest_key() {
-        let directory = TempDir::new();
+        let directory = TempTree::new("host");
         crate::capability::install(
             Capabilities::new().read_roots([directory.path().to_path_buf()]),
         );
@@ -1145,7 +1117,7 @@ mod tests {
 
     #[test]
     fn local_storage_is_denied_without_the_capability() {
-        let directory = TempDir::new();
+        let directory = TempTree::new("host");
         set_storage_path(directory.path().join("storage.json"));
 
         let message = with_host(|ctx| error_of(ctx, "__storage_get(false, 'theme')"));
@@ -1170,7 +1142,7 @@ mod tests {
 
     #[test]
     fn local_storage_round_trips_a_string() {
-        let directory = TempDir::new();
+        let directory = TempTree::new("host");
         let file = directory.path().join("storage.json");
         crate::capability::install(Capabilities::new().storage(true));
         set_storage_path(file.clone());
@@ -1212,7 +1184,7 @@ mod tests {
 
     #[test]
     fn local_storage_forgets_a_removed_key() {
-        let directory = TempDir::new();
+        let directory = TempTree::new("host");
         crate::capability::install(Capabilities::new().storage(true));
         set_storage_path(directory.path().join("storage.json"));
 
@@ -1232,7 +1204,7 @@ mod tests {
     /// order — the two members a script cannot reach any other way.
     #[test]
     fn local_storage_clears_and_walks_its_keys() {
-        let directory = TempDir::new();
+        let directory = TempTree::new("host");
         crate::capability::install(Capabilities::new().storage(true));
         set_storage_path(directory.path().join("storage.json"));
 

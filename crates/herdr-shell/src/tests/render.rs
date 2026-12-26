@@ -1559,12 +1559,8 @@ fn failed_application_load_releases_states_created_during_module_evaluation(
         ))
         .unwrap();
     let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "gpui-shell-failed-state-load-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let temp = crate::tests::TempTree::new("failed-state-load");
+    let directory = temp.path();
     std::fs::write(
         directory.join("main.js"),
         r#"
@@ -1586,7 +1582,7 @@ export default class Never {}
                 crate::scope::ScopePhase::Event,
                 None,
             );
-            runtime.load_app(&directory, "main.js")
+            runtime.load_app(directory, "main.js")
         })
         .expect_err("application load must fail");
     assert!(
@@ -1596,7 +1592,6 @@ export default class Never {}
         "{error:#}"
     );
     assert_eq!(runtime.retained_component_state_count(), 0);
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[gpui::test]
@@ -1620,12 +1615,8 @@ fn successful_application_reload_purges_old_state_and_keeps_new_generation(
         ))
         .unwrap();
     let runtime = ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "gpui-shell-successful-state-reload-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let temp = crate::tests::TempTree::new("successful-state-reload");
+    let directory = temp.path();
     let source = |version| {
         format!(
             r#"
@@ -1649,7 +1640,7 @@ export default class Reloaded {{
                 crate::scope::ScopePhase::Event,
                 None,
             );
-            runtime.load_app(&directory, "main.js")
+            runtime.load_app(directory, "main.js")
         })
         .unwrap();
     std::fs::write(directory.join("main.js"), source(22)).unwrap();
@@ -1662,7 +1653,7 @@ export default class Reloaded {{
                 crate::scope::ScopePhase::Event,
                 None,
             );
-            runtime.load_app(&directory, "main.js")
+            runtime.load_app(directory, "main.js")
         })
         .unwrap();
     let first = context
@@ -1682,7 +1673,6 @@ export default class Reloaded {{
     assert!(new.is_active());
     context.update(|_, cx| runtime.release_application_generation(&new, cx));
     assert_eq!(runtime.retained_component_state_count(), 0);
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[gpui::test]
@@ -2116,11 +2106,8 @@ fn isolated_runtimes_write_their_own_component_declarations() {
         ShellRuntime::new_isolated_with_components(registry.freeze().unwrap()).unwrap()
     };
 
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("gpui-shell-component-types-{unique}"));
+    let temp = crate::tests::TempTree::new("component-types");
+    let root = temp.path();
     let first = root.join("first");
     let second = root.join("second");
     std::fs::create_dir_all(&first).unwrap();
@@ -2140,7 +2127,6 @@ fn isolated_runtimes_write_their_own_component_declarations() {
     assert!(!second_types.contains("FirstBox"));
     assert_eq!(first_types, first_runtime.type_declarations());
     assert_eq!(second_types, second_runtime.type_declarations());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[gpui::test]
@@ -3449,13 +3435,10 @@ fn nested_view_tokens_reject_foreign_application_mount_update_and_release(cx: &m
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
-    let root = std::env::temp_dir().join(format!(
-        "gpui-shell-nested-token-provenance-{}",
-        std::process::id()
-    ));
+    let temp = crate::tests::TempTree::new("nested-token-provenance");
+    let root = temp.path();
     let victim_dir = root.join("victim");
     let attacker_dir = root.join("attacker");
-    let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&victim_dir).expect("victim directory");
     std::fs::create_dir_all(&attacker_dir).expect("attacker directory");
     std::fs::write(
@@ -3542,7 +3525,6 @@ export default class Attacker extends View {
     assert!(attacker_tree.contains("update-refused"), "{attacker_tree}");
     assert!(attacker_tree.contains("release-refused"), "{attacker_tree}");
     assert!(attacker_tree.contains("mount-refused"), "{attacker_tree}");
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// The public release method is the complete subtree teardown boundary: typed
@@ -5988,8 +5970,8 @@ fn a_reload_picks_up_a_change_in_an_imported_module(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    let directory = std::env::temp_dir().join(format!("gpui-shell-reload-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("temp directory");
+    let temp = crate::tests::TempTree::new("reload");
+    let directory = temp.path();
 
     std::fs::write(
         directory.join("main.js"),
@@ -6016,7 +5998,7 @@ export default class Reloading extends View {
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
 
     let render = |context: &mut VisualTestContext| {
-        let view_type = runtime.load_app(&directory, "main.js").expect("load");
+        let view_type = runtime.load_app(directory, "main.js").expect("load");
         let object = context
             .update(|window, cx| runtime.instantiate(&view_type, window, cx))
             .expect("instantiate");
@@ -6040,24 +6022,20 @@ export default class Reloading extends View {
         reloaded.contains("after"),
         "the imported module was served from the cache:\n{reloaded}"
     );
-
-    std::fs::remove_dir_all(&directory).ok();
 }
 
 #[gpui::test]
 fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-module-limit-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("module-limit");
+    let directory = temp.path();
 
     let entry = directory.join("main.js");
     let file = std::fs::File::create(&entry).expect("entry module");
     file.set_len(8 * 1024 * 1024 + 1).expect("sparse entry");
     let error = runtime
-        .load_app(&directory, "main.js")
+        .load_app(directory, "main.js")
         .expect_err("oversized entry module must fail");
     assert!(error.to_string().contains("module") && error.to_string().contains("limit"));
 
@@ -6068,10 +6046,9 @@ fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
         .set_len(8 * 1024 * 1024 + 1)
         .expect("sparse import");
     let error = runtime
-        .load_app(&directory, "main.js")
+        .load_app(directory, "main.js")
         .expect_err("oversized imported module must fail");
     assert!(error.to_string().contains("module") && error.to_string().contains("limit"));
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 /// An embedded runtime reloads on a save, with no host doing anything but
@@ -6088,9 +6065,8 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    let directory = std::env::temp_dir().join(format!("gpui-shell-watch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a temporary application");
+    let temp = crate::tests::TempTree::new("watch");
+    let directory = temp.path();
     let source = |caption: &str| {
         format!(
             "import {{ div, View }} from \"gpui-kit\";\n\
@@ -6102,7 +6078,7 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     };
     std::fs::write(directory.join("main.js"), source("before")).expect("writing main.js");
 
-    let view_type = runtime.load_app(&directory, "main.js").expect("load");
+    let view_type = runtime.load_app(directory, "main.js").expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
 
@@ -6112,8 +6088,9 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
         // Exercise the watcher itself in both debug and release test builds.
-        let watch = crate::watch::Watcher::start(&view, directory.clone(), "main.js", window, cx)
-            .expect("watch");
+        let watch =
+            crate::watch::Watcher::start(&view, directory.to_owned(), "main.js", window, cx)
+                .expect("watch");
         watch.forget();
         view
     });
@@ -6159,8 +6136,6 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
         "a saved change should have reached the view without anyone asking: {}",
         description(&mut context)
     );
-
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 /// Replacement init runs before the root swaps its object, so nested creation
@@ -6173,10 +6148,8 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-nested-reload-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("nested-reload");
+    let directory = temp.path();
     let source = |caption: &str, probe_stale_token: bool| {
         let probe = if probe_stale_token {
             "this.probe = []; try { globalThis.__view_set_props(0, {}); } catch (_) { this.probe.push('update-refused'); } try { globalThis.__view_release(0); } catch (_) { this.probe.push('release-refused'); }"
@@ -6195,7 +6168,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     };
     std::fs::write(directory.join("main.js"), source("old child", false)).expect("initial source");
 
-    let view_type = runtime.load_app(&directory, "main.js").expect("load");
+    let view_type = runtime.load_app(directory, "main.js").expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let parent = context
@@ -6221,7 +6194,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     std::fs::write(directory.join("main.js"), source("replacement child", true))
         .expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&parent, &directory, "main.js", window, cx))
+        .update(|window, cx| crate::watch::reload(&parent, directory, "main.js", window, cx))
         .expect("reload");
 
     assert!(
@@ -6259,17 +6232,14 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     assert!(parent_tree.contains("update-refused"), "{parent_tree}");
     assert!(parent_tree.contains("release-refused"), "{parent_tree}");
     assert!(parent_tree.contains("mount-refused"), "{parent_tree}");
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[gpui::test]
 fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-reload-tasks-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("reload-tasks");
+    let directory = temp.path();
 
     let source = |caption: &str| {
         format!(
@@ -6295,7 +6265,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
             None,
             policy.clone(),
         );
-        let view_type = runtime.load_app(&directory, "main.js").expect("load");
+        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
             .instantiate_view_with_policy(&view_type, policy, window, cx)
             .expect("instantiate")
@@ -6304,7 +6274,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
 
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
+        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
         .expect("successful reload");
     assert_eq!(
         crate::engine::quickjs::task_count(),
@@ -6320,7 +6290,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("failing source");
     context
-        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
+        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
         .expect_err("the replacement must fail");
     assert_eq!(
         crate::engine::quickjs::task_count(),
@@ -6338,15 +6308,13 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("initialization-failing source");
     context
-        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
+        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
         .expect_err("initialization failure must roll back the candidate generation");
     assert_eq!(
         crate::engine::quickjs::task_count(),
         baseline + 1,
         "work created by a candidate init must be rolled back without touching the live app"
     );
-
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[gpui::test]
@@ -6362,10 +6330,8 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     }))
     .expect("`audit` is not a reserved name");
 
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-reload-policy-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("reload-policy");
+    let directory = temp.path();
     let source = |caption: &str| {
         format!(
             "import {{ div, View }} from \"gpui-kit\";\n\
@@ -6378,12 +6344,12 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     };
     std::fs::write(directory.join("main.js"), source("first")).expect("initial source");
 
-    crate::set_capabilities(Capabilities::new().read_roots([directory.clone()]));
+    crate::set_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context.update(|window, cx| {
-        let view_type = runtime.load_app(&directory, "main.js").expect("load");
+        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
             .instantiate_view(&view_type, window, cx)
             .expect("instantiate")
@@ -6393,7 +6359,7 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     observed.set(false);
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
+        .update(|window, cx| crate::watch::reload(&view, directory, "main.js", window, cx))
         .expect("reload");
     assert!(
         observed.get(),
@@ -6401,17 +6367,16 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     );
 
     crate::clear_exported_modules();
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 #[gpui::test]
 fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
-    let base = std::env::temp_dir().join(format!("gpui-shell-multi-root-{}", std::process::id()));
+    let temp = crate::tests::TempTree::new("multi-root");
+    let base = temp.path();
     let first = base.join("first");
     let second = base.join("second");
-    let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&first).expect("first application");
     std::fs::create_dir_all(&second).expect("second application");
     std::fs::write(
@@ -6473,8 +6438,6 @@ fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut Tes
         tree.contains("first feature"),
         "the first application's lazy import used the wrong root: {tree}"
     );
-
-    let _ = std::fs::remove_dir_all(base);
 }
 
 /// An unknown bare specifier says which built-ins this runtime has.
@@ -6488,10 +6451,8 @@ fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext)
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-unknown-module-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("unknown-module");
+    let directory = temp.path();
     std::fs::write(
         directory.join("main.js"),
         "import { View } from \"gpui-kit\";\n\
@@ -6501,7 +6462,7 @@ fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext)
     .expect("main.js");
 
     let error = runtime
-        .load_app(&directory, "main.js")
+        .load_app(directory, "main.js")
         .expect_err("an unknown built-in must be refused");
     let message = error.to_string();
     for expected in [
@@ -6515,8 +6476,6 @@ fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext)
             "the refusal must name {expected}: {message}"
         );
     }
-
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 /// `.child()` names the mistake it was given.
@@ -6575,10 +6534,8 @@ fn work_starts_from_init_where_the_context_is(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    let directory =
-        std::env::temp_dir().join(format!("gpui-shell-top-level-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("application directory");
+    let temp = crate::tests::TempTree::new("top-level");
+    let directory = temp.path();
     std::fs::write(
         directory.join("main.js"),
         r#"
@@ -6609,7 +6566,7 @@ export default class Panel extends View {
             None,
             policy.clone(),
         );
-        let view_type = runtime.load_app(&directory, "main.js").expect("load");
+        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
             .instantiate_view_with_policy(&view_type, policy, window, cx)
             .expect("instantiate")
@@ -6620,8 +6577,6 @@ export default class Panel extends View {
         before + 1,
         "work started from init must reach the scheduler"
     );
-
-    let _ = std::fs::remove_dir_all(directory);
 }
 
 /// The claim the async `cx` exists to make: the context a task body was handed
@@ -7036,9 +6991,8 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
-    let directory = std::env::temp_dir().join(format!("gpui-shell-release-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).expect("a temporary application");
+    let temp = crate::tests::TempTree::new("release");
+    let directory = temp.path();
     std::fs::write(
         directory.join("main.js"),
         "import { View } from \"gpui-kit\";\n\
@@ -7047,7 +7001,7 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
     )
     .expect("writing main.js");
 
-    let view_type = runtime.load_app(&directory, "main.js").expect("load");
+    let view_type = runtime.load_app(directory, "main.js").expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
 
@@ -7056,8 +7010,9 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        let watch = crate::watch::Watcher::start(&view, directory.clone(), "main.js", window, cx)
-            .expect("watch");
+        let watch =
+            crate::watch::Watcher::start(&view, directory.to_owned(), "main.js", window, cx)
+                .expect("watch");
         watch.forget();
         view.downgrade()
     });
@@ -7072,8 +7027,6 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
         weak.upgrade().is_none(),
         "the watcher is still holding the view it was watching for"
     );
-
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 /// Two runtimes coexist on one thread, each under its own authority.
@@ -11254,12 +11207,8 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
 
     cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let directory = std::env::temp_dir().join(format!(
-        "gpui-shell-app-effect-retire-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(&directory).unwrap();
+    let temp = crate::tests::TempTree::new("app-effect-retire");
+    let directory = temp.path();
     std::fs::write(
         directory.join("main.js"),
         "export default class Effectful { render() { return \"effect\"; } }\n",
@@ -11277,7 +11226,7 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
                 crate::scope::ScopePhase::Event,
                 None,
             );
-            runtime.load_app(&directory, "main.js")
+            runtime.load_app(directory, "main.js")
         })
         .unwrap();
     let object = context
@@ -11325,7 +11274,6 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
         1,
         "retiring the generation must run the cleanup, not wait for the view"
     );
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 // ---------------------------------------------------------------------------

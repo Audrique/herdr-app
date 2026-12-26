@@ -685,8 +685,9 @@ mod tests {
     fn filesystem_access_does_not_grant_process_exit() {
         let _policy = policy();
         let (_runtime, context) = sandboxed();
+        let tree = crate::tests::TempTree::new("policy-fs");
         crate::capability::install(
-            crate::capability::Capabilities::new().read_roots([std::env::temp_dir()]),
+            crate::capability::Capabilities::new().read_roots([tree.path().to_owned()]),
         );
         crate::runtime::clear_exit_handler();
 

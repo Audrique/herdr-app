@@ -526,29 +526,14 @@ fn normalize(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    /// A real directory, because a grant is now an open handle rather than a
-    /// string: there is nothing to hold onto a path that does not exist.
-    struct Root(PathBuf);
+    use crate::tests::TempTree;
 
-    impl Root {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("gpui-shell-grant-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("a root");
-            Self(path.canonicalize().expect("a canonical root"))
-        }
-
+    impl TempTree {
         fn granted(&self) -> Capabilities {
+            let path = self.path().canonicalize().unwrap();
             Capabilities::new()
-                .read_roots([self.0.clone()])
-                .write_roots([self.0.clone()])
-        }
-    }
-
-    impl Drop for Root {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+                .read_roots([path.clone()])
+                .write_roots([path])
         }
     }
 
@@ -578,7 +563,7 @@ mod tests {
 
     #[test]
     fn traversal_out_of_a_root_is_rejected() {
-        let root = Root::new("traversal");
+        let root = TempTree::new("traversal");
         let error = root
             .granted()
             .open(Path::new("../../etc/passwd"), Access::Read)
@@ -588,7 +573,7 @@ mod tests {
 
     #[test]
     fn a_relative_path_resolves_inside_its_root() {
-        let root = Root::new("relative");
+        let root = TempTree::new("relative");
         let grant = root
             .granted()
             .open(Path::new("items.json"), Access::Write)
@@ -598,10 +583,15 @@ mod tests {
 
     #[test]
     fn an_absolute_path_inside_a_root_becomes_relative_to_it() {
-        let root = Root::new("absolute");
+        let root = TempTree::new("absolute");
+        let absolute = root
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("nested/items.json");
         let grant = root
             .granted()
-            .open(&root.0.join("nested/items.json"), Access::Write)
+            .open(&absolute, Access::Write)
             .expect("a path inside the root");
         assert_eq!(grant.path(), Path::new("nested/items.json"));
     }
@@ -610,8 +600,8 @@ mod tests {
     /// a write grant is the host saying that directory is the application's.
     #[test]
     fn a_write_grant_materializes_a_root_that_is_not_there_yet() {
-        let root = Root::new("missing");
-        let inner = root.0.join("not-yet");
+        let root = TempTree::new("missing");
+        let inner = root.path().join("not-yet");
         let capabilities = Capabilities::new().write_roots([inner.clone()]);
 
         let grant = capabilities
@@ -621,7 +611,7 @@ mod tests {
         assert!(inner.is_dir());
 
         // A read grant has nothing to offer a directory that is not there.
-        let reading = Capabilities::new().read_roots([root.0.join("still-not-there")]);
+        let reading = Capabilities::new().read_roots([root.path().join("still-not-there")]);
         assert!(reading.open(Path::new("x"), Access::Read).is_err());
     }
 
@@ -642,37 +632,24 @@ mod tests {
     }
 }
 
-/// Unix-only, and the tests say why rather than the module: creating a symlink
-/// on Windows needs Developer Mode or an elevated process, which CI has neither
-/// of. A test that quietly does nothing when the link cannot be made would pass
-/// while testing nothing, which is worse than not running.
+// These fixtures need unprivileged symlinks.
 #[cfg(all(test, unix))]
 mod symlink_tests {
     use super::*;
+    use crate::tests::TempTree;
 
-    /// A grant is a promise about a *directory*, and a symlink is the oldest
-    /// way to make a path that is lexically inside one point somewhere else.
-    /// These use real files, because the whole question is what the filesystem
-    /// does rather than what the string looks like.
-    struct Sandbox {
-        root: PathBuf,
-    }
+    struct Sandbox(TempTree);
 
     impl Sandbox {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir()
-                .join(format!("gpui-shell-escape-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            std::fs::create_dir_all(root.join("inside")).expect("a sandbox");
-            std::fs::write(root.join("inside/ours.txt"), "ours").expect("a file");
-            Self {
-                root: root.canonicalize().expect("a canonical sandbox"),
-            }
+            let root = TempTree::new(name);
+            root.write("inside/ours.txt", "ours");
+            Self(root)
         }
 
         /// Somewhere outside the grant, standing in for `/etc`.
         fn outside(&self) -> PathBuf {
-            let outside = self.root.join("outside");
+            let outside = self.0.path().join("outside");
             std::fs::create_dir_all(&outside).expect("somewhere outside");
             std::fs::write(outside.join("secret.txt"), "secret").expect("a secret");
             outside
@@ -680,19 +657,13 @@ mod symlink_tests {
 
         fn granted(&self) -> Capabilities {
             Capabilities::new()
-                .read_roots([self.root.join("inside")])
-                .write_roots([self.root.join("inside")])
+                .read_roots([self.0.path().join("inside")])
+                .write_roots([self.0.path().join("inside")])
         }
 
         fn link(&self, name: &str, target: &Path) {
-            std::os::unix::fs::symlink(target, self.root.join("inside").join(name))
+            std::os::unix::fs::symlink(target, self.0.path().join("inside").join(name))
                 .expect("a symlink");
-        }
-    }
-
-    impl Drop for Sandbox {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 

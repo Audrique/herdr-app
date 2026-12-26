@@ -250,29 +250,26 @@ fn report_missing(requested: &str, resolved: &std::path::Path) {
 mod tests {
     use super::*;
 
-    fn sandbox(name: &str) -> PathBuf {
-        let base =
-            std::env::temp_dir().join(format!("gpui-shell-assets-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(base.join("app")).expect("an application");
+    fn sandbox(name: &str) -> crate::tests::TempTree {
+        let base = crate::tests::TempTree::new(name);
+        std::fs::create_dir(base.path().join("app")).unwrap();
         base
     }
 
     #[test]
     fn traversal_is_refused() {
         let base = sandbox("traversal");
-        let assets = AppAssets::new(base.join("app"));
+        let assets = AppAssets::new(base.path().join("app"));
 
         assert!(assets.resolve("../secret.svg").is_none());
         let (_, path) = assets.resolve("icons/check.svg").expect("a path inside");
         assert_eq!(path, PathBuf::from("icons/check.svg"));
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn a_missing_asset_is_not_an_error() {
-        let assets = AppAssets::new(std::env::temp_dir());
+        let base = sandbox("missing");
+        let assets = AppAssets::new(base.path().join("app"));
         assert!(assets.load("definitely-not-here.svg").unwrap().is_none());
     }
 
@@ -297,15 +294,14 @@ mod tests {
     #[test]
     fn an_oversized_asset_is_refused_before_it_is_buffered() {
         let base = sandbox("oversized");
-        let path = base.join("app/huge.svg");
+        let path = base.path().join("app/huge.svg");
         let file = std::fs::File::create(&path).expect("asset");
         file.set_len(MAX_ASSET_BYTES + 1).expect("sparse asset");
 
-        let error = AppAssets::new(base.join("app"))
+        let error = AppAssets::new(base.path().join("app"))
             .load("huge.svg")
             .expect_err("oversized asset must fail");
         assert!(error.to_string().contains("asset") && error.to_string().contains("limit"));
-        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
@@ -323,8 +319,8 @@ mod tests {
     #[cfg(unix)]
     fn an_asset_behind_a_symlink_is_refused() {
         let base = sandbox("symlink");
-        let root = base.join("app");
-        let outside = base.join("outside");
+        let root = base.path().join("app");
+        let outside = base.path().join("outside");
         std::fs::create_dir_all(&outside).expect("somewhere outside");
         std::fs::write(outside.join("secret.svg"), b"secret").expect("a secret");
         std::fs::write(root.join("real.svg"), b"real").expect("an asset");
@@ -345,19 +341,17 @@ mod tests {
             b"real"
         );
         assert!(assets.resolve("../outside/secret.svg").is_none());
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     #[cfg(unix)]
     fn following_links_serves_a_linked_folder_but_not_traversal() {
         let base = sandbox("following");
-        let root = base.join("app");
-        let outside = base.join("dotfiles");
+        let root = base.path().join("app");
+        let outside = base.path().join("dotfiles");
         std::fs::create_dir_all(&outside).expect("somewhere outside");
         std::fs::write(outside.join("check.svg"), b"check").expect("an icon");
-        std::fs::write(base.join("secret.svg"), b"secret").expect("a secret");
+        std::fs::write(base.path().join("secret.svg"), b"secret").expect("a secret");
         std::os::unix::fs::symlink(&outside, root.join("icons")).expect("a linked folder");
         std::os::unix::fs::symlink(outside.join("check.svg"), root.join("one.svg"))
             .expect("a linked file");
@@ -381,21 +375,17 @@ mod tests {
             assets.load("../secret.svg").is_err(),
             "`..` still leaves the directory"
         );
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     #[cfg(windows)]
     fn following_links_still_refuses_a_drive_path() {
         let base = sandbox("following-drive");
-        let assets = AppAssets::new(base.join("app")).following_links();
+        let assets = AppAssets::new(base.path().join("app")).following_links();
 
         assert!(
             assets.load(r"\\?\C:\Windows\win.ini").is_err(),
             "a drive path leaves the directory"
         );
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -8795,13 +8795,8 @@ export default class BrokenChild extends View {
     #[gpui::test]
     fn nested_view_retains_the_real_loaded_application_lease(cx: &mut TestAppContext) {
         let runtime = ShellRuntime::new_isolated().expect("runtime");
-        let root = std::env::temp_dir().join(format!(
-            "gpui-shell-nested-view-lease-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("application directory");
+        let temp = crate::tests::TempTree::new("nested-view-lease");
+        let root = temp.path();
         std::fs::write(
             root.join("main.js"),
             r#"
@@ -8812,7 +8807,7 @@ export default class Child extends View {
 "#,
         )
         .expect("application source");
-        let view_type = runtime.load_app(&root, "main.js").expect("loaded app");
+        let view_type = runtime.load_app(root, "main.js").expect("loaded app");
         let application = view_type
             .application
             .clone()
@@ -8860,7 +8855,6 @@ export default class Child extends View {
             1,
             "the code cache retains the resolver, not the retired incarnation"
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[gpui::test]

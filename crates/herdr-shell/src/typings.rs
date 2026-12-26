@@ -5088,13 +5088,11 @@ mod tests {
     /// read-only is not an error nobody can act on.
     #[test]
     fn refresh_writes_once_and_then_says_nothing() {
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-refresh-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).expect("a temporary directory");
+        let temp = crate::tests::TempTree::new("refresh");
+        let directory = temp.path();
 
         let written =
-            refresh_with_components(&directory, &crate::FrozenComponentRegistry::default())
+            refresh_with_components(directory, &crate::FrozenComponentRegistry::default())
                 .expect("the first refresh");
         assert_eq!(
             written.as_deref(),
@@ -5106,7 +5104,7 @@ mod tests {
         );
 
         assert_eq!(
-            refresh_with_components(&directory, &crate::FrozenComponentRegistry::default())
+            refresh_with_components(directory, &crate::FrozenComponentRegistry::default())
                 .expect("the second refresh"),
             None,
             "an up-to-date file must not be rewritten"
@@ -5116,18 +5114,16 @@ mod tests {
         std::fs::write(directory.join(FILE_NAME), "// from an older runtime\n")
             .expect("overwriting");
         assert!(
-            refresh_with_components(&directory, &crate::FrozenComponentRegistry::default())
+            refresh_with_components(directory, &crate::FrozenComponentRegistry::default())
                 .expect("the third refresh")
                 .is_some()
         );
-
-        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
     fn write_application_creates_the_file_beside_an_application() {
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-typings-{}", std::process::id()));
+        let temp = crate::tests::TempTree::new("typings");
+        let directory = temp.path().join("missing");
         let written = write_application_with_components(
             &directory,
             &crate::FrozenComponentRegistry::default(),
@@ -5141,22 +5137,15 @@ mod tests {
         );
         assert_eq!(path.file_name().unwrap(), FILE_NAME);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), base_declarations());
-
-        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
     fn an_existing_editor_configuration_is_never_replaced() {
-        let directory = std::env::temp_dir().join(format!(
-            "gpui-shell-typings-config-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).expect("application root");
+        let temp = crate::tests::TempTree::new("typings-config");
+        let directory = temp.path();
         std::fs::write(directory.join(TYPESCRIPT_CONFIG_FILE_NAME), "{}").expect("a tsconfig");
 
-        write_application_with_components(&directory, &crate::FrozenComponentRegistry::default())
+        write_application_with_components(directory, &crate::FrozenComponentRegistry::default())
             .expect("declarations are writable");
 
         assert!(!directory.join(CONFIG_FILE_NAME).exists());
@@ -5164,8 +5153,6 @@ mod tests {
             std::fs::read_to_string(directory.join(TYPESCRIPT_CONFIG_FILE_NAME)).unwrap(),
             "{}"
         );
-
-        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[cfg(unix)]
@@ -5173,11 +5160,9 @@ mod tests {
     fn write_application_does_not_follow_directory_symlinks_outside_the_root() {
         use std::os::unix::fs::symlink;
 
-        let unique = format!("{}", std::process::id());
-        let root = std::env::temp_dir().join(format!("gpui-shell-typings-root-{unique}"));
-        let outside = std::env::temp_dir().join(format!("gpui-shell-typings-outside-{unique}"));
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
+        let temp = crate::tests::TempTree::new("directory-link");
+        let root = temp.path().join("app");
+        let outside = temp.path().join("outside");
         std::fs::create_dir_all(&root).expect("application root");
         std::fs::create_dir_all(&outside).expect("outside directory");
         std::fs::write(
@@ -5195,9 +5180,6 @@ mod tests {
             !outside.join(FILE_NAME).exists(),
             "the declaration writer must stay inside the application root"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[cfg(unix)]
@@ -5205,12 +5187,9 @@ mod tests {
     fn refresh_does_not_follow_a_declaration_file_symlink() {
         use std::os::unix::fs::symlink;
 
-        let unique = format!("{}", std::process::id());
-        let root = std::env::temp_dir().join(format!("gpui-shell-typings-link-root-{unique}"));
-        let outside =
-            std::env::temp_dir().join(format!("gpui-shell-typings-link-target-{unique}.txt"));
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_file(&outside);
+        let temp = crate::tests::TempTree::new("file-link");
+        let root = temp.path().join("app");
+        let outside = temp.path().join("outside.txt");
         std::fs::create_dir_all(&root).expect("application root");
         std::fs::write(&outside, "do not replace").expect("outside target");
         symlink(&outside, root.join(FILE_NAME)).expect("declaration symlink");
@@ -5222,8 +5201,5 @@ mod tests {
             std::fs::read_to_string(&outside).expect("outside target"),
             "do not replace"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_file(&outside);
     }
 }

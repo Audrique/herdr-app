@@ -156,35 +156,10 @@ fn tree(root: &Path, hash: &mut Sha256) {
 mod tests {
     use super::modules::{SOURCE_READ_FAILURE, transient_source_io};
     use super::*;
-    struct Tree {
-        path: std::path::PathBuf,
-        _directory: tempfile::TempDir,
-    }
-    impl Tree {
-        fn new() -> Self {
-            #[cfg(target_os = "linux")]
-            let scratch =
-                std::env::var_os("HERDR_TEST_TMPDIR").unwrap_or_else(|| "/var/tmp".into());
-            #[cfg(not(target_os = "linux"))]
-            let scratch = std::env::temp_dir();
-            let directory = tempfile::Builder::new()
-                .prefix("shell-code-cache-")
-                .tempdir_in(scratch)
-                .unwrap();
-            Self {
-                path: directory.path().to_path_buf(),
-                _directory: directory,
-            }
-        }
-        fn write(&self, name: &str, source: impl AsRef<[u8]>) {
-            let path = self.path.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, source).unwrap();
-        }
-    }
+    use crate::tests::TempTree;
 
-    fn value(runtime: &Rc<ShellRuntime>, tree: &Tree) -> String {
-        let class = runtime.load_app(&tree.path, "main.js").unwrap();
+    fn value(runtime: &Rc<ShellRuntime>, tree: &TempTree) -> String {
+        let class = runtime.load_app(tree.path(), "main.js").unwrap();
         runtime
             .with_js(|ctx| class.value.clone().restore(ctx)?.get("value"))
             .unwrap()
@@ -198,15 +173,15 @@ mod tests {
                 if watched {
                     runtime.set_source_revision_provider(|_| Some(0));
                 }
-                let tree = Tree::new();
+                let tree = TempTree::new("code-cache");
                 tree.write("main.js", format!("import {{value}} from './{directory}/part.js'; export default class {{ static value = value; }}"));
                 tree.write(
-                    &format!("{directory}/part.js"),
+                    format!("{directory}/part.js"),
                     "export const value = 'one';",
                 );
                 assert_eq!(value(&runtime, &tree), "one");
                 tree.write(
-                    &format!("{directory}/part.js"),
+                    format!("{directory}/part.js"),
                     "export const value = 'second';",
                 );
                 assert_eq!(value(&runtime, &tree), "second");
@@ -222,7 +197,7 @@ mod tests {
     #[test]
     fn hidden_state_and_editor_files_do_not_mint_code_revisions() {
         let runtime = ShellRuntime::new_isolated().unwrap();
-        let tree = Tree::new();
+        let tree = TempTree::new("code-cache");
         tree.write("main.js", "globalThis.loads = (globalThis.loads || 0) + 1; export default class { static value = String(globalThis.loads); }");
         for i in 0..20 {
             tree.write(".state", i.to_string());
@@ -239,7 +214,7 @@ mod tests {
         let revision = Rc::new(Cell::new(0));
         let provider = revision.clone();
         runtime.set_source_revision_provider(move |_| Some(provider.get()));
-        let tree = Tree::new();
+        let tree = TempTree::new("code-cache");
         tree.write("main.js", "globalThis.loads = (globalThis.loads || 0) + 1; export default class { static value = String(globalThis.loads); }");
         assert_eq!(value(&runtime, &tree), "1");
         tree.write("asset.bin", "changed but no watcher event yet");
@@ -253,7 +228,7 @@ mod tests {
     fn interrupted_and_out_of_memory_evaluations_can_retry_unchanged_source() {
         for oom in [false, true] {
             let runtime = ShellRuntime::new_isolated().unwrap();
-            let tree = Tree::new();
+            let tree = TempTree::new("code-cache");
             tree.write(
                 "main.js",
                 "for(let i=0;i<100000;i++) {} export default class { static value = 'ok'; }",
@@ -265,7 +240,7 @@ mod tests {
                     .js_runtime
                     .set_interrupt_handler(Some(Box::new(|| true)));
             }
-            assert!(runtime.load_app(&tree.path, "main.js").is_err());
+            assert!(runtime.load_app(tree.path(), "main.js").is_err());
             assert!(
                 runtime.code_cache.borrow().is_empty(),
                 "transient failure must not be cached"
@@ -284,20 +259,20 @@ mod tests {
     fn deterministic_source_errors_are_cached_and_edits_recover() {
         for oversized in [false, true] {
             let runtime = ShellRuntime::new_isolated().unwrap();
-            let tree = Tree::new();
+            let tree = TempTree::new("code-cache");
             tree.write(
                 "main.js",
                 "import './part.js'; export default class { static value = 'ok'; }",
             );
             tree.write("part.js", [0xff, 0xfe]);
             if oversized {
-                std::fs::File::create(tree.path.join("part.js"))
+                std::fs::File::create(tree.path().join("part.js"))
                     .unwrap()
                     .set_len(MAX_MODULE_BYTES + 1)
                     .unwrap();
             }
             for _ in 0..20 {
-                assert!(runtime.load_app(&tree.path, "main.js").is_err());
+                assert!(runtime.load_app(tree.path(), "main.js").is_err());
             }
             assert_eq!(runtime.app_modules.generation(), 1);
             tree.write("part.js", "// repaired");
@@ -310,16 +285,16 @@ mod tests {
     fn denied_source_is_cached_and_permission_changes_invalidate() {
         use std::os::unix::fs::PermissionsExt;
         let runtime = ShellRuntime::new_isolated().unwrap();
-        let tree = Tree::new();
+        let tree = TempTree::new("code-cache");
         tree.write(
             "main.js",
             "import './part.js'; export default class { static value = 'ok'; }",
         );
         tree.write("part.js", "// valid source");
-        let path = tree.path.join("part.js");
+        let path = tree.path().join("part.js");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         for _ in 0..20 {
-            assert!(runtime.load_app(&tree.path, "main.js").is_err());
+            assert!(runtime.load_app(tree.path(), "main.js").is_err());
         }
         assert_eq!(runtime.app_modules.generation(), 1);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -370,20 +345,20 @@ mod tests {
         for error in errors {
             let runtime = ShellRuntime::new_isolated().unwrap();
             runtime.set_source_revision_provider(|_| Some(0));
-            let tree = Tree::new();
+            let tree = TempTree::new("code-cache");
             tree.write(
                 "main.js",
                 "import './part.js'; export default class { static value = 'ok'; }",
             );
             tree.write("part.js", "// unchanged dependency");
             let sources = SourceFiles::default();
-            sources.record(&tree.path.join("main.js"));
-            sources.record(&tree.path.join("part.js"));
+            sources.record(&tree.path().join("main.js"));
+            sources.record(&tree.path().join("part.js"));
             SOURCE_READ_FAILURE.with(|failure| {
                 *failure.borrow_mut() =
-                    Some((tree.path.join("part.js").canonicalize().unwrap(), error));
+                    Some((tree.path().join("part.js").canonicalize().unwrap(), error));
             });
-            assert!(runtime.load_app(&tree.path, "main.js").is_err());
+            assert!(runtime.load_app(tree.path(), "main.js").is_err());
             assert!(SOURCE_READ_FAILURE.with(|failure| failure.borrow().is_none()));
             assert!(
                 runtime.code_cache.borrow().is_empty(),
@@ -408,10 +383,10 @@ mod tests {
             "function recurse() { recurse(); } recurse(); export default class {}",
         ] {
             let runtime = ShellRuntime::new_isolated().unwrap();
-            let tree = Tree::new();
+            let tree = TempTree::new("code-cache");
             tree.write("main.js", source);
             for _ in 0..20 {
-                assert!(runtime.load_app(&tree.path, "main.js").is_err());
+                assert!(runtime.load_app(tree.path(), "main.js").is_err());
             }
             assert_eq!(runtime.app_modules.generation(), 1, "{source}");
         }

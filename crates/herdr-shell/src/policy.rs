@@ -370,7 +370,8 @@ mod tests {
     /// and race each other through the same temporary file.
     #[test]
     fn a_copy_of_a_policy_shares_its_store() {
-        let path = std::env::temp_dir().join("gpui-shell-policy-test.json");
+        let temp = crate::tests::TempTree::new("policy");
+        let path = temp.path().join("store.json");
         set_default(Policy::new().with_storage_path(path));
         let held = default();
 

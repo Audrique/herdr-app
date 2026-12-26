@@ -4,26 +4,15 @@
 //! on every save. Work started by a copy belongs to that copy, and work started
 //! by a replaced build ends with it.
 
+use super::TempTree;
 use crate::{HostModule, HostValue, ScriptView, ShellRuntime};
 use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
-use std::{cell::Cell, ops::Deref as _, path::PathBuf, rc::Rc, time::Duration};
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::Empty
-    }
-}
+use std::{cell::Cell, ops::Deref as _, rc::Rc, time::Duration};
 
 struct App {
     runtime: Rc<ShellRuntime>,
     context: VisualTestContext,
-    directory: PathBuf,
+    directory: TempTree,
     revision: Rc<Cell<u64>>,
 }
 
@@ -35,12 +24,9 @@ impl App {
         let provider = revision.clone();
         runtime.set_source_revision_provider(move |_| Some(provider.get()));
         cx.update(|cx| runtime.set_global(cx));
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        std::fs::create_dir_all(&directory).expect("application directory");
-        std::fs::write(directory.join("main.js"), source).expect("source");
-        let window = cx.add_window(|_, _| Empty);
+        let directory = TempTree::new(name);
+        directory.write("main.js", source);
+        let window = cx.add_window(|_, _| gpui::Empty);
         let context = VisualTestContext::from_window(*window.deref(), cx);
         Self {
             runtime,
@@ -52,11 +38,13 @@ impl App {
 
     /// Copies of one loaded application, like one mod shown in several blocks.
     fn copies(&mut self, count: usize) -> Vec<Entity<ScriptView>> {
-        let (runtime, directory) = (self.runtime.clone(), self.directory.clone());
+        let runtime = &self.runtime;
         self.context.update(|window, cx| {
             (0..count)
                 .map(|_| {
-                    let view_type = runtime.load_app(&directory, "main.js").expect("load");
+                    let view_type = runtime
+                        .load_app(self.directory.path(), "main.js")
+                        .expect("load");
                     runtime
                         .instantiate_view(&view_type, window, cx)
                         .expect("instantiate")
@@ -66,10 +54,11 @@ impl App {
     }
 
     fn save(&mut self, view: &Entity<ScriptView>, source: &str) -> anyhow::Result<()> {
-        std::fs::write(self.directory.join("main.js"), source).expect("source");
+        self.directory.write("main.js", source);
         self.revision.set(self.revision.get() + 1);
-        self.context
-            .update(|window, cx| crate::watch::reload(view, &self.directory, "main.js", window, cx))
+        self.context.update(|window, cx| {
+            crate::watch::reload(view, self.directory.path(), "main.js", window, cx)
+        })
     }
 
     fn settle(&mut self) {
@@ -96,12 +85,6 @@ impl App {
 
     fn dirty(&mut self, view: &Entity<ScriptView>) -> bool {
         view.read_with(&self.context, |view, _| view.is_dirty())
-    }
-}
-
-impl Drop for App {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.directory);
     }
 }
 
