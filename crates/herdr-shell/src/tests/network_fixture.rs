@@ -11,22 +11,29 @@ pub(super) fn probe(cx: &mut TestAppContext, source: &str) -> Probe {
         cx,
         source,
         Capabilities::new().network_hosts(["127.0.0.1".to_owned()]),
+        |_| {},
     )
 }
 
 pub(super) fn denied(cx: &mut TestAppContext, source: &str) -> String {
-    let (_runtime, view, mut context) = mount(cx, source, Capabilities::new());
+    let (_runtime, view, mut context) = mount(cx, source, Capabilities::new(), |_| {});
     context.run_until_parked();
     draw(&mut context, &view);
     snapshot(&mut context, &view)
 }
 
-fn mount(cx: &mut TestAppContext, source: &str, capabilities: Capabilities) -> Probe {
+pub(crate) fn mount(
+    cx: &mut TestAppContext,
+    source: &str,
+    capabilities: Capabilities,
+    setup: impl FnOnce(&ShellRuntime),
+) -> Probe {
     cx.update(crate::init);
     crate::set_capabilities(capabilities);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     runtime.use_direct_http_for_tests();
     cx.update(|cx| runtime.set_global(cx));
+    setup(&runtime);
     let view_type = runtime.load_source("network.js", source).expect("load");
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
@@ -53,7 +60,7 @@ pub(super) fn read_headers(stream: &mut TcpStream) -> (Vec<u8>, usize) {
     }
 }
 
-pub(super) fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
+pub(crate) fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     let view = view.clone();
     context.draw(
         gpui::Point::default(),
@@ -62,7 +69,7 @@ pub(super) fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     );
 }
 
-pub(super) fn snapshot(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
+pub(crate) fn snapshot(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
     context.update(|_, cx| {
         view.read(cx)
             .snapshot()

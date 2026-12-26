@@ -323,53 +323,6 @@ export default class Probe extends View {
 }
 "#;
 
-const WEBSOCKET_QUEUE_LIMIT_PROBE: &str = r#"
-import { div, View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { WebSocket } from "websocket";
-
-export default class Probe extends View {
-  init(_props, cx) {
-    this.state = "pending";
-    cx.spawn(async (cx) => {
-      const socket = await WebSocket.connect("__URL__");
-      const payload = "x".repeat(2 * 1024 * 1024);
-      const writes = [];
-      for (let index = 0; index < 16; index += 1) {
-        writes.push(socket.write(payload));
-      }
-      let close;
-      try {
-        close = socket.close();
-      } catch (error) {
-        this.state = `synchronous-close:${error.message}`;
-        cx.notify();
-        return;
-      }
-      const outcomes = await Promise.allSettled([...writes, close]);
-      const errors = outcomes
-        .filter((outcome) => outcome.status === "rejected")
-        .map((outcome) => outcome.reason.message);
-      let reaped = "reaped";
-      try {
-        for (let batch = 0; batch < 80; batch += 1) {
-          const rejected = [];
-          for (let index = 0; index < 16; index += 1) {
-            rejected.push(socket.write("after-close"));
-          }
-          await Promise.allSettled(rejected);
-        }
-      } catch (error) {
-        reaped = `leaked:${error.message}`;
-      }
-      this.state = `${errors.join("|")}|${reaped}`;
-      cx.notify();
-    });
-  }
-  render(cx) { return v_flex().child(this.state); }
-}
-"#;
-
 #[gpui::test]
 fn fetch_runs_off_thread_and_obeys_the_active_policy(cx: &mut TestAppContext) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("HTTP listener");
@@ -879,44 +832,6 @@ fn websocket_write_rejects_when_the_peer_stops_reading(cx: &mut TestAppContext) 
     assert!(
         rendered.contains("rejected:WebSocket write timed out"),
         "a stalled WebSocket write must reject before the server is released: {rendered}"
-    );
-}
-
-#[gpui::test]
-fn websocket_large_writes_reject_when_the_command_queue_is_full(cx: &mut TestAppContext) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
-    let address = listener.local_addr().expect("listener address");
-    let (accepted, accepted_receiver) = mpsc::channel();
-    let (release, release_receiver) = mpsc::channel();
-    let server = thread::spawn(move || {
-        let (stream, _) = listener.accept().expect("WebSocket connection");
-        let _socket = tungstenite::accept(stream).expect("WebSocket handshake");
-        accepted.send(()).expect("accepted signal");
-        let _ = release_receiver.recv_timeout(Duration::from_secs(2));
-    });
-
-    let source = WEBSOCKET_QUEUE_LIMIT_PROBE.replace("__URL__", &format!("ws://{address}/queue"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    accepted_receiver
-        .recv_timeout(Duration::from_millis(500))
-        .expect("WebSocket handshake completed");
-    for _ in 0..20 {
-        thread::sleep(Duration::from_millis(25));
-        context.executor().advance_clock(Duration::from_millis(25));
-        context.run_until_parked();
-    }
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
-
-    let _ = release.send(());
-    server.join().expect("WebSocket server");
-    assert!(
-        rendered.contains("WebSocket command queue is full")
-            && rendered.contains("reaped")
-            && !rendered.contains("synchronous-close:")
-            && !rendered.contains("leaked:"),
-        "large writes and close beyond the bounded queue must reject asynchronously without leaking tasks: {rendered}"
     );
 }
 

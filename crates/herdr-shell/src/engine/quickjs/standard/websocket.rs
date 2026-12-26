@@ -177,22 +177,19 @@ fn connect<'js>(ctx: Ctx<'js>, url: String, options: Opt<ConnectOptions>) -> Res
         stream
             .set_write_timeout(Some(handshake_timeout))
             .map_err(|error| format!("setting WebSocket handshake timeout failed: {error}"))?;
-        let (mut socket, _) =
-            tungstenite::client_tls_with_config(request, stream, Some(config), None).map_err(
-                |error| match error {
-                    HandshakeError::Interrupted(_) => "WebSocket handshake timed out".to_owned(),
-                    HandshakeError::Failure(tungstenite::Error::Io(error))
-                        if matches!(
-                            error.kind(),
-                            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                        ) =>
-                    {
-                        "WebSocket handshake timed out".to_owned()
-                    }
-                    other => format!("WebSocket handshake failed: {other}"),
-                },
-            )?;
-        set_timeouts(&mut socket)?;
+        let (socket, _) = tungstenite::client_tls_with_config(request, stream, Some(config), None)
+            .map_err(|error| match error {
+                HandshakeError::Interrupted(_) => "WebSocket handshake timed out".to_owned(),
+                HandshakeError::Failure(tungstenite::Error::Io(error))
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    "WebSocket handshake timed out".to_owned()
+                }
+                other => format!("WebSocket handshake failed: {other}"),
+            })?;
         Socket::new(socket)
     })
 }
@@ -288,15 +285,21 @@ fn set_timeouts(
 impl Socket {
     fn new(mut socket: WebSocket<MaybeTlsStream<TcpStream>>) -> std::result::Result<Self, String> {
         set_timeouts(&mut socket)?;
-        let (commands, receiver) = mpsc::sync_channel(COMMAND_QUEUE_LIMIT);
+        let (client, receiver) = Self::channel();
         thread::Builder::new()
             .name("gpui-websocket".to_owned())
             .spawn(move || run_actor(socket, receiver))
             .map_err(|error| format!("starting WebSocket actor failed: {error}"))?;
-        Ok(Self {
+        Ok(client)
+    }
+
+    fn channel() -> (Self, Receiver<Command>) {
+        let (commands, receiver) = mpsc::sync_channel(COMMAND_QUEUE_LIMIT);
+        let client = Self {
             commands,
             read_outstanding: Arc::new(AtomicBool::new(false)),
-        })
+        };
+        (client, receiver)
     }
 }
 
@@ -529,5 +532,80 @@ impl<'js> IntoJs<'js> for Socket {
             }),
         )?;
         Ok(socket.into_value())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::network_fixture::{draw, mount, snapshot};
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn websocket_large_writes_reject_when_the_command_queue_is_full(cx: &mut TestAppContext) {
+        // Hold the real command receiver until the script has filled it. A
+        // live socket can time out before QuickJS copies the last large frame.
+        let (socket, receiver) = Socket::channel();
+        let source = r#"
+import { View } from "gpui-kit";
+import { v_flex } from "gpui-base";
+
+export default class Probe extends View {
+  init(_props, cx) {
+    this.state = "pending";
+    cx.spawn(async (cx) => {
+      try {
+        const { socket, capacity } = globalThis;
+        const payload = "x".repeat(2 * 1024 * 1024);
+        const writes = Array.from({ length: capacity + 1 }, () => socket.write(payload));
+        const outcomes = await Promise.allSettled([...writes, socket.close()]);
+        const sent = outcomes.slice(0, capacity).every(op => op.status === "fulfilled");
+        const rejected = outcomes.slice(capacity).every(op =>
+          op.status === "rejected" && op.reason.message.includes("WebSocket command queue is full"));
+        if (!sent || !rejected) throw new Error("unexpected queue results");
+        for (let batch = 0; batch < 80; batch += 1) {
+          const pending = Array.from({ length: 16 }, () => socket.write("after-close"));
+          const closed = await Promise.allSettled(pending);
+          if (!closed.every(op => op.status === "rejected" &&
+            op.reason.message.includes("connection is closed"))) throw new Error("unexpected close results");
+        }
+        this.state = "overflow rejected and tasks reaped";
+      } catch (error) {
+        this.state = "failed: " + error.message;
+      }
+      cx.notify();
+    });
+  }
+  render() { return v_flex().child(this.state); }
+}
+"#;
+        let (_runtime, view, mut context) =
+            mount(cx, source, crate::Capabilities::new(), |runtime| {
+                runtime
+                    .with_js(|ctx| {
+                        ctx.globals().set("socket", socket)?;
+                        ctx.globals().set("capacity", COMMAND_QUEUE_LIMIT)
+                    })
+                    .unwrap();
+            });
+        context.run_until_parked();
+        let queued: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(queued.len(), COMMAND_QUEUE_LIMIT);
+        drop(receiver);
+        for command in queued {
+            let Command::Write(Message::Text(text), reply) = command else {
+                panic!("only the writes that fit should be enqueued")
+            };
+            assert_eq!(text.len(), 2 * 1024 * 1024);
+            reply.settle(Ok(()));
+        }
+        context.executor().advance_clock(Duration::from_millis(10));
+        context.run_until_parked();
+        draw(&mut context, &view);
+        let rendered = snapshot(&mut context, &view);
+        assert!(
+            rendered.contains("overflow rejected and tasks reaped"),
+            "{rendered}"
+        );
     }
 }
