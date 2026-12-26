@@ -21,9 +21,15 @@ import {
 import { AgentList, groupedBySpace } from "./agents.js";
 import { renderBar } from "./bar.js";
 import { VISUAL_ACCENT } from "./visual-lines.js";
-import { SidebarMenu, icon } from "./menus.js";
+import { SidebarMenu } from "./menus.js";
+import { icon } from "./popup-menu.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
+
+const openMachines = () =>
+  openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
+
+const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
 
 export default class SheetSide extends View {
   declare menu?: SidebarMenu;
@@ -43,7 +49,7 @@ export default class SheetSide extends View {
 
   init(_props: unknown, cx: AsyncContext) {
     const options = blockOptions();
-    if (typeof options.menu === "string" && options.menu) {
+    if (options.menu === "sort" || options.menu === "machines" || options.menu === "space") {
       this.menu = new SidebarMenu({ menu: options.menu, space: textOption("space") ?? "" }, cx);
       return;
     }
@@ -155,8 +161,6 @@ export default class SheetSide extends View {
   footer(t: Theme, narrow: boolean) {
     const machine = spaces().find((s) => s.active)?.machine ?? null;
     const label = machine ?? "This computer";
-    const openMachines = () =>
-      openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
     const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"));
     if (narrow) {
       return h_flex()
@@ -332,7 +336,7 @@ export default class SheetSide extends View {
       "sheet-agent-sort",
       grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by space" : "Priority"}`,
-      () => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }),
+      () => openOverlay({ mod: "sheet-side", kind: "popup", width: 200, height: 140, props: { menu: "sort" } }),
     );
     return v_flex()
       .size_full()
@@ -411,7 +415,6 @@ export default class SheetSide extends View {
     const { visual, resize, navigation: k } = state;
     const badge = resize ? "RESIZE" : visual ? "VISUAL LINE" : "WHISTLE";
     const color = resize ? (style?.resize ?? style?.whistle) : visual ? VISUAL_ACCENT : style?.whistle;
-    const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
     let actions: Array<string>;
     if (resize) {
       actions = [hint(k?.resizeSidebar, "resize"), hint(state.desktop?.entry, "done")];

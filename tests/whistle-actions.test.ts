@@ -1,3 +1,4 @@
+import { baseWorld, defaults } from "../scripts/whistle-fixture";
 import type { whistleKeybindings } from "herdr";
 import type Whistle from "../defaults/addons/nix-whistle/main";
 import { DEFAULTS, KEYS, USER } from "../defaults/addons/nix-whistle/config";
@@ -68,25 +69,11 @@ function takesInput(e: Effect) {
   return hasAction(e) || "typeKey" in e;
 }
 
-const read = (path: string) => readFileSync(new URL(`../defaults/${path}`, import.meta.url), "utf8");
 const reference = readFileSync(new URL("../docs/keybindings.json", import.meta.url), "utf8");
 
-const defaults = read("addons/nix-whistle/mappings.json");
 const agents = entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }));
-const mainLayout: LayoutNode = JSON.parse(read("layouts/main.json"));
 const world = {
-  sticky: true,
-  anchorFocused: false,
-  keys: null,
-  commands: null,
-  modMappings: {},
-  state: null,
-  subscribers: null,
-  inputMode: "whistle",
-  now: 1,
-  platform: "linux",
-  layout: mainLayout,
-  configFiles: { defaults, user: null },
+  ...baseWorld,
   shared: { [agents]: { v: 3 }, [entryKey("utilities")]: { v: 3 } },
   focused: { shown: null, space: "s", tab: "t", pane: "p", terminal: "t1" },
   paneNavigation: { pane: "p" },

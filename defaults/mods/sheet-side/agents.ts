@@ -1,12 +1,15 @@
-import type { Caption } from "./agent-labels.js";
+import { AgentPins } from "./agent-pins.js";
+import { AgentHistory, helperChoices, setHelperFold } from "./agent-history.js";
+import { agentGroups, urgency } from "./agent-model.js";
+import type { Agent, Child, Group } from "./agent-model.js";
+import { programIcon } from "./program-icon.js";
 import { agentLabels } from "./agent-labels.js";
-import { liveFamilies } from "./terminal-tree.js";
 import type { Context, Element } from "gpui-kit";
 import type { Theme, Click, Terminal } from "../../frontend.js";
-import type { Status, AgentInfo, Program } from "herdr";
-import { div, image, svg } from "gpui-kit";
+import type { Status } from "herdr";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, shared, setShared, setAgentOrder, window } from "herdr";
 import { fieldOutline } from "./field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 import { announce, isActive, move, toTerminal } from "./keynav.js";
@@ -14,36 +17,17 @@ import { announce, isActive, move, toTerminal } from "./keynav.js";
 interface Options {
   selectionField?: string;
 }
-type Agent = AgentInfo & { displayName?: string };
-interface Child {
-  terminal: Terminal;
-  status: Status;
-  lines: Array<string>;
-}
-interface Item {
-  agent: Agent;
-  state: Status | null;
-}
-interface Group {
-  id: string;
-  label: string;
-  members: Array<Item>;
-  state?: Status | null;
-}
 type Outline = ReturnType<typeof fieldOutline>;
 interface Row {
   id: string;
   terminal?: string;
-  toggle?: false | (() => void);
+  toggle?(): void;
   open?: () => boolean;
   standsFor?: Array<string>;
   draw(outline: Outline, activate: Click): Element;
   children?: Array<Row>;
 }
 
-const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
-const urgency = (status: Status | null) => (status ? (rank[status] ?? 0) : 0);
-const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
 
 const agentName = (terminal: Terminal) => terminal.labels?.["herdr.agent_name"];
@@ -58,15 +42,6 @@ function age(ms: number) {
   }
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
-function appIcon(program: Program | undefined, size: number, t: Theme) {
-  if (!program?.icon) {
-    return null;
-  }
-  return program.tint
-    ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
-    : image(program.icon).size(size).flex_none();
 }
 
 function mark(t: Theme, status: Status | null, compact = false) {
@@ -95,19 +70,6 @@ function mark(t: Theme, status: Status | null, compact = false) {
   return status === "done" ? slot.child(dot.bg(t.done)) : slot;
 }
 
-// Agent address -> helpers folded (true) or shown (false), as the person last chose. Read fresh
-// each time: several copies of this mod share the store, and none may write over another's click.
-function helperChoices() {
-  try {
-    const value = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-const saveHelperChoices = (choices: Record<string, boolean>) =>
-  localStorage.setItem("helpers.folded", JSON.stringify(choices));
-
 export class AgentList {
   declare persist: boolean;
   declare props: Options;
@@ -115,10 +77,8 @@ export class AgentList {
   declare selectedAt: number;
   declare idleOpen: boolean;
   declare folded: Set<string>;
-  declare pendingPins: Map<string, { pinned: boolean; accepted: boolean; visible: boolean }>;
-  declare writingPins: Set<string>;
-  declare restoringPins: Set<string>;
-  declare changed: Record<string, { s?: string; status?: string; at: number }>;
+  readonly pins = new AgentPins();
+  readonly history = new AgentHistory();
   declare hovered: string | null;
   declare selected: string | null;
   declare field?: string;
@@ -131,18 +91,6 @@ export class AgentList {
     this.selectedAt = -1;
     this.idleOpen = localStorage.getItem("idle.open") === "true";
     this.folded = new Set();
-    this.pendingPins = new Map();
-    this.writingPins = new Set();
-    this.restoringPins = new Set();
-    try {
-      this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}");
-    } catch {
-      this.changed = {};
-    }
-    if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) {
-      this.changed = {};
-    }
-
     if (persist) {
       cx.timer.every(30_000, (cx) => {
         if (window()?.visible && agents().length) {
@@ -152,148 +100,20 @@ export class AgentList {
     }
   }
 
-  restorePins(all: Array<Terminal>) {
-    const stored = localStorage.getItem("agents.pendingPins");
-    if (!stored) {
-      return;
-    }
-    let pins: unknown;
-    try {
-      pins = JSON.parse(stored);
-    } catch {
-      return;
-    }
-    if (!Array.isArray(pins) || !pins.length) {
-      return;
-    }
-
-    const live = new Map(
-      all.filter((terminal) => terminal.state === "live").map((terminal) => [terminal.address, terminal]),
-    );
-    // The core's label is the confirmation, even if the write was sent earlier.
-    const pending = pins.filter((address) => {
-      if (typeof address !== "string" || !address) {
-        return false;
-      }
-      const terminal = live.get(address);
-      if (!terminal || terminal.labels?.["herdr.pinned"]) {
-        this.restoringPins.delete(address);
-        return !terminal;
-      }
-      if (!this.restoringPins.has(address)) {
-        this.restoringPins.add(address);
-        run("terminal.pin", { terminal: address, pinned: true });
-      }
-      return true;
-    });
-    if (pending.length !== pins.length) {
-      localStorage.setItem("agents.pendingPins", JSON.stringify(pending));
-    }
-  }
-
-  togglePin(agent: Agent, cx: Context) {
-    const request = this.pendingPins.get(agent.address);
-    this.writePin(agent.address, !(request?.visible ? request.pinned : agent.pinned), cx);
-  }
-
-  writePin(address: string, pinned: boolean, cx: Context) {
-    const request = { pinned, accepted: false, visible: true };
-    this.pendingPins.set(address, request);
-    this.hovered = null;
-    cx.notify();
-    // The feedback can expire while an older request still holds up this one.
-    cx.timer.after(4000, (cx) => {
-      if (this.pendingPins.get(address) !== request) {
-        return;
-      }
-      request.visible = false;
-      if (request.accepted) {
-        this.pendingPins.delete(address);
-      }
-      cx.notify();
-    });
-
-    // Use the same core label as terminal.pin, with a result we can check.
-    // Serialize clicks on one row so a slow pin cannot overwrite a newer unpin.
-    if (this.writingPins.has(address)) {
-      return;
-    }
-    this.writingPins.add(address);
-    cx.spawn(async (cx) => {
-      try {
-        for (let next = this.pendingPins.get(address); next; next = this.pendingPins.get(address)) {
-          let accepted = false;
-          try {
-            const result = await hc(["label", address, `herdr.pinned=${next.pinned ? "1" : ""}`]);
-            accepted = result.code === 0;
-          } catch {}
-          if (this.pendingPins.get(address) !== next) {
-            continue;
-          }
-          if (accepted && next.visible) {
-            next.accepted = true;
-          } else {
-            this.pendingPins.delete(address);
-          }
-          cx.notify();
-          break;
-        }
-      } finally {
-        this.writingPins.delete(address);
-      }
-    });
-  }
-
-  track(list: Array<AgentInfo>, now: number) {
-    let dirty = false;
-    for (const a of list) {
-      const status = a.status === "done" ? "idle" : a.status;
-      const previous = this.changed[a.address];
-      if ((previous?.s ?? previous?.status) === status) {
-        continue;
-      }
-      this.changed[a.address] = { s: status, at: now };
-      dirty = true;
-    }
-    if (!dirty) {
-      return;
-    }
-    const addresses = new Set(list.map((a) => a.address));
-    for (const [address, entry] of Object.entries(this.changed)) {
-      if (!addresses.has(address) && now - entry.at > 30 * 86_400_000) {
-        delete this.changed[address];
-      }
-    }
-    // A fold outlives its agent only as long as the agent's age record does.
-    if (this.persist) {
-      const choices = helperChoices();
-      const stale = Object.keys(choices).filter((a) => !addresses.has(a) && !(a in this.changed));
-      if (stale.length) {
-        for (const a of stale) {
-          delete choices[a];
-        }
-        saveHelperChoices(choices);
-      }
-    }
-    if (this.persist) {
-      localStorage.setItem("agents.changed", JSON.stringify(this.changed));
-    }
-  }
-
   row(
     t: Theme,
     a: Agent,
-    { detail }: Caption,
+    detail: string | null | undefined,
     members: Array<Child>,
-    now: number,
+    elapsed: number,
     byPriority: boolean,
     folded: boolean,
     toggle: Click | false,
     activate: Click,
   ) {
-    const duration = age(now - this.changed[a.address].at);
+    const duration = age(elapsed);
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-    const pic = appIcon(a.program, 15, t);
+    const pic = programIcon(a.program, 15, t.foreground);
     const full = byPriority || a.pinned;
     const title = (full && a.space_name) || detail || a.space_name || a.address;
     const helperStatus = members.reduce<Status | null>(
@@ -324,33 +144,37 @@ export class AgentList {
         cx.notify();
       })
       .on_click(activate)
-      .when(Boolean(toggle), (el) =>
-        el.child(
-          h_flex()
-            .id(`helper-fold-${a.address}`)
-            .absolute()
-            .left(13)
-            .top(6)
-            .items_center()
-            .text_color(t.dim)
-            .h(18)
-            .px(3)
-            .rounded(4)
-            .cursor_pointer()
-            .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_click(toggle as Click)
-            .tooltip(folded ? "Show helpers" : "Hide helpers")
-            .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11)),
-        ),
+      .map((el) =>
+        toggle
+          ? el.child(
+              h_flex()
+                .id(`helper-fold-${a.address}`)
+                .absolute()
+                .left(13)
+                .top(6)
+                .items_center()
+                .text_color(t.dim)
+                .h(18)
+                .px(3)
+                .rounded(4)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click(toggle)
+                .tooltip(folded ? "Show helpers" : "Hide helpers")
+                .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11)),
+            )
+          : el,
       )
-      .when(Boolean(pic), (el) =>
-        el.child(
-          div()
-            .id(`agent-icon-${a.address}`)
-            .flex_none()
-            .child(pic!)
-            .when(Boolean(toggle), (icon) => icon.on_click(toggle as Click)),
-        ),
+      .map((el) =>
+        pic
+          ? el.child(
+              div()
+                .id(`agent-icon-${a.address}`)
+                .flex_none()
+                .child(pic)
+                .map((icon) => (toggle ? icon.on_click(toggle) : icon)),
+            )
+          : el,
       )
       .child(
         h_flex()
@@ -370,19 +194,21 @@ export class AgentList {
             el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`)),
           ),
       )
-      .when(folded, (el) =>
-        el.child(
-          div()
-            .id(`helper-count-${a.address}`)
-            .flex_none()
-            .text_size(11.5)
-            .text_color(t[String(helperStatus)] ?? t.dim)
-            .tooltip("Show helpers")
-            .on_click(toggle as Click)
-            .child(String(members.length)),
-        ),
+      .map((el) =>
+        folded && toggle
+          ? el.child(
+              div()
+                .id(`helper-count-${a.address}`)
+                .flex_none()
+                .text_size(11.5)
+                .text_color(helperStatus ? (t[helperStatus] ?? t.dim) : t.dim)
+                .tooltip("Show helpers")
+                .on_click(toggle)
+                .child(String(members.length)),
+            )
+          : el,
       )
-      .when(Boolean(machine), (el) => el.child(div().text_size(10).text_color(t.dim).child(machine!)))
+      .children(machine ? [div().text_size(10).text_color(t.dim).child(machine)] : [])
       .when(this.hovered === a.address, (el) =>
         el.child(
           div()
@@ -396,7 +222,8 @@ export class AgentList {
             .tooltip(a.pinned ? "Unpin" : "Pin to the top")
             .on_click((_e, cx) => {
               cx.stop_propagation();
-              this.togglePin(a, cx);
+              this.hovered = null;
+              this.pins.toggle(a, cx);
             })
             .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13)),
         ),
@@ -415,7 +242,7 @@ export class AgentList {
     byPriority: boolean,
     activate: Click,
   ) {
-    const pic = appIcon(k.program, 14, t);
+    const pic = programIcon(k.program, 14, t.foreground);
     return h_flex()
       .id(`helper-${parent}-${k.address}`)
       .h(26)
@@ -441,7 +268,7 @@ export class AgentList {
             .when(line === "└" || line === "├", (el) => el.border_b(1.5).rounded_bl(6)),
         ),
       )
-      .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic!)))
+      .children(pic ? [div().mr(8).child(pic)] : [])
       .child(
         div()
           .flex_1()
@@ -455,7 +282,7 @@ export class AgentList {
 
   // A motion can arrive before redraw. Use the current section and helper folds for both.
   visibleRows(rows = this.topRows): Array<Row> {
-    return rows.flatMap((row) => (row.open?.() ? [row, ...this.visibleRows(row.children)] : [row]));
+    return rows.flatMap((row) => (row.open?.() ? [row, ...this.visibleRows(row.children ?? [])] : [row]));
   }
 
   shownRow(rows: Array<Row>) {
@@ -495,7 +322,7 @@ export class AgentList {
   fold(row: Row, cx: Context) {
     this.boundaryEntry = null;
     this.select(row);
-    (row.toggle as () => void)();
+    row.toggle?.();
     cx.notify();
   }
 
@@ -528,8 +355,8 @@ export class AgentList {
     this.boundaryEntry = null;
     this.select(row);
     run(open.run, open.args);
-    if (keyboard && open.enter) {
-      toTerminal(this.field!);
+    if (keyboard && open.enter && this.field) {
+      toTerminal(this.field);
     }
     cx.notify();
   }
@@ -539,11 +366,14 @@ export class AgentList {
       return;
     }
     const rows = this.visibleRows();
-    // Check pinned actions before cursor() can fall back to a different
-    // row. Keep bare keynav commands working for existing drivers.
+    // Pin the action before cursor() can fall back to a different row.
     const pinned = /^(keynav-(?:pick|toggle-fold|expand)):(.+)$/.exec(command);
     if (pinned) {
-      if (pinned[2] !== encodeURIComponent(this.selected!) || !rows.some((row) => row.id === this.selected)) {
+      if (
+        !this.selected ||
+        pinned[2] !== encodeURIComponent(this.selected) ||
+        !rows.some((row) => row.id === this.selected)
+      ) {
         return;
       }
       command = pinned[1];
@@ -556,7 +386,7 @@ export class AgentList {
       if (request[2] && request[2] !== encodeURIComponent(String(row?.terminal))) {
         return;
       }
-      const action = this.rowActions(row)[request[1] as "close" | "rename"];
+      const action = this.rowActions(row)[request[1] === "close" ? "close" : "rename"];
       if (action) {
         run(action.run, action.args);
       }
@@ -583,7 +413,7 @@ export class AgentList {
     }
     const row = rows[index];
     if (fold) {
-      if (row.toggle && (command === "keynav-toggle-fold" || !row.open!())) {
+      if (row.toggle && (command === "keynav-toggle-fold" || !row.open?.())) {
         this.fold(row, cx);
       }
     } else if (motion === "pick" || (motion === "right" && row.terminal)) {
@@ -612,67 +442,26 @@ export class AgentList {
     }
     const all = terminals();
     if (this.persist) {
-      this.restorePins(all);
+      this.pins.restore(all);
     }
-    const names = new Map(all.filter(agentName).map((t) => [t.address, agentName(t)]));
-    const list = agents().map((agent: Agent) => {
+    const names = new Map(all.map((t) => [t.address, agentName(t)]));
+    const list = agents().map((agent) => {
       const displayName = names.get(agent.address);
-      if (displayName) {
-        agent = { ...agent, displayName };
-      }
-      const request = this.pendingPins.get(agent.address);
-      if (!request?.visible) {
-        return agent;
-      }
-      if (request.accepted && agent.pinned === request.pinned) {
-        this.pendingPins.delete(agent.address);
-        return agent;
-      }
-      return { ...agent, pinned: request.pinned };
+      return this.pins.visible(displayName ? { ...agent, displayName } : agent);
     });
-    const listed = new Map(list.map((a) => [a.address, a.status]));
-    const descendants = liveFamilies(all);
-    const tree = (parent: string): Array<Child> =>
-      descendants(parent).map(({ terminal, lines }) => ({
-        terminal,
-        lines,
-        status:
-          listed.get(terminal.address) ??
-          (terminal.status === "error" ? "blocked" : terminal.status === "done" ? "idle" : terminal.status),
-      }));
-    const helpers = new Map(list.map((a) => [a.address, tree(a.address)]));
-    const nested = new Set([...helpers.values()].flatMap((ks) => ks.map((k) => k.terminal.address)));
-    const status = (a: Agent) =>
-      [
-        a.status,
-        ...helpers.get(a.address)!.map((k) => (k.status === "done" ? "idle" : k.status)),
-      ].reduce<Status | null>((top, next) => (urgency(next) > urgency(top) ? next : top), null);
     const now = Date.now();
-    this.track(list, now);
-    const top = list
-      .filter((a) => rail || a.pinned || !nested.has(a.address))
-      .map((a) => ({ agent: a, state: status(a) }));
+    this.history.track(list, now, this.persist);
     const byPriority = !groupedBySpace();
-    if (byPriority) {
-      top.sort(
-        (a, b) =>
-          urgency(b.state) - urgency(a.state) ||
-          this.changed[b.agent.address].at - this.changed[a.agent.address].at ||
-          b.agent.seq - a.agent.seq,
-      );
-    }
-    const pinned = top.filter((item) => item.agent.pinned);
-    const rest = top.filter((item) => !item.agent.pinned);
-
-    const ordered = [...pinned, ...rest];
+    const groups = agentGroups(list, all, this.history.changes, byPriority, rail);
+    const ordered = groups.flatMap((group) => group.members);
     setAgentOrder(ordered.map(({ agent }) => agent.address));
     // The same row records drive both drawing and keyboard order. The compact
     // rail has only agent cells, with no headers or helper rows.
     if (rail) {
-      this.topRows = ordered.map(({ agent: a }, i) => ({
+      this.topRows = ordered.map(({ agent: a, children }, i) => ({
         id: `agent-${a.address}`,
         terminal: a.address,
-        standsFor: helpers.get(a.address)!.map((k) => k.terminal.address),
+        standsFor: children.map((k) => k.terminal.address),
         draw: (outline: Outline, activate: Click) =>
           h_flex()
             .flex_none()
@@ -698,7 +487,7 @@ export class AgentList {
                       .min_w(0)
                       .justify_end()
                       .child(
-                        appIcon(a.program, 15, t) ??
+                        programIcon(a.program, 15, t.foreground) ??
                           div()
                             .text_color(a.focused ? t.foreground : t.muted)
                             .child(String(i + 1)),
@@ -711,7 +500,7 @@ export class AgentList {
             ),
       }));
     } else {
-      this.topRows = this.sections(t, pinned, rest, helpers, now, byPriority);
+      this.topRows = this.sections(t, groups, now, byPriority);
     }
     const rows = this.visibleRows();
     this.selectedAt = this.cursor(rows);
@@ -749,35 +538,12 @@ export class AgentList {
     );
   }
 
-  sections(
-    t: Theme,
-    pinned: Array<Item>,
-    rest: Array<Item>,
-    helpers: Map<string, Array<Child>>,
-    now: number,
-    byPriority: boolean,
-  ) {
+  sections(t: Theme, groups: Array<Group>, now: number, byPriority: boolean) {
     const titles = agentLabels(
-      [...pinned, ...rest].map(({ agent }) => agent),
+      groups.flatMap((group) => group.members.map(({ agent }) => agent)),
       panes(),
       spaces().flatMap((s) => s.tabs),
     );
-    const groups: Array<Group> = pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : [];
-    for (const item of rest) {
-      const { agent, state } = item;
-      const section = state ?? "idle";
-      const id = byPriority ? `status-${section}` : `space-${agent.space}`;
-      if (groups.at(-1)?.id === id) {
-        groups.at(-1)!.members.push(item);
-      } else {
-        groups.push({
-          id,
-          label: byPriority ? sections[section] : agent.space_name,
-          members: [item],
-          state: byPriority ? section : null,
-        });
-      }
-    }
     const choices = helperChoices();
     const shown = focused()?.agent;
     return groups.map(({ id, label, members, state }) => {
@@ -807,10 +573,7 @@ export class AgentList {
         get standsFor() {
           return open()
             ? []
-            : members.flatMap(({ agent }) => [
-                agent.address,
-                ...helpers.get(agent.address)!.map((k) => k.terminal.address),
-              ]);
+            : members.flatMap(({ agent, children }) => [agent.address, ...children.map((k) => k.terminal.address)]);
         },
         draw: (outline: Outline, activate: Click) => {
           const expanded = open();
@@ -843,15 +606,14 @@ export class AgentList {
             7,
           );
         },
-        children: members.map(({ agent: a }) => {
-          const kids = helpers.get(a.address)!;
+        children: members.map(({ agent: a, children: kids, changedAt }) => {
           // A helper that needs you always shows, without changing the saved choice.
           const canFold = kids.length > 0 && !kids.some((k) => k.status === "blocked");
-          let folded = canFold && (choices[a.address] ?? false);
+          let folded = canFold && (choices.get(a.address) ?? false);
           const key = `agent-${a.address}`;
           const toggle = () => {
             folded = !folded;
-            saveHelperChoices({ ...helperChoices(), [a.address]: folded });
+            setHelperFold(a.address, folded);
           };
           const click = (_e: unknown, cx: Context) => {
             cx.stop_propagation();
@@ -861,13 +623,23 @@ export class AgentList {
             id: key,
             terminal: a.address,
             open: () => kids.length > 0 && !folded,
-            toggle: canFold && toggle,
+            toggle: canFold ? toggle : undefined,
             get standsFor() {
               return folded ? kids.map((k) => k.terminal.address) : [];
             },
             draw: (outline: Outline, activate: Click) =>
               outline(
-                this.row(t, a, titles.get(a.address)!, kids, now, byPriority, folded, canFold && click, activate),
+                this.row(
+                  t,
+                  a,
+                  titles.get(a.address)?.detail,
+                  kids,
+                  now - changedAt,
+                  byPriority,
+                  folded,
+                  canFold && click,
+                  activate,
+                ),
                 key,
                 7,
               ),

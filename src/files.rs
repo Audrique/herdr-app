@@ -843,14 +843,14 @@ mod tests {
         assert!(!watched(Path::new("keybindings.toml/extra")));
         assert!(watched(Path::new("keybindings.json")));
         assert!(!watched(Path::new("keybindings.json/extra")));
-        assert!(watched(Path::new("mods/agents/main.js")));
+        assert!(watched(Path::new("mods/sheet-side/main.js")));
         assert!(watched(Path::new("layouts/main.json")));
         assert!(!watched(Path::new("view.json")));
         assert!(!watched(Path::new("shared.json")));
         assert!(!watched(Path::new("data/x")));
         assert_eq!(
-            mod_of(Path::new("mods/agents/main.js")).as_deref(),
-            Some("agents")
+            mod_of(Path::new("mods/sheet-side/main.js")).as_deref(),
+            Some("sheet-side")
         );
     }
 

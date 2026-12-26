@@ -1,83 +1,92 @@
-import { withOptions } from "./view-fixture";
-import { frontend } from "./frontend";
+import { mountInstalled } from "./view-fixture";
+import type { SpaceList } from "../defaults/mods/sheet-side/spaces.ts";
+import type { AgentHistory } from "../defaults/mods/sheet-side/agent-history.ts";
+import type { AgentPins } from "../defaults/mods/sheet-side/agent-pins.ts";
+import type Tabs from "../defaults/mods/sheet-tabs/main.ts";
+import { parseJson } from "../defaults/shared/json.ts";
 import { test, expect } from "bun:test";
 
-async function harness(mod: string, values: Record<string, string>) {
-  const source = frontend(
-    mod === "spaces" ? "mods/sheet-side/spaces.ts" : mod === "tabs" ? "mods/sheet-tabs/main.ts" : "mods/agents/main.ts",
-  )
-    .replaceAll(/^import [^;]+;/gm, "")
-    .replace(/export default class (\w+)/, "class $1")
-    .replaceAll(/^export /gm, "");
-  const name = { agents: "Agents", spaces: "SpaceList", tabs: "Tabs" }[mod]!;
+function storage(values: Record<string, string>) {
   const data = new Map(Object.entries(values));
-  const globals = {
+  const host = {
     View: class {},
-    props: () => ({}),
-    checking: () => mod === "spaces",
     spaces: () => [],
-    ScrollHandle: { new: () => ({}) },
+    checking: () => true,
     localStorage: {
       getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, value: string) => data.set(key, value),
-      removeItem: (key: string) => data.delete(key),
     },
   };
-  const bindings = withOptions(globals);
-  const Mod = new Function(...Object.keys(bindings), `${source}; return ${name};`)(...Object.values(bindings));
-  if (mod === "spaces") {
-    return { view: new Mod({}, true), data };
-  }
-  const view = new Mod();
-  view.refreshMachines = () => {};
-  view.init({}, { timer: { every() {} } });
-  return { view, data };
+  return {
+    saved: (key: string) => parseJson(data.get(key) ?? "null"),
+    tabs: () =>
+      mountInstalled<Tabs>("mods/sheet-tabs/main.js", { ...host, checking: () => false }, { methods: ["savePanel"] }),
+    spaces: () =>
+      mountInstalled<SpaceList>("mods/sheet-side/spaces.js", host, {
+        name: "SpaceList",
+        args: [{}, true],
+        methods: ["save"],
+      }),
+    pins: () =>
+      mountInstalled<AgentPins>("mods/sheet-side/agent-pins.js", host, { name: "AgentPins", methods: ["restore"] }),
+    history: () =>
+      mountInstalled<AgentHistory>("mods/sheet-side/agent-history.js", host, {
+        name: "AgentHistory",
+        methods: ["track"],
+      }),
+  };
 }
 
 for (const raw of ["{{{not json", "null", "42", '"old shape"', "[]"]) {
-  test(`agents recover invalid changed state: ${raw}`, async () => {
-    const { view, data } = await harness("agents", { changed: raw });
-    view.track([{ address: "t1", status: "working" }], 123);
-    expect(JSON.parse(data.get("changed")!)).toEqual({ t1: { s: "working", at: 123 } });
+  test(`agents recover invalid changed state: ${raw}`, () => {
+    const state = storage({ "agents.changed": raw });
+    const view = state.history();
+    view.track([{ address: "t1", status: "working" }], 123, true);
+    expect(state.saved("agents.changed")).toEqual({ t1: { s: "working", at: 123 } });
   });
-  test(`tabs recover invalid panel map: ${raw}`, async () => {
-    const { view, data } = await harness("tabs", { panels: raw });
+  test(`tabs recover invalid panel map: ${raw}`, () => {
+    const state = storage({ panels: raw });
+    const view = state.tabs();
     view.savePanel("s1", null);
-    expect(JSON.parse(data.get("panels")!)).toEqual({ s1: null });
+    expect(state.saved("panels")).toEqual({ s1: null });
   });
 }
 
 for (const raw of ["{{{not json", "null", "42", '"old shape"', "{}"]) {
-  test(`agents recover invalid pins: ${raw}`, async () => {
-    const { view, data } = await harness("agents", { pins: raw });
-    view.migratePins([]);
-    expect(view.pendingPins).toEqual([]);
-    expect(data.has("pins")).toBe(false);
+  test(`agents recover invalid pins: ${raw}`, () => {
+    const state = storage({ "agents.pendingPins": raw });
+    state.pins().restore([]);
+    expect(state.saved("agents.pendingPins")).toEqual([]);
   });
-  test(`spaces recover invalid folded machines: ${raw}`, async () => {
-    const { view } = await harness("spaces", { "machines.folded": raw });
+  test(`spaces recover invalid folded machines: ${raw}`, () => {
+    const view = storage({ "machines.folded": raw }).spaces();
     expect([...view.folded]).toEqual(raw === '"old shape"' ? [...new Set("old shape")] : []);
   });
 }
 
 for (const raw of ["{{{not json", "null", "42", '"old shape"', "[]", '{"cloud":null}', '{"cloud":42}']) {
-  test(`spaces recover invalid reconnect state: ${raw}`, async () => {
-    const { view } = await harness("spaces", { "machines.reconnecting": raw });
+  test(`spaces recover invalid reconnect state: ${raw}`, () => {
+    const view = storage({ "machines.reconnecting": raw }).spaces();
     expect(view.reconnecting).toEqual({});
   });
 }
 
-test("valid saved state is retained and reconnects are ready to retry", async () => {
-  const { view: agents } = await harness("agents", { changed: '{"t1":{"s":"idle","at":123}}', pins: '["cloud/t1"]' });
-  expect(agents.changed).toEqual({ t1: { s: "idle", at: 123 } });
-  expect(agents.pendingPins).toEqual(["cloud/t1"]);
-  const { view: spaces } = await harness("spaces", {
-    "machines.reconnecting": '{"cloud":{"busy":true,"removed":true}}',
+test("valid saved state is retained and reconnects are ready to retry", () => {
+  const agents = storage({ "agents.changed": '{"t1":{"s":"idle","at":123}}', "agents.pendingPins": '["cloud/t1"]' });
+  expect(agents.history().changes.get("t1")).toEqual({ s: "idle", at: 123 });
+  agents.pins().restore([]);
+  expect(agents.saved("agents.pendingPins")).toEqual(["cloud/t1"]);
+  const spaces = storage({
+    "machines.reconnecting":
+      '{"cloud":{"busy":true,"removed":true,"machine":{"name":"cloud","state":"disconnected","target":"host"}}}',
     "machines.folded": '["cloud"]',
+  }).spaces();
+  expect(spaces.reconnecting).toEqual({
+    cloud: { busy: false, removed: true, machine: { name: "cloud", state: "disconnected", target: "host" } },
   });
-  expect(spaces.reconnecting).toEqual({ cloud: { busy: false, removed: true } });
   expect([...spaces.folded]).toEqual(["cloud"]);
-  const { view: tabs, data } = await harness("tabs", { panels: '{"s1":"tasks"}' });
+  const state = storage({ panels: '{"s1":"tasks"}' });
+  const tabs = state.tabs();
   tabs.savePanel("s2", "prs");
-  expect(JSON.parse(data.get("panels")!)).toEqual({ s1: "tasks", s2: "prs" });
+  expect(state.saved("panels")).toEqual({ s1: "tasks", s2: "prs" });
 });

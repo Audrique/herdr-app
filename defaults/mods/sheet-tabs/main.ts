@@ -348,7 +348,7 @@ export default class Tabs extends View {
   // The first space follows the saved layout clicks. Only a space switch
   // restores a panel from the tab row's own store.
   syncPanel(
-    space: SpaceInfo | undefined,
+    space: Pick<SpaceInfo, "id"> | undefined,
     panel: LayoutNode | null,
     body: LayoutNode | null,
     enabled: Array<string>,

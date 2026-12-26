@@ -746,6 +746,7 @@ fn herdr_sidebar_renders_its_lists_and_menus(cx: &mut TestAppContext) {
         (json!({"part":"top"}), "sheet-sidebar-toggle"),
         (json!({"part":"foot"}), "This computer"),
         (json!({"menu":"machines"}), "Manage machines"),
+        (json!({"menu":"sort"}), "Grouped by space"),
         (json!({"menu":"space","space":"s1"}), "Close"),
     ] {
         let mut values = fixture(true, props);
@@ -762,7 +763,15 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     let path = staged.0.clone();
-    describe(cx, &staged, "mods/agents", true, props(), None).unwrap();
+    describe(
+        cx,
+        &staged,
+        "mods/sheet-side",
+        true,
+        json!({"part":"agents"}),
+        None,
+    )
+    .unwrap();
     drop(staged);
     cx.run_until_parked();
     assert!(
@@ -1741,7 +1750,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
             "mods/menu",
             json!({"tab":"tab","target":{"id":"tab1","space":"s1"}}),
         ),
-        ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
+        ("mods/sheet-side", json!({"menu":"space","space":"s1"})),
         ("mods/prompt", json!({"machines":true})),
         (
             "mods/confirm",

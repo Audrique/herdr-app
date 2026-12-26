@@ -143,3 +143,19 @@ export function mountInstalled<View extends object, Host = undefined>(
   }
   return new ViewClass(...args);
 }
+
+function exportsMethods<API extends object>(exports: object, methods: Array<keyof API>): exports is API {
+  return methods.every((name) => typeof Object.getOwnPropertyDescriptor(exports, name)?.value === "function");
+}
+
+export function installedFunctions<API extends object>(
+  path: string,
+  host: object,
+  ...methods: [keyof API, ...Array<keyof API>]
+) {
+  const exports = fixtureModules(host)(path);
+  if (!exportsMethods<API>(exports, methods)) {
+    throw new Error(`${path} does not export ${methods.join(", ")}`);
+  }
+  return exports;
+}

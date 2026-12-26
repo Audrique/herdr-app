@@ -66,7 +66,7 @@ prepare_upgrade() {
 
 test_upgrade() {
   local legacy=$1 mod mode enabled
-  await shared_state '."whistle.copies"["nix-whistle"] != null and (."whistle.copies" | has("whistle") | not)'
+  await shared_state '.whistle.enabled and .whistle.mode == "type"'
   click 420 340
   key ctrl+space
   await status '.overlays | any(tostring | contains("help"))'

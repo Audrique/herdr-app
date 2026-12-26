@@ -18,7 +18,7 @@ interface Session {
 interface Popups {
   prompt: object;
   confirm: Pick<Confirm, "review" | "scroll">;
-  menu: Pick<Menu, "at" | "git">;
+  menu: Pick<Menu, "at">;
   "new-menu": { agents: Array<{ key: string; name: string; installed: boolean; run: Array<string> }> };
   "sheet-side": Pick<SidebarMenu, "at" | "git" | "coreMachines">;
 }
@@ -69,7 +69,7 @@ function isHandler(value: unknown): value is (event: object, cx: object) => void
 function popup<Name extends keyof Popups>(
   name: Name,
   managed = true,
-  tab = "tab",
+  tab = name === "sheet-side" ? "machines" : "tab",
   batch?: ReturnType<typeof sessions>,
   dialog: Record<string, Array<string>> = dialogDefaults,
 ) {
@@ -576,19 +576,29 @@ test("context menu: only an in-range item activates; a fresh render restores a v
   ]);
 });
 
-test("context menu: discovering a worktree never replaces the selected Close action", () => {
+test("agent sort is a sidebar choice and keeps selection in the popup", () => {
+  const d = popup("sheet-side", true, "sort");
+  expect(d.view.at).toBe(0);
+  d.key("j");
+  d.key("enter");
+  expect(d.calls).toEqual([
+    ["agents.sort", "grouped"],
+    ["close", "sheet-side"],
+  ]);
+});
+
+test("a disappearing worktree action cannot be replaced with Close", () => {
   for (const repaint of [false, true]) {
-    const d = popup("menu", true, "space");
-    d.key("j");
+    const d = popup("sheet-side", true, "space");
     d.view.git = "linked";
+    d.view.render({});
+    d.key("j");
+    d.view.git = undefined;
     if (repaint) {
-      d.view.render();
+      d.view.render({});
     }
     d.key("enter");
-    expect(d.calls).toEqual([
-      ["close", "menu"],
-      ["space.close", { id: 1 }],
-    ]);
+    expect(d.calls).toEqual([]);
   }
 });
 
@@ -765,4 +775,14 @@ test("an invalid selection never falls back to the dialog's single command", () 
     dialog.key("enter");
     expect(dialog.calls).toEqual([["close", "confirm"]]);
   }
+});
+
+test("a late pointer click cannot activate the action that moved into its row", () => {
+  const dialog = popup("sheet-side", true, "space");
+  dialog.view.git = "linked";
+  const old = dialog.view.render({}).get("menu-item-worktree-new");
+  dialog.view.git = undefined;
+  dialog.view.render({});
+  old.handler("on_click")();
+  expect(dialog.calls).toEqual([]);
 });

@@ -3,38 +3,24 @@ import { formatShortcut } from "./shortcut.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { SpaceInfo } from "herdr";
-import { div, svg } from "gpui-kit";
-import { DialogKeys, dialogOutline } from "./dialog-keys.js";
-import { listIndex, listMotion } from "./selection.js";
-import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { exec, keys, machines, openOverlay, panes, run, shared, spaces, window } from "herdr";
+import { DialogKeys } from "./dialog-keys.js";
+import type { MenuItem } from "./popup-menu.js";
+import { popupMenu } from "./popup-menu.js";
+import { v_flex, ScrollHandle } from "gpui-base";
+import { exec, keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
 import { coreMachines, place } from "./spaces.js";
 
 interface Options {
-  menu: string;
+  menu: "sort" | "space" | "machines";
   space: string;
 }
-interface MenuItem {
-  id: string;
-  label: string;
-  icon: string;
-  hint?: string;
-  checked?: boolean;
-  separated?: boolean;
-  action(): void;
-}
-
-export function icon(name: string, size: number) {
-  return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
-}
-
 const herdEnabled = () => Boolean(shared("herd.enabled"));
 
 export class SidebarMenu {
   declare options: Options;
   declare at: number;
   declare keys: DialogKeys<string, MenuItem>;
-  declare scroll: ScrollHandle;
+  declare scroll?: ScrollHandle;
   declare coreMachines?: Array<{ name: string }>;
   declare git?: string;
 
@@ -42,7 +28,11 @@ export class SidebarMenu {
     this.options = options;
     this.at = 0;
     this.keys = new DialogKeys(cx, "menu");
-    if (options.menu !== "space") {
+    if (options.menu === "sort") {
+      this.at = shared("agents.sort") === "grouped" ? 1 : 0;
+      return;
+    }
+    if (options.menu === "machines") {
       this.scroll = ScrollHandle.new();
       cx.spawn(async (cx) => {
         await coreMachines()
@@ -70,16 +60,18 @@ export class SidebarMenu {
           this.git = common.stdout.replace(/\n$/, "") === `${top.stdout.replace(/\n$/, "")}/.git` ? "main" : "linked";
           cx.notify();
         }
-      } catch {}
+      } catch {
+        // Missing Git or an offline machine leaves Rename and Close available.
+        return;
+      }
     });
   }
 
   machines(): Array<MenuItem> {
-    const close = () => dismiss();
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const next = machinesFromSpaces();
-    const names = new Set([...machines(), ...(this.coreMachines ?? [])].map((m) => m.name).filter(Boolean));
-    for (const remote of [...names].sort()) {
+    const names = new Set([...machines(), ...(this.coreMachines ?? [])].flatMap((m) => (m.name ? [m.name] : [])));
+    for (const remote of [...names].sort((a, b) => a.localeCompare(b))) {
       if (!next.has(remote)) {
         next.set(remote, null);
       }
@@ -91,7 +83,7 @@ export class SidebarMenu {
         icon: name ? "server" : "monitor",
         checked: name === active,
         action: () => {
-          close();
+          dismiss();
           if (space) {
             run("space.select", { id: space.id });
           } else {
@@ -107,7 +99,7 @@ export class SidebarMenu {
               icon: "plus",
               separated: true,
               action: () => {
-                close();
+                dismiss();
                 openOverlay({ mod: "machine-add", kind: "dialog", width: 620, modal: true, props: { tab: "herd" } });
               },
             },
@@ -116,7 +108,7 @@ export class SidebarMenu {
               label: "Your herd settings",
               icon: "settings",
               action: () => {
-                close();
+                dismiss();
                 run("app.settings", { section: "machines" });
               },
             },
@@ -128,7 +120,7 @@ export class SidebarMenu {
               icon: "plus",
               separated: true,
               action: () => {
-                close();
+                dismiss();
                 run("mod.open", { name: "machine-add" });
               },
             },
@@ -137,7 +129,7 @@ export class SidebarMenu {
               label: "Manage machines",
               icon: "settings",
               action: () => {
-                close();
+                dismiss();
                 run("app.settings", { section: "machines" });
               },
             },
@@ -182,76 +174,31 @@ export class SidebarMenu {
     ];
   }
 
-  render(t: Theme) {
-    const items = () => (this.options.menu === "space" ? this.spaceItems() : this.machines());
-    const menu = items();
-    const at = this.keys.reconcile(menu, this.at, (item) => item.id);
-    if (at >= 0 && at !== this.at) {
-      this.scroll?.scroll_to_item(at);
+  items(): Array<MenuItem> {
+    switch (this.options.menu) {
+      case "space":
+        return this.spaceItems();
+      case "machines":
+        return this.machines();
+      case "sort": {
+        const grouped = shared("agents.sort") === "grouped";
+        return [
+          { id: "priority", label: "Priority", icon: "clock", checked: !grouped },
+          { id: "grouped", label: "Grouped by space", icon: "layers", checked: grouped },
+        ].map((item) => ({
+          ...item,
+          action() {
+            setShared("agents.sort", item.id);
+            dismiss();
+          },
+        }));
+      }
     }
-    this.at = at;
-    const choose = (i: number) => this.keys.chosen(items(), i)?.action();
-    const cancel = () => dismiss();
-    const root = v_flex().id("sheet-side-menu").on_action("overlay.close", cancel);
-    const body = this.keys
-      .bind(root, (key, cx) => {
-        if (key === "escape") {
-          cancel();
-        } else if (listMotion(key)) {
-          this.at = listIndex(this.at, key, menu.length);
-          this.scroll?.scroll_to_item(this.at);
-        } else if (key === "enter") {
-          choose(this.at);
-        } else {
-          return;
-        }
-        cx.stop_propagation();
-        cx.notify();
-      })
-      .w_full()
-      .min_h(0)
-      .p(5)
-      .bg(t.popover)
-      .text_size(12.8)
-      .child(
-        v_flex()
-          .min_h(0)
-          .when(Boolean(this.scroll) && menu.length > 9, (el) =>
-            el.h(280).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll),
-          )
-          .children(
-            menu.flatMap((item, i) => {
-              const row = h_flex()
-                .id(`menu-item-${item.id}`)
-                .h(31)
-                .px(8)
-                .gap(9)
-                .rounded(7)
-                .items_center()
-                .flex_none()
-                .text_color(t.foreground)
-                .when(i === this.at, (el) => dialogOutline(el.bg(t.selected)))
-                .hover((s) => s.bg(t.hover))
-                .cursor_pointer()
-                .on_click((_e, cx) => {
-                  this.at = i;
-                  choose(i);
-                  cx.notify();
-                })
-                .child(icon(item.icon, 14).text_color(t.muted))
-                .child(div().flex_1().truncate().child(item.label))
-                .when(Boolean(item.hint), (el) =>
-                  el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint!)),
-                )
-                .when(!!item.checked, (el) => el.child(icon("check", 14)));
-              if (item.separated) {
-                return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
-              }
-              return [row];
-            }),
-          ),
-      );
-    return this.keys.frame(body);
+  }
+
+  render(t: Theme) {
+    const root = v_flex().id("sheet-side-menu").on_action("overlay.close", dismiss);
+    return popupMenu(this, root, t, () => this.items(), this.options.menu === "sort" ? "Sort agents" : undefined);
   }
 }
 

@@ -215,7 +215,7 @@ start_desktop() {
   app_pid=$!
   await status '.layout == "main" and .zoom == 1'
   if [[ $suite == first-session ]]; then opened frame-welcome; else closed; fi
-  await shared_state '.whistle.mode == "type" and .whistle.inert == null and ."whistle.config".problems == []'
+  await shared_state '.whistle.mode == "type" and ."whistle.config".problems == []'
 }
 stop_desktop() {
   action window.close >/dev/null

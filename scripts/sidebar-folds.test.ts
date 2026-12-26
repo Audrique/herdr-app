@@ -1,75 +1,56 @@
 import { agentLabels } from "../defaults/shared/agent-labels.ts";
-import { V, entryKey, fieldKey, requestKey } from "../defaults/addons/nix-whistle/whistle-protocol.ts";
-import { frontend } from "./frontend";
+import { V, entryKey, fieldKey } from "../defaults/addons/nix-whistle/whistle-protocol.ts";
+import { sidebarAgents } from "./agent-fixture";
+import { installedFunctions } from "./view-fixture";
+import { Element, element } from "./element-fixture";
+import { baseWorld, defaults } from "./whistle-fixture";
+import type { Shared } from "../defaults/frontend.ts";
+import type { World } from "../defaults/types/whistle.ts";
 import { expect, test } from "bun:test";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
-import layout from "../defaults/layouts/main.json";
-
-const defaults = await Bun.file(new URL("../defaults/addons/nix-whistle/mappings.json", import.meta.url)).text();
-const agents = frontend("shared/terminal-tree.ts") + "\n" + frontend("mods/sheet-side/agents.ts");
-const projects = frontend("shared/projects.ts");
-const keynav = frontend("addons/nix-whistle/keynav.ts");
-
-// Exercise the shipped key resolver and field dispatch, not just the commands in isolation.
-function press(field: string, key: string, world: Record<string, unknown>) {
-  return step(
-    { ...start(), mode: "whistle", field },
-    { key },
-    {
-      layout,
-      now: 1,
-      sticky: true,
-      configFiles: { defaults },
-      ...world,
-    },
-  ).effects;
-}
-
-// Execute builders, retaining the icons and real click handlers.
-function element(icon?: string) {
-  const node = { icon, children: [] as Array<any>, click: undefined as any, pl: 0 };
-  const el: any = new Proxy(node, {
-    get(_, key) {
-      if (key === "node") {
-        return node;
-      }
-      return (...args: Array<any>) => {
-        if (key === "child") {
-          node.children.push(args[0]?.node ?? args[0]);
-        }
-        if (key === "pl") {
-          node.pl = args[0];
-        }
-        if (key === "when" && args[0]) {
-          args[1](el);
-        }
-        if (key === "on_click") {
-          node.click = args[0];
-        }
-        return el;
-      };
-    },
-  });
-  return el;
-}
-
-function load(source: string, names: string, host: Record<string, unknown>) {
-  const body = source.replaceAll(/^import [^;]+;/gm, "").replaceAll(/^export /gm, "");
-  return new Function("div", "h_flex", "svg", ...Object.keys(host), `${body}\nreturn {${names}};`)(
-    element,
-    element,
-    element,
-    ...Object.values(host),
-  );
+function press(field: string, key: string, world: Partial<World>) {
+  return step({ ...start(), mode: "whistle", field }, { key }, { ...baseWorld, ...world }).effects;
 }
 
 function store() {
-  const data: Record<string, any> = {};
-  const shared = (key: string) => data[key];
+  const data: Partial<Shared> = {};
+  function shared(key: string) {
+    const value: unknown = Object.getOwnPropertyDescriptor(data, key)?.value;
+    return value;
+  }
   const setShared = (key: string, value: unknown) => {
-    data[key] = value;
+    Object.assign(data, { [key]: value });
   };
   return { data, shared, setShared };
+}
+
+type Session = { w: { id: string; active: boolean; folder: string } };
+interface Group {
+  path: string | null;
+  folded: boolean;
+  sessions: Array<Session>;
+}
+interface ProjectFunctions {
+  groupSessions(projects: Array<{ name: string; folder: string }>, rows: Array<Session>): Array<Group>;
+  projectHeader(group: Group, theme: object, narrow: boolean, selected: boolean): Element;
+}
+function projects(host: ReturnType<typeof store>) {
+  return installedFunctions<ProjectFunctions>(
+    "mods/sheet-side/projects.js",
+    {
+      ...host,
+      home: () => "/",
+      div: element,
+      h_flex: element,
+      svg: (icon: string) => {
+        const glyph = new Element();
+        glyph.calls.svg = [icon];
+        return glyph;
+      },
+    },
+    "groupSessions",
+    "projectHeader",
+  );
 }
 
 test("the sidebar and tab strip restore the same width after an upgrade", () => {
@@ -78,16 +59,20 @@ test("the sidebar and tab strip restore the same width after an upgrade", () => 
   state.setShared("sidebar.width", 390);
   const sidebar = { id: "sidebar", size: { px: 44 } };
   const controls = () =>
-    load(frontend("shared/sidebar.ts"), "toggleSidebar", {
-      ...state,
-      layout: () => sidebar,
-      window: () => ({ platform: "linux" }),
-      run(command: string, args: { id: string; px: number }) {
-        expect(command).toBe("layout.resize");
-        expect(args.id).toBe("sidebar");
-        sidebar.size.px = args.px;
+    installedFunctions<{ toggleSidebar(): void }>(
+      "mods/sheet-tabs/sidebar.js",
+      {
+        ...state,
+        layout: () => sidebar,
+        window: () => ({ platform: "linux" }),
+        run(command: string, args: { id: string; px: number }) {
+          expect(command).toBe("layout.resize");
+          expect(args.id).toBe("sidebar");
+          sidebar.size.px = args.px;
+        },
       },
-    });
+      "toggleSidebar",
+    );
   const fromTabs = controls();
   const fromSidebar = controls();
   fromTabs.toggleSidebar();
@@ -102,50 +87,49 @@ test("the sidebar and tab strip restore the same width after an upgrade", () => 
 });
 
 test("only saved Spaces show a folder beside the disclosure chevron in both sidebar widths", () => {
-  const { projectHeader, groupSessions } = load(projects, "projectHeader, groupSessions", {
-    ...store(),
-    home: () => "/",
-  });
+  const { projectHeader, groupSessions } = projects(store());
   const [space, standalone] = groupSessions([{ name: "App", folder: "/app" }], []);
   for (const narrow of [false, true]) {
     const folder = "mods/workspace-chrome/folder.svg";
-    expect(projectHeader(space, {}, narrow, false).node.children[1].icon).toBe(folder);
-    expect(projectHeader(standalone, {}, narrow, false).node.children).not.toContainEqual(
-      expect.objectContaining({ icon: folder }),
-    );
+    expect(projectHeader(space, {}, narrow, false).nodes[1].calls.svg[0]).toBe(folder);
+    expect(projectHeader(standalone, {}, narrow, false).nodes.map((node) => node.calls.svg?.[0])).not.toContain(folder);
   }
 });
 
 test("saved Space click selects its header and toggles only its sessions; Shift-Tab only expands", () => {
   const host = store();
-  const { projectHeader, groupSessions } = load(projects, "projectHeader, groupSessions", { ...host, home: () => "/" });
+  const { projectHeader, groupSessions } = projects(host);
   const folds = "nix-whistle.folded-projects";
   host.data[folds] = ["/other"];
   const session = { w: { id: "live", active: true, folder: "/app" } };
   const group = () => groupSessions([{ name: "App", folder: "/app" }], [session])[0];
-  const header = () => projectHeader(group(), {}, false, false).node;
-  expect(header().children[0].icon).toEndWith("chevron-down.svg");
-  header().click();
+  const header = () => projectHeader(group(), {}, false, false);
+  expect(header().nodes[0].calls.svg[0]).toEndWith("chevron-down.svg");
+  header().handler("on_click")();
   expect(host.data["nix-whistle.project"]).toBe("/app");
   expect(host.data[folds]).toEqual(["/other", "/app"]);
-  expect(header().children[0].icon).toEndWith("chevron-right.svg");
+  expect(header().nodes[0].calls.svg[0]).toEndWith("chevron-right.svg");
   expect(group().sessions).toEqual([session]);
   const key = (name: string) => {
     const effects = press("spaces", name, {
       project: host.data["nix-whistle.project"],
       foldedProjects: host.data[folds],
       spaceGroups: [{ ...group(), sessions: ["live"] }],
-      spaces: [{ id: "live", tabs: [{}] }],
+      spaces: [{ id: "live", tabs: [{ id: "tab" }] }],
     });
-    expect(effects.some((e: any) => e.run)).toBe(false);
-    host.data[folds] = effects.find((e: any) => e.setShared === folds).value;
+    expect(effects.some((e) => "run" in e)).toBe(false);
+    const update = effects.find((e) => "setShared" in e && e.setShared === folds);
+    if (!update || !("setShared" in update) || update.setShared !== folds) {
+      throw new Error("Missing fold update");
+    }
+    host.data[folds] = update.value;
   };
   key("shift-tab");
   key("shift-tab");
   expect(host.data[folds]).toEqual(["/other"]);
   key("tab");
   expect(group().folded).toBe(true);
-  header().click();
+  header().handler("on_click")();
   expect(host.data[folds]).toEqual(["/other"]);
 });
 
@@ -180,16 +164,19 @@ test("agent captions keep names and tasks, adding addresses only for matching se
   expect(captions(list.slice(0, 2))).toEqual(["Same task · t0", "Same task · t1"]);
 });
 
+function agentRegistration(data: Partial<Shared>) {
+  const key = entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }));
+  return { [key]: data[key] ?? null };
+}
+
 function agentList() {
   const host = store();
   const storage = new Map<string, string>();
   const run: Array<unknown> = [];
   const helper = { address: "kid", parent: "parent", state: "live", status: "working" };
   const panes = [{ terminal: "parent" }, { terminal: "other" }];
-  const { AgentList } = load(agents, "AgentList", {
-    agentLabels,
+  const globals = {
     ...host,
-    ...load(keynav, "announce, isActive, move, toTerminal", { ...host, V, entryKey, fieldKey, requestKey }),
     localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
     agents: () => [
       { address: "parent", status: "working", focused: true },
@@ -201,23 +188,25 @@ function agentList() {
     layoutOptions: () => ({}),
     focused: () => ({ agent: "parent" }),
     setAgentOrder() {},
-    fieldOutline: () => (row: unknown) => row,
     run: (...args: Array<unknown>) => run.push(args),
-  });
+  };
   const cx = { timer: { every() {} }, notify() {}, stop_propagation() {} };
-  const list = new AgentList(cx, true, { part: "agents", selectionField: "agents" });
-  const render = () => list.rows({}, false).map((el: any) => el.node);
+  const list = sidebarAgents(globals, cx, { part: "agents", selectionField: "agents" });
+  const render = () => list.rows({}, false);
   render();
-  host.data.keynav = { active: list.field };
-  host.data.whistle = { sticky: true };
+  host.data.keynav = { v: V, active: list.field ?? null };
+  host.setShared("whistle", { sticky: true });
   render();
   function queue(name: string) {
     const effects = press("agents", name, {
-      shared: host.data,
+      shared: agentRegistration(host.data),
       selectedAgent: host.data["nix-whistle.selected-agent"],
       selectedAgentRow: host.data["nix-whistle.selected-agent-row"],
     });
-    const command = effects.find((e: any) => e.run)?.run;
+    const command = effects.find((e) => "run" in e)?.run;
+    if (!command) {
+      throw new Error("Expected an agent command for " + name);
+    }
     expect(command).toStartWith("sheet-side.");
     return () => list.navigate(command.slice("sheet-side.".length), cx);
   }
@@ -228,21 +217,21 @@ function agentList() {
 test("section members keep the session inset with no helpers, a disclosure or a folded count", () => {
   const { render, helper, shared, key, list } = agentList();
   list.idleOpen = true;
-  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 44, 0, 37]);
+  expect(render().map((row) => row.calls.pl?.[0] ?? 0)).toEqual([0, 37, 44, 0, 37]);
   key("tab");
-  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 0, 37]);
+  expect(render().map((row) => row.calls.pl?.[0] ?? 0)).toEqual([0, 37, 0, 37]);
   helper.status = "blocked";
   shared["agents.sort"] = "grouped";
-  expect(render().map((row: any) => row.pl)).toEqual([0, 37, 44, 37]);
+  expect(render().map((row) => row.calls.pl?.[0] ?? 0)).toEqual([0, 37, 44, 37]);
 });
 
 test("Agent sections toggle on click, Tab and Enter, keep active focus and persist Idle", () => {
   const { list, render, cx, key, storage, run } = agentList();
   const header = render()[0];
-  expect(header.children[0].icon).toEndWith("chevron-down.svg");
-  header.click(null, cx);
-  expect(render()[0].children[0].icon).toEndWith("chevron-right.svg");
-  expect(list.shownRow(list.visibleRows()).id).toBe(list.selected);
+  expect(header.nodes[0].calls.svg[0]).toEndWith("chevron-down.svg");
+  header.handler("on_click")({}, cx);
+  expect(render()[0].nodes[0].calls.svg[0]).toEndWith("chevron-right.svg");
+  expect(list.shownRow(list.visibleRows())?.id).toBe(list.selected ?? undefined);
   key("shift-tab");
   key("shift-tab");
   expect(render()).toHaveLength(4);
@@ -258,7 +247,7 @@ test("Agent sections toggle on click, Tab and Enter, keep active focus and persi
 
 test("helper disclosure and Tab share choices; blocked helpers stay visible and Enter still activates", () => {
   const { list, helper, render, cx, key, storage, run } = agentList();
-  render()[1].children[0].click(null, cx);
+  render()[1].nodes[0].handler("on_click")({}, cx);
   expect(render()).toHaveLength(3);
   key("shift-tab");
   expect(list.visibleRows()).toHaveLength(4);
@@ -267,7 +256,7 @@ test("helper disclosure and Tab share choices; blocked helpers stay visible and 
   helper.status = "blocked";
   expect(render()).toHaveLength(4);
   key("tab");
-  expect(JSON.parse(storage.get("helpers.folded")!)).toEqual({ parent: true });
+  expect(JSON.parse(storage.get("helpers.folded") ?? "null")).toEqual({ parent: true });
   expect(list.visibleRows()).toHaveLength(4);
   expect(run).toEqual([]);
   helper.status = "working";
@@ -325,10 +314,10 @@ test("helper activation checks actual docking at delivery, even without an agent
   expect(run).toEqual([["pane.focus", { terminal: helper.address }]]);
   const row = render()[2];
   panes.pop();
-  row.click(null, cx);
+  row.handler("on_click")({}, cx);
   expect(run.at(-1)).toEqual(["terminal.peek", { terminal: helper.address }]);
   helper.state = "finished";
-  row.click(null, cx);
+  row.handler("on_click")({}, cx);
   expect(run).toHaveLength(2);
 });
 
@@ -366,10 +355,10 @@ test("custom and disabled Tab keys override the Agent fold fallback", () => {
   const user = JSON.stringify({ map: { tab: ["Help", "app.help"], "Shift-Tab": null } });
   const runs = (key: string) =>
     press("agents", key, {
-      shared,
+      shared: agentRegistration(shared),
       selectedAgentRow: shared["nix-whistle.selected-agent-row"],
       configFiles: { defaults, user },
-    }).filter((e: { run?: string }) => e.run);
+    }).filter((e) => "run" in e);
   expect(runs("tab")).toEqual([{ run: "app.help", args: {} }]);
   expect(runs("shift-tab")).toEqual([]);
 });

@@ -1,17 +1,11 @@
-import { withOptions } from "./view-fixture";
+import { mountInstalled } from "./view-fixture";
+import type Tabs from "../defaults/mods/sheet-tabs/main.ts";
+import type { AgentPins } from "../defaults/mods/sheet-side/agent-pins.ts";
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
-import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { stackActive } from "../defaults/shared/visibility.ts";
 
-async function load(mod: string, file: string, name: string, bindings = {}) {
-  const source = frontend(`mods/${mod}/${file}`)
-    .replaceAll(/^import [^;]+;/gm, "")
-    .replaceAll(/^export (default )?/gm, "");
-  return new Function(...Object.keys(bindings), source + "\nreturn " + name)(...Object.values(bindings));
-}
-
-async function harness() {
+const hiddenPanel = { id: "panel", type: "container", hidden: true };
+function harness() {
   const data = new Map<string, string>();
   const tasks: Array<Promise<void>> = [];
   const labels: Array<Array<string>> = [];
@@ -46,18 +40,22 @@ async function harness() {
       },
     },
   };
-  const AgentList = await load("sheet-side", "agents.ts", "AgentList", globals);
-  const Tabs = await load("sheet-tabs", "main.ts", "Tabs", withOptions({ ...globals, stackActive }));
   return {
     data,
     labels,
     actions,
     cx,
     release: delay.resolve,
-    agents: () => new AgentList(cx, true),
+    pins: () =>
+      mountInstalled<AgentPins, typeof cx>("mods/sheet-side/agent-pins.js", globals, {
+        name: "AgentPins",
+        methods: ["toggle", "visible"],
+      }),
     tabs() {
-      const view = new Tabs();
-      view.init();
+      const view = mountInstalled<Tabs, typeof cx>("mods/sheet-tabs/main.js", globals, {
+        methods: ["init", "syncPanel"],
+      });
+      view.init({}, cx);
       return view;
     },
     expire(ms: number) {
@@ -82,45 +80,45 @@ test("menus and help share platform labels, modifier priority and fallback for u
   expect(formatShortcut(undefined, true)).toBe("");
 });
 
-test("the first space uses layout clicks over a previously saved panel", async () => {
-  const h = await harness();
+test("the first space uses layout clicks over a previously saved panel", () => {
+  const h = harness();
   h.data.set("panels", '{"s1":"tasks","s2":"automations"}');
-  h.tabs().syncPanel({ id: "s1" }, { hidden: true }, {}, ["tasks", "automations"], h.cx);
+  h.tabs().syncPanel({ id: "s1" }, hiddenPanel, null, ["tasks", "automations"], h.cx);
   expect(h.actions).toEqual([]);
-  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: null, s2: "automations" });
+  expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: null, s2: "automations" });
 });
 
-test("a reset that interrupts panel restoration records the final closed state", async () => {
-  const h = await harness();
+test("a reset that interrupts panel restoration records the final closed state", () => {
+  const h = harness();
   h.data.set("panels", '{"s2":"tasks"}');
   const tabs = h.tabs();
-  tabs.syncPanel({ id: "s1" }, { hidden: true }, {}, ["tasks"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s1" }, hiddenPanel, null, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
   expect(h.actions.at(-1)).toEqual(["layout.show", { id: "panel" }]);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
   h.expire(1000);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
-  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: null, s2: null });
+  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: null, s2: null });
 });
 
-test("closing a panel that is unavailable in this layout preserves its saved choice", async () => {
-  const h = await harness();
+test("closing a panel that is unavailable in this layout preserves its saved choice", () => {
+  const h = harness();
   h.data.set("panels", '{"s2":"prs"}');
   const tabs = h.tabs();
-  const body = { active: "tasks", children: [{ id: "tasks" }] };
-  tabs.syncPanel({ id: "s1" }, { hidden: false }, body, ["tasks"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { hidden: false }, body, ["tasks"], h.cx);
+  const body = { id: "panel-body", type: "stack", active: "tasks", children: [{ id: "tasks", type: "mod" }] };
+  tabs.syncPanel({ id: "s1" }, { ...hiddenPanel, hidden: false }, body, ["tasks"], h.cx);
+  tabs.syncPanel({ id: "s2" }, { ...hiddenPanel, hidden: false }, body, ["tasks"], h.cx);
   expect(h.actions).toEqual([["layout.hide", { id: "panel" }]]);
-  tabs.syncPanel({ id: "s2" }, { hidden: true }, {}, ["tasks"], h.cx);
-  expect(JSON.parse(h.data.get("panels")!)).toEqual({ s1: "tasks", s2: "prs" });
+  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: "tasks", s2: "prs" });
 });
 
 test("expiring optimistic feedback cannot drop an unpin queued behind a slow pin", async () => {
-  const h = await harness();
-  const list = h.agents();
+  const h = harness();
+  const list = h.pins();
   const agent = { address: "cloud/t1", pinned: false };
-  list.togglePin(agent, h.cx);
-  list.togglePin(agent, h.cx);
+  list.toggle(agent, h.cx);
+  list.toggle(agent, h.cx);
   h.expire(4000);
   expect(h.labels).toEqual([["label", "cloud/t1", "herdr.pinned=1"]]);
   h.release();
@@ -132,16 +130,29 @@ test("expiring optimistic feedback cannot drop an unpin queued behind a slow pin
 });
 
 test("a click after feedback expires follows the pin state shown by the row", async () => {
-  const h = await harness();
-  const list = h.agents();
+  const h = harness();
+  const list = h.pins();
   const agent = { address: "cloud/t1", pinned: true };
-  list.togglePin(agent, h.cx);
+  list.toggle(agent, h.cx);
   h.expire(4000);
-  list.togglePin(agent, h.cx);
+  list.toggle(agent, h.cx);
   h.release();
   await h.settled();
   expect(h.labels).toEqual([
     ["label", "cloud/t1", "herdr.pinned="],
     ["label", "cloud/t1", "herdr.pinned="],
   ]);
+});
+
+test("a confirmed pin follows Core again as soon as the label is observed", async () => {
+  const h = harness();
+  const pins = h.pins();
+  const agent = { address: "t1", pinned: false };
+  pins.toggle(agent, h.cx);
+  expect(pins.visible(agent).pinned).toBe(true);
+  h.release();
+  await h.settled();
+  expect(pins.visible(agent).pinned).toBe(true);
+  expect(pins.visible({ ...agent, pinned: true }).pinned).toBe(true);
+  expect(pins.visible(agent).pinned).toBe(false);
 });
