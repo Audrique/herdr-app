@@ -36,19 +36,16 @@ macro_rules! builtin_modules {
             BuiltinResolver::default()$(.with_module($module::SPECIFIER))+
         }
 
+        pub(crate) const BUILTIN_SPECIFIERS: &[&str] = &[$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE];
+
         pub(in crate::quickjs) fn builtin_specifiers() -> String {
-            [$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE]
+            BUILTIN_SPECIFIERS.iter()
                 .map(|specifier| format!("`{specifier}`"))
-                .join(", ")
+                .collect::<Vec<_>>().join(", ")
         }
 
         pub(in crate::quickjs) fn builtin_loader() -> ModuleLoader {
             ModuleLoader::default()$(.with_module($module::SPECIFIER, $module))+
-        }
-
-        #[cfg(test)]
-        pub(in crate::quickjs) fn builtin_specifier_list() -> Vec<&'static str> {
-            vec![$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE]
         }
 
         #[cfg(test)]

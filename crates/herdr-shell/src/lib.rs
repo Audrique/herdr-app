@@ -27,7 +27,7 @@ pub use host::{modules as host_modules, policy};
 pub use quickjs::bindings::{host::set_storage_path, sandbox::set_development_mode};
 pub use runtime::metrics;
 pub use runtime::path_identity as bundle_id_for_path;
-pub use typings::{type_declarations, write_type_declarations_with_components};
+pub use typings::{type_declarations, write_type_declarations};
 pub use view::drag_paths::DraggedPaths;
 pub use view::{action, dock, root, snapshot};
 

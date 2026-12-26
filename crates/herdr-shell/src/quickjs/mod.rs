@@ -305,7 +305,7 @@ impl ShellRuntime {
     }
 
     pub fn write_type_declarations(&self, root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
-        crate::typings::write_type_declarations_with_components(root, &self.components)
+        crate::typings::write_type_declarations(root, &self.components)
     }
 
     pub(crate) fn set_global(self: &Rc<Self>, cx: &mut App) {

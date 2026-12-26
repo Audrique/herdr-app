@@ -1730,6 +1730,9 @@ pub type ComponentWindowOpener = fn(
     &mut dyn FnMut(&mut Window, &mut App) -> gpui::AnyView,
 ) -> anyhow::Result<gpui::AnyWindowHandle>;
 
+/// Native behaviors a registered component must explicitly declare.
+pub(crate) const REGISTERED_COMMON_BEHAVIORS: [&str; 3] = ["disabled", "selected", "on_click"];
+
 /// These methods run before descriptor dispatch. Registration and the installed
 /// prototype must agree on every value a component can receive.
 pub(crate) const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[

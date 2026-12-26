@@ -527,8 +527,7 @@ mod tests {
     /// [`host_modules::RESERVED_SPECIFIERS`] exists to prevent.
     #[test]
     fn the_reserved_names_are_every_specifier_that_resolves_first() {
-        let mut resolving_first: Vec<&str> =
-            crate::quickjs::modules::builtins::builtin_specifier_list();
+        let mut resolving_first: Vec<&str> = crate::quickjs::modules::BUILTIN_SPECIFIERS.to_vec();
         resolving_first.extend_from_slice(crate::quickjs::modules::standard::NAMES);
         resolving_first.sort_unstable();
 

@@ -2,9 +2,8 @@ import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// Match `typings.rs`'s `EDITOR_CONFIG` lib (`ES2022`, not DOM, because DOM
-// collides with `gpui-kit.d.ts`'s `console`/`localStorage`/`sessionStorage`),
-// while keeping `strictNullChecks: true` and `strictFunctionTypes: true`.
+// DOM globals collide with the shell's window and storage declarations.
+// Compatibility checks use stricter null and function types than script editors.
 export const COMPILER_OPTIONS: ts.CompilerOptions = {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,

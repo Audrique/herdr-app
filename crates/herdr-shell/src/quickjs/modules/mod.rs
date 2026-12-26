@@ -1,6 +1,7 @@
 //! Each evaluated revision owns its imports and source tracking. QuickJS caches
 //! modules by name, so reloads need a new tag even for the same absolute path.
 pub(in crate::quickjs) mod builtins;
+pub(crate) use builtins::BUILTIN_SPECIFIERS;
 pub(in crate::quickjs) mod cache;
 pub(crate) mod exports;
 pub(in crate::quickjs) mod host;

@@ -68,7 +68,7 @@ pub fn main_with_brand_and_components(
             // this command was asked for explicitly, and an empty directory is a
             // reasonable place to start an application. Every other directory
             // that imports `gpui-kit` comes along with it.
-            match crate::write_type_declarations_with_components(&directory, &components) {
+            match crate::write_type_declarations(&directory, &components) {
                 Ok(_) => {}
                 Err(error) => {
                     eprintln!("{}: {error}", brand.name());

@@ -4,7 +4,7 @@ use rquickjs::Function;
 #[test]
 fn declarations_withhold_the_behaviors_the_engine_gates() {
     assert_eq!(
-        crate::typings::REGISTERED_COMMON_BEHAVIORS,
+        crate::components::registry::REGISTERED_COMMON_BEHAVIORS,
         ["disabled", "selected", "on_click"]
     );
 }

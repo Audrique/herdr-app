@@ -90,7 +90,7 @@ impl ShellRuntime {
         // The declarations withhold these from a registered component that does
         // not declare them, so the two lists must agree — see the test below.
         let registered_common_behavior =
-            crate::typings::REGISTERED_COMMON_BEHAVIORS.contains(&method);
+            crate::components::registry::REGISTERED_COMMON_BEHAVIORS.contains(&method);
         let registered_common_slot = matches!(
             method,
             "content"

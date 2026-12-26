@@ -83,8 +83,7 @@ export function checkKitchenSinkCoverageSource(
     ["/fixture.js", fixtureSource],
   ]);
 
-  // Match `typings.rs`'s `EDITOR_CONFIG` (`checkJs: true`, `strict: true`,
-  // `strictNullChecks: false`) so `main.js` is checked the same way a mod is.
+  // Check fixture.js with the options from typings/editor/jsconfig.json.
   const program = ts.createProgram(
     ["/runtime-builtins.d.ts", "/gpui-kit.d.ts", "/herdr.d.ts", "/fixture.js"],
     {
