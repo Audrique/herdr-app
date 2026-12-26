@@ -2,7 +2,14 @@
 //! publish only after Core accepts the kills. No inference from vanished panes,
 //! no executable history, and no restoring a model containing dead addresses.
 use super::launch::{TabSpec, TerminalLaunch};
-use super::{AppWindow, Axis, Context, Core, LaunchSequence, Model, Node, Window, home, model};
+use super::project::LaunchSequence;
+use crate::window::{AppWindow, home};
+use crate::{
+    core::Core,
+    layout::{Axis, Node},
+    model::{self, Model},
+};
+use gpui::{Context, Window};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};

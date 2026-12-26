@@ -1,6 +1,8 @@
 //! A terminal is visible through a slot, including swaps and agent blocks.
 //! A mod may stay mounted after its slot leaves the screen.
-use super::{AppWindow, Content, HeaderContent, Instance, Kind, Node, SWAP, floats};
+use crate::layout::{Content, HeaderContent, Kind, Node};
+use crate::mods::Instance;
+use crate::window::{AppWindow, SWAP, input::floats};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 

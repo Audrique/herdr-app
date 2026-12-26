@@ -229,7 +229,7 @@ fn new_link_rules_enroll_after_the_layout_is_repaired(cx: &mut gpui::TestAppCont
         this.check_layout_file(window, cx);
         this.sync_folders(window, cx);
     });
-    let saved: crate::window::Node =
+    let saved: crate::layout::Node =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(saved.link_handlers, ["existing"]);
 }

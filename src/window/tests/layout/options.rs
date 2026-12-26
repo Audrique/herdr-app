@@ -68,8 +68,12 @@ export default class Probe extends View {
             if !with_sets {
                 strip_sets(&mut tree);
             }
-            std::fs::write(crate::window::layout_path(name), tree.to_string()).unwrap();
-            let state = crate::window::state_path(name);
+            std::fs::write(
+                crate::window::configuration::layouts::layout_path(name),
+                tree.to_string(),
+            )
+            .unwrap();
+            let state = crate::window::configuration::layouts::state_path(name);
             std::fs::create_dir_all(state.parent().unwrap()).unwrap();
             std::fs::write(
                 state,
@@ -102,13 +106,15 @@ export default class Probe extends View {
     };
     let persisted = |name| -> (Value, Value) {
         let tree = serde_json::from_str(
-            &std::fs::read_to_string(crate::window::layout_path(name)).unwrap(),
+            &std::fs::read_to_string(crate::window::configuration::layouts::layout_path(name))
+                .unwrap(),
         )
         .unwrap();
-        let clicks = std::fs::read_to_string(crate::window::state_path(name))
-            .ok()
-            .map(|text| serde_json::from_str(&text).unwrap())
-            .unwrap_or(Value::Null);
+        let clicks =
+            std::fs::read_to_string(crate::window::configuration::layouts::state_path(name))
+                .ok()
+                .map(|text| serde_json::from_str(&text).unwrap())
+                .unwrap_or(Value::Null);
         (tree, clicks)
     };
 
@@ -185,10 +191,11 @@ export default class Probe extends View {
         this.run("layout.reset", json!({"name":"main"}), window, cx)
     });
     assert_eq!(
-        std::fs::read_to_string(crate::window::layout_path("main")).unwrap(),
+        std::fs::read_to_string(crate::window::configuration::layouts::layout_path("main"))
+            .unwrap(),
         include_str!("../../../../defaults/layouts/main.json")
     );
-    assert!(!crate::window::state_path("main").exists());
+    assert!(!crate::window::configuration::layouts::state_path("main").exists());
 }
 
 #[gpui::test]
@@ -205,7 +212,7 @@ fn a_saved_float_show_waits_for_its_missing_mod(cx: &mut gpui::TestAppContext) {
             {"id":"probe","type":"block","content":{"mod":"float-owner"}}
         ],"floating":[{"id":"float","hidden":true,"content":{"mod":"optional-float"}}]}]
     });
-    let state = crate::window::state_path("test");
+    let state = crate::window::configuration::layouts::state_path("test");
     std::fs::create_dir_all(state.parent().unwrap()).unwrap();
     std::fs::write(&state, r#"{"floats":{"float":{"hidden":false}}}"#).unwrap();
     let script = r#"
@@ -219,20 +226,24 @@ export default class Probe extends View {
     let (view, cx) = open_window(cx, "float-owner", script, source.clone());
     cx.run_until_parked();
     assert_eq!(crate::mods::shared("float.hidden"), Some(json!(false)));
-    let slot = crate::window::floats::slot("float");
+    let slot = crate::window::input::floats::slot("float");
     view.update(cx, |this, _| {
         assert!(!this.shown_chrome().find("owner").unwrap().hidden);
         assert!(this.shown_chrome().find("owner").unwrap().floating[0].hidden);
         assert!(!this.chrome.find("owner").unwrap().floating[0].hidden);
         assert!(!this.copies.contains_key(&slot));
         assert_eq!(
-            crate::window::read_state("test").floats["float"].hidden,
+            crate::window::configuration::layouts::read_state("test").floats["float"].hidden,
             Some(false)
         );
     });
     source["options"]["owner"] = json!({"kind":"switch","label":"Owner","default":false,
             "set":{"off":{"owner":{"hidden":true}},"on":{"owner":{"hidden":false}}}});
-    std::fs::write(crate::window::layout_path("test"), source.to_string()).unwrap();
+    std::fs::write(
+        crate::window::configuration::layouts::layout_path("test"),
+        source.to_string(),
+    )
+    .unwrap();
     view.update_in(cx, |this, window, cx| this.check_layout_file(window, cx));
     let select = |cx: &mut gpui::VisualTestContext, on: bool| {
         std::fs::write(
@@ -264,7 +275,7 @@ export default class Probe extends View {
         assert!(!this.shown_chrome().find("owner").unwrap().floating[0].hidden);
         assert!(this.copies.contains_key(&slot));
         assert_eq!(
-            crate::window::read_state("test").floats["float"].hidden,
+            crate::window::configuration::layouts::read_state("test").floats["float"].hidden,
             Some(false)
         );
     });
@@ -338,7 +349,8 @@ export default class Probe extends View {
     );
     assert!(view.update(cx, |this, _| this.chrome.padding.is_none()));
     assert_eq!(
-        std::fs::read_to_string(crate::window::layout_path("test")).unwrap(),
+        std::fs::read_to_string(crate::window::configuration::layouts::layout_path("test"))
+            .unwrap(),
         serde_json::from_str::<Value>(source).unwrap().to_string()
     );
     let saved: serde_json::Value =
@@ -359,7 +371,7 @@ export default class Probe extends View {
         );
     };
     round_trip(cx);
-    let path = crate::window::layout_path("test");
+    let path = crate::window::configuration::layouts::layout_path("test");
     let mut written: Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(written["size"]["px"], 300);
@@ -388,7 +400,7 @@ export default class Probe extends View {
         serde_json::json!(["compact", "future", "apple", "zebra"])
     );
 
-    let shipped = crate::window::layout_path("main");
+    let shipped = crate::window::configuration::layouts::layout_path("main");
     let shipped_text = source.replace(r#""default":false,"set""#, r#""default":true,"set""#);
     std::fs::write(&shipped, &shipped_text).unwrap();
     cx.update(|window, cx| {

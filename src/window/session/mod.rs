@@ -9,7 +9,13 @@ pub(in crate::window) mod reopen;
 pub(in crate::window) mod terminals;
 pub(in crate::window) mod undo;
 
-use super::*;
+use crate::layout::Content;
+use crate::model::Model;
+use crate::window::{AppWindow, MountedTerminal, SWAP, home};
+use crate::{model, mods};
+use gpui::*;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(in crate::window) struct AgentActivity {
@@ -67,7 +73,11 @@ impl AppWindow {
     }
 
     /// The terminal view showing `addr` in an agent block: its pane's, or the block's own.
-    pub(in crate::window) fn agent_view(&self, block: &str, addr: &str) -> Option<&Term> {
+    pub(in crate::window) fn agent_view(
+        &self,
+        block: &str,
+        addr: &str,
+    ) -> Option<&MountedTerminal> {
         self.model
             .pane_of(addr)
             .and_then(|p| self.terms.get(&p))
@@ -158,7 +168,7 @@ impl AppWindow {
     }
 
     /// The terminal view a pane shows: the swapped-in one, else its own.
-    pub(in crate::window) fn pane_term(&self, pane: &str) -> Option<&Term> {
+    pub(in crate::window) fn pane_term(&self, pane: &str) -> Option<&MountedTerminal> {
         self.swapped
             .get(pane)
             .and_then(|_| self.terms.get(&format!("{pane}{SWAP}")))

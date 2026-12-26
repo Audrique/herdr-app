@@ -1,4 +1,7 @@
-use super::*;
+use super::Update;
+use crate::window::AppWindow;
+use gpui::*;
+use serde_json::Value;
 
 impl AppWindow {
     pub(super) fn agent_command(

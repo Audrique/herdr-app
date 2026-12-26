@@ -3,7 +3,14 @@ mod dispatch;
 mod mod_panes;
 mod requests;
 
-use super::*;
+use crate::layout::{Axis, Node};
+use crate::model::Model;
+use crate::mods;
+use crate::window::AppWindow;
+use crate::window::input::terminal_block;
+use crate::window::session::project::LaunchSequence;
+use gpui::*;
+use serde_json::{Value, json};
 
 pub(in crate::window) fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {

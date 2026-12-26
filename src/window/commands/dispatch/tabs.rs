@@ -1,4 +1,8 @@
-use super::*;
+use super::Update;
+use crate::model;
+use crate::window::AppWindow;
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     pub(super) fn tab_command(

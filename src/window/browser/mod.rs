@@ -7,7 +7,12 @@ mod navigation;
 #[cfg(windows)]
 pub(crate) mod webview2;
 
-use super::*;
+use crate::layout::Content;
+use crate::mods;
+use crate::window::{AppWindow, OverlayKind, workspace_file};
+use crate::workspace::settings;
+use gpui::*;
+use serde_json::Value;
 
 #[cfg(any(target_os = "linux", windows))]
 mod child;

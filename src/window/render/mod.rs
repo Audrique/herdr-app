@@ -5,7 +5,13 @@ mod panes;
 pub(in crate::window) mod titlebar;
 pub(in crate::window) mod tree;
 
-use super::*;
+use crate::layout::{Axis, Node, Size as Span};
+use crate::mods;
+use crate::window::input::{overlay_terminal_block, terminal_block};
+use crate::window::{AppWindow, LayoutPass, SheetFit, key_context};
+use crate::workspace::settings;
+use gpui::*;
+use herdr_shell::action::ShellAction;
 
 /// The shipped sheet can shrink its side columns down to their minimums.
 /// If even those won't fit, put the utility below the tab instead of

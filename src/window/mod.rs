@@ -13,67 +13,26 @@ mod startup;
 mod views;
 
 use crate::core::Core;
-use crate::layout::{
-    Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame,
-    Size as Span,
-};
-use crate::layout_sync;
-use crate::model::{self, Model, Tab};
-use crate::mods::{self, Found, Instance, Request};
-use crate::terminal::{TerminalEvent, TerminalView, scroll_target};
+use crate::layout::{Axis, Node};
+use crate::model::Model;
+use crate::mods;
+use crate::mods::{Found, Instance, Request};
+use crate::terminal::TerminalView;
+use crate::window::input::{movable, pane_drag};
+use crate::window::render::pane_size;
+use crate::window::session::launch::Launches;
+use crate::window::session::{history, reopen};
 use crate::workspace::settings;
-use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use herdr_shell::action::ShellAction;
 use herdr_shell::{ShellRoot, ShellRuntime, Watcher};
-use input::{floats, movable, pane_drag};
-use launch::{FreshLaunch, Launches};
-use project::LaunchSequence;
-use render::pane_size;
 use serde_json::{Value, json};
-use session::{history, launch, project, reopen};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 pub(crate) use views::notifications::follow_notification_clicks;
-
-use commands::fill_ids;
-#[cfg(test)]
-use commands::{needs_model_pane, new_space_machine};
-#[cfg(test)]
-use configuration::layouts::read_state;
-use configuration::layouts::{install_layouts, layout_path, state_path};
-#[cfg(test)]
-use configuration::watch::{changed_asset_paths, invalidate_image};
-#[cfg(test)]
-use input::dividers::{separator_line, traffic_light_divider_inset};
-#[cfg(test)]
-use input::navigation::swap_with_neighbor;
-use input::navigation::{nearest, swap_by};
-use input::{overlay_terminal_block, remember_pane, terminal_block};
-use render::overlays::overlay_layout;
-#[cfg(test)]
-use render::overlays::position_popup;
-use render::sheet_fit;
-use render::tree::{paint, shadow};
-#[cfg(test)]
-use session::adoption::{adopt_layout, adopt_layouts, adoptable, adoption_id};
-#[cfg(test)]
-use session::changes::{kill_targets, legacy_terminal_core};
-use session::folders::busy;
-#[cfg(test)]
-use session::folders::{FOLDER_FALLBACK, recheck};
-#[cfg(test)]
-use session::terminals::launch_failure;
-use session::terminals::{program_of, running_argv};
-#[cfg(test)]
-use startup::reconnect_wait;
-use views::overlays::{mod_overlay, terminal_menu_spec};
-use views::recovery::{RESTART_MODS_AT, out_of_memory};
-
 pub(crate) fn open(core: Arc<Core>, requests: async_channel::Receiver<Request>, cx: &mut App) {
     let (window_bounds, display_id) = placement::initial(cx);
     let options = WindowOptions {
@@ -151,7 +110,7 @@ pub fn notify_recoveries(recovered: Vec<String>) {
     }
 }
 
-struct Term {
+struct MountedTerminal {
     view: Entity<TerminalView>,
     address: String,
     focus: FocusHandle,
@@ -182,7 +141,7 @@ struct PendingTerminalChange {
 /// The slot of a terminal shown in a pane in place of its own (`<pane>#swap`).
 const SWAP: &str = "#swap";
 
-struct Copy {
+struct MountedMod {
     inst: Instance,
     /// Its number for commands (`mods::prepare_load`); 0 if it never loaded.
     id: u64,
@@ -294,9 +253,9 @@ pub struct AppWindow {
     closed: reopen::Closed,
     model: Model,
     /// Terminal views by block id (panes and chrome terminal blocks).
-    terms: HashMap<String, Term>,
+    terms: HashMap<String, MountedTerminal>,
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
-    copies: HashMap<String, Copy>,
+    copies: HashMap<String, MountedMod>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     browser: Option<browser::Session>,
     overlays: Vec<Overlay>,

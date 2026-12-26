@@ -1,4 +1,12 @@
-use super::*;
+use crate::layout::Content;
+use crate::model::Model;
+use crate::window::input::{overlay_terminal_block, terminal_block};
+use crate::window::session::terminals::{program_of, running_argv};
+use crate::window::views::slots;
+use crate::window::{AppWindow, home};
+use crate::{model, mods};
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     pub(in crate::window) fn publish_selection(

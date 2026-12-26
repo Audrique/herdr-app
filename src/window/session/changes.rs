@@ -1,4 +1,10 @@
-use super::*;
+use crate::layout::Axis;
+use crate::model::{Model, Tab};
+use crate::window::session::{history, reopen};
+use crate::window::{AppWindow, PendingTerminalChange, TerminalChange};
+use gpui::*;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Default)]
 pub(in crate::window) struct TerminalChanges {

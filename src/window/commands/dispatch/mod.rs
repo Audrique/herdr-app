@@ -6,7 +6,10 @@ mod spaces;
 mod tabs;
 mod terminals;
 
-use super::*;
+use crate::mods;
+use crate::window::AppWindow;
+use gpui::*;
+use serde_json::{Value, json};
 
 enum Update {
     Handled,

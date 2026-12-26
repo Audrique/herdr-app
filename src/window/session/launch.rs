@@ -1,8 +1,14 @@
 //! Plan against the current window, run on the originating Core, then validate
 //! the destination again before placing a terminal or advancing a saved session.
-use super::{
-    AppWindow, Axis, Content, Context, Core, LaunchSequence, Node, Tab, Window, home, mods, project,
+use super::project::{self, LaunchSequence};
+use crate::window::{AppWindow, home};
+use crate::{
+    core::Core,
+    layout::{Axis, Content, Node},
+    model::Tab,
+    mods,
 };
+use gpui::{Context, Window};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;

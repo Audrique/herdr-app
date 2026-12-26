@@ -1,4 +1,10 @@
-use super::*;
+use super::Update;
+use crate::mods;
+use crate::window::AppWindow;
+use crate::window::views::overlays::mod_overlay;
+use crate::workspace::settings;
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     pub(super) fn desktop_command(

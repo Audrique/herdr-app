@@ -1,7 +1,10 @@
 //! AppKit and WKWebView own the page, address field and toolbar. GPUI lays out
 //! the whole native view and receives only focus, yield and close signals.
 
-use super::*;
+use super::Event;
+use crate::window::AppWindow;
+use crate::workspace::settings;
+use gpui::*;
 use std::ffi::{CString, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::NonNull;

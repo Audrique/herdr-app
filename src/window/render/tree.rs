@@ -1,4 +1,15 @@
-use super::*;
+use crate::layout::{
+    Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Node, Size as Span,
+};
+use crate::mods;
+use crate::window::input::terminal_block;
+use crate::window::render::{corners, pane_size};
+use crate::window::{AppWindow, LayoutPass, MountedMod, key_context, shown_terminal};
+use crate::workspace::settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::json;
+use std::collections::HashSet;
 
 pub(in crate::window) fn sized(slot: Div, n: &Node, axis: Axis, total_weight: f32) -> Div {
     let mut slot = slot;
@@ -456,7 +467,7 @@ impl AppWindow {
         // keyboard is its own (an editor, a board), like a terminal's.
         let in_pane = self.model.tab_of(slot).is_some();
         match self.copies.get(slot) {
-            Some(Copy {
+            Some(MountedMod {
                 root: Some(root),
                 inst,
                 ..
@@ -495,7 +506,7 @@ impl AppWindow {
                     }
                 })
                 .into_any_element(),
-            Some(Copy { error, inst, .. }) => div()
+            Some(MountedMod { error, inst, .. }) => div()
                 .id(SharedString::from(format!("err-{slot}")))
                 .size_full()
                 .p_2()

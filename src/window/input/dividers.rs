@@ -1,4 +1,10 @@
-use super::*;
+use crate::layout::{Axis, Background as Paint, Node, Size as Span};
+use crate::window::render::pane_size;
+use crate::window::{AppWindow, DividerResize, Drag};
+use crate::workspace::settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use std::collections::HashSet;
 
 pub(in crate::window) struct Dividers {
     pub(in crate::window) drag: Option<Drag>,

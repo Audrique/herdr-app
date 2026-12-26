@@ -43,7 +43,7 @@ fn repeated_mod_edits_start_a_new_vm_before_the_old_one_fills(cx: &mut gpui::Tes
     );
     let share = view.update(cx, |this, _| this.runtime.as_ref().unwrap().memory_share());
     assert!(
-        share < crate::window::RESTART_MODS_AT,
+        share < crate::window::views::recovery::RESTART_MODS_AT,
         "the current VM has room: {share}"
     );
 }
@@ -62,7 +62,7 @@ fn a_reload_that_runs_out_of_memory_starts_a_new_vm(cx: &mut gpui::TestAppContex
     });
     assert!(
         view.update(cx, |this, _| this.runtime.as_ref().unwrap().memory_share())
-            < crate::window::RESTART_MODS_AT
+            < crate::window::views::recovery::RESTART_MODS_AT
     );
     assert_eq!(edit_heavy(&view, 1, 140, cx), (1, vec![]));
     assert!(first.upgrade().is_none(), "the exhausted VM is freed");
@@ -157,7 +157,7 @@ fn failed_mass_mounts_retry_on_a_fresh_vm(cx: &mut gpui::TestAppContext) {
     assert_eq!(edit_heavy(&view, 1, 140, cx), (0, vec![]));
     let share = view.update(cx, |this, _| this.runtime.as_ref().unwrap().memory_share());
     eprintln!("heap share before mount: {share}");
-    assert!(share < crate::window::RESTART_MODS_AT);
+    assert!(share < crate::window::views::recovery::RESTART_MODS_AT);
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.chrome = serde_json::from_value(serde_json::json!({
@@ -264,7 +264,8 @@ fn check_failed_load_recovery(cx: &mut gpui::TestAppContext, held_mib: usize, br
         assert_eq!(errors.len(), 1, "the broken mod's error is still reported");
         if held_mib == 200 {
             assert!(
-                this.runtime.as_ref().unwrap().memory_share() >= crate::window::RESTART_MODS_AT
+                this.runtime.as_ref().unwrap().memory_share()
+                    >= crate::window::views::recovery::RESTART_MODS_AT
             );
             assert!(!errors[0].contains("out of memory"), "{errors:?}");
         }
@@ -371,7 +372,8 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
                 "{layout} must not restart the VM"
             );
             assert!(
-                this.runtime.as_ref().unwrap().memory_share() >= crate::window::RESTART_MODS_AT
+                this.runtime.as_ref().unwrap().memory_share()
+                    >= crate::window::views::recovery::RESTART_MODS_AT
             );
             assert_eq!(
                 this.copies.values().filter(|c| c.error.is_some()).count(),

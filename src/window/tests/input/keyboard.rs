@@ -181,7 +181,7 @@ fn agent_select_uses_the_list_order(cx: &mut gpui::TestAppContext) {
             let mut tab = crate::model::Tab::new("tb1", "", "p1", "t1");
             tab.root.split(
                 "p1",
-                crate::window::Axis::Row,
+                crate::layout::Axis::Row,
                 crate::model::pane("p2", "t2"),
                 "split".into(),
             );

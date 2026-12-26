@@ -1,9 +1,17 @@
 //! Geometry for panes that aren't drawn: programs starting, and tabs that are hidden.
 //! Layout metrics are shared with the renderer; normal resize still handles pixel rounding.
 
-use super::*;
+use crate::layout::Content;
+use crate::layout::{Axis, Kind, Line, Node, PaneFrame, Size as Span};
 use crate::layout::{Header, SelectionOutline};
+use crate::model::Tab;
+use crate::window::HEADER_HEIGHT;
+use crate::window::{AppWindow, input::navigation::nearest};
+use crate::workspace::settings;
+use gpui::*;
+use serde_json::Value;
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 pub(in crate::window) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
     n.focus

@@ -1,5 +1,9 @@
-use super::*;
+use crate::model;
+use crate::window::session::history;
+use crate::window::{AppWindow, TerminalChange};
+use gpui::*;
 use history::{Label, STALE, Undo};
+use serde_json::{Value, json};
 
 impl AppWindow {
     pub(in crate::window) fn action_target(

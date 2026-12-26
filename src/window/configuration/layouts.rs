@@ -1,4 +1,10 @@
-use super::*;
+use crate::layout::Node;
+use crate::window::commands::fill_ids;
+use crate::window::{AppWindow, QUITTING, notify_recoveries, workspace_file, write_atomic};
+use crate::{layout_sync, mods};
+use gpui::*;
+use serde_json::json;
+use std::path::PathBuf;
 
 pub(in crate::window) fn layout_path(name: &str) -> PathBuf {
     workspace_file(&format!("layouts/{name}.json"))

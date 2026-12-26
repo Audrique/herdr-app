@@ -57,11 +57,11 @@ fn image_invalidation_drops_cached_atlas_tiles_without_loading_missing_assets(
     );
     context.update(|window, cx| {
         assert!(window.has_image_atlas_entry(&old));
-        crate::window::invalidate_image(&resource, window, cx);
+        crate::window::configuration::watch::invalidate_image(&resource, window, cx);
         assert!(!window.has_image_atlas_entry(&old));
         assert!(!cx.has_asset::<ImgResourceLoader>(&resource));
         let missing = Resource::Embedded("mods/missing.png".into());
-        crate::window::invalidate_image(&missing, window, cx);
+        crate::window::configuration::watch::invalidate_image(&missing, window, cx);
         assert!(!cx.has_asset::<ImgResourceLoader>(&missing));
     });
 }
@@ -485,7 +485,7 @@ fn directory_changes_include_nested_assets() {
         changed[0].clone(),
         "mods/probe/nested".into(),
     ];
-    let paths = crate::window::changed_asset_paths(&home, &events);
+    let paths = crate::window::configuration::watch::changed_asset_paths(&home, &events);
     assert!(paths.contains(&std::path::PathBuf::from("mods/probe/nested/icon.svg")));
     assert!(paths.contains(&changed[0]));
     assert!(
@@ -496,7 +496,10 @@ fn directory_changes_include_nested_assets() {
     );
     assert_eq!(paths.iter().filter(|p| p.ends_with("icon.svg")).count(), 1);
     std::fs::remove_dir_all(&home).unwrap();
-    assert_eq!(crate::window::changed_asset_paths(&home, &changed), changed);
+    assert_eq!(
+        crate::window::configuration::watch::changed_asset_paths(&home, &changed),
+        changed
+    );
 }
 
 #[test]

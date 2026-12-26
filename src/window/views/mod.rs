@@ -5,7 +5,18 @@ pub(in crate::window) mod recovery;
 pub(in crate::window) mod slots;
 mod snapshots;
 
-use super::*;
+use crate::mods;
+use crate::mods::{Found, Instance};
+use crate::terminal::{TerminalEvent, TerminalView};
+use crate::window::input::{remember_pane, terminal_block};
+use crate::window::session::launch::FreshLaunch;
+use crate::window::views::recovery::{RESTART_MODS_AT, out_of_memory};
+use crate::window::{AppWindow, MountedMod, MountedTerminal, SWAP};
+use gpui::*;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::time::Duration;
 
 impl AppWindow {
     /// Another layout: its mods start fresh. Pane mods (they belong to their
@@ -191,7 +202,7 @@ impl AppWindow {
             let focus = view.read(cx).focus_handle().clone();
             if let Some(previous) = self.terms.insert(
                 id,
-                Term {
+                MountedTerminal {
                     view,
                     address,
                     focus,
@@ -339,8 +350,8 @@ impl AppWindow {
         inst: Instance,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Copy {
-        let mut copy = Copy {
+    ) -> MountedMod {
+        let mut copy = MountedMod {
             inst,
             id: 0,
             root: None,

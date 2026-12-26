@@ -1,4 +1,9 @@
-use super::*;
+use crate::model::Model;
+use crate::window::AppWindow;
+use crate::workspace::settings;
+use crate::{model, mods};
+use gpui::*;
+use serde_json::{Value, json};
 
 /// A system notification click brings Herdr forward and runs its action or
 /// reaches the mod that posted it. Install this before opening a window so
@@ -76,7 +81,7 @@ impl AppWindow {
             let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
             Some(format!(
                 "{} / {}",
-                self.model.space_name(p, &self::home()),
+                self.model.space_name(p, &crate::window::home()),
                 Model::tab_name(p, c)
             ))
         });

@@ -1,6 +1,10 @@
 //! App-owned pane grips and drag gestures, independent of header mods.
-use super::*;
 use crate::layout::Edge;
+use crate::layout::{Content, Node};
+use crate::window::AppWindow;
+use crate::workspace::settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
 
 pub(in crate::window) struct PaneDrag {
     pane: String,

@@ -1,4 +1,13 @@
-use super::*;
+use crate::layout::{Background as Paint, Node, PaneFrame};
+use crate::model::Tab;
+use crate::mods;
+use crate::terminal::TerminalView;
+use crate::window::AppWindow;
+use crate::window::render::tree::{paint, shadow};
+use crate::window::render::{corners, pane_size};
+use crate::workspace::settings;
+use gpui::*;
+use std::collections::{HashMap, HashSet};
 
 impl AppWindow {
     pub(in crate::window) fn focused_path(&self, window: &Window, cx: &App) -> HashSet<String> {

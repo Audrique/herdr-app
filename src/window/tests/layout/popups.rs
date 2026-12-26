@@ -60,15 +60,17 @@ fn fitted_popups_use_their_rendered_size_at_the_window_edge(cx: &mut TestAppCont
             } else {
                 point(px(100.0), px(200.0))
             };
-            div().size_full().child(crate::window::position_popup(
-                at,
-                div()
-                    .id("popup")
-                    .debug_selector(|| "popup".into())
-                    .w(px(220.0))
-                    .max_h(viewport.height * 0.85)
-                    .child(div().h(px(self.height))),
-            ))
+            div()
+                .size_full()
+                .child(crate::window::render::overlays::position_popup(
+                    at,
+                    div()
+                        .id("popup")
+                        .debug_selector(|| "popup".into())
+                        .w(px(220.0))
+                        .max_h(viewport.height * 0.85)
+                        .child(div().h(px(self.height))),
+                ))
         }
     }
     let (view, cx) = cx.add_window_view(|_, _| Popup {
@@ -107,7 +109,7 @@ fn terminal_menu_is_a_root_layout_choice_that_roundtrips() {
             .is_none()
     );
     root.terminal_menu = Some("personal-menu".into());
-    let restored: crate::window::Node =
+    let restored: crate::layout::Node =
         serde_json::from_value(serde_json::to_value(&root).unwrap()).unwrap();
     assert_eq!(restored.terminal_menu.as_deref(), Some("personal-menu"));
 }
@@ -118,7 +120,7 @@ fn toast_is_a_root_layout_choice_that_roundtrips() {
     assert_eq!(root.toast, None);
     assert!(serde_json::to_value(&root).unwrap().get("toast").is_none());
     root.toast = Some("system-toast".into());
-    let restored: crate::window::Node =
+    let restored: crate::layout::Node =
         serde_json::from_value(serde_json::to_value(&root).unwrap()).unwrap();
     assert_eq!(restored.toast.as_deref(), Some("system-toast"));
 }
@@ -127,10 +129,15 @@ fn toast_is_a_root_layout_choice_that_roundtrips() {
 fn terminal_menu_preserves_clicked_target_and_uses_mod_dimensions() {
     use serde_json::json;
     let target = json!({ "pane": "p2", "terminal": "t8" });
-    let stock = crate::window::terminal_menu_spec("menu", &json!({}), "pane", target.clone());
+    let stock = crate::window::views::overlays::terminal_menu_spec(
+        "menu",
+        &json!({}),
+        "pane",
+        target.clone(),
+    );
     assert_eq!(stock["width"], 220.0);
     assert_eq!(stock["height"], 260.0);
-    let custom = crate::window::terminal_menu_spec(
+    let custom = crate::window::views::overlays::terminal_menu_spec(
         "personal-menu",
         &json!({"kind": "dialog", "width": 310, "height": 120}),
         "pane",
@@ -141,7 +148,7 @@ fn terminal_menu_preserves_clicked_target_and_uses_mod_dimensions() {
     assert_eq!(custom["width"], 310.0);
     assert_eq!(custom["height"], 120.0);
     assert_eq!(custom["props"], json!({"tab": "pane", "target": target}));
-    let partial = crate::window::terminal_menu_spec(
+    let partial = crate::window::views::overlays::terminal_menu_spec(
         "personal-menu",
         &json!({"width": 0.4}),
         "pane",
@@ -161,15 +168,17 @@ fn popup_at_right_edge_snaps_inside(cx: &mut TestAppContext) {
     }
     impl Render for PopupView {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(crate::window::position_popup(
-                self.at,
-                div()
-                    .id("popup-body")
-                    .debug_selector(|| "POPUP".into())
-                    .w(px(220.))
-                    .h(px(140.))
-                    .bg(gpui::rgb(0x00ff00)),
-            ))
+            div()
+                .size_full()
+                .child(crate::window::render::overlays::position_popup(
+                    self.at,
+                    div()
+                        .id("popup-body")
+                        .debug_selector(|| "POPUP".into())
+                        .w(px(220.))
+                        .h(px(140.))
+                        .bg(gpui::rgb(0x00ff00)),
+                ))
         }
     }
     let window = cx.open_window(size(px(800.), px(600.)), |_, _| PopupView {

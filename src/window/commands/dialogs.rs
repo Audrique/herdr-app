@@ -1,4 +1,9 @@
-use super::*;
+use crate::model::Model;
+use crate::mods;
+use crate::window::views::overlays::{mod_overlay, terminal_menu_spec};
+use crate::window::{AppWindow, home};
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     /// Prompts for a name, then runs the rename command with it.

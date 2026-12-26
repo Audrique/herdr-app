@@ -13,8 +13,13 @@
 //! draws a strip in the theme with Windows' own buttons (snap layouts work);
 //! with `none`, mods draw the buttons, as on Linux.
 
-use super::*;
 use crate::layout::Titlebar;
+use crate::window::AppWindow;
+#[cfg(windows)]
+use crate::workspace::settings;
+use gpui::*;
+use serde_json::{Value, json};
+use std::time::Duration;
 
 /// How far the pointer moves before a press on a drag node moves the window.
 const DRAG_START: f32 = 4.0;

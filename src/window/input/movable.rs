@@ -4,7 +4,13 @@
 //! window remembers its spot, and opening that key again replaces it; with
 //! `keep` it also reopens on the next start.
 
-use super::*;
+use crate::layout::Content;
+use crate::mods;
+use crate::window::{AppWindow, Overlay, workspace_file};
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::{Value, json};
+use std::path::PathBuf;
 
 /// How far the pointer moves before a press becomes a drag.
 const DRAG_START: f32 = 4.0;

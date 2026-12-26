@@ -1,7 +1,12 @@
 pub(in crate::window) mod layouts;
 pub(in crate::window) mod watch;
 
-use super::*;
+use crate::layout::{Content, Node};
+use crate::mods;
+use crate::window::configuration::layouts::{install_layouts, state_path};
+use crate::window::{AppWindow, modified_at, workspace_file};
+use crate::workspace::settings;
+use gpui::*;
 
 impl AppWindow {
     fn report_config_error(&self, what: &str, message: &str) {

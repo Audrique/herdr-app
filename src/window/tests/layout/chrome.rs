@@ -18,7 +18,7 @@ fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
     ] {
         layout.titlebar = Some(titlebar);
         layout.children_mut().unwrap()[0].size = Some(crate::layout::Size::Px { px: width });
-        let top = crate::window::traffic_light_divider_inset(
+        let top = crate::window::input::dividers::traffic_light_divider_inset(
             &layout,
             crate::layout::Axis::Row,
             0,
@@ -39,14 +39,16 @@ fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
                     .items_center()
                     .justify_center()
                     .child(
-                        crate::window::separator_line(true, 1.0, gpui::rgb(0xffffff).into(), top)
-                            .child(
-                                gpui::canvas(
-                                    move |bounds, _, _| observed.set(bounds),
-                                    |_, _, _, _| {},
-                                )
+                        crate::window::input::dividers::separator_line(
+                            true,
+                            1.0,
+                            gpui::rgb(0xffffff).into(),
+                            top,
+                        )
+                        .child(
+                            gpui::canvas(move |bounds, _, _| observed.set(bounds), |_, _, _, _| {})
                                 .size_full(),
-                            ),
+                        ),
                     )
             },
         );
@@ -55,7 +57,13 @@ fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
     }
     layout.traffic_lights = None;
     assert_eq!(
-        crate::window::traffic_light_divider_inset(&layout, crate::layout::Axis::Row, 0, true, 1.0),
+        crate::window::input::dividers::traffic_light_divider_inset(
+            &layout,
+            crate::layout::Axis::Row,
+            0,
+            true,
+            1.0
+        ),
         0.0
     );
 }
@@ -63,7 +71,8 @@ fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
 #[test]
 fn main_stacks_the_visible_utility_only_when_the_minimum_widths_do_not_fit() {
     let mut layout = crate::workspace::main_layout();
-    let fit = |root: &crate::window::Node, width| crate::window::sheet_fit(root, width).unwrap();
+    let fit =
+        |root: &crate::layout::Node, width| crate::window::render::sheet_fit(root, width).unwrap();
     assert!(!fit(&layout, 520.).stacked);
     layout.find_mut("panel").unwrap().hidden = false;
     assert!(fit(&layout, 520.).stacked);
@@ -200,7 +209,7 @@ fn shipped_layouts_parse_and_show_what_they_promise() {
     assert!(
         main.walk()
             .iter()
-            .any(|n| matches!(n.content(), Some(crate::window::Content::Tab { .. })))
+            .any(|n| matches!(n.content(), Some(crate::layout::Content::Tab { .. })))
     );
     assert_eq!(crate::workspace::SHIPPED, ["main"]);
     assert!(main.find("files").is_none());

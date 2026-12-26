@@ -1,6 +1,7 @@
 #[test]
 fn a_folder_is_asked_again_only_when_its_answer_could_have_changed() {
-    use crate::window::{FOLDER_FALLBACK, FolderCheck, recheck};
+    use crate::window::FolderCheck;
+    use crate::window::session::folders::{FOLDER_FALLBACK, recheck};
     use std::time::{Duration, Instant};
     let checked = |busy, repo, ago: Duration| FolderCheck {
         at: Instant::now() - ago,
@@ -44,19 +45,19 @@ fn a_folder_is_asked_again_only_when_its_answer_could_have_changed() {
 fn busy_is_an_agent_working_or_a_program_in_front_of_the_shell() {
     let rec = |status: &str, shell: bool, agent: bool| serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } });
     assert!(
-        crate::window::busy(&rec("working", false, true)),
+        crate::window::session::folders::busy(&rec("working", false, true)),
         "an agent's turn"
     );
     assert!(
-        !crate::window::busy(&rec("done", false, true)),
+        !crate::window::session::folders::busy(&rec("done", false, true)),
         "an agent started from a shell, its turn over"
     );
     assert!(
-        crate::window::busy(&rec("", false, false)),
+        crate::window::session::folders::busy(&rec("", false, false)),
         "vim in front of the shell"
     );
     assert!(
-        !crate::window::busy(&rec("", true, false)),
+        !crate::window::session::folders::busy(&rec("", true, false)),
         "the shell's prompt"
     );
 }

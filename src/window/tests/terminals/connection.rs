@@ -2,7 +2,8 @@ use crate::window::tests::*;
 
 #[test]
 fn close_only_walks_hidden_children_on_older_cores() {
-    use crate::window::{Model, Tab, kill_targets, legacy_terminal_core};
+    use crate::model::{Model, Tab};
+    use crate::window::session::changes::{kill_targets, legacy_terminal_core};
     use serde_json::json;
 
     let mut model = Model::default();
@@ -72,7 +73,7 @@ fn new_spaces_follow_the_persons_active_machine_but_keep_explicit_targets() {
     use serde_json::json;
     let mut model = crate::model::Model::default();
     assert_eq!(
-        crate::window::new_space_machine(&json!({}), true, &model),
+        crate::window::commands::new_space_machine(&json!({}), true, &model),
         None
     );
     model.add_space(
@@ -84,19 +85,26 @@ fn new_spaces_follow_the_persons_active_machine_but_keep_explicit_targets() {
     model.space_mut("remote").unwrap().machine = Some("second".into());
     for args in [json!({}), json!({"machine": null})] {
         assert_eq!(
-            crate::window::new_space_machine(&args, true, &model).as_deref(),
+            crate::window::commands::new_space_machine(&args, true, &model).as_deref(),
             Some("second")
         );
-        assert_eq!(crate::window::new_space_machine(&args, false, &model), None);
+        assert_eq!(
+            crate::window::commands::new_space_machine(&args, false, &model),
+            None
+        );
     }
     for person in [true, false] {
         assert_eq!(
-            crate::window::new_space_machine(&json!({"machine": "other"}), person, &model)
-                .as_deref(),
+            crate::window::commands::new_space_machine(
+                &json!({"machine": "other"}),
+                person,
+                &model
+            )
+            .as_deref(),
             Some("other")
         );
         assert_eq!(
-            crate::window::new_space_machine(&json!({"machine": ""}), person, &model),
+            crate::window::commands::new_space_machine(&json!({"machine": ""}), person, &model),
             None
         );
     }
@@ -107,12 +115,12 @@ fn new_spaces_follow_the_persons_active_machine_but_keep_explicit_targets() {
         crate::model::Tab::new("local-tab", "", "local-pane", "t1"),
     );
     assert_eq!(
-        crate::window::new_space_machine(&json!({}), true, &model),
+        crate::window::commands::new_space_machine(&json!({}), true, &model),
         None
     );
     model.active = Some("remote".into());
     assert_eq!(
-        crate::window::new_space_machine(&json!({}), true, &model).as_deref(),
+        crate::window::commands::new_space_machine(&json!({}), true, &model).as_deref(),
         Some("second")
     );
 }
@@ -143,7 +151,10 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
             let saved = |this: &mut crate::window::AppWindow| -> crate::layout::Node {
                 this.save_layout_changes();
                 serde_json::from_str(
-                    &std::fs::read_to_string(crate::window::layout_path("test")).unwrap(),
+                    &std::fs::read_to_string(crate::window::configuration::layouts::layout_path(
+                        "test",
+                    ))
+                    .unwrap(),
                 )
                 .unwrap()
             };

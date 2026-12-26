@@ -9,10 +9,10 @@ fn a_pane_hidden_before_first_paint_still_attaches(cx: &mut gpui::TestAppContext
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain);
     view.update_in(cx, |this, window, cx| {
         this.model = crate::model::Model::default();
-        let mut tab = crate::window::Tab::new("tab", "", "a", "probe-a");
+        let mut tab = crate::model::Tab::new("tab", "", "a", "probe-a");
         tab.root.split(
             "a",
-            crate::window::Axis::Row,
+            crate::layout::Axis::Row,
             crate::model::pane("b", "probe-b"),
             "split".into(),
         );
@@ -45,7 +45,7 @@ fn a_covered_pane_attaches_without_painting(cx: &mut gpui::TestAppContext) {
             "space",
             "test",
             "/",
-            crate::window::Tab::new("tab", "", "a", "probe-a"),
+            crate::model::Tab::new("tab", "", "a", "probe-a"),
         );
         this.sync_views(window, cx);
         this.inventory
@@ -78,7 +78,7 @@ fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppCon
             "space",
             "test",
             "/",
-            crate::window::Tab::new("tab", "", "a", "probe-a"),
+            crate::model::Tab::new("tab", "", "a", "probe-a"),
         );
         this.inventory
             .live
@@ -105,7 +105,7 @@ fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppCon
 
 #[gpui::test]
 fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext) {
-    use crate::window::Axis::{Column, Row};
+    use crate::layout::Axis::{Column, Row};
     use serde_json::json;
     if !in_private_process(&[]) {
         return;
@@ -161,7 +161,7 @@ fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext
             this.chrome = serde_json::from_value(layout).unwrap();
             this.bounds.borrow_mut().clear();
             this.model = crate::model::Model::default();
-            let mut tab = crate::window::Tab::new("tab", "", "a", "probe-a");
+            let mut tab = crate::model::Tab::new("tab", "", "a", "probe-a");
             tab.root = root.clone();
             tab.focus(&target);
             this.model.add_space("space", "test", "/", tab);
@@ -232,18 +232,18 @@ fn hidden_tabs_follow_the_window(cx: &mut gpui::TestAppContext) {
     let mut root = crate::model::pane("a", "probe-a");
     root.split(
         "a",
-        crate::window::Axis::Row,
+        crate::layout::Axis::Row,
         crate::model::pane("a2", "probe-a2"),
         "s".into(),
     );
     view.update_in(cx, |this, window, cx| {
         this.model = crate::model::Model::default();
-        let mut tab = crate::window::Tab::new("ta", "", "a", "probe-a");
+        let mut tab = crate::model::Tab::new("ta", "", "a", "probe-a");
         tab.root = root;
         tab.focus("a2");
         this.model.add_space("space", "test", "/", tab);
         this.model
-            .add_tab("space", crate::window::Tab::new("tb", "", "b", "probe-b"));
+            .add_tab("space", crate::model::Tab::new("tb", "", "b", "probe-b"));
         this.sync_views(window, cx);
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));

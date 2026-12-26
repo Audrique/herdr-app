@@ -37,26 +37,26 @@ fn in_private_process(env: &[(&str, &str)]) -> bool {
 fn wsl_reconnect_wait_shows_status_after_three_failures_and_caps_backoff() {
     use std::time::Duration;
     assert_eq!(
-        super::reconnect_wait(Some("Ubuntu"), 0),
+        super::startup::reconnect_wait(Some("Ubuntu"), 0),
         (Duration::from_secs(1), None)
     );
     assert_eq!(
-        super::reconnect_wait(Some("Ubuntu"), 2),
+        super::startup::reconnect_wait(Some("Ubuntu"), 2),
         (Duration::from_secs(3), None)
     );
     assert_eq!(
-        super::reconnect_wait(Some("Ubuntu"), 3),
+        super::startup::reconnect_wait(Some("Ubuntu"), 3),
         (
             Duration::from_secs(4),
             Some("Waiting for WSL (Ubuntu)…".into())
         )
     );
     assert_eq!(
-        super::reconnect_wait(Some("Ubuntu"), u32::MAX).0,
+        super::startup::reconnect_wait(Some("Ubuntu"), u32::MAX).0,
         Duration::from_secs(5)
     );
     assert_eq!(
-        super::reconnect_wait(None, 100),
+        super::startup::reconnect_wait(None, 100),
         (Duration::from_secs(1), None)
     );
 }

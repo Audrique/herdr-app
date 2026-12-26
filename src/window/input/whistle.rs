@@ -1,4 +1,9 @@
-use super::*;
+use crate::mods;
+use crate::window::render::sheet_fit;
+use crate::window::{AppWindow, OverlayKind};
+use crate::workspace::settings;
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     /// The managed anchor is the only copy that can gate the window's terminals.

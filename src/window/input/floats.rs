@@ -7,7 +7,15 @@
 //! layout, Herdr shows only the `peek` px next to the edge and slides the rest
 //! out on hover. Nothing inside moves; only the cut does.
 
-use super::*;
+use crate::layout::{Content, Node};
+use crate::mods;
+use crate::window::{AppWindow, MountedMod, key_context, shown_terminal};
+use crate::workspace::settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(in crate::window) struct FloatingBlocks {
@@ -164,23 +172,23 @@ impl AppWindow {
                 .h(settings::z(320.0))
                 .rounded(settings::z(10.0))
                 .overflow_hidden()
-                .child(super::shown_terminal(&t.view, cx))
+                .child(shown_terminal(&t.view, cx))
                 .into_any_element(),
             (
                 _,
-                Some(Copy {
+                Some(MountedMod {
                     root: Some(root),
                     inst,
                     ..
                 }),
                 _,
             ) => div()
-                .key_context(super::key_context("Mod", "mod", &inst.name))
+                .key_context(key_context("Mod", "mod", &inst.name))
                 .child(root.clone())
                 .into_any_element(),
             (
                 _,
-                Some(Copy {
+                Some(MountedMod {
                     error: Some(e),
                     inst,
                     ..

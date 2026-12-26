@@ -5,7 +5,12 @@ pub(in crate::window) mod navigation;
 pub(in crate::window) mod pane_drag;
 mod whistle;
 
-use super::*;
+use crate::layout::{Content, Node};
+use crate::mods;
+use crate::terminal::{TerminalView, scroll_target};
+use crate::window::{AppWindow, MountedTerminal, Overlay};
+use gpui::*;
+use serde_json::{Value, json};
 
 pub(in crate::window) fn remember_pane(history: &mut Vec<String>, id: &str) {
     if history.last().is_some_and(|last| last == id) {
@@ -98,7 +103,11 @@ impl AppWindow {
     }
 
     /// Peeks, floats and swapped-in views own keyboard focus without changing the model pane.
-    pub(in crate::window) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<&Term> {
+    pub(in crate::window) fn focused_terminal(
+        &self,
+        window: &Window,
+        cx: &App,
+    ) -> Option<&MountedTerminal> {
         self.terms
             .values()
             .find(|t| t.view.read(cx).owns_keyboard_focus(window, cx))

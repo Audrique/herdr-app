@@ -41,7 +41,7 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
             "space",
             "test",
             "/",
-            crate::window::Tab::new("tab", "", "a", "term-a"),
+            crate::model::Tab::new("tab", "", "a", "term-a"),
         );
         this.sync_views(window, cx);
     });
@@ -51,7 +51,7 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
         let tab = this.model.tab_mut("tab").unwrap();
         tab.root.split(
             "a",
-            crate::window::Axis::Row,
+            crate::layout::Axis::Row,
             crate::model::pane("b", "term-b"),
             "row".into(),
         );
@@ -150,17 +150,17 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
     assert!(covers(cx, desk).is_empty(), "no tab");
 
     view.update_in(cx, |this, window, cx| {
-        let one = crate::window::Tab::new("one", "", "a", "term-a");
-        let mut split = crate::window::Tab::new("split", "", "b", "term-b");
+        let one = crate::model::Tab::new("one", "", "a", "term-a");
+        let mut split = crate::model::Tab::new("split", "", "b", "term-b");
         split.root.split(
             "b",
-            crate::window::Axis::Row,
+            crate::layout::Axis::Row,
             crate::model::pane("c", "term-c"),
             "row".into(),
         );
-        let mut empty = crate::window::Tab::new("empty", "", "unused", "unused");
+        let mut empty = crate::model::Tab::new("empty", "", "unused", "unused");
         empty.root =
-            crate::window::Node::new("empty-row", crate::window::Kind::Row { children: vec![] });
+            crate::layout::Node::new("empty-row", crate::layout::Kind::Row { children: vec![] });
         empty.focused = None;
         this.model.add_space("space", "test", "/", one);
         this.model.add_tab_unselected("space", split);
@@ -230,7 +230,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
     view.update_in(cx, |this, window, cx| {
         let tab = this.model.tab_mut("split").unwrap();
         tab.root.find_mut("c").unwrap().background =
-            Some(crate::window::Paint::Color("#222222".into()));
+            Some(crate::layout::Background::Color("#222222".into()));
         this.sync_views(window, cx);
     });
     select(cx, "split");

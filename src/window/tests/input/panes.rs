@@ -18,7 +18,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     let mut split = crate::model::Tab::new("tb1", "", "p1", "t1");
     split.root.split(
         "p1",
-        crate::window::Axis::Row,
+        crate::layout::Axis::Row,
         crate::model::pane("p2", "t2"),
         "row".into(),
     );
@@ -77,7 +77,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
         assert_ne!(sizes(this), before, "the divider moved");
         this.model.tab_mut("tb1").unwrap().root.split(
             "p1",
-            crate::window::Axis::Column,
+            crate::layout::Axis::Column,
             crate::model::pane("p3", "t3"),
             "col".into(),
         );
@@ -116,7 +116,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
             .root
             .find_mut("col")
             .unwrap();
-        stack.kind = crate::window::Kind::Stack {
+        stack.kind = crate::layout::Kind::Stack {
             children: stack.children().to_vec(),
             active: Some("p3".into()),
             header: None,

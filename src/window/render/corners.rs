@@ -1,4 +1,8 @@
-use super::*;
+use crate::layout::{Background as Paint, Line, Node, PaneFrame};
+use crate::workspace::settings;
+use gpui::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 // The find bar's buttons sit inside its top and right margins and its border.
 const MAX_RADIUS: f32 = 13.;

@@ -1,4 +1,9 @@
-use super::*;
+use crate::model;
+use crate::window::{AppWindow, FolderCheck};
+use gpui::*;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(in crate::window) struct Directories {
@@ -180,6 +185,6 @@ impl AppWindow {
             .and_then(|f| self.model.address_of(&f))
             .and_then(|a| self.directories.cwds.get(&a).cloned());
         here.or_else(|| p.map(|p| p.folder.clone()))
-            .unwrap_or_else(home)
+            .unwrap_or_else(crate::window::home)
     }
 }

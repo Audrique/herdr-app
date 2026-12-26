@@ -152,7 +152,7 @@ export default class Probe extends View {
 
 #[test]
 fn composition_focus_only_uses_visible_terminal_blocks() {
-    let chrome: crate::window::Node = serde_json::from_value(serde_json::json!({
+    let chrome: crate::layout::Node = serde_json::from_value(serde_json::json!({
         "id": "composition", "type": "row", "children": [
             { "id": "left", "type": "block", "content": {"terminal": "t1"} },
             { "id": "right", "type": "block", "content": {"terminal": "other/t2"} },
@@ -162,11 +162,11 @@ fn composition_focus_only_uses_visible_terminal_blocks() {
     }))
     .unwrap();
     assert_eq!(
-        crate::window::terminal_block(&chrome, Some("left")).and_then(|n| n.terminal()),
+        crate::window::input::terminal_block(&chrome, Some("left")).and_then(|n| n.terminal()),
         Some("t1")
     );
     assert_eq!(
-        crate::window::terminal_block(&chrome, Some("right")).and_then(|n| n.terminal()),
+        crate::window::input::terminal_block(&chrome, Some("right")).and_then(|n| n.terminal()),
         Some("other/t2")
     );
     for id in [
@@ -176,6 +176,6 @@ fn composition_focus_only_uses_visible_terminal_blocks() {
         Some("source-pane"),
         Some("overlay:term"),
     ] {
-        assert!(crate::window::terminal_block(&chrome, id).is_none());
+        assert!(crate::window::input::terminal_block(&chrome, id).is_none());
     }
 }

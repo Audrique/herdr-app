@@ -1,4 +1,14 @@
-use super::*;
+use crate::layout::{Content, Kind, Node};
+use crate::mods;
+use crate::window::render::corners;
+use crate::window::{AppWindow, LayoutPass, OverlayKind};
+use crate::workspace::settings;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use serde_json::json;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
 
 const POPUP_MARGIN: f32 = 8.0;
 

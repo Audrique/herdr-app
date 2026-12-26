@@ -1,9 +1,13 @@
 //! Run saved local session layouts through the same asynchronous path as ordinary
 //! launches. The next pane needs the preceding pane's committed ID and geometry.
 use super::launch::{LaunchTarget, TabSpec, TerminalLaunch};
-use super::{AppWindow, Axis, Value, VecDeque, Window};
+use crate::layout::Axis;
+use crate::window::AppWindow;
+use gpui::Window;
+use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
+use std::collections::VecDeque;
 
 #[derive(serde::Deserialize)]
 struct StartupTab {
@@ -71,7 +75,7 @@ impl LaunchSequence {
         }
     }
 
-    pub fn restore_session(&self, space: &mut super::model::Space) {
+    pub fn restore_session(&self, space: &mut crate::model::Space) {
         if let Plan::Reopen(plan) = &self.plan {
             space.folder.clone_from(&plan.root);
         }

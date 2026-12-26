@@ -18,8 +18,12 @@ fn initial_options_preserve_saved_clicks(cx: &mut gpui::TestAppContext) {
         "export default () => null;",
         json!({"id":"test","type":"row","children":[]}),
     );
-    std::fs::write(crate::window::layout_path("main"), authored.to_string()).unwrap();
-    let path = crate::window::state_path("main");
+    std::fs::write(
+        crate::window::configuration::layouts::layout_path("main"),
+        authored.to_string(),
+    )
+    .unwrap();
+    let path = crate::window::configuration::layouts::state_path("main");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(
         crate::workspace::settings::path(),
@@ -35,7 +39,7 @@ fn initial_options_preserve_saved_clicks(cx: &mut gpui::TestAppContext) {
         )
         .unwrap();
         view.update_in(cx, |this, window, cx| {
-            let fallback: crate::window::Node = serde_json::from_value(authored.clone()).unwrap();
+            let fallback: crate::layout::Node = serde_json::from_value(authored.clone()).unwrap();
             this.layout_name = "main".into();
             this.file_chrome = fallback.clone();
             this.chrome = fallback;
@@ -46,11 +50,11 @@ fn initial_options_preserve_saved_clicks(cx: &mut gpui::TestAppContext) {
             this.load_initial_layout(window, cx);
             assert_eq!(
                 this.shown_chrome().find("sidebar").unwrap().size,
-                Some(crate::window::Span::Px { px: 44.0 })
+                Some(crate::layout::Size::Px { px: 44.0 })
             );
             assert!(this.shown_chrome().padding.is_some());
             assert!(
-                crate::window::read_state("main")
+                crate::window::configuration::layouts::read_state("main")
                     .nodes
                     .contains_key("sidebar")
             );
@@ -189,7 +193,7 @@ export default class Probe extends View {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     view.update_in(cx, |this, window, cx| {
         let owner = this.bounds.borrow()["root"];
-        let start = this.bounds.borrow()[&crate::window::floats::slot("float")].center();
+        let start = this.bounds.borrow()[&crate::window::input::floats::slot("float")].center();
         let end = point(owner.right() - px(1.0), owner.center().y);
         this.float_press("float", "root", start);
         this.float_move(end, true, cx);
@@ -200,7 +204,7 @@ export default class Probe extends View {
         );
         assert_eq!(this.file_chrome.floating[0].edge, crate::layout::Edge::Left);
         assert_eq!(
-            crate::window::read_state("test").floats["float"].edge,
+            crate::window::configuration::layouts::read_state("test").floats["float"].edge,
             Some(crate::layout::Edge::Right)
         );
     });
@@ -226,7 +230,7 @@ export default class Probe extends View {
             );
         }
         assert_eq!(
-            crate::window::read_state("test").nodes["meter"].hidden,
+            crate::window::configuration::layouts::read_state("test").nodes["meter"].hidden,
             Some(false)
         );
     });
@@ -239,7 +243,7 @@ export default class Probe extends View {
 
     let mut alternate = source.clone();
     alternate["id"] = json!("alternate");
-    let path = crate::window::layout_path("alternate");
+    let path = crate::window::configuration::layouts::layout_path("alternate");
     std::fs::write(&path, alternate.to_string()).unwrap();
     view.update_in(cx, |this, window, cx| {
         show_fixture(this, "alternate", window, cx)

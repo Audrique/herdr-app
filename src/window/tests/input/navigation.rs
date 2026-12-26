@@ -12,17 +12,29 @@ fn going_back_into_a_split_column_takes_its_top_pane_whatever_the_fractions() {
         ]
     };
     assert_eq!(
-        crate::window::nearest(r(401.0, 0.0, 399.0, 601.0), "left", column(), &[]).as_deref(),
+        crate::window::input::navigation::nearest(
+            r(401.0, 0.0, 399.0, 601.0),
+            "left",
+            column(),
+            &[]
+        )
+        .as_deref(),
         Some("top")
     );
     // More overlap by a pixel or more still decides.
     assert_eq!(
-        crate::window::nearest(r(401.0, 250.0, 399.0, 351.0), "left", column(), &[]).as_deref(),
+        crate::window::input::navigation::nearest(
+            r(401.0, 250.0, 399.0, 351.0),
+            "left",
+            column(),
+            &[]
+        )
+        .as_deref(),
         Some("bottom")
     );
     // A visited pane wins even when an unvisited pane has more overlap.
     assert_eq!(
-        crate::window::nearest(
+        crate::window::input::navigation::nearest(
             r(401.0, 250.0, 399.0, 351.0),
             "left",
             column(),
@@ -55,27 +67,36 @@ fn directional_round_trips_return_to_the_recent_pane_in_either_split() {
     ] {
         let split = || vec![("a".to_owned(), a), ("b".to_owned(), b)];
         assert_eq!(
-            crate::window::nearest(other, back, split(), &[]).as_deref(),
+            crate::window::input::navigation::nearest(other, back, split(), &[]).as_deref(),
             Some("a")
         );
         let mut history = Vec::new();
         for (id, bounds) in [("a", a), ("b", b), ("a", a)] {
-            crate::window::remember_pane(&mut history, id);
+            crate::window::input::remember_pane(&mut history, id);
             assert_eq!(
-                crate::window::nearest(bounds, out, vec![("other".to_owned(), other)], &history)
-                    .as_deref(),
+                crate::window::input::navigation::nearest(
+                    bounds,
+                    out,
+                    vec![("other".to_owned(), other)],
+                    &history
+                )
+                .as_deref(),
                 Some("other")
             );
-            crate::window::remember_pane(&mut history, "other");
+            crate::window::input::remember_pane(&mut history, "other");
             assert_eq!(
-                crate::window::nearest(other, back, split(), &history).as_deref(),
+                crate::window::input::navigation::nearest(other, back, split(), &history)
+                    .as_deref(),
                 Some(id)
             );
-            crate::window::remember_pane(&mut history, id);
+            crate::window::input::remember_pane(&mut history, id);
         }
         assert_eq!(history.len(), 3);
         // Recency cannot select a pane outside the requested direction.
-        assert_eq!(crate::window::nearest(other, out, split(), &history), None);
+        assert_eq!(
+            crate::window::input::navigation::nearest(other, out, split(), &history),
+            None
+        );
     }
 }
 
@@ -107,12 +128,12 @@ fn tab_move_by_steps_the_active_tab(cx: &mut gpui::TestAppContext) {
             "space",
             "test",
             "/",
-            crate::window::Tab::new("t1", "", "a", "term-a"),
+            crate::model::Tab::new("t1", "", "a", "term-a"),
         );
         this.model
-            .add_tab_unselected("space", crate::window::Tab::new("t2", "", "b", "term-b"));
+            .add_tab_unselected("space", crate::model::Tab::new("t2", "", "b", "term-b"));
         this.model
-            .add_tab_unselected("space", crate::window::Tab::new("t3", "", "c", "term-c"));
+            .add_tab_unselected("space", crate::model::Tab::new("t3", "", "c", "term-c"));
         this.documents.entry(String::new()).or_default().available = true;
         this.sync_views(window, cx);
         for (by, expected) in [
@@ -152,16 +173,16 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
             "id": "context", "type": "block", "content": { "tab": "active" }
         }),
     );
-    let mut tab = crate::window::Tab::new("tab", "", "a", "term-a");
+    let mut tab = crate::model::Tab::new("tab", "", "a", "term-a");
     tab.root.split(
         "a",
-        crate::window::Axis::Row,
+        crate::layout::Axis::Row,
         pane("b", "term-b"),
         "row".into(),
     );
     tab.root.split(
         "b",
-        crate::window::Axis::Column,
+        crate::layout::Axis::Column,
         pane("c", "term-c"),
         "column".into(),
     );

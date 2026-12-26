@@ -2,12 +2,17 @@
 //! IPC carries placement, focus, Linux toolbar shortcuts and exit status.
 //! EOF closes the view.
 
+use super::Event;
 #[cfg(target_os = "linux")]
 use super::linux as platform;
-use super::*;
+use crate::window::AppWindow;
 #[cfg(windows)]
 use crate::window::browser::webview2 as platform;
+use crate::workspace::settings;
+use gpui::*;
+use std::cell::RefCell;
 use std::io::{BufReader, Read, Write};
+use std::rc::Rc;
 use std::sync::mpsc;
 
 #[derive(Clone, Copy, PartialEq, Debug)]

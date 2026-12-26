@@ -1,4 +1,8 @@
-use super::*;
+use super::Update;
+use crate::terminal::TerminalView;
+use crate::window::AppWindow;
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     fn input_target(

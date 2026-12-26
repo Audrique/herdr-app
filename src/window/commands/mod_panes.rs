@@ -1,4 +1,8 @@
-use super::*;
+use crate::layout::{Axis, Content, Node};
+use crate::model::Tab;
+use crate::window::AppWindow;
+use gpui::*;
+use serde_json::{Value, json};
 
 impl AppWindow {
     /// Adds a new tab to its space and shows it, or (focus false) leaves what is shown as it is.
