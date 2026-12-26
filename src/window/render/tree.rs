@@ -14,8 +14,8 @@ use std::collections::HashSet;
 pub(in crate::window) fn sized(slot: Div, n: &Node, axis: Axis, total_weight: f32) -> Div {
     let mut slot = slot;
     let row = axis == Axis::Row;
-    match n.size {
-        Some(Span::Px { px: v }) => {
+    match n.split_size() {
+        Span::Px { px: v } => {
             slot = slot.flex_none();
             slot = if row {
                 slot.w(settings::z(v)).h_full()
@@ -23,10 +23,9 @@ pub(in crate::window) fn sized(slot: Div, n: &Node, axis: Axis, total_weight: f3
                 slot.h(settings::z(v)).w_full()
             };
         }
-        _ => {
-            let w = pane_size::weight(n);
+        Span::Weight { weight } => {
             let s = slot.style();
-            s.flex_grow = Some(w / total_weight);
+            s.flex_grow = Some(weight / total_weight);
             s.flex_shrink = Some(1.0);
             s.flex_basis = Some(relative(0.).into());
             slot = if row { slot.h_full() } else { slot.w_full() };
@@ -198,7 +197,10 @@ impl AppWindow {
                 // Weights are shares of what the fixed-size siblings leave, so they always fill it.
                 let total: f32 = shown
                     .iter()
-                    .map(|c| pane_size::weight(c))
+                    .filter_map(|child| match child.split_size() {
+                        Span::Weight { weight } => Some(weight),
+                        Span::Px { .. } => None,
+                    })
                     .sum::<f32>()
                     .max(f32::EPSILON);
                 for (i, child) in shown.iter().enumerate() {

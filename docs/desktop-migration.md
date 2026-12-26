@@ -14,7 +14,7 @@ The rows follow the former `herdr-app.nix` order. Patch names omit
 | Former input | Source in this checkout |
 | --- | --- |
 | `defaults` | `build.rs`, `defaults/layouts/main.json`, `src/workspace/install/mod.rs` and `src/keys/mod.rs` own managed add-on records and layout-scoped shortcuts. |
-| `pane-outline`, `field-outline` | `crates/herdr-model/src/layout.rs`, `src/window/mod.rs`, `src/window/render/{corners,pane_size}.rs`, `defaults/shared/input/field-outline.ts`, `sheet-side` and `sheet-tabs`. The former `pane-frame.json` values are part of the layout, not a second config file. |
+| `pane-outline`, `field-outline` | `crates/herdr-model/src/layout/appearance.rs`, `src/window/mod.rs`, `src/window/render/{corners,pane_size}.rs`, `defaults/shared/input/field-outline.ts`, `sheet-side` and `sheet-tabs`. The former `pane-frame.json` values are part of the layout, not a second config file. |
 | `agent-navigation`, `sticky-normal` | `sheet-side/agents/list.ts`, the shell view and Desktop input path (`src/{terminal,window,mods}/`). Only the managed Linux main anchor gates terminal typing; a popup can take its own input. |
 | `close-agent`, `management-shortcuts`, `boundary-navigation` | Window target resolution, terminal tree traversal, `src/commands/mod.rs`, `src/keys/mod.rs`, sidebar rows and the Whistle host calls. The staged key original is in `src/keys/shipped/`. |
 | `actions`, `history` | New-menu manifest, `tests/frontend/input/whistle.test.ts`, `src/window/session/history.rs`, `src/window/session/undo.rs` and `defaults/frame/history`. Launch history is recorded when the async launch commits. |

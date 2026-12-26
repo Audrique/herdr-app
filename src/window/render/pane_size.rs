@@ -111,14 +111,6 @@ pub(in crate::window) fn separator_width(n: &Node, gap: f32) -> f32 {
     gap + n.divider.as_ref().map_or(0.0, |line| line.width)
 }
 
-pub(in crate::window) fn weight(n: &Node) -> f32 {
-    match n.size {
-        Some(Span::Px { .. }) => 0.0,
-        Some(Span::Weight { weight }) => weight,
-        None => 1.0,
-    }
-}
-
 fn inset(size: Size<Pixels>, x: f32, y: f32) -> Size<Pixels> {
     gpui::size(
         (size.width - px(x)).max(px(0.0)),
@@ -138,34 +130,34 @@ fn shares(children: &[&Node], available: f32, zoom: f32) -> Vec<f32> {
     let mut pending = Vec::new();
     let mut left = available;
     for (i, n) in children.iter().enumerate() {
-        match n.size {
-            Some(Span::Px { px }) => {
+        match n.split_size() {
+            Span::Px { px } => {
                 sizes[i] = (px * zoom)
                     .max(n.min.unwrap_or(0.0) * zoom)
                     .min(n.max.unwrap_or(f32::INFINITY) * zoom);
                 left -= sizes[i];
             }
-            _ => pending.push(i),
+            Span::Weight { weight } => pending.push((i, weight)),
         }
     }
     let total_weight = pending
         .iter()
-        .map(|&i| weight(children[i]))
+        .map(|&(_, weight)| weight)
         .sum::<f32>()
         .max(f32::EPSILON);
     let initial_free = left.max(0.0);
     while !pending.is_empty() {
         let total = pending
             .iter()
-            .map(|&i| weight(children[i]))
+            .map(|&(_, weight)| weight)
             .sum::<f32>()
             .max(f32::EPSILON);
         // Grow factors stay normalized to the original siblings after an item freezes.
         let free = left.max(0.0).min(initial_free * (total / total_weight));
         let mut violations = Vec::new();
-        for &i in &pending {
+        for &(i, weight) in &pending {
             let n = children[i];
-            let share = free * weight(n) / total;
+            let share = free * weight / total;
             sizes[i] = share
                 .min(n.max.unwrap_or(f32::INFINITY) * zoom)
                 .max(n.min.unwrap_or(0.0) * zoom);
@@ -185,7 +177,7 @@ fn shares(children: &[&Node], available: f32, zoom: f32) -> Vec<f32> {
                 continue;
             }
             left -= sizes[i];
-            pending.retain(|&j| j != i);
+            pending.retain(|&(j, _)| j != i);
         }
     }
     sizes

@@ -24,7 +24,8 @@ steps, state and tests behind that interface. When siblings crowd a directory,
 look for a workflow they can own together. File counts and length prompt a
 review. Splitting a function into forwarding layers makes it harder to follow.
 For Rust, keep a parent module in its directory as `mod.rs` and keep leaf
-modules in individual files.
+modules in individual files. The [workspace tests](../../tests/workspace.rs) flag a
+parent split across a sibling file and directory.
 
 ## Follow an action
 
@@ -79,6 +80,11 @@ modules in individual files.
 
 ## Where state survives
 
+- [Layout](../../crates/herdr-model/src/layout/mod.rs) defines the document.
+  [Tree edits](../../crates/herdr-model/src/layout/edit.rs) work on slots.
+  [Options](../../crates/herdr-model/src/layout/options/mod.rs) preserve authored
+  values. Their [projection](../../crates/herdr-model/src/layout/options/projection/mod.rs)
+  applies saved choices to the visible tree without rewriting the document.
 - [Mirror documents](../../crates/herdr-model/src/mirror.rs) carry shared
   structure. Focus and zoom remain local. [Layout edits](../../crates/herdr-model/src/layout_sync.rs)
   take precedence over older clicks on the same field.

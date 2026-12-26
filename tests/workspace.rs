@@ -53,6 +53,35 @@ fn crosses_boundary(owner: &str, dependency: &str) -> bool {
 }
 
 #[test]
+fn rust_parent_modules_live_with_their_children() {
+    fn check_directory(directory: &Path) -> bool {
+        let mut has_rust = false;
+        for entry in fs::read_dir(directory).unwrap() {
+            let item = entry.unwrap();
+            let path = item.path();
+            let kind = item.file_type().unwrap();
+            if kind.is_file() {
+                has_rust |= path.extension().is_some_and(|ext| ext == "rs");
+            } else if kind.is_dir() && check_directory(&path) {
+                has_rust = true;
+                let sibling = path.with_added_extension("rs");
+                assert!(
+                    !sibling.is_file(),
+                    "Move {} to {} to keep this module together",
+                    sibling.display(),
+                    path.join("mod.rs").display()
+                );
+            }
+        }
+        has_rust
+    }
+
+    for package in packages() {
+        check_directory(&package.manifest_path.parent().unwrap().join("src"));
+    }
+}
+
+#[test]
 fn desktop_owns_the_bridges_between_model_shell_and_terminal() {
     for package in packages() {
         for dependency in &package.dependencies {
