@@ -1,0 +1,250 @@
+import { cardSizes, cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
+import type { NewPage } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { preparePage, rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
+import { patchView } from "../../../../defaults/mods/prs/review/patch.ts";
+import { ListSelection } from "../../../../defaults/shared/input/selection.ts";
+import { currentPage, place, required, tasks, view, visiblePage } from "../fixtures/panel";
+import { draft, file, parent, pr, repo, store } from "../fixtures/pulls";
+import { expect, test } from "bun:test";
+
+test("a report moving another PR ahead of the selected one cannot redirect Enter or a click", () => {
+  const { panel } = view();
+  panel.session.checkout = new Review(store(), "s", repo);
+  // Once unlinked, a closed PR disappears instead of moving to Other open PRs.
+  panel.session.pulls = [{ ...pr, state: "CLOSED" }, parent];
+  panel.session.review.associate([pr.number]);
+  const page = place(panel, { kind: "list" });
+
+  const rows = panel.rows(page);
+  const id = rowId;
+  page.at = page.selection.reconcile(rows, 1, id);
+  const opened: Array<number> = [];
+  panel.open = (n: number) => opened.push(n);
+  panel.session.review.associate([parent.number]);
+  panel.navigate("pick", { notify() {} });
+  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  expect(page.at).toBe(2);
+  panel.pick(page, 1, { notify() {} }, rows[1].id);
+  panel.session.review.update(pr.number, (item) => {
+    item.reason = "Hidden";
+  });
+  panel.navigate("pick", { notify() {} });
+  expect(opened).toEqual([11, 11]);
+});
+
+test("navigation immediately after a fold uses the new rows before the next paint", () => {
+  const { panel } = view();
+  panel.session.checkout = new Review(store(), "s", repo);
+  panel.session.pulls = [{ ...pr, state: "OPEN" }];
+  const page = place(panel, { kind: "list" });
+
+  const paint = () => {
+    const rows = panel.rows(page);
+    page.at = page.selection.reconcile(rows, page.at, (r: { id?: string; text?: string }) => r.id ?? `text:${r.text}`);
+    return rows[page.at];
+  };
+  const keys = (...sequence: Array<string>) => {
+    for (const key of sequence) {
+      panel.navigate(key, { notify() {} });
+    }
+  };
+  expect(paint().id).toBe("repository");
+  keys("pick", "down");
+  expect(paint()?.title).toBe("Link a pull request");
+  keys("up", "pick", "first", "down");
+  expect(paint()?.id).toBe(`pr:${pr.number}`);
+});
+
+test("Back is reachable from every PR child, including a loading page and a virtual diff", () => {
+  const { panel } = view();
+  const list = preparePage({ kind: "list" });
+  const detail = preparePage({ kind: "detail", pr, parent: list });
+  const files = preparePage({ kind: "files", pr, parent: detail, n: 1, files: [file] });
+  const edit = preparePage({ kind: "edit", pr, parent: detail, draft });
+  const cx = { notify() {} };
+  const children: Array<NewPage> = [
+    { kind: "link", parent: list },
+    detail,
+    files,
+    { kind: "diff", parent: files, pr, file, ...patchView(pr, file, []), pan: 0 },
+    { kind: "conversation", parent: detail, pr },
+    edit,
+    { kind: "confirm", pr, draft, parent: edit },
+    { kind: "agents", pr, parent: detail, drafts: [draft], agents: [] },
+    { kind: "stack", key: "example", member: pr.number, parent: list },
+  ];
+  Object.assign(panel, { lines: { offset: () => ({ y: 0 }), viewport_size: () => ({ height: 300 }) } });
+  for (const child of children) {
+    const page = place(panel, child);
+    page.selection.listIds = ["a", "b"];
+
+    for (const key of ["up", "up", "down", "down"]) {
+      panel.navigate(key, cx);
+    }
+    expect(page.at).toBe(1);
+    panel.navigate("first", cx);
+    panel.navigate("pick", cx);
+    expect(currentPage(panel)).toBe(required(page.parent));
+  }
+  place(panel, { kind: "detail", parent: list, loading: true, at: 1 });
+  panel.navigate("up", cx);
+  currentPage(panel).loading = false;
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(list);
+});
+
+test("a queued activation cannot run a replacement agent command under the same name", () => {
+  const { panel, actions } = view();
+  const page = place(panel, { kind: "agents", pr, drafts: [draft], agents: [{ name: "A", key: "a", run: ["agent"] }] });
+
+  const rows = panel.rows(page);
+  page.at = page.selection.reconcile(rows, 2, rowId);
+  page.agents[0].run = ["other"];
+  panel.navigate("pick", { notify() {} });
+  panel.pick(page, 2, { notify() {} }, rows[2].id);
+  expect(actions).toEqual([]);
+});
+
+test("page movement counts the actual card heights, including from the pinned refresh button", () => {
+  const sizes = [38, 68, 122, 122, 158, 158, 38];
+  expect(cardStep(sizes, 0, 228, 1)).toBe(3);
+  expect(cardStep(sizes, 3, 228, -1)).toBe(-3);
+  expect(cardStep(sizes, sizes.length, 250, -1)).toBe(-3);
+  expect(cardStep(sizes, 2, 80, 1)).toBe(1);
+});
+
+test("long Changes lists page by file height and preserve file identity below the pinned tabs", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: `batch-${i}.ts`, status: "modified" }));
+  place(panel, {
+    kind: "files",
+    files,
+    parent: currentPage(panel),
+    n: 1,
+    selection: new ListSelection(),
+    pr: { ...pr, changedFiles: 103 },
+    at: 2,
+  });
+  const page = visiblePage(panel, "files");
+  const rows = panel.rows(page);
+  page.selection.reconcile(rows, page.at, rowId);
+  page.cardSizes = cardSizes(rows);
+  expect(page.cardSizes?.slice(0, 4)).toEqual([0, 0, 62, 62]);
+  Object.assign(panel, { cards: { viewport_size: () => ({ height: 5 * 62 }) } });
+  panel.navigate("page-down", cx);
+  expect(rows[page.at].file).toBe(files[5]);
+  panel.navigate("page-up", cx);
+  expect(page.at).toBe(2);
+  panel.navigate("left", cx);
+  expect(rows[page.at].tabs).toBeTruthy();
+  expect(viewContext(page, rows).row).toBe("tabs");
+  panel.navigate("page-down", cx);
+  expect(rows[page.at].file).toBe(files[5]);
+  expect(viewContext(page, rows)).toEqual({ page: "files", lines: 0, row: "file" });
+  expect(viewContext({ ...page, onBack: true }, rows).row).toBe("back");
+  panel.navigate("last", cx);
+  expect(viewContext(page, rows).row).not.toBe("file");
+  panel.navigate("up", cx);
+  expect(rows[page.at].file).toBe(files.at(-1));
+  const last = files.at(-1);
+  files.reverse();
+  panel.pick(page, page.at, cx, rows[page.at].id);
+  expect(visiblePage(panel, "diff").file).toBe(required(last));
+});
+
+test("tab motions never launch helpers and Back keeps priority over a pending activation", () => {
+  const { panel } = view();
+  const list = currentPage(panel);
+  const page = preparePage({ kind: "detail", pr, parent: list, at: 1, selection: new ListSelection() });
+  panel.page = page;
+  panel.session.pulls = [pr];
+  panel.session.checkout = new Review(store(), "s", repo);
+  const cx = { notify() {} };
+  const calls: Array<number> = [];
+  panel.files = (_pr: object, n: number) => calls.push(n);
+  page.selection.reconcile(panel.rows(page), 1, rowId);
+  for (const key of ["last", "page-up", "page-down", "left", "right", "first"]) {
+    panel.navigate(key, cx);
+  }
+  expect(calls).toEqual([]);
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(list);
+  panel.page = page;
+  for (const key of ["down", "right", "pick"]) {
+    panel.navigate(key, cx);
+  }
+  expect(calls).toEqual([1]);
+});
+
+test("virtual diff page motions use the viewport, clamp, and leave the header reachable", () => {
+  const { panel } = view();
+  const cx = { notify() {} };
+  const files = preparePage({ kind: "files", pr, files: [file], parent: currentPage(panel), n: 1 });
+  const page = place(panel, {
+    kind: "diff",
+    pr,
+    file,
+    ...patchView(pr, file, []),
+    pan: 0,
+    at: 5,
+    parent: files,
+    rows: Array.from({ length: 10 }, () => ({ text: "line" })),
+    onBack: false,
+  });
+  Object.assign(panel, { lines: { viewport_size: () => ({ height: 72 }), offset: () => ({ y: 0 }) } });
+
+  for (const [key, index] of [
+    ["page-down", 8],
+    ["page-down", 9],
+    ["down", 9],
+    ["page-up", 6],
+    ["page-up", 3],
+    ["page-up", 0],
+  ] as const) {
+    panel.navigate(key, cx);
+    expect(page.at).toBe(index);
+    expect(page.onBack).toBe(false);
+  }
+  panel.navigate("page-up", cx);
+  expect(page.onBack).toBe(true);
+  panel.navigate("last", cx);
+  expect(page.at).toBe(9);
+  expect(page.onBack).toBe(false);
+  panel.navigate("first", cx);
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(page.parent);
+});
+
+test("Overview keeps G then Enter on refresh even with local drafts", () => {
+  const { panel } = view();
+  const cx = { notify() {} };
+  const page = preparePage({ kind: "detail", pr, parent: currentPage(panel), at: 1, selection: new ListSelection() });
+  panel.page = page;
+  panel.session.checkout = new Review(store(), "s", repo);
+  panel.session.review.associate([pr.number]);
+  panel.session.review.save(pr.number, draft);
+  const seen: Array<number> = [];
+  panel.open = (number: number) => seen.push(number);
+  page.selection.reconcile(panel.rows(page), page.at, rowId);
+  panel.navigate("last", cx);
+  panel.navigate("pick", cx);
+  expect(seen).toEqual([pr.number]);
+  expect(panel.session.review.rows([])[0].reason).toBe("Reported");
+});
+
+test("direct neighbor PRs preserve the referring Overview while a refresh replaces it", () => {
+  const { panel } = view();
+  const { cx } = tasks();
+  const list = currentPage(panel);
+  panel.loadReview = (page) => panel.show(page, cx);
+  const detail = preparePage({ kind: "detail", pr, parent: list, at: 4 });
+  panel.page = detail;
+  panel.open(10, cx);
+  expect(currentPage(panel).parent).toBe(detail);
+  panel.navigate("back", cx);
+  expect(currentPage(panel)).toBe(detail);
+  panel.open(11, cx);
+  expect(currentPage(panel).parent).toBe(list);
+});

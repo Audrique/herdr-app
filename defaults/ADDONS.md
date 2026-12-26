@@ -140,7 +140,7 @@ decides when Enter can activate it.
    close button so a delayed click cannot toggle a replacement panel.
    For changing lists, use `ListSelection` from [dialog-keys.ts](shared/input/dialog-keys.ts)
    without creating a focus-owning dialog. Reconcile IDs on paint and check
-   the chosen ID before activating it. A [late PR report](../tests/frontend/pull-requests/panel.test.ts)
+   the chosen ID before activating it. A [late PR report](../tests/frontend/pull-requests/session/selection.test.ts)
    can reorder rows between a keypress and delivery.
 4. Keep navigation separate from native focus. Editable controls must call
    `input(true/false)` on focus/blur, including clicks, and use `bindEditor`

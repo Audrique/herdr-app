@@ -44,7 +44,7 @@ check the dependency directions below.
   reads to a checkout. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
   determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
-  [delivery fixtures](../../tests/frontend/pull-requests/delivery.test.ts) and `just test-ui --prs`.
+  [delivery fixtures](../../tests/frontend/pull-requests/review/delivery.test.ts) and `just test-ui --prs`.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
   [calendar calculations](../../defaults/shared/automations/calendar.ts)
   feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve

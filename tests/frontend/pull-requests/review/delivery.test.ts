@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ok, rejects } from "node:assert/strict";
 import type { Status, exec } from "herdr";
-import { recipient as selectRecipient, sendNotes as deliver } from "../../../defaults/mods/prs/review/delivery.ts";
+import { recipient as selectRecipient, sendNotes as deliver } from "../../../../defaults/mods/prs/review/delivery.ts";
 function agent(terminal: string, right: number, top = 0) {
   return {
     terminal,
