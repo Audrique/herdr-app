@@ -2683,7 +2683,7 @@ fn observe_size(
     };
     let last = window
         .use_keyed_state((identity, "size-change"), cx, |_, _| {
-            Rc::new(Cell::new(None::<(Option<u64>, gpui::Size<Pixels>)>))
+            Rc::new(Cell::new(None::<ObservedSize>))
         })
         .read(cx)
         .clone();
@@ -2697,10 +2697,16 @@ fn observe_size(
     .into_any_element()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct ObservedSize {
+    application: Option<u64>,
+    size: gpui::Size<Pixels>,
+}
+
 // Reuse the element's layout node: a full-size canvas child excludes its borders.
 struct SizeObserver {
     element: AnyElement,
-    last: Rc<Cell<Option<(Option<u64>, gpui::Size<Pixels>)>>>,
+    last: Rc<Cell<Option<ObservedSize>>>,
     application: Option<u64>,
     callback: CallbackId,
     runtime: Weak<ShellRuntime>,
@@ -2737,7 +2743,10 @@ impl gpui::Element for SizeObserver {
         cx: &mut App,
     ) {
         self.element.prepaint(window, cx);
-        let current = (self.application, bounds.size);
+        let current = ObservedSize {
+            application: self.application,
+            size: bounds.size,
+        };
         if self.last.replace(Some(current)) != Some(current) {
             let runtime = self.runtime.clone();
             let callback = self.callback;
@@ -3040,9 +3049,8 @@ pub(in crate::materialize) fn resolve_ops(
                         Motion {
                             property,
                             policy: MotionPolicy::Transition {
-                                duration: checked_milliseconds((*duration))
-                                    .unwrap_or(Duration::ZERO),
-                                delay: checked_milliseconds((*delay)).unwrap_or(Duration::ZERO),
+                                duration: checked_milliseconds(*duration).unwrap_or(Duration::ZERO),
+                                delay: checked_milliseconds(*delay).unwrap_or(Duration::ZERO),
                                 easing: easing.clone(),
                             },
                         },
@@ -3063,8 +3071,7 @@ pub(in crate::materialize) fn resolve_ops(
                         Motion {
                             property,
                             policy: MotionPolicy::Spring {
-                                response: checked_milliseconds((*response))
-                                    .unwrap_or(Duration::ZERO),
+                                response: checked_milliseconds(*response).unwrap_or(Duration::ZERO),
                                 damping: *damping as f32,
                                 epsilon: *epsilon as f32,
                             },

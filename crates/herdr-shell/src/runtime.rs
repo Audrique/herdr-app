@@ -230,12 +230,8 @@ impl ApplicationGeneration {
     }
 }
 
-/// A script callback together with the view it was registered from. The view is
-/// what a later notify has to reach.
-///
-/// `pub(crate)` throughout: an engine builds one and the dispatcher reads it,
-/// and nothing outside this crate has any use for either half. Narrowing it is
-/// what keeps a later field from being a breaking change to somebody else.
+/// Notify the registering view without keeping it alive.
+#[derive(Clone)]
 pub(crate) struct CallbackEntry<T> {
     pub(crate) value: T,
     pub(crate) view: Option<WeakEntity<ScriptView>>,
@@ -257,34 +253,18 @@ impl<T> CallbackEntry<T> {
     }
 }
 
-impl<T: Clone> Clone for CallbackEntry<T> {
-    fn clone(&self) -> Self {
-        Self {
-            value: self.value.clone(),
-            view: self.view.clone(),
-            application: self.application.clone(),
-            registered_in: self.registered_in,
-        }
-    }
+struct PendingCallbacks<T> {
+    generation: u64,
+    entries: Vec<(CallbackId, CallbackEntry<T>)>,
 }
 
-/// Callbacks live for exactly as long as the snapshot that produced them.
-///
-/// A script render publishes one [`crate::snapshot::RenderSnapshot`], and that
-/// snapshot may be materialized by many GPUI frames. So a handler cannot be
-/// retired when a frame ends — only when the snapshot it belongs to is dropped,
-/// which is what [`retire`](Self::retire) does.
-///
-/// Building is staged: [`begin`](Self::begin) opens a generation, handlers
-/// accumulate into it, and it becomes reachable only on
-/// [`commit`](Self::commit). A script render that fails half-way calls
-/// [`abort`](Self::abort) instead, so a failed build leaves no trace — the same
-/// transactional rule the snapshot itself follows.
+/// Only a successful render publishes the staged generation. Keep each
+/// committed generation callable until its snapshot drops, across GPUI frames.
 pub(crate) struct CallbackArena<T> {
     next_generation: u64,
     next_callback: CallbackId,
     /// The generation currently being recorded, if a build is open.
-    building: Option<(u64, Vec<(CallbackId, CallbackEntry<T>)>)>,
+    building: Option<PendingCallbacks<T>>,
     /// Committed callbacks, indexed by their runtime-unique id. The generation
     /// remains beside each entry so dropping a snapshot can retire its whole
     /// group without making callback lookup linear in the number of handlers.
@@ -310,11 +290,11 @@ impl<T: Clone> CallbackArena<T> {
     pub(crate) fn checkpoint(&self) -> usize {
         self.building
             .as_ref()
-            .map_or(0, |(_, entries)| entries.len())
+            .map_or(0, |pending| pending.entries.len())
     }
 
     pub(crate) fn rollback_to(&mut self, checkpoint: usize) {
-        if let Some((_, entries)) = self.building.as_mut() {
+        if let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() {
             entries.truncate(checkpoint);
         }
     }
@@ -327,13 +307,20 @@ impl<T: Clone> CallbackArena<T> {
             .next_generation
             .checked_add(1)
             .expect("a shell runtime exhausted its callback generations");
-        self.building = Some((generation, Vec::new()));
+        self.building = Some(PendingCallbacks {
+            generation,
+            entries: Vec::new(),
+        });
         generation
     }
 
     /// Publishes the open generation, so its handlers become callable.
     pub(crate) fn commit(&mut self) {
-        if let Some((generation, entries)) = self.building.take() {
+        if let Some(PendingCallbacks {
+            generation,
+            entries,
+        }) = self.building.take()
+        {
             self.live.extend(
                 entries
                     .into_iter()
@@ -355,7 +342,7 @@ impl<T: Clone> CallbackArena<T> {
     /// rather than stack its handlers on the abandoned ones. The generation
     /// number survives, because the caller is already holding it.
     pub(crate) fn rollback(&mut self) {
-        if let Some((_, entries)) = self.building.as_mut() {
+        if let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() {
             entries.clear();
         }
     }
@@ -371,14 +358,14 @@ impl<T: Clone> CallbackArena<T> {
     /// being staged. Release uses this to retire an owner's current and
     /// previous generations even when a GPUI frame still retains the entity.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&CallbackEntry<T>) -> bool) {
-        if let Some((_, entries)) = self.building.as_mut() {
+        if let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() {
             entries.retain(|(_, entry)| keep(entry));
         }
         self.live.retain(|_, (_, entry)| keep(entry));
     }
 
     pub(crate) fn push(&mut self, entry: CallbackEntry<T>) -> CallbackId {
-        let Some((_, entries)) = self.building.as_mut() else {
+        let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() else {
             // Reached only if a handler is registered outside a script render,
             // which is a host bug. An id no lookup can match is the harmless
             // answer.
@@ -394,12 +381,6 @@ impl<T: Clone> CallbackArena<T> {
         id
     }
 
-    /// How many committed handlers the arena holds.
-    ///
-    /// For the regression that says a virtual list does not accumulate them:
-    /// its rows are rebuilt every frame, and "the arena is the same size after
-    /// a thousand frames of scrolling" is the only way to state that as a fact
-    /// rather than as a comment.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.live.len()

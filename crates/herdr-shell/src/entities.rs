@@ -1069,9 +1069,7 @@ impl EntityStore {
     /// its snapshots and callback generations even if GPUI still holds the
     /// entity for a rendered frame.
     pub(crate) fn release_view(&mut self, handle: EntityHandle) -> Option<EntityRelease> {
-        let Some(id) = self.entity_id(handle) else {
-            return None;
-        };
+        let id = self.entity_id(handle)?;
         let Some(Record::View { view, .. }) = self.records.get(&id).map(|stored| &stored.record)
         else {
             return None;

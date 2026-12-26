@@ -154,6 +154,7 @@ fn tree(root: &Path, hash: &mut Sha256) {
 
 #[cfg(test)]
 mod tests {
+    use super::modules::{SOURCE_READ_FAILURE, transient_source_io};
     use super::*;
     struct Tree {
         path: std::path::PathBuf,
@@ -229,7 +230,7 @@ mod tests {
             tree.write(".main.js.swp", i.to_string());
             assert_eq!(value(&runtime, &tree), "1");
         }
-        assert_eq!(runtime.app_modules.next_generation.get(), 1);
+        assert_eq!(runtime.app_modules.generation(), 1);
     }
 
     #[test]
@@ -298,7 +299,7 @@ mod tests {
             for _ in 0..20 {
                 assert!(runtime.load_app(&tree.path, "main.js").is_err());
             }
-            assert_eq!(runtime.app_modules.next_generation.get(), 1);
+            assert_eq!(runtime.app_modules.generation(), 1);
             tree.write("part.js", "// repaired");
             assert_eq!(value(&runtime, &tree), "ok");
         }
@@ -320,7 +321,7 @@ mod tests {
         for _ in 0..20 {
             assert!(runtime.load_app(&tree.path, "main.js").is_err());
         }
-        assert_eq!(runtime.app_modules.next_generation.get(), 1);
+        assert_eq!(runtime.app_modules.generation(), 1);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(value(&runtime, &tree), "ok");
     }
@@ -392,7 +393,7 @@ mod tests {
             assert_eq!(value(&runtime, &tree), "ok");
             assert!(sources.current(), "recovery needed no edit");
             assert_eq!(value(&runtime, &tree), "ok");
-            assert_eq!(runtime.app_modules.next_generation.get(), 2);
+            assert_eq!(runtime.app_modules.generation(), 2);
         }
     }
 
@@ -412,7 +413,7 @@ mod tests {
             for _ in 0..20 {
                 assert!(runtime.load_app(&tree.path, "main.js").is_err());
             }
-            assert_eq!(runtime.app_modules.next_generation.get(), 1, "{source}");
+            assert_eq!(runtime.app_modules.generation(), 1, "{source}");
         }
     }
 }

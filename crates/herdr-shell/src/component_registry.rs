@@ -136,10 +136,12 @@ pub const COMPONENT_REGISTRY_API_VERSION: u32 = 1;
 
 /// The specifier the shipped `gpui-component` adapter imports under.
 ///
-/// A registry names its own module, because the runtime holds no opinion about
-/// which component library it is carrying. This constant only spares the usual
-/// caller from repeating the usual answer.
+/// Default JavaScript module for registered components.
 pub const DEFAULT_COMPONENT_MODULE: &str = "gpui-component";
+
+type BuildElement = dyn Fn(&mut Window, &mut App) -> anyhow::Result<AnyElement>;
+type ResolveElement<'a> =
+    dyn FnMut(u32, Option<&mut Window>, Option<&mut App>) -> anyhow::Result<AnyElement> + 'a;
 
 #[derive(Clone)]
 /// An owned, repeatable recipe for one element description.
@@ -148,7 +150,7 @@ pub const DEFAULT_COMPONENT_MODULE: &str = "gpui-component";
 /// lease and recursion guard, so deferred GPUI overlay callbacks never retain
 /// an `AnyElement` built against an arena that has already been cleared.
 pub struct ComponentElementFactory {
-    build: Rc<dyn Fn(&mut Window, &mut App) -> anyhow::Result<AnyElement>>,
+    build: Rc<BuildElement>,
     building: Rc<Cell<bool>>,
 }
 
@@ -667,8 +669,7 @@ pub struct MaterializeRequest<'a> {
     payload: &'a ComponentPayload,
     operations: &'a [crate::spec::SpecOp],
     runtime: &'a Rc<crate::ShellRuntime>,
-    resolve_element:
-        &'a mut dyn FnMut(u32, Option<&mut Window>, Option<&mut App>) -> anyhow::Result<AnyElement>,
+    resolve_element: &'a mut ResolveElement<'a>,
     window: Option<&'a mut Window>,
     cx: Option<&'a mut App>,
     style: Option<StyleRefinement>,
@@ -708,8 +709,7 @@ pub(crate) struct MaterializeRequestInit<'a> {
     pub payload: &'a ComponentPayload,
     pub operations: &'a [crate::spec::SpecOp],
     pub runtime: &'a Rc<crate::ShellRuntime>,
-    pub resolve_element:
-        &'a mut dyn FnMut(u32, Option<&mut Window>, Option<&mut App>) -> anyhow::Result<AnyElement>,
+    pub resolve_element: &'a mut ResolveElement<'a>,
     pub style: StyleRefinement,
     pub children: Children,
     pub child_specs: ChildSpecs,
