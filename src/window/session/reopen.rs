@@ -14,7 +14,7 @@ const LIMIT: usize = 20;
 const MAX_PANES: usize = 32;
 
 #[derive(Default)]
-pub(super) struct Closed {
+pub(in crate::window) struct Closed {
     next_id: u64,
     entries: VecDeque<(u64, Entry)>,
 }
@@ -64,7 +64,7 @@ struct Step {
     folder: String,
 }
 
-pub(super) struct Entry {
+pub(in crate::window) struct Entry {
     label: String,
     space: Option<String>,
     name: String,
@@ -192,7 +192,7 @@ impl Entry {
     }
 }
 
-pub(super) struct Check {
+pub(in crate::window) struct Check {
     folders: FolderCheck,
     ended: Vec<String>,
 }
@@ -222,7 +222,7 @@ impl Check {
     }
 }
 
-pub(super) struct Plan {
+pub(in crate::window) struct Plan {
     pub root: String,
     ended: Vec<String>,
     remaining: VecDeque<Step>,
@@ -301,7 +301,7 @@ fn picker(agent: &Value, count: usize) -> Result<Option<Vec<String>>, String> {
 }
 
 impl AppWindow {
-    pub(super) fn closed_layout(
+    pub(in crate::window) fn closed_layout(
         &self,
         person: bool,
         args: &Value,
@@ -322,13 +322,21 @@ impl AppWindow {
             "space.close" => {
                 entry.space = None;
                 for tab in &space.tabs {
-                    entry.layout(&tab.root, Target::Tab(tab.name.clone()), &self.cwds)?;
+                    entry.layout(
+                        &tab.root,
+                        Target::Tab(tab.name.clone()),
+                        &self.directories.cwds,
+                    )?;
                 }
             }
             "tab.close" => {
                 let tab = space.tab(id)?;
                 entry.label = format!("Tab · {name} · {}", Model::tab_name(space, tab));
-                entry.layout(&tab.root, Target::Tab(tab.name.clone()), &self.cwds)?;
+                entry.layout(
+                    &tab.root,
+                    Target::Tab(tab.name.clone()),
+                    &self.directories.cwds,
+                )?;
             }
             "pane.close" => {
                 let tab = self.model.tab_of(id)?;
@@ -349,7 +357,7 @@ impl AppWindow {
                         pane: neighbor,
                         axis: parent.axis()?,
                     },
-                    &self.cwds,
+                    &self.directories.cwds,
                 )?;
             }
             _ => return None,
@@ -357,7 +365,7 @@ impl AppWindow {
         (!entry.steps.is_empty()).then_some(entry)
     }
 
-    pub(super) fn closed_agent(&self, address: &str) -> Option<Entry> {
+    pub(in crate::window) fn closed_agent(&self, address: &str) -> Option<Entry> {
         if crate::platform::wsl::active().is_some() {
             return None;
         }
@@ -367,21 +375,25 @@ impl AppWindow {
             return None;
         }
         let mut label = format!("Agent · {address}");
-        if let Some(name) = self.live.get(address)?["labels"][Self::AGENT_NAME_LABEL]
+        if let Some(name) = self.inventory.live.get(address)?["labels"][Self::AGENT_NAME_LABEL]
             .as_str()
             .filter(|s| !s.is_empty())
         {
             label.push_str(&format!(" · {name}"));
         }
         let mut entry = Entry::new(label, space);
-        entry.terminal(address, Target::Tab(String::new()), self.cwds.get(address))?;
+        entry.terminal(
+            address,
+            Target::Tab(String::new()),
+            self.directories.cwds.get(address),
+        )?;
         if space.is_none() {
             entry.root = entry.steps[0].folder.clone();
         }
         Some(entry)
     }
 
-    pub(super) fn closed_action(
+    pub(in crate::window) fn closed_action(
         &mut self,
         name: &str,
         args: &Value,

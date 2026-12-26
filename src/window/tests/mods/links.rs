@@ -93,13 +93,13 @@ fn link_runtimes_and_the_live_view_share_one_store(cx: &mut gpui::TestAppContext
     cx.executor().advance_clock(Duration::from_secs(29));
     cx.run_until_parked();
     view.update(cx, |this, _| {
-        assert_eq!(this.link_tasks.len(), 1, "{:?}", this.link_errors);
+        assert_eq!(this.links.tasks.len(), 1, "{:?}", this.links.errors);
     });
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     view.update(cx, |this, _| {
-        assert!(this.link_tasks.is_empty());
-        assert!(this.link_errors["viewer"].contains("did not answer within 30 seconds"));
+        assert!(this.links.tasks.is_empty());
+        assert!(this.links.errors["viewer"].contains("did not answer within 30 seconds"));
     });
 }
 

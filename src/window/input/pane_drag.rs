@@ -2,7 +2,7 @@
 use super::*;
 use crate::layout::Edge;
 
-pub(super) struct PaneDrag {
+pub(in crate::window) struct PaneDrag {
     pane: String,
     tab: String,
     down: Point<Pixels>,
@@ -45,7 +45,7 @@ fn inherited_movable(root: &Node, id: &str) -> Option<bool> {
 }
 
 impl AppWindow {
-    pub(super) fn pane_movable(&self, pane: &str) -> bool {
+    pub(in crate::window) fn pane_movable(&self, pane: &str) -> bool {
         let Some(tab) = self.model.active_tab() else {
             return false;
         };
@@ -65,7 +65,7 @@ impl AppWindow {
             .unwrap_or(true)
     }
 
-    pub(super) fn pane_grip(
+    pub(in crate::window) fn pane_grip(
         &self,
         pane: &str,
         header: Option<f32>,
@@ -143,7 +143,12 @@ impl AppWindow {
         }
     }
 
-    pub(super) fn pane_press(&mut self, pane: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(in crate::window) fn pane_press(
+        &mut self,
+        pane: &str,
+        at: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         if self.pane_movable(pane) {
             self.pane_drag = Some(PaneDrag {
                 pane: pane.to_owned(),
@@ -187,7 +192,7 @@ impl AppWindow {
         cx.notify();
     }
 
-    pub(super) fn cancel_pane_drag(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::window) fn cancel_pane_drag(&mut self, cx: &mut Context<Self>) {
         if self.pane_drag.take().is_some() {
             cx.notify();
         }
@@ -213,8 +218,13 @@ impl AppWindow {
             && self.model.move_pane(&d.pane, &target, edge)
         {
             if let Some(old) = before {
-                self.history
-                    .record("pane.move", old, &self.model, Some(&d.pane), &self.live);
+                self.history.record(
+                    "pane.move",
+                    old,
+                    &self.model,
+                    Some(&d.pane),
+                    &self.inventory.live,
+                );
             }
             self.sync(window, cx);
         }
@@ -223,7 +233,7 @@ impl AppWindow {
         true
     }
 
-    pub(super) fn pane_drag_layer(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::window) fn pane_drag_layer(&self, cx: &mut Context<Self>) -> AnyElement {
         let preview = self
             .pane_drag
             .as_ref()

@@ -92,7 +92,7 @@ fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppConte
     // The same sync restores an old pane and creates an unpainted tab.
     view.update_in(cx, |this, window, cx| {
         this.terms.remove(&pane);
-        this.live.insert(
+        this.inventory.live.insert(
             "t1".into(),
             json!({"labels":{"herdr.launch":pane},"cols":85,"rows":25}),
         );
@@ -190,12 +190,12 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
                 cx,
             );
             let pending = this.launches.pending.iter().next().unwrap();
-            this.live.insert("t-split".into(), json!({
+            this.inventory.live.insert("t-split".into(), json!({
             "state":"live", "labels":{"herdr.space":"s1","herdr.tab":"a","herdr.launch":pending}
         }));
             this.reconcile(window, cx);
             assert!(
-                !this.checking_adoptions.contains(""),
+                !this.inventory.checking_adoptions.contains(""),
                 "the new terminal is owned by its pending launch"
             );
             // Away and back still counts as newer navigation.
@@ -305,15 +305,17 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
     );
     view.update_in(cx, |this, _, ctx| {
         assert!(this.launches.pending.is_empty());
-        assert!(!this.closing_terminals.contains_key("t-reused"));
+        assert!(!this.terminal_changes.closing.contains_key("t-reused"));
 
         this.kill(vec!["t-close".into()], None, ctx);
         this.reconnected(connection("next"), ctx);
-        assert!(this.closing_terminals.is_empty());
-        this.closing_terminals.insert("t-close".into(), false);
+        assert!(this.terminal_changes.closing.is_empty());
+        this.terminal_changes
+            .closing
+            .insert("t-close".into(), false);
     });
     cx.run_until_parked();
     view.update_in(cx, |this, _, _| {
-        assert_eq!(this.closing_terminals.get("t-close"), Some(&false));
+        assert_eq!(this.terminal_changes.closing.get("t-close"), Some(&false));
     });
 }

@@ -13,7 +13,7 @@ struct StartupTab {
     split: Option<String>,
 }
 
-pub(super) struct LaunchSequence {
+pub(in crate::window) struct LaunchSequence {
     pub project: Option<String>,
     pub reply: Option<Value>,
     pub position: (usize, usize),
@@ -31,7 +31,7 @@ enum Plan {
 
 /// Only probe on a failed local launch, off the window thread. Never substitute
 /// another folder: a saved command must run in the directory the user chose.
-pub(super) fn folder_error(folder: &str) -> Option<String> {
+pub(in crate::window) fn folder_error(folder: &str) -> Option<String> {
     let reason = match std::fs::metadata(folder) {
         Ok(info) if info.is_dir() => return None,
         Ok(_) => "Not a directory",

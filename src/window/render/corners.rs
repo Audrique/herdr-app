@@ -4,14 +4,14 @@ use super::*;
 const MAX_RADIUS: f32 = 13.;
 
 #[derive(Clone, Copy)]
-pub(super) enum Scope<'a> {
+pub(in crate::window) enum Scope<'a> {
     Disabled,
     Available(Option<Cut>),
     Active(&'a Rc<Cover>),
 }
 
 impl<'a> Scope<'a> {
-    pub(super) fn root(blur: bool, background: Hsla) -> Self {
+    pub(in crate::window) fn root(blur: bool, background: Hsla) -> Self {
         if !blur && background.a == 1. {
             Self::Available(None)
         } else {
@@ -19,7 +19,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub(super) fn below(self, node: &Node) -> Self {
+    pub(in crate::window) fn below(self, node: &Node) -> Self {
         if matches!(self, Self::Available(_)) && node.radius.is_some_and(|radius| radius != 0.) {
             Self::Disabled
         } else {
@@ -27,7 +27,7 @@ impl<'a> Scope<'a> {
         }
     }
 
-    pub(super) fn for_tab(self, node: &Node, tab: &Node, style: &PaneFrame) -> Self {
+    pub(in crate::window) fn for_tab(self, node: &Node, tab: &Node, style: &PaneFrame) -> Self {
         let Self::Available(None) = self else {
             return self;
         };
@@ -58,14 +58,14 @@ impl<'a> Scope<'a> {
         Self::Available(Some(cut))
     }
 
-    pub(super) fn pane_cover(self) -> Option<Rc<Cover>> {
+    pub(in crate::window) fn pane_cover(self) -> Option<Rc<Cover>> {
         match self {
             Self::Available(Some(cut)) => Some(Cover::from_cut(cut)),
             _ => None,
         }
     }
 
-    pub(super) fn active(self) -> Option<&'a Rc<Cover>> {
+    pub(in crate::window) fn active(self) -> Option<&'a Rc<Cover>> {
         match self {
             Self::Active(cover) => Some(cover),
             _ => None,
@@ -74,7 +74,7 @@ impl<'a> Scope<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Cut {
+pub(in crate::window) struct Cut {
     radii: [f32; 4],
     outside: Hsla,
 }
@@ -89,7 +89,7 @@ impl Cut {
     }
 }
 
-pub(super) struct Cover {
+pub(in crate::window) struct Cover {
     cut: Cut,
     paint: RefCell<Contents>,
 }
@@ -108,7 +108,7 @@ struct Frame {
     color: Hsla,
 }
 
-pub(super) fn conflicting_look(node: &Node) -> bool {
+pub(in crate::window) fn conflicting_look(node: &Node) -> bool {
     node.radius.is_some_and(|radius| radius != 0.)
         || has_shadow(node.shadow.as_deref())
         || node
@@ -135,7 +135,7 @@ fn matching_focus_background(node: &Node, outside: Hsla) -> bool {
 }
 
 impl Cover {
-    pub(super) fn new(node: &Node, scope: Scope<'_>) -> Option<Rc<Self>> {
+    pub(in crate::window) fn new(node: &Node, scope: Scope<'_>) -> Option<Rc<Self>> {
         let corners = node.corners.as_ref()?;
         if !matches!(scope, Scope::Available(_)) || conflicting_look(node) {
             return None;
@@ -150,12 +150,12 @@ impl Cover {
         })
     }
 
-    pub(super) fn with_conflict(self: &Rc<Self>, el: Div) -> Div {
+    pub(in crate::window) fn with_conflict(self: &Rc<Self>, el: Div) -> Div {
         let cover = self.clone();
         el.on_paint(move |bounds, _, _| cover.paint.borrow_mut().conflicting.push(bounds))
     }
 
-    pub(super) fn with_frame(
+    pub(in crate::window) fn with_frame(
         self: &Rc<Self>,
         el: Div,
         style: &PaneFrame,
@@ -188,7 +188,7 @@ impl Cover {
         })
     }
 
-    pub(super) fn wrap(self: Rc<Self>, el: impl IntoElement) -> AnyElement {
+    pub(in crate::window) fn wrap(self: Rc<Self>, el: impl IntoElement) -> AnyElement {
         div()
             .relative()
             .size_full()
@@ -467,7 +467,7 @@ fn round_to_pixel(value: f32) -> f32 {
     (value.abs() - 0.5).ceil().copysign(value)
 }
 
-pub(super) fn stroke_pixels(width: Pixels, scale: f32) -> f32 {
+pub(in crate::window) fn stroke_pixels(width: Pixels, scale: f32) -> f32 {
     round_to_pixel(f32::from(width).max(0.) * scale).max(1.)
 }
 

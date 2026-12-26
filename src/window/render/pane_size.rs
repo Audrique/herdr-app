@@ -5,7 +5,7 @@ use super::*;
 use crate::layout::{Header, SelectionOutline};
 use std::borrow::Cow;
 
-pub(super) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
+pub(in crate::window) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
     n.focus
         .as_ref()
         .filter(|_| focused)
@@ -13,28 +13,28 @@ pub(super) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
         .or(n.border.as_ref())
 }
 
-pub(super) fn padding(n: &Node) -> (f32, f32) {
+pub(in crate::window) fn padding(n: &Node) -> (f32, f32) {
     n.padding.map_or((0.0, 0.0), |p| p.axes())
 }
 
-pub(super) enum Outline<'a> {
+pub(in crate::window) enum Outline<'a> {
     Single(&'a str),
     Panes(Value),
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TabFrame<'a> {
-    pub(super) style: &'a PaneFrame,
+pub(in crate::window) struct TabFrame<'a> {
+    pub(in crate::window) style: &'a PaneFrame,
     show_focus: bool,
     selected_outline: Option<(&'a str, &'a Outline<'a>)>,
 }
 
 impl<'a> TabFrame<'a> {
-    pub(super) fn for_tab(style: &'a PaneFrame, tab: &Tab) -> Option<Self> {
+    pub(in crate::window) fn for_tab(style: &'a PaneFrame, tab: &Tab) -> Option<Self> {
         Self::new(style, tab.root.panes().len(), tab.shown())
     }
 
-    pub(super) fn new(style: &'a PaneFrame, panes: usize, shown: &Node) -> Option<Self> {
+    pub(in crate::window) fn new(style: &'a PaneFrame, panes: usize, shown: &Node) -> Option<Self> {
         let split = panes > 1;
         (style.lone || split).then_some(Self {
             style,
@@ -43,17 +43,24 @@ impl<'a> TabFrame<'a> {
         })
     }
 
-    pub(super) fn with_selection(mut self, selection: Option<(&'a str, &'a Outline<'a>)>) -> Self {
+    pub(in crate::window) fn with_selection(
+        mut self,
+        selection: Option<(&'a str, &'a Outline<'a>)>,
+    ) -> Self {
         self.selected_outline = selection;
         self
     }
 
-    pub(super) fn selection_outline(self) -> Option<&'a SelectionOutline> {
+    pub(in crate::window) fn selection_outline(self) -> Option<&'a SelectionOutline> {
         self.style.border.as_ref().filter(|line| line.width > 0.)?;
         self.style.selection_outline.as_ref()
     }
 
-    pub(super) fn pane_border(self, pane: &Node, focused: bool) -> Option<Cow<'a, Line>> {
+    pub(in crate::window) fn pane_border(
+        self,
+        pane: &Node,
+        focused: bool,
+    ) -> Option<Cow<'a, Line>> {
         // Focus and mode can only recolor the resting border, never resize it.
         let terminal = pane.terminal().is_some() && self.selection_outline().is_some();
         let resting = if terminal {
@@ -84,19 +91,19 @@ impl<'a> TabFrame<'a> {
     }
 }
 
-pub(super) fn header_height(header: &Header) -> f32 {
+pub(in crate::window) fn header_height(header: &Header) -> f32 {
     header.height.unwrap_or(HEADER_HEIGHT)
 }
 
-pub(super) fn gap(n: &Node, frame: Option<&PaneFrame>) -> f32 {
+pub(in crate::window) fn gap(n: &Node, frame: Option<&PaneFrame>) -> f32 {
     n.gap.or(frame.and_then(|f| f.gap)).unwrap_or(0.0)
 }
 
-pub(super) fn separator_width(n: &Node, gap: f32) -> f32 {
+pub(in crate::window) fn separator_width(n: &Node, gap: f32) -> f32 {
     gap + n.divider.as_ref().map_or(0.0, |line| line.width)
 }
 
-pub(super) fn weight(n: &Node) -> f32 {
+pub(in crate::window) fn weight(n: &Node) -> f32 {
     match n.size {
         Some(Span::Px { .. }) => 0.0,
         Some(Span::Weight { weight }) => weight,
@@ -368,7 +375,7 @@ type Geometry = (Size<Pixels>, Size<Pixels>);
 /// Whether hidden tabs fit the window: the geometry seen at the last tick, and
 /// whether they were sized for it.
 #[derive(Default)]
-pub(super) enum HiddenFit {
+pub(in crate::window) enum HiddenFit {
     #[default]
     Unknown,
     Seen(Geometry),
@@ -376,7 +383,7 @@ pub(super) enum HiddenFit {
 }
 
 impl AppWindow {
-    pub(super) fn initial_size(
+    pub(in crate::window) fn initial_size(
         &self,
         root: &Node,
         pane: &str,
@@ -387,7 +394,12 @@ impl AppWindow {
     }
 
     /// The grid `pane` gets when `tab` is the one shown.
-    pub(super) fn shown_size(&self, tab: &Tab, pane: &str, window: &Window) -> Option<(u16, u16)> {
+    pub(in crate::window) fn shown_size(
+        &self,
+        tab: &Tab,
+        pane: &str,
+        window: &Window,
+    ) -> Option<(u16, u16)> {
         let focused = tab
             .focused_pane()
             .and_then(|f| tab.root.path_to(&f))
@@ -422,7 +434,12 @@ impl AppWindow {
     }
 
     /// Use the full split layout even if it has never been drawn unzoomed.
-    pub(super) fn unzoomed_neighbor(&self, tab: &Tab, from: &str, dir: &str) -> Option<String> {
+    pub(in crate::window) fn unzoomed_neighbor(
+        &self,
+        tab: &Tab,
+        from: &str,
+        dir: &str,
+    ) -> Option<String> {
         let (context, area) = self.context_area()?;
         let frame = context
             .tab_frame()
@@ -458,7 +475,7 @@ impl AppWindow {
     /// after the window changed size draws its old screens, then jumps once the programs
     /// redraw. Once the window settles (the same at two ticks), they are sized as their
     /// panes would be, so the programs redraw out of sight.
-    pub(super) fn fit_hidden_tabs(&mut self, window: &Window, cx: &App) {
+    pub(in crate::window) fn fit_hidden_tabs(&mut self, window: &Window, cx: &App) {
         let Some((_, area)) = self.context_area() else {
             return;
         };

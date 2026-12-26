@@ -16,9 +16,9 @@ check the dependency directions below.
 
 - A key, menu, mod or [control request](../../src/commands/control.rs) enters the
   [command catalog](../../src/commands/mod.rs). The [window](../../src/window/mod.rs)
-  applies it. A [terminal launch](../../src/window/launch.rs) captures its Core
+  applies it. A [terminal launch](../../src/window/session/launch.rs) captures its Core
   connection and destination before leaving the UI thread. Recheck both before
-  attaching a late result. [Slot traversal](../../src/window/slots.rs) decides
+  attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
   which copies and terminals survive a layout change.
 - [Watch, reload and refresh](../../crates/herdr-shell/src/watch.rs) require
   the runtime that mounted the root. Keep the current script and its tasks

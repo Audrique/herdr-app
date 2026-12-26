@@ -1,0 +1,457 @@
+use super::*;
+
+#[derive(Default)]
+pub(in crate::window) struct TerminalChanges {
+    pub(in crate::window) changing: HashSet<String>,
+    /// Closed terminals stay excluded until kill completes and a listing drops them.
+    pub(in crate::window) closing: HashMap<String, bool>,
+    pub(in crate::window) pending: std::collections::BTreeMap<String, PendingTerminalChange>,
+}
+
+/// What a terminal runs now (core's `foreground`), else what it started with.
+pub(in crate::window) fn legacy_terminal_core(
+    address: &str,
+    hello: &Value,
+    documents: &BTreeMap<String, crate::core::sync::Slot>,
+) -> bool {
+    match address.split_once('/') {
+        Some((machine, _)) => documents
+            .get(machine)
+            .is_some_and(|slot| slot.legacy_child_lifetime),
+        None => crate::core::legacy_child_lifetime(&hello["version"]),
+    }
+}
+
+pub(in crate::window) fn kill_targets(
+    mut doomed: Vec<String>,
+    model: &Model,
+    live: &HashMap<String, Value>,
+    include_placed: bool,
+    walk: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut i = 0;
+    while i < doomed.len() {
+        let parent = doomed[i].clone();
+        i += 1;
+        if !walk(&parent) {
+            continue;
+        }
+        for (addr, rec) in live {
+            if rec["parent"].as_str() == Some(parent.as_str())
+                && walk(addr)
+                && !doomed.contains(addr)
+                && (include_placed
+                    || (model.pane_of(addr).is_none()
+                        && rec
+                            .pointer("/labels/herdr.space")
+                            .and_then(Value::as_str)
+                            .is_none_or(|space| space.is_empty())))
+            {
+                doomed.push(addr.clone());
+            }
+        }
+    }
+    doomed
+}
+
+impl AppWindow {
+    /// Gives a running terminal without a pane (a sub-agent, say) one in the
+    /// shown space and focuses it; already in a pane: focuses that.
+    pub(in crate::window) fn keep_terminal(
+        &mut self,
+        addr: &str,
+        place: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        if let Some(p) = self.model.pane_of(addr) {
+            self.model.focus_pane(&p);
+            return Ok(json!({ "pane": p }));
+        }
+        if !self.inventory.live.contains_key(addr) {
+            return Err(format!("no running terminal {addr:?}"));
+        }
+        if self.terminal_changes.changing.contains(addr) {
+            return Err("This terminal already has a pane change in progress.".into());
+        }
+        let space = self
+            .model
+            .active_space()
+            .map(|p| p.id.clone())
+            .ok_or("no space to keep it in")?;
+        let machine = self.machine_of(&space);
+        if addr.split_once('/').map(|(m, _)| m) != machine.as_deref() {
+            return Err("A terminal's pane must stay on its own machine.".into());
+        }
+        self.require_document(machine.as_deref())?;
+        let target = matches!(place, "right" | "down")
+            .then(|| self.model.focused_pane())
+            .flatten();
+        let ctx = target
+            .as_deref()
+            .and_then(|p| self.model.tab_of(p))
+            .map(|t| t.id.clone())
+            .unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
+        let pane = self.model.fresh_id_on("p", machine.as_deref());
+        let name = self
+            .inventory
+            .live
+            .get(addr)
+            .and_then(|r| r["name"].as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                self.model
+                    .agents
+                    .get(addr)
+                    .and_then(|a| a.app.as_deref())
+                    .map(crate::workspace::programs::name)
+            })
+            .unwrap_or_else(|| addr.to_owned());
+        let (address, place) = (addr.to_owned(), place.to_owned());
+        let reply = json!({"pending":true,"terminal":addr,"pane":pane,"tab":ctx});
+        self.start_terminal_change(
+            address,
+            TerminalChange::Keep {
+                space,
+                tab: ctx,
+                pane,
+                name,
+                target,
+                axis: if place == "right" {
+                    Axis::Row
+                } else {
+                    Axis::Column
+                },
+            },
+            window,
+            cx,
+        );
+        Ok(reply)
+    }
+
+    /// Parking changes labels/keep in the background; only a successful reply removes the pane.
+    pub(in crate::window) fn park_terminal(
+        &mut self,
+        addr: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        self.require_document(addr.split_once('/').map(|(m, _)| m))?;
+        if self.terminal_changes.changing.contains(addr) {
+            return Err("This terminal already has a pane change in progress.".into());
+        }
+        self.start_terminal_change(addr.to_owned(), TerminalChange::Park, window, cx);
+        Ok(json!({"pending":true,"terminal":addr}))
+    }
+
+    pub(in crate::window) fn start_terminal_change(
+        &mut self,
+        address: String,
+        change: TerminalChange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let machine = address.split_once('/').map(|(m, _)| m);
+        let (keep, labels) = match &change {
+            TerminalChange::Keep { space, tab, .. } => (
+                true,
+                json!({
+                    "herdr.space":crate::model::local_id(space, machine), "herdr.tab":crate::model::local_id(tab, machine),
+                }),
+            ),
+            TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
+            TerminalChange::Undo { layout, .. } => {
+                let keep = !layout.placement.as_ref().unwrap().park;
+                let labels = if keep {
+                    json!({"herdr.space":crate::model::local_id(&layout.space, machine), "herdr.tab":crate::model::local_id(&layout.tab, machine)})
+                } else {
+                    json!({"herdr.space":"","herdr.tab":""})
+                };
+                (keep, labels)
+            }
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.terminal_changes.changing.insert(address.clone());
+        let guard = match &change {
+            TerminalChange::Undo { layout, .. } => Some(layout.clone()),
+            _ => None,
+        };
+        self.terminal_changes
+            .pending
+            .insert(address.clone(), PendingTerminalChange { change, reply: rx });
+        let core = self.core.clone();
+        let addr = address.clone();
+        // The drain must not need the foreground continuation to start this work.
+        let job = cx.background_executor().spawn(async move {
+            let result = (|| {
+                if let Some(layout) = guard {
+                    let record = core.call("terminal.get", json!({"terminal":addr}))?;
+                    anyhow::ensure!(layout.matches_core(&record), history::STALE);
+                }
+                core.call("terminal.label", json!({"terminal":addr,"labels":labels}))?;
+                core.call("terminal.keep", json!({"terminal":addr,"keep":keep}))?;
+                anyhow::Ok(())
+            })()
+            .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(result);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            job.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.draining {
+                    return;
+                }
+                let Some(pending) = this.terminal_changes.pending.remove(&address) else {
+                    return;
+                };
+                let result = pending
+                    .reply
+                    .try_recv()
+                    .unwrap_or_else(|e| Err(format!("terminal change reply missing: {e}")));
+                this.apply_terminal_change(address, pending.change, result, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(in crate::window) fn apply_terminal_change(
+        &mut self,
+        address: String,
+        change: TerminalChange,
+        result: Result<(), String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal_changes.changing.remove(&address);
+        if let Err(error) = result {
+            tracing::error!("terminal change for {address} failed: {error}");
+            if !self.draining {
+                self.layout_notice("Could not change terminal pane", &error, window, cx);
+            }
+            return;
+        }
+        let before = match &change {
+            TerminalChange::Keep { space, .. } => self
+                .model
+                .space(space)
+                .cloned()
+                .map(|s| ("terminal.keep", s)),
+            TerminalChange::Park => self
+                .model
+                .pane_of(&address)
+                .and_then(|p| self.model.space_of(&p))
+                .cloned()
+                .map(|s| ("terminal.park", s)),
+            TerminalChange::Undo { .. } => None,
+        };
+        match change {
+            TerminalChange::Undo { entry, layout } => {
+                if self.history.get(entry).is_err()
+                    || self.require_document(layout.machine.as_deref()).is_err()
+                    || self.inventory.live.get(&address).is_none_or(|r| {
+                        r["state"] != "live"
+                            || r["created_ms"].as_u64()
+                                != layout.placement.as_ref().and_then(|p| p.created)
+                    })
+                    || self.terminal_changes.closing.contains_key(&address)
+                    || layout.restore(&mut self.model).is_err()
+                {
+                    if !self.draining {
+                        self.layout_notice(
+                            "Core placement changed; local layout changed meanwhile",
+                            history::STALE,
+                            window,
+                            cx,
+                        );
+                    }
+                    return;
+                }
+                self.history.done(entry);
+            }
+            TerminalChange::Keep {
+                space,
+                tab,
+                pane,
+                name,
+                target,
+                axis,
+            } => {
+                if !self.inventory.live.contains_key(&address) {
+                    return;
+                }
+                if self.model.space(&space).is_none() {
+                    if let Err(error) = self.park_terminal(&address, window, cx) {
+                        tracing::error!("cannot undo pane placement into closed space: {error}");
+                    }
+                    return;
+                }
+                if self.model.pane_of(&address).is_none() {
+                    let destination = target
+                        .filter(|p| self.model.tab_of(p).is_some_and(|t| t.id == tab))
+                        .or_else(|| {
+                            self.model
+                                .tab(&tab)
+                                .and_then(|t| t.root.panes().first().map(|p| p.id.clone()))
+                        });
+                    if let Some(target) = destination {
+                        self.model.split(&target, axis, &pane, &address);
+                    } else {
+                        self.model
+                            .add_tab(&space, Tab::new(&tab, &name, &pane, &address));
+                    }
+                }
+                if let Some(pane) = self.model.pane_of(&address) {
+                    self.model.focus_pane(&pane);
+                }
+            }
+            TerminalChange::Park => {
+                if let Some(pane) = self.model.pane_of(&address) {
+                    self.model.remove_pane(&pane);
+                }
+            }
+        }
+        if let Some((action, old)) = before {
+            self.history.record(
+                action,
+                old,
+                &self.model,
+                Some(&address),
+                &self.inventory.live,
+            );
+        }
+        if !self.draining {
+            self.sync(window, cx);
+            self.flush_documents(false, window, cx);
+        }
+    }
+
+    pub(in crate::window) fn kill_tree(
+        &mut self,
+        address: &str,
+        include_placed: bool,
+        review: Option<&Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut doomed = kill_targets(
+            vec![address.to_owned()],
+            &self.model,
+            &self.inventory.live,
+            include_placed,
+            |_| true,
+        );
+        if let Some(confirmed) = review {
+            // Bind the dialog to the selected address and the reviewed tree, not
+            // the focused pane or the order of Core's next terminal snapshot.
+            let targets = doomed.iter().collect::<BTreeSet<_>>();
+            let scope = json!([address, include_placed, targets]);
+            if confirmed != &scope {
+                if confirmed.is_array() {
+                    return self.fail("Close target changed. Review it again.");
+                }
+                let record = &self.inventory.live[address];
+                let mut detail = address.to_owned();
+                if let Some(name) = record["labels"][Self::AGENT_NAME_LABEL]
+                    .as_str()
+                    .or_else(|| record["name"].as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    detail.push_str(&format!(" · {name}"));
+                }
+                detail.push_str(&format!("\nTerminals to end: {}", targets.len()));
+                if include_placed {
+                    detail.push_str("\nIncludes descendants in other panes and tabs.");
+                }
+                return self.confirm(
+                "Close agent?",
+                &detail,
+                "terminal.kill",
+                json!({"terminal": address, "include_placed": include_placed, "confirmed": scope}),
+                window,
+                cx,
+            );
+            }
+        }
+        if include_placed {
+            // End descendants before their parents so Core doesn't end them first.
+            doomed.reverse();
+        }
+        let closed = review.and_then(|_| self.closed_agent(address));
+        self.kill(doomed, closed, cx);
+    }
+
+    pub(in crate::window) fn close_terminals(
+        &mut self,
+        addresses: Vec<String>,
+        closed: Option<reopen::Entry>,
+        cx: &mut Context<Self>,
+    ) {
+        let legacy =
+            |address: &str| legacy_terminal_core(address, &self.core.hello, &self.documents);
+        let doomed = kill_targets(addresses, &self.model, &self.inventory.live, false, legacy);
+        self.kill(doomed, closed, cx);
+    }
+
+    pub(in crate::window) fn kill(
+        &mut self,
+        addresses: Vec<String>,
+        closed: Option<reopen::Entry>,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal_changes
+            .closing
+            .extend(addresses.iter().cloned().map(|a| (a, false)));
+        // Off the UI thread: a kill waits for the program to go, and for slow machines.
+        let core = self.core.clone();
+        let generation = self.core_generation;
+        cx.spawn(async move |this, cx| {
+            // Exit cleanup can remove or replace a checkout. Take the baseline
+            // before the first kill, never after it. Failure only skips history.
+            let mut closed = match closed {
+                Some(entry) => {
+                    cx.background_executor()
+                        .spawn(async move { entry.snapshot() })
+                        .await
+                }
+                None => None,
+            };
+            for address in addresses {
+                let core = core.clone();
+                let addr = address.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { core.kill(&addr) })
+                    .await;
+                if result.is_err() {
+                    closed = None;
+                }
+                let _ = this.update(cx, |this, _| {
+                    if generation != this.core_generation {
+                        return;
+                    }
+                    if result.is_ok() {
+                        this.history.push(
+                            format!("Terminal ended · {address} · cannot restore process"),
+                            None,
+                        );
+                    }
+                    if result.is_ok() && this.inventory.live.contains_key(&address) {
+                        // The live snapshot may still predate the kill's reply.
+                        this.terminal_changes.closing.insert(address, true);
+                    } else {
+                        this.terminal_changes.closing.remove(&address);
+                    }
+                });
+            }
+            if let Some(entry) = closed {
+                let _ = this.update(cx, |this, _| {
+                    if generation == this.core_generation {
+                        this.closed.remember(entry);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+}

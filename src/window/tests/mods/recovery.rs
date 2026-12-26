@@ -86,7 +86,8 @@ fn reload_errors_share_the_load_recovery_cap(cx: &mut gpui::TestAppContext) {
             &fresh.upgrade().unwrap(),
             this.runtime.as_ref().unwrap()
         ));
-        this.load_recovery = Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
+        this.reload.last_recovery =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
     });
     assert_eq!(edit_heavy(&view, 3, 140, cx), (1, vec![]));
     assert!(fresh.upgrade().is_none(), "a later edit can recover again");
@@ -338,7 +339,7 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
     ] {
         if expired {
             view.update(cx, |this, _| {
-                this.load_recovery =
+                this.reload.last_recovery =
                     Some(std::time::Instant::now() - std::time::Duration::from_secs(61))
             });
         }
@@ -391,8 +392,8 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
     let state = view.update(cx, |this, _| {
         format!(
             "cooldown={:?} suppressed={:?} copies={:?}",
-            this.load_recovery.map(|t| t.elapsed()),
-            this.failed_loads,
+            this.reload.last_recovery.map(|t| t.elapsed()),
+            this.reload.failed_loads,
             this.copies
                 .values()
                 .map(|c| (&c.inst.name, &c.error))

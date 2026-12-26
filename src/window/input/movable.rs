@@ -85,7 +85,11 @@ fn kept(layout: &str) -> Vec<Value> {
 
 impl AppWindow {
     /// Restore kept windows when the workspace starts.
-    pub(super) fn open_kept_windows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn open_kept_windows(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         for spec in kept(&self.layout_name) {
             self.open_overlay(mods::new_overlay_id(), spec, window, cx);
         }
@@ -93,7 +97,7 @@ impl AppWindow {
 
     /// A window at its spot: where it was dropped, else centered once its size
     /// is known (it stays invisible until then), always partly on screen.
-    pub(super) fn render_window(
+    pub(in crate::window) fn render_window(
         &self,
         o: &Overlay,
         body: Stateful<Div>,
@@ -151,7 +155,7 @@ impl AppWindow {
             .into_any_element()
     }
 
-    pub(super) fn raise_window(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(in crate::window) fn raise_window(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(i) = self.overlays.iter().position(|o| o.id == id) else {
             return;
         };
@@ -228,7 +232,7 @@ impl AppWindow {
     }
 
     /// While a window is pressed: follows the pointer anywhere in the app.
-    pub(super) fn window_tracker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(in crate::window) fn window_tracker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.win_drag.as_ref()?;
         let this = cx.entity().downgrade();
         Some(

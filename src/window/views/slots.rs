@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
-pub(super) struct Terminals {
+pub(in crate::window) struct Terminals {
     pub terms: Vec<(String, String)>,
     pub displayed: HashSet<String>,
 }
@@ -25,13 +25,13 @@ impl Terminals {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Copies {
+pub(in crate::window) enum Copies {
     Shown,
     Retained,
 }
 
 impl AppWindow {
-    pub(super) fn visible_terminals(&self) -> Terminals {
+    pub(in crate::window) fn visible_terminals(&self) -> Terminals {
         let mut terminals = Terminals::default();
         let mut shows_tab = false;
         for node in self.shown_chrome().visible_nodes() {
@@ -73,7 +73,7 @@ impl AppWindow {
         terminals
     }
 
-    pub(super) fn visible_addresses(&self) -> Vec<String> {
+    pub(in crate::window) fn visible_addresses(&self) -> Vec<String> {
         self.visible_terminals()
             .terms
             .into_iter()
@@ -81,7 +81,7 @@ impl AppWindow {
             .collect()
     }
 
-    pub(super) fn mod_slots(&self, scope: Copies) -> HashMap<String, Instance> {
+    pub(in crate::window) fn mod_slots(&self, scope: Copies) -> HashMap<String, Instance> {
         let mut slots = HashMap::new();
         let nodes = match scope {
             Copies::Shown => self.shown_chrome().visible_nodes(),

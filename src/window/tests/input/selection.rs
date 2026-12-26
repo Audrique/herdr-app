@@ -42,7 +42,8 @@ export default class Probe extends View {
                 crate::model::Tab::new("a", "a", "pa", "t1"),
             );
             for address in ["t1", "t2", "t3"] {
-                this.live
+                this.inventory
+                    .live
                     .insert(address.into(), json!({"address": address}));
             }
             this.agent = Some("t3".into());
@@ -99,7 +100,9 @@ export default class Probe extends View {
                 .into_iter()
                 .collect::<std::collections::BTreeSet<_>>()
         };
-        this.live.insert("t4".into(), json!({"address":"t4"}));
+        this.inventory
+            .live
+            .insert("t4".into(), json!({"address":"t4"}));
         this.swapped.insert("pa".into(), "t4".into());
         this.sync(window, cx);
         assert!(

@@ -2,7 +2,7 @@ use super::*;
 use history::{Label, STALE, Undo};
 
 impl AppWindow {
-    pub(super) fn action_target(
+    pub(in crate::window) fn action_target(
         &self,
         name: &str,
         args: &Value,
@@ -29,7 +29,7 @@ impl AppWindow {
         Some((self.model.space_of(&target)?.clone(), Some(target)))
     }
 
-    pub(super) fn show_history(
+    pub(in crate::window) fn show_history(
         &mut self,
         recently_closed: bool,
         window: &mut Window,
@@ -46,8 +46,8 @@ impl AppWindow {
 
     fn undo_available(&self, undo: &Undo) -> bool {
         let live = |address: &str| {
-            !self.closing_terminals.contains_key(address)
-                && !self.changing_terminals.contains(address)
+            !self.terminal_changes.closing.contains_key(address)
+                && !self.terminal_changes.changing.contains(address)
         };
         match undo {
             Undo::RenameSpace {
@@ -67,6 +67,7 @@ impl AppWindow {
             Undo::Label(label) => {
                 live(&label.address)
                     && self
+                        .inventory
                         .live
                         .get(&label.address)
                         .is_some_and(|r| label.matches(r))
@@ -77,6 +78,7 @@ impl AppWindow {
                     && layout.placement.as_ref().is_none_or(|p| {
                         live(&p.address)
                             && self
+                                .inventory
                                 .live
                                 .get(&p.address)
                                 .is_some_and(|r| layout.matches_core(r))
@@ -85,7 +87,7 @@ impl AppWindow {
         }
     }
 
-    pub(super) fn undo_action(
+    pub(in crate::window) fn undo_action(
         &mut self,
         args: &Value,
         window: &mut Window,
@@ -163,7 +165,7 @@ impl AppWindow {
     }
 
     // Read the actual previous label from Core, not a possibly delayed list event.
-    pub(super) fn change_agent_label(
+    pub(in crate::window) fn change_agent_label(
         &mut self,
         address: &str,
         key: &'static str,

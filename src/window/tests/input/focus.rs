@@ -120,7 +120,9 @@ export default class Probe extends View {
                 "",
                 crate::model::Tab::new("a", "a", "pa", "t1"),
             );
-            this.live.insert("t1".into(), json!({ "address": "t1" }));
+            this.inventory
+                .live
+                .insert("t1".into(), json!({ "address": "t1" }));
             this.sync(window, cx);
         });
     });

@@ -34,12 +34,12 @@ const WIN_STRIP: f32 = 32.0;
 const WIN_BUTTON: f32 = 46.0;
 
 impl AppWindow {
-    pub(super) fn titlebar(&self) -> Titlebar {
+    pub(in crate::window) fn titlebar(&self) -> Titlebar {
         self.chrome.titlebar.unwrap_or_default()
     }
 
     /// Makes the window match the shown layout's title bar. Cheap; runs on every render.
-    pub(super) fn apply_titlebar(&mut self, window: &mut Window) {
+    pub(in crate::window) fn apply_titlebar(&mut self, window: &mut Window) {
         let want = (self.titlebar(), self.chrome.traffic_lights);
         if self.titlebar_applied == Some(want) {
             return;
@@ -63,7 +63,7 @@ impl AppWindow {
     }
 
     /// The root's `window_blur`: frosted glass behind the window, else opaque.
-    pub(super) fn apply_blur(&mut self, window: &mut Window) {
+    pub(in crate::window) fn apply_blur(&mut self, window: &mut Window) {
         let want = self.chrome.window_blur;
         if self.blur_applied == want {
             return;
@@ -77,7 +77,7 @@ impl AppWindow {
     }
 
     /// What mods know about the window: `window()`.
-    pub(super) fn window_json(&self, window: &Window) -> Value {
+    pub(in crate::window) fn window_json(&self, window: &Window) -> Value {
         let platform = if cfg!(target_os = "macos") {
             "macos"
         } else if cfg!(windows) {
@@ -104,7 +104,7 @@ impl AppWindow {
     }
 
     /// Makes a node move the window when dragged and maximize it on a double-click.
-    pub(super) fn window_drag(&self, el: Div, cx: &mut Context<Self>) -> Div {
+    pub(in crate::window) fn window_drag(&self, el: Div, cx: &mut Context<Self>) -> Div {
         el.on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, ev: &MouseDownEvent, window, _| {
@@ -131,7 +131,7 @@ impl AppWindow {
     }
 
     /// The root's pointer moves: a press on a drag node that moved far enough moves the window.
-    pub(super) fn drag_window(&mut self, ev: &MouseMoveEvent, window: &mut Window) {
+    pub(in crate::window) fn drag_window(&mut self, ev: &MouseMoveEvent, window: &mut Window) {
         let Some(from) = self.drag_from else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
             self.drag_from = None;
@@ -149,7 +149,7 @@ impl AppWindow {
 
     /// Wraps the layout in what the window itself needs: on macOS a strip for the
     /// window buttons (system title bar), on Linux resize edges (client decorations).
-    pub(super) fn window_frame(
+    pub(in crate::window) fn window_frame(
         &self,
         tree: AnyElement,
         window: &Window,
@@ -307,7 +307,7 @@ impl AppWindow {
         }
     }
 
-    pub(super) fn window_command(
+    pub(in crate::window) fn window_command(
         &mut self,
         name: &str,
         window: &mut Window,
@@ -353,7 +353,7 @@ mod win {
 
     /// Hands the press to Windows' own move loop (snapping included). Posted,
     /// not sent: the loop runs after this event, outside GPUI's handler.
-    pub(super) fn start_move(window: &Window) {
+    pub(in crate::window) fn start_move(window: &Window) {
         let Some(h) = hwnd(window) else { return };
         // SC_MOVE + HTCAPTION: move with the mouse, not the keyboard.
         unsafe {
@@ -363,7 +363,7 @@ mod win {
     }
 
     /// GPUI's zoom only maximizes.
-    pub(super) fn toggle_maximize(window: &Window) {
+    pub(in crate::window) fn toggle_maximize(window: &Window) {
         let Some(h) = hwnd(window) else { return };
         unsafe {
             ShowWindowAsync(
@@ -379,7 +379,7 @@ mod win {
 
     /// The `system` title bar: a strip in the theme, Windows' buttons on the
     /// right. Windows itself handles the areas (drag, snap layouts, double-click).
-    pub(super) fn strip(maximized: bool, _cx: &mut Context<AppWindow>) -> AnyElement {
+    pub(in crate::window) fn strip(maximized: bool, _cx: &mut Context<AppWindow>) -> AnyElement {
         let button = |id: &'static str,
                       icon: &'static [u8],
                       area: WindowControlArea,
@@ -417,7 +417,7 @@ mod win {
             )
             .child(button(
                 "win-min",
-                include_bytes!("../../defaults/mods/tabs/win-min.svg"),
+                include_bytes!("../../../defaults/mods/tabs/win-min.svg"),
                 WindowControlArea::Min,
                 c("raised"),
                 c("foreground"),
@@ -425,9 +425,9 @@ mod win {
             .child(button(
                 "win-max",
                 if maximized {
-                    include_bytes!("../../defaults/mods/tabs/win-restore.svg")
+                    include_bytes!("../../../defaults/mods/tabs/win-restore.svg")
                 } else {
-                    include_bytes!("../../defaults/mods/tabs/win-max.svg")
+                    include_bytes!("../../../defaults/mods/tabs/win-max.svg")
                 },
                 WindowControlArea::Max,
                 c("raised"),
@@ -435,7 +435,7 @@ mod win {
             ))
             .child(button(
                 "win-close",
-                include_bytes!("../../defaults/mods/tabs/win-close.svg"),
+                include_bytes!("../../../defaults/mods/tabs/win-close.svg"),
                 WindowControlArea::Close,
                 red,
                 gpui::white(),

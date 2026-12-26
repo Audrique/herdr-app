@@ -33,7 +33,7 @@ These are candidates for the next change in the area. They confer no new
 runtime guarantees.
 
 - If another command needs asynchronous placement, compare its cancellation
-  and cleanup with [terminal launch](../../src/window/launch.rs). Share a
+  and cleanup with [terminal launch](../../src/window/session/launch.rs). Share a
   helper only if both can release the result after the window disappears.
   Prove the race with a replacement Core that reuses the same terminal ID.
 - When adding a PR page, move its movement and selection rules into

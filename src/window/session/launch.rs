@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Default)]
-pub(super) struct TabSpec<'a> {
+pub(in crate::window) struct TabSpec<'a> {
     pub name: &'a str,
     pub folder: Option<String>,
     pub argv: Option<Vec<String>>,
@@ -17,29 +17,29 @@ pub(super) struct TabSpec<'a> {
     pub focus: bool,
 }
 
-pub(super) enum LaunchTarget {
+pub(in crate::window) enum LaunchTarget {
     Space { name: String, tab_name: String },
     Tab { name: String },
     Split { target: String, axis: Axis },
 }
 
-pub(super) struct TerminalLaunch {
-    pub(super) target: LaunchTarget,
-    pub(super) machine: Option<String>,
+pub(in crate::window) struct TerminalLaunch {
+    pub(in crate::window) target: LaunchTarget,
+    pub(in crate::window) machine: Option<String>,
     space: String,
     tab: String,
-    pub(super) pane: String,
-    pub(super) focus: bool,
-    pub(super) argv: Option<Vec<String>>,
+    pub(in crate::window) pane: String,
+    pub(in crate::window) focus: bool,
+    pub(in crate::window) argv: Option<Vec<String>>,
     cwd: String,
     follow: bool,
-    pub(super) size: Option<(u16, u16)>,
+    pub(in crate::window) size: Option<(u16, u16)>,
 }
 
-pub(super) struct FreshLaunch<'a> {
-    pub(super) pane: &'a str,
-    pub(super) address: &'a str,
-    pub(super) size: Option<(u16, u16)>,
+pub(in crate::window) struct FreshLaunch<'a> {
+    pub(in crate::window) pane: &'a str,
+    pub(in crate::window) address: &'a str,
+    pub(in crate::window) size: Option<(u16, u16)>,
 }
 
 #[derive(Default, PartialEq)]
@@ -51,15 +51,15 @@ struct LaunchView {
 }
 
 #[derive(Default)]
-pub(super) struct Launches {
+pub(in crate::window) struct Launches {
     // Core can report a terminal before it replies to terminal.run.
-    pub(super) pending: HashSet<String>,
+    pub(in crate::window) pending: HashSet<String>,
     view: LaunchView,
     revision: u64,
 }
 
 impl Launches {
-    pub(super) fn owns(&self, record: &Value) -> bool {
+    pub(in crate::window) fn owns(&self, record: &Value) -> bool {
         record
             .pointer("/labels/herdr.launch")
             .and_then(Value::as_str)
@@ -180,12 +180,12 @@ impl AppWindow {
         }
     }
 
-    pub(super) fn track_launch_view(&mut self) {
+    pub(in crate::window) fn track_launch_view(&mut self) {
         if !self.launches.pending.is_empty() {
             self.launches.track(self.launch_view());
         }
     }
-    pub(super) fn start_launch(
+    pub(in crate::window) fn start_launch(
         &mut self,
         launch: TerminalLaunch,
         name: &str,
@@ -311,7 +311,7 @@ impl AppWindow {
                 old,
                 &self.model,
                 target.as_deref(),
-                &self.live,
+                &self.inventory.live,
             );
         } else if new_space {
             self.history
@@ -419,12 +419,15 @@ impl AppWindow {
                 json!({ "pane": pane, "terminal": address })
             }
         };
-        self.born
+        self.inventory
+            .born
             .borrow_mut()
             .insert(address.to_owned(), Instant::now());
         // Follow the launch folder until the first live folder report arrives.
         if !cwd.is_empty() {
-            self.cwds.insert(address.to_owned(), cwd.to_owned());
+            self.directories
+                .cwds
+                .insert(address.to_owned(), cwd.to_owned());
         }
         Ok(result)
     }
@@ -444,7 +447,7 @@ impl AppWindow {
 
     /// An agent with its first message, in a shell that stays when the agent exits
     /// (on another machine: that machine's shell).
-    pub(super) fn agent_argv(
+    pub(in crate::window) fn agent_argv(
         argv: Option<Vec<String>>,
         task: Option<&str>,
         on: Option<&str>,
@@ -474,7 +477,7 @@ impl AppWindow {
         })
     }
 
-    pub(super) fn prepare_space(
+    pub(in crate::window) fn prepare_space(
         &mut self,
         name: &str,
         machine: Option<String>,
@@ -489,7 +492,7 @@ impl AppWindow {
         self.first_pane(target, space, machine, spec, window)
     }
 
-    pub(super) fn prepare_tab(
+    pub(in crate::window) fn prepare_tab(
         &mut self,
         space: Option<String>,
         spec: TabSpec<'_>,
@@ -522,7 +525,7 @@ impl AppWindow {
                 .focused_pane()
                 .and_then(|p| self.model.address_of(&p))
                 .filter(|a| a.split_once('/').map(|(m, _)| m) == on)
-                .and_then(|a| self.cwds.get(&a).cloned())
+                .and_then(|a| self.directories.cwds.get(&a).cloned())
                 .unwrap_or_else(|| if on.is_some() { String::new() } else { home() })
         });
         let tab = self.model.fresh_id_on("tb", on);
@@ -548,7 +551,7 @@ impl AppWindow {
             .or_else(|| self.machine_of(space))
     }
 
-    pub(super) fn prepare_split(
+    pub(in crate::window) fn prepare_split(
         &mut self,
         pane: Option<String>,
         axis: Axis,
@@ -568,7 +571,7 @@ impl AppWindow {
         let cwd = folder.unwrap_or_else(|| {
             target_addr
                 .as_ref()
-                .and_then(|a| self.cwds.get(a).cloned())
+                .and_then(|a| self.directories.cwds.get(a).cloned())
                 .unwrap_or(fallback)
         });
         // A split stays on the machine of the pane it splits (else its space's).
@@ -605,7 +608,7 @@ impl AppWindow {
         })
     }
 
-    pub(super) fn prepare_launch(
+    pub(in crate::window) fn prepare_launch(
         &mut self,
         name: &str,
         args: &Value,

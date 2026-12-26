@@ -158,7 +158,8 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
                 original,
                 "saving while disconnected must retain the slot"
             );
-            this.live
+            this.inventory
+                .live
                 .insert("t1".into(), json!({"pid": 1, "state": "live"}));
             this.tend_terminals(false, window, cx);
             assert!(
@@ -201,14 +202,14 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
                 if stale {
                     this.core_generation += 1;
                 }
-                this.checking_closed = true;
+                this.inventory.checking_closed = true;
                 this.checked_closed(
                     generation,
                     vec![("terminal".into(), "t1".into(), result)],
                     window,
                     cx,
                 );
-                assert!(!this.checking_closed);
+                assert!(!this.inventory.checking_closed);
                 let expected = if removed { &closed } else { &original };
                 assert_eq!(&this.chrome, expected);
                 assert_eq!(&saved(this), expected);

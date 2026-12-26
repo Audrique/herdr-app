@@ -48,7 +48,8 @@ fn a_covered_pane_attaches_without_painting(cx: &mut gpui::TestAppContext) {
             crate::window::Tab::new("tab", "", "a", "probe-a"),
         );
         this.sync(window, cx);
-        this.live
+        this.inventory
+            .live
             .insert("replacement".into(), serde_json::json!({"state": "live"}));
         this.swapped.insert("a".into(), "replacement".into());
         this.sync(window, cx);
@@ -79,7 +80,8 @@ fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppCon
             "/",
             crate::window::Tab::new("tab", "", "a", "probe-a"),
         );
-        this.live
+        this.inventory
+            .live
             .insert("probe-a".into(), serde_json::json!({"state": "live"}));
         this.agent = Some("probe-a".into());
         this.sync(window, cx);

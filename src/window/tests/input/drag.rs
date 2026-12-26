@@ -51,7 +51,8 @@ fn dividers_follow_the_current_layout(cx: &mut gpui::TestAppContext) {
     let hovered = |cx: &mut VisualTestContext| {
         draw(cx);
         view.read_with(cx, |this, _| {
-            this.divider_hover
+            this.dividers
+                .hovered
                 .iter()
                 .any(|(id, index)| id == "split" && *index == 0)
         })
@@ -67,7 +68,7 @@ fn dividers_follow_the_current_layout(cx: &mut gpui::TestAppContext) {
     cx.simulate_mouse_move(point(px(122.0), px(100.0)), None, Modifiers::default());
     draw(cx);
     assert_eq!(
-        view.read_with(cx, |this, _| this.divider_hover.len()),
+        view.read_with(cx, |this, _| this.dividers.hovered.len()),
         2,
         "both handles cover the junction"
     );
@@ -161,7 +162,7 @@ fn dragging_squeezed_layout_blocks_never_crashes(cx: &mut gpui::TestAppContext) 
                                 / crate::window::settings::zoom();
                         drop(bounds);
                         let before = serde_json::to_value(parent).unwrap();
-                        this.drag = Some(crate::window::Drag {
+                        this.dividers.drag = Some(crate::window::Drag {
                             container: container.into(),
                             index,
                             axis: crate::window::Axis::Column,
@@ -188,7 +189,7 @@ fn dragging_squeezed_layout_blocks_never_crashes(cx: &mut gpui::TestAppContext) 
                     }
                 }
             }
-            this.drag = None;
+            this.dividers.drag = None;
         });
     }
 }
