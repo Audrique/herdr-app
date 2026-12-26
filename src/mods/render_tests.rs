@@ -91,7 +91,7 @@ fn mod_text_selection_stays_in_its_shell_root(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
-        let copied = cx.update(|window, cx| TextSelection::selected_text(window, cx));
+        let copied = cx.update(TextSelection::selected_text);
         assert!(copied.contains("CENTER first block"), "{copied:?}");
         assert!(
             copied.contains("CENTER middle block"),
@@ -109,10 +109,7 @@ fn mod_text_selection_stays_in_its_shell_root(cx: &mut TestAppContext) {
             assert!(copied.contains("CENTER plain text"), "{copied:?}");
         }
         cx.simulate_mouse_move(neighbor.center(), None, Modifiers::default());
-        assert_eq!(
-            cx.update(|window, cx| TextSelection::selected_text(window, cx)),
-            copied
-        );
+        assert_eq!(cx.update(TextSelection::selected_text), copied);
     }
 }
 
@@ -1231,7 +1228,7 @@ export default class Demo extends View {
         context.update(|window, cx| window.draw(cx).clear(cx));
         click(&mut context, 48.);
         context.simulate_keystrokes(select_all);
-        let text = context.update(|window, cx| TextSelection::selected_text(window, cx));
+        let text = context.update(TextSelection::selected_text);
         if literal {
             assert!(
                 text.contains(r#"hello <b>bold</b> <span title="*a* &amp;">text</span>"#),

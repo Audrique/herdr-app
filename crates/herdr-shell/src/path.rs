@@ -205,10 +205,10 @@ impl Element for NativePath {
         window: &mut Window,
         _: &mut App,
     ) {
-        if let Some(path) = path.take() {
-            if let Some(background) = self.background() {
-                window.paint_path(path, background);
-            }
+        if let Some(path) = path.take()
+            && let Some(background) = self.background()
+        {
+            window.paint_path(path, background);
         }
     }
 }

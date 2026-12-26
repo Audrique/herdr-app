@@ -112,7 +112,7 @@ impl HttpRequestGrant {
 }
 
 fn effective_port(scheme: &str, port: Option<u16>) -> Option<u16> {
-    port.or_else(|| match scheme {
+    port.or(match scheme {
         "http" => Some(80),
         "https" => Some(443),
         _ => None,

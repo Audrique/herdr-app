@@ -3109,10 +3109,9 @@ pub(in crate::materialize) fn resolve_ops(
                         Motion {
                             property,
                             policy: MotionPolicy::Transition {
-                                duration: checked_milliseconds(f64::from(*duration))
+                                duration: checked_milliseconds((*duration))
                                     .unwrap_or(Duration::ZERO),
-                                delay: checked_milliseconds(f64::from(*delay))
-                                    .unwrap_or(Duration::ZERO),
+                                delay: checked_milliseconds((*delay)).unwrap_or(Duration::ZERO),
                                 easing: easing.clone(),
                             },
                         },
@@ -3133,7 +3132,7 @@ pub(in crate::materialize) fn resolve_ops(
                         Motion {
                             property,
                             policy: MotionPolicy::Spring {
-                                response: checked_milliseconds(f64::from(*response))
+                                response: checked_milliseconds((*response))
                                     .unwrap_or(Duration::ZERO),
                                 damping: *damping as f32,
                                 epsilon: *epsilon as f32,
@@ -4071,7 +4070,7 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
             behavior.anchor = args
                 .first()
                 .and_then(|value| value.as_str().ok())
-                .and_then(|value| anchor_from_name(value));
+                .and_then(anchor_from_name);
         }
         "frame_budget" => behavior.frame_budget = milliseconds(args),
         "mouse_button" => {
@@ -4097,6 +4096,116 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
         "close_delay" => behavior.close_delay = milliseconds(args),
         _ => tracing::error!("unhandled component method `{name}` reached materialize"),
     }
+}
+
+/// Hands a resizable group's panel sizes, in pixels, to the script.
+///
+/// Base's own callback is given the `ResizableState` entity; a script has no
+/// handle for one, and the sizes are the whole of what that entity is read for
+/// here.
+fn dispatch_resize(
+    runtime: &Weak<ShellRuntime>,
+    callback: CallbackId,
+    sizes: Vec<f32>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(runtime) = runtime.upgrade() else {
+        return;
+    };
+    runtime.dispatch_resize(callback, sizes, window, cx);
+}
+
+fn dispatch_change(
+    runtime: &Weak<ShellRuntime>,
+    callback: CallbackId,
+    checked: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(runtime) = runtime.upgrade() else {
+        return;
+    };
+    runtime.dispatch_change(callback, checked, window, cx);
+}
+
+/// A callback with nothing to report but that it happened.
+///
+/// `on_confirm` and `on_dismiss` carry no payload: the combobox root holds no
+/// value, so the only news is the action itself. The script still receives the
+/// `(payload, cx)` pair every other handler takes, with an empty payload, so
+/// that a handler written as `(_, cx) => …` reads the same everywhere.
+fn dispatch_signal(
+    runtime: &Weak<ShellRuntime>,
+    callback: CallbackId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(runtime) = runtime.upgrade() else {
+        return;
+    };
+    runtime.dispatch_signal(callback, window, cx);
+}
+
+fn dispatch_click(
+    runtime: &Weak<ShellRuntime>,
+    callback: CallbackId,
+    event: &gpui::ClickEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(runtime) = runtime.upgrade() else {
+        return;
+    };
+    runtime.dispatch_click(callback, event, window, cx);
+}
+
+/// HERDR: `range`, UTF-16 offsets into `text`, as byte offsets; `None` when
+/// it runs past the end. An offset inside a surrogate pair moves to the end
+/// of its character.
+fn utf16_range_to_bytes(
+    text: &str,
+    range: std::ops::Range<usize>,
+) -> Option<std::ops::Range<usize>> {
+    let mut start = None;
+    let mut units = 0;
+    for (byte, ch) in text.char_indices() {
+        if start.is_none() && units >= range.start {
+            start = Some(byte);
+        }
+        if units >= range.end {
+            return Some(start?..byte);
+        }
+        units += ch.len_utf16();
+    }
+    (units >= range.end).then(|| start.unwrap_or(text.len())..text.len())
+}
+
+/// HERDR: what `on_selection_change` hands a script.
+fn selection_value(source: &str, selection: &TextViewSelection) -> crate::HostValue {
+    use crate::HostValue::{Number, Object, Str};
+    let utf16 =
+        |byte: usize| Number(source.get(..byte).map_or(0, |s| s.encode_utf16().count()) as f64);
+    let mut fields = vec![("text".to_string(), Str(selection.text.clone()))];
+    if let Some(range) = &selection.source_range {
+        fields.push((
+            "range".into(),
+            Object(vec![
+                ("start".into(), utf16(range.start)),
+                ("end".into(), utf16(range.end)),
+            ]),
+        ));
+    }
+    if let Some(position) = selection.position {
+        fields.push((
+            "position".into(),
+            Object(vec![
+                ("x".into(), Number(f32::from(position.x) as f64)),
+                ("y".into(), Number(f32::from(position.y) as f64)),
+            ]),
+        ));
+    }
+    Object(fields)
 }
 
 #[cfg(test)]
@@ -4311,114 +4420,4 @@ mod motion_identity_tests {
             assert!(behavior.disabled);
         }
     }
-}
-
-/// Hands a resizable group's panel sizes, in pixels, to the script.
-///
-/// Base's own callback is given the `ResizableState` entity; a script has no
-/// handle for one, and the sizes are the whole of what that entity is read for
-/// here.
-fn dispatch_resize(
-    runtime: &Weak<ShellRuntime>,
-    callback: CallbackId,
-    sizes: Vec<f32>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    runtime.dispatch_resize(callback, sizes, window, cx);
-}
-
-fn dispatch_change(
-    runtime: &Weak<ShellRuntime>,
-    callback: CallbackId,
-    checked: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    runtime.dispatch_change(callback, checked, window, cx);
-}
-
-/// A callback with nothing to report but that it happened.
-///
-/// `on_confirm` and `on_dismiss` carry no payload: the combobox root holds no
-/// value, so the only news is the action itself. The script still receives the
-/// `(payload, cx)` pair every other handler takes, with an empty payload, so
-/// that a handler written as `(_, cx) => …` reads the same everywhere.
-fn dispatch_signal(
-    runtime: &Weak<ShellRuntime>,
-    callback: CallbackId,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    runtime.dispatch_signal(callback, window, cx);
-}
-
-fn dispatch_click(
-    runtime: &Weak<ShellRuntime>,
-    callback: CallbackId,
-    event: &gpui::ClickEvent,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    runtime.dispatch_click(callback, event, window, cx);
-}
-
-/// HERDR: `range`, UTF-16 offsets into `text`, as byte offsets; `None` when
-/// it runs past the end. An offset inside a surrogate pair moves to the end
-/// of its character.
-fn utf16_range_to_bytes(
-    text: &str,
-    range: std::ops::Range<usize>,
-) -> Option<std::ops::Range<usize>> {
-    let mut start = None;
-    let mut units = 0;
-    for (byte, ch) in text.char_indices() {
-        if start.is_none() && units >= range.start {
-            start = Some(byte);
-        }
-        if units >= range.end {
-            return Some(start?..byte);
-        }
-        units += ch.len_utf16();
-    }
-    (units >= range.end).then(|| start.unwrap_or(text.len())..text.len())
-}
-
-/// HERDR: what `on_selection_change` hands a script.
-fn selection_value(source: &str, selection: &TextViewSelection) -> crate::HostValue {
-    use crate::HostValue::{Number, Object, Str};
-    let utf16 =
-        |byte: usize| Number(source.get(..byte).map_or(0, |s| s.encode_utf16().count()) as f64);
-    let mut fields = vec![("text".to_string(), Str(selection.text.clone()))];
-    if let Some(range) = &selection.source_range {
-        fields.push((
-            "range".into(),
-            Object(vec![
-                ("start".into(), utf16(range.start)),
-                ("end".into(), utf16(range.end)),
-            ]),
-        ));
-    }
-    if let Some(position) = selection.position {
-        fields.push((
-            "position".into(),
-            Object(vec![
-                ("x".into(), Number(f32::from(position.x) as f64)),
-                ("y".into(), Number(f32::from(position.y) as f64)),
-            ]),
-        ));
-    }
-    Object(fields)
 }

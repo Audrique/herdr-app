@@ -81,7 +81,7 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("a granted root");
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     crate::set_capabilities(
         Capabilities::new()
             .read_roots([directory.clone()])
@@ -134,7 +134,7 @@ fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     file.set_len(65 * 1024 * 1024).expect("a large length");
     drop(file);
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     crate::set_capabilities(Capabilities::new().read_roots([directory.clone()]));
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
@@ -306,7 +306,7 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
     std::fs::create_dir_all(&directory).expect("a directory for the store");
     let file = directory.join("store.json");
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     crate::set_capabilities(Capabilities::new().storage(true));
     crate::set_storage_path(file.clone());
 
@@ -464,7 +464,7 @@ export default class CleanFlush extends View {
     std::fs::create_dir_all(&directory).expect("directory for clean store");
     let file = directory.join("store.json");
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     crate::set_capabilities(Capabilities::new().storage(true));
     crate::set_storage_path(file);
 

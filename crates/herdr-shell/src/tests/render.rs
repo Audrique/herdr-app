@@ -361,7 +361,7 @@ export default class RichText extends View {{
 
 #[gpui::test]
 fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -429,7 +429,7 @@ fn a_registered_component_payload_reaches_its_materializer(cx: &mut TestAppConte
         }
     }
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let calls = Arc::new(AtomicUsize::new(0));
     let mut registry = ComponentRegistry::new(
         COMPONENT_REGISTRY_API_VERSION,
@@ -546,7 +546,7 @@ fn a_registered_slot_factory_rebuilds_after_its_request_and_snapshot_owner_retur
         }
     }
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let mut registry = ComponentRegistry::new(
         COMPONENT_REGISTRY_API_VERSION,
         crate::DEFAULT_COMPONENT_MODULE,
@@ -746,7 +746,7 @@ fn descriptor_drives_runtime_and_typescript(cx: &mut TestAppContext) {
         }
     }
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let materialized = Arc::new(Mutex::new(Vec::new()));
     let mut registry = ComponentRegistry::new(
         COMPONENT_REGISTRY_API_VERSION,
@@ -1549,8 +1549,7 @@ export default class Never {}
             );
             runtime.load_app(&directory, "main.js")
         })
-        .err()
-        .expect("application load must fail");
+        .expect_err("application load must fail");
     assert!(
         error
             .to_string()
@@ -2635,7 +2634,7 @@ fn link_typings_expose_a_real_external_target() {
 
 #[gpui::test]
 fn an_element_cannot_be_added_to_two_parents(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -2672,7 +2671,7 @@ export default class Broken extends View {
 
 #[gpui::test]
 fn an_unknown_style_method_suggests_the_closest_name(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -2707,7 +2706,7 @@ export default class Typo extends View {
 
 #[gpui::test]
 fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -3996,7 +3995,7 @@ use std::ops::Deref;
 
 #[gpui::test]
 fn state_styles_reuse_the_ordinary_style_methods(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4043,7 +4042,7 @@ export default class Styled extends View {
 
 #[gpui::test]
 fn transition_declarations_survive_the_script_render(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4082,7 +4081,7 @@ export default class Motion extends View {
 
 #[gpui::test]
 fn native_overflow_scroll_behaviors_survive_script_render_and_materialize(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4138,7 +4137,7 @@ export default class ScrollableQuotes extends View {
 /// on the frame after.
 #[gpui::test]
 fn a_scrollbar_drives_the_scroll_area_that_shares_its_name(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4199,7 +4198,7 @@ export default class Watchlist extends View {
 /// reports activation back, so the description has to carry both directions.
 #[gpui::test]
 fn a_tab_list_carries_selection_in_and_activation_out(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4267,7 +4266,7 @@ export default class Settings extends View {
 /// anything. It has to arrive as a `TypeError`.
 #[gpui::test]
 fn a_logarithmic_slider_that_reaches_zero_is_refused_rather_than_asserted(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4299,7 +4298,7 @@ export default class Gain extends View {
 /// distinct logarithmic bounds both become infinity and Base asserts.
 #[gpui::test]
 fn a_slider_rejects_numbers_that_do_not_fit_its_native_representation(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4336,7 +4335,7 @@ export default class Gain extends View {
 /// the last script render saw.
 #[gpui::test]
 fn a_slider_is_composed_by_the_script_and_positioned_by_the_shell(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4436,7 +4435,7 @@ export default class Volume extends View {
 /// because base's step buttons are unstyled and its frame has no editor.
 #[gpui::test]
 fn a_number_input_carries_three_slots_over_a_plain_input_state(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4502,7 +4501,7 @@ export default class Quantity extends View {
 /// neither, so the binding has to.
 #[gpui::test]
 fn an_otp_length_outside_the_usable_range_is_refused(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4537,7 +4536,7 @@ export default class Code extends View {
 /// frame after it draws the new cells, and the VM is never entered.
 #[gpui::test]
 fn an_otp_input_is_styled_by_the_script_and_filled_by_the_shell(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4621,7 +4620,7 @@ export default class Code extends View {
 /// two digits from.
 #[gpui::test]
 fn typing_into_an_otp_input_reaches_the_state_without_the_script(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4842,7 +4841,7 @@ export default class Code extends View {
 /// value and the geometry the script computed from it.
 #[gpui::test]
 fn a_progress_bar_announces_a_value_the_script_draws_itself(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4913,7 +4912,7 @@ export default class Download extends View {
 
 #[gpui::test]
 fn fps_monitor_is_available_as_a_native_overlay(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -4956,7 +4955,7 @@ export default class Monitor extends View {
 /// have to survive into the description.
 #[gpui::test]
 fn a_radio_group_and_a_toggle_carry_their_controlled_state_both_ways(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5027,7 +5026,7 @@ export default class Preferences extends View {
 /// cell that does not know its column announces itself in the wrong place.
 #[gpui::test]
 fn a_table_describes_its_shape_and_its_accessibility_indices(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5118,7 +5117,7 @@ export default class Positions extends View {
 /// where the script wrote it rather than cast into something plausible.
 #[gpui::test]
 fn a_table_index_below_one_is_refused_at_the_call_site(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5150,7 +5149,7 @@ export default class BadTable extends View {
 
 #[gpui::test]
 fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     for (name, expression, expected) in [
         (
@@ -5207,7 +5206,7 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
 
 #[gpui::test]
 fn motion_rejects_properties_the_native_layer_cannot_interpolate(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5241,7 +5240,7 @@ export default class BadMotion extends View {
 
 #[gpui::test]
 fn spring_declarations_survive_the_script_render(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5278,7 +5277,7 @@ export default class Motion extends View {
 
 #[gpui::test]
 fn transition_rejects_an_unknown_native_easing(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -5308,7 +5307,7 @@ export default class BadMotion extends View {
 
 #[gpui::test]
 fn motion_rejects_non_finite_or_physically_invalid_policies(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let window = cx.add_window(|_, _| Empty);
@@ -5380,7 +5379,7 @@ fn theme_tokens_resolve_outside_a_call_scope(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn javascript_can_replace_the_active_gpui_base_theme(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r##"
@@ -5431,7 +5430,7 @@ export default class ThemeSwitch extends View {
 /// type keeps the scale it was given.
 #[gpui::test]
 fn javascript_can_state_the_type_scale(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r##"
@@ -5495,7 +5494,7 @@ export default class TypeScale extends View {
 /// A size that cannot be drawn is refused rather than applied.
 #[gpui::test]
 fn a_type_scale_of_zero_is_refused(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r##"
@@ -5550,7 +5549,7 @@ export default class ZeroScale extends View {
 /// binding that dropped `rows` would produce something shaped like an input.
 #[gpui::test]
 fn a_textarea_holds_multi_line_state_beside_an_input(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5604,7 +5603,7 @@ export default class Note extends View {
 // HERDR: exercise editor exports, retained value/events, and materialization beside an input.
 #[gpui::test]
 fn an_editor_holds_highlighted_code_beside_an_input(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r##"
@@ -5663,7 +5662,7 @@ export default class Code extends View {
 // HERDR: an editor reads and replaces its selection like a textarea, so a script can format it.
 #[gpui::test]
 fn a_script_editor_reads_and_replaces_its_selection(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -5699,7 +5698,7 @@ export default class Notes extends View {
 // HERDR: a live editor switches wrapping both ways and keeps its text and selection.
 #[gpui::test]
 fn a_script_editor_toggles_soft_wrap_in_place(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -5757,7 +5756,7 @@ export default class Code extends View {
 // HERDR: readonly rejects keyboard edits without disabling selection or programmatic refresh.
 #[gpui::test]
 fn a_readonly_script_editor_remains_selectable(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -5810,7 +5809,7 @@ export default class Code extends View {
 // HERDR: what Tab inserts in a script editor made from `init`, which may set
 // the indent with `EditorState.new` options or `set_tab_size`.
 fn editor_tab_inserts(cx: &mut TestAppContext, init: &str) -> String {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = format!(
@@ -5870,7 +5869,7 @@ fn a_script_editor_indents_by_its_tab_size(cx: &mut TestAppContext) {
 // HERDR: a tab size that is not a whole number of columns from 1 to 16 is refused.
 #[gpui::test]
 fn a_script_editor_refuses_a_bad_tab_size(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let window = cx.add_window(|_, _| Empty);
@@ -5904,7 +5903,7 @@ export default class Bad extends View {{
 
 #[gpui::test]
 fn an_unknown_input_event_names_the_valid_ones(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -5945,7 +5944,7 @@ export default class Bad extends View {
 /// first version of everything it imports — and looks like it worked.
 #[gpui::test]
 fn a_reload_picks_up_a_change_in_an_imported_module(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6045,7 +6044,7 @@ fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
 /// since the behaviour is otherwise invisible until someone saves a file.
 #[gpui::test]
 fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6457,7 +6456,7 @@ fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut Tes
 /// typo or the binary is older than the application it is loading.
 #[gpui::test]
 fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
@@ -6499,7 +6498,7 @@ fn an_unknown_built_in_module_names_the_ones_that_exist(cx: &mut TestAppContext)
 /// fail as a numeric conversion error naming nothing.
 #[gpui::test]
 fn child_names_what_it_will_not_accept(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
@@ -6544,7 +6543,7 @@ export default class Wrong extends View {
 /// would belong to no view — nothing would own it, and nothing would cancel it.
 #[gpui::test]
 fn work_starts_from_init_where_the_context_is(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
 
@@ -6606,7 +6605,7 @@ export default class Panel extends View {
 /// nothing to go stale.
 #[gpui::test]
 fn a_task_context_still_works_after_an_await(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6680,7 +6679,7 @@ fn draw(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) {
 /// stays on the children, and `axis` is announced rather than laid out.
 #[gpui::test]
 fn a_group_announces_its_axis_without_laying_its_children_out(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6753,7 +6752,7 @@ export default class Preferences extends View {
 /// rather than a silent fallback to the container's default.
 #[gpui::test]
 fn an_unknown_axis_is_rejected_at_the_call_site(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6822,7 +6821,7 @@ export default class Section extends View {
 /// Renders the collapsible source with the given open state, clicks where the
 /// content sits when it is drawn, and returns the description that came out.
 fn collapsible_tree(cx: &mut TestAppContext, open: bool) -> String {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6908,7 +6907,7 @@ fn a_closed_collapsible_describes_its_content_without_drawing_it(cx: &mut TestAp
 /// content used to be told it was holding a state style.
 #[gpui::test]
 fn an_element_given_to_a_slot_cannot_also_be_a_child(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -6954,7 +6953,7 @@ export default class Reused extends View {
 /// that can go wrong quietly.
 #[gpui::test]
 fn a_granted_exit_reaches_the_host(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     crate::set_capabilities(crate::Capabilities::new().exit(true));
 
     let asked: std::rc::Rc<std::cell::Cell<Option<i32>>> = Default::default();
@@ -7004,7 +7003,7 @@ export default class Quitter extends View {
 /// accumulate.
 #[gpui::test]
 fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7058,7 +7057,7 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
 /// and the refusal has nothing left to protect.
 #[gpui::test]
 fn two_runtimes_share_a_thread_without_sharing_a_grant(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let _first = ShellRuntime::new_isolated().expect("the first runtime");
     let _second = ShellRuntime::new_isolated().expect("the second runtime");
@@ -7072,7 +7071,7 @@ fn two_runtimes_share_a_thread_without_sharing_a_grant(cx: &mut TestAppContext) 
 /// sees.
 #[gpui::test]
 fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
@@ -7117,7 +7116,7 @@ fn a_scope_answers_with_the_policy_it_was_opened_under(cx: &mut TestAppContext) 
 /// the code that is running, not to the moment it runs in.
 #[gpui::test]
 fn two_policies_hold_two_grants_at_once(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let reader = Rc::new(
         Policy::default()
@@ -7143,7 +7142,7 @@ fn two_policies_hold_two_grants_at_once(cx: &mut TestAppContext) {
 /// it is refused the same way.
 #[gpui::test]
 fn a_focus_handle_cannot_be_created_during_render(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7180,7 +7179,7 @@ export default class Late extends View {
 
 #[gpui::test]
 fn an_existing_focus_handle_cannot_focus_during_render(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7229,7 +7228,7 @@ export default class LateFocus extends View {
 /// modifiers were dropped on the way across.
 #[gpui::test]
 fn a_script_hears_the_keys_typed_at_a_focused_element(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7321,7 +7320,7 @@ export default class Keys extends View {
 /// A script receives modifier-only transitions on the focused element.
 #[gpui::test]
 fn a_script_hears_modifier_changes_at_a_focused_element(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7419,7 +7418,7 @@ export default class Modifiers extends View {
 /// every keystroke would pass the first assertion on its own.
 #[gpui::test]
 fn a_script_binds_a_chord_and_the_action_reaches_its_handler(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7511,7 +7510,7 @@ export default class Pane extends View {
 /// the same value for both.
 #[gpui::test]
 fn an_accordion_item_passes_its_open_state_down_to_its_trigger(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7625,7 +7624,7 @@ export default class Faq extends View {
 /// tells them apart. That is what this asserts.
 #[gpui::test]
 fn a_single_calendar_date_is_not_stored_as_an_open_range(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7669,7 +7668,7 @@ export default class Picker extends View {
 /// Negative calendar years round-trip through set_value(), value(), and month_days().
 #[gpui::test]
 fn a_negative_calendar_year_survives_the_round_trip(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7721,7 +7720,7 @@ export default class Picker extends View {
 /// A mod Tab list built by herdr-shell does not insert a Tab key focus stop.
 #[gpui::test]
 fn a_mod_tab_list_is_not_a_tab_stop(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7884,7 +7883,7 @@ export default class Keys extends View {
 /// disagreed about how many slots a range takes.
 #[gpui::test]
 fn a_calendar_range_survives_the_round_trip_as_a_range(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -7970,7 +7969,7 @@ export default class Picker extends View {
 /// check, it is a side effect.
 #[gpui::test]
 fn every_added_script_api_is_reachable_under_its_documented_name(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8112,7 +8111,7 @@ export default class Surface extends View {
 /// would pass every assertion about a single month.
 #[gpui::test]
 fn a_calendar_state_answers_the_month_grid_and_moves_it(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8197,7 +8196,7 @@ export default class Month extends View {
 /// from the item list alone.
 #[gpui::test]
 fn pagination_items_lay_out_the_pages_and_their_gaps(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8264,7 +8263,7 @@ export default class Pager extends View {
 /// would pass a test that only checked the second.
 #[gpui::test]
 fn an_avatar_renders_its_image_or_its_fallback(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8330,7 +8329,7 @@ export default class People extends View {
 /// any action at all would silently swallow every other one on its way out.
 #[gpui::test]
 fn an_unclaimed_action_carries_on_to_an_outer_element(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8423,7 +8422,7 @@ export default class Nested extends View {
 /// is the point, and writing during it is a frame arguing with itself.
 #[gpui::test]
 fn the_window_answers_its_measurements_and_refuses_changes_during_render(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8504,7 +8503,7 @@ export default class Metrics extends View {
 /// on the same element must not trigger it.
 #[gpui::test]
 fn a_script_hears_presses_releases_and_presses_outside(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8591,7 +8590,7 @@ export default class Surface extends View {
 fn a_script_hears_the_back_and_forward_buttons(cx: &mut TestAppContext) {
     use gpui::{MouseButton, NavigationDirection};
 
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8684,7 +8683,7 @@ export default class Surface extends View {
 /// which accepts no focus handle at all and could never hear a key.
 #[gpui::test]
 fn input_reaches_a_base_control_not_only_a_plain_element(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8809,7 +8808,7 @@ export default class Toolbar extends View {
 /// both handlers, and the second must reach only the inner one.
 #[gpui::test]
 fn stop_propagation_keeps_a_key_event_at_the_element_that_handled_it(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8899,7 +8898,7 @@ export default class Nested extends View {
 /// button. Anything less would pass while `tab_index` set a field nobody read.
 #[gpui::test]
 fn the_tab_key_walks_the_focus_order_a_script_declared(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -8998,7 +8997,7 @@ export default class Form extends View {
 /// only ever answered `false` would still make every other assertion here pass.
 #[gpui::test]
 fn a_tracked_handle_reports_the_focus_it_was_given(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9083,7 +9082,7 @@ export default class Panel extends View {
 /// focus must leave another element's focus alone.
 #[gpui::test]
 fn a_text_state_blurs_without_being_released(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9218,7 +9217,7 @@ export default class Fields extends View {
 /// role fails where it was written rather than turning into silence.
 #[gpui::test]
 fn accessibility_semantics_reach_the_description(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9279,7 +9278,7 @@ export default class Options extends View {
 /// calling `role` was meant to prevent — so it fails at the call site.
 #[gpui::test]
 fn an_unknown_role_fails_where_it_was_written(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9357,7 +9356,7 @@ fn on_the_trigger() -> gpui::Point<gpui::Pixels> {
 /// Renders the popover source with the given open state, clicks where the
 /// content sits when it is drawn, and returns the description that came out.
 fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9440,7 +9439,7 @@ fn a_closed_popover_describes_its_content_without_drawing_it(cx: &mut TestAppCon
 /// pressing outside closed it again is that the same click stopped landing.
 #[gpui::test]
 fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9506,7 +9505,7 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
 /// error rather than a surface that quietly opens in the default one.
 #[gpui::test]
 fn an_unknown_anchor_is_rejected_at_the_call_site(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9542,7 +9541,7 @@ export default class BadAnchor extends View {
 /// it leaves, and the script's content is what is on screen in between.
 #[gpui::test]
 fn a_hover_card_opens_after_its_delay_and_closes_once_the_pointer_leaves(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9726,7 +9725,7 @@ fn inside_the_list() -> gpui::Point<gpui::Pixels> {
 
 /// Opens a window on [`SELECT`] and hands back the pieces the tests drive.
 fn select_harness(cx: &mut TestAppContext) -> (VisualTestContext, gpui::Entity<ScriptView>) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -9965,7 +9964,7 @@ export default class NoHandle extends View {
 /// place that says the `.d.ts` needs updating.
 #[gpui::test]
 fn a_date_picker_carries_focus_and_an_announced_open_state(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -10040,7 +10039,7 @@ export default class Due extends View {
 /// other time. A trigger that never reached the overlay produces neither.
 #[gpui::test]
 fn a_tooltip_reaches_the_window_overlay_after_the_pointer_rests(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -10078,7 +10077,6 @@ export default class Toolbar extends View {
             .content()
             .clone()
             .downcast::<ScriptView>()
-            .ok()
             .expect("the root was given a script view")
             .read(cx)
             .snapshot()
@@ -10091,7 +10089,7 @@ export default class Toolbar extends View {
     );
 
     let overlay = context
-        .update(|window, cx| crate::root::ShellRoot::tooltip_overlay(window, cx))
+        .update(crate::root::ShellRoot::tooltip_overlay)
         .expect("a ShellRoot owns its window's tooltip layer");
     let shows = Rc::new(Cell::new(0usize));
     let counter = Rc::clone(&shows);
@@ -10266,7 +10264,7 @@ export default class Toolbar extends View {
 
 /// Renders `source` once and returns the message it failed with.
 fn render_error(cx: &mut TestAppContext, name: &str, source: &str) -> String {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -10314,7 +10312,7 @@ export default class Workspace extends View {
 /// as ordinary numbers.
 #[gpui::test]
 fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -10402,7 +10400,7 @@ fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext
 /// did it.
 #[gpui::test]
 fn a_resizable_panel_outside_a_group_is_refused_at_the_call_site(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
@@ -10923,7 +10921,7 @@ export default class Rows extends View {
 
 #[gpui::test]
 fn item_sizes_are_taken_as_one_extent_or_one_per_item(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -10966,7 +10964,7 @@ export default class Both extends View {
 
 #[gpui::test]
 fn item_sizes_that_disagree_with_the_item_count_are_refused(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -11029,7 +11027,7 @@ export default class LargeLists extends View {
 /// is open.
 #[gpui::test]
 fn a_dialog_rebuilds_from_the_state_it_closes_over(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"
@@ -11106,7 +11104,7 @@ export default class Probe extends View {
 
 #[gpui::test]
 fn a_virtual_list_rejects_a_sparse_item_size_array_without_allocating_it(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let source = r#"

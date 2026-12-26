@@ -56,7 +56,6 @@ use std::{
     time::Duration,
 };
 
-use async_channel;
 use gpui::{
     AnyWindowHandle, AsyncApp, BackgroundExecutor, Entity, EntityId, ForegroundExecutor, WeakEntity,
 };
@@ -1153,7 +1152,7 @@ fn settle_actor_task(task: &Rc<TaskState>, host: &Host, outcome: std::result::Re
         let resolve = task.take_callback();
         let reject = task.take_rejection();
         resume(
-            &host,
+            host,
             &task.policy(),
             task.application.clone(),
             owner,
@@ -1172,7 +1171,7 @@ fn settle_actor_task(task: &Rc<TaskState>, host: &Host, outcome: std::result::Re
             },
         );
     }
-    finish(&task);
+    finish(task);
 }
 
 /// Creates a promise whose Send value is supplied by a socket or other actor.

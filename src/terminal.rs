@@ -1367,10 +1367,11 @@ impl TerminalView {
         self.search_query = input.read(cx).value().to_string();
         self.grid.borrow_mut().vt.start_search(&self.search_query);
         self.focus_search_input(window, cx);
-        if reopening && !self.search_query.is_empty() {
-            if let Some(input) = &self.search_input {
-                input.update(cx, |state, cx| state.select_all(window, cx));
-            }
+        if reopening
+            && !self.search_query.is_empty()
+            && let Some(input) = &self.search_input
+        {
+            input.update(cx, |state, cx| state.select_all(window, cx));
         }
         self.ensure_search_task(cx);
         cx.notify();

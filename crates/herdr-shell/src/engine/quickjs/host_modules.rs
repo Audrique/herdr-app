@@ -405,7 +405,7 @@ pub(super) fn from_js<'js>(ctx: &Ctx<'js>, value: Value<'js>, depth: usize) -> J
     }
     // Before the object case: an array is an object too.
     if let Some(array) = value.as_array() {
-        let length = bridge_array_len(ctx, &array)?;
+        let length = bridge_array_len(ctx, array)?;
         let mut values = Vec::new();
         values.try_reserve_exact(length).map_err(|_| {
             Exception::throw_range(ctx, "host array could not be reserved within memory limits")

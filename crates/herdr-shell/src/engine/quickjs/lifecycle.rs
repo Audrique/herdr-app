@@ -132,8 +132,7 @@ impl ShellRuntime {
                     .timer(Duration::from_millis(5))
                     .await;
             }
-            let _ =
-                cx.update(|cx| runtime.release_application_generation(&closing.application, cx));
+            cx.update(|cx| runtime.release_application_generation(&closing.application, cx));
             drop(closing.root);
         })
     }

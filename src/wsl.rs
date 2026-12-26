@@ -156,7 +156,7 @@ fn query_env(distro: &str) -> Result<Env, String> {
         .to_owned();
     let login_path = lines
         .filter_map(|line| line.strip_prefix("herdr-path:"))
-        .last()
+        .next_back()
         .unwrap_or("/usr/local/bin:/usr/bin:/bin");
     let path = merge_linux_path(home, login_path);
     Ok(Env {
@@ -578,7 +578,7 @@ pub fn decode_output(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes);
     let text = if utf16_bom
         || (bytes.len() >= 2
-            && bytes.len() % 2 == 0
+            && bytes.len().is_multiple_of(2)
             && bytes.iter().skip(1).step_by(2).filter(|&&b| b == 0).count() * 2 >= bytes.len() / 2)
     {
         let units: Vec<u16> = bytes

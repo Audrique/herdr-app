@@ -315,7 +315,7 @@ mod component_callback_value_tests {
         let value = runtime
             .with_js(|ctx| {
                 let function: Function<'_> = ctx.eval(source)?;
-                Ok(Persistent::save(&ctx, function))
+                Ok(Persistent::save(ctx, function))
             })
             .unwrap();
         let mut callbacks = runtime.callbacks.borrow_mut();
@@ -2363,8 +2363,8 @@ impl ShellRuntime {
         let root = crate::runtime::resolve_app_root(dir, entry)?;
         let dependencies = if root.join(crate::plugin::MANIFEST_FILE).is_file() {
             let manifest = crate::plugin::PluginManifest::read(&root)?;
-            let dependencies = self.dependency_store.materialize_all(&manifest)?;
-            dependencies
+
+            self.dependency_store.materialize_all(&manifest)?
         } else {
             BTreeMap::new()
         };
@@ -4051,7 +4051,7 @@ impl ShellRuntime {
             let payload = Object::new(ctx.clone())?;
             payload.set("click_count", click_count)?;
 
-            payload.set("modifiers", modifiers_object(&ctx, modifiers)?)?;
+            payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;
 
             handler.call::<_, ()>((
                 payload,
@@ -4413,7 +4413,7 @@ impl ShellRuntime {
             event_bounds.set("width", f32::from(bounds.size.width))?;
             event_bounds.set("height", f32::from(bounds.size.height))?;
             payload.set("bounds", event_bounds)?;
-            payload.set("modifiers", modifiers_object(&ctx, event.modifiers)?)?;
+            payload.set("modifiers", modifiers_object(ctx, event.modifiers)?)?;
             // Absent when no button is held, so a drag can tell it was
             // released somewhere this element never heard about.
             let pressed = match event.pressed_button {
@@ -5026,7 +5026,7 @@ impl ShellRuntime {
                 Ok(ComponentCallbackValue::String(value.to_string()?))
             } else {
                 Err(Exception::throw_type(
-                    &ctx,
+                    ctx,
                     "component callbacks may only return null, boolean, finite number, or string",
                 ))
             }
@@ -5077,10 +5077,10 @@ impl ShellRuntime {
                 push_component_callback_arguments(ctx, &mut args, arguments)?;
                 args.push_arg(context_object(ctx, ContextBinding::Call(generation))?)?;
                 let value: Value = handler.call_arg(args)?;
-                component_data_from_js(&ctx, value, 0, &mut ComponentDataBudget::default())
+                component_data_from_js(ctx, value, 0, &mut ComponentDataBudget::default())
             });
             drop(temporary.finish());
-            result.map_err(Into::into)
+            result
         })
     }
 
@@ -5139,7 +5139,7 @@ impl ShellRuntime {
                         .map(Some)
                 }
                 Ok(None) => Ok(None),
-                Err(error) => Err(error.into()),
+                Err(error) => Err(error),
             }
         })
     }
@@ -5269,7 +5269,7 @@ impl ShellRuntime {
                     }
                 }
                 Ok(None) => Ok(None),
-                Err(error) => Err(error.into()),
+                Err(error) => Err(error),
             }
         })
     }
@@ -8261,7 +8261,7 @@ impl ShellRuntime {
                             let payload = runtime.component_payload_transaction(
                                 &ctx,
                                 constructor.export(),
-                                &constructor.arguments(),
+                                constructor.arguments(),
                                 &arguments,
                                 |arguments| constructor.payload(arguments),
                             )?;
@@ -9165,7 +9165,7 @@ impl ShellRuntime {
                 &format!(
                     "{api}({}) expects {}",
                     descriptor.name(),
-                    schema_name(&descriptor.schema())
+                    schema_name(descriptor.schema())
                 ),
             )
         })?;
@@ -9173,7 +9173,7 @@ impl ShellRuntime {
             ctx,
             api,
             descriptor.name(),
-            &descriptor.schema(),
+            descriptor.schema(),
             argument,
         )
     }
@@ -9356,7 +9356,7 @@ impl<'js> FromJs<'js> for ItemExtents {
         let items = value.as_array().ok_or_else(|| {
             Exception::throw_type(ctx, "item_sizes must be a number or an array of numbers")
         })?;
-        let length = host_modules::bridge_array_len(ctx, &items).map_err(|_| {
+        let length = host_modules::bridge_array_len(ctx, items).map_err(|_| {
             Exception::throw_range(
                 ctx,
                 &format!(
@@ -9677,11 +9677,10 @@ impl TemporarySpecArena {
     }
 
     fn finish(mut self) -> SpecArena {
-        let generated = std::mem::replace(
+        std::mem::replace(
             &mut *self.runtime.arena.borrow_mut(),
             self.outer.take().expect("temporary arena outer"),
-        );
-        generated
+        )
     }
 }
 
@@ -9753,7 +9752,7 @@ fn component_data_from_js<'js>(
         ));
     }
     if let Some(array) = value.as_array() {
-        let len = host_modules::bridge_array_len(ctx, &array)?;
+        let len = host_modules::bridge_array_len(ctx, array)?;
         let mut out = Vec::new();
         out.try_reserve_exact(len)
             .map_err(|_| Exception::throw_range(ctx, "component delegate array is too large"))?;
@@ -10302,11 +10301,11 @@ impl<'js> rquickjs::IntoJs<'js> for DataResult {
     }
 }
 fn state_operation_error(ctx: &Ctx<'_>, error: anyhow::Error) -> rquickjs::Error {
-    if let Some(token) = error.downcast_ref::<gpui_base::input::InlineTokenError>() {
-        if let Ok(exception) = Exception::from_message(ctx.clone(), &token.to_string()) {
-            let _ = exception.as_object().set("code", format!("{token:?}"));
-            return exception.throw();
-        }
+    if let Some(token) = error.downcast_ref::<gpui_base::input::InlineTokenError>()
+        && let Ok(exception) = Exception::from_message(ctx.clone(), &token.to_string())
+    {
+        let _ = exception.as_object().set("code", format!("{token:?}"));
+        return exception.throw();
     }
     Exception::throw_type(ctx, &error.to_string())
 }
@@ -10496,7 +10495,7 @@ fn component_argument_from_js<'js>(
         return Ok(Argument::Slot(slot));
     }
     if let Some(array) = value.as_array() {
-        let length = host_modules::bridge_array_len(ctx, &array)?;
+        let length = host_modules::bridge_array_len(ctx, array)?;
         let mut converted = Vec::with_capacity(length);
         for index in 0..length {
             converted.push(component_argument_from_js(
@@ -11302,7 +11301,7 @@ export default class Child extends View { render(cx) { return "child"; } }
             );
             runtime.with_js(|ctx| runtime.queue_nested_view_release(ctx, token))
         });
-        assert_eq!(owner.expect("owner call"), false);
+        assert!(!owner.expect("owner call"));
         assert!(!runtime.nested_view_handles.borrow().contains_key(&token));
     }
 
@@ -12121,7 +12120,7 @@ export default class Child extends View {
         let window_a = cx.add_window(|_, _| gpui::Empty);
         let window_b = other.add_window(|_, _| gpui::Empty);
         let mut context_a = VisualTestContext::from_window(*window_a, cx);
-        let mut context_b = VisualTestContext::from_window(*window_b, &mut other);
+        let mut context_b = VisualTestContext::from_window(*window_b, &other);
         let tasks_before = task_count();
         let handle_a = context_a
             .update(|window, cx| {
@@ -12310,7 +12309,7 @@ mod reserved_element_method_tests {
         let owned = super::prelude_owned_element_methods();
         for (name, _) in crate::component_registry::prelude_checked_vocabularies_for_test() {
             assert!(
-                owned.contains(&name),
+                owned.contains(name),
                 "the prelude no longer defines `{name}`"
             );
         }

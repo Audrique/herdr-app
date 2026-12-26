@@ -409,10 +409,10 @@ fn build_panel(
         return Arc::new(cx.new(|cx| RetainedPanel::new(name, context.state().clone(), cx)));
     };
 
-    if let PanelInfo::Panel(data) = context.info() {
-        if !data.is_null() {
-            script.deserialize(&view, data, window, cx);
-        }
+    if let PanelInfo::Panel(data) = context.info()
+        && !data.is_null()
+    {
+        script.deserialize(&view, data, window, cx);
     }
 
     let closable = script.closable();
@@ -1147,7 +1147,7 @@ return Inbox
     }
 
     fn boot(cx: &mut TestAppContext) -> (Rc<ShellRuntime>, ViewType) {
-        cx.update(|cx| crate::init(cx));
+        cx.update(crate::init);
         let runtime = ShellRuntime::new_isolated().expect("runtime");
         cx.update(|cx| runtime.set_global(cx));
         let view_type = runtime.load_source("inbox", PANEL_SOURCE).expect("load");

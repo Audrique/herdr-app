@@ -524,8 +524,8 @@ fn repainting_a_clean_view_never_enters_the_vm(cx: &mut TestAppContext) {
 #[ignore = "walks panel sizes up to 8403 nodes; run explicitly in release"]
 fn every_size_pays_the_script_only_when_it_changes(cx: &mut TestAppContext) {
     println!(
-        "\n{:>6} | {:>12} | {:>12} | {:>12} | {}",
-        "nodes", "A build", "B materialize", "C frame", "script renders"
+        "\n{:>6} | {:>12} | {:>12} | {:>12} | script renders",
+        "nodes", "A build", "B materialize", "C frame"
     );
 
     for (rows, columns) in SIZES {
@@ -640,7 +640,7 @@ fn runtime_with_source(
     VisualTestContext,
     crate::engine::ViewObject,
 ) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = if interpreter {
         ShellRuntime::new_isolated_interpreter().expect("interpreter runtime")
@@ -928,8 +928,8 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
 
     println!(
         "\n[D] one recorded call, {calls} calls per round (best of {ROUNDS})\n\
-         {:>11} | {:>12} | {:>12} | {}",
-        "stage", "ns per call", "added", "what the step adds"
+         {:>11} | {:>12} | {:>12} | what the step adds",
+        "stage", "ns per call", "added"
     );
 
     let mut shipped = Vec::new();

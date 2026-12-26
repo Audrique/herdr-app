@@ -871,7 +871,7 @@ pub(super) fn to_json(ctx: &Ctx<'_>, value: &Value<'_>, depth: usize) -> JsResul
         return Ok(Json::String(text.to_string()?));
     }
     if let Some(array) = value.as_array() {
-        let length = bridge_array_len(ctx, &array)?;
+        let length = bridge_array_len(ctx, array)?;
         let mut items = Vec::new();
         items.try_reserve_exact(length).map_err(|_| {
             Exception::throw_range(

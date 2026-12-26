@@ -1455,7 +1455,7 @@ impl SpecArena {
                                 }
                             }
                         }
-                        None => out.push_str("?"),
+                        None => out.push('?'),
                     }
                     out.push(')');
                 }

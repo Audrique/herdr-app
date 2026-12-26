@@ -465,10 +465,10 @@ fn inline_handler(arena: &SpecArena, slots: &[Slot]) -> Option<&'static str> {
         for (index, op) in node.ops().iter().enumerate() {
             let index = index as u16;
             match op {
-                SpecOp::Callback(name, callback) => {
-                    if *callback != UNFILLED || !filled(id, index) {
-                        return Some(name);
-                    }
+                SpecOp::Callback(name, callback)
+                    if (*callback != UNFILLED || !filled(id, index)) =>
+                {
+                    return Some(name);
                 }
                 // An action's name is the script's own and is not a slot, so a
                 // template can never hold one.
@@ -540,7 +540,7 @@ export default class Board extends View {
 }
 "#;
 
-        cx.update(|cx| crate::init(cx));
+        cx.update(crate::init);
         let runtime = ShellRuntime::new_isolated().expect("runtime");
         cx.update(|cx| runtime.set_global(cx));
 

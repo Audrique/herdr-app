@@ -765,7 +765,7 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
         context.run_until_parked();
     };
     let _ = may_close.send(());
-    let _ = server.join().expect("WebSocket server");
+    server.join().expect("WebSocket server");
     assert!(rendered.contains("server text|true|4,5,6"), "{rendered}");
 }
 

@@ -369,6 +369,48 @@ fn same_origin(left: &reqwest::Url, right: &reqwest::Url) -> bool {
         && left.port_or_known_default() == right.port_or_known_default()
 }
 
+struct FetchResponse {
+    status: u16,
+    url: String,
+    body: String,
+}
+
+impl<'js> IntoJs<'js> for FetchResponse {
+    fn into_js(self, ctx: &Ctx<'js>) -> Result<Value<'js>> {
+        let response = Object::new(ctx.clone())?;
+        response.set("status", self.status)?;
+        response.set("ok", (200..300).contains(&self.status))?;
+        response.set("url", self.url)?;
+        let text = self.body;
+        let text_method = text.clone();
+        response.set(
+            "text",
+            Func::from(move |ctx: Ctx<'js>| -> Result<Promise<'js>> {
+                let (promise, resolve, _) = Promise::new(&ctx)?;
+                resolve.call::<_, ()>((text_method.clone(),))?;
+                Ok(promise)
+            }),
+        )?;
+        response.set(
+            "json",
+            Func::from(move |ctx: Ctx<'js>| -> Result<Promise<'js>> {
+                let (promise, resolve, reject) = Promise::new(&ctx)?;
+                let json: Object = ctx.globals().get("JSON")?;
+                let parse: Function = json.get("parse")?;
+                match parse.call::<_, Value>((text.clone(),)) {
+                    Ok(value) => resolve.call::<_, ()>((value,))?,
+                    Err(rquickjs::Error::Exception) => {
+                        reject.call::<_, ()>((ctx.catch(),))?;
+                    }
+                    Err(error) => return Err(error),
+                }
+                Ok(promise)
+            }),
+        )?;
+        Ok(response.into_value())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,47 +654,5 @@ mod tests {
                 "{candidate}"
             );
         }
-    }
-}
-
-struct FetchResponse {
-    status: u16,
-    url: String,
-    body: String,
-}
-
-impl<'js> IntoJs<'js> for FetchResponse {
-    fn into_js(self, ctx: &Ctx<'js>) -> Result<Value<'js>> {
-        let response = Object::new(ctx.clone())?;
-        response.set("status", self.status)?;
-        response.set("ok", (200..300).contains(&self.status))?;
-        response.set("url", self.url)?;
-        let text = self.body;
-        let text_method = text.clone();
-        response.set(
-            "text",
-            Func::from(move |ctx: Ctx<'js>| -> Result<Promise<'js>> {
-                let (promise, resolve, _) = Promise::new(&ctx)?;
-                resolve.call::<_, ()>((text_method.clone(),))?;
-                Ok(promise)
-            }),
-        )?;
-        response.set(
-            "json",
-            Func::from(move |ctx: Ctx<'js>| -> Result<Promise<'js>> {
-                let (promise, resolve, reject) = Promise::new(&ctx)?;
-                let json: Object = ctx.globals().get("JSON")?;
-                let parse: Function = json.get("parse")?;
-                match parse.call::<_, Value>((text.clone(),)) {
-                    Ok(value) => resolve.call::<_, ()>((value,))?,
-                    Err(rquickjs::Error::Exception) => {
-                        reject.call::<_, ()>((ctx.catch(),))?;
-                    }
-                    Err(error) => return Err(error),
-                }
-                Ok(promise)
-            }),
-        )?;
-        Ok(response.into_value())
     }
 }

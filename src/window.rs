@@ -1031,13 +1031,12 @@ impl AppWindow {
                 let notice = crate::wsl::active().map(|_| mods::new_overlay_id());
                 let fresh = loop {
                     let (delay, message) = reconnect_wait(crate::wsl::active(), failures);
-                    if failures == 3 && let (Some(message), Some(id)) = (message, notice.as_ref()) {
-                        if this.update_in(cx, |this, window, cx| {
+                    if failures == 3 && let (Some(message), Some(id)) = (message, notice.as_ref())
+                        && this.update_in(cx, |this, window, cx| {
                             this.open_overlay(id.clone(), json!({"kind":"toast", "notification":{
                                 "title":message, "body":"Herdr will reconnect automatically. Your last layout is kept.", "level":"warning"
                             }}), window, cx);
                         }).is_err() { return; }
-                    }
                     cx.background_executor().timer(delay).await;
                     if let Ok(core) = cx.background_executor().spawn(async { Core::connect() }).await {
                         break core;
@@ -3457,7 +3456,7 @@ impl AppWindow {
                 );
                 // Another machine's terminal (`vps/t7`): git runs there.
                 todo.entry((addr.split_once('/').map(|(m, _)| m.to_owned()), cwd))
-                    .or_insert_with(Vec::new)
+                    .or_default()
                     .push(addr.clone());
             } else if let Some(last) = last {
                 last.busy = busy;
@@ -3532,7 +3531,7 @@ impl AppWindow {
             }
             if closed && self.model.address_of(block).as_deref() == Some(t.address.as_str()) {
                 self.model.remove_pane(block);
-                return self.sync(window, cx);
+                self.sync(window, cx)
             }
         }
         // Otherwise the next listing checks closure; core owns lost terminals.
@@ -3852,10 +3851,10 @@ impl AppWindow {
                 json!({ "space": space, "tab": tab, "terminal": address })
             }
             LaunchTarget::Tab { name } => {
-                if !self
+                if self
                     .model
                     .space(&space)
-                    .is_some_and(|s| s.machine == machine)
+                    .is_none_or(|s| s.machine != machine)
                 {
                     return Err("the target space changed during launch".into());
                 }
@@ -3868,7 +3867,7 @@ impl AppWindow {
                     return Err("the target pane changed during launch".into());
                 };
                 self.require_document(target_space.machine.as_deref())?;
-                if !self.model.tab_of(&target).is_some_and(|t| t.id == tab)
+                if self.model.tab_of(&target).is_none_or(|t| t.id != tab)
                     || self.split_machine(self.model.address_of(&target).as_deref(), &space)
                         != machine
                 {
@@ -4677,7 +4676,6 @@ impl AppWindow {
         {
             // A global binding (including a custom resize chord) must not act on
             // the workspace behind a modal. Explicit run() calls bypass run_key.
-            return;
         } else {
             // Native shortcuts bypass Whistle's raw-key handler. As with h/j/k/l,
             // a stationary pointer must not override the next keyboard action.
@@ -5829,12 +5827,11 @@ impl AppWindow {
                     return self.fail(format!("{name:?} isn't a layout Herdr ships"));
                 }
                 // Theirs is kept under a name nothing else has (never over an older one).
-                if layout_path(&name).exists() {
-                    if let Err(e) =
+                if layout_path(&name).exists()
+                    && let Err(e) =
                         std::fs::rename(layout_path(&name), aside(&layout_path(&name), "old"))
-                    {
-                        return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
-                    }
+                {
+                    return self.fail(format!("cannot set layouts/{name}.json aside: {e}"));
                 }
                 if !write_atomic(&layout_path(&name), layout::MAIN_JSON) {
                     return self.fail(format!("cannot write layouts/{name}.json"));
@@ -7383,7 +7380,7 @@ impl AppWindow {
                 if let Some(terminal) = self.pane_term(&pane.id) {
                     let extend = square_frame
                         && pane.radius.unwrap_or(0.) == 0.
-                        && !agent.is_some_and(|agent| agent.view == terminal.view);
+                        && agent.is_none_or(|agent| agent.view != terminal.view);
                     let color = TerminalView::set_padding_extension(&terminal.view, extend, cx);
                     if paints_header && let Some(color) = color {
                         backgrounds.insert(
@@ -9151,10 +9148,10 @@ fn kill_targets(
                 && !doomed.contains(addr)
                 && (include_placed
                     || (model.pane_of(addr).is_none()
-                        && !rec
+                        && rec
                             .pointer("/labels/herdr.space")
                             .and_then(Value::as_str)
-                            .is_some_and(|space| !space.is_empty())))
+                            .is_none_or(|space| space.is_empty())))
             {
                 doomed.push(addr.clone());
             }

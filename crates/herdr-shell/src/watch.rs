@@ -67,7 +67,7 @@ pub fn application_file_counts(path: &Path) -> bool {
         .iter()
         .any(|part| part.starts_with('.') || part.ends_with('~') || part == "node_modules")
         && !(parts.len() == 1 && parts[0] == "jsconfig.json")
-        && !parts.last().is_some_and(|part| part == "gpui-kit.d.ts")
+        && parts.last().is_none_or(|part| part != "gpui-kit.d.ts")
 }
 
 /// The default quiet period. An editor writes a file several times in a burst —
@@ -568,10 +568,7 @@ pub(crate) fn reload(
             })
     };
 
-    let object = match loaded {
-        Ok(object) => object,
-        Err(error) => return Err(error),
-    };
+    let object = loaded?;
 
     let previous = view.read(cx).object().application_generation();
     let replacement = object.application_generation();

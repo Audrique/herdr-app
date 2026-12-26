@@ -66,6 +66,92 @@ pub(super) fn fingerprint(
     hash.finalize().into()
 }
 
+fn field(hash: &mut Sha256, bytes: &[u8]) {
+    hash.update((bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
+}
+
+fn stamp(path: &Path) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    match std::fs::metadata(path) {
+        Ok(metadata) => {
+            hash.update(metadata.len().to_le_bytes());
+            field(
+                &mut hash,
+                format!("{:?}", metadata.permissions()).as_bytes(),
+            );
+            field(&mut hash, format!("{:?}", metadata.modified()).as_bytes());
+        }
+        Err(error) => field(&mut hash, format!("{:?}", error.kind()).as_bytes()),
+    }
+    hash.finalize().into()
+}
+
+fn tree(root: &Path, hash: &mut Sha256) {
+    let mut pending = BTreeSet::from([(root.to_path_buf(), 0usize)]);
+    let mut visited = BTreeSet::from([root.to_path_buf()]);
+    let mut count = 0;
+    while let Some((directory, depth)) = pending.pop_first() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                field(hash, format!("{:?}", error.kind()).as_bytes());
+                continue;
+            }
+        };
+        let mut sorted = Vec::new();
+        for entry in entries.take(4096 - count) {
+            count += 1;
+            match entry {
+                Ok(entry) => sorted.push(entry),
+                Err(error) => field(hash, format!("{:?}", error.kind()).as_bytes()),
+            }
+        }
+        let mut entries = sorted;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let relative = path.strip_prefix(root).unwrap_or(&path);
+            if !crate::application_file_counts(relative) {
+                continue;
+            }
+            field(hash, relative.as_os_str().as_encoded_bytes());
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) => {
+                    field(hash, format!("{:?}", error.kind()).as_bytes());
+                    continue;
+                }
+            };
+            let directory = if kind.is_symlink() {
+                match path.canonicalize() {
+                    Ok(target) if target.starts_with(root) => {
+                        field(hash, target.as_os_str().as_encoded_bytes());
+                        target.is_dir().then_some(target)
+                    }
+                    _ => {
+                        field(hash, b"unresolved-or-outside");
+                        continue;
+                    }
+                }
+            } else {
+                kind.is_dir().then(|| path.clone())
+            };
+            if let Some(directory) = directory {
+                if depth < 8 && visited.insert(directory.clone()) {
+                    pending.insert((directory, depth + 1));
+                }
+            } else {
+                hash.update(stamp(&path));
+            }
+        }
+        if count == 4096 {
+            field(hash, b"scan-limit");
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,92 +413,6 @@ mod tests {
                 assert!(runtime.load_app(&tree.path, "main.js").is_err());
             }
             assert_eq!(runtime.app_modules.next_generation.get(), 1, "{source}");
-        }
-    }
-}
-
-fn field(hash: &mut Sha256, bytes: &[u8]) {
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-}
-
-fn stamp(path: &Path) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    match std::fs::metadata(path) {
-        Ok(metadata) => {
-            hash.update(metadata.len().to_le_bytes());
-            field(
-                &mut hash,
-                format!("{:?}", metadata.permissions()).as_bytes(),
-            );
-            field(&mut hash, format!("{:?}", metadata.modified()).as_bytes());
-        }
-        Err(error) => field(&mut hash, format!("{:?}", error.kind()).as_bytes()),
-    }
-    hash.finalize().into()
-}
-
-fn tree(root: &Path, hash: &mut Sha256) {
-    let mut pending = BTreeSet::from([(root.to_path_buf(), 0usize)]);
-    let mut visited = BTreeSet::from([root.to_path_buf()]);
-    let mut count = 0;
-    while let Some((directory, depth)) = pending.pop_first() {
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) => {
-                field(hash, format!("{:?}", error.kind()).as_bytes());
-                continue;
-            }
-        };
-        let mut sorted = Vec::new();
-        for entry in entries.take(4096 - count) {
-            count += 1;
-            match entry {
-                Ok(entry) => sorted.push(entry),
-                Err(error) => field(hash, format!("{:?}", error.kind()).as_bytes()),
-            }
-        }
-        let mut entries = sorted;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            if !crate::application_file_counts(relative) {
-                continue;
-            }
-            field(hash, relative.as_os_str().as_encoded_bytes());
-            let kind = match entry.file_type() {
-                Ok(kind) => kind,
-                Err(error) => {
-                    field(hash, format!("{:?}", error.kind()).as_bytes());
-                    continue;
-                }
-            };
-            let directory = if kind.is_symlink() {
-                match path.canonicalize() {
-                    Ok(target) if target.starts_with(root) => {
-                        field(hash, target.as_os_str().as_encoded_bytes());
-                        target.is_dir().then_some(target)
-                    }
-                    _ => {
-                        field(hash, b"unresolved-or-outside");
-                        continue;
-                    }
-                }
-            } else {
-                kind.is_dir().then(|| path.clone())
-            };
-            if let Some(directory) = directory {
-                if depth < 8 && visited.insert(directory.clone()) {
-                    pending.insert((directory, depth + 1));
-                }
-            } else {
-                hash.update(stamp(&path));
-            }
-        }
-        if count == 4096 {
-            field(hash, b"scan-limit");
-            return;
         }
     }
 }

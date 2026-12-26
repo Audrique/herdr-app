@@ -148,7 +148,7 @@ fn read_fields(raw: &Value, path: &mut Vec<String>, fields: &mut Vec<Field>) -> 
         };
         path.push(name.clone());
         if branch {
-            if !value.as_object().is_some_and(|object| !object.is_empty()) {
+            if value.as_object().is_none_or(|object| object.is_empty()) {
                 return Err(format!("{} must contain fields", path.join(".")));
             }
             read_fields(value, path, fields)?;

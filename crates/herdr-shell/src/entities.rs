@@ -1017,11 +1017,11 @@ impl EntityStore {
             _ => return false,
         };
 
-        if let Some(Record::Otp { subscriptions, .. }) = self.record_mut(handle) {
-            if let Some(subscription) = subscriptions.get_mut(&event) {
-                *subscription.handler.borrow_mut() = Box::new(handler);
-                return true;
-            }
+        if let Some(Record::Otp { subscriptions, .. }) = self.record_mut(handle)
+            && let Some(subscription) = subscriptions.get_mut(&event)
+        {
+            *subscription.handler.borrow_mut() = Box::new(handler);
+            return true;
         }
 
         let handler: Rc<RefCell<Box<OtpHandler>>> = Rc::new(RefCell::new(Box::new(handler)));

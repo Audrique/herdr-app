@@ -303,7 +303,7 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
             out.push_str("    ");
             out.push_str(method.name());
             out.push('(');
-            push_arguments(&mut out, &method.arguments());
+            push_arguments(&mut out, method.arguments());
             out.push_str("): ");
             out.push_str(descriptor.name());
             out.push_str("Element;\n");
@@ -333,7 +333,7 @@ pub(crate) fn declarations_with_components(components: &crate::FrozenComponentRe
             out.push_str("  export const ");
             out.push_str(constructor.export());
             out.push_str(": { new(");
-            push_arguments(&mut out, &constructor.arguments());
+            push_arguments(&mut out, constructor.arguments());
             out.push_str("): ");
             out.push_str(descriptor.name());
             out.push_str("Element };\n");
@@ -368,7 +368,7 @@ fn push_arguments(out: &mut String, arguments: &[crate::ArgumentDescriptor]) {
             out.push('?');
         }
         out.push_str(": ");
-        out.push_str(&argument_type(&argument.schema()));
+        out.push_str(&argument_type(argument.schema()));
     }
 }
 

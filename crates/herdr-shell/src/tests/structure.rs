@@ -424,7 +424,7 @@ pub(super) fn script_object(
     VisualTestContext,
     crate::engine::ViewObject,
 ) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
