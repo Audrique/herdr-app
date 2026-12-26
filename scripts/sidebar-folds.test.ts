@@ -36,7 +36,7 @@ interface ProjectFunctions {
 }
 function projects(host: ReturnType<typeof store>) {
   return installedFunctions<ProjectFunctions>(
-    "mods/sheet-side/projects.js",
+    "mods/sheet-side/project-groups.js",
     {
       ...host,
       home: () => "/",

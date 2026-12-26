@@ -657,7 +657,10 @@ TOML
   closed
   await ended "$helper"
   live "$working"
-  key g g j
+  await shared_state ".\"nix-whistle.visible-agents\" | index(\"$helper\") == null"
+  key g g
+  await section working
+  key j
   await shared_state ".\"nix-whistle.selected-agent\" == \"$working\""
   key shift+a r
   rename_prompt 'Renamed agent'
@@ -704,9 +707,16 @@ TOML
   local first_agent second_agent
   first_agent=$(action pane.split --direction right --argv "$(agent_argv working)" | jq -er .terminal)
   second_agent=$(action pane.split --direction down --argv "$(agent_argv working)" | jq -er .terminal)
-  await shared_state '.["nix-whistle.visible-agents"] | length == 2'
+  # A status change can reorder the rows and deliberately invalidate a visual selection.
+  both_working() {
+    app ls | jq -e --arg a "$first_agent" --arg b "$second_agent" '
+      [.spaces[].tabs[].terminals[] | select(.status == "working") | .terminal] as $working |
+      ($working | index($a)) != null and ($working | index($b)) != null' >/dev/null
+  }
+  await both_working
+  await shared_state "(.\"nix-whistle.visible-agents\" | sort) == ([\"$first_agent\", \"$second_agent\"] | sort)"
   key p a g g j
-  await shared_state '.["nix-whistle.selected-agent"] != null'
+  await shared_state '.whistle.field == "agents" and .["nix-whistle.selected-agent"] == .["nix-whistle.visible-agents"][0]'
   key v j
   await shared_state '.whistle.visual | .kind == "agent" and .cursor == 1 and .anchor == 0'
   await visual_borders visual-line-agents 268x320+0+435

@@ -4,11 +4,12 @@ import type { SpaceInfo } from "herdr";
 import type { Project } from "./projects.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Scrollbar } from "gpui-base";
-import { checking, exec, home, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { checking, home, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import {
   agents,
   claudeModels,
   directory,
+  projectRoot,
   readProjects,
   saveProjects,
   STANDALONE,
@@ -16,90 +17,14 @@ import {
   startupTabs,
   validate,
 } from "./projects.js";
-import { ApprovalRequired, createWorktree, localBranches, prepareWorktree } from "./worktree.js";
+import { localBranches, prepareWorktree } from "./worktree.js";
+import type { Review } from "./worktree.js";
+import { expandForSession, suggestName, launchSession } from "./project-session.js";
+import { preferenceMap } from "./json.js";
 import { dialogMode } from "./field-outline.js";
 import { DialogKeys, dialogHints } from "./dialog-keys.js";
 import { listIndex, neighbor } from "./selection.js";
 import { renderBar } from "./bar.js";
-
-function suggestName(project?: Project, branches: Array<string> = []) {
-  const root = directory(project?.folder);
-  const ids = shared("nix-whistle.space-groups")?.find((g) => g.path === root)?.sessions ?? [];
-  const taken = new Set(
-    spaces()
-      .filter((s) => ids.includes(s.id))
-      .map((s) => s.name),
-  );
-  let prefix = (project?.sessionPrefix ?? project?.name ?? "Session").trim();
-  if (project?.worktree) {
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: Git ref names exclude ASCII controls.
-    prefix = prefix.replaceAll(/[\s\u0000-\u001f\u007f~^:?*[\\./]+/g, "-").replaceAll(/^-+|-+$/g, "") || "session";
-    for (const branch of branches) {
-      taken.add(branch.split("/")[0]);
-    }
-  }
-  let n = 1;
-  while (taken.has(`${prefix}-${n}`)) {
-    n++;
-  }
-  return `${prefix}-${n}`;
-}
-
-function expandForSession(target: string) {
-  const folds = shared("nix-whistle.folded-projects");
-  if (folds?.includes(target)) {
-    setShared(
-      "nix-whistle.folded-projects",
-      folds.filter((key) => key !== target),
-    );
-  }
-}
-
-async function launchSession(
-  project: Project | undefined,
-  name: string,
-  review: ApprovalRequired | null | undefined,
-  raw: string | null,
-  onSetup: () => void,
-) {
-  const root = directory(project?.folder);
-  const tabs = project && startupTabs(project);
-  const script = project?.beforeSession;
-  const checkPlan = async () => {
-    if ((await readProjects()).raw !== raw) {
-      throw new Error("spaces.json changed; reopen New session");
-    }
-  };
-  if (project) {
-    await checkPlan();
-  }
-  const folder = project?.worktree ? await createWorktree(root!, name, project.base, review) : root;
-  if (script) {
-    onSetup();
-    try {
-      // Worktrunk may take minutes. Never run a stale plan, and never splice
-      // a branch, session name or checkout path into shell source.
-      if (project.worktree) {
-        await checkPlan();
-      }
-      const { code, stderr, stdout } = await exec("/bin/sh", ["-ec", "--", script], { cwd: folder!, timeout: 600_000 });
-      if (code !== 0) {
-        const detail = (stderr.trim() || stdout.trim()).slice(-500);
-        throw new Error(`exit ${code}${detail ? `: ${detail}` : ""}`);
-      }
-    } catch (error) {
-      const kept = project.worktree ? " Worktree kept; inspect it before retrying." : "";
-      throw new Error(`Setup failed in ${folder}: ${(error as Error).message ?? error}.${kept}`, { cause: error });
-    }
-  }
-  if (root) {
-    expandForSession(root);
-  }
-  // run() only queues the launch. Keep the requested header for Edit and retry
-  // until the sidebar sees the new session, including launches from hover.
-  setShared("nix-whistle.project", root);
-  run("space.new", folder ? { name, folder, project: root, machine: "", ...(tabs && { tabs }) } : { name });
-}
 
 function logo(agent: string) {
   return (agent === "pi" ? svg("icons/pi.svg") : image(`icons/${agent}.svg`)).size(16).flex_none();
@@ -112,7 +37,13 @@ export default class ProjectDialog extends View {
   declare rename: boolean;
   declare session: boolean;
   declare scroll: ScrollHandle;
-  declare inputs: Record<string, InputState | TextareaState>;
+  declare inputs: {
+    name: InputState;
+    folder: InputState;
+    prefix: InputState;
+    model: InputState;
+    beforeSession: TextareaState;
+  };
   declare projects: Array<Project>;
   declare keys: DialogKeys;
   declare menu: { choices: Array<[number | string, string]>; at: number } | null;
@@ -126,7 +57,7 @@ export default class ProjectDialog extends View {
   declare startup: string;
   declare agent: string;
   declare checkoutFocus: boolean | undefined;
-  declare review: ApprovalRequired | null;
+  declare review: Review | null;
   declare busy: boolean;
   declare settingUp: boolean;
   declare revealed: string | null;
@@ -140,15 +71,8 @@ export default class ProjectDialog extends View {
     this.rename = this.action === "Edit session";
     this.session = this.rename || this.action === "New session";
     this.scroll = ScrollHandle.new();
-    this.inputs = {};
-    for (const [key, placeholder] of Object.entries({
-      name: "Name",
-      folder: "~/projects/example",
-      prefix: "Defaults to space name",
-      model: "Use harness default",
-    })) {
+    const line = (key: string, placeholder: string) => {
       const input = InputState.new({ placeholder });
-      this.inputs[key] = input;
       input.on("submit", (_e, cx) => {
         if (this.projects) {
           this.activate(key, cx);
@@ -156,11 +80,18 @@ export default class ProjectDialog extends View {
           this.submittedName = input.value();
         }
       });
-    }
-    this.inputs.beforeSession = TextareaState.new({
-      placeholder: "Optional shell script · runs in the session folder",
-      rows: 3,
-    });
+      return input;
+    };
+    this.inputs = {
+      name: line("name", "Name"),
+      folder: line("folder", "~/projects/example"),
+      prefix: line("prefix", "Defaults to space name"),
+      model: line("model", "Use harness default"),
+      beforeSession: TextareaState.new({
+        placeholder: "Optional shell script · runs in the session folder",
+        rows: 3,
+      }),
+    };
     this.keys = new DialogKeys(cx, this.remove ? (this.target ? "save" : "space") : "name", this.inputs, () => {
       this.menu = null;
     });
@@ -182,9 +113,11 @@ export default class ProjectDialog extends View {
     }
     cx.spawn(async (cx) => {
       try {
-        const settings = JSON.parse((await readTextFile(`${home()}/.pi/agent/settings.json`))!);
-        if (settings?.defaultModel) {
-          this.piDefault = [settings.defaultModel, settings.defaultThinkingLevel].filter(Boolean).join(" · ");
+        const settings = preferenceMap(await readTextFile(`${home()}/.pi/agent/settings.json`));
+        if (typeof settings.defaultModel === "string" && settings.defaultModel) {
+          const level = settings.defaultThinkingLevel;
+          this.piDefault =
+            typeof level === "string" && level ? `${settings.defaultModel} · ${level}` : settings.defaultModel;
         }
       } catch {
         /* Pi still resolves its own defaults. */
@@ -235,9 +168,9 @@ export default class ProjectDialog extends View {
                 break;
               }
               if (key === "i") {
-                if (!this.menu && !this.options(this.field) && this.inputs[this.field]) {
+                if (!this.menu && !this.options(this.field) && this.keys.currentInput) {
                   this.keys.typing = true;
-                  this.inputs[this.field].focus();
+                  this.keys.currentInput.focus();
                   this.keys.autofocus(cx, 100);
                 }
                 break;
@@ -299,7 +232,7 @@ export default class ProjectDialog extends View {
     }
     const index = this.projectIndex(projects, true);
     const project = projects[index];
-    const branches = this.session && project?.worktree ? await localBranches(directory(project.folder)!) : [];
+    const branches = this.session && project?.worktree ? await localBranches(projectRoot(project.folder)) : [];
     const suggestion = this.session && project ? suggestName(project, branches) : "";
     this.projects = projects;
     this.choose(index, suggestion, seed);
@@ -380,7 +313,7 @@ export default class ProjectDialog extends View {
     if (key === "model") {
       return this.inputs.model.value().trim();
     }
-    return this[key as "startup" | "agent"];
+    return key === "startup" ? this.startup : this.agent;
   }
 
   move(key: string, cx: Context) {
@@ -390,15 +323,19 @@ export default class ProjectDialog extends View {
   }
 
   select(key: string, value: number | string | boolean, cx: Context) {
-    if (key === "space") {
-      this.choose(value as number);
-    } else if (key === "model") {
-      this.inputs.model.set_value(value as string);
-    } else {
-      if (key === "agent" && value !== this.agent) {
+    if (key === "space" && typeof value === "number") {
+      this.choose(value);
+    } else if (key === "model" && typeof value === "string") {
+      this.inputs.model.set_value(value);
+    } else if (key === "agent" && typeof value === "string") {
+      if (value !== this.agent) {
         this.inputs.model.set_value("");
       }
-      (this as Record<string, unknown>)[key] = value;
+      this.agent = value;
+    } else if (key === "startup" && typeof value === "string") {
+      this.startup = value;
+    } else if (key === "worktree" && typeof value === "boolean") {
+      this.worktree = value;
     }
     this.move(key, cx);
   }
@@ -425,15 +362,16 @@ export default class ProjectDialog extends View {
       if (this.session) {
         return this.save(cx);
       }
-      const next = {
-        name: "folder",
-        folder: "prefix",
-        prefix: "worktree",
-        model: "beforeSession",
-        beforeSession: "save",
-      }[key]!;
-      if (this.typing && this.inputs[next]) {
-        return this.inputs[next].focus();
+      const next =
+        {
+          name: "folder",
+          folder: "prefix",
+          prefix: "worktree",
+          model: "beforeSession",
+          beforeSession: "save",
+        }[key] ?? "save";
+      if (this.typing && this.keys.inputs[next]) {
+        return this.keys.inputs[next].focus();
       }
       return this.move(next, cx);
     }
@@ -531,7 +469,13 @@ export default class ProjectDialog extends View {
     }
   }
 
-  save(cx: Context, review?: ApprovalRequired | null) {
+  requestReview(review: Review, cx: Context) {
+    this.busy = false;
+    this.review = review;
+    this.move("back", cx);
+  }
+
+  save(cx: Context, review?: Review | null) {
     if (this.busy || !this.projects || checking() || (this.review && this.review !== review)) {
       return;
     }
@@ -559,11 +503,15 @@ export default class ProjectDialog extends View {
             // The native session has no folder to match, even for a saved /.
             run("space.new", { name, folder: "", machine: "" });
           } else {
-            await launchSession(this.projects[this.index], name, review, this.raw, () => {
+            const pending = await launchSession(this.projects[this.index], name, review, this.raw, () => {
               this.review = null;
               this.settingUp = true;
               this.move("save", cx);
             });
+            if (pending) {
+              this.requestReview(pending, cx);
+              return;
+            }
           }
         } else {
           const { projects, raw } = this.action === "Create" ? await readProjects() : this;
@@ -587,7 +535,11 @@ export default class ProjectDialog extends View {
           }
           validate(next);
           if (!this.remove && project.worktree) {
-            await prepareWorktree(directory(project.folder)!, review);
+            const pending = await prepareWorktree(projectRoot(project.folder), review);
+            if (pending) {
+              this.requestReview(pending, cx);
+              return;
+            }
           }
           await saveProjects(next, raw);
           if (!this.target || this.target === shared("nix-whistle.project")) {
@@ -598,14 +550,9 @@ export default class ProjectDialog extends View {
       } catch (error) {
         this.busy = false;
         this.settingUp = false;
-        if (error instanceof ApprovalRequired) {
-          this.review = error;
-          this.move("back", cx);
-        } else {
-          this.review = null;
-          this.error = String(error);
-          this.move("save", cx);
-        }
+        this.review = null;
+        this.error = String(error);
+        this.move("save", cx);
       }
     });
   }
@@ -698,7 +645,7 @@ export default class ProjectDialog extends View {
           div()
             .text_color(t.muted)
             .truncate()
-            .tooltip(directory(current.folder)!)
+            .tooltip(current.folder)
             .child(`${current.name} · ${directory(current.folder)}`),
         );
       }
@@ -765,36 +712,24 @@ export default class ProjectDialog extends View {
               .hover((s) => s.bg(t.hover))
               .on_click(click((cx) => this.activate(key, cx)))
               .when(key === "agent", (el) => el.child(logo(this.agent)))
-              .child(div().flex_1().truncate().child(label!))
+              .child(
+                div()
+                  .flex_1()
+                  .truncate()
+                  .child(label ?? ""),
+              )
               .child(svg("mods/workspace-chrome/chevron-down.svg").size(12)),
           );
         } else if (key === "beforeSession") {
-          row.child(
-            outline(key)(
-              Textarea.new(this.inputs[key] as TextareaState)
-                .flex_1()
-                .min_w(0)
-                .h(78)
-                .px(10)
-                .py(6),
-            ),
-          );
-        } else {
-          row.child(
-            outline(key)(
-              Input.new(this.inputs[key] as InputState)
-                .flex_1()
-                .min_w(0)
-                .h(34)
-                .px(10)
-                .items_center(),
-            ),
-          );
+          row.child(outline(key)(Textarea.new(this.inputs.beforeSession).flex_1().min_w(0).h(78).px(10).py(6)));
+        } else if (key === "name" || key === "prefix" || key === "folder" || key === "model") {
+          row.child(outline(key)(Input.new(this.inputs[key]).flex_1().min_w(0).h(34).px(10).items_center()));
         }
         body.child(row);
-        if (key === this.field && this.menu) {
+        const menu = this.menu;
+        if (key === this.field && menu) {
           body.children(
-            choices!.map(([value, label], i) =>
+            menu.choices.map(([value, label], i) =>
               h_flex()
                 .id(`choice-${i}`)
                 .ml(94)
@@ -806,12 +741,12 @@ export default class ProjectDialog extends View {
                 .px(8)
                 .py(6)
                 .cursor_pointer()
-                .when(i === this.menu!.at, (el) =>
+                .when(i === menu.at, (el) =>
                   el.bg(t.selected).child(div().absolute().inset_0().rounded(4).border(mode.width).border_color(color)),
                 )
                 .hover((s) => s.bg(t.hover))
                 .on_click(click((cx) => this.select(key, value, cx)))
-                .when(key === "agent", (el) => el.child(logo(value as string)))
+                .when(key === "agent", (el) => el.child(logo(String(value))))
                 .child(div().truncate().child(label)),
             ),
           );
@@ -872,7 +807,7 @@ export default class ProjectDialog extends View {
       ? dialogHints(["cancel", "Move"])
       : this.menu
         ? dialogHints(["vertical", "Choose"], ["pick", "Select"], ["left", "Back"])
-        : editable() && this.inputs[this.field]
+        : editable() && this.keys.currentInput
           ? dialogHints(["move", "Move"], ["edit", "Edit"], ["pick", "Select"])
           : dialogHints(["move", "Move"], ["pick", "Select"]);
     const label = loading
@@ -896,7 +831,13 @@ export default class ProjectDialog extends View {
     root
       .child(div().relative().flex_1().min_h(0).child(body).child(Scrollbar.vertical("fields").absolute().inset_0()))
       .when(!!this.error, (el) =>
-        el.child(div().max_h(78).overflow_y_scrollbar().text_color(t.blocked).child(this.error!)),
+        el.child(
+          div()
+            .max_h(78)
+            .overflow_y_scrollbar()
+            .text_color(t.blocked)
+            .child(this.error ?? ""),
+        ),
       )
       .child(footer);
     return dialog.child(root).child(

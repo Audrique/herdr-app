@@ -7,9 +7,9 @@ import { DialogKeys } from "./dialog-keys.js";
 import type { MenuItem } from "./popup-menu.js";
 import { popupMenu } from "./popup-menu.js";
 import { v_flex, ScrollHandle } from "gpui-base";
-import { exec, keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
+import { keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
 import { coreMachines } from "./spaces.js";
-import { place } from "./checkouts.js";
+import { place, repoOf } from "./checkout-paths.js";
 
 interface Options {
   menu: "sort" | "space" | "machines";
@@ -52,13 +52,9 @@ export class SidebarMenu {
     }
     cx.spawn(async (cx) => {
       try {
-        const on = space.machine;
-        const [top, common] = await Promise.all([
-          exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
-          exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
-        ]);
-        if (top.code === 0 && common.code === 0) {
-          this.git = common.stdout.replace(/\n$/, "") === `${top.stdout.replace(/\n$/, "")}/.git` ? "main" : "linked";
+        const repo = await repoOf(cwd, space.machine);
+        if (repo) {
+          this.git = repo.linked ? "linked" : "main";
           cx.notify();
         }
       } catch {

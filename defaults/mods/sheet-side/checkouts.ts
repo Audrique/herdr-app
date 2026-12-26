@@ -1,66 +1,13 @@
 import type { Context } from "gpui-kit";
-import type { SpaceInfo, PaneInfo, FolderWatch, ExecResult, machines } from "herdr";
+import type { PaneInfo, FolderWatch, machines } from "herdr";
 import type { Checkout } from "../../types/spaces.js";
 import { exec, watchFolder, window } from "herdr";
 
-type SessionPath = Pick<SpaceInfo, "id" | "folder"> & { machine?: string | null; tabs?: Array<{ id: string }> };
-interface Location {
-  machine: string | null;
-  cwd: string;
-  key: string;
-}
-
-export function place(space: SpaceInfo, panes: Array<PaneInfo>) {
-  return spaceLocations([space], panes).locations[0].cwd;
-}
-
-export function spaceLocations(sp: Array<SessionPath>, ps: Array<PaneInfo>) {
-  const spaceByTab = new Map<string, string>();
-  const cwdBySpace = new Map<string, string>();
-  for (const s of sp) {
-    for (const tab of s.tabs ?? []) {
-      spaceByTab.set(tab.id, s.id);
-    }
-  }
-  // Pane order decides the first live folder, even for a space with multiple tabs.
-  for (const pane of ps) {
-    const id = spaceByTab.get(pane.tab);
-    if (id && pane.cwd && !cwdBySpace.has(id)) {
-      cwdBySpace.set(id, pane.cwd);
-    }
-  }
-  const locations = sp.map((s) => {
-    const machine = s.machine ?? null;
-    const cwd = cwdBySpace.get(s.id) ?? s.folder;
-    return { machine, cwd, key: JSON.stringify([machine, cwd]) };
-  });
-  return { spaceByTab, locations };
-}
-const base = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? "";
-// A repo's name from its git folder: the folder holding .git, a bare repo's own
-// name, or the folder holding a hidden bare repo (<project>/.bare).
-const repoName = (common: string) => {
-  if (common.endsWith("/.git")) {
-    return base(common.slice(0, -5));
-  }
-  const own = base(common);
-  return own === ".bare" ? base(common.slice(0, -own.length - 1)) : own.replace(/\.git$/, "");
-};
+import { both, repoOf, spaceLocations } from "./checkout-paths.js";
+import type { Location, SessionPath } from "./checkout-paths.js";
 const FALLBACK = 60_000;
-// Hold a slot until both processes settle. Core allows 16 execs per machine
-// and the macOS app has a low file descriptor limit.
+// Two processes per read, with room for other Git actions.
 const AT_ONCE = 6;
-async function both(a: Promise<ExecResult>, b: Promise<ExecResult>) {
-  const done = await Promise.allSettled([a, b]);
-  const [left, right] = done;
-  if (left.status === "rejected") {
-    throw left.reason;
-  }
-  if (right.status === "rejected") {
-    throw right.reason;
-  }
-  return [left.value, right.value];
-}
 
 export class CheckoutCache {
   readonly git: Record<string, Checkout | null> = {};
@@ -201,28 +148,16 @@ export class CheckoutCache {
     this.checked[key] = Date.now();
     this.unsure.delete(key);
     try {
-      // Ref-only reads avoid scanning the worktree or waking its index watch.
-      // Two reads: a folder name may itself contain a newline.
-      const [r, common] = await both(
-        exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
-        exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
-      );
+      const checkout = await repoOf(cwd, on);
       if (this.locations.get(key) !== location) {
         return;
       }
-      if (r.code !== 0 || common.code !== 0) {
-        // Only git's own "no" is remembered as no repo; anything else is asked again.
-        if (!/not a git repository/i.test(r.code !== 0 ? r.stderr : common.stderr)) {
-          this.unsure.add(key);
-          this.git[key] ??= null;
-        } else {
-          this.git[key] = null;
-        }
+      if (!checkout) {
+        this.git[key] = null;
         return;
       }
-      // The repo's own .git folder names it; a worktree's top differs from it.
-      const top = r.stdout.replace(/\n$/, ""),
-        repo = common.stdout.replace(/\n$/, "");
+      const { common: repo, name, linked } = checkout;
+      // Ref-only reads avoid scanning the worktree or waking its index watch.
       const [branch, counts] = await both(
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
         exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
@@ -230,7 +165,6 @@ export class CheckoutCache {
       if (this.locations.get(key) !== location) {
         return;
       }
-      const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
       const info = {
         name,
@@ -238,7 +172,7 @@ export class CheckoutCache {
         ahead,
         behind,
         repo: JSON.stringify([on, repo]),
-        linked: repo !== `${top}/.git`,
+        linked,
       };
       this.git[key] = info;
       if (!on) {

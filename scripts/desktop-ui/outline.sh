@@ -136,7 +136,7 @@ PY
     | (.. | objects | select(.id? == "whistle-anchor").id) = "native-focus"' \
     "$layout" > "$TMPDIR/layout.json"
   mv "$TMPDIR/layout.json" "$layout"
-  await shared_state '.whistle | .mode == "type" and (.sticky | not)'
+  await shared_state '.whistle | .mode == "type" and (.sticky | not) and .inert == null'
   action pane.focus --pane "$right" >/dev/null
   # With the anchor hidden, TYPE and non-sticky were already true before
   # the file changed. Wait for the native graphite edge in the drawn layout.

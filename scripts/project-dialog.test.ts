@@ -1,34 +1,39 @@
-import { withOptions } from "./view-fixture";
-import { frontend } from "./frontend";
+import { mountInstalled, installedFunctions } from "./view-fixture";
+import type ProjectDialog from "../defaults/shared/project-dialog.ts";
+import type { Project, validate } from "../defaults/shared/projects.ts";
+import { parseJson } from "../defaults/shared/json.ts";
 import { expect, test } from "bun:test";
 
 // Exercise the shared dialog with real key handling and spaces.json serialization.
 // File reads and branch discovery resolve after the first synchronous input events.
-const source = ["shared/projects.ts", "shared/selection.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
-  .map(frontend)
-  .join("\n")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replaceAll(/^export (default )?/gm, "");
+const path = "addons/nix-space-create/";
+const validateSaved: typeof validate = installedFunctions<{ validate: typeof validate }>(
+  path + "projects.js",
+  { home: () => "/home/test" },
+  "validate",
+).validate;
 
 function dialog(
   action: string | { action: string; target: string },
   worktree = false,
   beforeSession?: string,
-  failure?: "changed" | "exit" | "timeout",
+  failure?: "changed" | "exit" | "timeout" | "staleSetup" | "review",
 ) {
   const project = { name: "Alpha", folder: "~/alpha", worktree, beforeSession };
   const calls: Array<unknown> = [];
   const reads: Array<string> = [];
-  const shared: Record<string, unknown> = {
-    "nix-whistle.projects": [project],
-    "nix-whistle.space-groups": [{ path: null, sessions: ["chat"] }],
-    "nix-whistle.folded-projects": ["/home/test/alpha", "@standalone"],
-  };
+  const shared = new Map<string, unknown>(
+    Object.entries({
+      "nix-whistle.projects": [project],
+      "nix-whistle.space-groups": [{ path: null, sessions: ["chat"] }],
+      "nix-whistle.folded-projects": ["/home/test/alpha", "@standalone"],
+    }),
+  );
   let stale = false;
   const tasks: Array<Promise<void>> = [];
   const retries: Array<() => void> = [];
   const prepared: Array<string> = [];
-  const saved: Array<typeof project> = [];
+  const saved: Array<Project> = [];
   const writes: Array<string> = [];
   let focused: unknown;
   const root = {
@@ -70,6 +75,10 @@ function dialog(
       this.range = range;
     }
   }
+  const prompt = {
+    cwd: "/home/test/alpha",
+    commands: [{ phase: "pre-start", template: "just setup", approved: false }],
+  };
   const host = {
     View: class {},
     InputState: { new: () => new Input() },
@@ -80,17 +89,19 @@ function dialog(
     spaces: () => [{ id: "chat", name: "Session-1" }],
     home: () => "/home/test",
     appHome: () => "/app",
-    shared: (key: string) => shared[key] ?? null,
+    shared: (key: string) => shared.get(key) ?? null,
     setShared(key: string, value: unknown) {
-      shared[key] = value;
+      shared.set(key, value);
     },
     closeOverlay() {},
     readTextFile: async (path: string) => {
       reads.push(path);
       return path === "/app/spaces.json" ? JSON.stringify(stale ? [] : [project]) : null;
     },
-    ApprovalRequired: class extends Error {},
-    createWorktree: async () => {
+    createWorktree: async (_cwd: string, _branch: string, _base: string | undefined, review: unknown) => {
+      if (failure === "review" && review !== prompt) {
+        return prompt;
+      }
       calls.push("checkout");
       if (failure === "changed") {
         stale = true;
@@ -99,6 +110,9 @@ function dialog(
     },
     exec: async (bin: string, args: Array<string>, options: { cwd: string }) => {
       calls.push([bin, args, options.cwd]);
+      if (failure === "staleSetup") {
+        stale = true;
+      }
       if (failure === "timeout") {
         throw new Error("timed out");
       }
@@ -110,20 +124,39 @@ function dialog(
     run: (command: string, args: unknown) => calls.push([command, args]),
     writeTextFile: async (path: string, text: string) => {
       writes.push(path);
-      saved.push(...JSON.parse(text));
+      const projects = parseJson(text);
+      validateSaved(projects);
+      for (const plan of projects) {
+        saved.push(plan);
+      }
     },
     localBranches: async () => ["Alpha-1"],
-    prepareWorktree: async (path: string) => prepared.push(path),
+    prepareWorktree: async (cwd: string) => {
+      prepared.push(cwd);
+    },
   };
-  const bindings = withOptions(host);
-  const View = new Function(...Object.keys(bindings), `${source}\nreturn ProjectDialog;`)(...Object.values(bindings));
-  const view = new View();
+  type Form = Omit<ProjectDialog, "inputs" | "init"> & {
+    inputs: Record<string, Input>;
+    init(props: object, context: typeof cx): void;
+  };
+  const view = mountInstalled<Form, typeof cx>(path + "main.js", host, {
+    methods: ["init", "move", "key", "escape"],
+    override(id) {
+      if (id === "./worktree.js") {
+        return {
+          createWorktree: host.createWorktree,
+          localBranches: host.localBranches,
+          prepareWorktree: host.prepareWorktree,
+        };
+      }
+    },
+  });
   view.init({}, cx);
   return {
-    name: view.inputs.name as Input,
-    folder: view.inputs.folder as Input,
-    model: view.inputs.model as Input,
-    script: view.inputs.beforeSession as Input,
+    name: view.inputs.name,
+    folder: view.inputs.folder,
+    model: view.inputs.model,
+    script: view.inputs.beforeSession,
     calls,
     reads,
     shared,
@@ -215,7 +248,7 @@ test("Standalone bypasses saved plans, worktrees and the focused folder", async 
   expect(form.saved).toEqual([]);
   expect(form.prepared).toEqual([]);
   expect(form.calls).toEqual([["space.new", { name: "Any chat", machine: "", folder: "" }]]);
-  expect(form.shared["nix-whistle.folded-projects"]).toEqual(["/home/test/alpha"]);
+  expect(form.shared.get("nix-whistle.folded-projects")).toEqual(["/home/test/alpha"]);
 });
 
 test("run one script after checkout, never interpolate paths or repeat on double Enter", async () => {
@@ -231,8 +264,8 @@ test("run one script after checkout, never interpolate paths or repeat on double
     ["/bin/sh", ["-ec", "--", script], folder],
     ["space.new", { name: "Alpha-2", project: "/home/test/alpha", folder, machine: "" }],
   ]);
-  expect(form.shared["nix-whistle.folded-projects"]).toEqual(["@standalone"]);
-  expect(form.shared["nix-whistle.project"]).toBe("/home/test/alpha");
+  expect(form.shared.get("nix-whistle.folded-projects")).toEqual(["@standalone"]);
+  expect(form.shared.get("nix-whistle.project")).toBe("/home/test/alpha");
 });
 
 test("a changed or removed plan cannot run the stale setup or create a checkout", async () => {
@@ -260,7 +293,7 @@ for (const [failure, detail] of [
     expect(form.error()).toContain(detail);
     expect(form.error()).toContain("/tmp/work tree; echo untrusted");
     expect(form.error()).toContain("Worktree kept");
-    expect(form.shared["nix-whistle.folded-projects"]).toEqual(["/home/test/alpha", "@standalone"]);
+    expect(form.shared.get("nix-whistle.folded-projects")).toEqual(["/home/test/alpha", "@standalone"]);
     expect(form.calls).toHaveLength(failure === "changed" ? 1 : 2);
     expect(form.calls[0]).toBe("checkout");
     if (failure !== "changed") {
@@ -375,3 +408,39 @@ test("queued Enter never runs setup, creates a branch or submits a changed or ca
     expect(form.calls, kind).toEqual([]);
   }
 });
+
+test("worktree approval starts on Back, and only explicit approval resumes the checkout", async () => {
+  const form = dialog("New session", true, undefined, "review");
+  await form.ready();
+  form.normal();
+  form.key("last", "enter", "enter");
+  await form.ready();
+  expect(form.field()).toBe("back");
+  expect(form.calls).toEqual([]);
+  form.cancel();
+  expect(form.field()).toBe("save");
+  form.key("enter");
+  await form.ready();
+  expect(form.field()).toBe("back");
+  form.key("right", "enter", "enter");
+  await form.ready();
+  expect(form.calls).toEqual([
+    "checkout",
+    [
+      "space.new",
+      { name: "Alpha-2", project: "/home/test/alpha", folder: "/tmp/work tree; echo untrusted", machine: "" },
+    ],
+  ]);
+});
+for (const stage of ["changed", "staleSetup"] as const) {
+  test(`a saved launch changed during ${stage === "changed" ? "checkout" : "setup"} cannot start a stale pane`, async () => {
+    const form = dialog("New session", true, stage === "changed" ? undefined : "make assets", stage);
+    await form.ready();
+    form.normal();
+    form.key("last", "enter");
+    await form.ready();
+    expect(form.error()).toContain("spaces.json changed");
+    expect(form.error()).toContain("Worktree kept");
+    expect(form.calls).toHaveLength(stage === "changed" ? 1 : 2);
+  });
+}

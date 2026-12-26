@@ -1,63 +1,51 @@
-import { withOptions } from "./view-fixture";
-import { frontend } from "./frontend";
+import { installedFunctions, mountInstalled } from "./view-fixture";
+import { element } from "./element-fixture";
+import type { Element } from "./element-fixture";
+import type Worktree from "../defaults/mods/worktree/main.ts";
+import type { root as readRoot } from "../defaults/mods/worktree/checkouts.ts";
+import type { repoOf as findRepo } from "../defaults/shared/checkout-paths.ts";
+import type { DialogKeys } from "../defaults/shared/dialog-keys.ts";
+import { rejects } from "node:assert/strict";
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const source = frontend("mods/worktree/main.ts")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replace("export default class Worktree", "class Worktree");
-
-// Execute conditional builders and retain text, without native GPUI layout.
-function element() {
-  const node = { id: "", children: [] as Array<any> };
-  const el: any = new Proxy(node, {
-    get: (_, method) => {
-      if (method === "node") {
-        return node;
-      }
-      return (...args: Array<any>) => {
-        if (method === "on_key_down") {
-          el.node.keyDown = args[0];
-        }
-        if (method === "id") {
-          node.id = args[0];
-        }
-        if (method === "child") {
-          node.children.push(args[0]?.node ?? args[0]);
-        }
-        if (method === "children") {
-          node.children.push(...args[0].map((child: any) => child?.node ?? child));
-        }
-        if (method === "when" && args[0]) {
-          args[1](el);
-        }
-        return el;
-      };
-    },
-  });
-  return el;
-}
-function textOf(node: any): string {
-  return typeof node === "string" ? node : (node?.children ?? []).map(textOf).join(" ");
-}
-function rowsOf(node: any): Array<any> {
-  return node?.id?.match(/^wt-\d+$/) ? [node] : (node?.children ?? []).flatMap(rowsOf);
+function textOf(node: Element): string {
+  return [...node.labels, ...node.nodes.map(textOf)].join(" ");
 }
 
-function harness(
-  focusedMachine: string | null = null,
-  raw: string | null = null,
-  overrides: Record<string, unknown> = {},
-) {
-  let spaceList: Array<any> = [];
-  let paneList: Array<any> = [];
+function rowsOf(node: Element): Array<Element> {
+  const id = node.calls.id?.[0];
+  return typeof id === "string" && /^wt-\d+$/.test(id) ? [node] : node.nodes.flatMap(rowsOf);
+}
+
+type Dialog = Omit<Worktree, "init" | "render" | "dialog"> & {
+  init(props: object, cx: object): void;
+  render(cx: object): Element;
+  dialog(): Element;
+};
+interface Args {
+  machine?: string;
+  folder?: string;
+  id?: string;
+  tab?: string;
+  argv?: Array<string>;
+}
+interface Execution {
+  command: string;
+  args: Array<string>;
+  cwd: string;
+  on?: string | null;
+}
+function harness(focusedMachine: string | null = null, raw: string | null = null, overrides: object = {}) {
+  let spaceList: Array<unknown> = [];
+  let paneList: Array<unknown> = [];
   const reads = { spaces: 0, panes: 0 };
-  const writes: Array<unknown> = [];
+  const writes: Array<[string, Args]> = [];
   const destinations: Array<string | null> = [];
-  const executions: Array<any> = [];
+  const executions: Array<Execution> = [];
   const globals = {
     View: class {},
     div: element,
@@ -70,21 +58,8 @@ function harness(
     ScrollHandle: { new: () => ({}) },
     dialogBorder: (el: unknown) => el,
     dialogOutline: (el: unknown) => el,
-    DialogKeys: class {
-      constructor(
-        _cx: unknown,
-        public field: string,
-      ) {}
-      get typing() {
-        return this.field === "name";
-      }
-      frame(fallback: unknown) {
-        return fallback;
-      }
-      bind(root: any, onKey: Function) {
-        return root.on_key_down((e: { key: string }, cx: unknown) => onKey(e.key, cx));
-      }
-    },
+    shared: () => null,
+    svg: element,
     readTextFile: async () => raw,
     spaces: () => {
       reads.spaces++;
@@ -96,25 +71,29 @@ function harness(
     },
     props: () => ({ overlay: "overlay" }),
     closeOverlay: () => {},
-    run: (command: string, args: any) => {
+    run: (command: string, args: Args) => {
       writes.push([command, args]);
       if (command === "space.new") {
         destinations.push(args.machine === "" ? null : (args.machine ?? focusedMachine));
       }
     },
-    exec: async (command: string, args: Array<string>, options: any) => {
+    exec: async (command: string, args: Array<string>, options: { cwd: string; on?: string | null }) => {
       executions.push({ command, args, ...options });
       return { code: 0, stdout: "", stderr: "" };
     },
     ...overrides,
   };
-  const bindings = withOptions(globals);
-  const { Worktree, root } = new Function(...Object.keys(bindings), `${source}; return { Worktree, root };`)(
-    ...Object.values(bindings),
-  );
-  const worktree = new Worktree();
+  const worktree = mountInstalled<Dialog>("mods/worktree/main.js", globals, {
+    methods: ["open", "create", "init", "dialog", "render"],
+  });
+  const { root } = installedFunctions<{ root: typeof readRoot }>("mods/worktree/checkouts.js", globals, "root");
+  const keys = mountInstalled<DialogKeys>("mods/worktree/dialog-keys.js", globals, {
+    name: "DialogKeys",
+    methods: ["bind", "frame"],
+    args: [{ focus_handle: () => ({ focus() {} }) }, "name"],
+  });
   Object.assign(worktree, {
-    keys: new globals.DialogKeys({}, "name"),
+    keys,
     opening: true,
     text: "",
     at: 0,
@@ -138,11 +117,16 @@ function harness(
 
 test("open render reads spaces and panes once and refreshes both on the next render", () => {
   const { worktree, reads, snapshot } = harness();
-  worktree.list = Array.from({ length: 80 }, (_, i) => ({ path: `/repo/wt-${i}`, branch: `branch-${i}`, at: 0 }));
-  const spaces = worktree.list.map((c: any, i: number) => ({ id: `s${i}`, tabs: [{ id: `tab${i}` }] }));
-  const panes = worktree.list.map((c: any, i: number) => ({ tab: `tab${i}`, cwd: `${c.path}/src` }));
+  worktree.list = Array.from({ length: 80 }, (_, i) => ({
+    path: `/repo/wt-${i}`,
+    branch: `branch-${i}`,
+    at: 0,
+    main: false,
+  }));
+  const spaces = worktree.list.map((c, i) => ({ id: `s${i}`, tabs: [{ id: `tab${i}` }] }));
+  const panes = worktree.list.map((c, i) => ({ tab: `tab${i}`, cwd: `${c.path}/src` }));
   snapshot(spaces, panes);
-  const first = rowsOf(worktree.render({}).node);
+  const first = rowsOf(worktree.render({}));
   expect(reads).toEqual({ spaces: 1, panes: 1 });
   expect(first).toHaveLength(80);
   for (let i = 0; i < first.length; i++) {
@@ -151,9 +135,9 @@ test("open render reads spaces and panes once and refreshes both on the next ren
   }
   snapshot(
     spaces.slice(0, -1),
-    panes.map((p: any, i: number) => (i === 0 ? { ...p, cwd: "/elsewhere" } : p)),
+    panes.map((p, i) => (i === 0 ? { ...p, cwd: "/elsewhere" } : p)),
   );
-  const second = rowsOf(worktree.render({}).node);
+  const second = rowsOf(worktree.render({}));
   expect(reads).toEqual({ spaces: 2, panes: 2 });
   expect(textOf(second[0])).not.toContain(" open ");
   expect(textOf(second[79])).not.toContain(" open ");
@@ -162,7 +146,7 @@ test("open render reads spaces and panes once and refreshes both on the next ren
 
 test("open clicks read fresh snapshots once and select an existing space or create one", () => {
   const { worktree, reads, writes, snapshot } = harness();
-  const checkout = { path: "/repo/worktree", branch: "branch", at: 0 };
+  const checkout = { path: "/repo/worktree", branch: "branch", at: 0, main: false };
   worktree.list = [checkout];
   snapshot([], []);
   worktree.render({});
@@ -192,7 +176,7 @@ for (const on of [undefined, null, "server"]) {
       expect(executions).toHaveLength(2);
       expect(executions.every((e) => (e.on ?? null) === (on ?? null))).toBe(true);
       expect(executions[1].args).toEqual(["worktree", "add", "/home/user/.herdr/worktrees/repo/feature", "feature"]);
-      worktree.open({ path: "/repo/existing" });
+      worktree.open({ path: "/repo/existing", branch: "feature", main: false, at: 0 });
       expect(destinations).toEqual([on ?? null, on ?? null]);
     });
   }
@@ -238,7 +222,7 @@ test("symbol-only branches get stable distinct non-empty folders", async () => {
 test("space matching keeps deepest checkout, machine, live-folder and fallback rules", () => {
   const { worktree, reads, writes, snapshot } = harness();
   const paths = ["C:/repo", "C:/repo/nested", "C:/repo/fallback", "C:/repo-other"];
-  worktree.list = paths.map((path) => ({ path }));
+  worktree.list = paths.map((path) => ({ path, branch: null, main: false, at: 0 }));
   snapshot(
     [
       { id: "remote", machine: "server", folder: paths[0] },
@@ -270,23 +254,18 @@ test("a bare repo hidden beside its worktrees is named after its project", async
   };
   const exec = async (_command: string, args: Array<string>) => ({
     code: 0,
-    stdout: replies[args.at(-1)!] + "\n",
+    stdout: replies[args.at(-1) ?? ""] + "\n",
     stderr: "",
   });
-  const globals = {
-    View: class {},
-    div: element,
-    v_flex: element,
-    h_flex: element,
-    Input: { new: element },
-    Scrollbar: { vertical: element },
-    theme: () => ({}),
-    exec,
-  };
-  const repoOf = new Function(...Object.keys(globals), `${source}; return repoOf;`)(...Object.values(globals));
+  const { repoOf } = installedFunctions<{ repoOf: typeof findRepo }>(
+    "mods/worktree/checkout-paths.js",
+    { exec },
+    "repoOf",
+  );
   expect(await repoOf("/home/user/project/topic", null)).toEqual({
     top: "/home/user/project/topic",
     main: "/home/user/project/.bare",
+    common: "/home/user/project/.bare",
     name: "project",
     linked: true,
   });
@@ -316,9 +295,7 @@ test("configured roots drive both the checkout and its space, expanding the targ
     expect(executions[1].args).toEqual(["worktree", "add", folder, "feature/new"]);
     expect(executions[1].on).toBe(on);
     expect(writes).toEqual([["space.new", { folder, machine: on ?? "", tab: undefined, argv: undefined }]]);
-    expect(textOf(worktree.render({}).node)).toContain(
-      `${expected.replace(userHome.replaceAll("\\", "/"), "~")}/repo/`,
-    );
+    expect(textOf(worktree.render({}))).toContain(`${expected.replace(userHome.replaceAll("\\", "/"), "~")}/repo/`);
   }
 });
 
@@ -326,9 +303,9 @@ test("missing settings keep the old location, while invalid directories cannot c
   expect(await harness().root("/home/user")).toBe("/home/user/.herdr/worktrees");
   for (const directory of ["", "   ", 42, {}, "relative/worktrees", "C:relative"]) {
     const { root } = harness(null, JSON.stringify({ worktrees: { directory } }));
-    await expect(root("/home/user")).rejects.toThrow("worktrees.directory");
+    await rejects(root("/home/user"), /worktrees.directory/);
   }
-  await expect(harness(null, "{").root("/home/user")).rejects.toThrow();
+  await rejects(harness(null, "{").root("/home/user"));
 });
 
 function execute(command: string, args: Array<string>, { cwd }: { cwd: string }) {
@@ -344,14 +321,17 @@ function fixtureGit(cwd: string, ...args: Array<string>) {
   return result.stdout.trim();
 }
 
-async function withLinkedCheckout(runTest: (main: string, linked: string) => Promise<void>) {
+async function withLinkedCheckout(
+  runTest: (main: string, linked: string) => Promise<void>,
+  name = "linked with spaces",
+) {
   const folder = await mkdtemp(
     join(process.env.HERDR_TEST_TMPDIR ?? (process.platform === "linux" ? "/var/tmp" : tmpdir()), "herdr-worktree-"),
   );
   try {
     const root = await realpath(folder);
     const main = join(root, "main"),
-      linked = join(root, "linked with spaces");
+      linked = join(root, name);
     fixtureGit(root, "init", "--initial-branch=main", main);
     fixtureGit(
       main,
@@ -418,11 +398,12 @@ function removeDialog(
   worktree.init({}, cx);
   return {
     worktree,
+    snapshot,
     closedSpaces,
     closedOverlays,
     ready: pending,
     enter: async () => {
-      worktree.dialog().node.keyDown({ key: "enter" }, cx);
+      worktree.dialog().handler("on_key_down")({ key: "enter" }, cx);
       await pending;
     },
   };
@@ -438,7 +419,7 @@ test("remove leaves the main checkout and its space alone on Enter and with a br
       }
       expect(dialog.closedSpaces).toEqual([]);
       expect(dialog.closedOverlays).toEqual([]);
-      expect(textOf(dialog.worktree.render({}).node)).toContain("This is the repository's main checkout");
+      expect(textOf(dialog.worktree.render({}))).toContain("This is the repository's main checkout");
       expect(dialog.worktree.error).toBe("");
       expect(existsSync(main)).toBe(true);
     }
@@ -458,7 +439,7 @@ test("remove shows a locked checkout's reason and keeps the space open", async (
     const dialog = removeDialog(linked);
     await dialog.ready;
     await dialog.enter();
-    const message = textOf(dialog.worktree.render({}).node);
+    const message = textOf(dialog.worktree.render({}));
     expect(message).toContain("This worktree is locked:");
     expect(message).toContain("Réservé for another machine");
     expect(message).toContain("Leave this checkout in place");
@@ -475,12 +456,12 @@ test("remove lets Git resolve the checkout when its listed path is spelled diffe
     const differentlySpelled = record.replace(/linked with spaces$/, "LINKED WITH SPACES");
     expect(differentlySpelled).not.toBe(record);
     const dialog = removeDialog(linked, {
-      exec: async (command, args, options) => {
-        const result = await execute(command, args, options);
+      exec: (command, args, options) => {
+        const result = execute(command, args, options);
         if (args.includes("worktree") && args.includes("list") && args.includes("--porcelain")) {
-          const records = result.stdout.split(/\r?\n/);
+          const records = result.stdout.split("\0");
           expect(records).toContain(record);
-          result.stdout = records.map((line) => (line === record ? differentlySpelled : line)).join("\n");
+          result.stdout = records.map((line) => (line === record ? differentlySpelled : line)).join("\0");
         }
         return result;
       },
@@ -535,7 +516,7 @@ test("remove warns about new changes and waits for the space's terminal before r
     await dialog.ready;
     await writeFile(join(linked, "untracked.txt"), "uncommitted");
     await dialog.enter();
-    expect(textOf(dialog.worktree.render({}).node)).toContain("It has uncommitted changes");
+    expect(textOf(dialog.worktree.render({}))).toContain("It has uncommitted changes");
     expect(dialog.closedSpaces).toEqual([]);
     expect(existsSync(join(linked, "untracked.txt"))).toBe(true);
 
@@ -545,4 +526,31 @@ test("remove warns about new changes and waits for the space's terminal before r
     expect(existsSync(linked)).toBe(false);
     expect(fixtureGit(main, "branch", "--list", "linked")).toBe("linked");
   });
+});
+
+test("removal never closes a session that has moved to another checkout during review", async () => {
+  await withLinkedCheckout(async (main, linked) => {
+    const dialog = removeDialog(linked);
+    await dialog.ready;
+    dialog.snapshot(
+      [{ id: "target", name: "Worktree", folder: linked, tabs: [{ id: "tab" }] }],
+      [{ tab: "tab", terminal: "t1", cwd: main }],
+    );
+    await dialog.enter();
+    expect(dialog.closedSpaces).toEqual([]);
+    expect(dialog.worktree.error).toContain("changed");
+    expect(existsSync(linked)).toBe(true);
+  });
+});
+
+test("a locked checkout with a newline in its path is recognized before closing its space", async () => {
+  await withLinkedCheckout(async (main, linked) => {
+    fixtureGit(main, "worktree", "lock", "--reason", "local changes", linked);
+    const dialog = removeDialog(linked);
+    await dialog.ready;
+    await dialog.enter();
+    expect(dialog.closedSpaces).toEqual([]);
+    expect(dialog.worktree.error).toContain("local changes");
+    expect(existsSync(linked)).toBe(true);
+  }, "linked\nwith spaces");
 });

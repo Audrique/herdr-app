@@ -1,4 +1,5 @@
-import { CheckoutCache, spaceLocations } from "./checkouts.js";
+import { CheckoutCache } from "./checkouts.js";
+import { spaceLocations } from "./checkout-paths.js";
 import { readFolded, readRepairs } from "./machine-preferences.js";
 import { spaceAvatar } from "./avatar.js";
 import { listMachines, checkCore, coreIssue } from "./core-results.js";
@@ -13,7 +14,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, hc, shared, setShared, window, checking } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
-import { groupSessions, loadProjects, projectHeader, STANDALONE } from "./projects.js";
+import { loadProjects, STANDALONE } from "./projects.js";
+import { groupSessions, projectHeader } from "./project-groups.js";
 
 interface Row extends Session {
   tree: boolean;
