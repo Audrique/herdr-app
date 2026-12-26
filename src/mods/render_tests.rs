@@ -1667,6 +1667,19 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
             data.as_bytes(0).unwrap().as_ptr(),
             still.as_bytes(0).unwrap().as_ptr()
         );
+        let draw = |context: &mut gpui::VisualTestContext| {
+            context.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+        };
+        // A paused image must keep frame zero even across a frame interval.
+        // Active draws can take longer than the GIF delay on a loaded machine.
+        assert!(!context.update(|window, _| window.is_window_active()));
+        std::thread::sleep(Duration::from_millis(25));
+        draw(context);
+        assert!(context.update(|window, _| window.has_image_frame_atlas_entry(&data, 0)));
+        assert!(!context.update(|window, _| window.has_image_frame_atlas_entry(&data, 1)));
         context.update(|window, cx| {
             window.replace_root(cx, |_, _| Empty);
             window.activate_window();
@@ -1675,18 +1688,10 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         context.update(|window, cx| {
             window.replace_root(cx, |_, _| AnimationRoot(view.clone()));
         });
-        let draw = |context: &mut gpui::VisualTestContext| {
-            context.update(|window, cx| {
-                window.simulate_next_frame(cx);
-                window.draw(cx).clear(cx);
-            });
-        };
         draw(context);
         assert!(context.update(|window, _| window.is_window_active()));
         assert_eq!(data.frame_count(), 2);
         assert!(context.update(|window, _| window.has_image_frame_atlas_entry(&data, 0)));
-        assert!(!context.update(|window, _| window.has_image_frame_atlas_entry(&data, 1)));
-        // GPUI's image clock is wall time, not the test executor's clock.
         std::thread::sleep(Duration::from_millis(25));
         draw(context);
         assert!(
