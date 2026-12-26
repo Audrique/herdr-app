@@ -1,7 +1,7 @@
 import { mountInstalled } from "../fixtures/mount";
 import type Tabs from "../../../defaults/mods/sheet-tabs/main.ts";
-import type { AgentPins } from "../../../defaults/mods/sheet-side/agent-pins.ts";
-import { formatShortcut } from "../../../defaults/shared/shortcut.ts";
+import type { AgentPins } from "../../../defaults/mods/sheet-side/agents/pins.ts";
+import { formatShortcut } from "../../../defaults/shared/input/shortcut.ts";
 import { expect, test } from "bun:test";
 
 const hiddenPanel = { id: "panel", type: "container", hidden: true };
@@ -47,7 +47,7 @@ function harness() {
     cx,
     release: delay.resolve,
     pins: () =>
-      mountInstalled<AgentPins, typeof cx>("mods/sheet-side/agent-pins.js", globals, {
+      mountInstalled<AgentPins, typeof cx>("mods/sheet-side/agents/pins.js", globals, {
         name: "AgentPins",
         methods: ["toggle", "visible"],
       }),

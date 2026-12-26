@@ -15,14 +15,14 @@ import {
   openOverlay,
   closeOverlay,
 } from "herdr";
-import { blockOptions } from "./host-options.js";
+import { blockOptions } from "./shared/desktop/host-options.js";
 import { ui, command, SEEN, canResumeTyping } from "./ui.js";
-import { hintsOf, configOf } from "./whistle-protocol.js";
-import { renderBar } from "./bar.js";
+import { hintsOf, configOf } from "./shared/whistle/protocol.js";
+import { renderBar } from "./shared/whistle/bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
-import { DialogKeys, dialogHints } from "./dialog-keys.js";
-import { dialogMode } from "./field-outline.js";
+import { DialogKeys, dialogHints } from "./shared/input/dialog-keys.js";
+import { dialogMode } from "./shared/input/field-outline.js";
 import { ScrollHandle } from "gpui-base";
 
 const FOLDER = "nix-whistle-ui";

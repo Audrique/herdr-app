@@ -57,7 +57,7 @@ jumps over unmeasured rows and back to the start.
 ## Client shortcut recovery
 
 The native and Whistle sections can fail independently. When changing
-[shortcut validation](../defaults/addons/nix-whistle/bindings.ts), compare
+[shortcut validation](../defaults/addons/nix-whistle/bindings/preferences.ts), compare
 the proposed return to typing with the first strokes in `herdr.keys()`.
 Read that list alongside the client document in one synchronous step and
 keep private command arguments out of diagnostics. The

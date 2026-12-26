@@ -1,10 +1,10 @@
 import type { Context, Element, Color } from "gpui-kit";
-import type { ControlAction as Click, DialogKeys } from "./dialog-keys.js";
+import type { ControlAction as Click, DialogKeys } from "./shared/input/dialog-keys.js";
 import type { Theme } from "../../frontend.js";
 import type { SettingsStore } from "./store.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { dialogOutline } from "./dialog-keys.js";
+import { dialogOutline } from "./shared/input/dialog-keys.js";
 
 export const MONO = "JetBrains Mono";
 

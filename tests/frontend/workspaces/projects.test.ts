@@ -1,21 +1,21 @@
-import { listIndex, neighbor } from "../../../defaults/shared/selection.ts";
+import { listIndex, neighbor } from "../../../defaults/shared/input/selection.ts";
 import { installedFunctions, mountInstalled } from "../fixtures/mount";
 import { element } from "../fixtures/elements";
 import type { Element } from "../fixtures/elements";
 import type { World } from "../../../defaults/types/whistle.ts";
 import { baseWorld } from "../fixtures/whistle";
-import type { groupSessions as groupLocations } from "../../../defaults/mods/sheet-side/project-groups.ts";
+import type { groupSessions as groupLocations } from "../../../defaults/mods/sheet-side/spaces/groups.ts";
 import { rejects } from "node:assert/strict";
 import type {
   validate,
   startupTabs,
   saveProjects as savePlans,
   STANDALONE,
-} from "../../../defaults/shared/projects.ts";
-import type { createWorktree as create } from "../../../defaults/shared/worktree.ts";
+} from "../../../defaults/shared/projects/configuration.ts";
+import type { createWorktree as create } from "../../../defaults/shared/projects/worktree.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import { expect, test } from "bun:test";
-import { start, step } from "../../../defaults/addons/nix-whistle/step.ts";
+import { start, step } from "../../../defaults/addons/nix-whistle/router.ts";
 
 interface Projects {
   validate: typeof validate;
@@ -32,7 +32,7 @@ test("popup jumps are local to Normal, visible rows and the current set of contr
   function dialog() {
     type Keys = { field: string; bind(root: Element, onKey: (key: string) => void): Element };
     const keys = mountInstalled<Keys>(
-      path + "dialog-keys.js",
+      path + "shared/input/dialog-keys.js",
       {
         shared: (key: string) => (key === "layout" ? "main" : { sticky: true, enabled: true }),
       },
@@ -65,13 +65,13 @@ test("popup jumps are local to Normal, visible rows and the current set of contr
 });
 
 const projects = installedFunctions<Projects>(
-  "mods/sheet-side/projects.js",
+  "mods/sheet-side/shared/projects/configuration.js",
   { home: () => "/home/test" },
   "validate",
   "startupTabs",
 );
 const { groupSessions } = installedFunctions<{ groupSessions: typeof groupLocations }>(
-  "mods/sheet-side/project-groups.js",
+  "mods/sheet-side/spaces/groups.js",
   {
     home: () => "/home/test",
     shared: (key: string) => (key === "nix-whistle.folded-projects" ? ["/home/test/app"] : null),
@@ -135,7 +135,7 @@ test("Standalone + opens a named session independently of the fold in both sideb
       selected: boolean,
     ): Element;
   }>(
-    "mods/sheet-side/project-groups.js",
+    "mods/sheet-side/spaces/groups.js",
     {
       shared: (key: string) => state.get(key),
       setShared: (key: string, value: unknown) => state.set(key, value),
@@ -246,7 +246,7 @@ test("beforeSession is an explicit script, not a coerced value or a shared sideb
   let disk = "";
   const published: Array<unknown> = [];
   const { saveProjects } = installedFunctions<Pick<Projects, "saveProjects">>(
-    path + "projects.js",
+    path + "shared/projects/configuration.js",
     {
       appHome: () => "/app",
       home: () => "/home/test",
@@ -267,7 +267,7 @@ test("stale Worktrunk reviews never approve a different hook set, and background
   let approved = false;
   const commands = [{ phase: "pre-start", template: "just setup", approved: false }];
   const { createWorktree } = installedFunctions<Worktrees>(
-    path + "worktree.js",
+    path + "shared/projects/worktree.js",
     {
       exec: async (bin: string, args: Array<string>) => {
         const command = [bin, ...args].join(" ");
@@ -299,7 +299,7 @@ test("a malformed hook list cannot authorize a checkout", async () => {
   for (const hooks of [[{}], [{ type: 42 }], null, [null]]) {
     const calls: Array<string> = [];
     const { createWorktree } = installedFunctions<Worktrees>(
-      path + "worktree.js",
+      path + "shared/projects/worktree.js",
       {
         exec: async (bin: string, args: Array<string>) => {
           calls.push([bin, ...args].join(" "));
@@ -325,7 +325,7 @@ test("malformed or inconsistent approvals cannot run hooks", async () => {
   ]) {
     const calls: Array<Array<string>> = [];
     const { createWorktree } = installedFunctions<Worktrees>(
-      path + "worktree.js",
+      path + "shared/projects/worktree.js",
       {
         exec: async (_bin: string, args: Array<string>) => {
           calls.push(args);

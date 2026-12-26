@@ -27,14 +27,14 @@ import {
   appHome,
   exec,
 } from "herdr";
-import { blockOptions } from "./host-options.js";
-import { start, step, STATE, SUBSCRIBERS } from "./step.js";
-import { DEFAULTS, KEYS, USER } from "./config.js";
-import { nativeStrokes } from "./bindings.js";
-import { desktopKeys } from "./guide.js";
-import { keyName, hcKey } from "./keynames.js";
+import { blockOptions } from "./shared/desktop/host-options.js";
+import { start, step, STATE, SUBSCRIBERS } from "./router.js";
+import { DEFAULTS, KEYS, USER } from "./bindings/composition.js";
+import { nativeStrokes } from "./bindings/preferences.js";
+import { desktopKeys } from "./publication/guide.js";
+import { keyName, hcKey } from "./shared/whistle/keys.js";
 import { renderAnchor } from "./anchor.js";
-import { modBlocks, entryKey, requestKey } from "./fields.js";
+import { modBlocks, entryKey, requestKey } from "./focus/fields.js";
 
 const HOME = "mods/nix-whistle/";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

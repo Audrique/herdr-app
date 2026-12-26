@@ -1,10 +1,10 @@
-import { isObject, isArray } from "./json.js";
-import { blockOptions, dismiss } from "./host-options.js";
+import { isObject, isArray } from "./shared/json.js";
+import { blockOptions, dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogHints, dialogLabel, dialogOutline, managed } from "./dialog-keys.js";
-import { listIndex, listMotion } from "./selection.js";
+import { DialogKeys, dialogHints, dialogLabel, dialogOutline, managed } from "./shared/input/dialog-keys.js";
+import { listIndex, listMotion } from "./shared/input/selection.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, theme } from "herdr";
 

@@ -18,9 +18,9 @@ import {
   writeTextFile,
 } from "herdr";
 import { address, keyEvent, pointer, readPreviewState, sessionKey, shown, viewport } from "./panel.js";
-import { dialogOutline } from "./dialog-keys.js";
-import { keyLabel, keyName } from "./keynames.js";
-import { Utility } from "./utility.js";
+import { dialogOutline } from "./shared/input/dialog-keys.js";
+import { keyLabel, keyName } from "./shared/whistle/keys.js";
+import { Utility } from "./shared/desktop/utility.js";
 
 type Action = ((cx: Context) => void) | null | undefined | false | "" | 0;
 interface Session extends Partial<PreviewState> {

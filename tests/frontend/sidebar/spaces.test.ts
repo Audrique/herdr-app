@@ -1,8 +1,8 @@
 import type { SpaceInfo, ExecResult, machines } from "herdr";
 import type { Theme } from "../../../defaults/frontend.ts";
 import type { Checkout } from "../../../defaults/types/spaces.ts";
-import type { CheckoutCache } from "../../../defaults/mods/sheet-side/checkouts.ts";
-import type { SpaceList } from "../../../defaults/mods/sheet-side/spaces.ts";
+import type { CheckoutCache } from "../../../defaults/mods/sheet-side/spaces/checkouts.ts";
+import type { SpaceList } from "../../../defaults/mods/sheet-side/spaces/list.ts";
 import type SheetSide from "../../../defaults/mods/sheet-side/main.ts";
 import { mountInstalled } from "../fixtures/mount";
 import type { Windowless } from "../fixtures/mount";
@@ -109,12 +109,12 @@ function harness(
     },
   };
   type List = Omit<SpaceList, "checkouts"> & { checkouts: Windowless<CheckoutCache, typeof cx> };
-  const view = mountInstalled<List, typeof cx>("mods/sheet-side/spaces.js", globals, {
+  const view = mountInstalled<List, typeof cx>("mods/sheet-side/spaces/list.js", globals, {
     name: "SpaceList",
     args: [cx, true],
     methods: ["ordered", "row", "rows"],
     override(id) {
-      if (id === "./field-outline.js") {
+      if (id === "./shared/input/field-outline.js") {
         return {
           fieldOutline:
             (_field: string, cursor: string, accent: string) =>

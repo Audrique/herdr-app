@@ -1,5 +1,5 @@
-import { agentLabels, clean, leadPanes } from "../../../defaults/shared/agent-labels.ts";
-import { helperStatus } from "../../../defaults/mods/sheet-side/agent-model.ts";
+import { agentLabels, clean, leadPanes } from "../../../defaults/shared/desktop/agent-labels.ts";
+import { helperStatus } from "../../../defaults/mods/sheet-side/agents/roster.ts";
 import { mountInstalled } from "../fixtures/mount";
 import { sidebarAgents } from "../fixtures/agents";
 import { Element, element } from "../fixtures/elements";

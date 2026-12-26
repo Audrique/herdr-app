@@ -1,7 +1,7 @@
 import { mountInstalled } from "../fixtures/mount";
-import type { SpaceList } from "../../../defaults/mods/sheet-side/spaces.ts";
-import type { AgentHistory } from "../../../defaults/mods/sheet-side/agent-history.ts";
-import type { AgentPins } from "../../../defaults/mods/sheet-side/agent-pins.ts";
+import type { SpaceList } from "../../../defaults/mods/sheet-side/spaces/list.ts";
+import type { AgentHistory } from "../../../defaults/mods/sheet-side/agents/history.ts";
+import type { AgentPins } from "../../../defaults/mods/sheet-side/agents/pins.ts";
 import type Tabs from "../../../defaults/mods/sheet-tabs/main.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import { test, expect } from "bun:test";
@@ -22,15 +22,15 @@ function storage(values: Record<string, string>) {
     tabs: () =>
       mountInstalled<Tabs>("mods/sheet-tabs/main.js", { ...host, checking: () => false }, { methods: ["savePanel"] }),
     spaces: () =>
-      mountInstalled<SpaceList>("mods/sheet-side/spaces.js", host, {
+      mountInstalled<SpaceList>("mods/sheet-side/spaces/list.js", host, {
         name: "SpaceList",
         args: [{}, true],
         methods: ["save"],
       }),
     pins: () =>
-      mountInstalled<AgentPins>("mods/sheet-side/agent-pins.js", host, { name: "AgentPins", methods: ["restore"] }),
+      mountInstalled<AgentPins>("mods/sheet-side/agents/pins.js", host, { name: "AgentPins", methods: ["restore"] }),
     history: () =>
-      mountInstalled<AgentHistory>("mods/sheet-side/agent-history.js", host, {
+      mountInstalled<AgentHistory>("mods/sheet-side/agents/history.js", host, {
         name: "AgentHistory",
         methods: ["track"],
       }),

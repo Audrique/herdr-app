@@ -1,6 +1,6 @@
-import { visibleMod } from "./visibility.js";
+import { visibleMod } from "./shared/desktop/visibility.js";
 import type { PreviewState } from "../../types/browser.js";
-import { isObject } from "./json.js";
+import { isObject } from "./shared/json.js";
 
 import type { KeyEvent, ScrollWheelEvent, MouseButtonEvent, MouseMoveEvent, Size, Modifiers } from "gpui-kit";
 import type { LayoutNode } from "../../frontend.js";

@@ -3,8 +3,8 @@ import { element } from "../fixtures/elements";
 import type { Element } from "../fixtures/elements";
 import type Worktree from "../../../defaults/mods/worktree/main.ts";
 import type { root as readRoot } from "../../../defaults/mods/worktree/checkouts.ts";
-import type { repoOf as findRepo } from "../../../defaults/shared/checkout-paths.ts";
-import type { DialogKeys } from "../../../defaults/shared/dialog-keys.ts";
+import type { repoOf as findRepo } from "../../../defaults/shared/projects/locations.ts";
+import type { DialogKeys } from "../../../defaults/shared/input/dialog-keys.ts";
 import { rejects } from "node:assert/strict";
 import { test, expect } from "bun:test";
 import { existsSync } from "node:fs";
@@ -87,7 +87,7 @@ function harness(focusedMachine: string | null = null, raw: string | null = null
     methods: ["open", "create", "init", "dialog", "render"],
   });
   const { root } = installedFunctions<{ root: typeof readRoot }>("mods/worktree/checkouts.js", globals, "root");
-  const keys = mountInstalled<DialogKeys>("mods/worktree/dialog-keys.js", globals, {
+  const keys = mountInstalled<DialogKeys>("mods/worktree/shared/input/dialog-keys.js", globals, {
     name: "DialogKeys",
     methods: ["bind", "frame"],
     args: [{ focus_handle: () => ({ focus() {} }) }, "name"],
@@ -258,7 +258,7 @@ test("a bare repo hidden beside its worktrees is named after its project", async
     stderr: "",
   });
   const { repoOf } = installedFunctions<{ repoOf: typeof findRepo }>(
-    "mods/worktree/checkout-paths.js",
+    "mods/worktree/shared/projects/locations.js",
     { exec },
     "repoOf",
   );

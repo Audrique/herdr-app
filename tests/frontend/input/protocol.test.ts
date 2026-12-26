@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { ANY_TIME, KEPT_INERT, parseCommand } from "../../../defaults/addons/nix-whistle/commands";
-import { eventsSince, fieldKey } from "../../../defaults/shared/whistle/whistle-protocol";
+import { ANY_TIME, KEPT_INERT, parseCommand } from "../../../defaults/addons/nix-whistle/bindings/commands";
+import { eventsSince, fieldKey } from "../../../defaults/shared/whistle/protocol";
 
 test("the parser preserves the rest of the payload and assigns availability from the grammar", () => {
   expect(parseCommand("field:agent:12")).toEqual({ name: "field", arg: "agent:12", when: undefined });

@@ -3,7 +3,7 @@ import { Element } from "../fixtures/elements";
 import type Confirm from "../../../defaults/mods/confirm/main.ts";
 import type Menu from "../../../defaults/mods/menu/main.ts";
 import type { SidebarMenu } from "../../../defaults/mods/sheet-side/menus.ts";
-import type { DialogKeys } from "../../../defaults/shared/dialog-keys.ts";
+import type { DialogKeys } from "../../../defaults/shared/input/dialog-keys.ts";
 import dialogDefaults from "../../../src/keys/dialog.json";
 import { expect, test } from "bun:test";
 
@@ -161,7 +161,7 @@ function popup<Name extends keyof Popups>(
     name: sidebar ? "SidebarMenu" : "default",
     args: sidebar ? [{ menu: tab, space: "s" }, cx] : [],
     override(id) {
-      if (id === "./field-outline.js") {
+      if (id === "./shared/input/field-outline.js") {
         return { dialogMode: host.dialogMode };
       }
     },

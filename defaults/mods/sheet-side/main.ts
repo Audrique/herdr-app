@@ -1,5 +1,5 @@
-import { coreData, herdStatus, coreIssue, unsupported } from "./core-results.js";
-import { blockOptions, textOption } from "./host-options.js";
+import { coreData, herdStatus, coreIssue, unsupported } from "./shared/desktop/machines.js";
+import { blockOptions, textOption } from "./shared/desktop/host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click, LayoutNode } from "../../frontend.js";
 import { View, div } from "gpui-kit";
@@ -18,13 +18,20 @@ import {
   theme,
   window,
 } from "herdr";
-import { AgentList, groupedBySpace } from "./agents.js";
-import { renderBar } from "./bar.js";
-import { VISUAL_ACCENT } from "./visual-lines.js";
+import { AgentList, groupedBySpace } from "./agents/list.js";
+import { renderBar } from "./shared/whistle/bar.js";
+import { VISUAL_ACCENT } from "./shared/input/visual-lines.js";
 import { SidebarMenu } from "./menus.js";
-import { icon } from "./popup-menu.js";
-import { SpaceList } from "./spaces.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { icon } from "./shared/input/popup-menu.js";
+import { SpaceList } from "./spaces/list.js";
+import {
+  SIDEBAR,
+  DEFAULT_SIDEBAR_WIDTH,
+  expanded,
+  findNode,
+  rememberWidth,
+  toggleSidebar,
+} from "./shared/desktop/sidebar.js";
 
 const openMachines = () =>
   openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });

@@ -6,7 +6,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type AutomationRunner from "../../../defaults/mods/automation-runner/main.ts";
 import type { Panel } from "../../../defaults/shared/automations/panel.ts";
 import { mountInstalled } from "../fixtures/mount";
-import { urlFor } from "../../../defaults/shared/checkout.ts";
+import { urlFor } from "../../../defaults/shared/projects/checkout.ts";
 import { listBriefs, readBrief } from "../../../defaults/shared/automations/archive.ts";
 import { Rules, validate, command } from "../../../defaults/shared/automations/rules.ts";
 import { schedule } from "../../../defaults/shared/automations/calendar.ts";
@@ -774,7 +774,7 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
 
 function panel(host: object) {
   const view = mountInstalled<Panel, { notify(): void; spawn?(fn: (cx: object) => Promise<void>): void }>(
-    "mods/automations/panel.js",
+    "mods/automations/shared/automations/panel.js",
     { View: class {}, ...host },
     { name: "Panel", methods: ["home", "rows", "pick"] },
   );

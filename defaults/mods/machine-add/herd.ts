@@ -1,7 +1,7 @@
-import { checkCore, coreData, coreIssue, herdFailure, herdStatus, unsupported } from "./core-results.js";
+import { checkCore, coreData, coreIssue, herdFailure, herdStatus, unsupported } from "./shared/desktop/machines.js";
 import { inviteMember, inviteTicket, loginApproval, serverName, sshTarget } from "./invitations.js";
 import type { Context } from "gpui-kit";
-import type { ControlAction as Click } from "./dialog-keys.js";
+import type { ControlAction as Click } from "./shared/input/dialog-keys.js";
 import type { Theme } from "../../frontend.js";
 import type { Member, HerdStatus } from "../../types/settings.js";
 import type MachineAdd from "./main.js";

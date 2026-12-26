@@ -1,4 +1,4 @@
-import { programColors } from "./program-colors.js";
+import { programColors } from "../appearance/program-colors.js";
 import type { Size } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Bar } from "../../types/whistle.js";

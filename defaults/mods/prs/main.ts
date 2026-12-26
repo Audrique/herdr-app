@@ -1,13 +1,13 @@
-import { visibleMod } from "./visibility.js";
+import { visibleMod } from "./shared/desktop/visibility.js";
 import type { PageReads } from "./cache.js";
-import type { Review } from "./review.js";
-import { urlFor } from "./checkout.js";
+import type { Review } from "./review/drafts.js";
+import { urlFor } from "./shared/projects/checkout.js";
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, Shared } from "../../frontend.js";
 import type { Detail, FileChange, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
-import type { PullAction } from "./actions.js";
-import type { Agent, NewPage, Page, PageOf } from "./navigation.js";
-import { backLabel, preparePage, previousPage, viewContext, rowId, publicationKeys } from "./navigation.js";
+import type { PullAction } from "./github/mutations.js";
+import type { Agent, NewPage, Page, PageOf } from "./pages/navigation.js";
+import { backLabel, preparePage, previousPage, viewContext, rowId, publicationKeys } from "./pages/navigation.js";
 
 import type { Visit } from "./session.js";
 type Action = (cx: Context) => void;
@@ -45,8 +45,8 @@ import {
   theme,
   window,
 } from "herdr";
-import { dialogShortcut } from "./dialog-keys.js";
-import { listIndex, ListSelection } from "./selection.js";
+import { dialogShortcut } from "./shared/input/dialog-keys.js";
+import { listIndex, ListSelection } from "./shared/input/selection.js";
 import {
   mergeLayers,
   mergeMethods,
@@ -55,19 +55,25 @@ import {
   planBatch,
   publishAction,
   publishBatch,
-} from "./actions.js";
+} from "./github/mutations.js";
 import { PullSession } from "./session.js";
-import { paintRow } from "./cards.js";
-import { cardSizes, cardStep } from "./card-list.js";
-import { patchView, readingCenter } from "./diff.js";
-import { commonDirectory, FileBrowser, fileBatches } from "./file-browser.js";
-import { Utility } from "./utility.js";
-import { fieldOutline } from "./field-outline.js";
-import { checkStatus, github, linkNumber, matches, mergeStatus } from "./github.js";
-import { handoff, location, neighbors, rangeAnchor, reported, sessionStacks, trackedBy } from "./review.js";
-import { recipient, sendNotes } from "./delivery.js";
-import type { Recipient } from "./delivery.js";
-import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
+import { paintRow } from "./pages/cards.js";
+import { cardSizes, cardStep } from "./pages/measurements.js";
+import { patchView, readingCenter } from "./review/patch.js";
+import { commonDirectory, FileBrowser, fileBatches } from "./review/files.js";
+import { Utility } from "./shared/desktop/utility.js";
+import { fieldOutline } from "./shared/input/field-outline.js";
+import { checkStatus, github, linkNumber, matches, mergeStatus } from "./github/client.js";
+import { handoff, location, neighbors, rangeAnchor, reported, sessionStacks, trackedBy } from "./review/drafts.js";
+import { recipient, sendNotes } from "./review/delivery.js";
+import type { Recipient } from "./review/delivery.js";
+import {
+  selectedRows,
+  visualLines,
+  VISUAL_ACCENT,
+  VISUAL_BACKGROUND,
+  VISUAL_SECONDARY,
+} from "./shared/input/visual-lines.js";
 
 const deliveryHost = { focused, panes, spaces };
 

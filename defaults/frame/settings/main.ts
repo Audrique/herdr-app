@@ -1,14 +1,14 @@
-import { textOption, dismiss } from "./host-options.js";
+import { textOption, dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Section, Member } from "../../types/settings.js";
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { theme, settings, nextCommand, window } from "herdr";
-import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
-import { listIndex, listMotion } from "./selection.js";
+import { DialogKeys, dialogHints, dialogOutline } from "./shared/input/dialog-keys.js";
+import { listIndex, listMotion } from "./shared/input/selection.js";
 import { SettingsUI } from "./ui.js";
-import { surfaces } from "./surfaces.js";
+import { surfaces } from "./shared/appearance/surfaces.js";
 import { SettingsStore } from "./store.js";
 import { herdEnabled, HerdPage } from "./pages/herd.js";
 import { alerts } from "./pages/alerts.js";

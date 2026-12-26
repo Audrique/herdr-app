@@ -3,8 +3,8 @@ import type { Theme } from "../../../frontend.js";
 import type { SettingsUI } from "../ui.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
-import { dialogOutline } from "../dialog-keys.js";
-import { listIndex, listMotion } from "../selection.js";
+import { dialogOutline } from "../shared/input/dialog-keys.js";
+import { listIndex, listMotion } from "../shared/input/selection.js";
 import { exec } from "herdr";
 
 export class WslPicker {

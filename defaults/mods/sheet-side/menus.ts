@@ -1,15 +1,15 @@
-import { dismiss } from "./host-options.js";
-import { formatShortcut } from "./shortcut.js";
+import { dismiss } from "./shared/desktop/host-options.js";
+import { formatShortcut } from "./shared/input/shortcut.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { SpaceInfo } from "herdr";
-import { DialogKeys } from "./dialog-keys.js";
-import type { MenuItem } from "./popup-menu.js";
-import { popupMenu } from "./popup-menu.js";
+import { DialogKeys } from "./shared/input/dialog-keys.js";
+import type { MenuItem } from "./shared/input/popup-menu.js";
+import { popupMenu } from "./shared/input/popup-menu.js";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
-import { coreMachines } from "./spaces.js";
-import { place, repoOf } from "./checkout-paths.js";
+import { coreMachines } from "./spaces/list.js";
+import { place, repoOf } from "./shared/projects/locations.js";
 
 interface Options {
   menu: "sort" | "space" | "machines";

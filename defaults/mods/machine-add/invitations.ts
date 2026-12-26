@@ -1,5 +1,5 @@
-import type { JsonObject } from "./json.js";
-import { isObject, isArray } from "./json.js";
+import type { JsonObject } from "./shared/json.js";
+import { isObject, isArray } from "./shared/json.js";
 
 export function inviteTicket(data: JsonObject) {
   const { id, expires_at, token, qr_svg, admin } = data;

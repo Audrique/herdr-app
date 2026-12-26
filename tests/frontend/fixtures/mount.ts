@@ -82,8 +82,9 @@ function fixtureModules(host: object, override?: Override) {
         if (!specifier.startsWith(".")) {
           return host;
         }
-        const dependency = resolveModule(posix.join(posix.dirname(path), specifier));
-        const extra = override?.(specifier);
+        const installed = posix.join(posix.dirname(path), specifier);
+        const dependency = resolveModule(installed);
+        const extra = override?.("./" + installed.split("/").slice(2).join("/"));
         return extra ? { ...dependency, ...extra } : dependency;
       },
       output,

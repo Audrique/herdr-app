@@ -18,25 +18,10 @@ export function emitted(path: string) {
   return path.replace(/ts$/, "js");
 }
 
-export function sharedHelpers(files: Iterable<string>) {
-  const helpers = new Map<string, string>();
-  for (const source of files) {
-    if (source.startsWith("shared/")) {
-      const name = posix.basename(source);
-      if (helpers.has(name)) {
-        throw new Error(`Duplicate shared module ${name}: ${helpers.get(name)} and ${source}`);
-      }
-      helpers.set(name, source);
-    }
-  }
-  return helpers;
-}
-
 // Resolve in the installed directory, where QuickJS cannot reach another mod.
 // A helper's own imports must travel with it, including on an incremental build.
 export function planBundle(modules: ReadonlyMap<string, string>, entries = new Map<string, string>()) {
   const installed = new Map<string, string>();
-  const helpers = sharedHelpers(modules.keys());
   const dependencies = new Map<string, Array<string>>();
   for (const [source, code] of modules) {
     if (!source.startsWith("shared/") && source.endsWith("/main.js")) {
@@ -72,10 +57,8 @@ export function planBundle(modules: ReadonlyMap<string, string>, entries = new M
         throw new Error(`${dest}: invalid runtime import ${specifier}`);
       }
       const name = path.slice(home.length + 1);
-      const local = posix.join(posix.dirname(source), specifier);
-      const helper = helpers.get(name);
-      const target = modules.has(local) ? local : helper;
-      if (!target || (!target.startsWith(home + "/") && target !== helper)) {
+      const target = name.startsWith("shared/") ? name : path;
+      if (!modules.has(target)) {
         throw new Error(`${dest}: missing local or shared module ${specifier}`);
       }
       const previous = installed.get(path) ?? (modules.has(path) ? path : undefined);
@@ -95,7 +78,7 @@ export function installedModules(modules: ReadonlyMap<string, string>) {
     entries.set(helper, helper);
   }
   for (const action of ["create", "edit", "remove", "session"]) {
-    entries.set(`addons/nix-space-${action}/main.js`, "shared/project-dialog.js");
+    entries.set(`addons/nix-space-${action}/main.js`, "addons/project-dialog.js");
   }
   const installed = planBundle(modules, entries);
   const used = new Set(installed.values());

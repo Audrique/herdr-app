@@ -1,6 +1,6 @@
 import type Tabs from "../../../defaults/mods/sheet-tabs/main.ts";
 import type NewMenu from "../../../defaults/mods/new-menu/main.ts";
-import { tabLabel as label } from "../../../defaults/shared/agent-labels.ts";
+import { tabLabel as label } from "../../../defaults/shared/desktop/agent-labels.ts";
 import { element } from "../fixtures/elements";
 import type { Element } from "../fixtures/elements";
 import { mountInstalled } from "../fixtures/mount";
@@ -226,7 +226,7 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   };
   const tabs = mountInstalled<Tabs, object>("mods/sheet-tabs/main.js", globals, {
     methods: ["navigate", "choosePanel"],
-    override: (id) => (id === "./sidebar.js" ? { findNode: globals.findNode } : undefined),
+    override: (id) => (id === "./shared/desktop/sidebar.js" ? { findNode: globals.findNode } : undefined),
   });
   const changes: Array<unknown> = [];
   tabs.choosePanel = (_owner, id) => changes.push(id);
@@ -379,10 +379,10 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
   const view = mountInstalled<TabsView, typeof cx>("mods/sheet-tabs/main.js", globals, {
     methods: ["render", "init", "navigate"],
     override(id) {
-      if (id === "./sidebar.js") {
+      if (id === "./shared/desktop/sidebar.js") {
         return { findNode: globals.findNode, rememberWidth: globals.rememberWidth, SIDEBAR: globals.SIDEBAR };
       }
-      if (id === "./field-outline.js") {
+      if (id === "./shared/input/field-outline.js") {
         return { fieldOutline: globals.fieldOutline, rowHover: () => ({ retain() {} }) };
       }
     },

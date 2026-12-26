@@ -1,11 +1,11 @@
-import { blockOptions, textOption, dismiss } from "./host-options.js";
+import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
 import type { AsyncContext, Color } from "gpui-kit";
 import type { Click } from "../../frontend.js";
-import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { DialogKeys, dialogHints, dialogOutline } from "./shared/input/dialog-keys.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./shared/input/visual-lines.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { readCommand } from "./options.js";
+import { readCommand } from "./shared/desktop/options.js";
 import { reviewSelection, closeSelection } from "./review.js";
 import type { Selection, Review } from "./review.js";
 import { run, theme, notify } from "herdr";

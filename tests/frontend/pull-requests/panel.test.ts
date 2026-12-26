@@ -1,20 +1,26 @@
 import type { Detail, FileChange, Activity } from "../../../defaults/types/pulls.ts";
 import { ok, rejects } from "node:assert/strict";
 
-import { preparePage, viewContext, rowId } from "../../../defaults/mods/prs/navigation.ts";
-import { ListSelection } from "../../../defaults/shared/selection.ts";
+import { preparePage, viewContext, rowId } from "../../../defaults/mods/prs/pages/navigation.ts";
+import { ListSelection } from "../../../defaults/shared/input/selection.ts";
 import { expect, test } from "bun:test";
 import type PullRequests from "../../../defaults/mods/prs/main.ts";
-import type { Page, PageOf, NewPage } from "../../../defaults/mods/prs/navigation.ts";
+import type { Page, PageOf, NewPage } from "../../../defaults/mods/prs/pages/navigation.ts";
 import { mountInstalled } from "../fixtures/mount";
-import { mergeLayers } from "../../../defaults/mods/prs/actions.ts";
+import { mergeLayers } from "../../../defaults/mods/prs/github/mutations.ts";
 import { ReviewCache } from "../../../defaults/mods/prs/cache.ts";
-import { cardSizes, cardStep } from "../../../defaults/mods/prs/card-list.ts";
-import { emphasize, lineThreads, patchRows, patchView, readingCenter } from "../../../defaults/mods/prs/diff.ts";
-import { commonDirectory, FileBrowser, fileBatches } from "../../../defaults/mods/prs/file-browser.ts";
-import { checkStatus, github, linkNumber, mergeStatus, threads } from "../../../defaults/mods/prs/github.ts";
-import { origin, urlFor } from "../../../defaults/shared/checkout.ts";
-import { Review, handoff, neighbors, reported, sessionStacks } from "../../../defaults/mods/prs/review.ts";
+import { cardSizes, cardStep } from "../../../defaults/mods/prs/pages/measurements.ts";
+import {
+  emphasize,
+  lineThreads,
+  patchRows,
+  patchView,
+  readingCenter,
+} from "../../../defaults/mods/prs/review/patch.ts";
+import { commonDirectory, FileBrowser, fileBatches } from "../../../defaults/mods/prs/review/files.ts";
+import { checkStatus, github, linkNumber, mergeStatus, threads } from "../../../defaults/mods/prs/github/client.ts";
+import { origin, urlFor } from "../../../defaults/shared/projects/checkout.ts";
+import { Review, handoff, neighbors, reported, sessionStacks } from "../../../defaults/mods/prs/review/drafts.ts";
 
 const repo = "Owner/Repo";
 function pull(number: number, head: string, base: string, source = repo) {

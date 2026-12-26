@@ -15,8 +15,8 @@ import {
   terminals,
   writeTextFile,
 } from "herdr";
-import { blockOptions } from "./host-options.js";
-import { Rules } from "./rules.js";
+import { blockOptions } from "./shared/desktop/host-options.js";
+import { Rules } from "./shared/automations/rules.js";
 import { Runner, ready } from "./runner.js";
 
 export default class AutomationRunner extends View {

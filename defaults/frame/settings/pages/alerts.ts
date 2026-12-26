@@ -1,6 +1,6 @@
 import type { Theme } from "../../../frontend.js";
 import type { SettingsUI } from "../ui.js";
-import { isObject } from "../json.js";
+import { isObject } from "../shared/json.js";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { MONO } from "../ui.js";

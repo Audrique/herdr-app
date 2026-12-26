@@ -1,13 +1,13 @@
-import { listMachines } from "./core-results.js";
-import { dismiss } from "./host-options.js";
+import { listMachines } from "./shared/desktop/machines.js";
+import { dismiss } from "./shared/desktop/host-options.js";
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
-import { dialogKey, withDialogBar } from "./dialog-keys.js";
+import { dialogKey, withDialogBar } from "./shared/input/dialog-keys.js";
 import type { Context, AsyncContext, FocusHandle } from "gpui-kit";
 import type { Theme, Click } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
 import { View, div, svg, image } from "gpui-kit";
-import { offered } from "./utilities.js";
+import { offered } from "./shared/whistle/utilities.js";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { spaces, run, theme, setShared, shared, hc, window } from "herdr";
 

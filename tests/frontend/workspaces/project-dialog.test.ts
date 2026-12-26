@@ -1,6 +1,6 @@
 import { mountInstalled, installedFunctions } from "../fixtures/mount";
-import type ProjectDialog from "../../../defaults/shared/project-dialog.ts";
-import type { Project, validate } from "../../../defaults/shared/projects.ts";
+import type ProjectDialog from "../../../defaults/addons/project-dialog.ts";
+import type { Project, validate } from "../../../defaults/shared/projects/configuration.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import { expect, test } from "bun:test";
 
@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 // File reads and branch discovery resolve after the first synchronous input events.
 const path = "addons/nix-space-create/";
 const validateSaved: typeof validate = installedFunctions<{ validate: typeof validate }>(
-  path + "projects.js",
+  path + "shared/projects/configuration.js",
   { home: () => "/home/test" },
   "validate",
 ).validate;
@@ -142,7 +142,7 @@ function dialog(
   const view = mountInstalled<Form, typeof cx>(path + "main.js", host, {
     methods: ["init", "move", "key", "escape"],
     override(id) {
-      if (id === "./worktree.js") {
+      if (id === "./shared/projects/worktree.js") {
         return {
           createWorktree: host.createWorktree,
           localBranches: host.localBranches,

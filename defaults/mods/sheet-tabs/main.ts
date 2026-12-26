@@ -1,9 +1,9 @@
-import { tabLabel, leadPanes } from "./agent-labels.js";
-import { programColors } from "./program-colors.js";
-import { programIcon } from "./program-icon.js";
-import { preferenceMap } from "./json.js";
-import { strings } from "./options.js";
-import { blockOptions, textOption, dismiss } from "./host-options.js";
+import { tabLabel, leadPanes } from "./shared/desktop/agent-labels.js";
+import { programColors } from "./shared/appearance/program-colors.js";
+import { programIcon } from "./shared/appearance/program-icon.js";
+import { preferenceMap } from "./shared/json.js";
+import { strings } from "./shared/desktop/options.js";
+import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element, ScrollWheelEvent, Task } from "gpui-kit";
 import type { Theme, LayoutNode, Click } from "../../frontend.js";
 import type { TabInfo, SpaceInfo } from "herdr";
@@ -23,12 +23,12 @@ import {
   layout,
   settings,
 } from "herdr";
-import { fieldOutline, rowHover } from "./field-outline.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
-import { stackActive } from "./visibility.js";
-import { availableUtilities } from "./utilities.js";
-import { DialogKeys, dialogOutline } from "./dialog-keys.js";
-import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { fieldOutline, rowHover } from "./shared/input/field-outline.js";
+import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./shared/input/visual-lines.js";
+import { stackActive } from "./shared/desktop/visibility.js";
+import { availableUtilities } from "./shared/whistle/utilities.js";
+import { DialogKeys, dialogOutline } from "./shared/input/dialog-keys.js";
+import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./shared/desktop/sidebar.js";
 
 interface Edges {
   left: Array<string>;

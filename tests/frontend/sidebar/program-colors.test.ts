@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { programColors } from "../../../defaults/shared/program-colors.ts";
+import { programColors } from "../../../defaults/shared/appearance/program-colors.ts";
 
 test("program surfaces agree on legible text and dim controls", () => {
   expect(programColors("#000000")).toEqual({

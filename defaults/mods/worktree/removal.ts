@@ -1,8 +1,8 @@
 import { panes, run, spaces, terminals } from "herdr";
 import type { SpaceInfo, PaneInfo } from "herdr";
 import type { Context } from "gpui-kit";
-import { place } from "./checkout-paths.js";
-import type { Repo } from "./checkout-paths.js";
+import { place } from "./shared/projects/locations.js";
+import type { Repo } from "./shared/projects/locations.js";
 import { git, worktreeRecords } from "./checkouts.js";
 import type { Machine } from "./checkouts.js";
 

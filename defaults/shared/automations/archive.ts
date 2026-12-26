@@ -9,7 +9,7 @@ import type {
   RunInfo,
 } from "../../types/artifacts.js";
 import type { ArchiveHost, Rule, Run } from "../../types/automations.js";
-import { isObject, isArray, parseJson } from "./json.js";
+import { isObject, isArray, parseJson } from "../json.js";
 
 const script = (host: ArchiveHost) => host.appHome() + "/mods/automation-runner/artifacts.mjs";
 

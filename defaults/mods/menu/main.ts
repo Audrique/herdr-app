@@ -1,11 +1,11 @@
-import { blockOptions, dismiss } from "./host-options.js";
-import { formatShortcut } from "./shortcut.js";
-import { isObject } from "./json.js";
-import type { JsonObject } from "./json.js";
+import { blockOptions, dismiss } from "./shared/desktop/host-options.js";
+import { formatShortcut } from "./shared/input/shortcut.js";
+import { isObject } from "./shared/json.js";
+import type { JsonObject } from "./shared/json.js";
 import type { AsyncContext } from "gpui-kit";
-import { DialogKeys } from "./dialog-keys.js";
-import type { MenuItem } from "./popup-menu.js";
-import { popupMenu } from "./popup-menu.js";
+import { DialogKeys } from "./shared/input/dialog-keys.js";
+import type { MenuItem } from "./shared/input/popup-menu.js";
+import { popupMenu } from "./shared/input/popup-menu.js";
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { run, theme, keys, window, terminals, panes } from "herdr";

@@ -1,8 +1,8 @@
-import { dismiss } from "./host-options.js";
-import { formatShortcut } from "./shortcut.js";
+import { dismiss } from "./shared/desktop/host-options.js";
+import { formatShortcut } from "./shared/input/shortcut.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import { View, div, svg, image } from "gpui-kit";
-import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./shared/input/dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, spaces, panes, knownAgents, run, openOverlay, window, keys, shared, setShared } from "herdr";
 

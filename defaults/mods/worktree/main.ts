@@ -1,17 +1,17 @@
-import { blockOptions, textOption, dismiss } from "./host-options.js";
+import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
 // Worktree dialog: { space, action: "new" | "open" | "remove" } or
 // { folder, machine } for a repo without a space; optional { branch, tab, argv }.
 
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
-import { listIndex, listMotion } from "./selection.js";
+import { DialogKeys, dialogBorder, dialogOutline } from "./shared/input/dialog-keys.js";
+import { listIndex, listMotion } from "./shared/input/selection.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
 import { run, theme, spaces, panes, home } from "herdr";
 
-import { repoOf } from "./checkout-paths.js";
-import type { Repo } from "./checkout-paths.js";
+import { repoOf } from "./shared/projects/locations.js";
+import type { Repo } from "./shared/projects/locations.js";
 import { checkouts, git, openSpaces, root, slug, remoteHome, tilde } from "./checkouts.js";
 import type { Checkout } from "./checkouts.js";
 import { Removal, removalTarget } from "./removal.js";

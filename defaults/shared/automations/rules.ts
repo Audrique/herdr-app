@@ -1,5 +1,5 @@
 import type { RuleFiles, Fields, Run, Rule, LocalTerminal } from "../../types/automations.js";
-import { isObject, isArray, parseJson } from "./json.js";
+import { isObject, isArray, parseJson } from "../json.js";
 import { ordinal, at, weekdays, validDate } from "./calendar.js";
 
 type ChangeResult = Rule | null | undefined;

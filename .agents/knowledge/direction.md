@@ -37,7 +37,7 @@ runtime guarantees.
   helper only if both can release the result after the window disappears.
   Prove the race with a replacement Core that reuses the same terminal ID.
 - When adding a PR page, move its movement and selection rules into
-  [navigation](../../defaults/mods/prs/navigation.ts) before adding another
+  [navigation](../../defaults/mods/prs/pages/navigation.ts) before adding another
   handler to the view. Keep drawing local. Verify folding and fast repeated
   motion against a rendered, scrolled list.
 - Before adding another terminal cache, measure unchanged rows, a one-row

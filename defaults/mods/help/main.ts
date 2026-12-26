@@ -1,7 +1,7 @@
-import { isArray, isObject } from "./json.js";
-import { blockOptions, dismiss } from "./host-options.js";
-import { strings } from "./options.js";
-import { formatShortcut } from "./shortcut.js";
+import { isArray, isObject } from "./shared/json.js";
+import { blockOptions, dismiss } from "./shared/desktop/host-options.js";
+import { strings } from "./shared/desktop/options.js";
+import { formatShortcut } from "./shared/input/shortcut.js";
 // The keybind list (Herdr's prefix+?), grouped, filterable by typing.
 // Combine the active native shortcuts and the current Whistle commands.
 
@@ -9,11 +9,11 @@ import type { AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogHints, dialogLabel, dialogBorder, dialogOutline } from "./dialog-keys.js";
-import { listIndex, listMotion } from "./selection.js";
+import { DialogKeys, dialogHints, dialogLabel, dialogBorder, dialogOutline } from "./shared/input/dialog-keys.js";
+import { listIndex, listMotion } from "./shared/input/selection.js";
 import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
 import { appHome, keys, theme, window } from "herdr";
-import { desktopBinding, keyLabel, keyName } from "./keynames.js";
+import { desktopBinding, keyLabel, keyName } from "./shared/whistle/keys.js";
 
 function shortcutGroups(value: unknown): value is Array<ShortcutGroup> {
   return (

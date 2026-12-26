@@ -1,5 +1,5 @@
-import { blockOptions, textOption, dismiss } from "./host-options.js";
-import { readCommand } from "./options.js";
+import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
+import { readCommand } from "./shared/desktop/options.js";
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme } from "herdr";

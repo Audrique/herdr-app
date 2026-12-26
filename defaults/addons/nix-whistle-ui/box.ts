@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../shared/json.js";
+import type { JsonObject } from "./shared/json.js";
 import type { Size } from "gpui-kit";
 import type { HintItem } from "../../types/whistle.js";
 // The hints box's measures and where it goes, pure: hints.js draws by these, ui.js docks the box

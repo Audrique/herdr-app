@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { liveFamilies } from "../../../defaults/shared/terminal-tree.ts";
+import { liveFamilies } from "../../../defaults/shared/desktop/terminal-tree.ts";
 
 function row(address: string, parent: string, state = "live") {
   return { address, parent, state };

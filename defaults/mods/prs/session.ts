@@ -1,11 +1,11 @@
 import type { exec, SpaceInfo } from "herdr";
 import type { Storage } from "gpui-kit";
 import type { Detail } from "../../types/pulls.js";
-import type { PageOf } from "./navigation.js";
+import type { PageOf } from "./pages/navigation.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
-import { discoverCheckout } from "./checkout.js";
-import { github } from "./github.js";
-import { Review, checkoutPulls } from "./review.js";
+import { discoverCheckout } from "./shared/projects/checkout.js";
+import { github } from "./github/client.js";
+import { Review, checkoutPulls } from "./review/drafts.js";
 
 export interface Visit {
   key: string;

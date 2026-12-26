@@ -1,6 +1,6 @@
 import type { Context } from "gpui-kit";
-import type { JsonObject } from "./json.js";
-import { isObject, parseJson } from "./json.js";
+import type { JsonObject } from "./shared/json.js";
+import { isObject, parseJson } from "./shared/json.js";
 import { appHome, notify, readTextFile, writeTextFile } from "herdr";
 
 type Edit = (settings: JsonObject) => void;

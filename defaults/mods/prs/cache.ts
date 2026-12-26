@@ -1,5 +1,5 @@
 import type { Activity, Comment, Detail, FileChange } from "../../types/pulls.js";
-import type { github } from "./github.js";
+import type { github } from "./github/client.js";
 
 type Client = ReturnType<typeof github>;
 export type PageReads = Pick<Client, "pull" | "files" | "activity" | "conversation">;

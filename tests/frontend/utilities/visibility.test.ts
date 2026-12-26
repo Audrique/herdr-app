@@ -1,12 +1,12 @@
 import { mountInstalled } from "../fixtures/mount";
 import { mainLayout as layout, baseWorld, defaults as mappings } from "../fixtures/whistle";
 import type { LayoutNode } from "../../../defaults/frontend";
-import type { Utility } from "../../../defaults/shared/utility";
+import type { Utility } from "../../../defaults/shared/desktop/utility";
 import type { Model, Step, World, Kept } from "../../../defaults/types/whistle";
 import { utilities } from "../../../defaults/shared/whistle/utilities";
-import { eachNode, entryKey, fieldAt, fieldKey } from "../../../defaults/addons/nix-whistle/fields";
-import { start, state, step } from "../../../defaults/addons/nix-whistle/step";
-import { desktopKeys } from "../../../defaults/addons/nix-whistle/guide";
+import { eachNode, entryKey, fieldAt, fieldKey } from "../../../defaults/addons/nix-whistle/focus/fields";
+import { start, state, step } from "../../../defaults/addons/nix-whistle/router";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/guide";
 import { ui } from "../../../defaults/addons/nix-whistle-ui/ui";
 import { isObject } from "../../../defaults/shared/json";
 import assert from "node:assert/strict";
@@ -50,7 +50,7 @@ const actions = (out: Step) => out.effects.flatMap((e) => ("run" in e ? [e.run] 
 
 type TestUtility = Pick<Utility, "input" | "close"> & { restoreFocus(editor: { blur(): void }): void };
 function utility(host: object, cx: object, move: (key: string) => void = () => {}) {
-  return mountInstalled<TestUtility>("mods/prs/utility.js", host, {
+  return mountInstalled<TestUtility>("mods/prs/shared/desktop/utility.js", host, {
     name: "Utility",
     args: ["prs", cx, move],
     methods: ["restoreFocus", "input", "close"],

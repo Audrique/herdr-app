@@ -12,8 +12,8 @@ import type {
   whistlePaneNavigation,
 } from "herdr";
 import type { Size, Color } from "gpui-kit";
-import type { hints, config } from "../addons/nix-whistle/facts.js";
-import type { ClientFile, ClientKeys } from "../addons/nix-whistle/bindings.js";
+import type { hints, config } from "../addons/nix-whistle/publication/hints.js";
+import type { ClientFile, ClientKeys } from "../addons/nix-whistle/bindings/preferences.js";
 import type { LayoutNode, WhistleState, Shared } from "../frontend.js";
 
 export type Args = JsonObject & { name?: string; block?: string; pane?: string };

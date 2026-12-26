@@ -1,15 +1,23 @@
-import { checkCore, coreData, coreIssue, herdFailure, herdStatus, listMachines, unsupported } from "../core-results.js";
+import {
+  checkCore,
+  coreData,
+  coreIssue,
+  herdFailure,
+  herdStatus,
+  listMachines,
+  unsupported,
+} from "../shared/desktop/machines.js";
 import type { Context, Task } from "gpui-kit";
 import type { Theme } from "../../../frontend.js";
 import type { Machine, Member, HerdStatus } from "../../../types/settings.js";
 import type { SettingsUI } from "../ui.js";
 import { WslPicker } from "./wsl.js";
-import { dismiss } from "../host-options.js";
+import { dismiss } from "../shared/desktop/host-options.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { MONO } from "../ui.js";
-import { dialogBorder, dialogOutline } from "../dialog-keys.js";
-import { neighbor } from "../selection.js";
+import { dialogBorder, dialogOutline } from "../shared/input/dialog-keys.js";
+import { neighbor } from "../shared/input/selection.js";
 import { hc, run, machines, settings, shared, openOverlay, window } from "herdr";
 
 async function herdCommand(args: Array<string>) {

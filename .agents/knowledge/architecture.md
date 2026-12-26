@@ -37,8 +37,8 @@ check the dependency directions below.
   Test a disappearing row in [popup tests](../../tests/frontend/input/popup.test.ts) and
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session.ts) binds list and review
-  reads to a checkout. [Navigation](../../defaults/mods/prs/navigation.ts)
-  determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/actions.ts)
+  reads to a checkout. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
+  determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
   [delivery fixtures](../../tests/frontend/pull-requests/delivery.test.ts) and `just test-ui --prs`.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and

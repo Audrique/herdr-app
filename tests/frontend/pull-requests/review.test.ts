@@ -1,9 +1,9 @@
 import { ok, rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
-import { github } from "../../../defaults/mods/prs/github.ts";
-import { patchRows } from "../../../defaults/mods/prs/diff.ts";
-import { handoff, location, rangeAnchor, Review } from "../../../defaults/mods/prs/review.ts";
-import { visualLines } from "../../../defaults/shared/visual-lines.ts";
+import { github } from "../../../defaults/mods/prs/github/client.ts";
+import { patchRows } from "../../../defaults/mods/prs/review/patch.ts";
+import { handoff, location, rangeAnchor, Review } from "../../../defaults/mods/prs/review/drafts.ts";
+import { visualLines } from "../../../defaults/shared/input/visual-lines.ts";
 
 const pr = {
   number: 7,

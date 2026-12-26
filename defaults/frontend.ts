@@ -3,10 +3,10 @@
 import type { JsonObject } from "./shared/json.js";
 import type { TerminalSelectionState, Program, Status, knownAgents } from "herdr";
 import type { Color, Point, ClickEvent, Context } from "gpui-kit";
-import type { desktopKeys, navigationKeys, welcomeKeys } from "./addons/nix-whistle/guide.js";
+import type { desktopKeys, navigationKeys, welcomeKeys } from "./addons/nix-whistle/publication/guide.js";
 import type { Published, KeynavEntry, Subscriptions, World } from "./types/whistle.js";
-import type { VisualSelection } from "./shared/visual-lines.js";
-import type { Project } from "./shared/projects.js";
+import type { VisualSelection } from "./shared/input/visual-lines.js";
+import type { Project } from "./shared/projects/configuration.js";
 
 export type Theme = Record<string, Color>;
 

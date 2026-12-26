@@ -1,4 +1,4 @@
-import { visibleMod } from "./visibility.js";
+import { visibleMod } from "../desktop/visibility.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Branch, Agent, Run, Rule, Calendar } from "../../types/automations.js";
@@ -29,13 +29,13 @@ import {
   writeTextFile,
 } from "herdr";
 import { runInfo, commandData } from "./run-info.js";
-import { isObject } from "./json.js";
-import { Utility } from "./utility.js";
-import { dialogShortcut } from "./dialog-keys.js";
-import { listIndex, ListSelection } from "./selection.js";
+import { isObject } from "../json.js";
+import { Utility } from "../desktop/utility.js";
+import { dialogShortcut } from "../input/dialog-keys.js";
+import { listIndex, ListSelection } from "../input/selection.js";
 import { Rules, localRun } from "./rules.js";
 import { describe, stamp, schedule, weekdays } from "./calendar.js";
-import { discoverCheckout } from "./checkout.js";
+import { discoverCheckout } from "../projects/checkout.js";
 import { listBriefs, readBrief } from "./archive.js";
 import { briefRows, summaryLine } from "./brief-view.js";
 

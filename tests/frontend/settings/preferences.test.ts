@@ -4,7 +4,7 @@ import { mountInstalled } from "../fixtures/mount";
 import type { Windowless } from "../fixtures/mount";
 import type { Element } from "../fixtures/elements";
 import { element } from "../fixtures/elements";
-import { surfaces } from "../../../defaults/shared/surfaces.ts";
+import { surfaces } from "../../../defaults/shared/appearance/surfaces.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import type { JsonObject } from "../../../defaults/shared/json.ts";
 import type Settings from "../../../defaults/frame/settings/main.ts";

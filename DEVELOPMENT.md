@@ -73,15 +73,15 @@ the repository-wide lint and tests. Generated JavaScript belongs in build output
 
 ### Writing a view
 
-- Name the view `main.ts` and a link handler `link.ts`. Keep runtime imports
-  local and use the emitted extension, for example `import { DialogKeys } from "./dialog-keys.js"`.
-  Put reusable helpers in [shared](defaults/shared/) and add a new source
-  directory to `rootDirs` in [the view project](tsconfig.views.json).
-  [The bundle planner](scripts/frontend/bundle.ts) walks emitted imports and writes
-  `bundle.json` beside the output. [build.rs](build.rs) embeds each dependency
-  inside its consuming mod. Put shared code in one source with a unique
-  basename. Keep view-specific code in the view's directory. A process
-  launched outside the import graph needs an explicit entry in `installedModules`.
+- Name the view `main.ts` and a link handler `link.ts`. Keep view-specific
+  code in that view's directory. Put reusable helpers in [shared](defaults/shared/).
+  Use the emitted extension and the installed path, for example
+  `import { DialogKeys } from "./shared/input/dialog-keys.js"` in `main.ts`.
+  Add each new view root to `rootDirs` in [the view project](tsconfig.views.json).
+  [The bundle planner](scripts/frontend/bundle.ts) follows imports and writes
+  `bundle.json`. [build.rs](build.rs) embeds those files inside each mod,
+  preserving subdirectories. Two features can both have a `state.ts`.
+  A process launched outside the graph needs an entry in `installedModules`.
   Run `bun test scripts/frontend/bundle.test.ts` to catch unreachable modules,
   missing imports, name collisions and runtime boundary mistakes.
 - Use `import type` for shared interfaces in [defaults/types](defaults/types/)

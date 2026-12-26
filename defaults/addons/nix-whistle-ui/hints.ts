@@ -4,11 +4,11 @@
 // keeps it. ui.js opens it, docked by box.js hintsBox(), and closes it when the hints go.
 
 import type { Theme } from "../../frontend.js";
-import type { hintsOf } from "./whistle-protocol.js";
+import type { hintsOf } from "./shared/whistle/protocol.js";
 import type { HintItem } from "../../types/whistle.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { managed, withDialogBar } from "./dialog-keys.js";
+import { managed, withDialogBar } from "./shared/input/dialog-keys.js";
 import { HINTS_BOX, hintsColumns, keyWidth, labelWidth, columnWidth } from "./box.js";
 
 const { ROW, PAD, HEAD, GAP, ARROW, INNER } = HINTS_BOX;

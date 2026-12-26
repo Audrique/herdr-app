@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { coreData, coreIssue, herdStatus, listMachines, unsupported } from "../../../defaults/shared/core-results.ts";
+import {
+  coreData,
+  coreIssue,
+  herdStatus,
+  listMachines,
+  unsupported,
+} from "../../../defaults/shared/desktop/machines.ts";
 import { inviteTicket, loginApproval } from "../../../defaults/mods/machine-add/invitations.ts";
 
 const reply = (data: unknown) => ({ code: 0, stdout: JSON.stringify(data), stderr: "" });

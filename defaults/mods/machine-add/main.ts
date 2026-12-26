@@ -1,15 +1,15 @@
-import { listMachines, checkCore, coreIssue } from "./core-results.js";
-import { blockOptions, textOption } from "./host-options.js";
+import { listMachines, checkCore, coreIssue } from "./shared/desktop/machines.js";
+import { blockOptions, textOption } from "./shared/desktop/host-options.js";
 // Add a device to your herd or connect a machine over SSH.
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
 import { View, div, svg } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
-import { neighbor } from "./selection.js";
+import { DialogKeys, dialogBorder, dialogOutline } from "./shared/input/dialog-keys.js";
+import { neighbor } from "./shared/input/selection.js";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { closeOverlay, hc, exec, home, readTextFile, shared, theme, run } from "herdr";
-import { surfaces } from "./surfaces.js";
+import { surfaces } from "./shared/appearance/surfaces.js";
 import { HerdAdd } from "./herd.js";
 
 import { parseConfig } from "./ssh-config.js";

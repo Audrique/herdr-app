@@ -22,9 +22,8 @@
       ]
     },
     "rootDirs": [
-      "defaults/shared",
-      "defaults/shared/whistle",
-      "defaults/shared/automations",
+      "defaults",
+      "defaults/addons",
       "defaults/addons/nix-whistle",
       "defaults/addons/nix-whistle-ui",
       "defaults/addons/nix-browser",

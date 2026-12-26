@@ -1,11 +1,11 @@
-import { liveFamilies } from "./terminal-tree.js";
-import { spaceAvatar } from "./avatar.js";
-import { listMachines } from "./core-results.js";
-import { dismiss } from "./host-options.js";
+import { liveFamilies } from "./shared/desktop/terminal-tree.js";
+import { spaceAvatar } from "./shared/appearance/avatar.js";
+import { listMachines } from "./shared/desktop/machines.js";
+import { dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
-import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./shared/input/dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, terminals, run, hc, theme, settings } from "herdr";

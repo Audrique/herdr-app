@@ -1,11 +1,11 @@
-import { programIcon } from "./program-icon.js";
-import { programColors } from "./program-colors.js";
-import { textOption } from "./host-options.js";
+import { programIcon } from "./shared/appearance/program-icon.js";
+import { programColors } from "./shared/appearance/program-colors.js";
+import { textOption } from "./shared/desktop/host-options.js";
 import type { Theme } from "../../frontend.js";
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, run, theme, home, shared } from "herdr";
-import { selectedRows, VISUAL_BACKGROUND } from "./visual-lines.js";
+import { selectedRows, VISUAL_BACKGROUND } from "./shared/input/visual-lines.js";
 
 function folder(cwd: string | null) {
   if (!cwd) {

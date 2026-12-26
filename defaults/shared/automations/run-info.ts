@@ -1,6 +1,6 @@
 import type { ExecResult } from "herdr";
 import type { LocalTerminal } from "../../types/automations.js";
-import { isObject, isArray, parseJson } from "./json.js";
+import { isObject, isArray, parseJson } from "../json.js";
 
 export function commandData(response: ExecResult) {
   if (response.code !== 0) {

@@ -1,14 +1,14 @@
-import { commandData, listedTerminals, runInfo } from "./run-info.js";
-import { isObject, isArray } from "./json.js";
+import { commandData, listedTerminals, runInfo } from "./shared/automations/run-info.js";
+import { isObject, isArray } from "./shared/json.js";
 import type { ExecResult } from "herdr";
 import type { Host, Branch, Entry, Rule } from "../../types/automations.js";
 import type { Launch } from "../../types/artifacts.js";
-import type { Rules } from "./rules.js";
+import type { Rules } from "./shared/automations/rules.js";
 
-import { ruleChanged, command, localRun, token } from "./rules.js";
-import { schedule } from "./calendar.js";
-import { discoverCheckout, urlFor } from "./checkout.js";
-import { prepareBrief } from "./archive.js";
+import { ruleChanged, command, localRun, token } from "./shared/automations/rules.js";
+import { schedule } from "./shared/automations/calendar.js";
+import { discoverCheckout, urlFor } from "./shared/projects/checkout.js";
+import { prepareBrief } from "./shared/automations/archive.js";
 
 export function ready(host: Host) {
   return host.shared("layout") === "main" && host.machines().some((m) => !m.name && m.layout === "ready");

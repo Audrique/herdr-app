@@ -1,18 +1,27 @@
 import { baseWorld, defaults } from "../fixtures/whistle";
 import type { whistleKeybindings } from "herdr";
 import type Whistle from "../../../defaults/addons/nix-whistle/main";
-import { DEFAULTS } from "../../../defaults/addons/nix-whistle/config";
+import { DEFAULTS } from "../../../defaults/addons/nix-whistle/bindings/composition";
 import { mountInstalled } from "../fixtures/mount";
 import { test } from "bun:test";
 import type { Model, Run, Step, World, Effect } from "../../../defaults/types/whistle";
 import type { LayoutNode } from "../../../defaults/frontend";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { entryKey, fieldKey } from "../../../defaults/addons/nix-whistle/fields";
-import { start, step } from "../../../defaults/addons/nix-whistle/step";
-import { defaults as keyDefaults, nativeStrokes, readBindings } from "../../../defaults/addons/nix-whistle/bindings";
-import { desktopKeys } from "../../../defaults/addons/nix-whistle/guide";
-import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_SECONDARY } from "../../../defaults/shared/visual-lines";
+import { entryKey, fieldKey } from "../../../defaults/addons/nix-whistle/focus/fields";
+import { start, step } from "../../../defaults/addons/nix-whistle/router";
+import {
+  defaults as keyDefaults,
+  nativeStrokes,
+  readBindings,
+} from "../../../defaults/addons/nix-whistle/bindings/preferences";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/guide";
+import {
+  selectedRows,
+  visualLines,
+  VISUAL_ACCENT,
+  VISUAL_SECONDARY,
+} from "../../../defaults/shared/input/visual-lines";
 
 type PrView = NonNullable<World["prView"]>;
 

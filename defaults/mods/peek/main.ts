@@ -1,4 +1,4 @@
-import { textOption, dismiss } from "./host-options.js";
+import { textOption, dismiss } from "./shared/desktop/host-options.js";
 // The bar on top of a peeked agent (an overlay the agents list opens for a
 // sub-agent, or a terminal address link): who it is and how it's doing, ↗ to
 // go to its pane (or, without one, keep it as a tab in a space on its machine:

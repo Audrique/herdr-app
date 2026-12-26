@@ -277,10 +277,10 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
   const view = mountInstalled<Browser, typeof cx>("addons/nix-browser/main.js", globals, {
     methods: ["init", "open", "navigate", "render"],
     override(id) {
-      if (id === "./field-outline.js") {
+      if (id === "./shared/input/field-outline.js") {
         return { fieldOutline: () => (el: unknown) => el };
       }
-      if (id === "./dialog-keys.js") {
+      if (id === "./shared/input/dialog-keys.js") {
         return { dialogOutline: (el: unknown) => el };
       }
     },

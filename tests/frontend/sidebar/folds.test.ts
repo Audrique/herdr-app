@@ -1,5 +1,5 @@
-import { agentLabels } from "../../../defaults/shared/agent-labels.ts";
-import { V, entryKey, fieldKey } from "../../../defaults/shared/whistle/whistle-protocol.ts";
+import { agentLabels } from "../../../defaults/shared/desktop/agent-labels.ts";
+import { V, entryKey, fieldKey } from "../../../defaults/shared/whistle/protocol.ts";
 import { sidebarAgents } from "../fixtures/agents";
 import { installedFunctions } from "../fixtures/mount";
 import { Element, element } from "../fixtures/elements";
@@ -7,7 +7,7 @@ import { baseWorld, defaults } from "../fixtures/whistle";
 import type { Shared } from "../../../defaults/frontend.ts";
 import type { World } from "../../../defaults/types/whistle.ts";
 import { expect, test } from "bun:test";
-import { start, step } from "../../../defaults/addons/nix-whistle/step.ts";
+import { start, step } from "../../../defaults/addons/nix-whistle/router.ts";
 function press(field: string, key: string, world: Partial<World>) {
   return step({ ...start(), mode: "whistle", field }, { key }, { ...baseWorld, ...world }).effects;
 }
@@ -36,7 +36,7 @@ interface ProjectFunctions {
 }
 function projects(host: ReturnType<typeof store>) {
   return installedFunctions<ProjectFunctions>(
-    "mods/sheet-side/project-groups.js",
+    "mods/sheet-side/spaces/groups.js",
     {
       ...host,
       home: () => "/",
@@ -60,7 +60,7 @@ test("the sidebar and tab strip restore the same width after an upgrade", () => 
   const sidebar = { id: "sidebar", size: { px: 44 } };
   const controls = () =>
     installedFunctions<{ toggleSidebar(): void }>(
-      "mods/sheet-tabs/sidebar.js",
+      "mods/sheet-tabs/shared/desktop/sidebar.js",
       {
         ...state,
         layout: () => sidebar,

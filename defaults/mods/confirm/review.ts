@@ -1,9 +1,9 @@
 import type { WhistleState } from "../../frontend.js";
-import type { JsonObject } from "./json.js";
-import { isObject } from "./json.js";
-import { strings } from "./options.js";
+import type { JsonObject } from "./shared/json.js";
+import { isObject } from "./shared/json.js";
+import { strings } from "./shared/desktop/options.js";
 import { spaces, panes, machines, terminals } from "herdr";
-import { selectedRows } from "./visual-lines.js";
+import { selectedRows } from "./shared/input/visual-lines.js";
 
 export type Selection = NonNullable<WhistleState["visual"]>;
 export type Review = {

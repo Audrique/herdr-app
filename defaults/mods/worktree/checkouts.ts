@@ -1,8 +1,8 @@
 import { exec, readTextFile, appHome } from "herdr";
 import type { SpaceInfo, PaneInfo } from "herdr";
-import type { Repo } from "./checkout-paths.js";
-import { spaceLocations } from "./checkout-paths.js";
-import { isObject, parseJson } from "./json.js";
+import type { Repo } from "./shared/projects/locations.js";
+import { spaceLocations } from "./shared/projects/locations.js";
+import { isObject, parseJson } from "./shared/json.js";
 
 export type Machine = string | null | undefined;
 export interface Checkout {
