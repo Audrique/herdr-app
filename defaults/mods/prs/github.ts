@@ -1,16 +1,22 @@
-import type { exec as execute } from "herdr";
+import type { ExecResult } from "herdr";
+import type { Json } from "../../shared/json.js";
+import type { Detail, FileChange, Comment, Anchor, Draft, Check, Activity } from "../../types/pulls.js";
+import { parseJson } from "./json.js";
+import {
+  activityOf,
+  checkedQueue,
+  commentsOf,
+  confirmReview,
+  detail,
+  filesOf,
+  object,
+  openPage,
+  policyOf,
+  snapshot,
+} from "./responses.js";
 import { urlFor } from "./checkout.js";
-import type {
-  Detail,
-  FileChange,
-  Comment,
-  Anchor,
-  Draft,
-  Check,
-  GitHubStack,
-  Activity,
-  MergePolicy,
-} from "../../types/pulls.js";
+
+type Execute = (command: string, args: Array<string>) => Promise<ExecResult>;
 
 // Request only card fields so a page stays well below the host output limit
 // even when every PR has a long body. GitHub includes drafts in OPEN.
@@ -28,63 +34,6 @@ const openQuery = `query($owner: String!, $name: String!, $cursor: String) {
     }
   }
 }`;
-interface OpenCard extends Detail {
-  stackEntry?: { position: number; stack: { number: number; size: number; baseRefName: string } } | null;
-}
-interface OpenResponse {
-  data: {
-    repository: {
-      pullRequests: {
-        nodes: Array<OpenCard>;
-        pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      };
-    };
-  };
-}
-
-// Explicit null means GitHub verified that a PR isn't in a stack. Keep
-// undefined distinct so older or incomplete replies still get a REST read.
-function card({ stackEntry, ...pr }: OpenCard): Detail {
-  if (stackEntry === null) {
-    pr.stack = null;
-  } else if (stackEntry) {
-    const { position, stack } = stackEntry;
-    if (
-      Number.isSafeInteger(position) &&
-      position > 0 &&
-      Number.isSafeInteger(stack?.number) &&
-      stack.number > 0 &&
-      Number.isSafeInteger(stack.size) &&
-      stack.size >= position &&
-      typeof stack.baseRefName === "string" &&
-      stack.baseRefName
-    ) {
-      pr.stack = { number: stack.number, size: stack.size, position, base: { ref: stack.baseRefName } };
-    }
-  }
-  return pr;
-}
-
-interface PullResponse {
-  number: number;
-  html_url: string;
-  title: string;
-  body?: string;
-  user?: { login: string };
-  draft: boolean;
-  merged: boolean;
-  mergeable?: boolean | null;
-  mergeable_state?: string;
-  state: string;
-  head: { ref: string; sha: string; repo?: { full_name?: string } };
-  base: { ref: string; sha: string };
-  changed_files: number;
-  additions: number;
-  deletions: number;
-  updated_at: string;
-  stack?: GitHubStack | null;
-}
-
 const activityFields = `
   mergeable mergeStateStatus reviewDecision
   reviews(last: 100) { totalCount nodes { author { login } state body } }
@@ -102,70 +51,36 @@ const activityFields = `
     }
   } } }`;
 
-interface PullSnapshot extends Omit<Activity, "reviews" | "statusCheckRollup"> {
-  id: string;
-  reviews?: { totalCount: number; nodes: Activity["reviews"] };
-  commits?: {
-    nodes: Array<{
-      commit: {
-        oid: string;
-        statusCheckRollup?: { state: string; contexts: { totalCount: number; nodes: Array<Check> } } | null;
-      };
-    }>;
-  };
-}
-
 export function linkNumber(value: string, repo: string) {
   const input = value.trim();
   const match = /^(?:#?([1-9]\d*)|https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/([1-9]\d*))$/i.exec(input);
   const number = Number(match?.[1] ?? match?.[2]);
-  if (!Number.isSafeInteger(number) || (match![2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase())) {
+  if (!Number.isSafeInteger(number) || (match?.[2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase())) {
     throw new Error(`Enter a PR number or a pull request URL for ${repo}.`);
   }
   return number;
 }
 
-function check<P extends { number: number; url: string }>(pr: P, repo: string, number: number) {
-  if (
-    !Number.isSafeInteger(number) ||
-    number < 1 ||
-    pr?.number !== number ||
-    typeof pr.url !== "string" ||
-    pr.url.toLowerCase() !== urlFor(repo, number).toLowerCase()
-  ) {
-    throw new Error("GitHub returned a different PR. Check origin.");
-  }
-  return pr;
-}
-
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
-export function github(exec: typeof execute, repo: string) {
-  async function gh<T>(args: Array<string>): Promise<T> {
+export function github(exec: Execute, repo: string) {
+  async function gh(args: Array<string>) {
     const result = await exec("gh", args);
     if (result.code !== 0) {
       throw new Error(result.stderr.trim().slice(0, 300) || "GitHub request failed.");
     }
-    return JSON.parse(result.stdout);
+    return parseJson(result.stdout);
   }
-  const api = <T>(path: string, ...args: Array<string>) =>
-    gh<T>(["api", "--hostname", "github.com", path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args]);
+  const api = (path: string, ...args: Array<string>) =>
+    gh(["api", "--hostname", "github.com", path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args]);
   // Use one REST version for stack membership, creation and merge checks.
-  const pullApi = <T>(path: string, ...args: Array<string>) =>
-    api<T>(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args);
+  const pullApi = async (path: string, ...args: Array<string>) =>
+    object(await api(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args));
+
   async function policy() {
-    const data = await pullApi<MergePolicy>("");
-    if (
-      !Number.isSafeInteger(data?.id) ||
-      data.id < 1 ||
-      data.full_name?.toLowerCase() !== repo.toLowerCase() ||
-      !data.default_branch ||
-      typeof data.archived !== "boolean"
-    ) {
-      throw new Error("Cannot verify repository settings. Check the GitHub origin and refresh.");
-    }
-    return data;
+    return policyOf(await pullApi(""), repo);
   }
+
   async function queue(branch: string) {
     const [owner, name] = repo.split("/");
     const query = `query($owner: String!, $name: String!, $branch: String!) {
@@ -173,7 +88,7 @@ export function github(exec: typeof execute, repo: string) {
         nameWithOwner mergeQueue(branch: $branch) { id }
       }
     }`;
-    const result = await gh<{ data: { repository: { nameWithOwner: string; mergeQueue: { id: string } | null } } }>([
+    const result = await gh([
       "api",
       "--hostname",
       "github.com",
@@ -187,16 +102,14 @@ export function github(exec: typeof execute, repo: string) {
       "-f",
       `branch=${branch}`,
     ]);
-    const repository = result.data.repository;
-    if (repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase() || repository.mergeQueue === undefined) {
-      throw new Error("Cannot verify merge queue.");
-    }
-    return repository.mergeQueue !== null;
+    return checkedQueue(result, repo);
   }
+
   async function openPulls() {
     const [owner, name] = repo.split("/");
     const pulls = new Map<number, Detail>();
-    let cursor: string | null = null;
+    const seen = new Set<string>();
+    let cursor: string | undefined;
     let query = openQuery;
     for (;;) {
       const args = [
@@ -214,9 +127,9 @@ export function github(exec: typeof execute, repo: string) {
       if (cursor) {
         args.push("-f", `cursor=${cursor}`);
       }
-      let response: OpenResponse;
+      let response: Json;
       try {
-        response = await gh<OpenResponse>(args);
+        response = await gh(args);
       } catch (error) {
         // Only retry a missing stack field on the first page. Auth,
         // connection and rate-limit failures belong to the normal error UI.
@@ -230,19 +143,18 @@ export function github(exec: typeof execute, repo: string) {
         query = openQuery.replace(membership, "");
         continue;
       }
-      const { nodes, pageInfo } = response.data.repository.pullRequests;
-      for (const pr of nodes) {
-        if (pr.state === "OPEN") {
-          pulls.set(pr.number, check(card(pr), repo, pr.number));
-        }
+      const page = openPage(response, repo);
+      for (const pr of page.pulls) {
+        pulls.set(pr.number, pr);
       }
-      if (!pageInfo.hasNextPage) {
+      if (!page.next) {
         return [...pulls.values()];
       }
-      if (!pageInfo.endCursor || pageInfo.endCursor === cursor) {
+      if (seen.has(page.next)) {
         throw new Error("Missing GitHub page cursor.");
       }
-      cursor = pageInfo.endCursor;
+      seen.add(page.next);
+      cursor = page.next;
     }
   }
   // REST also supplies native stack membership and merged state.
@@ -250,34 +162,11 @@ export function github(exec: typeof execute, repo: string) {
     if (!Number.isSafeInteger(number) || number < 1) {
       throw new Error("Invalid PR number.");
     }
-    const data = await pullApi<PullResponse>(`pulls/${number}`);
-    const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
-    const mergeable: Detail["mergeable"] =
-      data.mergeable === true ? "MERGEABLE" : data.mergeable === false ? "CONFLICTING" : "UNKNOWN";
-    return {
-      ...pr,
-      title: data.title,
-      body: data.body,
-      author: data.user,
-      isDraft: data.draft,
-      state: data.merged ? "MERGED" : data.state.toUpperCase(),
-      mergeable,
-      mergeStateStatus: data.mergeable_state?.toUpperCase(),
-      headRepository: { nameWithOwner: data.head.repo?.full_name },
-      headRefName: data.head.ref,
-      headRefOid: data.head.sha,
-      baseRefName: data.base.ref,
-      baseRefOid: data.base.sha,
-      changedFiles: data.changed_files,
-      additions: data.additions,
-      deletions: data.deletions,
-      updatedAt: data.updated_at,
-      stack: data.stack,
-    };
+    return detail(await pullApi(`pulls/${number}`), repo, number);
   }
-  // Some gh versions cannot export baseRefOid from pr view. Ask GitHub
-  // for both sides in one snapshot, including the node ID used by reviews.
-  // Keep the write preflight independent of optional check permissions.
+
+  // Verify both sides just before publication, without requiring permission
+  // to read optional status checks.
   async function verify(pr: Detail, activity = false) {
     if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
       throw new Error("Invalid PR number.");
@@ -291,7 +180,7 @@ export function github(exec: typeof execute, repo: string) {
         }
       }
     }`;
-    const result = await gh<{ data: { repository: { pullRequest: PullSnapshot } } }>([
+    const result = await gh([
       "api",
       "--hostname",
       "github.com",
@@ -305,11 +194,7 @@ export function github(exec: typeof execute, repo: string) {
       "-F",
       `number=${pr.number}`,
     ]);
-    const live = check(result.data.repository.pullRequest, repo, pr.number);
-    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid) {
-      throw new Error("The diff changed. Refresh and review it again.");
-    }
-    return live;
+    return snapshot(result, repo, pr);
   }
   return {
     repo,
@@ -321,31 +206,18 @@ export function github(exec: typeof execute, repo: string) {
     async activity(pr: Detail): Promise<Activity> {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.
-      const { commits, reviews, ...live } = await verify(pr, true);
-      const head = commits?.nodes[0]?.commit;
-      if (head && head.oid !== live.headRefOid) {
-        throw new Error("The diff changed. Refresh to see checks.");
-      }
-      const rollup = head?.statusCheckRollup;
-      return {
-        ...live,
-        reviews: reviews?.nodes ?? [],
-        reviewCount: reviews?.totalCount,
-        statusCheckRollup: rollup?.contexts.nodes ?? [],
-        checkCount: rollup?.contexts.totalCount,
-        checkState: rollup?.state,
-      };
+      return activityOf(await verify(pr, true));
     },
     async files(pr: Detail, page: number) {
-      const files = await api<Array<FileChange>>(`pulls/${pr.number}/files?per_page=100&page=${page}`);
+      const files = filesOf(await api(`pulls/${pr.number}/files?per_page=100&page=${page}`));
       // A file response doesn't identify its revision. Bracket it with the
       // selected PR snapshot and a fresh read before attaching line numbers.
       await verify(pr);
       return files;
     },
     async conversation(pr: Detail) {
-      const general = await api<Array<Comment>>(`issues/${pr.number}/comments?per_page=100`);
-      const inline = await api<Array<Comment>>(`pulls/${pr.number}/comments?per_page=100`);
+      const general = commentsOf(await api(`issues/${pr.number}/comments?per_page=100`));
+      const inline = commentsOf(await api(`pulls/${pr.number}/comments?per_page=100`));
       return threads(general, inline);
     },
     async post(pr: Detail, draft: Draft) {
@@ -417,10 +289,7 @@ export function github(exec: typeof execute, repo: string) {
         throw new Error("Missing GitHub PR identifier.");
       }
       recheck();
-      const result = await gh<{
-        errors?: Array<unknown>;
-        data?: { addPullRequestReview?: { pullRequestReview?: { id: string; state: string } } };
-      }>([
+      const result = await gh([
         "api",
         "--hostname",
         "github.com",
@@ -433,10 +302,7 @@ export function github(exec: typeof execute, repo: string) {
         `head=${pr.headRefOid}`,
         ...fields,
       ]);
-      const published = result.data?.addPullRequestReview?.pullRequestReview;
-      if (result.errors?.length || !published?.id || published.state !== "COMMENTED") {
-        throw new Error("Could not confirm the published review.");
-      }
+      confirmReview(result);
     },
   };
 }
@@ -464,26 +330,25 @@ function validateAnchor(anchor: Anchor, pr: Detail) {
 // REST patches start with a hunk, not file headers. Context uses the new
 // side; deleted lines must use the old side, including in later hunks.
 export function patchRows(pr: Detail, file: FileChange) {
-  let left: number | undefined, right: number;
+  let hunkLines: { left: number; right: number } | undefined;
   return (file.patch || "").split("\n").map((text) => {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
     if (hunk) {
-      left = Number(hunk[1]);
-      right = Number(hunk[2]);
+      hunkLines = { left: Number(hunk[1]), right: Number(hunk[2]) };
     }
-    if (left === undefined || !/^[ +-]/.test(text)) {
+    if (!hunkLines || !/^[ +-]/.test(text)) {
       return { text };
     }
     const removed = text[0] === "-";
     const anchor: Anchor = {
       path: file.filename,
       side: removed ? "LEFT" : "RIGHT",
-      line: removed ? left : right!,
+      line: removed ? hunkLines.left : hunkLines.right,
       head: pr.headRefOid,
       base: pr.baseRefOid,
     };
-    const oldLine = text[0] === "+" ? null : left++;
-    const newLine = removed ? null : right!++;
+    const oldLine = text[0] === "+" ? null : hunkLines.left++;
+    const newLine = removed ? null : hunkLines.right++;
     return { text, anchor, oldLine, newLine };
   });
 }
@@ -494,10 +359,12 @@ export function threads(general: Array<Comment>, inline: Array<Comment>) {
   const groups = new Map<number, Array<Comment>>();
   for (const comment of inline) {
     const id = comment.in_reply_to_id ?? comment.id;
-    if (!groups.has(id)) {
-      groups.set(id, []);
+    const replies = groups.get(id);
+    if (replies) {
+      replies.push(comment);
+    } else {
+      groups.set(id, [comment]);
     }
-    groups.get(id)!.push(comment);
   }
   return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
     a[0].created_at.localeCompare(b[0].created_at),
@@ -516,28 +383,29 @@ export function lineThreads(groups: Array<Array<Comment>>, anchor: Anchor) {
 }
 
 export function checkStatus(check: Check) {
-  const state = check.conclusion || check.state || check.status;
+  const state = check.conclusion || check.state || check.status || "";
   if (state === "SUCCESS") {
     return "Passed";
   }
-  if (["SKIPPED", "NEUTRAL"].includes(state!)) {
+  if (["SKIPPED", "NEUTRAL"].includes(state)) {
     return "Skipped";
   }
-  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state!)) {
+  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state)) {
     return "Failed";
   }
   return "Pending";
 }
 
+const status = (
+  label: string,
+  reason: string,
+  color: "muted" | "ansi1" | "ansi2" | "ansi3" | "ansi5",
+  methods: "all" | "queue" | "none" = "none",
+) => ({ label, reason, color, methods });
+
 // Conflict detection, branch rules and checks are independent. In
 // particular, mergeable=true can still mean a blocked or failing PR.
 export function mergeStatus(pr: Detail, activity?: Activity | null) {
-  const status = (
-    label: string,
-    reason: string,
-    color: "muted" | "ansi1" | "ansi2" | "ansi3" | "ansi5",
-    methods: "all" | "queue" | "none" = "none",
-  ) => ({ label, reason, color, methods });
   if (pr.state === "MERGED") {
     return status("Merged", "Already merged", "ansi5");
   }

@@ -17,6 +17,11 @@ function pull(number: number, head: string, base: string, source = repo) {
     number,
     url: github.urlFor(repo, number),
     title: "untrusted title",
+    isDraft: false,
+    state: "OPEN",
+    changedFiles: 4,
+    additions: 19,
+    deletions: 5,
     body: "untrusted body",
     headRepository: { nameWithOwner: source },
     headRefName: head,
@@ -29,6 +34,10 @@ function rest(pr: ReturnType<typeof pull>) {
   return {
     number: pr.number,
     html_url: pr.url,
+    draft: pr.isDraft,
+    changed_files: pr.changedFiles,
+    additions: pr.additions,
+    deletions: pr.deletions,
     title: pr.title,
     body: pr.body,
     state: "open",
@@ -44,7 +53,7 @@ const pr = pull(11, "topic", "parent");
 const child = pull(12, "child", "topic");
 const fork = pull(13, "topic", "parent", "Elsewhere/repo");
 const patch = "@@ -3,3 +4,3 @@\n one\n-old\n+new\n two\n@@ -30 +90 @@\n-old\n\\ No newline at end of file\n+new";
-const file = { filename: "@some path", patch };
+const file = { filename: "@some path", patch, status: "modified", additions: 2, deletions: 2 };
 const anchor = github.patchRows(pr, file)[2].anchor;
 const draft = { id: "local", anchor, body: "@not-a-file\n$(not a command) {owner}" };
 function store() {
@@ -424,7 +433,8 @@ test("a hidden PR cannot publish after async SHA verification", async () => {
 test("a report moving another PR ahead of the selected one cannot redirect Enter or a click", () => {
   const { panel } = view();
   panel.review = new review.Review(store(), "s", repo);
-  panel.pulls = [pr, parent];
+  // Once unlinked, a closed PR disappears instead of moving to Other open PRs.
+  panel.pulls = [{ ...pr, state: "CLOSED" }, parent];
   panel.review.associate([pr.number]);
   const page = panel.page;
   page.kind = "list";
@@ -592,7 +602,7 @@ test("revision and activity queries work without the gh pr view baseRefOid expor
     calls.push(args);
     expect(cmd).toBe("gh");
     if (args[0] === "pr") {
-      return { code: 1, stderr: 'Unknown JSON field: "baseRefOid"' };
+      return { code: 1, stdout: "", stderr: 'Unknown JSON field: "baseRefOid"' };
     }
     if (args[3].includes("/files?")) {
       return result([file]);
@@ -830,6 +840,28 @@ test("all open pages include drafts and fork PRs, deduplicate numbers and verify
   await expect(wrong.openPulls()).rejects.toThrow("different PR");
 });
 
+test("a repeated pagination cycle stops even when it spans several cursors", async () => {
+  const cursors = ["a", "b", "a"];
+  let reads = 0;
+  const client = github.github(async () => feed([], cursors[reads++]), repo);
+  await expect(client.openPulls()).rejects.toThrow("cursor");
+  expect(reads).toBe(3);
+});
+
+test("incomplete GitHub replies cannot authorize further review or merge commands", async () => {
+  for (const change of [{ draft: undefined }, { head: { sha: null } }, { stack: { number: 1, position: 0 } }]) {
+    const client = github.github(async () => result({ ...rest(pr), ...change }), repo);
+    await expect(client.pull(pr.number)).rejects.toThrow();
+  }
+  const commands: Array<string> = [];
+  const client = github.github(async (_, args) => {
+    commands.push(args[3]);
+    return result({ errors: [{ message: "Partial result" }], data: { repository: { pullRequest: pr } } });
+  }, repo);
+  await expect(client.post(pr, draft)).rejects.toThrow("could not complete");
+  expect(commands).toEqual(["graphql"]);
+});
+
 function listing() {
   const calls: Array<string> = [];
   const host = {
@@ -852,11 +884,11 @@ function listing() {
     localStorage: store(),
     exec: async (cmd: string, args: Array<string>) => {
       if (cmd === "git") {
-        return { code: 0, stdout: args[0] === "branch" ? host.branch : host.origin };
+        return { code: 0, stderr: "", stdout: args[0] === "branch" ? host.branch : host.origin };
       }
       calls.push(args[3]);
       if (args[3] === "graphql") {
-        return host.offline ? { code: 1, stderr: "offline" } : feed(host.open);
+        return host.offline ? { code: 1, stdout: "", stderr: "offline" } : feed(host.open);
       }
       return result(host.details.get(Number(args[3].split("/").at(-1))));
     },
@@ -1009,7 +1041,7 @@ test("only an unsupported stack field falls back to the older query throughout p
   const client = github.github(async (_cmd: string, args: Array<string>) => {
     calls.push(args[5]);
     if (calls.length === 1) {
-      return { code: 1, stderr: "gh: Field 'stackEntry' doesn't exist on type 'PullRequest'" };
+      return { code: 1, stdout: "", stderr: "gh: Field 'stackEntry' doesn't exist on type 'PullRequest'" };
     }
     return calls.length === 2 ? feed([{ ...pr, state: "OPEN" }], "next") : feed([{ ...fork, state: "OPEN" }]);
   }, repo);
@@ -1022,7 +1054,7 @@ test("only an unsupported stack field falls back to the older query throughout p
   let requests = 0;
   const limited = github.github(async () => {
     requests++;
-    return { code: 1, stderr: "rate limited" };
+    return { code: 1, stdout: "", stderr: "rate limited" };
   }, repo);
   await expect(limited.openPulls()).rejects.toThrow("rate limited");
   expect(requests).toBe(1);
@@ -1402,7 +1434,7 @@ test("a large deleted line reserves both line-number gutters without counting pa
   expect(panel.page.rows[1].newLine).toBeNull();
 });
 
-const ready = { mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" };
+const ready = { mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" } as const;
 const foundation = { ...parent, ...ready, state: "OPEN", headRefOid: "a" };
 const middle = { ...pr, ...ready, state: "OPEN", baseRefOid: "a", headRefOid: "b" };
 const top = { ...child, state: "OPEN", baseRefOid: "b", isDraft: true };

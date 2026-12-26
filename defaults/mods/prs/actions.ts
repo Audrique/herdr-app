@@ -1,3 +1,4 @@
+import { mergeReport, stackOrder } from "./responses.js";
 import type { Detail, MergePolicy, Stack } from "../../types/pulls.js";
 import type { github } from "./github.js";
 import { mergeStatus } from "./github.js";
@@ -67,8 +68,6 @@ export function mergeLayers(pr: Detail, stack?: Stack) {
   return [...lower.map((layer) => layer.pr), pr];
 }
 
-type MergeResult = { status: string; details: { uuid?: string; message?: string } };
-
 async function mergeAsync(
   client: Client,
   pr: Detail,
@@ -80,17 +79,17 @@ async function mergeAsync(
     method === "queue"
       ? ["-f", "merge_action=merge_queue"]
       : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
-  let result = await client.pullApi<MergeResult>(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options);
+  let result = mergeReport(await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options));
   // A 202 accepts work but doesn't establish that branch protection passed.
   // Never resend the PUT, even if polling times out.
   if (result.status === "pending") {
-    const uuid = result.details.uuid;
+    const uuid = result.uuid;
     if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) {
       throw new Error("Missing GitHub merge request ID.");
     }
     for (let attempt = 0; attempt < 5 && result.status === "pending"; attempt++) {
       await sleep(1000);
-      result = await client.pullApi<MergeResult>(`${path}/${uuid}`);
+      result = mergeReport(await client.pullApi(`${path}/${uuid}`));
     }
   }
   if (result.status === "merged") {
@@ -102,7 +101,7 @@ async function mergeAsync(
   if (result.status === "pending") {
     return `Merge pending for #${pr.number}. Check GitHub for the result.`;
   }
-  throw new Error(result.details.message || "GitHub could not merge this pull request.");
+  throw new Error(result.message || "GitHub could not merge this pull request.");
 }
 
 function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof typeof mergeMethods) {
@@ -192,30 +191,28 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
     ) {
       throw new Error("The current stack tip changed. Refresh and review it again.");
     }
-    const stack = await client.pullApi<{ number: number; pull_requests?: Array<{ number: number }> }>(
-      append ? `stacks/${action.stack}/add` : "stacks",
-      "--method",
-      "POST",
-      ...additions.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
+    const stack = stackOrder(
+      await client.pullApi(
+        append ? `stacks/${action.stack}/add` : "stacks",
+        "--method",
+        "POST",
+        ...additions.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
+      ),
     );
-    if (!Number.isSafeInteger(stack.number) || stack.number < 1) {
-      throw new Error("Missing GitHub stack number.");
-    }
-    if (append) {
-      const offset = tip.stack!.position - 1;
+    if (append && tip.stack) {
+      const offset = tip.stack.position - 1;
       if (
         stack.number !== action.stack ||
-        stack.pull_requests?.length !== offset + layers.length ||
-        layers.some((layer, i) => stack.pull_requests?.[offset + i]?.number !== layer.number)
+        stack.members?.length !== offset + layers.length ||
+        layers.some((layer, i) => stack.members?.[offset + i] !== layer.number)
       ) {
         throw new Error("GitHub did not confirm the expected stack order.");
       }
       return `Added ${additions.length} PR${additions.length === 1 ? "" : "s"} to GitHub stack #${stack.number}.`;
     }
     if (
-      stack.pull_requests &&
-      (stack.pull_requests.length !== layers.length ||
-        layers.some((layer, i) => stack.pull_requests?.[i]?.number !== layer.number))
+      stack.members &&
+      (stack.members.length !== layers.length || layers.some((layer, i) => stack.members?.[i] !== layer.number))
     ) {
       throw new Error("GitHub did not confirm the expected stack order.");
     }
@@ -236,7 +233,7 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
 }
 
 async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods) {
-  const result = await client.pullApi<{ merged: boolean; message?: string; sha?: string }>(
+  const result = await client.pullApi(
     `pulls/${pr.number}/merge`,
     "--method",
     "PUT",
@@ -246,9 +243,9 @@ async function mergeDirect(client: Client, pr: Detail, method: keyof typeof merg
     `merge_method=${method}`,
   );
   if (result.merged !== true) {
-    throw new Error(result.message || "GitHub could not merge this pull request.");
+    throw new Error(typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.");
   }
-  return result.sha;
+  return typeof result.sha === "string" ? result.sha : undefined;
 }
 
 export type BatchMethod = Exclude<keyof typeof mergeMethods, "queue"> | "close";
@@ -323,13 +320,7 @@ export async function publishBatch(
       const live = await client.pull(pr.number);
       checkPull(pr, live);
       checkIndependent(live, false);
-      const result = await client.pullApi<{ number: number; state: string; merged: boolean }>(
-        `pulls/${pr.number}`,
-        "--method",
-        "PATCH",
-        "-f",
-        "state=closed",
-      );
+      const result = await client.pullApi(`pulls/${pr.number}`, "--method", "PATCH", "-f", "state=closed");
       if (result.number !== pr.number || result.state !== "closed" || result.merged !== false) {
         throw new Error(`GitHub did not confirm closing #${pr.number}.`);
       }

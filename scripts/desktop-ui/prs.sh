@@ -1012,8 +1012,9 @@ PY
   await selection_painted rollout-selection
   key Escape
   key g g j
-  # The preview action sits above the first PR card, which starts near y=200.
-  await outlined rollout-list 108 200 200 905 1280 45
+  # The virtual list may keep its heading in view or scroll it offscreen.
+  # Both edges of the preview action fit above the first full card in either case.
+  await outlined rollout-list 108 225 200 905 1280 58
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
   await outlined rollout-preview 140 320 200 905 1280 90

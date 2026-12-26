@@ -52,8 +52,11 @@ class Entries<T> {
     if (size > this.budget) {
       return;
     }
-    while (this.items.size >= 24 || this.size + size > this.budget) {
-      this.remove(this.items.keys().next().value!);
+    for (const oldest of this.items.keys()) {
+      if (this.items.size < 24 && this.size + size <= this.budget) {
+        break;
+      }
+      this.remove(oldest);
     }
     this.size += size;
     this.items.set(key, { value, at: Date.now(), size });

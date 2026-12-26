@@ -8,3 +8,24 @@ export interface JsonObject {
 export function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+// JSON.parse is the only place where the whole tree is known to be JSON.
+// Callers still have to validate the fields required by their own protocol.
+export function parseJson(text: string): Json {
+  const value: unknown = JSON.parse(text);
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    isObject(value) ||
+    isArray(value)
+  ) {
+    return value;
+  }
+  throw new Error("Invalid JSON value");
+}
+
+export function isArray(value: unknown): value is Array<Json> {
+  return Array.isArray(value);
+}
