@@ -465,8 +465,8 @@ mod tests {
 
     #[test]
     fn only_byte_identical_shipped_keys_are_upgraded() {
-        let dir = std::env::temp_dir().join(format!("herdr-keys-migration-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let path = dir.join("keys.json");
         for (defaults, originals) in [
             (include_str!("../defaults/keys.json"), super::SHIPPED_KEYS),
@@ -508,7 +508,6 @@ mod tests {
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), defaults);
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

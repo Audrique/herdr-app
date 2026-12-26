@@ -4,12 +4,8 @@ use serde_json::json;
 
 #[test]
 fn upgrades_and_retirement_leave_editor_files_in_place() {
-    let home = std::env::temp_dir().join(format!(
-        "herdr-editors-{}-{}",
-        std::process::id(),
-        std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
-    ));
-    std::fs::create_dir(&home).unwrap();
+    let scratch = crate::test_home();
+    let home = scratch.path();
     let mods = home.join("mods");
     let record = home.join("installed.json");
     let sync = |files: &[(&str, &[u8])]| {
@@ -44,12 +40,12 @@ fn upgrades_and_retirement_leave_editor_files_in_place() {
     sync(&[]);
     assert!(!dir.join("main.js").exists());
     check_editor();
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
 fn upgrading_preserves_personal_dotfiles_in_stock_mods() {
-    let home = std::env::temp_dir().join(format!("herdr-hidden-{}", std::process::id()));
+    let scratch = crate::test_home();
+    let home = scratch.path();
     let mods = home.join("mods");
     let record = home.join("installed.json");
     Bundle::Default
@@ -69,14 +65,14 @@ fn upgrading_preserves_personal_dotfiles_in_stock_mods() {
         std::fs::read_to_string(mods.join("a-edited/.preferences")).unwrap(),
         "personal"
     );
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[cfg(unix)]
 #[test]
 fn upgrading_preserves_a_linked_mod_even_if_its_contents_match() {
     use std::os::unix::fs::symlink;
-    let home = std::env::temp_dir().join(format!("herdr-linked-{}", std::process::id()));
+    let scratch = crate::test_home();
+    let home = scratch.path();
     let mods = home.join("mods");
     let record = home.join("installed.json");
     Bundle::Default
@@ -101,19 +97,19 @@ fn upgrading_preserves_a_linked_mod_even_if_its_contents_match() {
         std::fs::read_to_string(home.join("personal/main.js")).unwrap(),
         "v1"
     );
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
 fn upgrading_preserves_prior_layout_backups_and_detached_state() {
-    let home = std::env::temp_dir().join(format!("herdr-prior-{}", std::process::id()));
+    let scratch = crate::test_home();
+    let home = scratch.path();
     let dir = home.join("layouts");
     std::fs::create_dir_all(dir.join(".state")).unwrap();
     let prior = dir.join(format!("main.json.before-{}", env!("CARGO_PKG_VERSION")));
     std::fs::write(&prior, "previous upgrade").unwrap();
     std::fs::write(dir.join("main.json"), "unknown layout").unwrap();
     let stock = [("main", r#"{"type":"block","id":"root"}"#)];
-    sync_layouts(&home, &stock).unwrap();
+    sync_layouts(home, &stock).unwrap();
     assert_eq!(std::fs::read_to_string(&prior).unwrap(), "previous upgrade");
     assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|entry| {
         std::fs::read_to_string(entry.path()).is_ok_and(|s| s == "unknown layout")
@@ -122,19 +118,18 @@ fn upgrading_preserves_prior_layout_backups_and_detached_state() {
     let state = dir.join(".state/main-edited.json");
     std::fs::write(&state, "previous clicks").unwrap();
     std::fs::write(dir.join("main.json"), "my changes").unwrap();
-    sync_layouts(&home, &stock).unwrap();
+    sync_layouts(home, &stock).unwrap();
     assert_eq!(std::fs::read_to_string(state).unwrap(), "previous clicks");
     assert_eq!(
         std::fs::read_to_string(dir.join("main-edited-2.json")).unwrap(),
         "my changes"
     );
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
 fn an_added_file_makes_a_shipped_mod_edited() {
-    let dir = std::env::temp_dir().join(format!("herdr-app-shipped-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = crate::test_home();
+    let dir = scratch.path();
     std::fs::create_dir_all(dir.join("icons")).unwrap();
     std::fs::write(dir.join("main.js"), "a").unwrap();
     std::fs::write(dir.join("icons/x.svg"), "b").unwrap();
@@ -143,30 +138,29 @@ fn an_added_file_makes_a_shipped_mod_edited() {
         ("icons/x.svg".to_owned(), fingerprint(b"b")),
     ]
     .into();
-    assert!(Bundle::Default.verified_copy(&dir, &files).is_some());
+    assert!(Bundle::Default.verified_copy(dir, &files).is_some());
     std::fs::write(dir.join("gpui-kit.d.ts"), "generated").unwrap();
     std::fs::write(dir.join("jsconfig.json"), "generated").unwrap();
-    assert!(Bundle::Default.verified_copy(&dir, &files).is_some());
+    assert!(Bundle::Default.verified_copy(dir, &files).is_some());
     std::fs::write(dir.join(".DS_Store"), "finder").unwrap();
     std::fs::create_dir(dir.join(".vscode")).unwrap();
     std::fs::write(dir.join(".vscode/settings.json"), "{}").unwrap();
-    let copy = Bundle::Default.verified_copy(&dir, &files).unwrap();
+    let copy = Bundle::Default.verified_copy(dir, &files).unwrap();
     std::fs::write(dir.join("mine.js"), "c").unwrap();
-    assert!(Bundle::Default.verified_copy(&dir, &files).is_none());
+    assert!(Bundle::Default.verified_copy(dir, &files).is_none());
     copy.remove().unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("mine.js")).unwrap(), "c");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn cloned_mods_rewrite_assets_and_self_overlays_and_reject_nonobject_metadata() {
-    let root = std::env::temp_dir().join(format!("herdr-mod-clone-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = crate::test_home();
+    let root = scratch.path();
     std::fs::create_dir_all(root.join("original")).unwrap();
     std::fs::write(root.join("original/mod.json"), "{}").unwrap();
     std::fs::write(root.join("original/main.js"), r#"const ASSETS = "mods/original"; const icon = 'mods/original/icon.svg'; openOverlay({ mod: "original" });"#).unwrap();
     std::fs::write(root.join("original/icon.svg"), "<svg/>").unwrap();
-    clone_mod_at(&root, "original", "copy").unwrap();
+    clone_mod_at(root, "original", "copy").unwrap();
     let text = std::fs::read_to_string(root.join("copy/main.js")).unwrap();
     assert!(
         text.contains("\"mods/copy\"")
@@ -177,28 +171,26 @@ fn cloned_mods_rewrite_assets_and_self_overlays_and_reject_nonobject_metadata() 
         std::fs::read_to_string(root.join("copy/icon.svg")).unwrap(),
         "<svg/>"
     );
-    assert!(clone_mod_at(&root, "original", "copy").is_err());
+    assert!(clone_mod_at(root, "original", "copy").is_err());
     for invalid in ["[]", "42", "true", "null", "\"text\""] {
         std::fs::write(root.join("original/mod.json"), invalid).unwrap();
-        assert!(clone_mod_at(&root, "original", "bad").is_err());
+        assert!(clone_mod_at(root, "original", "bad").is_err());
         assert!(!root.join("bad").exists());
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn layout_formatting_is_not_an_edit_and_rescued_clicks_still_apply() {
     use crate::layout::{Node, Size};
-    let root =
-        std::env::temp_dir().join(format!("herdr-layout-click-rescue-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let dir = root.join("layouts");
     std::fs::create_dir_all(dir.join(".state")).unwrap();
     std::fs::create_dir_all(dir.join(".base")).unwrap();
     let shipped = r#"{"id":"root","type":"block","content":{"mod":"files"},"size":{"px":360}}"#;
     // No record: formatting, BOM and whole-number floats are not edits.
     std::fs::write(dir.join("main.json"), "\u{feff}{\r\n \"type\":\"block\", \"id\":\"root\", \"size\":{\"px\":360.0}, \"content\":{\"mod\":\"files\"}}").unwrap();
-    sync_layouts(&root, &[("main", shipped)]).unwrap();
+    sync_layouts(root, &[("main", shipped)]).unwrap();
     assert!(!dir.join("main-edited.json").exists());
     assert!(!dir.join(".base").exists());
     let mut file: Node = serde_json::from_str(shipped).unwrap();
@@ -219,7 +211,7 @@ fn layout_formatting_is_not_an_edit_and_rescued_clicks_still_apply() {
         serde_json::to_string(&state).unwrap(),
     )
     .unwrap();
-    sync_layouts(&root, &[("main", shipped)]).unwrap();
+    sync_layouts(root, &[("main", shipped)]).unwrap();
     let mut rescued: Node =
         serde_json::from_str(&std::fs::read_to_string(dir.join("main-edited-2.json")).unwrap())
             .unwrap();
@@ -241,23 +233,19 @@ fn layout_formatting_is_not_an_edit_and_rescued_clicks_still_apply() {
         json!({"layouts":{"main":{"keep":"x".repeat(crate::mod_files::LIMIT as usize * 3 / 4)}}})
             .to_string();
     std::fs::write(&path, &oversized_copy).unwrap();
-    sync_layouts(&root, &[("main", shipped)]).unwrap();
+    sync_layouts(root, &[("main", shipped)]).unwrap();
     assert!(dir.join("main-edited.json").exists());
     assert_eq!(
         std::fs::read_to_string(dir.join("main.json")).unwrap(),
         shipped
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), oversized_copy);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn imported_state_goes_to_the_stores_the_main_layout_actually_reads() {
-    let home = std::env::temp_dir().join(format!(
-        "herdr-active-stores-{}-{}",
-        std::process::id(),
-        std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()
-    ));
+    let scratch = crate::test_home();
+    let home = scratch.path();
     let main: Node =
         serde_json::from_str(include_str!("../../../defaults/layouts/main.json")).unwrap();
     let cases = [
@@ -293,14 +281,14 @@ fn imported_state_goes_to_the_stores_the_main_layout_actually_reads() {
         }
         std::fs::write(path, store.to_string()).unwrap();
     }
-    import_shipped_stores(&home);
+    import_shipped_stores(home);
     for (id, _, to, text) in cases {
         let Some(crate::layout::Content::Mod { name, props }) =
             main.find(id).and_then(Node::content)
         else {
             panic!("missing layout mod {id}");
         };
-        let path = mod_store_path(&home, name, props);
+        let path = mod_store_path(home, name, props);
         let bytes = std::fs::read(&path)
             .unwrap_or_else(|e| panic!("missing {id} state at {}: {e}", path.display()));
         #[cfg(unix)]
@@ -314,19 +302,19 @@ fn imported_state_goes_to_the_stores_the_main_layout_actually_reads() {
         assert!(store.get("ignore").is_none());
         store[to] = json!("edited");
         std::fs::write(&path, store.to_string()).unwrap();
-        import_shipped_stores(&home);
+        import_shipped_stores(home);
         assert_eq!(std::fs::read_to_string(path).unwrap(), store.to_string());
     }
-    std::fs::remove_dir_all(home).unwrap();
 }
 
 #[test]
 fn oversized_legacy_stores_do_not_create_a_replacement() {
-    let root = std::env::temp_dir().join(format!("herdr-legacy-store-size-{}", std::process::id()));
+    let scratch = crate::test_home();
+    let root = scratch.path();
     std::fs::create_dir_all(root.join("data/tabs")).unwrap();
     let source = root.join("data/tabs/store.json");
-    let path = mod_store_path(&root, "sheet-tabs", &Value::Null);
-    let seed = || import_shipped_store(&root, "tabs", &path, &[("panels", "panels")]);
+    let path = mod_store_path(root, "sheet-tabs", &Value::Null);
+    let seed = || import_shipped_store(root, "tabs", &path, &[("panels", "panels")]);
 
     for data in [
         json!({"panels": "{}", "ignored": "x".repeat(8 * 1024 * 1024)}),
@@ -344,12 +332,12 @@ fn oversized_legacy_stores_do_not_create_a_replacement() {
         serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(),
         at_limit
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn an_untouched_preview_layout_is_upgraded_without_a_rescue_copy() {
-    let root = std::env::temp_dir().join(format!("herdr-preview-layout-{}", std::process::id()));
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let dir = root.join("layouts");
     std::fs::create_dir_all(&dir).unwrap();
     let preview = r#"{"id":"root","type":"block","options":{"z":{"kind":"switch","label":"Z","default":false},"a":{"kind":"switch","label":"A","default":false}}}"#;
@@ -362,19 +350,18 @@ fn an_untouched_preview_layout_is_upgraded_without_a_rescue_copy() {
         json!({"layout:main": {"json": hash.ordered}}).to_string(),
     )
     .unwrap();
-    sync_layouts(&root, &[("main", shipped)]).unwrap();
+    sync_layouts(root, &[("main", shipped)]).unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("main.json")).unwrap(),
         shipped
     );
     assert!(!dir.join("main-edited.json").exists());
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_0_1_x_layout_is_kept_aside_quietly_not_rescued() {
-    let root = std::env::temp_dir().join(format!("herdr-layout-0-1-x-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let dir = root.join("layouts");
     std::fs::create_dir_all(&dir).unwrap();
     // 0.1.x wrote no record of what it installed.
@@ -384,7 +371,7 @@ fn a_0_1_x_layout_is_kept_aside_quietly_not_rescued() {
     )
     .unwrap();
     let recovered = sync_layouts(
-        &root,
+        root,
         &[(
             "main",
             r#"{"id":"root","type":"block","content":{"mod":"new"}}"#,
@@ -403,20 +390,19 @@ fn a_0_1_x_layout_is_kept_aside_quietly_not_rescued() {
         recovered.is_empty(),
         "no toast for a file nobody can say was edited"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn layouts_restore_preserve_edits_clicks_and_drop_only_untouched() {
-    let root = std::env::temp_dir().join(format!("herdr-layout-sync-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let dir = root.join("layouts");
-    sync_layouts(&root, &[("a", "a1"), ("b", "b1"), ("c", "c1")]).unwrap();
+    sync_layouts(root, &[("a", "a1"), ("b", "b1"), ("c", "c1")]).unwrap();
     std::fs::create_dir_all(dir.join(".state")).unwrap();
     std::fs::write(dir.join(".state/a.json"), "clicks").unwrap();
     std::fs::write(dir.join("a.json"), "mine").unwrap();
     std::fs::write(dir.join("b.json"), "kept").unwrap();
-    let recovered = sync_layouts(&root, &[("a", "a2")]).unwrap();
+    let recovered = sync_layouts(root, &[("a", "a2")]).unwrap();
     assert_eq!(recovered, ["a-edited"]);
     assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), "a2");
     assert_eq!(
@@ -430,7 +416,7 @@ fn layouts_restore_preserve_edits_clicks_and_drop_only_untouched() {
         "clicks"
     );
     std::fs::write(dir.join("a.json"), "again").unwrap();
-    sync_layouts(&root, &[("a", "a2")]).unwrap();
+    sync_layouts(root, &[("a", "a2")]).unwrap();
     assert_eq!(
         std::fs::read_to_string(dir.join("a-edited-2.json")).unwrap(),
         "again"
@@ -440,15 +426,14 @@ fn layouts_restore_preserve_edits_clicks_and_drop_only_untouched() {
         "mine"
     );
     std::fs::remove_file(dir.join("a.json")).unwrap();
-    sync_layouts(&root, &[("a", "a3")]).unwrap();
+    sync_layouts(root, &[("a", "a3")]).unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), "a3");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn managed_addons_upgrade_without_claiming_opt_ins_or_deleting_personal_files() {
-    let root = std::env::temp_dir().join(format!("herdr-managed-addons-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let mods = root.join("mods");
     let record = root.join("installed-addons.json");
     let write = |path: &str, data: &str| {
@@ -492,13 +477,12 @@ fn managed_addons_upgrade_without_claiming_opt_ins_or_deleting_personal_files() 
     assert!(!mods.join("recap").exists());
     let installed: Installed = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
     assert!(!installed.contains_key("nix-space-edit") && !installed.contains_key("ci-dash"));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn default_mods_restore_shipped_and_move_edits_to_clones() {
-    let root = std::env::temp_dir().join(format!("herdr-app-sync-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = crate::test_home();
+    let root = scratch.path();
     let (mods, record) = (root.join("mods"), root.join("installed.json"));
     let read = |p: &str| std::fs::read_to_string(mods.join(p)).unwrap_or_default();
 
@@ -561,8 +545,6 @@ fn default_mods_restore_shipped_and_move_edits_to_clones() {
         "my notes",
         "a dropped default with an added file stays"
     );
-
-    std::fs::remove_dir_all(&root).unwrap();
 }
 #[test]
 fn upgrading_an_open_utility_keeps_existing_tools_and_closes_retired_ones() {

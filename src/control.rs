@@ -262,8 +262,8 @@ mod tests {
 
     #[test]
     fn a_second_launch_raises_the_running_window() {
-        let dir = std::env::temp_dir().join(format!("herdr-app-raise-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let path = dir.join("herdr-app.sock");
         // Nothing running: this launch opens its own window.
         assert!(!raise_running_at(&path));
@@ -278,6 +278,5 @@ mod tests {
         });
         assert!(raise_running_at(&path));
         assert_eq!(asked.join().unwrap(), json!({ "raise": true }));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

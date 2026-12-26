@@ -610,7 +610,8 @@ mod tests {
 
     #[test]
     fn replaced_or_missing_directory_is_not_the_original_worktree() {
-        let root = std::env::temp_dir().join(Model::default().fresh_id("herdr-closed"));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let path = root.join("worktree");
         std::fs::create_dir_all(&path).unwrap();
         let mut e = entry();
@@ -622,6 +623,5 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         #[cfg(unix)]
         assert!(!check.valid());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

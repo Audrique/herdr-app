@@ -223,30 +223,18 @@ mod tests {
 
     #[test]
     fn folder_uploads_are_refused_one_by_one() {
-        struct Scratch(PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = Scratch(
-            std::env::temp_dir().join(format!("herdr-paths-{}-{stamp}", std::process::id())),
-        );
-        std::fs::create_dir(&root.0).unwrap();
-        let file = root.0.join("O'Brien 中文.txt");
+        let scratch = crate::test_home();
+        let root = scratch.path();
+        let file = root.join("O'Brien 中文.txt");
         std::fs::write(&file, "test").unwrap();
-        assert!(validate_upload(&[file.clone(), root.0.clone()]).is_ok());
+        assert!(validate_upload(&[file.clone(), root.to_owned()]).is_ok());
         assert_eq!(upload_refusal(&file), None);
-        let error = upload_refusal(&root.0).unwrap();
+        let error = upload_refusal(root).unwrap();
         assert!(error.contains("Copying local folders"));
         // Reject only the transfer: local and same-machine remote folder paths still paste.
         assert!(
             quote_paths(
-                vec![root.0.to_string_lossy().into_owned()],
+                vec![root.to_string_lossy().into_owned()],
                 "t1",
                 cfg!(windows)
             )
@@ -255,8 +243,8 @@ mod tests {
         assert!(quote_paths(vec!["/remote/a folder".into()], "remote/t1", true).is_ok());
         #[cfg(unix)]
         {
-            let link = root.0.join("folder-link");
-            std::os::unix::fs::symlink(&root.0, &link).unwrap();
+            let link = root.join("folder-link");
+            std::os::unix::fs::symlink(root, &link).unwrap();
             assert_eq!(upload_refusal(&link), Some(error));
         }
     }

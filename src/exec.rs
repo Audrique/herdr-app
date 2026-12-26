@@ -262,8 +262,8 @@ mod tests {
             );
             return;
         }
-        let dir = std::env::temp_dir().join(format!("herdr-hc-is-the-core-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         #[cfg(unix)]
         let core = {
             use std::os::unix::fs::PermissionsExt;
@@ -289,7 +289,6 @@ mod tests {
             (0, "the chosen core: ls"),
             "{stderr}"
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

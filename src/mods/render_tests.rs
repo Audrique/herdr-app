@@ -114,34 +114,29 @@ fn mod_text_selection_stays_in_its_shell_root(cx: &mut TestAppContext) {
     }
 }
 
-struct Staged(PathBuf);
+struct Staged(tempfile::TempDir);
+
 impl Staged {
     fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let path = crate::test_tmp().join(format!(
-            "herdr-render-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        let staged = Self(path);
+        let scratch = crate::test_home();
         for (folder, files) in [
             ("mods", DEFAULT_MODS),
             ("mods", DEFAULT_ADDONS),
             ("frame", FRAME_MODS),
         ] {
-            for (name, bytes) in files {
-                let path = staged.0.join(folder).join(name);
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-                std::fs::write(path, bytes).unwrap();
-            }
+            crate::workspace::write_mod_files(&scratch.path().join(folder), files, "").unwrap();
         }
-        staged
+        Self(scratch)
     }
+
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
+    }
+
     fn entries(&self) -> Vec<String> {
         let mut entries = Vec::new();
         for folder in ["mods", "frame"] {
-            for entry in std::fs::read_dir(self.0.join(folder)).unwrap() {
+            for entry in std::fs::read_dir(self.path().join(folder)).unwrap() {
                 let entry = entry.unwrap();
                 // The sheet views still use icons from the retired layouts.
                 if folder == "mods"
@@ -167,16 +162,11 @@ impl Staged {
         entries
     }
     fn wrapper(&self, entry: &str, setup: &str) -> PathBuf {
-        let dir = self.0.clone();
+        let dir = self.path().to_owned();
         std::fs::write(dir.join("main.js"), format!(
             "import Real from './{entry}/main.js'; export default class Scenario extends Real {{ init(props, cx) {{ super.init(props, cx); {setup} }} }}"
         )).unwrap();
         dir
-    }
-}
-impl Drop for Staged {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).unwrap();
     }
 }
 
@@ -379,7 +369,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
 fn mod_copies_share_code_without_sharing_props_state_or_lifetime(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let root = staged.0.join("cache");
+    let root = staged.path().join("cache");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("main.js"),
@@ -468,7 +458,7 @@ fn mod_code_revisions_share_successes_and_failures_without_poisoning_old_copies(
 ) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let root = staged.0.join("cache");
+    let root = staged.path().join("cache");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("main.js"),
@@ -529,7 +519,7 @@ export default class Panel extends View { render() { return div().child('version
 fn mod_host_imports_keep_sync_async_and_missing_export_surfaces_distinct(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let root = staged.0.join("cache");
+    let root = staged.path().join("cache");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("main.js"),
@@ -620,20 +610,20 @@ fn describe_with_values(
     let calls = Rc::new(RefCell::new(Calls::default()));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
-        .with_storage_path(staged.0.join(format!(
+        .with_storage_path(staged.path().join(format!(
             "store-{}.json",
             NEXT_STORE.fetch_add(1, Ordering::Relaxed)
         )))
         .with_capabilities(
             Capabilities::new()
                 .storage(true)
-                .read_roots([staged.0.clone()]),
+                .read_roots([staged.path().to_owned()]),
         )
         .with_host_module(module(values, calls.clone()))?;
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup
         .map(|s| staged.wrapper(entry, s))
-        .unwrap_or_else(|| staged.0.join(entry));
+        .unwrap_or_else(|| staged.path().join(entry));
     let window = cx.add_window(|_, _| Empty);
     let result = window.update(cx, |_, window, cx| {
         let mut session = DescriptionSession::load(runtime, root, policy, window, cx)?;
@@ -760,7 +750,7 @@ fn herdr_sidebar_renders_its_lists_and_menus(cx: &mut TestAppContext) {
 fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let path = staged.0.clone();
+    let path = staged.path().to_owned();
     describe(
         cx,
         &staged,
@@ -901,7 +891,7 @@ fn a_mod_hears_a_pinch_only_over_its_element(cx: &mut TestAppContext) {
 
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    std::fs::write(staged.0.join("main.js"), r#"
+    std::fs::write(staged.path().join("main.js"), r#"
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -917,8 +907,8 @@ export default class Demo extends View {
 }
 "#).unwrap();
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+    let window = cx
+        .add_window(|window, cx| RootedView(runtime.try_load(staged.path(), window, cx).unwrap()));
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window
@@ -965,7 +955,7 @@ fn a_mod_hears_mouse_back_and_forward_buttons(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     std::fs::write(
-        staged.0.join("main.js"),
+        staged.path().join("main.js"),
         r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
@@ -1016,8 +1006,8 @@ export default class Demo extends View {
     )
     .unwrap();
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+    let window = cx
+        .add_window(|window, cx| RootedView(runtime.try_load(staged.path(), window, cx).unwrap()));
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window
@@ -1074,7 +1064,7 @@ fn a_mod_reads_a_text_view_selection_once_it_settles(cx: &mut TestAppContext) {
 
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    std::fs::write(staged.0.join("main.js"), r#"
+    std::fs::write(staged.path().join("main.js"), r#"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -1094,8 +1084,8 @@ export default class Demo extends View {
 }
 "#).unwrap();
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+    let window = cx
+        .add_window(|window, cx| RootedView(runtime.try_load(staged.path(), window, cx).unwrap()));
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window
@@ -1191,7 +1181,7 @@ fn a_mod_can_show_literal_html_in_a_markdown_text_view(cx: &mut TestAppContext) 
 
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    std::fs::write(staged.0.join("main.js"), r#"
+    std::fs::write(staged.path().join("main.js"), r#"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -1210,8 +1200,8 @@ export default class Demo extends View {
 }
 "#).unwrap();
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+    let window = cx
+        .add_window(|window, cx| RootedView(runtime.try_load(staged.path(), window, cx).unwrap()));
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let click = |context: &mut VisualTestContext, y| {
         let position = point(px(8.), px(y));
@@ -1251,7 +1241,7 @@ fn a_mod_highlights_a_markdown_source_range(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     std::fs::write(
-        staged.0.join("main.js"),
+        staged.path().join("main.js"),
         r##"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
@@ -1275,8 +1265,8 @@ export default class Demo extends View {
     )
     .unwrap();
     let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| RootedView(runtime.try_load(&staged.0, window, cx).unwrap()));
+    let window = cx
+        .add_window(|window, cx| RootedView(runtime.try_load(staged.path(), window, cx).unwrap()));
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let painted = |context: &mut VisualTestContext| {
         context.run_until_parked();
@@ -1345,13 +1335,13 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         "div().w(100).h(50).left(10).spring('left')",
         "div().opacity(0.5).transition('opacity', 200)",
     ] {
-        std::fs::write(staged.0.join("main.js"), format!(
+        std::fs::write(staged.path().join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
         let runtime = ShellRuntime::new_isolated().unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window
-            .update(cx, |_, window, cx| runtime.check(&staged.0, window, cx))
+            .update(cx, |_, window, cx| runtime.check(staged.path(), window, cx))
             .unwrap()
             .unwrap();
         assert!(!description.is_empty(), "{body}");
@@ -1630,10 +1620,10 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
             "import {{ View, image }} from 'gpui-kit'; export default class Demo extends View {{ render() {{ return image('{url}'){}.size(20); }} }}",
             if explicit { ".id('clip')" } else { "" }
         );
-        std::fs::write(staged.0.join("main.js"), source).unwrap();
+        std::fs::write(staged.path().join("main.js"), source).unwrap();
         let context = cx.add_empty_window();
         let view = context.update(|window, cx| {
-            let root = runtime.try_load(&staged.0, window, cx).unwrap();
+            let root = runtime.try_load(staged.path(), window, cx).unwrap();
             root.read(cx).content().clone()
         });
         struct AnimationRoot(gpui::AnyView);
@@ -1795,7 +1785,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
 fn duplicate_element_negative_control(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let dir = staged.0.join("negative");
+    let dir = staged.path().join("negative");
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("main.js"), "import { View, div } from 'gpui-kit'; export default class Bad extends View { render() { const child = div().child('reused'); return div().child(div().child(child)).child(div().child(child)); } }").unwrap();
     let error = describe(cx, &staged, "negative", false, props(), None).unwrap_err();

@@ -824,8 +824,8 @@ mod tests {
 
     #[test]
     fn retrying_a_settings_edit_preserves_an_intervening_change() {
-        let root = crate::test_tmp().join(format!("herdr-settings-cas-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let path = root.join("settings.json");
         std::fs::write(&path, r#"{"zoom":1}"#).unwrap();
         let attempts = std::cell::Cell::new(0);
@@ -845,7 +845,6 @@ mod tests {
             saved,
             serde_json::json!({"zoom":1.5,"keep":"external edit"})
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

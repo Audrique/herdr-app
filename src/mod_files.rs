@@ -478,13 +478,8 @@ mod tests {
 
     #[test]
     fn creates_updates_and_rejects_stale_text() {
-        let root = crate::test_tmp().join(format!(
-            "herdr-app-files-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let path = root.join(".brain/todo.md");
         assert_eq!(read(&path).unwrap(), None);
         write(&path, "- [ ] Task\n", None).unwrap();
@@ -492,7 +487,6 @@ mod tests {
         write(&path, "- [x] Task\n", Some("- [ ] Task\n")).unwrap();
         assert!(write(&path, "stale", Some("- [ ] Task\n")).is_err());
         assert_eq!(read(&path).unwrap().unwrap(), "- [x] Task\n");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
@@ -503,8 +497,8 @@ mod tests {
             os::unix::{ffi::OsStrExt, fs::symlink},
             time::Duration,
         };
-        let root = crate::test_tmp().join(format!("herdr-app-preview-fifo-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let fifo = root.join("pipe");
         let path = CString::new(fifo.as_os_str().as_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
@@ -515,7 +509,6 @@ mod tests {
             let _ = tx.send(read(&link));
         });
         let result = rx.recv_timeout(Duration::from_secs(2));
-        std::fs::remove_dir_all(root).unwrap();
         assert_eq!(result.unwrap().unwrap_err(), "Not a regular file");
     }
 

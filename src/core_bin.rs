@@ -421,8 +421,8 @@ mod tests {
             return;
         }
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("herdr-core-reselect-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let bad = root.join("bad-hc");
         std::fs::write(&bad, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo hc 0.1.18; exit; fi\nread hello\necho unusable >&2\nexit 1\n").unwrap();
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -439,7 +439,6 @@ mod tests {
             assert_eq!(path(), good);
             assert_eq!(core.hello["selected"], replacement);
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -488,10 +487,9 @@ mod tests {
     }
 
     /// Folders under a fresh temp root, each holding the named (empty) programs.
-    fn bin_dirs(test: &str, dirs: &[(&str, &[&str])]) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("herdr-app-core-path-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn bin_dirs(dirs: &[(&str, &[&str])]) -> tempfile::TempDir {
+        let scratch = crate::test_home();
+        let root = scratch.path();
         for (dir, programs) in dirs {
             std::fs::create_dir_all(root.join(dir)).unwrap();
             for program in *programs {
@@ -503,7 +501,7 @@ mod tests {
                 .unwrap();
             }
         }
-        root
+        scratch
     }
 
     fn path_of(root: &Path, dirs: &[&str]) -> std::ffi::OsString {
@@ -524,14 +522,12 @@ mod tests {
 
     #[test]
     fn path_stays_when_the_core_is_already_first() {
-        let root = bin_dirs(
-            "first",
-            &[("core", &["herdr-core", "hc"]), ("wrappers", &["sudo"])],
-        );
+        let scratch = bin_dirs(&[("core", &["herdr-core", "hc"]), ("wrappers", &["sudo"])]);
+        let root = scratch.path();
         assert_eq!(
             path_for_core(
-                &path_of(&root, &["core", "wrappers"]),
-                &core_in(&root, "core"),
+                &path_of(root, &["core", "wrappers"]),
+                &core_in(root, "core"),
                 &hc_names()
             ),
             None
@@ -540,17 +536,15 @@ mod tests {
 
     #[test]
     fn path_keeps_nixos_wrappers_ahead_of_the_core() {
-        let root = bin_dirs(
-            "nixos",
-            &[
-                ("wrappers", &["sudo"]),
-                ("sw", &["herdr-core", "hc", "sudo"]),
-            ],
-        );
+        let scratch = bin_dirs(&[
+            ("wrappers", &["sudo"]),
+            ("sw", &["herdr-core", "hc", "sudo"]),
+        ]);
+        let root = scratch.path();
         assert_eq!(
             path_for_core(
-                &path_of(&root, &["wrappers", "sw"]),
-                &core_in(&root, "sw"),
+                &path_of(root, &["wrappers", "sw"]),
+                &core_in(root, "sw"),
                 &hc_names()
             ),
             None
@@ -559,20 +553,18 @@ mod tests {
 
     #[test]
     fn path_moves_the_core_just_ahead_of_another_hc() {
-        let root = bin_dirs(
-            "shadow",
-            &[
-                ("wrappers", &["sudo"]),
-                ("wm", &["hc"]),
-                ("core", &["herdr-core", "hc"]),
-            ],
-        );
+        let scratch = bin_dirs(&[
+            ("wrappers", &["sudo"]),
+            ("wm", &["hc"]),
+            ("core", &["herdr-core", "hc"]),
+        ]);
+        let root = scratch.path();
         let path = path_for_core(
-            &path_of(&root, &["wrappers", "wm", "core"]),
-            &core_in(&root, "core"),
+            &path_of(root, &["wrappers", "wm", "core"]),
+            &core_in(root, "core"),
             &hc_names(),
         );
-        assert_eq!(path, Some(path_of(&root, &["wrappers", "core", "wm"])));
+        assert_eq!(path, Some(path_of(root, &["wrappers", "core", "wm"])));
     }
 
     #[test]
@@ -589,26 +581,28 @@ mod tests {
 
     #[test]
     fn path_moves_the_core_ahead_of_an_earlier_powershell_script() {
-        let root = bin_dirs("ps1", &[("tools", &[]), ("core", &["herdr-core"])]);
+        let scratch = bin_dirs(&[("tools", &[]), ("core", &["herdr-core"])]);
+        let root = scratch.path();
         std::fs::write(root.join("tools/hc.ps1"), "").unwrap();
         std::fs::write(root.join("core/hc.exe"), "").unwrap();
         let path = path_for_core(
-            &path_of(&root, &["tools", "core"]),
-            &core_in(&root, "core"),
+            &path_of(root, &["tools", "core"]),
+            &core_in(root, "core"),
             &pathext_names(""),
         );
-        assert_eq!(path, Some(path_of(&root, &["core", "tools"])));
+        assert_eq!(path, Some(path_of(root, &["core", "tools"])));
     }
 
     #[cfg(unix)]
     #[test]
     fn path_stays_when_an_earlier_hc_is_the_same_core() {
-        let root = bin_dirs("link", &[("core", &["herdr-core"]), ("links", &[])]);
-        std::os::unix::fs::symlink(core_in(&root, "core"), root.join("links/hc")).unwrap();
+        let scratch = bin_dirs(&[("core", &["herdr-core"]), ("links", &[])]);
+        let root = scratch.path();
+        std::os::unix::fs::symlink(core_in(root, "core"), root.join("links/hc")).unwrap();
         assert_eq!(
             path_for_core(
-                &path_of(&root, &["links", "core"]),
-                &core_in(&root, "core"),
+                &path_of(root, &["links", "core"]),
+                &core_in(root, "core"),
                 &hc_names()
             ),
             None
@@ -619,32 +613,31 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn path_moves_the_core_ahead_of_a_link_folder_with_another_hc() {
-        let root = bin_dirs("mixed", &[("core", &["herdr-core"]), ("links", &[])]);
-        std::os::unix::fs::symlink(core_in(&root, "core"), root.join("links/hc.exe")).unwrap();
-        let path = path_of(&root, &["links", "core"]);
+        let scratch = bin_dirs(&[("core", &["herdr-core"]), ("links", &[])]);
+        let root = scratch.path();
+        std::os::unix::fs::symlink(core_in(root, "core"), root.join("links/hc.exe")).unwrap();
+        let path = path_of(root, &["links", "core"]);
         assert_eq!(
-            path_for_core(&path, &core_in(&root, "core"), &pathext_names("")),
+            path_for_core(&path, &core_in(root, "core"), &pathext_names("")),
             None
         );
         std::fs::write(root.join("links/hc.ps1"), "").unwrap();
         assert_eq!(
-            path_for_core(&path, &core_in(&root, "core"), &pathext_names("")),
-            Some(path_of(&root, &["core", "links"]))
+            path_for_core(&path, &core_in(root, "core"), &pathext_names("")),
+            Some(path_of(root, &["core", "links"]))
         );
     }
 
     /// `""` and `tools` are a different folder in each pane, so either may hold another `hc`.
     #[test]
     fn path_moves_the_core_ahead_of_relative_entries_and_keeps_them() {
-        let root = bin_dirs(
-            "relative",
-            &[("wrappers", &["sudo"]), ("core", &["herdr-core", "hc"])],
-        );
+        let scratch = bin_dirs(&[("wrappers", &["sudo"]), ("core", &["herdr-core", "hc"])]);
+        let root = scratch.path();
         let path_with = |dirs: [&Path; 4]| std::env::join_paths(dirs).unwrap();
         let (wrappers, core) = (root.join("wrappers"), root.join("core"));
         let path = path_for_core(
             &path_with([&wrappers, "".as_ref(), "tools".as_ref(), &core]),
-            &core_in(&root, "core"),
+            &core_in(root, "core"),
             &hc_names(),
         );
         assert_eq!(
@@ -655,28 +648,27 @@ mod tests {
 
     #[test]
     fn path_gets_a_missing_core_first() {
-        let root = bin_dirs(
-            "missing",
-            &[
-                ("wrappers", &["sudo"]),
-                ("other", &[]),
-                ("core", &["herdr-core", "hc"]),
-            ],
-        );
+        let scratch = bin_dirs(&[
+            ("wrappers", &["sudo"]),
+            ("other", &[]),
+            ("core", &["herdr-core", "hc"]),
+        ]);
+        let root = scratch.path();
         let path = path_for_core(
-            &path_of(&root, &["wrappers", "other"]),
-            &core_in(&root, "core"),
+            &path_of(root, &["wrappers", "other"]),
+            &core_in(root, "core"),
             &hc_names(),
         );
-        assert_eq!(path, Some(path_of(&root, &["core", "wrappers", "other"])));
+        assert_eq!(path, Some(path_of(root, &["core", "wrappers", "other"])));
     }
 
     #[test]
     fn path_is_just_the_core_when_empty() {
-        let root = bin_dirs("empty", &[("core", &["herdr-core", "hc"])]);
+        let scratch = bin_dirs(&[("core", &["herdr-core", "hc"])]);
+        let root = scratch.path();
         let path = path_for_core(
             std::ffi::OsStr::new(""),
-            &core_in(&root, "core"),
+            &core_in(root, "core"),
             &hc_names(),
         );
         assert_eq!(path, Some(root.join("core").into_os_string()));

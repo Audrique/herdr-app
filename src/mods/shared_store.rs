@@ -190,13 +190,8 @@ mod tests {
 
     #[test]
     fn shared_bursts_persist_only_complete_snapshots_and_finish_at_final_state() {
-        let root = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = root.join(format!("herdr-shared-stress-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let path = dir.join("shared.json");
         let reading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let reader = {
@@ -239,19 +234,13 @@ mod tests {
         let actual: serde_json::Map<String, Value> =
             serde_json::from_slice(&std::fs::read(dir.join("shared.json")).unwrap()).unwrap();
         assert_eq!(actual, *expected);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
     }
 
     #[test]
     fn corrupt_shared_file_is_kept_before_starting_empty() {
-        let root = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = root.join(format!("herdr-shared-corrupt-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let path = dir.join("shared.json");
         let corrupt = b"{\"kept\":true} old snapshot tail";
         std::fs::write(&path, corrupt).unwrap();
@@ -259,7 +248,7 @@ mod tests {
         assert!(store.values.is_empty());
         assert_eq!(store.path.as_ref(), Some(&path));
         assert!(!path.exists());
-        let backup = std::fs::read_dir(&dir)
+        let backup = std::fs::read_dir(dir)
             .unwrap()
             .next()
             .unwrap()
@@ -275,6 +264,5 @@ mod tests {
         assert_eq!(std::fs::read(&backup).unwrap(), corrupt);
         herdr_storage::write_atomic(&path, "{}").unwrap();
         assert_eq!(std::fs::read(backup).unwrap(), corrupt);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

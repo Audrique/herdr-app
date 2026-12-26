@@ -45,21 +45,18 @@ esac"#,
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::process::{Command, Output, Stdio};
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct Home(PathBuf);
+    struct Home(tempfile::TempDir);
 
     impl Home {
         fn new() -> Self {
             use std::os::unix::fs::PermissionsExt;
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "herdr-shell-{}-{} 'home",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+            let scratch = tempfile::Builder::new()
+                .suffix(" 'home")
+                .tempdir_in(crate::test_tmp())
+                .unwrap();
+            let dir = scratch.path();
             std::fs::create_dir_all(dir.join("agent bin")).unwrap();
             let login =
                 "export HERDR_TEST_LOGIN=loaded\nexport HERDR_TEST_BIN=\"$HOME/agent bin\"\n";
@@ -82,15 +79,15 @@ mod tests {
             )
             .unwrap();
             std::fs::set_permissions(agent, std::fs::Permissions::from_mode(0o755)).unwrap();
-            Self(dir)
+            Self(scratch)
         }
 
         fn run(&self, argv: Vec<String>, shell: Option<&str>) -> Output {
             let mut cmd = Command::new(&argv[0]);
             cmd.args(&argv[1..])
                 .env_clear()
-                .env("HOME", &self.0)
-                .env("ZDOTDIR", &self.0)
+                .env("HOME", self.0.path())
+                .env("ZDOTDIR", self.0.path())
                 .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
                 .env("TERM", "dumb")
                 .stdin(Stdio::null());
@@ -111,12 +108,6 @@ mod tests {
                 });
             }
             cmd.output().unwrap()
-        }
-    }
-
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -192,7 +183,7 @@ mod tests {
             return;
         }
         let home = Home::new();
-        let config = home.0.join(".config/fish");
+        let config = home.0.path().join(".config/fish");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(config.join("config.fish"), "if status is-interactive\nset -gx PATH \"$HOME/agent bin\" $PATH\necho rc greeting\nsleep 0.1\nend\n").unwrap();
         let out = home.run(
@@ -248,6 +239,7 @@ mod tests {
         let home = Home::new();
         let agent = home
             .0
+            .path()
             .join("agent bin/fixture_agent")
             .to_string_lossy()
             .into_owned();
@@ -266,7 +258,7 @@ mod tests {
     fn remote_shell_paths_with_spaces_are_not_split() {
         use std::os::unix::fs::symlink;
         let home = Home::new();
-        let shell = home.0.join("bash");
+        let shell = home.0.path().join("bash");
         symlink("/bin/bash", &shell).unwrap();
         let shell = shell.to_str().unwrap();
         let out = home.run(check(&["fixture_agent".into()]), Some(shell));
@@ -290,7 +282,7 @@ mod tests {
     #[test]
     fn non_posix_login_shells_keep_the_existing_sh_launcher() {
         let home = Home::new();
-        std::fs::write(home.0.join(".tcshrc"), "# scratch shell home\n").unwrap();
+        std::fs::write(home.0.path().join(".tcshrc"), "# scratch shell home\n").unwrap();
         let out = home.run(check(&["printf".into()]), Some("/bin/tcsh"));
         assert!(
             String::from_utf8(out.stdout)

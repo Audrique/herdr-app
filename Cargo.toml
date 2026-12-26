@@ -58,6 +58,7 @@ harness = false
 
 [dev-dependencies]
 sha2 = "0.10"
+tempfile = "3"
 url = "2"
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }

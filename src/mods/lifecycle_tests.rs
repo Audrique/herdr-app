@@ -5,32 +5,16 @@ use std::ops::Deref;
 use std::{
     cell::Cell,
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
     time::Instant,
 };
 
-struct Fixture(PathBuf);
-impl Fixture {
-    fn new(source: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = crate::test_tmp().join(format!(
-            "herdr-lifecycle-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("main.js"), source).unwrap();
-        Self(dir)
-    }
+fn script_fixture(source: &str) -> tempfile::TempDir {
+    let dir = crate::test_home();
+    std::fs::write(dir.path().join("main.js"), source).unwrap();
+    dir
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+
 struct Empty;
 impl Render for Empty {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -48,7 +32,7 @@ impl Render for Mounted {
 #[gpui::test]
 fn size_change_reports_initial_and_resized_layout_without_pointer_input(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { note } from "fixture";
@@ -71,7 +55,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -96,7 +80,7 @@ export default class extends View {
 #[gpui::test]
 fn scroll_handles_report_offset_content_and_viewport(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { ScrollHandle, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
@@ -148,7 +132,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     let mut read = |keys: &str| {
         notes.borrow_mut().clear();
@@ -221,7 +205,7 @@ export default class extends View {
             .replace("DIRECTION", if horizontal { "flex_row" } else { "flex_col" })
             .replace("WIDTH", if horizontal { "120" } else { "40" })
             .replace("HEIGHT", if horizontal { "40" } else { "120" });
-        let fixture = Fixture::new(&source);
+        let fixture = script_fixture(&source);
         let notes = Rc::new(RefCell::new(Vec::new()));
         let calls = notes.clone();
         herdr_shell::policy::set_default(
@@ -233,8 +217,9 @@ export default class extends View {
                 .unwrap(),
         );
         let runtime = ShellRuntime::new_isolated().unwrap();
-        let window =
-            cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        let window = cx.add_window(|window, cx| {
+            Mounted(runtime.try_load(fixture.path(), window, cx).unwrap())
+        });
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
         for _ in 0..3 {
             visual.update(|window, cx| {
@@ -319,7 +304,7 @@ export default class extends View {
 #[gpui::test]
 fn a_virtual_list_scrolls_to_the_bottom_of_the_rows_it_draws_next(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { VirtualListScrollHandle, v_virtual_list } from "gpui-base";
@@ -360,7 +345,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     let settle = |visual: &mut VisualTestContext| {
         for _ in 0..3 {
@@ -391,7 +376,7 @@ export default class extends View {
 fn external_file_drops_reach_mod_elements(cx: &mut TestAppContext) {
     use gpui::{ExternalPaths, FileDropEvent, InputEvent};
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { note } from "fixture";
@@ -413,7 +398,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -502,7 +487,7 @@ fn file_drag_preview_follows_the_pointer_from_either_end_of_wide_sources(cx: &mu
     use gpui::{MouseButton, point, px};
     cx.update(herdr_shell::init);
     for width in [180., 800.] {
-        let fixture = Fixture::new(&format!(
+        let fixture = script_fixture(&format!(
             r#"
 import {{ View, div }} from "gpui-kit";
 export default class extends View {{
@@ -513,8 +498,9 @@ export default class extends View {{
 }}"#
         ));
         let runtime = ShellRuntime::new_isolated().unwrap();
-        let window =
-            cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        let window = cx.add_window(|window, cx| {
+            Mounted(runtime.try_load(fixture.path(), window, cx).unwrap())
+        });
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
         visual.simulate_resize(gpui::size(px(1000.), px(600.)));
         visual.update(|window, cx| window.draw(cx).clear(cx));
@@ -573,7 +559,7 @@ export default class extends View {
   }
 }"#;
     for source in [None, Some("server")] {
-        let fixture = Fixture::new(&script.replace(
+        let fixture = script_fixture(&script.replace(
             "on: \"server\"",
             if source.is_some() {
                 "on: \"server\""
@@ -585,7 +571,7 @@ export default class extends View {
         let drops = Rc::new(RefCell::new(Vec::new()));
         let observed = drops.clone();
         let window = cx.add_window(|window, cx| PathDropTarget {
-            root: runtime.try_load(&fixture.0, window, cx).unwrap(),
+            root: runtime.try_load(fixture.path(), window, cx).unwrap(),
             drops: observed,
         });
         let mut visual = VisualTestContext::from_window(*window.deref(), cx);
@@ -646,7 +632,7 @@ export default class extends View {
 fn file_drags_from_other_apps_report_the_held_button(cx: &mut TestAppContext) {
     use gpui::{ExternalPaths, FileDropEvent, InputEvent};
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { note } from "fixture";
@@ -668,7 +654,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.run_until_parked();
@@ -746,7 +732,7 @@ fn window_mouse_events_follow_a_drag_off_the_element(cx: &mut TestAppContext) {
     }
 
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -793,7 +779,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window = cx.add_window(|window, cx| {
-        MountedWithCapture(runtime.try_load(&fixture.0, window, cx).unwrap())
+        MountedWithCapture(runtime.try_load(fixture.path(), window, cx).unwrap())
     });
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.simulate_resize(gpui::size(px(400.), px(400.)));
@@ -849,7 +835,7 @@ export default class extends View {
 #[gpui::test]
 fn mod_run_rejects_unknown_arguments_before_queueing_a_command(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { run } from "herdr";
@@ -886,7 +872,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let _root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     let seen = seen.borrow();
@@ -906,7 +892,7 @@ export default class extends View {
 #[gpui::test]
 fn focus_command_lets_a_mod_take_arrow_keys(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { nextCommand } from "herdr";
@@ -948,7 +934,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.run_until_parked();
     set_shown_copies([42].into());
@@ -964,7 +950,7 @@ export default class extends View {
 #[gpui::test]
 fn herdr_checking_is_false_in_a_live_load(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { checking } from "herdr";
@@ -996,7 +982,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let _root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     assert_eq!(*seen.borrow(), ["false"]);
@@ -1005,7 +991,7 @@ export default class extends View {
 #[gpui::test]
 fn herdr_checking_is_true_while_a_check_loads_the_mod(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { checking } from "herdr";
@@ -1030,7 +1016,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let _root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     assert_eq!(*seen.borrow(), ["true"]);
@@ -1039,7 +1025,7 @@ export default class extends View {
 #[gpui::test]
 fn close_is_once_and_awaits_its_promise(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { note } from "fixture";
@@ -1065,7 +1051,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     window
@@ -1114,7 +1100,7 @@ export default class extends View {
         "__PORT__",
         &listener.local_addr().unwrap().port().to_string(),
     );
-    let fixture = Fixture::new(&source);
+    let fixture = script_fixture(&source);
     let seen = Rc::new(RefCell::new(None));
     let calls = seen.clone();
     herdr_shell::policy::set_default(
@@ -1133,7 +1119,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     cx.run_until_parked();
 
     let (mut peer, _) = listener.accept().unwrap();
@@ -1188,7 +1174,7 @@ export default class extends View {
         "__PORT__",
         &listener.local_addr().unwrap().port().to_string(),
     );
-    let fixture = Fixture::new(&source);
+    let fixture = script_fixture(&source);
     let reading = Rc::new(Cell::new(false));
     let started = reading.clone();
     herdr_shell::policy::set_default(
@@ -1212,7 +1198,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     cx.run_until_parked();
@@ -1227,7 +1213,7 @@ export default class extends View {
     assert!(reading.get());
 
     std::fs::write(
-        fixture.0.join("main.js"),
+        fixture.path().join("main.js"),
         r#"
 import { View, div } from "gpui-kit";
 export default class extends View { render() { return div(); } }
@@ -1253,7 +1239,7 @@ export default class extends View { render() { return div(); } }
 #[gpui::test]
 fn explicit_host_cancellation_drops_work_and_settles_once(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { wait, ready, note } from "fixture";
@@ -1306,7 +1292,7 @@ export default class extends View {
     );
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(&fixture.0, window, cx).unwrap()));
+        cx.add_window(|window, cx| Mounted(runtime.try_load(fixture.path(), window, cx).unwrap()));
     cx.run_until_parked();
     assert_eq!(
         *seen.borrow(),
@@ -1321,7 +1307,7 @@ export default class extends View {
 #[gpui::test]
 fn close_starts_native_work_before_releasing_the_copy(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { start } from "fixture";
@@ -1347,7 +1333,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     window
@@ -1373,7 +1359,7 @@ export default class extends View {
 #[gpui::test]
 fn final_close_pumps_native_awaits_before_the_window_goes(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { wait, note } from "fixture";
@@ -1405,7 +1391,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     window
@@ -1426,7 +1412,7 @@ export default class extends View {
 #[gpui::test]
 fn final_close_stops_waiting_at_its_deadline(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { wait } from "fixture";
@@ -1446,7 +1432,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     let start = Instant::now();
@@ -1462,7 +1448,7 @@ export default class extends View {
 #[gpui::test]
 fn close_interrupts_a_synchronous_loop_at_the_shared_deadline(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
-    let fixture = Fixture::new(
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 export default class extends View {
@@ -1475,7 +1461,7 @@ export default class extends View {
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {
-            runtime.try_load(&fixture.0, window, cx).unwrap()
+            runtime.try_load(fixture.path(), window, cx).unwrap()
         })
         .unwrap();
     let start = Instant::now();

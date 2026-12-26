@@ -1611,11 +1611,11 @@ mod tests {
 
     #[test]
     fn link_check_requires_the_named_export_without_running_the_module() {
-        let dir = crate::test_tmp().join(format!("herdr-link-export-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let entry = dir.join("link.js");
         std::fs::write(&entry, "export default function handleLink() {}").unwrap();
-        let error = check_link_mod(&dir).unwrap_err().to_string();
+        let error = check_link_mod(dir).unwrap_err().to_string();
         assert!(error.contains("handleLink"), "{error}");
 
         std::fs::write(
@@ -1634,19 +1634,19 @@ mod tests {
         "#,
         )
         .unwrap();
-        assert!(check_link_mod(&dir).unwrap());
-        std::fs::remove_dir_all(dir).unwrap();
+        assert!(check_link_mod(dir).unwrap());
     }
 
     #[test]
     fn scan_and_check_reject_a_broken_manifest_when_the_mod_handles_links() {
-        let root = std::env::temp_dir().join(format!("herdr-link-manifest-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let dir = root.join("example");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.js"), "export default class {}").unwrap();
         std::fs::write(dir.join("mod.json"), r#"{"place":"none",}"#).unwrap();
 
-        let views = scan_dir(&root, "", &BTreeMap::new());
+        let views = scan_dir(root, "", &BTreeMap::new());
         assert!(
             !check_link_mod(&dir).unwrap(),
             "a plain view still runs the normal view check"
@@ -1658,7 +1658,7 @@ mod tests {
             !check_link_mod(&dir).unwrap(),
             "a view with an ordinary helper still uses the view check"
         );
-        let helpers = scan_dir(&root, "", &views);
+        let helpers = scan_dir(root, "", &views);
         assert!(helpers["example"].manifest_error.is_none());
 
         let manifest = dir.join("mod.json");
@@ -1678,18 +1678,17 @@ mod tests {
         std::fs::write(&manifest, r#"{"place":"none",}"#).unwrap();
         let error = check_link_mod(&dir).unwrap_err().to_string();
         assert!(error.starts_with("mod.json:"), "{error}");
-        let links = scan_dir(&root, "", &views);
+        let links = scan_dir(root, "", &views);
         assert_eq!(
             links["example"].manifest_error.as_deref(),
             Some(error.as_str())
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_nonobject_link_manifest_is_rejected_and_keeps_working_rules() {
-        let root =
-            std::env::temp_dir().join(format!("herdr-link-manifest-object-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let dir = root.join("example");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("link.js"), "export function handleLink() {}").unwrap();
@@ -1699,14 +1698,14 @@ mod tests {
             r#"{"link_handlers":[{"kind":"url","pattern":"^http://localhost:"}]}"#,
         )
         .unwrap();
-        let original = scan_dir(&root, "", &BTreeMap::new());
+        let original = scan_dir(root, "", &BTreeMap::new());
         assert_eq!(original["example"].link_rules.len(), 1);
 
         for invalid in ["[]", "null", "\"rules\"", "7", "false"] {
             std::fs::write(&manifest, invalid).unwrap();
             let error = "mod.json: expected a top-level object";
             assert_eq!(check_link_mod(&dir).unwrap_err().to_string(), error);
-            let found = scan_dir(&root, "", &original);
+            let found = scan_dir(root, "", &original);
             assert_eq!(found["example"].manifest_error.as_deref(), Some(error));
             assert!(Rc::ptr_eq(
                 &found["example"].link_rules,
@@ -1716,10 +1715,9 @@ mod tests {
 
         std::fs::write(&manifest, "{}").unwrap();
         assert!(check_link_mod(&dir).unwrap());
-        let found = scan_dir(&root, "", &original);
+        let found = scan_dir(root, "", &original);
         assert!(found["example"].link_rules.is_empty());
         assert!(found["example"].manifest_error.is_none());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1839,14 +1837,8 @@ mod tests {
 
     #[test]
     fn a_shared_value_redraws_only_the_copies_that_read_it() {
-        let root = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = root.join(format!("herdr-shared-reads-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let _ = std::fs::remove_file(dir.join("shared.json"));
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let shared_path = dir.join("shared.json");
         std::thread::spawn(move || {
             shared_store::load_fixture(shared_path);
@@ -1875,7 +1867,6 @@ mod tests {
         })
         .join()
         .unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

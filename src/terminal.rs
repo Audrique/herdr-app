@@ -4374,15 +4374,15 @@ mod tests {
         use crate::{links, mods};
         use gpui::*;
 
-        let cwd =
-            std::env::temp_dir().join(format!("herdr-terminal-link-scan-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let cwd = scratch.path();
         let joined = cwd.join("./abc/defg/x.png");
         std::fs::create_dir_all(joined.parent().unwrap()).unwrap();
         std::fs::write(&joined, "").unwrap();
         let view =
             cx.new(|cx| TerminalView::attach(crate::hc::offline(), "t1".into(), (18, 5), cx));
         view.update(cx, |view, _| {
-            view.cwd = Some(cwd.clone());
+            view.cwd = Some(cwd.to_owned());
             view.grid.borrow_mut().vt.write(b"./gone.png\r\npeer.test/t7\r\n  see ./abc/de\r\n  fg/x.png ok");
             let hit = |view: &TerminalView, col: f32, row: f32| {
                 view.link_at_with(point(px(9.0 * col + 1.0), px(18.0 * row + 1.0)), |path| Some(links::resolve(path, view.cwd.as_deref(), view.address.contains('/'))))
@@ -4410,7 +4410,6 @@ mod tests {
             assert_eq!(file.handlers[0].1["raw"], "./abc/defg/x.png");
             assert_eq!(file.native, Some(links::Target::File(joined)));
         });
-        std::fs::remove_dir_all(cwd).unwrap();
     }
 
     #[gpui::test]
@@ -7768,7 +7767,8 @@ mod tests {
     #[cfg(not(windows))]
     fn a_screenshot_thumbnail_is_staged_where_a_pane_can_read_it() {
         use super::{is_temporary_screenshot, stage_temporary_screenshot};
-        let root = std::env::temp_dir().join(format!("herdr-drop-test-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let thumbnail = root.join(
             "T/TemporaryItems/NSIRD_screencaptureui_vKTdfp/Screenshot 2026-10-16 at 2.09.54 PM.png",
         );
@@ -7780,7 +7780,6 @@ mod tests {
         assert!(staged[0].starts_with(std::env::temp_dir().join("herdr-drops")));
         assert_ne!(staged[0], thumbnail);
         assert_eq!(std::fs::read(&staged[0]).unwrap(), b"\x89PNG\r\n\x1a\nrest");
-        std::fs::remove_dir_all(&root).ok();
         std::fs::remove_file(&staged[0]).ok();
     }
 
@@ -7809,11 +7808,11 @@ mod tests {
         ];
         assert!(stage_temporary_screenshot(&many).is_none());
         // A file that is not an image is not staged either.
-        let notes = std::env::temp_dir().join("T/TemporaryItems/NSIRD_x/notes.txt");
+        let scratch = crate::test_home();
+        let notes = scratch.path().join("T/TemporaryItems/NSIRD_x/notes.txt");
         std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
         std::fs::write(&notes, b"hello").unwrap();
         assert!(stage_temporary_screenshot(std::slice::from_ref(&notes)).is_none());
-        std::fs::remove_dir_all(notes.parent().unwrap().parent().unwrap()).ok();
     }
 
     #[test]

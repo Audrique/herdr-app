@@ -783,8 +783,8 @@ mod tests {
 
     #[gpui::test]
     fn a_wait_ends_with_an_error_when_its_watcher_stops(cx: &mut gpui::TestAppContext) {
-        let dir = std::env::temp_dir().join(format!("herdr-watch-stop-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path().to_path_buf();
         let result = std::sync::Arc::new(std::sync::Mutex::new(None));
         let received = result.clone();
         let path = dir.to_string_lossy().into_owned();
@@ -810,7 +810,6 @@ mod tests {
             *result.lock().unwrap(),
             Some(Err("stopped watching".to_owned()))
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[gpui::test]
@@ -886,10 +885,9 @@ mod tests {
         assert_eq!(pending, HashSet::from(["/project".to_owned()]));
     }
 
-    fn test_repo(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("herdr-watch-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+    fn test_repo() -> (tempfile::TempDir, PathBuf) {
+        let scratch = crate::test_home();
+        let root = scratch.path().join("repo");
         assert!(
             std::process::Command::new("git")
                 .arg("init")
@@ -899,7 +897,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        root.canonicalize().unwrap()
+        (scratch, root.canonicalize().unwrap())
     }
 
     // Backends may invalidate a parent rather than name every changed child.
@@ -935,7 +933,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn git_ignored_directories_are_pruned_but_tracked_files_and_refs_stay_watched() {
-        let root = test_repo("ignore");
+        let (_scratch, root) = test_repo();
         std::fs::create_dir_all(root.join("target/deep")).unwrap();
         std::fs::create_dir_all(root.join("src/nested")).unwrap();
         std::fs::create_dir_all(root.join("tracked")).unwrap();
@@ -963,14 +961,13 @@ mod tests {
                 .unwrap()
                 .contains(&root.join("target/deep"))
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn new_directories_and_changed_ignore_rules_update_live_watches() {
         use std::time::{Duration, Instant};
-        let root = test_repo("dynamic");
+        let (_scratch, root) = test_repo();
         std::fs::create_dir_all(root.join("target/deep")).unwrap();
         std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
         // Poll once to install the watch, then abandon the waiter like a closed mod.
@@ -1018,13 +1015,12 @@ mod tests {
             std::thread::sleep(BATCH);
         }
         folders().remove(&root);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn cancelled_waits_release_quiet_folders_without_stopping_other_callers() {
         use std::task::{Context, Waker};
-        let root = test_repo("cancel");
+        let (_scratch, root) = test_repo();
         let path = root.to_string_lossy().into_owned();
         let mut first = Box::pin(next_change(path.clone()));
         let mut second = Box::pin(next_change(path.clone()));
@@ -1039,8 +1035,7 @@ mod tests {
             &root.join("changed")
         ));
         folders().remove(&root);
-        std::fs::remove_dir_all(root).unwrap();
-        let root = test_repo("cancel-quiet");
+        let (_scratch, root) = test_repo();
         let path = root.to_string_lossy().into_owned();
         for _ in 0..75 {
             let mut wait = Box::pin(next_change(path.clone()));
@@ -1048,7 +1043,6 @@ mod tests {
             drop(wait);
             assert!(!folders().contains_key(&root));
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1111,7 +1105,7 @@ mod tests {
 
     #[test]
     fn retired_folder_workers_cannot_touch_replacements() {
-        let root = test_repo("replacement");
+        let (_scratch, root) = test_repo();
         let retired = Arc::new(());
         let generation = Arc::new(());
         let (stop, _stopped) = std::sync::mpsc::channel();
@@ -1140,12 +1134,11 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), vec!["fresh".to_owned()]);
         remove_folder(&root, &generation);
         assert!(!folders().contains_key(&root));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn abandoned_waiters_do_not_leave_an_unbounded_queue() {
-        let root = test_repo("overflow");
+        let (_scratch, root) = test_repo();
         install_watch(&root);
         // Inject worker batches: native backends may coalesce real writes, so a
         // filesystem flood cannot deterministically exercise queue overflow.
@@ -1175,15 +1168,13 @@ mod tests {
             &root
         ));
         folders().remove(&root);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn separate_git_metadata_is_watched_without_its_object_tree() {
-        let root = test_repo("separate");
+        let (_scratch, root) = test_repo();
         let git = root.with_extension("metadata");
-        let _ = std::fs::remove_dir_all(&git);
         assert!(
             std::process::Command::new("git")
                 .arg("init")
@@ -1199,30 +1190,27 @@ mod tests {
         assert!(paths.contains(&git));
         assert!(paths.contains(&git.join("refs/heads")));
         assert!(!paths.contains(&git.join("objects")));
-        std::fs::remove_dir_all(root).unwrap();
-        std::fs::remove_dir_all(git).unwrap();
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn oversized_trees_reject_instead_of_silently_missing_nested_changes() {
-        let root = std::env::temp_dir().join(format!("herdr-watch-limit-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::test_home();
+        let root = scratch.path();
         for i in 0..MAX_DIRECTORIES {
             std::fs::create_dir_all(root.join(i.to_string())).unwrap();
         }
         assert!(
-            watch_directories(&root)
+            watch_directories(root)
                 .unwrap_err()
                 .contains("live folder updates unavailable")
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn native_recursive_backends_register_only_the_root() {
-        let root = test_repo("native-recursive");
+        let (_scratch, root) = test_repo();
         std::fs::create_dir_all(root.join("target/deep")).unwrap();
         std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
         assert_eq!(folder_watch_mode(), RecursiveMode::Recursive);
@@ -1230,7 +1218,6 @@ mod tests {
             watch_directories(&root).unwrap(),
             HashSet::from([root.clone()])
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1260,13 +1247,12 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn exact_cap_counts_each_git_directory_once() {
-        let root = test_repo("exact-cap");
+        let (_scratch, root) = test_repo();
         let count = watch_directories(&root).unwrap().len();
         for i in count..MAX_DIRECTORIES {
             std::fs::create_dir(root.join(format!("dir-{i}"))).unwrap();
         }
         assert_eq!(watch_directories(&root).unwrap().len(), MAX_DIRECTORIES);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1280,7 +1266,7 @@ mod tests {
     }
 
     fn check_replaced_directory(rename: bool) {
-        let root = test_repo(if rename { "renamed" } else { "replaced" });
+        let (_scratch, root) = test_repo();
         std::fs::create_dir_all(root.join("sub/deep")).unwrap();
         install_watch(&root);
         // The old paths survive in the selected set, but now name new inodes.
@@ -1298,7 +1284,6 @@ mod tests {
             wait_for_change(&root, &root.join("moved/deep/after"));
         }
         folders().remove(&root);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// Drives a future to its end on this thread (the tests have no executor).
@@ -1335,7 +1320,7 @@ mod tests {
 
     #[test]
     fn a_watched_folder_reports_changes_and_misses_none_between_waits() {
-        let dir = test_repo("between-waits");
+        let (_scratch, dir) = test_repo();
         let mut first = Box::pin(next_change(dir.to_string_lossy().into_owned()));
         assert!(
             first
@@ -1353,6 +1338,5 @@ mod tests {
         std::fs::write(dir.join("b.md"), "two").unwrap();
         wait_for_change(&dir, &dir.join("b.md"));
         folders().remove(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

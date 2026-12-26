@@ -8773,13 +8773,8 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         use gpui::{ImgResourceLoader, Resource};
-        let temp = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let home = temp.join(format!("herdr-image-atlas-test-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
+        let scratch = crate::test_home();
+        let home = scratch.path();
         let file = home.join("image.gif");
         let mut encoder =
             image::codecs::gif::GifEncoder::new(std::fs::File::create(&file).unwrap());
@@ -8838,7 +8833,6 @@ mod tests {
             super::invalidate_image(&missing, window, cx);
             assert!(!cx.has_asset::<ImgResourceLoader>(&missing));
         });
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[gpui::test]
@@ -8933,13 +8927,8 @@ mod tests {
                     .unwrap();
             }
         }
-        let temp = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = temp.join(format!("herdr-many-images-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         let sources: Vec<_> = (0..24)
             .map(|id| {
                 let path = dir.join(format!("{id}.gif"));
@@ -8978,7 +8967,6 @@ mod tests {
             weak.iter().all(|image| image.upgrade().is_none()),
             "one close must release every animation and its source regardless of hash order"
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[gpui::test]
@@ -9128,13 +9116,8 @@ mod tests {
                 element
             }
         }
-        let temp = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let home = temp.join(format!("herdr-image-release-test-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
+        let scratch = crate::test_home();
+        let home = scratch.path();
         let gif = home.join("animated.gif");
         let png = home.join("still.png");
         let mut encoder = image::codecs::gif::GifEncoder::new(std::fs::File::create(&gif).unwrap());
@@ -9151,7 +9134,7 @@ mod tests {
         image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
             .save(&png)
             .unwrap();
-        let assets = herdr_shell::AppAssets::new(home.clone());
+        let assets = herdr_shell::AppAssets::new(home.to_owned());
         assert_eq!(
             assets.image_resource(&Resource::Path(gif.clone().into())),
             Resource::Path(gif.clone().into())
@@ -9250,17 +9233,12 @@ mod tests {
             weak.iter().all(|image| image.upgrade().is_none()),
             "closing the last window must prune in dependency order without another draw"
         );
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn directory_changes_include_nested_assets() {
-        let temp = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let home = temp.join(format!("herdr-image-directory-test-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let home = scratch.path().join("assets");
         std::fs::create_dir_all(home.join("mods/probe/nested")).unwrap();
         std::fs::write(home.join("mods/probe/nested/icon.svg"), "svg").unwrap();
         for ignored in ["node_modules/pkg", ".git"] {
@@ -9586,9 +9564,7 @@ mod tests {
     }
 
     fn in_own_process_with(name: &str, env: &[(&str, &str)]) {
-        let home =
-            crate::test_tmp().join(format!("herdr-window-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        let scratch = crate::test_home();
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -9596,12 +9572,11 @@ mod tests {
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env("HERDR_APP_HOME", &home)
+            .env("HERDR_APP_HOME", scratch.path())
             .env("HERDR_TEST_WINDOW", name)
             .envs(env.iter().copied())
             .output()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&home);
         let log = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),

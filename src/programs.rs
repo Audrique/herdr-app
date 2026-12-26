@@ -686,12 +686,8 @@ mod tests {
     #[test]
     fn the_check_runs_in_the_persons_shell_and_falls_back_to_sh_only_when_it_cannot() {
         use std::os::unix::fs::PermissionsExt;
-        let temp = if cfg!(target_os = "linux") {
-            crate::test_tmp()
-        } else {
-            std::env::temp_dir()
-        };
-        let dir = temp.join(format!("herdr-other-shell-check-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let dir = scratch.path();
         std::fs::create_dir_all(dir.join("rc")).unwrap();
         let script = |name: &str, body: &str| {
             let path = dir.join(name);
@@ -715,7 +711,6 @@ mod tests {
             installed_here(&posix, &commands),
             installed_here(&nu, &commands),
         );
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(posix.unwrap(), ["sh", "issue240-rc-agent"]);
         assert_eq!(nu.unwrap(), ["sh"]);
     }

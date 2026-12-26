@@ -785,15 +785,8 @@ mod tests {
             ffi::OsStrExt,
             fs::{PermissionsExt, symlink},
         };
-        let root = std::env::temp_dir().join(format!(
-            "herdr-guest-save-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let save = |path: &Path, text: &str, expected| {
             write_text_with(Command::new("sh"), path.to_str().unwrap(), text, expected)
         };
@@ -844,13 +837,12 @@ mod tests {
             assert!(save(&path, "bad", None).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\0日本語\n");
         }
-        assert!(!std::fs::read_dir(&root).unwrap().any(|p| {
+        assert!(!std::fs::read_dir(root).unwrap().any(|p| {
             p.unwrap()
                 .file_name()
                 .to_string_lossy()
                 .starts_with(".herdr-app-write")
         }));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1076,7 +1068,8 @@ mod tests {
     #[test]
     fn core_probe_preserves_spaces_quotes_and_globs() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("herdr-wsl-probe-{}", std::process::id()));
+        let scratch = crate::test_home();
+        let root = scratch.path();
         let home = root.join("home O'Brien [literal]");
         let bin = home.join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -1184,7 +1177,7 @@ mod tests {
         std::os::unix::fs::symlink(&core, &installed).unwrap();
         let out = Command::new("/bin/sh")
             .args(["-c", find_core_script(), "sh", "", "installed"])
-            .env("HC_INSTALL_DIR", &root)
+            .env("HC_INSTALL_DIR", root)
             .env("PATH", &bin)
             .output()
             .unwrap();
@@ -1193,7 +1186,6 @@ mod tests {
             String::from_utf8(out.stdout).unwrap().trim_end(),
             installed.to_str().unwrap()
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -51,15 +51,14 @@ mod tests {
 
     #[test]
     fn repairs_only_our_cli_link() {
-        let home = std::env::temp_dir().join(format!("herdr-cli-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).unwrap();
+        let scratch = crate::test_home();
+        let home = scratch.path();
         let exe = home.join("Applications/Herdr.app/Contents/MacOS/Herdr");
         let link = home.join(".local/bin/herdr-app");
-        ensure(&home, &exe).unwrap();
+        ensure(home, &exe).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), exe);
         // Running it again leaves the same link alone.
-        ensure(&home, &exe).unwrap();
+        ensure(home, &exe).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), exe);
 
         for old in [
@@ -70,7 +69,7 @@ mod tests {
         ] {
             std::fs::remove_file(&link).unwrap();
             symlink(old, &link).unwrap();
-            ensure(&home, &exe).unwrap();
+            ensure(home, &exe).unwrap();
             assert_eq!(std::fs::read_link(&link).unwrap(), exe);
         }
         let old = home.join("previous/Herdr.app/Contents/MacOS/Herdr");
@@ -78,7 +77,7 @@ mod tests {
         std::fs::write(&old, "previous executable").unwrap();
         std::fs::remove_file(&link).unwrap();
         symlink(&old, &link).unwrap();
-        ensure(&home, &exe).unwrap();
+        ensure(home, &exe).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), exe);
         assert_eq!(
             std::fs::read_to_string(&old).unwrap(),
@@ -87,12 +86,12 @@ mod tests {
 
         std::fs::remove_file(&link).unwrap();
         std::fs::write(&link, "personal CLI").unwrap();
-        ensure(&home, &exe).unwrap();
+        ensure(home, &exe).unwrap();
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "personal CLI");
         std::fs::remove_file(&link).unwrap();
         let foreign = home.join("other-app");
         symlink(&foreign, &link).unwrap();
-        ensure(&home, &exe).unwrap();
+        ensure(home, &exe).unwrap();
         assert_eq!(std::fs::read_link(&link).unwrap(), foreign);
         std::fs::remove_file(&link).unwrap();
 
@@ -103,9 +102,8 @@ mod tests {
             "/work/target/debug/herdr-app",
             "/Applications/Other.app/Contents/MacOS/Herdr",
         ] {
-            ensure(&home, Path::new(skipped)).unwrap();
+            ensure(home, Path::new(skipped)).unwrap();
             assert!(link.symlink_metadata().is_err(), "{skipped}");
         }
-        std::fs::remove_dir_all(home).unwrap();
     }
 }
