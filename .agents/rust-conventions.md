@@ -13,7 +13,7 @@ Consult the [component map](knowledge/architecture.md) before choosing a crate.
 - A [Core](../src/core/mod.rs) address identifies a terminal. A pane ID identifies
   its place on screen. Qualify remote identities only where they cross the
   machine boundary. Respect [shared label semantics](../docs/labels.md).
-- [Rendered callbacks](../crates/herdr-shell/src/quickjs/callbacks.rs)
+- [Rendered callbacks](../crates/herdr-shell/src/quickjs/execution/events.rs)
   expire with their snapshot. Subscriptions can outlive it. Drop mutable
   borrows before calling into JS or running a cleanup that can reenter Rust.
   Check [workspace patches](../Cargo.toml) when tracing a dependency.
@@ -24,8 +24,8 @@ Consult the [component map](knowledge/architecture.md) before choosing a crate.
 ## Test the contract
 
 Name the condition and observable outcome. Keep pure state regressions next to
-that state; test both sides of a boundary, e.g. a shared tab survives a round
-trip but another screen's focus doesn't follow it. Use [window tests](../src/window/)
+that state. Cover both sides of a boundary. A shared tab should survive a
+round trip without carrying another screen’s focus. Use [window tests](../src/window/)
 for GPUI interactions and [integration tests](../tests/) for binary or API contracts.
 For a bug, reproduce the failure before fixing it when possible. Use
 [smoke](skills/herdr-ui-check/SKILL.md) to verify integration after the focused test.

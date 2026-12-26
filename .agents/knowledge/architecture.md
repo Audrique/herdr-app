@@ -24,7 +24,11 @@ check the dependency directions below.
   the runtime that mounted the root. Keep the current script and its tasks
   until the replacement loads and initializes. A check only creates and
   retires a disposable view.
-- [Nested views](../../crates/herdr-shell/src/quickjs/nested.rs) and
+- [QuickJS startup](../../crates/herdr-shell/src/quickjs/bindings/mod.rs) installs
+  native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
+  and freezes built-ins. Test a new method through the
+  [render workflow](../../crates/herdr-shell/src/tests/render/) that uses it.
+- [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
 - The [mod bridge](../../src/mods/mod.rs) publishes snapshots, records reads and

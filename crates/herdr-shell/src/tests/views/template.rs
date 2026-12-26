@@ -1,10 +1,4 @@
-//! `template(build)`: a description recorded once and filled per call.
-//!
-//! The behaviour these pin is the contract of `engine/quickjs/template.rs` —
-//! that a template describes exactly what the same builder chain would
-//! describe, that filling it changes values and never structure, and that the
-//! four things a template cannot hold are refused where they were written
-//! rather than baked in.
+//! A template keeps the shape of the builder chain and replaces values per call.
 
 use gpui::TestAppContext;
 
