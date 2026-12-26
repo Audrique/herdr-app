@@ -9,6 +9,7 @@ mod render;
 pub(crate) mod services;
 mod standard_runtime;
 mod views;
+pub(crate) mod window;
 
 pub(crate) struct TempTree(tempfile::TempDir);
 

@@ -22,6 +22,8 @@
 //! cargo test -p gpui-shell --release tests::benchmark -- --nocapture
 //! ```
 
+use crate::tests::window::BlankWindow;
+
 use std::{ops::Deref, time::Instant};
 
 use crate::{RenderSnapshot, ScriptView, ShellRuntime, materialize::materialize};
@@ -651,7 +653,7 @@ fn runtime_with_source(
 
     let view_type = runtime.load_source("benchmark-view", source).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let object = context
         .update(|window, cx| runtime.instantiate(&view_type, window, cx))
@@ -806,18 +808,6 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
         serde_json::to_vec_pretty(&sample).expect("serialize sample"),
     )
     .expect("write sample");
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }
 
 // --- What one recorded call costs, and where the cost sits ------------------

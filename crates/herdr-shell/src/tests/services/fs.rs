@@ -5,13 +5,15 @@
 //! denial cases live next to the resolver in `capability.rs` and `host.rs`,
 //! where they need no window at all — a refusal never reaches the disk.
 
+use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
+
 use std::ops::Deref;
 
 use crate::{
     Capabilities, RenderSnapshot, ScriptView, ShellRuntime,
     view::spec::{CallbackId, SpecOp},
 };
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 
 /// A view that does its filesystem work in a task and records the outcome, so
 /// the assertion can be made on what the script saw rather than on what the host
@@ -91,7 +93,7 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     cx.update(|cx| runtime.set_global(cx));
     let view_type = runtime.load_source("probe.js", PROBE).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
@@ -99,7 +101,7 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
 
     // Nothing has happened yet: the calls returned promises and the work is on
     // a background thread. That is the property this whole change is about.
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let before = snapshot_text(&mut context, &view);
     assert!(
         before.contains("pending"),
@@ -107,7 +109,7 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     );
 
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let after = snapshot_text(&mut context, &view);
     assert!(
@@ -141,13 +143,13 @@ fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     );
     let view_type = runtime.load_source("big.js", &source).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let rendered = snapshot_text(&mut context, &view);
     assert!(
@@ -170,13 +172,13 @@ fn an_oversized_write_is_refused_before_reaching_disk(cx: &mut TestAppContext) {
         r#"await fs.writeFile("notes.txt", "x".repeat(8 * 1024 * 1024 + 1));"#,
     );
     let view_type = runtime.load_source("big-write.js", &source).expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let rendered = snapshot_text(&mut context, &view);
     assert!(
@@ -225,26 +227,14 @@ fn denial_probe(cx: &mut TestAppContext, capabilities: Capabilities, path: &str)
     cx.update(|cx| runtime.set_global(cx));
     let source = DENIAL_PROBE.replace("__PATH__", path);
     let view_type = runtime.load_source("fs-denial.js", &source).expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     snapshot_text(&mut context, &view)
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }
 
 /// The store answers from memory and reaches the disk on its own.
@@ -303,14 +293,14 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
     cx.update(|cx| runtime.set_global(cx));
     let view_type = runtime.load_source("store.js", STORE_PROBE).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
 
     // The cache answered during `init`, before anything reached the disk.
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let immediate = snapshot_text(&mut context, &view);
     assert!(
         immediate.contains("Notes|window,theme"),
@@ -318,7 +308,7 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
     );
 
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let settled = snapshot_text(&mut context, &view);
     assert!(
@@ -391,13 +381,13 @@ fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestApp
     let view_type = runtime
         .load_source("store-retry.js", STORE_RETRY_PROBE)
         .expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     context.run_until_parked();
     assert!(
         file.is_dir(),
@@ -408,7 +398,7 @@ fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestApp
     let callback = first_change_callback(&mut context, &view);
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let rendered = snapshot_text(&mut context, &view);
     assert!(
@@ -455,39 +445,21 @@ export default class CleanFlush extends View {
         .load_source("clean_flush.js", CLEAN_FLUSH_PROBE)
         .expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate");
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let settled = snapshot_text(&mut context, &view);
     assert!(
         settled.contains("flushed"),
         "localStorage.flush() on a clean store never resolved: {settled}"
     );
-}
-
-fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
-fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
 }
 
 fn first_change_callback(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> CallbackId {

@@ -12,13 +12,15 @@
 //! They run against whichever engine is enabled, because the invariant belongs
 //! to the runtime rather than to QuickJS.
 
+use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
+
 use std::ops::Deref;
 
 use crate::{
     RenderSnapshot, ScriptView, ShellRuntime,
     view::spec::{CallbackId, SpecOp},
 };
-use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 const TOGGLE: &str = r#"
 import { div, View } from "gpui-kit";
@@ -77,7 +79,7 @@ export default class NativePath extends View {
 fn path_builder_freezes_commands_in_the_render_snapshot(cx: &mut TestAppContext) {
     let (_runtime, mut context, view) = script_view(cx, PATH);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     // Not `unwrap()`: a missing snapshot means the render threw, and the
     // panic that reports the absence says nothing about the cause. This one
@@ -116,7 +118,7 @@ export default class TinyDash extends View {
 "##;
     let (_runtime, mut context, view) = script_view(cx, source);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let error = context.update(|_, cx| view.read(cx).build_error().map(str::to_owned));
     assert!(
@@ -194,7 +196,7 @@ export default class InputSubscription extends View {
 fn repeated_gpui_renders_do_not_re_enter_the_script(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         1,
@@ -202,7 +204,7 @@ fn repeated_gpui_renders_do_not_re_enter_the_script(cx: &mut TestAppContext) {
     );
 
     for _ in 0..64 {
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
 
     assert_eq!(
@@ -295,10 +297,10 @@ export default class Panel extends View {
 }
 "#;
     let (runtime, mut context, view) = script_view(cx, source);
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let callback = click_target(&mut context, &view);
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let before_frames = runtime.metrics().read();
     let mut native_frames = 0;
@@ -307,7 +309,7 @@ export default class Panel extends View {
             .executor()
             .advance_clock(std::time::Duration::from_millis(2));
         native_frames += context.update(|window, cx| window.simulate_next_frame(cx));
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
     assert!(
         native_frames > 1,
@@ -348,10 +350,10 @@ export default class Indicator extends View {
 }
 "#;
     let (runtime, mut context, view) = script_view(cx, source);
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let callback = click_target(&mut context, &view);
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let pending = context.update(|window, cx| window.simulate_next_frame(cx));
     assert_eq!(
@@ -365,10 +367,10 @@ export default class Indicator extends View {
 fn a_script_notify_causes_exactly_one_rebuild(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         1,
@@ -378,14 +380,14 @@ fn a_script_notify_causes_exactly_one_rebuild(cx: &mut TestAppContext) {
     let callback = click_target(&mut context, &view);
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         2,
         "the notify from the handler must rebuild the snapshot once"
     );
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         2,
@@ -401,12 +403,12 @@ fn notify_from_an_input_subscription_rebuilds_its_own_view(cx: &mut TestAppConte
     let view_type = runtime
         .load_source("input-subscription.js", INPUT_SUBSCRIPTION)
         .expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate under the final ScriptView owner");
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let input = runtime
         .entities()
@@ -425,7 +427,7 @@ fn notify_from_an_input_subscription_rebuilds_its_own_view(cx: &mut TestAppConte
         context.update(|_, cx| view.read(cx).is_dirty()),
         "the subscription's cx.notify() did not invalidate its owner"
     );
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert!(
         snapshot_text(&mut context, &view).contains("submits: 1"),
@@ -438,7 +440,7 @@ fn notify_from_an_input_subscription_rebuilds_its_own_view(cx: &mut TestAppConte
 fn notifying_three_times_rebuilds_once(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let callback = click_target(&mut context, &view);
 
     // Three separate events before the next frame. GPUI already coalesces the
@@ -448,7 +450,7 @@ fn notifying_three_times_rebuilds_once(cx: &mut TestAppContext) {
         context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     }
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert_eq!(
         runtime.metrics().read().script_renders(),
@@ -465,13 +467,13 @@ fn notifying_three_times_rebuilds_once(cx: &mut TestAppContext) {
 fn a_bare_notify_repaints_without_running_the_script(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
     // What a host does when something changed that the script cannot see — a
     // hover, an animation, a parent laying out again.
     view.update(&mut context, |_, cx| cx.notify());
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         1,
@@ -480,7 +482,7 @@ fn a_bare_notify_repaints_without_running_the_script(cx: &mut TestAppContext) {
 
     // What a host does when it changed state the script reads.
     view.update(&mut context, |view, cx| view.refresh(cx));
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(
         runtime.metrics().read().script_renders(),
         2,
@@ -492,17 +494,17 @@ fn a_bare_notify_repaints_without_running_the_script(cx: &mut TestAppContext) {
 fn a_handler_survives_the_frames_that_follow_its_render(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let callback = click_target(&mut context, &view);
 
     // The frame the handler was registered in is long gone. Its snapshot is
     // not, and that is what has to keep the handler callable.
     for _ in 0..32 {
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
 
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert!(
         snapshot_text(&mut context, &view).contains("count: 1"),
@@ -515,13 +517,13 @@ fn a_cloned_snapshot_retires_its_callback_generation_only_after_the_last_clone(
     cx: &mut TestAppContext,
 ) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let callback = click_target(&mut context, &view);
     let retained = context.update(|_, cx| view.read(cx).snapshot().unwrap().clone());
 
     for _ in 0..2 {
         view.update(&mut context, |view, cx| view.refresh(cx));
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
     assert!(runtime.live_callback_ids().contains(&callback));
     drop(retained);
@@ -532,14 +534,14 @@ fn a_cloned_snapshot_retires_its_callback_generation_only_after_the_last_clone(
 fn a_failed_render_still_draws_the_interface_under_it(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, FLAKY);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     set_flag(&mut context, &view, &runtime);
     view.update(&mut context, |view, _| view.invalidate());
 
     // The banner composes over a materialized snapshot rather than replacing
     // it, and both have to survive a real layout and paint pass together.
-    render_once(&mut context, &view);
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert!(
         snapshot_text(&mut context, &view).contains("good"),
@@ -551,12 +553,12 @@ fn a_failed_render_still_draws_the_interface_under_it(cx: &mut TestAppContext) {
 fn a_failed_render_keeps_the_previous_snapshot(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, FLAKY);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert!(snapshot_text(&mut context, &view).contains("good"));
 
     set_flag(&mut context, &view, &runtime);
     view.update(&mut context, |view, _| view.invalidate());
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert!(
         snapshot_text(&mut context, &view).contains("good"),
@@ -568,14 +570,14 @@ fn a_failed_render_keeps_the_previous_snapshot(cx: &mut TestAppContext) {
 fn a_failed_render_is_not_retried_every_frame(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, FLAKY);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     set_flag(&mut context, &view, &runtime);
     view.update(&mut context, |view, _| view.invalidate());
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     let after_failure = runtime.metrics().read().script_renders();
     for _ in 0..16 {
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
 
     assert_eq!(
@@ -589,18 +591,18 @@ fn a_failed_render_is_not_retried_every_frame(cx: &mut TestAppContext) {
 fn a_failed_first_render_is_not_retried_every_frame(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, ALWAYS_FAILS);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let after_failure = runtime.metrics().read().script_renders();
     assert_eq!(after_failure, 1);
     for _ in 0..16 {
-        render_once(&mut context, &view);
+        draw_view(&mut context, &view);
     }
 
     assert_eq!(runtime.metrics().read().script_renders(), after_failure);
     assert!(!view.read_with(&context, |view, _| view.is_dirty()));
 
     view.update(&mut context, |view, _| view.invalidate());
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), after_failure + 1);
 }
 
@@ -608,9 +610,9 @@ fn a_failed_first_render_is_not_retried_every_frame(cx: &mut TestAppContext) {
 fn a_failed_render_continuation_keeps_its_original_view(cx: &mut TestAppContext) {
     let (runtime, mut context, failed) = script_view(cx, ASYNC_FAILURE);
     let other = another_view(&mut context, &runtime, TOGGLE);
-    render_once(&mut context, &other);
+    draw_view(&mut context, &other);
 
-    render_once(&mut context, &failed);
+    draw_view(&mut context, &failed);
     context.run_until_parked();
 
     assert!(failed.read_with(&context, |view, _| view.is_dirty()));
@@ -625,18 +627,18 @@ fn one_view_rendering_does_not_invalidate_another(cx: &mut TestAppContext) {
     let (runtime, mut context, first) = script_view(cx, TOGGLE);
     let second = another_view(&mut context, &runtime, TOGGLE);
 
-    render_once(&mut context, &first);
-    render_once(&mut context, &second);
+    draw_view(&mut context, &first);
+    draw_view(&mut context, &second);
     let callback = click_target(&mut context, &first);
 
     // Rebuilding the second view must not retire the first view's handlers:
     // both share one runtime, and a global render generation would have made
     // the second view's render invalidate the first view's buttons.
     second.update(&mut context, |view, _| view.invalidate());
-    render_once(&mut context, &second);
+    draw_view(&mut context, &second);
 
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
-    render_once(&mut context, &first);
+    draw_view(&mut context, &first);
 
     assert!(
         snapshot_text(&mut context, &first).contains("count: 1"),
@@ -648,7 +650,7 @@ fn one_view_rendering_does_not_invalidate_another(cx: &mut TestAppContext) {
 fn a_palette_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
     // Tokens resolve to concrete colors while the script builds, so they are
@@ -657,7 +659,7 @@ fn a_palette_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
     context.update(|_, cx| {
         gpui_base::Theme::global_mut(cx).tokens.colors.background = gpui::black();
     });
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert_eq!(
         runtime.metrics().read().script_renders(),
@@ -670,32 +672,18 @@ fn a_palette_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
 fn an_appearance_only_change_rebuilds_the_snapshot(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, TOGGLE);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     assert_eq!(runtime.metrics().read().script_renders(), 1);
 
     context.update(|_, cx| {
         gpui_base::Theme::global_mut(cx).appearance = gpui_base::ThemeAppearance::Dark;
     });
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
 
     assert_eq!(
         runtime.metrics().read().script_renders(),
         2,
         "appearance is part of cx.theme(), so changing it must invalidate script views"
-    );
-}
-
-/// One GPUI frame containing this view.
-///
-/// A real layout and paint pass rather than a direct call to `Render::render`:
-/// the failure surface uses window-keyed state, and an element that only works
-/// outside a paint would not be much of a test.
-fn render_once(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
     );
 }
 
@@ -717,17 +705,6 @@ fn first_change_callback(snapshot: &RenderSnapshot) -> Option<CallbackId> {
             SpecOp::Callback("on_change", id) => Some(*id),
             _ => None,
         })
-}
-
-/// Reads the published description without entering the VM — which is also what
-/// makes this safe to call between assertions about the render count.
-fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
 }
 
 /// Flips `FLAKY`'s `fail` field by rendering a replacement instance.
@@ -777,7 +754,7 @@ fn script_view(
 
     let view_type = runtime.load_source(ENTRY, source).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context.update(|window, cx| {
         let object = runtime
@@ -787,16 +764,4 @@ fn script_view(
     });
 
     (runtime, context, view)
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }

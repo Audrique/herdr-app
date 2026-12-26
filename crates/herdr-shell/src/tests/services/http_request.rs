@@ -6,7 +6,8 @@ use std::{
 
 use gpui::TestAppContext;
 
-use super::network_fixture::{draw, probe, read_headers, snapshot};
+use super::network_fixture::{probe, read_headers};
+use crate::tests::window::{draw_view, snapshot_text};
 
 const POST_PROBE: &str = r#"
 import { div, View } from "gpui-kit";
@@ -137,8 +138,8 @@ fn fetch_posts_string_bodies_with_custom_headers(cx: &mut TestAppContext) {
     let source = POST_PROBE.replace("__URL__", &format!("http://{address}/token"));
     let (_runtime, view, mut context) = probe(cx, &source);
     context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    draw_view(&mut context, &view);
+    let rendered = snapshot_text(&mut context, &view);
     assert!(rendered.contains("200|true|ok"), "{rendered}");
     server.join().expect("HTTP server");
 }
@@ -168,8 +169,8 @@ fn fetch_sends_any_http_method(cx: &mut TestAppContext) {
     let source = PUT_PROBE.replace("__URL__", &format!("http://{address}/groups"));
     let (_runtime, view, mut context) = probe(cx, &source);
     context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    draw_view(&mut context, &view);
+    let rendered = snapshot_text(&mut context, &view);
     assert!(rendered.contains("200|ok"), "{rendered}");
     server.join().expect("HTTP server");
 }
@@ -181,8 +182,8 @@ fn fetch_refuses_a_method_that_is_not_one(cx: &mut TestAppContext) {
     let source = BAD_METHOD_PROBE.replace("__URL__", "http://127.0.0.1:9/groups");
     let (_runtime, view, mut context) = probe(cx, &source);
     context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    draw_view(&mut context, &view);
+    let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("rejected:") && rendered.contains("is not an HTTP method"),
         "{rendered}"
@@ -206,8 +207,8 @@ fn fetch_json_returns_a_promise(cx: &mut TestAppContext) {
     let source = JSON_PROBE.replace("__URL__", &format!("http://{address}/json"));
     let (_runtime, view, mut context) = probe(cx, &source);
     context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    draw_view(&mut context, &view);
+    let rendered = snapshot_text(&mut context, &view);
     assert!(rendered.contains("true|42"), "{rendered}");
     server.join().expect("HTTP server");
 }

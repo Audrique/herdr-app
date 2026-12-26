@@ -1,6 +1,8 @@
+use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
+
 use std::{io::Read as _, net::TcpStream, ops::Deref, rc::Rc, time::Duration};
 
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use crate::{Capabilities, ScriptView, ShellRuntime};
 
@@ -18,8 +20,8 @@ pub(super) fn probe(cx: &mut TestAppContext, source: &str) -> Probe {
 pub(super) fn denied(cx: &mut TestAppContext, source: &str) -> String {
     let (_runtime, view, mut context) = mount(cx, source, Capabilities::new(), |_| {});
     context.run_until_parked();
-    draw(&mut context, &view);
-    snapshot(&mut context, &view)
+    draw_view(&mut context, &view);
+    snapshot_text(&mut context, &view)
 }
 
 pub(crate) fn mount(
@@ -35,7 +37,7 @@ pub(crate) fn mount(
     cx.update(|cx| runtime.set_global(cx));
     setup(&runtime);
     let view_type = runtime.load_source("network.js", source).expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
@@ -57,35 +59,5 @@ pub(super) fn read_headers(stream: &mut TcpStream) -> (Vec<u8>, usize) {
         if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
             return (request, end + 4);
         }
-    }
-}
-
-pub(crate) fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
-pub(crate) fn snapshot(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
-}
-
-pub(super) struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
     }
 }

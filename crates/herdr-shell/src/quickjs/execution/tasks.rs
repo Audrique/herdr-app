@@ -1828,7 +1828,7 @@ mod tests {
                 Object::new(ctx.clone()).expect("object"),
             ))
         });
-        let window = cx.add_window(|_, _| Empty);
+        let window = cx.add_window(|_, _| crate::tests::window::BlankWindow);
         let mut context = VisualTestContext::from_window(*window.deref(), cx);
         let view = context.update(|_, cx| cx.new(|_| ScriptView::new(runtime.clone(), object)));
         let weak_view = view.downgrade();
@@ -1887,20 +1887,6 @@ mod tests {
         // `Persistent`, test teardown order is not ours to choose, and a
         // `Persistent` released after its runtime aborts the process.
         std::mem::forget(runtime);
-    }
-}
-
-#[cfg(test)]
-struct Empty;
-
-#[cfg(test)]
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
     }
 }
 

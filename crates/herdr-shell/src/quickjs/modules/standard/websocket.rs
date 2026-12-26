@@ -536,7 +536,8 @@ impl<'js> IntoJs<'js> for Socket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::services::network_fixture::{draw, mount, snapshot};
+    use crate::tests::services::network_fixture::mount;
+    use crate::tests::window::{draw_view, snapshot_text};
     use gpui::TestAppContext;
 
     #[gpui::test]
@@ -599,8 +600,8 @@ export default class Probe extends View {
         }
         context.executor().advance_clock(Duration::from_millis(10));
         context.run_until_parked();
-        draw(&mut context, &view);
-        let rendered = snapshot(&mut context, &view);
+        draw_view(&mut context, &view);
+        let rendered = snapshot_text(&mut context, &view);
         assert!(
             rendered.contains("overflow rejected and tasks reaped"),
             "{rendered}"

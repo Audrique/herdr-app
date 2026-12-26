@@ -20,13 +20,15 @@
 //! synthetic panel, not a property of the runtime, and pinning it would make an
 //! unrelated change to the panel look like a regression.
 
+use crate::tests::window::{BlankWindow, draw_view};
+
 use std::ops::Deref;
 
 use crate::{
     ScriptView, ShellRuntime,
     view::spec::{Component, SpecOp},
 };
-use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 const ENTRY: &str = "structure.js";
 
@@ -193,7 +195,7 @@ export default class Watchlist extends View {
 fn a_value_only_change_repeats_the_structure(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, VALUES_ONLY);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     let first = runtime.metrics().read();
     assert_eq!(
         (first.structure_repeats(), first.structure_changes()),
@@ -222,7 +224,7 @@ fn a_value_only_change_repeats_the_structure(cx: &mut TestAppContext) {
 fn a_fresh_handler_is_not_a_change_of_structure(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, VALUES_ONLY_WITH_HANDLERS);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     invalidate(&mut context, &view);
 
     let reading = runtime.metrics().read();
@@ -238,7 +240,7 @@ fn a_fresh_handler_is_not_a_change_of_structure(cx: &mut TestAppContext) {
 fn taking_the_other_branch_changes_the_structure(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, ALTERNATING_BRANCH);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     invalidate(&mut context, &view);
     invalidate(&mut context, &view);
 
@@ -255,7 +257,7 @@ fn taking_the_other_branch_changes_the_structure(cx: &mut TestAppContext) {
 fn a_row_appearing_changes_the_structure(cx: &mut TestAppContext) {
     let (runtime, mut context, view) = script_view(cx, GROWING_LIST);
 
-    render_once(&mut context, &view);
+    draw_view(&mut context, &view);
     invalidate(&mut context, &view);
 
     let reading = runtime.metrics().read();
@@ -391,18 +393,6 @@ fn census(snapshot: &crate::RenderSnapshot) -> Census {
     }
 }
 
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
-}
-
 pub(super) fn script_view(
     cx: &mut TestAppContext,
     source: &str,
@@ -431,7 +421,7 @@ pub(super) fn script_object(
 
     let view_type = runtime.load_source(ENTRY, source).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let object = context.update(|window, cx| {
         runtime
@@ -442,20 +432,11 @@ pub(super) fn script_object(
     (runtime, context, object)
 }
 
-pub(super) fn render_once(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
 /// Marks the view dirty the way `cx.notify()` does, then draws — which is the
 /// only thing that runs the script again.
 pub(super) fn invalidate(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
     context.update(|_, cx| view.update(cx, |view, _| view.invalidate()));
-    render_once(context, view);
+    draw_view(context, view);
 }
 
 /// What the boundary is worth, in the units the rest of this file uses.
