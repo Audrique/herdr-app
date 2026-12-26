@@ -1,3 +1,4 @@
+import { discoverCheckout, urlFor } from "./checkout.js";
 import type { Context, AsyncContext, Color } from "gpui-kit";
 import type { Theme, LayoutNode, Shared } from "../../frontend.js";
 import type { Detail, FileChange, Comment, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
@@ -123,14 +124,12 @@ import { Utility } from "./utility.js";
 import { fieldOutline } from "./field-outline.js";
 import {
   checkStatus,
-  discoverCheckout,
   github,
   lineThreads,
   linkNumber,
   matches,
   mergeStatus,
   patchRows,
-  urlFor,
 } from "./github.js";
 import {
   Review,

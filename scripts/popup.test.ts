@@ -1,3 +1,4 @@
+import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import dialogDefaults from "../src/keys/dialog.json";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
@@ -114,6 +115,7 @@ function popup(
       },
     );
   const host = {
+    formatShortcut,
     keyName,
     keyLabel,
     View: class {},

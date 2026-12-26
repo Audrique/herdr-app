@@ -430,24 +430,7 @@ test("Browser TYPE suspends navigation without arming terminal input; blur resto
   expect(actions(hidden)).toEqual([]);
 });
 
-// build.rs installs both helpers next to the bar's pure UI module.
-const barSource = join(defaults, "addons/nix-whistle-ui/ui.ts");
-Bun.plugin({
-  name: "whistle-bar-imports",
-  setup(build) {
-    build.onResolve({ filter: /^\.\/(utilities|visual-lines)\.js$/ }, ({ importer, path }) => {
-      if (importer === barSource) {
-        return {
-          path: join(
-            defaults,
-            path === "./utilities.js" ? "addons/nix-whistle/utilities.ts" : "shared/visual-lines.ts",
-          ),
-        };
-      }
-    });
-  },
-});
-const { ui } = await import(barSource);
+const { ui } = await import("../defaults/addons/nix-whistle-ui/ui.ts");
 
 function barLabel(field: string, context = {}, model = {}, prView = {}) {
   const w = {

@@ -6,7 +6,9 @@ import { ListCache, POLL_INTERVAL, ReviewCache } from "../defaults/mods/prs/cach
 import { cardSizes, cardStep } from "../defaults/mods/prs/card-list.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
 import * as browser from "../defaults/mods/prs/file-browser.ts";
-import * as github from "../defaults/mods/prs/github.ts";
+import * as api from "../defaults/mods/prs/github.ts";
+import * as checkout from "../defaults/mods/prs/checkout.ts";
+const github = { ...checkout, ...api };
 import * as review from "../defaults/mods/prs/review.ts";
 
 const repo = "Owner/Repo";

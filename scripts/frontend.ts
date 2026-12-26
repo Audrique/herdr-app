@@ -8,14 +8,24 @@ import ts from "typescript";
 const root = resolve(import.meta.dir, "..");
 
 function project(configPath: string) {
-  const config = ts.readConfigFile(resolve(root, configPath), ts.sys.readFile);
-  if (config.error) {
-    throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
+  const config = ts.getParsedCommandLineOfConfigFile(
+    resolve(root, configPath),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic(error) {
+        throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
+      },
+    },
+  );
+  if (!config || config.errors.length) {
+    throw new Error(`Invalid frontend project ${configPath}`);
   }
-  return ts.parseJsonConfigFileContent(config.config, ts.sys, root);
+  return config;
 }
-const views = project("tsconfig.json");
-const helpers = project("tsconfig.browser.json");
+
+export const projects = ["tsconfig.views.json", "tsconfig.browser.json"];
+const [views, helpers] = projects.map(project);
 // Many fixtures mount the same view with different hosts. Reuse emitted
 // source, never the evaluated module or a host's mutable state.
 const compiled = new Map<string, { source: string; code: string }>();

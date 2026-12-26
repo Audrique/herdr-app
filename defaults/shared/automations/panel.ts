@@ -59,7 +59,7 @@ import * as host from "herdr";
 import { Utility } from "./utility.js";
 import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
 import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
-import { discoverCheckout } from "./github.js";
+import { discoverCheckout } from "./checkout.js";
 import { listBriefs, readBrief } from "./archive.js";
 import { briefRows, summaryLine } from "./brief-view.js";
 

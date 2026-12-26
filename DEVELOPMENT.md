@@ -29,7 +29,9 @@ needs network access for Nix, Git submodules, Bun, Cargo and Zig dependencies.
 Allow space and time for two Rust builds: `scripts/test-base` has a separate
 locked workspace and target directory. Linux graphics tests need a Vulkan
 driver (Mesa lavapipe works without a GPU). The shell targets x86-64 and
-Arm64 Linux; the native macOS and Windows jobs remain separate.
+Arm64 Linux. The native macOS and Windows jobs remain separate.
+For restricted or no-exec temporary directories, set `HERDR_TEST_TMPDIR` to an
+existing writable, executable directory for the Linux shell and Git fixtures.
 
 On NixOS the dev shell sets Cargo's native runner to use bubblewrap (requires
 user namespaces). The shell fixtures clear PATH and expect `/bin/bash`,
@@ -64,9 +66,13 @@ stays under build output directories. Do not edit or commit it.
 
 - Name the view `main.ts` and a link handler `link.ts`. Keep runtime imports
   local and use the emitted extension, for example `import { DialogKeys } from "./dialog-keys.js"`.
-  [build.rs](build.rs) copies shared helpers into the installed mod directory.
-  When adding a shared import, check both its destination there and the
-  `rootDirs` lookup in [tsconfig.json](tsconfig.json).
+  Put reusable helpers in [shared](defaults/shared/) and add a new source
+  directory to `rootDirs` in [the view project](tsconfig.views.json).
+  [The bundle planner](scripts/bundle.ts) walks emitted imports and writes
+  `bundle.json` beside the output. [build.rs](build.rs) embeds each dependency
+  inside its consuming mod. A helper owned by another mod must be explicitly
+  exported in `sharedModules`. Run `bun test scripts/frontend.test.ts` to catch
+  missing imports, name collisions and runtime boundary mistakes.
 - Use `import type` for shared interfaces in [defaults/types](defaults/types/)
   and [the frontend types](defaults/frontend.ts). The strict QuickJS project
   uses the shipped [Herdr](defaults/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)

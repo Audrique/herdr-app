@@ -4,7 +4,7 @@ import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack, PullRo
 
 type Confirmed = Detail & { stack: GitHubStack };
 
-import { urlFor } from "./github.js";
+import { urlFor } from "./checkout.js";
 
 // A Desktop session is the machine-qualified space, not a tab, cwd, or
 // saved project. A helper belongs to the nearest placed ancestor only.

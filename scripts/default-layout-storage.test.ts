@@ -1,3 +1,4 @@
+import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { stackActive } from "../defaults/addons/nix-whistle/utilities.ts";
@@ -71,11 +72,13 @@ async function harness() {
   };
 }
 
-test("the sidebar formats shortcut chords and secondary modifiers like the key guide", async () => {
-  const formatShortcut = await load("sheet-side", "menus.ts", "formatShortcut");
+test("menus and help share platform labels, modifier priority and fallback for unknown strokes", () => {
   const chord = "secondary-shift-PageDown ctrl--";
   expect(formatShortcut(chord, false)).toBe("Ctrl ⇧ Page Down, Ctrl -");
   expect(formatShortcut(chord, true)).toBe("⇧⌘Page Down, ⌃-");
+  expect(formatShortcut("ctrl-Shift ctrl-X cmd-escape", false)).toBe("Ctrl ⇧, Ctrl ⇧ X, Super Esc");
+  expect(formatShortcut("foo-bar alt-pageup", true)).toBe("foo-bar, ⌥Page Up");
+  expect(formatShortcut(undefined, true)).toBe("");
 });
 
 test("the first space uses layout clicks over a previously saved panel", async () => {

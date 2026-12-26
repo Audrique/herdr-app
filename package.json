@@ -1,5 +1,6 @@
 {
   "name": "herdr-app-scripts",
+  "type": "module",
   "private": true,
   "scripts": {
     "typecheck": "bun scripts/build-frontend.ts --noEmit",
@@ -7,7 +8,11 @@
     "test:scripts": "bun tests/whistle-actions.ts && bun test scripts/frontend.test.ts scripts/projects.test.ts scripts/sidebar-folds.test.ts scripts/project-dialog.test.ts scripts/agent-guidance.test.ts scripts/api-lock.test.ts scripts/browser.test.ts scripts/utility-contract.test.ts scripts/prs.test.ts scripts/pr-review.test.ts scripts/pr-delivery.test.ts scripts/automations.test.ts scripts/artifacts.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/popup.test.ts scripts/history.test.ts scripts/agents.test.ts scripts/spaces.test.ts scripts/mod-storage.test.ts scripts/default-layout-storage.test.ts scripts/worktree.test.ts scripts/settings.test.ts scripts/tabs.test.ts"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "0.4.0",
+    "@types/bun": "1.4.4",
     "@types/node": "22.20.8",
+    "oxlint": "1.99.0",
+    "tsrs": "7.1.0",
     "typescript": "5.9.3"
   }
 }

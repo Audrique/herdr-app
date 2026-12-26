@@ -1,11 +1,19 @@
-// Keep the Node helpers separate. Node globals and modules are unavailable in
-// the QuickJS views. Both compilations accept the same --noEmit or --outDir.
-for (const project of ["tsconfig.json", "tsconfig.browser.json"]) {
-  const result = Bun.spawnSync(
-    [process.execPath, "node_modules/typescript/bin/tsc", "--project", project, ...Bun.argv.slice(2)],
-    { stdio: ["inherit", "inherit", "inherit"] },
-  );
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { bundle } from "./bundle";
+import { projects } from "./frontend";
+
+const args = Bun.argv.slice(2);
+for (const project of projects) {
+  const result = Bun.spawnSync([process.execPath, "node_modules/typescript/bin/tsc", "--project", project, ...args], {
+    stdio: ["inherit", "inherit", "inherit"],
+  });
   if (!result.success) {
     process.exit(result.exitCode || 1);
   }
+}
+if (!args.includes("--noEmit")) {
+  const index = args.indexOf("--outDir");
+  const outDir = index < 0 ? "target/frontend" : args[index + 1];
+  writeFileSync(resolve(outDir, "bundle.json"), JSON.stringify(bundle(outDir), null, 2));
 }

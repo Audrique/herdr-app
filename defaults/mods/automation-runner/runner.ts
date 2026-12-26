@@ -13,7 +13,7 @@ interface PullEvent {
 type Watch = Rule & { trigger: Branch };
 
 import { RuleChanged, command, localRun, schedule, token } from "./rules.js";
-import { discoverCheckout, urlFor } from "./github.js";
+import { discoverCheckout, urlFor } from "./checkout.js";
 import { prepareBrief } from "./archive.js";
 
 function result<T>(response: ExecResult): T {

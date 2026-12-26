@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { frontend } from "./frontend";
-import * as github from "../defaults/mods/prs/github.ts";
+import { discoverCheckout, urlFor } from "../defaults/mods/prs/checkout.ts";
 import { prepareBrief, listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
 import * as rules from "../defaults/shared/automations/rules.ts";
 
@@ -14,7 +14,7 @@ function load(file: string, bindings: object, names: string) {
 }
 const { Runner, ready } = load(
   "mods/automation-runner/runner.ts",
-  { ...rules, ...github, prepareBrief },
+  { ...rules, discoverCheckout, urlFor, prepareBrief },
   "Runner, ready",
 );
 const { Rules, schedule, validate, command } = rules;
@@ -503,7 +503,7 @@ function pull(number: number) {
     created_at: new Date(due).toISOString(),
     title: "never use PR prose",
     body: "never use PR prose",
-    html_url: github.urlFor(pr.repo, number),
+    html_url: urlFor(pr.repo, number),
     head: { ref: pr.branch, repo: { full_name: pr.repo } },
   };
 }
@@ -517,7 +517,7 @@ test("only new matching open PRs with a canonical URL trigger, once each, in num
     { ...pull(3), head: { ...pull(3).head, ref: "other" } },
     { ...pull(4), head: { ...pull(4).head, repo: { full_name: "fork/Repo" } } },
     { ...pull(5), html_url: "https://github.com.evil/Example/Repo/pull/5" },
-    { ...pull(6), html_url: github.urlFor(pr.repo, 7) },
+    { ...pull(6), html_url: urlFor(pr.repo, 7) },
     pull(43),
     pull(42),
   ];
@@ -549,7 +549,7 @@ test("only new matching open PRs with a canonical URL trigger, once each, in num
 test("an absent, remote or paused session never polls, and a terminal label alone cannot launch", async () => {
   const { store, runner, data } = fixture();
   const rule = await store.save(null, watch, before);
-  data.live = [{ state: "live", labels: { "herdr.pr.42": github.urlFor(pr.repo, 42) } }];
+  data.live = [{ state: "live", labels: { "herdr.pr.42": urlFor(pr.repo, 42) } }];
   data.session = "elsewhere";
   await runner.tick(rule, due);
   data.session = pr.space;
@@ -753,7 +753,7 @@ const { ListSelection, listIndex } = load("shared/dialog-keys.ts", {}, "ListSele
 function panel(host: object) {
   const { Panel } = load(
     "shared/automations/panel.ts",
-    { View: class {}, ListSelection, listIndex, host, listBriefs, readBrief, ...github, ...rules },
+    { View: class {}, ListSelection, listIndex, host, listBriefs, readBrief, discoverCheckout, urlFor, ...rules },
     "Panel",
   );
   const view = new Panel();

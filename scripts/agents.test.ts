@@ -1,3 +1,4 @@
+import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 
@@ -183,6 +184,7 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
   for (const agents of [[], cached]) {
     const writes: Array<unknown> = [];
     const globals = {
+      formatShortcut,
       View: class {},
       spaces: () => [],
       DialogKeys: class {

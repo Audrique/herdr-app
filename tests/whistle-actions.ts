@@ -1,3 +1,4 @@
+import "../scripts/installed-helpers.ts";
 // Exercise the bundled state machine without a window or Core.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

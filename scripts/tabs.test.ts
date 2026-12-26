@@ -1,3 +1,4 @@
+import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
@@ -184,6 +185,7 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
   const launches: Array<{ name?: string; space: string; argv: Array<string> }> = [];
   const globals = {
     ...values,
+    formatShortcut,
     v_flex: element,
     keys: () => [],
     dialogOutline: (el: Element) => el,

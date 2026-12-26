@@ -15,8 +15,10 @@ On startup:
   Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
   without preserving edits.
 - [Managed add-ons](../defaults/ADDONS.md) have a separate `installed-addons.json`.
-  Never replace an edited or untracked copy. [build.rs](../build.rs) embeds shared
-  helpers inside each mod because imports cannot cross mod directories.
+  Never replace an edited or untracked copy. QuickJS loads imports from a single
+  mod directory. The [bundle planner](../scripts/bundle.ts) follows emitted
+  imports and [build.rs](../build.rs) embeds their helpers in each consumer.
+  Keep shared helper filenames unique and test the [installed paths](../scripts/frontend.test.ts).
 - Herdr installs a missing `keys.json` from [Linux defaults](../defaults/keys.json),
   [Windows defaults](../src/keys/shipped/v0.1.20-keys.json) or
   [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte

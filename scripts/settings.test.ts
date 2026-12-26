@@ -200,33 +200,6 @@ mock.module("herdr", () => ({
     disk.raw = text;
   },
 }));
-// build.rs supplies these local imports only in the installed app.
-Bun.plugin({
-  name: "settings-build-aliases",
-  setup(build) {
-    const defaults = (file: string) => Bun.fileURLToPath(new URL(`../defaults/${file}`, import.meta.url));
-    build.onResolve({ filter: /^\.\.?\/dialog-keys\.js$/ }, ({ importer }) => {
-      if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
-        return { path: defaults("shared/dialog-keys.ts") };
-      }
-    });
-    build.onResolve({ filter: /^\.\/surfaces\.js$/ }, ({ importer }) => {
-      if (importer.startsWith(defaults("frame/settings/")) || importer.startsWith(defaults("mods/machine-add/"))) {
-        return { path: defaults("shared/surfaces.ts") };
-      }
-    });
-    build.onResolve({ filter: /^\.\/keynames\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.ts")) {
-        return { path: defaults("addons/nix-whistle/keynames.ts") };
-      }
-    });
-    build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.ts")) {
-        return { path: defaults("addons/nix-whistle-ui/bar.ts") };
-      }
-    });
-  },
-});
 const { DialogKeys } = await import("../defaults/shared/dialog-keys.ts");
 const { default: SettingsView } = await import("../defaults/frame/settings/main.ts");
 class Settings extends SettingsView {
