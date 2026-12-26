@@ -1,58 +1,8 @@
-//! Turns element descriptions into real GPUI elements.
-//!
-//! This runs entirely in Rust: it never calls back into the script, which is what
-//! makes it possible to benchmark and snapshot-test the render path
-//! independently of the VM — and, more importantly, what lets GPUI repaint a
-//! script view as often as it likes without entering one.
-//!
-//! Reading a snapshot leaves it intact, so the same description is replayed by
-//! every frame until script state replaces it. The runtime is still needed here,
-//! but only to dispatch events: no path through this module calls into the
-//! script while an element is being built.
-//!
-//! # The one exception: the lazy lists
-//!
-//! A lazy list is the single kind of component whose description is not the
-//! whole of what it draws. Its rows are produced by a script callback that
-//! GPUI runs from *inside* layout and prepaint — twice per frame, once to
-//! measure and once to place — so a frame that contains one does enter the VM,
-//! no matter what changed.
-//!
-//! That is not a leak in the design; it is the trade the design was for. The
-//! alternative is describing every row up front, which is exactly the cost
-//! virtualization exists to avoid: ten thousand rows described so that twenty
-//! can be seen. What the exception buys is that the VM is entered for the
-//! *visible window* rather than for the collection, so the script cost of a
-//! ten-thousand-row list is the script cost of a twenty-row one.
-//!
-//! How often it is entered depends on which list, because that is set by the
-//! GPUI API each one wraps. [`Component::VirtualList`] and `uniform_list` take
-//! a renderer over a range, so one frame is one call however many rows are on
-//! screen. `list` — the one that measures each item rather than placing them
-//! all by one — takes a renderer over a single index, so one frame is *one
-//! call per visible row*, plus the rows in its overdraw band. Both are bounded
-//! by the viewport rather than by the collection, which is the property that
-//! matters; but a `list` of twenty visible rows costs twenty crossings where a
-//! virtual list costs one, and that is the price of not stating heights.
-//!
-//! Three things confine it, and they are worth naming because each is what
-//! stops the exception from spreading:
-//!
-//! * **It is scoped.** Item rendering runs under [`ScopePhase::Layout`], which
-//!   forbids `cx.notify()` (a re-render requested from inside layout is a loop),
-//!   forbids creating retained state, and runs on the render-time budget.
-//! * **It registers nothing.** Callbacks cannot be registered from an item
-//!   renderer — see [`components::virtual_list`] for why, and for what a script
-//!   uses instead.
-//! * **It owns no arena.** Each batch describes itself into a temporary
-//!   [`SpecArena`] that is materialized through [`materialize_subtree`] and
-//!   dropped before the call returns, so nothing a row described outlives the
-//!   frame that drew it.
-//!
-//! The cost lands in `materialize_time` rather than in `script_render_time`;
-//! [`crate::metrics`] says what that means for reading the two counters.
-//!
-//! [`ScopePhase::Layout`]: crate::scope::ScopePhase::Layout
+//! Replay a render snapshot into GPUI elements. Most nodes never call script
+//! during replay. Lazy rows and dock chrome are built on demand in layout,
+//! with a temporary arena and a frame budget. They cannot register callbacks,
+//! create retained state or request another render. Their work is charged to
+//! `materialize_time` in [`crate::metrics`].
 
 use std::{
     cell::Cell,
@@ -61,14 +11,8 @@ use std::{
     time::Duration,
 };
 
-// Failures raised by registered components while a subtree is being built.
-//
-// `materialize_node` returns an element rather than a `Result`, because a
-// component that fails still has to leave something on screen for the rest of
-// the frame. A caller that materializes a subtree *on behalf of an adapter* —
-// a deferred slot factory, a temporary build — needs the failure instead, so it
-// opens a frame here and reads back the first error recorded under it. Nothing
-// outside this file may push or pop; `with_error_frame` is the only way in.
+// A failed component still draws a placeholder. A nested factory must also
+// receive the first error from its own subtree, even during reentrant builds.
 thread_local! {
     static FACTORY_MATERIALIZE_ERRORS: RefCell<Vec<Option<anyhow::Error>>> = const { RefCell::new(Vec::new()) };
 }
@@ -148,64 +92,32 @@ use crate::{
     value::Bridged,
 };
 
-/// The children of one node, inline until there are more than a row's worth.
-///
-/// Eight because a quote row is six cells and a wrapper, which is the widest
-/// ordinary shape; past that the spill is one allocation for a node that was
-/// always going to be expensive.
-use crate::component_registry::Children;
+use crate::component_registry::{Children, SlotSpecs, Slots};
 
-/// The named slots a node's ops filled, in the order the script filled them.
-///
-/// A list rather than a set of fields because the slot names belong to the
-/// components, not to this module: a `Collapsible` fills one, a popover fills a
-/// trigger and a content, a number input fills three. Two inline covers every
-/// component bound today and every one on the way; a third is one allocation on
-/// a node that already carries whole subtrees.
-use crate::component_registry::Slots;
-
-/// The same list before the slots are materialized.
-use crate::component_registry::SlotSpecs;
-
-/// The children of a node whose component takes a *typed* child.
-///
-/// [`materialize_node`] flattens every child into [`Children`], because
-/// `ParentElement::child` is what every component bound so far accepts. A few
-/// base containers do not: `ResizablePanelGroup::child` takes a
-/// `ResizablePanel`, and that type carries `size`, `size_range` and `visible` —
-/// constraints with no counterpart on an `AnyElement`. Base will wrap a finished
-/// element in a panel, but the panel it produces has already lost all three.
-///
-/// So those components are handed the *descriptions* instead of the elements.
-/// A parent looks at what constructed each child, builds the typed value itself
-/// for the ones it owns, and sends everything else back down the ordinary path.
-/// A `Tabs` that took `Tab` values, or a dock that takes panels, is the same
-/// shape — which is why this is a type rather than five more parameters on one
-/// component's function.
+/// The description and inherited color used to render a node and its typed slots.
+/// A resizable panel must keep its size constraints until its group constructs it.
 #[derive(Clone, Copy)]
-struct ChildSpecs<'a> {
+struct RenderNode<'a> {
     runtime: &'a Rc<ShellRuntime>,
     snapshot: Option<&'a RenderSnapshot>,
     arena: &'a SpecArena,
-    ids: &'a [SpecId],
-    /// The text color the parent passes down, already resolved.
+    id: SpecId,
+    node: &'a SpecNode,
     inherited: gpui::Hsla,
 }
 
-impl<'a> ChildSpecs<'a> {
-    /// The described children, in the order the script attached them.
+impl<'a> RenderNode<'a> {
     fn ids(&self) -> &'a [SpecId] {
-        self.ids
+        self.node.children()
     }
 
-    /// Wiring a callback is the one thing a component cannot do from a
-    /// description alone.
-    fn runtime(&self) -> &'a Rc<ShellRuntime> {
-        self.runtime
+    fn children(&self, node: &SpecNode, window: &mut Window, cx: &mut App) -> Children {
+        node.children()
+            .iter()
+            .map(|child| self.element(*child, window, cx))
+            .collect()
     }
 
-    /// What constructed the child at `id`, so a parent can tell the children it
-    /// owns from the rest.
     fn component(&self, id: SpecId) -> Option<&'a Component> {
         self.arena.node(id).and_then(SpecNode::component)
     }
@@ -223,15 +135,7 @@ impl<'a> ChildSpecs<'a> {
         )
     }
 
-    /// Everything [`materialize_node`] resolves before it decides what to
-    /// construct. What is left is the construction, which is the part the parent
-    /// is here to do itself.
-    ///
-    /// Deliberately narrower than that preamble: a typed child is a container
-    /// the parent builds, so there is no retained path geometry to keep and no
-    /// slot to fill. A slot it filled anyway is reported, because filling one
-    /// detached the element from the tree — silence there is content that
-    /// vanished.
+    /// Resolve styling and children for a typed child built by its parent.
     fn parts(&self, id: SpecId, window: &mut Window, cx: &mut App) -> Option<NodeParts> {
         let node = self.arena.node(id)?;
         let component = node.component()?;
@@ -250,21 +154,7 @@ impl<'a> ChildSpecs<'a> {
             );
         }
         let inherited = refinement.text.color.unwrap_or(self.inherited);
-        let children: Children = node
-            .children()
-            .iter()
-            .map(|child| {
-                materialize_node(
-                    self.runtime,
-                    self.snapshot,
-                    self.arena,
-                    *child,
-                    inherited,
-                    window,
-                    cx,
-                )
-            })
-            .collect();
+        let children = Self { inherited, ..*self }.children(node, window, cx);
         Some(NodeParts {
             refinement,
             behavior,
@@ -274,7 +164,7 @@ impl<'a> ChildSpecs<'a> {
     }
 }
 
-/// One child resolved but not yet constructed. See [`ChildSpecs::parts`].
+/// One child resolved but not yet constructed. See [`RenderNode::parts`].
 struct NodeParts {
     refinement: StyleRefinement,
     behavior: Behavior,
@@ -283,7 +173,7 @@ struct NodeParts {
 }
 
 /// Whether this component reads its children as descriptions. See
-/// [`ChildSpecs`].
+/// [`RenderNode`].
 fn takes_typed_children(component: &Component) -> bool {
     matches!(component, Component::Resizable(..))
 }
@@ -801,28 +691,22 @@ fn materialize_node(
     let frame_text = apply_loops(&behavior, &mut refinement, window, cx);
     let inherited = refinement.text.color.unwrap_or(inherited);
 
-    // `SmallVec` rather than `Vec`: this runs per node, per frame, and the
-    // overwhelming majority of nodes have a handful of children or none. A
-    // heap allocation for each of them is a cost the snapshot was supposed to
-    // remove, arriving one layer down.
-    //
-    // A component that takes typed children is handed the descriptions instead:
-    // flattening them here would throw away the very thing it needs. See
-    // [`ChildSpecs`].
+    let source = RenderNode {
+        runtime,
+        snapshot,
+        arena,
+        node,
+        id,
+        inherited,
+    };
     let children: Children = if let Some((current, list)) = frame_text {
         smallvec::smallvec![SharedString::from(list[current].clone()).into_any_element()]
     } else if takes_typed_children(&component) || matches!(component, Component::Registered(_)) {
         Children::new()
     } else {
-        node.children()
-            .iter()
-            .map(|child| materialize_node(runtime, snapshot, arena, *child, inherited, window, cx))
-            .collect()
+        source.children(node, window, cx)
     };
 
-    // A slot's element is built here, beside the children, so it inherits the
-    // same text color: where the component chooses to put it is the component's
-    // business, but what it looks like should not depend on that choice.
     let slots: Slots = if matches!(component, Component::Registered(_)) {
         SmallVec::new()
     } else if materializes_slots(&component, &behavior) {
@@ -833,18 +717,11 @@ fn materialize_node(
                     || *name != "content"
                     || behavior.open != Some(false)
             })
-            .map(|(name, slot)| {
-                (
-                    *name,
-                    materialize_node(runtime, snapshot, arena, *slot, inherited, window, cx),
-                )
-            })
+            .map(|(name, slot)| (*name, source.element(*slot, window, cx)))
             .collect()
     } else {
         SmallVec::new()
     };
-    // Every component that reads a slot reports its own leftovers, because only
-    // it knows which names it read.
     if !matches!(
         component,
         Component::Registered(_)
@@ -856,10 +733,7 @@ fn materialize_node(
         warn_unread_slots(&slots, component.name());
     }
 
-    // Reported here rather than in the component, because this is the last
-    // place the description is addressable: a `Slider` with no
-    // `SliderIndicator` under it records no geometry, and every pointer
-    // position it is later asked about divides by a zero-sized box.
+    // A missing indicator leaves the slider without pointer geometry.
     if let Component::Slider(handle) = &component {
         components::slider::warn_without_indicator(arena, id, *handle);
     }
@@ -867,84 +741,43 @@ fn materialize_node(
     components::tooltip::warn_unhonoured_tooltip(&component, &behavior);
     warn_unhonoured_input(&component, &behavior);
 
-    match component {
-        Component::Registered(component) => materialize_registered_component(
-            runtime,
-            snapshot,
-            arena,
-            node,
-            element_id(id, behavior.key.clone()),
-            component,
-            inherited,
-            Box::new(RegisteredMaterializeParts {
-                refinement,
-                behavior,
-                children,
-                slots,
-                slot_specs,
-            }),
-            window,
-            cx,
-        ),
-        component => materialize_component(
-            runtime,
-            snapshot,
-            arena,
-            node,
-            id,
-            component,
-            inherited,
-            Box::new(MaterializeParts {
-                refinement,
-                behavior,
-                states,
-                children,
-                slots,
-                slot_specs,
-                svg_animation,
-            }),
-            window,
-            cx,
-        ),
-    }
+    let parts = Box::new(MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        slots,
+        slot_specs,
+        svg_animation,
+    });
+    materialize_component(source, component, parts, window, cx)
 }
 
-/// Dispatches an already-materialized node to its concrete component.
-///
-/// Keeping this large, monomorphization-heavy match out of `materialize_node`
-/// is not cosmetic: the latter is recursive, so every byte of its stack frame
-/// is multiplied by the depth of the script's element tree. Components can
-/// grow independently without making ordinary nested layouts exhaust Rust's
-/// default test-thread stack.
-struct RegisteredMaterializeParts {
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    children: Children,
-    slots: Slots,
-    slot_specs: SlotSpecs,
-}
-
-#[allow(clippy::too_many_arguments)]
 #[inline(never)]
 fn materialize_registered_component(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    node: &SpecNode,
-    identity: gpui::ElementId,
+    source: RenderNode<'_>,
     component: crate::spec::RegisteredComponentSpec,
-    inherited: gpui::Hsla,
-    parts: Box<RegisteredMaterializeParts>,
+    parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let RegisteredMaterializeParts {
+    let RenderNode {
+        runtime,
+        snapshot,
+        arena,
+        node,
+        id,
+        inherited,
+    } = source;
+    let MaterializeParts {
         refinement,
         behavior,
         children,
         slots,
         slot_specs,
+        ..
     } = *parts;
+    let identity = element_id(id, behavior.key.clone());
     let Some(descriptor) = runtime.component_registry().descriptor(component.id()) else {
         tracing::error!(
             "registered component `{}` has an unknown registry id {}",
@@ -959,9 +792,7 @@ fn materialize_registered_component(
         let window =
             window.ok_or_else(|| anyhow::anyhow!("render Window authority is unavailable"))?;
         let cx = cx.ok_or_else(|| anyhow::anyhow!("render App authority is unavailable"))?;
-        Ok(materialize_node(
-            runtime, snapshot, arena, element, inherited, window, cx,
-        ))
+        Ok(source.element(element, window, cx))
     };
     let child_specs = node
         .children()
@@ -1052,31 +883,26 @@ struct MaterializeParts {
     svg_animation: Option<gpui::TimedTransformation>,
 }
 
-/// Dispatches a built-in component through small `#[inline(never)]` helpers
-/// taking `Box<MaterializeParts>`.
-///
-/// Components that take typed children (`Resizable`, `AccordionItem`, `Avatar`,
-/// `NumberInput`, etc.) recurse back into `materialize_node`, so keeping this
-/// match out of one monolithic frame prevents unoptimized (`opt-level=0`)
-/// builds from allocating every arm's locals simultaneously and overflowing
-/// Rust's 2 MiB default test-thread stack.
-#[allow(clippy::too_many_arguments)]
+// This is recursive through typed children. Box the resolved values and keep
+// large component builders in separate frames on unoptimized 2 MiB test stacks.
 #[inline(never)]
 fn materialize_component(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    node: &SpecNode,
-    id: SpecId,
+    source: RenderNode<'_>,
     component: Component,
-    inherited: gpui::Hsla,
     parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let RenderNode {
+        runtime,
+        node,
+        id,
+        inherited,
+        ..
+    } = source;
     match component {
-        Component::Registered(_) => {
-            unreachable!("registered components dispatch before the built-in component match")
+        Component::Registered(spec) => {
+            materialize_registered_component(source, spec, parts, window, cx)
         }
         Component::ChildView(child) => child.view().clone().into_any_element(),
         Component::Div | Component::HFlex | Component::VFlex => {
@@ -1110,9 +936,10 @@ fn materialize_component(
         | Component::TableHead(..)
         | Component::TableCell(..)
         | Component::TableCaption(_) => materialize_table_component(runtime, component, parts),
-        Component::Resizable(..) | Component::ResizablePanel => materialize_resizable_component(
-            runtime, snapshot, arena, node, component, inherited, parts, window, cx,
-        ),
+        Component::Resizable(id, axis) => {
+            components::resizable::panel_group(source, id, axis, parts, window, cx)
+        }
+        Component::ResizablePanel => components::resizable::orphan_panel(parts),
         Component::Slider(_)
         | Component::SliderTrack(_)
         | Component::SliderIndicator(_)
@@ -1127,27 +954,38 @@ fn materialize_component(
         Component::Svg(_) | Component::Image(_) | Component::Path { .. } => {
             materialize_media_component(node, id, component, inherited, parts)
         }
-        Component::Accordion(_)
-        | Component::AccordionItem
-        | Component::AccordionHeader
-        | Component::AccordionPanel
-        | Component::AccordionTrigger(_)
-        | Component::Avatar
-        | Component::AvatarImage(_)
-        | Component::AvatarFallback => materialize_accordion_or_avatar(
-            runtime, snapshot, arena, component, inherited, parts, window, cx,
+        Component::Accordion(id) => components::accordion::accordion(&id, parts),
+        Component::AccordionItem => {
+            components::accordion::accordion_item(source, parts, window, cx)
+        }
+        Component::AccordionHeader => {
+            components::accordion::orphan("AccordionHeader", "an AccordionItem's `header` slot")
+        }
+        Component::AccordionPanel => {
+            components::accordion::orphan("AccordionPanel", "an AccordionItem's `panel` slot")
+        }
+        Component::AccordionTrigger(_) => components::accordion::orphan(
+            "AccordionTrigger",
+            "an AccordionHeader.new(trigger) call",
         ),
-        Component::DockArea(_)
-        | Component::DockContent
-        | Component::VirtualList(_)
-        | Component::List(_) => materialize_dock_or_list(runtime, component, parts, window, cx),
+        Component::Avatar => components::avatar::avatar(source, parts, window, cx),
+        Component::AvatarImage(_) => components::avatar::orphan("AvatarImage"),
+        Component::AvatarFallback => components::avatar::orphan("AvatarFallback"),
+        Component::DockArea(handle) => components::dock::dock_area(runtime, handle, parts),
+        Component::DockContent => components::dock::dock_content(parts),
+        Component::VirtualList(spec) => {
+            components::virtual_list::virtual_list(runtime, &spec, parts, window, cx)
+        }
+        Component::List(spec) => components::list::list(runtime, &spec, parts, window, cx),
         Component::Input(handle) => materialize_input(runtime, handle, parts),
-        Component::OtpInput(_)
-        | Component::Textarea(_)
-        | Component::Editor(_)
-        | Component::NumberInput(_) => materialize_editor_component(
-            runtime, snapshot, arena, component, inherited, parts, window, cx,
-        ),
+        Component::OtpInput(handle) => {
+            components::otp_input::otp_input(runtime, handle, parts, window, cx)
+        }
+        Component::Textarea(handle) => components::textarea::textarea(runtime, handle, parts),
+        Component::Editor(handle) => components::editor::editor(runtime, handle, parts, cx),
+        Component::NumberInput(handle) => {
+            components::number_input::number_input(source, handle, parts, window, cx)
+        }
     }
 }
 
@@ -1167,14 +1005,159 @@ fn materialize_flex_component(
         children,
         ..
     } = *parts;
-    let base = match component {
+    let element = match component {
         Component::Div => div(),
         Component::HFlex => h_flex(),
         Component::VFlex => v_flex(),
         _ => unreachable!(),
     };
-    flex_element(
-        runtime, base, id, refinement, behavior, states, children, window, cx,
+    let element = with_window_mouse(with_hover(element, &states), &behavior, runtime);
+    if behavior.key.is_none()
+        && !states.needs_identity()
+        && !behavior.needs_identity()
+        && behavior.on_click.is_none()
+        && behavior.on_mouse_move.is_none()
+        && behavior.on_size_change.is_none()
+        && behavior.on_hover.is_none()
+        && behavior.on_key_down.is_none()
+        && behavior.on_key_up.is_none()
+        && behavior.on_modifiers_changed.is_none()
+        && behavior.on_mouse_down.is_empty()
+        && behavior.on_mouse_up.is_empty()
+        && behavior.on_mouse_down_out.is_none()
+        && behavior.on_scroll_wheel.is_none()
+        && behavior.on_pinch.is_none()
+        && behavior.on_action.is_empty()
+        && behavior.key_context.is_none()
+        && !behavior.scroll_x
+        && !behavior.scroll_y
+    {
+        return finish(element, refinement, children);
+    }
+
+    // Keep script child indices ahead of the invisible geometry observers
+    // installed by pointer handlers.
+    let (element, children) = if behavior.virtual_scroll.is_some() {
+        (element.children(children), Children::new())
+    } else {
+        (element, children)
+    };
+    let scroll_x = behavior.scroll_x;
+    let scroll_y = behavior.scroll_y;
+    // A plain element has no focus or role of its own, so GPUI's builders are
+    // the whole of what it can carry — and they are exactly what a script
+    // needs to build the thing base has no component for: a listbox option, a
+    // toolbar, a composite whose keyboard focus stays on its container.
+    let focus = tracked_focus(runtime, &behavior, "div");
+    let identity = element_id(id, behavior.key.clone());
+    let stateful = element.id(identity.clone());
+    let stateful = with_gpui_focus(stateful, &behavior, focus.as_ref());
+    let stateful = with_input_handlers(stateful, &behavior, runtime);
+    let stateful = components::dock::with_commands(stateful, &behavior, runtime, cx);
+    let stateful = with_aria(stateful, &behavior);
+    let mut stateful = with_active_and_focus(stateful, &states);
+    if !behavior.disabled
+        && let Some(callback) = behavior.on_click
+    {
+        let runtime = Rc::downgrade(runtime);
+        stateful = stateful.on_click(move |event, window, cx| {
+            dispatch_click(&runtime, callback, event, window, cx);
+        });
+    }
+    if let Some(callback) = behavior.on_mouse_move {
+        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let bounds_writer = Rc::clone(&bounds);
+        stateful = stateful.on_prepaint(move |value, _, _| bounds_writer.set(Some(value)));
+        let runtime = Rc::downgrade(runtime);
+        stateful = stateful.on_mouse_move(move |event, window, cx| {
+            let Some(bounds) = bounds.get() else { return };
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.dispatch_mouse_move(callback, event, bounds, window, cx);
+            }
+        });
+    }
+    let stateful = components::tooltip::with_tooltip(stateful, &behavior, window);
+    let scroll_handle = behavior
+        .virtual_scroll
+        .filter(|_| scroll_x || scroll_y)
+        .and_then(|handle| {
+            let entities = runtime.entities();
+            let scroll = entities.scroll(handle)?;
+            if !checking() {
+                entities.record_scroll_layout(handle);
+            }
+            Some(scroll)
+        });
+    if behavior.scrollbar {
+        let mut stateful = stateful;
+        stateful.style().refine(&refinement);
+        stateful.extend(children);
+        let element = match (scroll_x, scroll_y) {
+            (true, true) => Scrollable::new(stateful, ScrollbarAxis::Both)
+                .id(identity.clone())
+                .mode(behavior.scrollbar_mode)
+                .track_scroll(scroll_handle.clone())
+                .into_any_element(),
+            (true, false) => Scrollable::new(stateful, ScrollbarAxis::Horizontal)
+                .id(identity.clone())
+                .mode(behavior.scrollbar_mode)
+                .track_scroll(scroll_handle.clone())
+                .into_any_element(),
+            (false, true) => Scrollable::new(stateful, ScrollbarAxis::Vertical)
+                .id(identity.clone())
+                .mode(behavior.scrollbar_mode)
+                .track_scroll(scroll_handle.clone())
+                .into_any_element(),
+            (false, false) => stateful.into_any_element(),
+        };
+        return observe_size(
+            element,
+            identity,
+            behavior.on_size_change,
+            runtime,
+            window,
+            cx,
+        );
+    }
+    // The scroll position lives in window element state under this element's
+    // own identity, which is the slot an explicit `Scrollbar` elsewhere in the
+    // tree looks in when the script gives it the same name. The
+    // `overflow_*_scrollbar` path above is deliberately left out of this: its
+    // `Scrollable` owns a position of its own, on the inner area it builds.
+    let stateful = match (scroll_x, scroll_y) {
+        (true, true) => components::scrollbar::track_scroll_position(
+            stateful,
+            &identity,
+            scroll_handle.clone(),
+            window,
+            cx,
+        )
+        .overflow_scroll(),
+        (true, false) => components::scrollbar::track_scroll_position(
+            stateful,
+            &identity,
+            scroll_handle.clone(),
+            window,
+            cx,
+        )
+        .overflow_x_scroll(),
+        (false, true) => components::scrollbar::track_scroll_position(
+            stateful,
+            &identity,
+            scroll_handle.clone(),
+            window,
+            cx,
+        )
+        .overflow_y_scroll(),
+        (false, false) => stateful,
+    };
+    observe_size(
+        finish(stateful, refinement, children),
+        identity,
+        behavior.on_size_change,
+        runtime,
+        window,
+        cx,
     )
 }
 
@@ -1621,52 +1604,6 @@ fn materialize_table_component(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn materialize_resizable_component(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    node: &SpecNode,
-    component: Component,
-    inherited: gpui::Hsla,
-    parts: Box<MaterializeParts>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    match component {
-        Component::Resizable(id, axis) => components::resizable::panel_group(
-            ChildSpecs {
-                runtime,
-                snapshot,
-                arena,
-                ids: node.children(),
-                inherited,
-            },
-            id,
-            axis,
-            refinement,
-            behavior,
-            states,
-            window,
-            cx,
-        ),
-        // Only reachable when the panel never made it into a group, which base
-        // cannot render at all.
-        Component::ResizablePanel => {
-            components::resizable::orphan_panel(refinement, behavior, states, children)
-        }
-        _ => unreachable!(),
-    }
-}
-
 #[inline(never)]
 fn materialize_slider_component(
     runtime: &Rc<ShellRuntime>,
@@ -1800,87 +1737,6 @@ fn materialize_media_component(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn materialize_accordion_or_avatar(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    component: Component,
-    inherited: gpui::Hsla,
-    parts: Box<MaterializeParts>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        slot_specs,
-        ..
-    } = *parts;
-    match component {
-        Component::Accordion(id) => {
-            components::accordion::accordion(&id, refinement, behavior, children)
-        }
-        Component::AccordionItem => components::accordion::accordion_item(
-            runtime, snapshot, arena, inherited, refinement, behavior, states, slot_specs,
-            children, window, cx,
-        ),
-        Component::AccordionHeader => {
-            components::accordion::orphan("AccordionHeader", "an AccordionItem's `header` slot")
-        }
-        Component::AccordionPanel => {
-            components::accordion::orphan("AccordionPanel", "an AccordionItem's `panel` slot")
-        }
-        Component::AccordionTrigger(_) => components::accordion::orphan(
-            "AccordionTrigger",
-            "an AccordionHeader.new(trigger) call",
-        ),
-        Component::Avatar => components::avatar::avatar(
-            runtime, snapshot, arena, inherited, refinement, behavior, states, slot_specs,
-            children, window, cx,
-        ),
-        Component::AvatarImage(_) => components::avatar::orphan("AvatarImage"),
-        Component::AvatarFallback => components::avatar::orphan("AvatarFallback"),
-        _ => unreachable!(),
-    }
-}
-
-#[inline(never)]
-fn materialize_dock_or_list(
-    runtime: &Rc<ShellRuntime>,
-    component: Component,
-    parts: Box<MaterializeParts>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    match component {
-        Component::DockArea(handle) => {
-            let hooks = behavior.dock_chrome;
-            components::dock::dock_area(
-                runtime, handle, hooks, refinement, behavior, states, children, window, cx,
-            )
-        }
-        Component::DockContent => components::dock::dock_content(refinement, behavior, children),
-        Component::VirtualList(spec) => components::virtual_list::virtual_list(
-            runtime, &spec, refinement, behavior, states, children, window, cx,
-        ),
-        Component::List(spec) => components::list::list(
-            runtime, &spec, refinement, behavior, states, children, window, cx,
-        ),
-        _ => unreachable!(),
-    }
-}
-
 #[inline(never)]
 fn materialize_input(
     runtime: &Rc<ShellRuntime>,
@@ -1958,45 +1814,6 @@ fn materialize_input(
         |input, listen| input.on_token_hover(move |event, window, cx| listen(event, window, cx)),
     );
     frame.child(input).into_any_element()
-}
-
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn materialize_editor_component(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    component: Component,
-    inherited: gpui::Hsla,
-    parts: Box<MaterializeParts>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        slot_specs,
-        ..
-    } = *parts;
-    match component {
-        Component::OtpInput(handle) => components::otp_input::otp_input(
-            runtime, handle, refinement, behavior, states, children, window, cx,
-        ),
-        Component::Textarea(handle) => {
-            components::textarea::textarea(runtime, handle, refinement, behavior, states, children)
-        }
-        // HERDR: retained source-code editor materialization.
-        Component::Editor(handle) => {
-            components::editor::editor(runtime, handle, refinement, behavior, states, children, cx)
-        }
-        Component::NumberInput(handle) => components::number_input::number_input(
-            runtime, snapshot, arena, handle, inherited, refinement, behavior, states, slot_specs,
-            children, window, cx,
-        ),
-        _ => unreachable!(),
-    }
 }
 
 fn materializes_slots(component: &Component, behavior: &Behavior) -> bool {
@@ -2498,178 +2315,6 @@ fn warn_unhonoured_a11y(behavior: &Behavior, component: &str, honoured: &[&str])
     }
 }
 
-/// A plain `div` becomes stateful when a state style needs an identity, or when
-/// the script named it.
-///
-/// A script-given name wins, because it is the only identity that survives the
-/// script reordering its own tree. Without one the identity is the node's
-/// address in the description, which is stable for as long as the snapshot lives
-/// and across rebuilds only while the tree keeps its shape.
-// Nine arguments, because a scroll area now also has to reach window element
-// state for the position it shares with an explicit `Scrollbar`. Bundling them
-// into a struct would move the same nine values one line up and no further.
-#[allow(clippy::too_many_arguments)]
-fn flex_element(
-    runtime: &Rc<ShellRuntime>,
-    element: gpui::Div,
-    id: SpecId,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let element = with_window_mouse(with_hover(element, &states), &behavior, runtime);
-    if behavior.key.is_none()
-        && !states.needs_identity()
-        && !behavior.needs_identity()
-        && behavior.on_click.is_none()
-        && behavior.on_mouse_move.is_none()
-        && behavior.on_size_change.is_none()
-        && behavior.on_hover.is_none()
-        && behavior.on_key_down.is_none()
-        && behavior.on_key_up.is_none()
-        && behavior.on_modifiers_changed.is_none()
-        && behavior.on_mouse_down.is_empty()
-        && behavior.on_mouse_up.is_empty()
-        && behavior.on_mouse_down_out.is_none()
-        && behavior.on_scroll_wheel.is_none()
-        && behavior.on_pinch.is_none()
-        && behavior.on_action.is_empty()
-        && behavior.key_context.is_none()
-        && !behavior.scroll_x
-        && !behavior.scroll_y
-    {
-        return finish(element, refinement, children);
-    }
-
-    // Keep script child indices ahead of the invisible geometry observers
-    // installed by pointer handlers.
-    let (element, children) = if behavior.virtual_scroll.is_some() {
-        (element.children(children), Children::new())
-    } else {
-        (element, children)
-    };
-    let scroll_x = behavior.scroll_x;
-    let scroll_y = behavior.scroll_y;
-    // A plain element has no focus or role of its own, so GPUI's builders are
-    // the whole of what it can carry — and they are exactly what a script
-    // needs to build the thing base has no component for: a listbox option, a
-    // toolbar, a composite whose keyboard focus stays on its container.
-    let focus = tracked_focus(runtime, &behavior, "div");
-    let identity = element_id(id, behavior.key.clone());
-    let stateful = element.id(identity.clone());
-    let stateful = with_gpui_focus(stateful, &behavior, focus.as_ref());
-    let stateful = with_input_handlers(stateful, &behavior, runtime);
-    let stateful = components::dock::with_commands(stateful, &behavior, runtime, cx);
-    let stateful = with_aria(stateful, &behavior);
-    let mut stateful = with_active_and_focus(stateful, &states);
-    if !behavior.disabled
-        && let Some(callback) = behavior.on_click
-    {
-        let runtime = Rc::downgrade(runtime);
-        stateful = stateful.on_click(move |event, window, cx| {
-            dispatch_click(&runtime, callback, event, window, cx);
-        });
-    }
-    if let Some(callback) = behavior.on_mouse_move {
-        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
-        let bounds_writer = Rc::clone(&bounds);
-        stateful = stateful.on_prepaint(move |value, _, _| bounds_writer.set(Some(value)));
-        let runtime = Rc::downgrade(runtime);
-        stateful = stateful.on_mouse_move(move |event, window, cx| {
-            let Some(bounds) = bounds.get() else { return };
-            if let Some(runtime) = runtime.upgrade() {
-                runtime.dispatch_mouse_move(callback, event, bounds, window, cx);
-            }
-        });
-    }
-    let stateful = components::tooltip::with_tooltip(stateful, &behavior, window);
-    let scroll_handle = behavior
-        .virtual_scroll
-        .filter(|_| scroll_x || scroll_y)
-        .and_then(|handle| {
-            let entities = runtime.entities();
-            let scroll = entities.scroll(handle)?;
-            if !checking() {
-                entities.record_scroll_layout(handle);
-            }
-            Some(scroll)
-        });
-    if behavior.scrollbar {
-        let mut stateful = stateful;
-        stateful.style().refine(&refinement);
-        stateful.extend(children);
-        let element = match (scroll_x, scroll_y) {
-            (true, true) => Scrollable::new(stateful, ScrollbarAxis::Both)
-                .id(identity.clone())
-                .mode(behavior.scrollbar_mode)
-                .track_scroll(scroll_handle.clone())
-                .into_any_element(),
-            (true, false) => Scrollable::new(stateful, ScrollbarAxis::Horizontal)
-                .id(identity.clone())
-                .mode(behavior.scrollbar_mode)
-                .track_scroll(scroll_handle.clone())
-                .into_any_element(),
-            (false, true) => Scrollable::new(stateful, ScrollbarAxis::Vertical)
-                .id(identity.clone())
-                .mode(behavior.scrollbar_mode)
-                .track_scroll(scroll_handle.clone())
-                .into_any_element(),
-            (false, false) => stateful.into_any_element(),
-        };
-        return observe_size(
-            element,
-            identity,
-            behavior.on_size_change,
-            runtime,
-            window,
-            cx,
-        );
-    }
-    // The scroll position lives in window element state under this element's
-    // own identity, which is the slot an explicit `Scrollbar` elsewhere in the
-    // tree looks in when the script gives it the same name. The
-    // `overflow_*_scrollbar` path above is deliberately left out of this: its
-    // `Scrollable` owns a position of its own, on the inner area it builds.
-    let stateful = match (scroll_x, scroll_y) {
-        (true, true) => components::scrollbar::track_scroll_position(
-            stateful,
-            &identity,
-            scroll_handle.clone(),
-            window,
-            cx,
-        )
-        .overflow_scroll(),
-        (true, false) => components::scrollbar::track_scroll_position(
-            stateful,
-            &identity,
-            scroll_handle.clone(),
-            window,
-            cx,
-        )
-        .overflow_x_scroll(),
-        (false, true) => components::scrollbar::track_scroll_position(
-            stateful,
-            &identity,
-            scroll_handle.clone(),
-            window,
-            cx,
-        )
-        .overflow_y_scroll(),
-        (false, false) => stateful,
-    };
-    observe_size(
-        finish(stateful, refinement, children),
-        identity,
-        behavior.on_size_change,
-        runtime,
-        window,
-        cx,
-    )
-}
-
 fn observe_size(
     element: AnyElement,
     identity: gpui::ElementId,
@@ -2786,57 +2431,8 @@ fn should_dispatch_hover(
     hovered || !bounds.is_some_and(|bounds| bounds.contains(&mouse_position))
 }
 
-/// Materializes the children of a described node.
-///
-/// For a slot a component resolves itself rather than receiving as a finished
-/// element: the node is read back for its own type and styles, and its
-/// children still have to be built the ordinary way.
-pub(in crate::materialize) fn materialize_children(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    id: SpecId,
-    inherited: gpui::Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) -> Children {
-    let Some(node) = arena.node(id) else {
-        return Children::new();
-    };
-    node.children()
-        .iter()
-        .map(|child| materialize_node(runtime, snapshot, arena, *child, inherited, window, cx))
-        .collect()
-}
-
-/// A slot node's own styles, with its motion sampled and its leftovers named.
-///
-/// # Not covered by a test, and why
-///
-/// The sampling is the part that matters and the part nothing here can assert.
-/// It shows up only in the refinement after materialize, which this suite
-/// cannot read — it reads description trees — and it cannot be called from a
-/// unit test either: the motion sampler keys its state off the element being
-/// laid out and refuses to run outside `request_layout`, `prepaint` or `paint`.
-/// Reading the resulting geometry would need every script element to carry a
-/// `debug_bounds` marker, which is a debugging feature rather than a fix.
-///
-/// So what stands in for a test is that there is one of these rather than five
-/// copies. The bug this replaced was five resolvers that each read the
-/// refinement and ignored the motion beside it; a single function cannot drift
-/// from itself.
-///
-/// The two things a slot resolver would otherwise silently drop. Motion is the
-/// one that bites: `AccordionPanel.new().transition("height", ...)` is the most
-/// ordinary thing anyone writes on an accordion, and a resolver that read only
-/// the refinement would record it and animate nothing. It is sampled against
-/// the same identity an ordinary node's is, so a slot animates exactly as it
-/// would anywhere else.
-///
-/// State styles are reported rather than applied. Every type these resolvers
-/// rebuild is a `RenderOnce` the shell hands finished values to, so there is no
-/// `Interactivity` on this side to attach a hover to — the same position
-/// `Collapsible` and `Switch` are already in, and the same answer: say so.
+/// Concrete slots inherit motion identity. Rebuilt values have no interactivity
+/// for state styles, so report those at the same point as unused nested slots.
 pub(in crate::materialize) fn resolve_slot(
     arena: &SpecArena,
     slot: SpecId,

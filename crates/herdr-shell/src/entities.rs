@@ -30,7 +30,7 @@ use gpui_base::input::{
     EditorState, InputBaseState, InputEditorStyle, InputEvent, InputModeKind, InputState, TabSize,
     TextareaState,
 };
-use gpui_base::slider::{SliderEvent, SliderScale, SliderState, SliderValue};
+use gpui_base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_base::{CalendarEvent, CalendarState, OtpEvent, OtpState};
 use gpui_base::{ScrollbarHandle, VirtualListScrollHandle};
 
@@ -559,43 +559,14 @@ impl EntityStore {
         }
     }
 
-    /// Creates a slider state and returns its handle.
-    ///
-    /// Everything is set at construction because base's own builders take
-    /// `self` by value, and their order matters: `scale` asserts against the
-    /// bounds already set, and the defaults it would otherwise check —
-    /// `0..100` — are not bounds a logarithmic slider can have. The caller has
-    /// already refused anything these would assert on; reaching one of them
-    /// here would abort the host rather than report a script mistake.
-    ///
-    /// Unlike [`Self::create_input`] this needs no window: a `SliderState` is
-    /// a plain value until something draws it, and only `set_value` — which
-    /// the script reaches through a live host call — asks for one.
-    ///
-    /// Eight arguments because a slider is defined by five numbers and there is
-    /// no moment between `new` and the first read at which to set them: base's
-    /// builders take `self` by value.
-    #[allow(clippy::too_many_arguments)]
     pub fn create_slider(
         &mut self,
-        min: f32,
-        max: f32,
-        step: f32,
-        scale: SliderScale,
-        value: SliderValue,
+        slider: SliderState,
         application: Option<Rc<ApplicationGeneration>>,
         cx: &mut App,
     ) -> Result<EntityHandle, EntityLimitError> {
         self.ensure_capacity()?;
-        let state = cx.new(|_| {
-            SliderState::new()
-                .min(min)
-                .max(max)
-                .step(step)
-                .scale(scale)
-                .default_value(value)
-        });
-
+        let state = cx.new(|_| slider);
         self.push(Record::Slider {
             state,
             application,

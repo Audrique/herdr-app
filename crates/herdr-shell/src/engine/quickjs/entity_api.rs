@@ -15,7 +15,7 @@ use std::rc::Weak;
 use gpui::ScrollStrategy;
 use gpui_base::NumberStep;
 use gpui_base::input::{InputBaseState, InputModeKind};
-use gpui_base::slider::{SliderScale, SliderValue};
+use gpui_base::slider::{SliderScale, SliderState, SliderValue};
 use gpui_base::{ScrollbarHandle, VirtualListScrollHandle};
 use rquickjs::{
     Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult, Value, function::Func,
@@ -689,10 +689,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                             "SliderState.new value must be a number, or a pair [start, end]",
                         )
                     })?;
-                // `SliderState` asserts on these rather than reporting them,
-                // and an assertion here takes the whole application with it.
-                // The prelude checks the same three at the call site; this is
-                // the backstop that keeps a host bug from aborting.
+                // Invalid bounds panic in GPUI. Validate the converted f32s before setting the scale.
                 let min = native_slider_number(&ctx, min, "SliderState.new min")?;
                 let max = native_slider_number(&ctx, max, "SliderState.new max")?;
                 let step = native_slider_number(&ctx, step, "SliderState.new step")?;
@@ -712,17 +709,15 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
 
                 let store = alive(&ctx, &create_slider)?;
                 scope::with_current_app(|cx| {
+                    let slider = SliderState::new()
+                        .min(min)
+                        .max(max)
+                        .step(step)
+                        .scale(scale)
+                        .default_value(value);
                     store
                         .entities()
-                        .create_slider(
-                            min,
-                            max,
-                            step,
-                            scale,
-                            value,
-                            scope::current_application_generation(),
-                            cx,
-                        )
+                        .create_slider(slider, scope::current_application_generation(), cx)
                         .map_err(|_| entity_limit_reached(&ctx))
                 })
                 .ok_or_else(|| {

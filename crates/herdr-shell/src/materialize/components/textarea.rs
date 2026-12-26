@@ -1,41 +1,35 @@
-//! `Textarea` — the frame around retained multi-line text state.
-//!
-//! Almost everything here is what [`Component::Input`](crate::spec::Component)
-//! does, and for the same reasons: the state is the identity, `InputBase`
-//! carries the semantics a bare `div` would not, and a click anywhere in the
-//! frame focuses the text rather than only a click on the glyphs.
-//!
-//! Two things differ. The text is laid out from the top, because a paragraph
-//! that grows downward from a vertically centred first line jumps as it is
-//! typed. And the height is the script's: the layout default is one row even
-//! for a textarea — being multi-line is carried by the mode, not by the layout
-//! — so `rows(...)` on the state or `.h(...)` on the frame is what makes it
-//! look like a textarea.
+//! The input state owns editing and focus. Align text at the top so typing
+//! does not move the first line. Multiple visible rows require an explicit
+//! row count or frame height.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
-    Refineable as _, StyleRefinement, Styled as _, div,
+    Refineable as _, Styled as _, div,
 };
 use gpui_base::input::{InputBase, Textarea};
 
 use crate::{
     engine::ShellRuntime,
     entities::EntityHandle,
-    materialize::{
-        Behavior, Children, StateStyles, warn_unhonoured_a11y, with_active_and_focus, with_hover,
-    },
+    materialize::{warn_unhonoured_a11y, with_active_and_focus, with_hover},
 };
 
+#[inline(never)]
 pub(in crate::materialize) fn textarea(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     // The keyboard belongs to the `TextareaState`, which is what the mouse
     // handler below hands it. A focus handle on the frame would be a target the
     // caret never follows.

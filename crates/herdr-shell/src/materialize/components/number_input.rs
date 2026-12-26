@@ -1,41 +1,9 @@
-//! `NumberInput` — the spinbutton frame around retained single-line text state.
-//!
-//! There is no `NumberInputState`. A number input is an ordinary
-//! [`InputState`](gpui_base::input::InputState) with a step, a range and a
-//! numeric mask, so the script keeps holding the same handle it would hold for
-//! a text field and the entity store needs nothing new. The step, the bounds
-//! and the mask are set on that handle rather than on the element — see the
-//! `set_step`, `set_min` and `set_max` calls on `InputStateHandle`.
-//!
-//! # Why the two button slots are not ordinary slots
-//!
-//! Every other slot in the shell hands its component a finished `AnyElement`.
-//! These two cannot. Base builds the step buttons itself and then chains
-//! `focusable(false)`, `disabled(...)` and `on_click(...)` onto whatever the
-//! decorator returned, so `decrement_button` takes a `FnOnce(Button) -> Button`
-//! — it needs the `Button` back, not an element of some other type. A
-//! materialized `AnyElement` is not a `Button` and never can be.
-//!
-//! So these two slots are resolved rather than materialized: the described
-//! node's ops are turned into a [`Decoration`] — a refinement, its state
-//! styles, its accessibility label and its already-materialized children — and
-//! replayed onto the `Button` base hands the decorator.
-//!
-//! That is not a nicety. Base's `Button` is unstyled: zero content and zero
-//! size. A number input whose buttons were left undecorated has two step
-//! controls that cannot be seen and cannot be hit, and one whose `input` slot
-//! is empty has nowhere to type. All three slots are load-bearing, which is why
-//! the `input` one falls back to the bare editor for the state the control
-//! already holds rather than to nothing.
-//!
-//! # The keyboard is free here
-//!
-//! Base's `NumberInput` sets `key_context("NumberInput")` on its own frame and
-//! binds Up and Down to its two actions in `gpui_base::init`, which the shell
-//! calls. So arrow-key stepping works in a script without the shell wiring
-//! anything — unlike `DatePicker`, which sets no key context and therefore
-//! loses its keyboard once it is driven from a script.
+//! The retained input owns focus and text. GPUI supplies the step buttons
+//! and keyboard actions. Decorate those buttons from the slot descriptions
+//! so their handlers survive. Unstyled buttons have no hit area. If the editor
+//! slot is absent, use the retained state to provide a bare input.
 
+use crate::materialize::{MaterializeParts, RenderNode, take_slot_spec};
 use std::rc::Rc;
 
 use gpui::{
@@ -45,40 +13,35 @@ use gpui::{
 use gpui_base::{Button, NumberInput, StepAction, StyledExt as _, input::Input};
 
 use crate::{
-    engine::ShellRuntime,
     entities::EntityHandle,
     materialize::{
-        Behavior, Children, SlotSpecs, StateStyles, apply_motion, element_id, finish,
-        materialize_node, resolve_ops, warn_ignored_key, warn_unhonoured_a11y,
-        with_active_and_focus, with_hover,
+        Children, StateStyles, apply_motion, element_id, finish, resolve_ops, warn_ignored_key,
+        warn_unhonoured_a11y, with_active_and_focus, with_hover,
     },
-    snapshot::RenderSnapshot,
-    spec::{Component, SpecArena, SpecId},
+    spec::{Component, SpecId},
 };
 
 // Eleven arguments, because this is the one component that reads its slots
 // unmaterialized: the arena, the ambient text color and the two GPUI contexts
 // are what `materialize_node` would otherwise have already spent on its behalf.
-#[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(in crate::materialize) fn number_input(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
+    source: RenderNode<'_>,
     handle: EntityHandle,
-    inherited: gpui::Hsla,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slot_specs: SlotSpecs,
-    children: Children,
+    parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    // The identity is the state, exactly as it is for `Input`: the handle
-    // outlives the description, and a second name would only compete with it.
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slot_specs,
+        children,
+        ..
+    } = *parts;
+    let runtime = source.runtime;
     warn_ignored_key(&behavior, "NumberInput");
-    // The keyboard belongs to the `InputState`, and base announces the frame as
-    // a spinbutton itself.
     warn_unhonoured_a11y(&behavior, "NumberInput", &[]);
 
     let Some(state) = runtime.entities().input(handle) else {
@@ -86,10 +49,6 @@ pub(in crate::materialize) fn number_input(
         return div().into_any_element();
     };
 
-    // `NumberInput` is `Styled` and `ParentElement` but not interactive: it
-    // renders an `InputBase` and hangs its actions on that, so a state style on
-    // the root has no `Interactivity` to land on. The `Switch` precedent — say
-    // so rather than drop it in silence.
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(
             "state styles on a NumberInput are ignored; put them on the step buttons, which are \
@@ -97,9 +56,9 @@ pub(in crate::materialize) fn number_input(
         );
     }
 
-    let editor = take_slot(&mut slot_specs, "input");
-    let decrement = take_slot(&mut slot_specs, "decrement_button");
-    let increment = take_slot(&mut slot_specs, "increment_button");
+    let editor = take_slot_spec(&mut slot_specs, "input");
+    let decrement = take_slot_spec(&mut slot_specs, "decrement_button");
+    let increment = take_slot_spec(&mut slot_specs, "increment_button");
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "NumberInput has no `{name}` slot, so the element given to it is not rendered at \
@@ -108,7 +67,7 @@ pub(in crate::materialize) fn number_input(
     }
 
     let editor = match editor {
-        Some(slot) => materialize_node(runtime, snapshot, arena, slot, inherited, window, cx),
+        Some(slot) => source.element(slot, window, cx),
         // Base supplies no editor of its own, so an unfilled slot would leave a
         // frame with nothing to type into. The bare editor for the state the
         // control already holds is the only thing it could mean — and it is the
@@ -116,30 +75,10 @@ pub(in crate::materialize) fn number_input(
         // frame inside this frame draws two borders.
         None => Input::new(&state).into_any_element(),
     };
-    let decrement = decrement.map(|slot| {
-        Decoration::resolve(
-            runtime,
-            snapshot,
-            arena,
-            slot,
-            "decrement_button",
-            inherited,
-            window,
-            cx,
-        )
-    });
-    let increment = increment.map(|slot| {
-        Decoration::resolve(
-            runtime,
-            snapshot,
-            arena,
-            slot,
-            "increment_button",
-            inherited,
-            window,
-            cx,
-        )
-    });
+    let decrement =
+        decrement.map(|slot| Decoration::resolve(source, slot, "decrement_button", window, cx));
+    let increment =
+        increment.map(|slot| Decoration::resolve(source, slot, "increment_button", window, cx));
     if decrement.is_none() || increment.is_none() {
         tracing::warn!(
             "a NumberInput whose `decrement_button` or `increment_button` slot is empty draws \
@@ -179,18 +118,6 @@ pub(in crate::materialize) fn number_input(
     finish(element, refinement, children)
 }
 
-/// Takes the node filling `name`, leaving any other slot for its own reader.
-///
-/// The unmaterialized twin of [`take_slot`](crate::materialize::take_slot):
-/// what the two button slots need is the description, not an element built
-/// from it.
-fn take_slot(slots: &mut SlotSpecs, name: &str) -> Option<SpecId> {
-    slots
-        .iter()
-        .position(|(slot, _)| *slot == name)
-        .map(|index| slots.remove(index).1)
-}
-
 /// A described element, resolved into the parts that can be moved onto a
 /// `Button` somebody else constructed.
 #[derive(Default)]
@@ -206,25 +133,21 @@ struct Decoration {
 }
 
 impl Decoration {
-    #[allow(clippy::too_many_arguments)]
     fn resolve(
-        runtime: &Rc<ShellRuntime>,
-        snapshot: Option<&RenderSnapshot>,
-        arena: &SpecArena,
+        source: RenderNode<'_>,
         slot: SpecId,
         name: &str,
-        inherited: gpui::Hsla,
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let Some(node) = arena.node(slot) else {
+        let Some(node) = source.arena.node(slot) else {
             return Self::default();
         };
         let Some(component) = node.component() else {
             return Self::default();
         };
 
-        let (mut refinement, behavior, states, motions, inner) = resolve_ops(arena, node);
+        let (mut refinement, behavior, states, motions, inner) = resolve_ops(source.arena, node);
         // Motion is sampled against an identity the same way every other node's
         // is; the script's own name for the slot wins over its address for the
         // same reason it does there.
@@ -279,19 +202,17 @@ impl Decoration {
             );
         }
 
-        let inherited = refinement.text.color.unwrap_or(inherited);
+        let inherited = refinement.text.color.unwrap_or(source.inherited);
         Self {
             flex,
             refinement,
             states,
             accessibility_label: behavior.accessibility_label,
-            children: node
-                .children()
-                .iter()
-                .map(|child| {
-                    materialize_node(runtime, snapshot, arena, *child, inherited, window, cx)
-                })
-                .collect(),
+            children: RenderNode {
+                inherited,
+                ..source
+            }
+            .children(node, window, cx),
         }
     }
 

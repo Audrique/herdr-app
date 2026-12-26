@@ -5402,7 +5402,6 @@ impl AppWindow {
         self.open_overlay(mods::new_overlay_id(), spec, window, cx);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn open_menu(
         &mut self,
         tab: &str,

@@ -1,31 +1,19 @@
-//! `list` and `uniform_list`: GPUI's own lazy lists, driven from script.
-//!
-//! A [`VirtualList`](crate::spec::Component::VirtualList) is base's: the script
-//! states every item's extent and base places the items by the table. These
-//! two are GPUI's, and the difference is who measures. `uniform_list` measures
-//! one item and places every row by it; `list` measures each item it draws and
-//! keeps the sizes, so rows of unequal, unstated height still scroll as one
-//! collection. Both draw only what is on screen, and both reach the script the
-//! way the virtual list does — one renderer, called with the visible range from
-//! inside layout — so the confinement recorded in [`crate::materialize`] holds
-//! for them unchanged.
-//!
-//! Neither takes a `VirtualListScrollHandle`: the position is GPUI's own state,
-//! kept under the id the list was built with. That id is also the name a
-//! `Scrollbar` pairs with, through the same shared slot a scroll area uses.
+//! GPUI measures one row for `uniform_list` and individual rows for `list`.
+//! The first asks script for a range, the second for each visible or overdrawn
+//! row. The list ID also pairs its scroll position with an explicit scrollbar.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, Empty, IntoElement, ListAlignment, ListOffset, ListState,
-    Refineable as _, SharedString, StyleRefinement, Styled as _, UniformListScrollHandle, Window,
-    list as gpui_list, px, uniform_list,
+    Refineable as _, SharedString, Styled as _, UniformListScrollHandle, Window, list as gpui_list,
+    px, uniform_list,
 };
 
 use crate::{
     engine::ShellRuntime,
     materialize::{
-        Behavior, Children, StateStyles,
         components::{
             scrollbar::{SharedScroll, shared_scroll_position},
             virtual_list::{ItemHandlers, render_range, warn_lazy_list_misuse},
@@ -81,17 +69,21 @@ fn reveal(state: &ListState, index: usize) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(in crate::materialize) fn list(
     runtime: &Rc<ShellRuntime>,
     spec: &ListSpec,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     let name = match spec.kind() {
         ListKind::Measured => "list",
         ListKind::Uniform => "uniform_list",

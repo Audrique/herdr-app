@@ -1,3 +1,7 @@
+mod effects;
+pub(crate) use effects::AppEffects;
+pub use effects::ComponentAppEffects;
+
 use std::{
     any::Any,
     cell::Cell,
@@ -1386,56 +1390,6 @@ impl ComponentElementCallback {
 pub struct ComponentWindowEffects {
     reporter: ComponentCallback,
     active: Rc<Cell<bool>>,
-}
-
-/// A generation-bound capability for replacing application-wide native state
-/// after the current render effect cycle.
-#[derive(Clone)]
-pub struct ComponentAppEffects {
-    runtime: Weak<crate::ShellRuntime>,
-    application: Rc<crate::runtime::ApplicationGeneration>,
-    view: gpui::WeakEntity<crate::ScriptView>,
-}
-
-/// Cleanup returned by an application effect. It runs before replacement and
-/// when the owning root view is released.
-pub type ComponentAppEffectCleanup = Box<dyn FnOnce(&mut App)>;
-
-impl ComponentAppEffects {
-    pub(crate) fn new(
-        runtime: &Rc<crate::ShellRuntime>,
-        application: Rc<crate::runtime::ApplicationGeneration>,
-        view: gpui::WeakEntity<crate::ScriptView>,
-    ) -> Self {
-        Self {
-            runtime: Rc::downgrade(runtime),
-            application,
-            view,
-        }
-    }
-
-    pub fn replace(
-        &self,
-        key: impl Into<String>,
-        revision: impl Into<String>,
-        window: &mut Window,
-        cx: &mut App,
-        install: impl FnOnce(&mut App) -> ComponentAppEffectCleanup + 'static,
-    ) -> anyhow::Result<()> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component app effect runtime has been released"))?;
-        runtime.schedule_component_app_effect(
-            self.application.clone(),
-            self.view.clone(),
-            key.into(),
-            revision.into(),
-            window,
-            cx,
-            Box::new(install),
-        )
-    }
 }
 
 /// The result of a keyed effect attempt within one event.

@@ -1,50 +1,27 @@
-//! `Accordion` — five parts, each of which is a chain of concrete types.
-//!
-//! Base's accordion is composed the way HTML composes a disclosure list: a
-//! group holds items, an item connects a heading with a region, and the
-//! heading owns the button that asks for the opposite of the item's `open`.
-//! None of the five draws anything — no chevron, no border, no animation, no
-//! layout. What they carry is the semantics a screen reader reads: the group,
-//! the heading and its level, the button and its expanded state, and the
-//! region the button controls.
-//!
-//! # Why the whole subtree is resolved rather than materialized
-//!
-//! `AccordionItem::header` takes an `AccordionHeader`, `AccordionHeader::new`
-//! takes an `AccordionTrigger`, and `AccordionItem::panel` takes an
-//! `AccordionPanel`. None of them takes an element. So an already-materialized
-//! `AnyElement` is useless at every level, and the item has to read its own
-//! subtree back out of the description and rebuild it — three types deep.
-//!
-//! That is also what makes the controlled state work. `AccordionItem::render`
-//! passes its `open` down to both the header and the panel, so a script sets
-//! it once on the item rather than three times in agreement with itself: the
-//! trigger announces it, the panel mounts on it, and neither can drift from
-//! the other.
+//! GPUI takes a typed header, trigger and panel. Resolve their descriptions
+//! here so the item's open state reaches both the trigger and the panel.
 
+use crate::materialize::{MaterializeParts, RenderNode};
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, IntoElement as _, ParentElement as _, Refineable as _, SharedString,
-    StyleRefinement, Styled as _, Window, div, prelude::FluentBuilder as _,
+    Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger};
 
-use crate::ShellRuntime;
-use crate::materialize::{
-    Behavior, Children, SlotSpecs, StateStyles, materialize_children, resolve_slot, take_slot_spec,
-    warn_unhonoured_a11y,
-};
-use crate::snapshot::RenderSnapshot;
-use crate::spec::{Component, SpecArena, SpecId};
+use crate::materialize::{resolve_slot, take_slot_spec, warn_unhonoured_a11y};
+use crate::spec::{Component, SpecId};
 
 /// The accordion root: a group holding items, and nothing else.
-pub(in crate::materialize) fn accordion(
-    id: &str,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    children: Children,
-) -> AnyElement {
+#[inline(never)]
+pub(in crate::materialize) fn accordion(id: &str, parts: Box<MaterializeParts>) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "Accordion", &[]);
     let mut element = Accordion::new(SharedString::from(id.to_owned()));
     element.style().refine(&refinement);
@@ -53,20 +30,21 @@ pub(in crate::materialize) fn accordion(
 }
 
 /// One item, with its header and panel rebuilt from their descriptions.
-#[allow(clippy::too_many_arguments)]
+#[inline(never)]
 pub(in crate::materialize) fn accordion_item(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
-    inherited: gpui::Hsla,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slot_specs: SlotSpecs,
-    children: Children,
+    source: RenderNode<'_>,
+    parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slot_specs,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "AccordionItem", &[]);
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(
@@ -97,14 +75,11 @@ pub(in crate::materialize) fn accordion_item(
         .open(open)
         .disabled(behavior.disabled)
         .when_some(
-            header.map(|slot| {
-                accordion_header(runtime, snapshot, arena, slot, inherited, window, cx)
-            }),
+            header.map(|slot| accordion_header(source, slot, window, cx)),
             AccordionItem::header,
         )
         .when_some(
-            panel
-                .map(|slot| accordion_panel(runtime, snapshot, arena, slot, inherited, window, cx)),
+            panel.map(|slot| accordion_panel(source, slot, window, cx)),
             AccordionItem::panel,
         );
     element.style().refine(&refinement);
@@ -114,15 +89,13 @@ pub(in crate::materialize) fn accordion_item(
 
 /// The heading, rebuilt around the trigger in its own slot.
 fn accordion_header(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
+    source: RenderNode<'_>,
     slot: SpecId,
-    inherited: gpui::Hsla,
+
     window: &mut Window,
     cx: &mut App,
 ) -> AccordionHeader {
-    let Some(node) = arena.node(slot) else {
+    let Some(node) = source.arena.node(slot) else {
         return AccordionHeader::new(placeholder_trigger(slot));
     };
     if !matches!(node.component(), Some(Component::AccordionHeader)) {
@@ -134,9 +107,9 @@ fn accordion_header(
     }
 
     let (refinement, behavior, mut slots) =
-        resolve_slot(arena, slot, "AccordionHeader", window, cx);
+        resolve_slot(source.arena, slot, "AccordionHeader", window, cx);
     let trigger = take_slot_spec(&mut slots, "trigger")
-        .map(|slot| accordion_trigger(runtime, snapshot, arena, slot, inherited, window, cx))
+        .map(|slot| accordion_trigger(source, slot, window, cx))
         // `AccordionHeader::new` takes a trigger and there is no way not to
         // give it one, so a header built without one gets an empty button
         // rather than the whole item disappearing.
@@ -151,23 +124,19 @@ fn accordion_header(
         header = header.id(key);
     }
     header.style().refine(&refinement);
-    header.extend(materialize_children(
-        runtime, snapshot, arena, slot, inherited, window, cx,
-    ));
+    header.extend(source.children(node, window, cx));
     header
 }
 
 /// The button, rebuilt with the handler that asks for the other state.
 fn accordion_trigger(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
+    source: RenderNode<'_>,
     slot: SpecId,
-    inherited: gpui::Hsla,
+
     window: &mut Window,
     cx: &mut App,
 ) -> AccordionTrigger {
-    let Some(node) = arena.node(slot) else {
+    let Some(node) = source.arena.node(slot) else {
         return placeholder_trigger(slot);
     };
     let id = match node.component() {
@@ -182,12 +151,13 @@ fn accordion_trigger(
         }
     };
 
-    let (refinement, behavior, _) = resolve_slot(arena, slot, "AccordionTrigger", window, cx);
+    let (refinement, behavior, _) =
+        resolve_slot(source.arena, slot, "AccordionTrigger", window, cx);
     let mut trigger = AccordionTrigger::new(id);
     // `open` and `disabled` come from the item, which passes its own down over
     // whatever was set here — so they are not read off the trigger at all.
     if let Some(callback) = behavior.on_change {
-        let runtime = Rc::downgrade(runtime);
+        let runtime = Rc::downgrade(source.runtime);
         trigger = trigger.on_change(move |open, _, window, cx| {
             if let Some(runtime) = runtime.upgrade() {
                 runtime.dispatch_change(callback, open, window, cx);
@@ -200,24 +170,20 @@ fn accordion_trigger(
         );
     }
     trigger.style().refine(&refinement);
-    trigger.extend(materialize_children(
-        runtime, snapshot, arena, slot, inherited, window, cx,
-    ));
+    trigger.extend(source.children(node, window, cx));
     trigger
 }
 
 /// The region, rebuilt from its description.
 fn accordion_panel(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
-    arena: &SpecArena,
+    source: RenderNode<'_>,
     slot: SpecId,
-    inherited: gpui::Hsla,
+
     window: &mut Window,
     cx: &mut App,
 ) -> AccordionPanel {
     let mut panel = AccordionPanel::new();
-    let Some(node) = arena.node(slot) else {
+    let Some(node) = source.arena.node(slot) else {
         return panel;
     };
     if !matches!(node.component(), Some(Component::AccordionPanel)) {
@@ -228,7 +194,7 @@ fn accordion_panel(
         );
     }
 
-    let (refinement, behavior, _) = resolve_slot(arena, slot, "AccordionPanel", window, cx);
+    let (refinement, behavior, _) = resolve_slot(source.arena, slot, "AccordionPanel", window, cx);
     // The item passes its own `open` down, so the only state read here is
     // whether a shut panel stays in the tree — which is how its content keeps
     // its scroll position and its focus across a close and reopen.
@@ -239,9 +205,7 @@ fn accordion_panel(
         panel = panel.id(key);
     }
     panel.style().refine(&refinement);
-    panel.extend(materialize_children(
-        runtime, snapshot, arena, slot, inherited, window, cx,
-    ));
+    panel.extend(source.children(node, window, cx));
     panel
 }
 

@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use gpui::{App, AppContext as _, Entity, Global, Subscription, WeakEntity, Window};
+use gpui::{App, AppContext as _, Entity, Global, WeakEntity, Window};
 use rquickjs::{
     Array, Context as JsContext, Ctx, Error as JsError, Exception, FromJs, Function, Object,
     Persistent, Result as JsResult, Value,
@@ -258,42 +258,6 @@ mod component_callback_value_tests {
     use super::*;
     use gpui::{Empty, TestAppContext, VisualTestContext};
     use std::ops::Deref;
-
-    #[test]
-    fn returning_to_the_installed_app_effect_cancels_a_pending_replacement() {
-        let key = "menu".to_owned();
-        let mut pending = HashMap::new();
-        let mut installed = HashMap::from([(
-            key.clone(),
-            InstalledAppEffect {
-                revision: "a".into(),
-                cleanup: None,
-            },
-        )]);
-
-        assert!(queue_component_app_effect(
-            &mut pending,
-            &installed,
-            &key,
-            "b"
-        ));
-        assert_eq!(pending.get(&key).map(String::as_str), Some("b"));
-        assert!(!queue_component_app_effect(
-            &mut pending,
-            &installed,
-            &key,
-            "a"
-        ));
-        assert!(!pending.contains_key(&key));
-
-        installed.get_mut(&key).unwrap().revision = "b".into();
-        assert!(queue_component_app_effect(
-            &mut pending,
-            &installed,
-            &key,
-            "a"
-        ));
-    }
 
     fn callback(
         runtime: &Rc<ShellRuntime>,
@@ -1364,45 +1328,6 @@ fn random_component_state_proof() -> String {
     proof
 }
 
-type AppEffectInstall =
-    Box<dyn FnOnce(&mut App) -> crate::component_registry::ComponentAppEffectCleanup>;
-
-struct InstalledAppEffect {
-    revision: String,
-    cleanup: Option<crate::component_registry::ComponentAppEffectCleanup>,
-}
-
-struct ComponentAppEffectGeneration {
-    application: Rc<ApplicationGeneration>,
-    /// The root view the effects were installed for. Retiring a generation
-    /// runs its cleanups through this view, so a reload does not have to wait
-    /// for the window to close before native state is restored.
-    view: WeakEntity<ScriptView>,
-    pending: HashMap<String, String>,
-    installed: HashMap<String, InstalledAppEffect>,
-    _release: Subscription,
-}
-
-fn queue_component_app_effect(
-    pending: &mut HashMap<String, String>,
-    installed: &HashMap<String, InstalledAppEffect>,
-    key: &str,
-    revision: &str,
-) -> bool {
-    if pending.get(key).is_some_and(|value| value == revision) {
-        return false;
-    }
-    if installed
-        .get(key)
-        .is_some_and(|effect| effect.revision == revision)
-    {
-        pending.remove(key);
-        return false;
-    }
-    pending.insert(key.to_owned(), revision.to_owned());
-    true
-}
-
 type SourceRevision = dyn Fn(&Path) -> Option<u64>;
 
 pub struct ShellRuntime {
@@ -1415,7 +1340,7 @@ pub struct ShellRuntime {
     interactive_inline_layout: Cell<bool>,
     component_states: RefCell<crate::component_registry::RetainedStateStore>,
     pending_component_state_releases: RefCell<Vec<Rc<ApplicationGeneration>>>,
-    component_app_effects: RefCell<HashMap<usize, ComponentAppEffectGeneration>>,
+    pub(crate) component_app_effects: crate::component_registry::AppEffects,
     warned_deprecated_exports: RefCell<HashSet<&'static str>>,
     arena: RefCell<SpecArena>,
     /// Templates the script has defined, indexed by the id its closure keeps.
@@ -1773,7 +1698,7 @@ impl ShellRuntime {
             interactive_inline_layout: Cell::new(false),
             component_states: RefCell::new(Default::default()),
             pending_component_state_releases: RefCell::new(Vec::new()),
-            component_app_effects: RefCell::new(HashMap::new()),
+            component_app_effects: Default::default(),
             warned_deprecated_exports: RefCell::new(HashSet::new()),
             arena: RefCell::new(SpecArena::new()),
             templates: RefCell::new(Vec::new()),
@@ -1863,162 +1788,6 @@ impl ShellRuntime {
             .borrow_mut()
             .push(application.clone());
         self.flush_component_state_releases();
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn schedule_component_app_effect(
-        self: &Rc<Self>,
-        application: Rc<ApplicationGeneration>,
-        view: WeakEntity<ScriptView>,
-        key: String,
-        revision: String,
-        window: &mut Window,
-        cx: &mut App,
-        install: AppEffectInstall,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            application.is_active(),
-            "component app effect belongs to a retired application"
-        );
-        let view = view
-            .upgrade()
-            .ok_or_else(|| anyhow!("component app effects require a live root view"))?;
-        let application_key = Rc::as_ptr(&application) as usize;
-
-        let mut generations = self.component_app_effects.borrow_mut();
-        if let std::collections::hash_map::Entry::Vacant(slot) = generations.entry(application_key)
-        {
-            let runtime = Rc::downgrade(self);
-            let release = cx.observe_release(&view, move |_, cx| {
-                if let Some(runtime) = runtime.upgrade() {
-                    runtime.cleanup_component_app_effects(application_key, cx);
-                }
-            });
-            slot.insert(ComponentAppEffectGeneration {
-                application: application.clone(),
-                view: view.downgrade(),
-                pending: HashMap::new(),
-                installed: HashMap::new(),
-                _release: release,
-            });
-        }
-        let generation = generations
-            .get_mut(&application_key)
-            .expect("inserted above");
-        if !queue_component_app_effect(
-            &mut generation.pending,
-            &generation.installed,
-            &key,
-            &revision,
-        ) {
-            return Ok(());
-        }
-        drop(generations);
-
-        let runtime = Rc::downgrade(self);
-        window.defer(cx, move |_, cx| {
-            let Some(runtime) = runtime.upgrade() else {
-                return;
-            };
-            runtime.apply_component_app_effect(application_key, key, revision, install, cx);
-        });
-        Ok(())
-    }
-
-    fn apply_component_app_effect(
-        &self,
-        application_key: usize,
-        key: String,
-        revision: String,
-        install: AppEffectInstall,
-        cx: &mut App,
-    ) {
-        let old_cleanup = {
-            let mut generations = self.component_app_effects.borrow_mut();
-            let Some(generation) = generations.get_mut(&application_key) else {
-                return;
-            };
-            if !generation.application.is_active()
-                || generation.pending.get(&key) != Some(&revision)
-            {
-                return;
-            }
-            generation.pending.remove(&key);
-            generation
-                .installed
-                .remove(&key)
-                .and_then(|mut effect| effect.cleanup.take())
-        };
-        if let Some(cleanup) = old_cleanup {
-            cleanup(cx);
-        }
-        let cleanup = install(cx);
-        if let Some(generation) = self
-            .component_app_effects
-            .borrow_mut()
-            .get_mut(&application_key)
-        {
-            generation.installed.insert(
-                key,
-                InstalledAppEffect {
-                    revision,
-                    cleanup: Some(cleanup),
-                },
-            );
-        } else {
-            cleanup(cx);
-        }
-    }
-
-    /// Runs the cleanups an application generation installed, at the moment
-    /// that generation retires.
-    ///
-    /// Without this, a reload would leave the previous generation's native
-    /// state — menus, globals, window chrome — installed until the root view
-    /// was released, and the replacing generation could not reach it: keys are
-    /// scoped per generation, so the new install adds to the old rather than
-    /// replacing it. The release subscription remains the backstop for paths
-    /// that have no `App` to run cleanups against.
-    fn retire_component_app_effects(
-        &self,
-        application: &Rc<ApplicationGeneration>,
-        cx: &mut impl gpui::AppContext,
-    ) {
-        let application_key = Rc::as_ptr(application) as usize;
-        let Some(generation) = self
-            .component_app_effects
-            .borrow_mut()
-            .remove(&application_key)
-        else {
-            return;
-        };
-        let Some(view) = generation.view.upgrade() else {
-            // The view is already gone, so the release subscription has run.
-            return;
-        };
-        let mut generation = generation;
-        view.update(cx, |_, cx| {
-            for (_, mut effect) in generation.installed.drain() {
-                if let Some(cleanup) = effect.cleanup.take() {
-                    cleanup(cx);
-                }
-            }
-        });
-    }
-
-    fn cleanup_component_app_effects(&self, application_key: usize, cx: &mut App) {
-        let Some(mut generation) = self
-            .component_app_effects
-            .borrow_mut()
-            .remove(&application_key)
-        else {
-            return;
-        };
-        for (_, mut effect) in generation.installed.drain() {
-            if let Some(cleanup) = effect.cleanup.take() {
-                cleanup(cx);
-            }
-        }
     }
 
     fn flush_component_state_releases(&self) {
@@ -2182,7 +1951,7 @@ impl ShellRuntime {
         application: &Rc<ApplicationGeneration>,
         cx: &mut impl gpui::AppContext,
     ) {
-        self.retire_component_app_effects(application, cx);
+        self.component_app_effects.retire(application, cx);
         self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);

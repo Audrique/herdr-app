@@ -1,29 +1,33 @@
 // HERDR: source editor surface; read-only state still accepts focus, selection and copy.
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
-    Refineable as _, StyleRefinement, Styled as _, div,
+    Refineable as _, Styled as _, div,
 };
 use gpui_base::input::{Editor, InputBase};
 
 use crate::{
     engine::ShellRuntime,
     entities::EntityHandle,
-    materialize::{
-        Behavior, Children, StateStyles, warn_unhonoured_a11y, with_active_and_focus, with_hover,
-    },
+    materialize::{warn_unhonoured_a11y, with_active_and_focus, with_hover},
 };
 
+#[inline(never)]
 pub(in crate::materialize) fn editor(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     cx: &mut App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "Editor", &[]);
     let Some(state) = runtime.entities().editor(handle) else {
         tracing::error!("editor handle {handle} is no longer live");

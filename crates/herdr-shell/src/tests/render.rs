@@ -390,6 +390,45 @@ fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn nested_typed_panels_replay_on_the_default_test_thread_stack(cx: &mut TestAppContext) {
+    use crate::{
+        snapshot::RenderSnapshot,
+        spec::{Component, SpecArena},
+    };
+
+    cx.update(crate::init);
+    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let mut arena = SpecArena::new();
+    let mut root = arena.push(Component::Text("deepest pane".into()));
+    for index in 0..4 {
+        for wrapper in [Component::Div, Component::HFlex, Component::VFlex] {
+            let outer = arena.push(wrapper);
+            arena.attach(outer, root).unwrap();
+            root = outer;
+        }
+        let panel = arena.push(Component::ResizablePanel);
+        arena.attach(panel, root).unwrap();
+        root = arena.push(Component::Resizable(
+            format!("group-{index}"),
+            gpui::Axis::Horizontal,
+        ));
+        arena.attach(root, panel).unwrap();
+    }
+    let snapshot = RenderSnapshot::new(&runtime, 0, root, arena, None, None);
+    let expected = snapshot.debug_tree();
+    let window = cx.add_window(|_, _| Empty);
+    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    context.update(|window, cx| {
+        for _ in 0..2 {
+            drop(crate::materialize::materialize(
+                &runtime, &snapshot, window, cx,
+            ));
+        }
+    });
+    assert_eq!(snapshot.debug_tree(), expected);
+}
+
+#[gpui::test]
 fn a_registered_component_payload_reaches_its_materializer(cx: &mut TestAppContext) {
     use gpui::{AnyElement, IntoElement as _, ParentElement as _, div};
     use std::sync::{
@@ -11137,11 +11176,87 @@ export default class SparseSizes extends View {
     );
 }
 
-/// An application effect installs native state that outlives the render that
-/// asked for it. Retiring the generation that asked must take that state back
-/// down: keys are scoped per generation, so a reload cannot replace the
-/// previous generation's install, and waiting for the root view to be released
-/// would leave a reloading application accumulating one install per reload.
+fn effect_view(
+    cx: &mut TestAppContext,
+    runtime: &Rc<ShellRuntime>,
+) -> (VisualTestContext, gpui::Entity<ScriptView>) {
+    let window = cx.add_window(|_, _| Empty);
+    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let source = runtime.load_source(ENTRY, COUNTER).unwrap();
+    let view = context.update(|window, cx| {
+        let object = runtime.instantiate(&source, window, cx).unwrap();
+        cx.new(|_| ScriptView::new(runtime.clone(), object))
+    });
+    (context, view)
+}
+
+#[gpui::test]
+fn app_effect_replacement_stops_if_cleanup_retires_its_owner(cx: &mut TestAppContext) {
+    use crate::{component_registry::ComponentAppEffects, runtime::ApplicationGeneration};
+    use std::cell::Cell;
+
+    cx.update(crate::init);
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let (mut context, view) = effect_view(cx, &runtime);
+    let application = ApplicationGeneration::new(1);
+    let effects = ComponentAppEffects::new(&runtime, application.clone(), view.downgrade());
+    let owner = application.clone();
+    context.update(|window, cx| {
+        effects
+            .replace("menu", "one", window, cx, move |_| {
+                Box::new(move |_| owner.retire())
+            })
+            .unwrap();
+    });
+    context.run_until_parked();
+    let installed = Rc::new(Cell::new(false));
+    let second = installed.clone();
+    context.update(|window, cx| {
+        effects
+            .replace("menu", "two", window, cx, move |_| {
+                second.set(true);
+                Box::new(|_| {})
+            })
+            .unwrap();
+    });
+    context.run_until_parked();
+    assert!(!application.is_active());
+    assert!(
+        !installed.get(),
+        "replacement installed after cleanup retired its application"
+    );
+}
+
+#[gpui::test]
+fn an_app_effect_retired_during_install_releases_its_native_state_once(cx: &mut TestAppContext) {
+    use crate::{component_registry::ComponentAppEffects, runtime::ApplicationGeneration};
+    use std::cell::Cell;
+
+    cx.update(crate::init);
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let (mut context, view) = effect_view(cx, &runtime);
+    let application = ApplicationGeneration::new(1);
+    let effects = ComponentAppEffects::new(&runtime, application.clone(), view.downgrade());
+    let owner = runtime.clone();
+    let count = Rc::new(Cell::new(0));
+    let cleaned = count.clone();
+    context.update(|window, cx| {
+        effects
+            .replace("menu", "one", window, cx, move |cx| {
+                owner.release_application_generation(&application, cx);
+                Box::new(move |cx| {
+                    owner.release_application_generation(&application, cx);
+                    cleaned.set(cleaned.get() + 1);
+                })
+            })
+            .unwrap();
+    });
+    context.run_until_parked();
+    drop(view);
+    context.run_until_parked();
+    assert_eq!(count.get(), 1);
+}
+
 #[gpui::test]
 fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut TestAppContext) {
     use std::sync::{
@@ -11190,20 +11305,17 @@ fn retiring_an_application_generation_runs_its_app_effect_cleanups(cx: &mut Test
     let cleanup_count = cleanups.clone();
     context
         .update(|window, cx| {
-            runtime.schedule_component_app_effect(
+            crate::component_registry::ComponentAppEffects::new(
+                &runtime,
                 application.clone(),
                 view.downgrade(),
-                "menu-bar".to_owned(),
-                "revision-1".to_owned(),
-                window,
-                cx,
-                Box::new(move |_| {
-                    install_count.fetch_add(1, Ordering::SeqCst);
-                    Box::new(move |_: &mut gpui::App| {
-                        cleanup_count.fetch_add(1, Ordering::SeqCst);
-                    })
-                }),
             )
+            .replace("menu-bar", "revision-1", window, cx, move |_| {
+                install_count.fetch_add(1, Ordering::SeqCst);
+                Box::new(move |_: &mut gpui::App| {
+                    cleanup_count.fetch_add(1, Ordering::SeqCst);
+                })
+            })
         })
         .unwrap();
     context.run_until_parked();
