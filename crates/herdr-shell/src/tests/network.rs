@@ -7,7 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use super::network_fixture::{Empty, denied, draw, probe, read_headers, snapshot};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use tungstenite::Message;
 
 use crate::{Capabilities, ScriptView, ShellRuntime};
@@ -453,22 +454,7 @@ fn net_close_does_not_wait_for_a_pending_read(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn network_is_denied_by_default(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new());
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let source = FETCH_PROBE.replace("__URL__", "http://127.0.0.1:9/");
-    let view_type = runtime
-        .load_source("denied-fetch.js", &source)
-        .expect("load");
-    let window = cx.add_window(|_, _| Empty);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("the async task catches the denial");
-    context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    let rendered = denied(cx, &FETCH_PROBE.replace("__URL__", "http://127.0.0.1:9/"));
     assert!(
         rendered.contains("rejected:") && rendered.contains("capabilities.network.hosts"),
         "{rendered}"
@@ -477,20 +463,7 @@ fn network_is_denied_by_default(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn net_connect_is_denied_by_default(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new());
-    let source = NET_PROBE.replace("__PORT__", "9");
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source("denied-net.js", &source).expect("load");
-    let window = cx.add_window(|_, _| Empty);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("the async task catches the denial");
-    context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    let rendered = denied(cx, &NET_PROBE.replace("__PORT__", "9"));
     assert!(
         rendered.contains("rejected:") && rendered.contains("capabilities.network.hosts"),
         "{rendered}"
@@ -499,102 +472,87 @@ fn net_connect_is_denied_by_default(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn websocket_is_denied_by_default(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new());
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("denied-websocket.js", WEBSOCKET_PROBE)
-        .expect("load");
-    let window = cx.add_window(|_, _| Empty);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("the async task catches the denial");
-    context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    let rendered = denied(cx, WEBSOCKET_PROBE);
     assert!(
         rendered.contains("undefined|rejected:") && rendered.contains("capabilities.network.hosts"),
         "{rendered}"
     );
 }
 
-#[gpui::test]
-fn websocket_performs_a_real_handshake_off_thread(cx: &mut TestAppContext) {
+fn rejected_handshake(cx: &mut TestAppContext, source: &str, path: &str, response: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let address = listener.local_addr().expect("listener address");
+    let response = response.to_owned();
+
+    // Runtime startup can take longer than the handshake. Stop accepting
+    // when the probe completes, even if it failed before opening a socket.
+    let (finished, observed) = mpsc::channel::<()>();
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("WebSocket connection");
-        let mut request = [0; 2048];
-        let count = stream.read(&mut request).expect("handshake request");
-        let request = String::from_utf8_lossy(&request[..count]);
-        assert!(request.starts_with("GET /v2 HTTP/1.1"), "{request}");
-        assert!(request.to_ascii_lowercase().contains("upgrade: websocket"));
+        listener.set_nonblocking(true).unwrap();
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert_eq!(
+                        observed.recv_timeout(Duration::from_millis(5)),
+                        Err(mpsc::RecvTimeoutError::Timeout),
+                        "probe finished without a handshake"
+                    );
+                }
+                Err(error) => panic!("WebSocket accept failed: {error}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        let (request, end) = read_headers(&mut stream);
         stream
-            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-            .expect("handshake rejection");
+            .write_all(response.as_bytes())
+            .expect("handshake response");
+        String::from_utf8_lossy(&request[..end]).into_owned()
     });
 
-    let source = WEBSOCKET_HANDSHAKE_PROBE.replace("__URL__", &format!("ws://{address}/v2"));
+    let source = source.replace("__URL__", &format!("ws://{address}/{path}"));
     let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
+    let rendered = wait_for_socket_snapshot(
+        &mut context,
+        &view,
+        "rejected:",
+        Instant::now() + Duration::from_secs(5),
+    );
+    drop(finished);
+    let request = server.join().expect("WebSocket server");
     assert!(
         rendered.contains("rejected:") && !rendered.contains("pending"),
         "WebSocket.connect must wait for and report the server handshake: {rendered}"
     );
-    server.join().expect("WebSocket server");
+    request
+}
+
+const REJECT: &str = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n";
+
+#[gpui::test]
+fn websocket_performs_a_real_handshake_off_thread(cx: &mut TestAppContext) {
+    let request = rejected_handshake(cx, WEBSOCKET_HANDSHAKE_PROBE, "v2", REJECT);
+    assert!(request.starts_with("GET /v2 HTTP/1.1"), "{request}");
+    assert!(request.to_ascii_lowercase().contains("upgrade: websocket"));
 }
 
 #[gpui::test]
 fn websocket_sends_ordinary_and_custom_protocol_headers(cx: &mut TestAppContext) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
-    listener
-        .set_nonblocking(true)
-        .expect("nonblocking listener");
-    let address = listener.local_addr().expect("listener address");
-    let server = thread::spawn(move || {
-        let mut stream = (0..50)
-            .find_map(|_| match listener.accept() {
-                Ok((stream, _)) => Some(stream),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(10));
-                    None
-                }
-                Err(error) => panic!("WebSocket accept failed: {error}"),
-            })
-            .expect("WebSocket connection");
-        let mut request = [0; 4096];
-        let count = stream.read(&mut request).expect("handshake request");
-        let request = String::from_utf8_lossy(&request[..count]).to_ascii_lowercase();
-        assert!(request.contains("accept-language: zh-cn\r\n"), "{request}");
-        assert!(
-            request.contains("user-agent: protocol-client/1\r\n"),
-            "{request}"
-        );
-        assert!(request.contains("x-protocol-region: us\r\n"), "{request}");
-        stream
-            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-            .expect("handshake rejection");
-    });
-
-    let source = WEBSOCKET_HEADERS_PROBE
-        .replace("__URL__", &format!("ws://{address}/headers"))
-        .replace(
-            "__HEADERS__",
-            r#"{
-              "Accept-Language": "zh-CN",
-              "User-Agent": "protocol-client/1",
-              "X-Protocol-Region": "us"
-            }"#,
-        );
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw(&mut context, &view);
-    assert!(snapshot(&mut context, &view).contains("rejected:"));
-    server.join().expect("WebSocket server");
+    let source = WEBSOCKET_HEADERS_PROBE.replace(
+        "__HEADERS__",
+        r#"{
+          "Accept-Language": "zh-CN",
+          "User-Agent": "protocol-client/1",
+          "X-Protocol-Region": "us"
+        }"#,
+    );
+    let request = rejected_handshake(cx, &source, "headers", REJECT).to_ascii_lowercase();
+    assert!(request.contains("accept-language: zh-cn\r\n"), "{request}");
+    assert!(
+        request.contains("user-agent: protocol-client/1\r\n"),
+        "{request}"
+    );
+    assert!(request.contains("x-protocol-region: us\r\n"), "{request}");
 }
 
 #[gpui::test]
@@ -639,58 +597,19 @@ fn websocket_rejects_sensitive_handshake_headers_before_connecting(cx: &mut Test
 
 #[gpui::test]
 fn websocket_redirect_does_not_escape_the_authorized_host(cx: &mut TestAppContext) {
-    let redirector = TcpListener::bind("127.0.0.1:0").expect("authorized WebSocket listener");
-    let redirect_address = redirector.local_addr().expect("redirect listener address");
     let target = TcpListener::bind("127.0.0.1:0").expect("redirect target listener");
     let target_port = target.local_addr().expect("target listener address").port();
-
-    let redirect_server = thread::spawn(move || {
-        let (mut stream, _) = redirector
-            .accept()
-            .expect("authorized WebSocket connection");
-        let mut request = [0; 2048];
-        let _ = stream.read(&mut request).expect("handshake request");
-        let response = format!(
-            "HTTP/1.1 302 Found\r\nLocation: ws://localhost:{target_port}/denied\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        );
-        stream
-            .write_all(response.as_bytes())
-            .expect("redirect response");
-    });
-    let target_server = thread::spawn(move || {
+    let response = format!(
+        "HTTP/1.1 302 Found\r\nLocation: ws://localhost:{target_port}/denied\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    rejected_handshake(cx, WEBSOCKET_HANDSHAKE_PROBE, "redirect", &response);
+    target.set_nonblocking(true).unwrap();
+    assert_eq!(
         target
-            .set_nonblocking(true)
-            .expect("nonblocking redirect target");
-        for _ in 0..50 {
-            match target.accept() {
-                Ok((mut stream, _)) => {
-                    let mut request = [0; 2048];
-                    let _ = stream.read(&mut request);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    );
-                    return true;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("redirect target accept failed: {error}"),
-            }
-        }
-        false
-    });
-
-    let source =
-        WEBSOCKET_HANDSHAKE_PROBE.replace("__URL__", &format!("ws://{redirect_address}/redirect"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw(&mut context, &view);
-    let rendered = snapshot(&mut context, &view);
-    assert!(rendered.contains("rejected:"), "{rendered}");
-    redirect_server.join().expect("redirect server");
-    assert!(
-        !target_server.join().expect("redirect target server"),
-        "WebSocket.connect followed a redirect to an unauthorized host"
+            .accept()
+            .expect_err("WebSocket.connect followed a redirect to an unauthorized host")
+            .kind(),
+        std::io::ErrorKind::WouldBlock
     );
 }
 
@@ -1169,37 +1088,6 @@ fn two_runtimes_keep_distinct_network_policies(cx: &mut TestAppContext) {
     server.join().expect("HTTP server");
 }
 
-fn probe(
-    cx: &mut TestAppContext,
-    source: &str,
-) -> (
-    std::rc::Rc<ShellRuntime>,
-    Entity<ScriptView>,
-    VisualTestContext,
-) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().network_hosts(["127.0.0.1".to_owned()]));
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    runtime.use_direct_http_for_tests();
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source("network.js", source).expect("load");
-    let window = cx.add_window(|_, _| Empty);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    (runtime, view, context)
-}
-
-fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
 fn wait_for_socket_snapshot(
     context: &mut VisualTestContext,
     view: &Entity<ScriptView>,
@@ -1215,26 +1103,5 @@ fn wait_for_socket_snapshot(
             return rendered;
         }
         thread::sleep(Duration::from_millis(1));
-    }
-}
-
-fn snapshot(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
     }
 }

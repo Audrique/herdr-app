@@ -1,13 +1,12 @@
 use std::{
     io::{Read as _, Write as _},
     net::TcpListener,
-    ops::Deref,
     thread,
 };
 
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 
-use crate::{Capabilities, ScriptView, ShellRuntime};
+use super::network_fixture::{draw, probe, read_headers, snapshot};
 
 const POST_PROBE: &str = r#"
 import { div, View } from "gpui-kit";
@@ -196,7 +195,7 @@ fn fetch_json_returns_a_promise(cx: &mut TestAppContext) {
     let address = listener.local_addr().expect("listener address");
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("HTTP connection");
-        let _ = read_request_without_body(&mut stream);
+        read_headers(&mut stream);
         stream
             .write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"answer\":42}",
@@ -213,28 +212,9 @@ fn fetch_json_returns_a_promise(cx: &mut TestAppContext) {
     server.join().expect("HTTP server");
 }
 
-fn read_request_without_body(stream: &mut std::net::TcpStream) -> Vec<u8> {
-    let mut request = Vec::new();
-    let mut buffer = [0; 1024];
-    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-        let read = stream.read(&mut buffer).expect("HTTP request");
-        assert_ne!(read, 0, "connection closed before HTTP headers");
-        request.extend_from_slice(&buffer[..read]);
-    }
-    request
-}
-
 fn read_request(stream: &mut std::net::TcpStream) -> String {
-    let mut request = Vec::new();
+    let (mut request, header_end) = read_headers(stream);
     let mut buffer = [0; 1024];
-    let header_end = loop {
-        let read = stream.read(&mut buffer).expect("HTTP request");
-        assert_ne!(read, 0, "connection closed before HTTP headers");
-        request.extend_from_slice(&buffer[..read]);
-        if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
-            break end + 4;
-        }
-    };
     let headers = String::from_utf8_lossy(&request[..header_end]);
     let content_length = headers
         .lines()
@@ -248,70 +228,4 @@ fn read_request(stream: &mut std::net::TcpStream) -> String {
         request.extend_from_slice(&buffer[..read]);
     }
     String::from_utf8(request).expect("UTF-8 request")
-}
-
-fn probe(
-    cx: &mut TestAppContext,
-    source: &str,
-) -> (
-    std::rc::Rc<ShellRuntime>,
-    Entity<ScriptView>,
-    VisualTestContext,
-) {
-    probe_with_hosts(cx, source, ["127.0.0.1"])
-}
-
-fn probe_with_hosts<const N: usize>(
-    cx: &mut TestAppContext,
-    source: &str,
-    hosts: [&str; N],
-) -> (
-    std::rc::Rc<ShellRuntime>,
-    Entity<ScriptView>,
-    VisualTestContext,
-) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().network_hosts(hosts.map(str::to_owned)));
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    runtime.use_direct_http_for_tests();
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("http-request.js", source)
-        .expect("load");
-    let window = cx.add_window(|_, _| Empty);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    (runtime, view, context)
-}
-
-fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
-fn snapshot(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }

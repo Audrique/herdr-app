@@ -12,6 +12,7 @@ mod fs;
 mod host_api;
 mod http_request;
 mod network;
+mod network_fixture;
 mod process;
 mod reload_tasks;
 mod render;
