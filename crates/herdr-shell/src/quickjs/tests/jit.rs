@@ -1,4 +1,5 @@
-use crate::quickjs::*;
+use crate::quickjs::ShellRuntime;
+use crate::quickjs::execution::jit::shell_jit_config;
 
 #[test]
 fn nested_suspension_preserves_the_outer_state() {

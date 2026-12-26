@@ -1,4 +1,7 @@
-use crate::quickjs::*;
+use crate::quickjs::ShellRuntime;
+use crate::runtime::scope::ScopePhase;
+use crate::runtime::{ApplicationGeneration, scope};
+
 use gpui::{TestAppContext, VisualTestContext};
 
 #[test]

@@ -11,7 +11,7 @@ use gpui::{Keystroke, Modifiers};
 #[test]
 fn the_platform_modifier_is_spelled_cmd_everywhere() {
     let chord = |modifiers: Modifiers, key: &str| {
-        crate::quickjs::script_keystroke(&Keystroke {
+        crate::quickjs::execution::context::script_keystroke(&Keystroke {
             modifiers,
             key: key.to_owned(),
             key_char: None,
@@ -40,7 +40,7 @@ fn the_spelling_round_trips_through_gpui_parse() {
     for chord in ["cmd-s", "cmd-shift-p", "ctrl-alt-delete", "escape"] {
         let parsed = Keystroke::parse(chord).expect("every spelling here must parse");
         assert_eq!(
-            crate::quickjs::script_keystroke(&parsed),
+            crate::quickjs::execution::context::script_keystroke(&parsed),
             chord,
             "`{chord}` must come back as it went in"
         );

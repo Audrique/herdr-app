@@ -1,4 +1,15 @@
-use crate::quickjs::*;
+use crate::quickjs::ShellRuntime;
+use crate::quickjs::elements::recording::TemporarySpecArena;
+use crate::quickjs::execution::events::SubscriptionHandler;
+use crate::runtime::scope::ScopePhase;
+use crate::runtime::{ApplicationGeneration, CallbackEntry, scope};
+use crate::view::spec::CallbackId;
+use crate::{ComponentCallbackArgument, ComponentCallbackValue, ComponentDataValue};
+use gpui::Window;
+use rquickjs::{Function, Persistent};
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{Empty, TestAppContext, VisualTestContext};
 use std::ops::Deref;
 

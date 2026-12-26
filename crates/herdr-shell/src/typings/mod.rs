@@ -4619,7 +4619,7 @@ mod tests {
     /// declaration promising a binding that is not there.
     #[test]
     fn the_declarations_name_exactly_what_the_runtime_exports() {
-        use crate::quickjs::exports;
+        use crate::quickjs::modules::exports;
 
         let declarations = base_declarations();
         for (specifier, names) in [
