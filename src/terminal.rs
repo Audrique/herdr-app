@@ -3,6 +3,7 @@
 
 mod drag_paths;
 mod drawing;
+mod find;
 #[cfg(test)]
 use drawing::row_ops;
 use drawing::{PaintedRows, RowOp};
@@ -13,7 +14,6 @@ use crate::vt::{self, CursorShape, Rgb, Select, Vt};
 use ghostty_sys::*;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -263,19 +263,7 @@ pub struct TerminalView {
     typed_at: Cell<Option<Instant>>,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
-    /// Search UI and query belong to this terminal view, not the window. Each
-    /// terminal in a tab therefore keeps its own query and match position.
-    search_open: bool,
-    search_nav: FocusHandle,
-    search_control: Option<usize>,
-    search_first: Option<Keystroke>,
-    pub(crate) search_outline: Option<(f32, crate::layout::SelectionOutline)>,
-    /// Restore the last keyboard target when returning to this pane.
-    search_keys: bool,
-    search_query: String,
-    search_input: Option<Entity<InputState>>,
-    pending_search_nav: Option<bool>,
-    search_task: Option<Task<()>>,
+    find: find::FindBar,
     attach_deadline: Instant,
     /// Last observed distance; output only publishes transitions to/from the end.
     published_from_bottom: Option<u64>,
@@ -539,16 +527,7 @@ impl TerminalView {
             shown_in: Cell::new(0),
             typed_at: Cell::new(None),
             scrolled: point(0.0, 0.0),
-            search_open: false,
-            search_nav: cx.focus_handle(),
-            search_control: None,
-            search_first: None,
-            search_outline: None,
-            search_keys: false,
-            search_query: String::new(),
-            search_input: None,
-            pending_search_nav: None,
-            search_task: None,
+            find: find::FindBar::new(cx),
             attach_deadline,
             published_from_bottom: None,
             _render_hold: None,
@@ -592,8 +571,8 @@ impl TerminalView {
             let cell = device_cell(g.cell, g.scale);
             g.vt = Vt::new(cols, rows);
             g.vt.resize(cols, rows, cell.0, cell.1);
-            if self.search_open {
-                g.vt.start_search(&self.search_query);
+            if self.find.is_open() {
+                g.vt.start_search(&self.find.query);
             }
             g.vt_cell = cell;
             g.told_display = None;
@@ -770,28 +749,6 @@ impl TerminalView {
     /// input owns keyboard focus (notably for search, copy and paste commands).
     pub fn owns_keyboard_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.is_focused(window) || self.find_field_focused(window, cx)
-    }
-
-    pub fn focus_target(&self, cx: &App) -> FocusHandle {
-        if self.search_open
-            && self.search_keys
-            && let Some(input) = &self.search_input
-        {
-            if self.search_control.is_some() {
-                return self.search_nav.clone();
-            }
-            return input.read(cx).focus_handle(cx);
-        }
-        self.focus.clone()
-    }
-
-    pub fn find_field_focused(&self, window: &Window, cx: &App) -> bool {
-        self.search_open
-            && (self.search_nav.is_focused(window)
-                || self
-                    .search_input
-                    .as_ref()
-                    .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window)))
     }
 
     pub fn detach(&self) {
@@ -1326,135 +1283,6 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Opens the find bar inside this terminal view. Keeping the input entity
-    /// here means its query and selection survive tab switches independently.
-    pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let reopening = !self.search_open;
-        let input = if let Some(input) = self.search_input.clone() {
-            input
-        } else {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in terminal"));
-            cx.subscribe(&input, |this, input, event: &InputEvent, cx| match event {
-                InputEvent::Change => {
-                    this.search_query = input.read(cx).value().to_string();
-                    this.pending_search_nav = None;
-                    this.grid
-                        .borrow_mut()
-                        .vt
-                        .set_search_needle(&this.search_query);
-                    this.ensure_search_task(cx);
-                    cx.notify();
-                }
-                InputEvent::PressEnter { shift, .. } => this.queue_search_navigation(*shift, cx),
-                InputEvent::Focus => {
-                    this.search_keys = true;
-                    this.search_control = None;
-                    this.search_first = None;
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
-            self.search_input = Some(input.clone());
-            input
-        };
-        // Re-applied on every open, so a theme change while the bar was closed
-        // doesn't leave the field with the old colors.
-        input.update(cx, |state, _| state.set_editor_style(find_input_style()));
-
-        self.search_open = true;
-        self.search_keys = true;
-        self.search_query = input.read(cx).value().to_string();
-        self.grid.borrow_mut().vt.start_search(&self.search_query);
-        self.focus_search_input(window, cx);
-        if reopening
-            && !self.search_query.is_empty()
-            && let Some(input) = &self.search_input
-        {
-            input.update(cx, |state, cx| state.select_all(window, cx));
-        }
-        self.ensure_search_task(cx);
-        cx.notify();
-    }
-
-    fn focus_search_input(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(input) = &self.search_input {
-            input.update(cx, |state, cx| state.focus(window, cx));
-        }
-    }
-
-    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search_open = false;
-        self.search_control = None;
-        self.search_first = None;
-        self.pending_search_nav = None;
-        self.search_task.take();
-        self.grid.borrow_mut().vt.clear_search();
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn queue_search_navigation(&mut self, previous: bool, cx: &mut Context<Self>) {
-        if !self.search_open || self.search_query.is_empty() {
-            return;
-        }
-        if self.grid.borrow().vt.search_progress().complete {
-            self.pending_search_nav = None;
-            if self.grid.borrow_mut().vt.search_navigate(previous) {
-                self.publish_scroll_if_changed(cx);
-                cx.notify();
-            }
-        } else {
-            self.pending_search_nav = Some(previous);
-            self.ensure_search_task(cx);
-        }
-    }
-
-    fn ensure_search_task(&mut self, cx: &mut Context<Self>) {
-        if !self.search_open || self.search_query.is_empty() || self.search_task.is_some() {
-            return;
-        }
-        self.search_task = Some(cx.spawn(async move |this, cx| {
-            loop {
-                let delay = this
-                    .update(cx, |this, cx| {
-                        if !this.search_open {
-                            return None;
-                        }
-                        if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
-                            return Some(Duration::from_millis(250));
-                        }
-                        if this.search_query.is_empty() {
-                            return Some(Duration::from_millis(200));
-                        }
-
-                        let mut grid = this.grid.borrow_mut();
-                        let mut changed = grid.vt.progress_search();
-                        if grid.vt.search_progress().complete
-                            && let Some(previous) = this.pending_search_nav.take()
-                        {
-                            changed |= grid.vt.search_navigate(previous);
-                        }
-                        let busy = !grid.vt.search_progress().complete
-                            || this.pending_search_nav.is_some();
-                        drop(grid);
-                        if changed {
-                            this.publish_scroll_if_changed(cx);
-                            cx.notify();
-                        }
-                        Some(if busy {
-                            Duration::from_millis(33)
-                        } else {
-                            Duration::from_millis(200)
-                        })
-                    })
-                    .unwrap_or(None);
-                let Some(delay) = delay else { break };
-                cx.background_executor().timer(delay).await;
-            }
-        }));
-    }
-
     pub fn send_key(&mut self, keys: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let event = synthetic_key(keys)?;
         if self.grid.borrow().channel.is_none() {
@@ -1469,40 +1297,7 @@ impl TerminalView {
 
     fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.find_field_focused(window, cx) {
-            let action = crate::keys::dialog::action(cx, &ev.keystroke);
-            if action == Some("cancel") {
-                self.close_search(window, cx);
-                cx.stop_propagation();
-                return;
-            }
-            if !self.search_nav.is_focused(window) {
-                // A focused editor handles text and submissions. Keep its
-                // keystrokes out of the shell running in this terminal.
-                return;
-            }
-            let pending = self.search_first.take();
-            let at = self.search_control.unwrap_or_default();
-            match action {
-                Some("row-end" | "last") => self.search_control = Some(3),
-                Some("row-start") => self.search_control = Some(0),
-                Some("first") if ev.is_held => self.search_first = pending,
-                Some("first") if pending.as_ref() == Some(&ev.keystroke) => {
-                    self.search_control = Some(0)
-                }
-                Some("first") => self.search_first = Some(ev.keystroke.clone()),
-                Some("left") => self.search_control = Some(at.saturating_sub(1)),
-                Some("right") => self.search_control = Some((at + 1).min(3)),
-                Some("next") => self.search_control = Some((at + 1) % 4),
-                Some("previous") => self.search_control = Some((at + 3) % 4),
-                Some("edit") if at == 0 && !ev.is_held => self.focus_search_input(window, cx),
-                Some("pick") if at == 3 && !ev.is_held => self.close_search(window, cx),
-                Some("pick") if at != 3 => self.queue_search_navigation(at == 2, cx),
-                Some("up") => self.queue_search_navigation(false, cx),
-                Some("down") => self.queue_search_navigation(true, cx),
-                _ => {}
-            }
-            cx.notify();
-            cx.stop_propagation();
+            self.find_key_down(ev, window, cx);
             return;
         }
         if crate::mods::whistle_normal() || self.send_key_event(ev, false, cx) {
@@ -3274,19 +3069,6 @@ fn bidi_shaping_order(
     order
 }
 
-/// The find field's editor colors, following the theme at open time.
-fn find_input_style() -> InputEditorStyle {
-    InputEditorStyle {
-        foreground: crate::settings::color("foreground"),
-        muted_foreground: crate::settings::color("muted"),
-        background: crate::settings::color("input"),
-        border: crate::settings::color("border"),
-        selection: crate::settings::color("selection"),
-        caret: crate::settings::color("foreground"),
-        ..InputEditorStyle::default()
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GridEdge {
     Top,
@@ -4048,13 +3830,10 @@ impl Render for TerminalView {
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
         if terminal_focused {
-            self.search_keys = false;
+            self.find.terminal_focused();
         }
         let search_focused = self.find_field_focused(window, cx);
         let managed_find = search_focused && crate::mods::whistle_owner().is_some();
-        let control = self
-            .search_control
-            .filter(|_| self.search_nav.is_focused(window));
         // The find input is part of this terminal's interaction, not a loss of
         // attention to the terminal itself. Keep core focus/cursor state, while
         // only installing the terminal's IME handler when its own focus handle
@@ -4095,27 +3874,7 @@ impl Render for TerminalView {
             .ended
             .clone()
             .or_else(|| self.lost.then(|| "reconnecting to core…".to_owned()));
-        let search_input = self
-            .search_open
-            .then(|| self.search_input.clone())
-            .flatten();
-        let search_progress = self.grid.borrow().vt.search_progress();
-        let search_label = if self.search_query.is_empty() {
-            String::new()
-        } else if !search_progress.complete {
-            if search_progress.total == 0 {
-                "Searching…".to_owned()
-            } else {
-                format!("{}+", search_progress.total)
-            }
-        } else if search_progress.total == 0 {
-            "No matches".to_owned()
-        } else if let Some(selected) = search_progress.selected {
-            format!("{} / {}", selected + 1, search_progress.total)
-        } else {
-            format!("{} matches", search_progress.total)
-        };
-        let address = self.address.clone();
+        let search_input = self.find.visible_input();
 
         div()
             .id(SharedString::from(format!("term-{}", self.address)))
@@ -4133,16 +3892,14 @@ impl Render for TerminalView {
                             "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
                         ) && crate::mods::whistle_owner().is_some()
                         {
-                            this.search_first = None;
-                            this.search_control.get_or_insert(0);
-                            this.search_nav.focus(window, cx);
+                            this.find.focus_controls(window, cx);
                             cx.notify();
                             return;
                         }
                         let action: Option<Box<dyn gpui::Action>> = match a.id() {
                             "terminal.copy" => Some(Box::new(gpui_base::input::Copy)),
                             "terminal.paste" | "terminal.paste_image"
-                                if this.search_nav.is_focused(window) =>
+                                if this.find.controls_focused(window) =>
                             {
                                 cx.stop_propagation();
                                 return;
@@ -4488,188 +4245,7 @@ impl Render for TerminalView {
                 )
             })
             .when_some(search_input, |d, input| {
-                let (stroke, color) = self
-                    .search_outline
-                    .as_ref()
-                    .map(|(width, style)| {
-                        let color = if control.is_some() {
-                            &style.whistle_color
-                        } else {
-                            &style.type_color
-                        };
-                        (
-                            crate::settings::z(*width),
-                            crate::settings::color_or_literal(color),
-                        )
-                    })
-                    .unwrap_or_else(|| (px(1.), crate::settings::color("accent")));
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .id(SharedString::from(format!("find-bar-{address}")))
-                        .debug_selector(|| "find-bar".to_owned())
-                        .track_focus(&self.search_nav)
-                        .absolute()
-                        .top_2()
-                        .left_0()
-                        .right_0()
-                        .ml_auto()
-                        .mr_2()
-                        .max_w(px(460.0))
-                        .overflow_hidden()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(crate::settings::color("border"))
-                        .bg(crate::settings::color("popover"))
-                        .shadow_md()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            div()
-                                .flex()
-                                .min_h(px(36.))
-                                .w_full()
-                                .items_center()
-                                .justify_end()
-                                .px_1()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(48.0))
-                                        .self_stretch()
-                                        .when(managed_find && control.unwrap_or(0) == 0, |d| {
-                                            d.border(stroke).border_color(color)
-                                        })
-                                        .child(Input::new(&input)),
-                                )
-                                .when(!search_label.is_empty(), |bar| {
-                                    bar.child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .flex_initial()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            // Keep the preferred slot and its gap shrinkable together.
-                                            .child(div().ml_1().w(px(58.0)).h_0())
-                                            .child(
-                                                div()
-                                                    .pl_1()
-                                                    .whitespace_nowrap()
-                                                    .text_ellipsis()
-                                                    .text_xs()
-                                                    .text_color(crate::settings::color("muted"))
-                                                    .child(search_label),
-                                            ),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("find-next-{address}")))
-                                        .debug_selector(|| "find-up".to_owned())
-                                        .when(control == Some(1), |d| {
-                                            d.border(stroke).border_color(color)
-                                        })
-                                        .flex_none()
-                                        .ml_1()
-                                        .w(px(26.0))
-                                        .h(px(26.0))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_sm()
-                                        .hover(|d| d.bg(crate::settings::color("hover")))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.queue_search_navigation(false, cx);
-                                            this.focus_search_input(window, cx);
-                                        }))
-                                        .child("↑"),
-                                )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("find-prev-{address}")))
-                                        .debug_selector(|| "find-down".to_owned())
-                                        .when(control == Some(2), |d| {
-                                            d.border(stroke).border_color(color)
-                                        })
-                                        .flex_none()
-                                        .ml_1()
-                                        .w(px(26.0))
-                                        .h(px(26.0))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_sm()
-                                        .hover(|d| d.bg(crate::settings::color("hover")))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.queue_search_navigation(true, cx);
-                                            this.focus_search_input(window, cx);
-                                        }))
-                                        .child("↓"),
-                                )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("find-close-{address}")))
-                                        .when(control == Some(3), |d| {
-                                            d.border(stroke).border_color(color)
-                                        })
-                                        .flex_none()
-                                        .ml_1()
-                                        .w(px(26.0))
-                                        .h(px(26.0))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_sm()
-                                        .hover(|d| d.bg(crate::settings::color("hover")))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.close_search(window, cx)
-                                        }))
-                                        .child("×"),
-                                ),
-                        )
-                        .when(managed_find, |bar| {
-                            // Use the same mode colors and contrast as the dialog footer.
-                            let fill = Rgba::from(color);
-                            let channel = |v: f32| (v * 255.).round() as u8;
-                            let fill = Rgb(channel(fill.r), channel(fill.g), channel(fill.b));
-                            let ink = if vt::contrast(fill, Rgb(0, 0, 0))
-                                >= vt::contrast(fill, Rgb(255, 255, 255))
-                            {
-                                rgb(0x000000)
-                            } else {
-                                rgb(0xffffff)
-                            };
-                            bar.child(
-                                div()
-                                    .flex_none()
-                                    .w_full()
-                                    .h(crate::settings::z(22.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(crate::settings::z(10.))
-                                    .px(crate::settings::z(10.))
-                                    .overflow_hidden()
-                                    .text_size(crate::settings::z(11.5))
-                                    .bg(color)
-                                    .text_color(ink)
-                                    .child(
-                                        div().flex_none().font_weight(FontWeight::BOLD).child(
-                                            if control.is_some() { "WHISTLE" } else { "TYPE" },
-                                        ),
-                                    )
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(crate::keys::dialog::find_hint(cx, control)),
-                                    ),
-                            )
-                        }),
-                )
+                d.child(self.render_find(input, managed_find, window, cx))
             })
             .when_some(ended, |d, why| {
                 d.child(
@@ -5236,7 +4812,7 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.first
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
@@ -5244,15 +4820,15 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("find-bar").is_some());
         root.read_with(cx, |root, cx| {
-            assert!(root.first.read(cx).search_open);
-            assert!(!root.second.read(cx).search_open);
-            assert_eq!(root.first.read(cx).search_query, "alpha");
+            assert!(root.first.read(cx).find.is_open());
+            assert!(!root.second.read(cx).find.is_open());
+            assert_eq!(root.first.read(cx).find.query, "alpha");
         });
 
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.second
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
@@ -5260,10 +4836,10 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("find-bar").is_some());
         root.read_with(cx, |root, cx| {
-            assert!(root.first.read(cx).search_open);
-            assert!(root.second.read(cx).search_open);
-            assert_eq!(root.first.read(cx).search_query, "alpha");
-            assert_eq!(root.second.read(cx).search_query, "beta");
+            assert!(root.first.read(cx).find.is_open());
+            assert!(root.second.read(cx).find.is_open());
+            assert_eq!(root.first.read(cx).find.query, "alpha");
+            assert_eq!(root.second.read(cx).find.query, "beta");
         });
     }
 
@@ -5292,7 +4868,7 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
@@ -5300,7 +4876,7 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert_eq!(terminal.search_query, "needle");
+            assert_eq!(terminal.find.query, "needle");
             let frame = terminal.grid.borrow_mut().vt.frame();
             let text: String = frame.rows[0]
                 .iter()
@@ -5314,7 +4890,38 @@ mod tests {
 
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        root.read_with(cx, |root, cx| assert!(!root.0.read(cx).search_open));
+        root.read_with(cx, |root, cx| assert!(!root.0.read(cx).find.is_open()));
+    }
+
+    #[gpui::test]
+    fn closing_find_discards_queued_input_before_it_can_restart_highlights(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::*;
+        cx.update(gpui_base::init);
+        let terminal = cx
+            .new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 6), cx));
+        let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+        cx.update(|window, app| {
+            terminal.update(app, |view, cx| {
+                view.grid.borrow_mut().vt.write(b"needle in viewport");
+                view.open_search(None, window, cx);
+                view.find.input.as_ref().unwrap().update(cx, |state, cx| {
+                    state.set_value("needle", window, cx);
+                    cx.emit(gpui_base::input::InputEvent::Change);
+                });
+                view.close_search(window, cx);
+            });
+        });
+        cx.run_until_parked();
+        terminal.read_with(cx, |view, _| {
+            let mut grid = view.grid.borrow_mut();
+            for _ in 0..10 {
+                grid.vt.progress_search();
+            }
+            assert!(grid.vt.frame().search_spans.is_empty());
+            assert_eq!(grid.vt.search_progress().total, 0);
+        });
     }
 
     #[gpui::test]
@@ -5327,8 +4934,8 @@ mod tests {
         let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
         cx.update(|window, app| {
             terminal.update(app, |terminal, cx| {
-                terminal.open_search(window, cx);
-                terminal.search_query = "needle".into();
+                terminal.open_search(None, window, cx);
+                terminal.find.query = "needle".into();
                 terminal.reattach(crate::hc::offline(), cx);
                 let mut grid = terminal.grid.borrow_mut();
                 grid.vt.write(b"replayed needle\r\n");
@@ -5341,7 +4948,7 @@ mod tests {
                 assert!(grid.vt.search_progress().complete);
                 assert_eq!(grid.vt.search_progress().total, 1);
                 assert_eq!(grid.vt.frame().search_spans.len(), 1);
-                grid.vt.set_search_needle("replayed");
+                grid.vt.start_search("replayed");
                 for _ in 0..1000 {
                     grid.vt.progress_search();
                     if grid.vt.search_progress().complete {
@@ -5674,7 +5281,7 @@ mod tests {
             root.read_with(app, |root, _| root.terminal.clone())
                 .update(app, |terminal, cx| {
                     terminal.typed_at.set(None);
-                    terminal.open_search(window, cx);
+                    terminal.open_search(None, window, cx);
                 })
         });
         cx.run_until_parked();
@@ -5683,7 +5290,7 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, app| {
             let terminal = root.terminal.read(app);
-            assert_eq!(terminal.search_query, "find needle");
+            assert_eq!(terminal.find.query, "find needle");
             assert!(
                 terminal.typed_at.get().is_none(),
                 "Find paste reached the terminal"
@@ -5693,7 +5300,8 @@ mod tests {
             root.read_with(app, |root, _| root.terminal.clone())
                 .update(app, |terminal, cx| {
                     terminal
-                        .search_input
+                        .find
+                        .input
                         .as_ref()
                         .unwrap()
                         .update(cx, |input, cx| input.select_all(window, cx));
@@ -5757,7 +5365,7 @@ mod tests {
             cx.update(|window, app| {
                 root.update(app, |root, app| {
                     root.0
-                        .update(app, |terminal, cx| terminal.open_search(window, cx));
+                        .update(app, |terminal, cx| terminal.open_search(None, window, cx));
                 });
                 app.write_to_clipboard(ClipboardItem::new_string("needle".into()));
             });
@@ -5766,7 +5374,7 @@ mod tests {
             cx.run_until_parked();
             root.read_with(cx, |root, cx| {
                 let terminal = root.0.read(cx);
-                assert_eq!(terminal.search_query, "needle", "{paste}");
+                assert_eq!(terminal.find.query, "needle", "{paste}");
                 assert!(
                     terminal.typed_at.get().is_none(),
                     "{paste} sent terminal input"
@@ -5823,41 +5431,39 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("n e e d l e");
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
-            assert_eq!(root.0.read(cx).search_query, "needle")
+            assert_eq!(root.0.read(cx).find.query, "needle")
         });
 
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        root.read_with(cx, |root, cx| assert!(!root.0.read(cx).search_open));
+        root.read_with(cx, |root, cx| assert!(!root.0.read(cx).find.is_open()));
 
         // The kept query comes back selected, so typing replaces it instead
         // of appending to the stale needle.
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert!(terminal.search_open);
-            assert_eq!(terminal.search_query, "needle");
-            let input = terminal.search_input.as_ref().unwrap().read(cx);
+            assert!(terminal.find.is_open());
+            assert_eq!(terminal.find.query, "needle");
+            let input = terminal.find.input.as_ref().unwrap().read(cx);
             assert_eq!(input.selected_range(), 0.."needle".len());
         });
         cx.simulate_keystrokes("x y z");
         cx.run_until_parked();
-        root.read_with(cx, |root, cx| {
-            assert_eq!(root.0.read(cx).search_query, "xyz")
-        });
+        root.read_with(cx, |root, cx| assert_eq!(root.0.read(cx).find.query, "xyz"));
     }
 
     #[gpui::test]
@@ -5889,7 +5495,7 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
@@ -5962,7 +5568,7 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0.update(app, |terminal, cx| {
-                    terminal.open_search(window, cx);
+                    terminal.open_search(None, window, cx);
                     gpui::EntityInputHandler::replace_text_in_range(
                         terminal, None, "leak", window, cx,
                     );
@@ -5999,7 +5605,7 @@ mod tests {
         });
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert!(terminal.search_open);
+            assert!(terminal.find.is_open());
             assert!(
                 terminal.typed_at.get().is_some(),
                 "text did not reach the program once the terminal held the keys"
@@ -6029,7 +5635,7 @@ mod tests {
         cx.update(|window, app| {
             root.update(app, |root, app| {
                 root.0
-                    .update(app, |terminal, cx| terminal.open_search(window, cx));
+                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
             });
         });
         cx.run_until_parked();
@@ -6037,7 +5643,7 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert_eq!(terminal.search_query, "ls");
+            assert_eq!(terminal.find.query, "ls");
             assert!(
                 terminal.typed_at.get().is_none(),
                 "keystrokes reached the program while the find field held the keys"
@@ -6055,7 +5661,7 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert!(terminal.search_open);
+            assert!(terminal.find.is_open());
             assert!(
                 terminal.typed_at.get().is_some(),
                 "keystrokes did not reach the program once the terminal held the keys"
@@ -6072,7 +5678,10 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert!(terminal.search_open, "terminal Escape must not close Find");
+            assert!(
+                terminal.find.is_open(),
+                "terminal Escape must not close Find"
+            );
             assert!(
                 terminal.typed_at.get().is_some(),
                 "Escape must reach the program"
@@ -6095,8 +5704,9 @@ mod tests {
                     .on_action(cx.listener(
                         |this, action: &herdr_shell::action::ShellAction, window, cx| {
                             if action.id() == "terminal.search" {
-                                this.0
-                                    .update(cx, |terminal, cx| terminal.open_search(window, cx));
+                                this.0.update(cx, |terminal, cx| {
+                                    terminal.open_search(None, window, cx)
+                                });
                             } else {
                                 cx.propagate();
                             }
@@ -6128,7 +5738,7 @@ mod tests {
         cx.run_until_parked();
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
-            assert!(!terminal.search_open);
+            assert!(!terminal.find.is_open());
             assert!(
                 terminal.typed_at.get().is_some(),
                 "Ctrl+F must reach the program"
@@ -6140,7 +5750,7 @@ mod tests {
             "ctrl-shift-f"
         });
         cx.run_until_parked();
-        root.read_with(cx, |root, cx| assert!(root.0.read(cx).search_open));
+        root.read_with(cx, |root, cx| assert!(root.0.read(cx).find.is_open()));
         assert!(cx.debug_bounds("find-bar").is_some());
     }
 

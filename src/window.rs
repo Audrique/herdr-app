@@ -5599,8 +5599,7 @@ impl AppWindow {
                     ))
                 });
                 t.view.update(cx, |view, cx| {
-                    view.search_outline = outline;
-                    view.open_search(window, cx);
+                    view.open_search(outline, window, cx);
                 });
                 return;
             }

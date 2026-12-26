@@ -1,6 +1,10 @@
 //! Herdr's view of a core terminal: libghostty-vt fed with the relayed bytes,
 //! read back as frames to draw, and asked to encode keys and mouse input.
 
+mod search;
+use search::Search;
+pub use search::{SearchProgress, SearchSpan};
+
 use ghostty_sys::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -179,33 +183,7 @@ pub struct Frame {
     pub alt_screen: bool,
     /// Search highlights on the current viewport, already converted from
     /// Ghostty's short-lived grid references into cell coordinates.
-    pub search_spans: Vec<SearchSpan>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SearchSpan {
-    pub row: u16,
-    pub start: u16,
-    pub end: u16,
-    pub selected: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SearchProgress {
-    pub total: usize,
-    /// Zero-based index in Ghostty's newest-to-oldest ordering.
-    pub selected: Option<usize>,
-    pub complete: bool,
-}
-
-impl Default for SearchProgress {
-    fn default() -> Self {
-        Self {
-            total: 0,
-            selected: None,
-            complete: true,
-        }
-    }
+    pub search_spans: Rc<[SearchSpan]>,
 }
 
 /// Holds what the terminal's callbacks write into; boxed so its address is stable.
@@ -637,11 +615,7 @@ fn install_png_decoder() {
 
 pub struct Vt {
     term: GhosttyTerminal,
-    /// Created lazily when a find bar opens; each terminal owns its own search.
-    search: Option<GhosttySearch>,
-    search_active: bool,
-    search_progress: SearchProgress,
-    search_spans: Vec<SearchSpan>,
+    search: Search,
     shared: Box<Shared>,
     rows_it: GhosttyRenderStateRowIterator,
     cells: GhosttyRenderStateRowCells,
@@ -1031,10 +1005,7 @@ impl Vt {
             );
             let mut vt = Vt {
                 term,
-                search: None,
-                search_active: false,
-                search_progress: SearchProgress::default(),
-                search_spans: Vec::new(),
+                search: Search::default(),
                 shared,
                 rows_it,
                 cells,
@@ -2355,268 +2326,6 @@ impl Vt {
         self.feed_search();
     }
 
-    /// Start (or reuse) this terminal's Ghostty search. The handle belongs to
-    /// this Vt, so searches never leak between terminal tabs or panes.
-    pub fn start_search(&mut self, needle: &str) {
-        if self.search.is_none() {
-            let mut search = std::ptr::null_mut();
-            let result = unsafe { ghostty_search_new(std::ptr::null(), &mut search, self.term) };
-            if result != GHOSTTY_SUCCESS || search.is_null() {
-                tracing::warn!("terminal search: ghostty_search_new failed: {result:?}");
-                return;
-            }
-            self.search = Some(search);
-        }
-        self.set_search_needle(needle);
-    }
-
-    pub fn set_search_needle(&mut self, needle: &str) {
-        let Some(search) = self.search else { return };
-        self.search_active = !needle.is_empty();
-        let value = GhosttyString {
-            ptr: needle.as_ptr(),
-            len: needle.len(),
-        };
-        let value = if needle.is_empty() {
-            std::ptr::null()
-        } else {
-            &value as *const _ as *const c_void
-        };
-        let result = unsafe { ghostty_search_set(search, GHOSTTY_SEARCH_OPT_NEEDLE, value) };
-        if result != GHOSTTY_SUCCESS {
-            return;
-        }
-        if self.search_active {
-            self.feed_search();
-            self.progress_search();
-        } else {
-            self.search_progress = SearchProgress::default();
-            self.search_spans.clear();
-        }
-    }
-
-    pub fn clear_search(&mut self) {
-        self.set_search_needle("");
-    }
-
-    pub fn search_progress(&self) -> SearchProgress {
-        self.search_progress
-    }
-
-    /// Make one bounded unit of progress. Interactive searches must not call
-    /// Ghostty's blocking `run` on the UI thread.
-    pub fn progress_search(&mut self) -> bool {
-        let Some(search) = self.search.filter(|_| self.search_active) else {
-            return false;
-        };
-        let before = (self.search_progress, self.search_spans.clone());
-        let mut status = GHOSTTY_SEARCH_STATUS_COMPLETE;
-        unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_STATUS,
-                &mut status as *mut _ as *mut c_void,
-            );
-        }
-        if status == GHOSTTY_SEARCH_STATUS_FEED_REQUIRED {
-            self.feed_search();
-        }
-        let result = unsafe { ghostty_search_tick(search, &mut status) };
-        if result == GHOSTTY_SUCCESS {
-            self.read_search_data(search, status);
-        }
-        before != (self.search_progress, self.search_spans.clone())
-    }
-
-    /// Navigate only after incremental indexing is complete; the Ghostty
-    /// select API catches up synchronously, so calling it early could stall UI.
-    pub fn search_navigate(&mut self, previous: bool) -> bool {
-        let Some(search) = self
-            .search
-            .filter(|_| self.search_active && self.search_progress.complete)
-        else {
-            return false;
-        };
-        let option = if previous {
-            GHOSTTY_SEARCH_OPT_SELECT_PREV
-        } else {
-            GHOSTTY_SEARCH_OPT_SELECT_NEXT
-        };
-        if unsafe { ghostty_search_set(search, option, std::ptr::null()) } != GHOSTTY_SUCCESS {
-            return false;
-        }
-        self.feed_search();
-        true
-    }
-
-    fn feed_search(&mut self) {
-        let Some(search) = self.search.filter(|_| self.search_active) else {
-            return;
-        };
-        if unsafe { ghostty_search_feed(search) } != GHOSTTY_SUCCESS {
-            return;
-        }
-        let mut status = GHOSTTY_SEARCH_STATUS_COMPLETE;
-        unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_STATUS,
-                &mut status as *mut _ as *mut c_void,
-            );
-        }
-        self.read_search_data(search, status);
-    }
-
-    fn read_search_data(&mut self, search: GhosttySearch, status: GhosttySearchStatus) {
-        let mut total = 0usize;
-        let _ = unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_TOTAL_MATCHES,
-                &mut total as *mut _ as *mut c_void,
-            )
-        };
-        let mut selected_index = 0usize;
-        let selected = unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_SELECTED_INDEX,
-                &mut selected_index as *mut _ as *mut c_void,
-            ) == GHOSTTY_SUCCESS
-        }
-        .then_some(selected_index);
-        self.search_progress = SearchProgress {
-            total,
-            selected,
-            complete: status == GHOSTTY_SEARCH_STATUS_COMPLETE,
-        };
-
-        // Ghostty returns viewport-only snapshots, not pointers into terminal
-        // state. Convert them immediately: any later terminal mutation makes
-        // the grid refs stale.
-        let mut buffer = GhosttySelectionBuffer {
-            ptr: std::ptr::null_mut(),
-            cap: 0,
-            len: 0,
-        };
-        let result = unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,
-                &mut buffer as *mut _ as *mut c_void,
-            )
-        };
-        let mut matches = Vec::new();
-        if result == GHOSTTY_OUT_OF_SPACE && buffer.len > 0 {
-            matches = std::iter::repeat_with(|| GhosttySelection {
-                size: std::mem::size_of::<GhosttySelection>(),
-                ..Default::default()
-            })
-            .take(buffer.len)
-            .collect();
-            buffer.ptr = matches.as_mut_ptr();
-            buffer.cap = matches.len();
-            buffer.len = 0;
-            if unsafe {
-                ghostty_search_get(
-                    search,
-                    GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,
-                    &mut buffer as *mut _ as *mut c_void,
-                )
-            } != GHOSTTY_SUCCESS
-            {
-                self.search_spans.clear();
-                return;
-            }
-        } else if result != GHOSTTY_SUCCESS {
-            self.search_spans.clear();
-            return;
-        }
-
-        let mut selected_match = GhosttySelection {
-            size: std::mem::size_of::<GhosttySelection>(),
-            ..Default::default()
-        };
-        let has_selected_match = unsafe {
-            ghostty_search_get(
-                search,
-                GHOSTTY_SEARCH_DATA_SELECTED_MATCH,
-                &mut selected_match as *mut _ as *mut c_void,
-            ) == GHOSTTY_SUCCESS
-        };
-        let mut spans = Vec::new();
-        for matched in matches.iter().take(buffer.len) {
-            let selected = if has_selected_match {
-                let mut equal = false;
-                unsafe {
-                    ghostty_terminal_selection_equal(
-                        self.term,
-                        matched,
-                        &selected_match,
-                        &mut equal,
-                    );
-                }
-                equal
-            } else {
-                false
-            };
-            let mut start = GhosttyPointCoordinate::default();
-            let mut end = GhosttyPointCoordinate::default();
-            let (start_ok, end_ok) = unsafe {
-                (
-                    ghostty_terminal_point_from_grid_ref(
-                        self.term,
-                        &matched.start,
-                        GHOSTTY_POINT_TAG_VIEWPORT,
-                        &mut start,
-                    ),
-                    ghostty_terminal_point_from_grid_ref(
-                        self.term,
-                        &matched.end,
-                        GHOSTTY_POINT_TAG_VIEWPORT,
-                        &mut end,
-                    ),
-                )
-            };
-            if start_ok != GHOSTTY_SUCCESS || end_ok != GHOSTTY_SUCCESS {
-                continue;
-            }
-            let swapped = (start.y, start.x) > (end.y, end.x);
-            if swapped {
-                std::mem::swap(&mut start, &mut end);
-            }
-            // A match ends on a wide character's first cell; cover its second too.
-            if is_wide(if swapped {
-                &matched.start
-            } else {
-                &matched.end
-            }) {
-                end.x += 1;
-            }
-            let last_row = end.y.min(self.rows.saturating_sub(1) as u32);
-            if start.y >= self.rows as u32 || start.y > last_row {
-                continue;
-            }
-            for row in start.y..=last_row {
-                let first = if row == start.y { start.x } else { 0 };
-                let last = if row == end.y {
-                    end.x
-                } else {
-                    self.cols.saturating_sub(1)
-                };
-                if first <= last && first < self.cols {
-                    spans.push(SearchSpan {
-                        row: row as u16,
-                        start: first,
-                        end: last.min(self.cols.saturating_sub(1)),
-                        selected,
-                    });
-                }
-            }
-        }
-        self.search_spans = spans;
-    }
-
     pub fn scroll_to_top(&mut self) {
         self.placements_cache.get_mut().take();
         let s = GhosttyTerminalScrollViewport {
@@ -2878,7 +2587,7 @@ impl Vt {
                 cursor_cell,
                 bg: bg_default,
                 alt_screen: self.shared.captured_alt,
-                search_spans: self.search_spans.clone(),
+                search_spans: self.search.spans.clone(),
             }
         }
     }
@@ -3181,10 +2890,8 @@ impl Vt {
 
 impl Drop for Vt {
     fn drop(&mut self) {
+        self.clear_search();
         unsafe {
-            if let Some(search) = self.search {
-                ghostty_search_free(search);
-            }
             ghostty_selection_gesture_event_free(self.press);
             ghostty_selection_gesture_event_free(self.drag);
             ghostty_selection_gesture_event_free(self.release);
@@ -3527,19 +3234,24 @@ mod tests {
         vt.select(Select::Press, 0, 0, 1.0, 5.0, 10.0, 40.0);
         vt.select(Select::Drag, 5, 0, 60.0, 5.0, 10.0, 40.0);
         vt.select(Select::Release, 5, 0, 60.0, 5.0, 10.0, 40.0);
+        let before_search = vt.frame();
         let clipboard_selection = vt.selection_text();
         assert!(clipboard_selection.is_some());
         vt.start_search("needle");
         finish_search(&mut vt);
 
+        let first = vt.frame();
+        let second = vt.frame();
+        assert!(Rc::ptr_eq(&first.search_spans, &second.search_spans));
+        assert!(before_search.search_spans.is_empty());
         assert_eq!(vt.search_progress().total, 2);
         assert_eq!(vt.search_progress().selected, None);
-        assert_eq!(vt.search_spans.len(), 2);
-        assert!(vt.search_spans.iter().all(|span| !span.selected));
+        assert_eq!(vt.search.spans.len(), 2);
+        assert!(vt.search.spans.iter().all(|span| !span.selected));
 
         assert!(vt.search_navigate(false));
         assert_eq!(vt.search_progress().selected, Some(0));
-        assert!(vt.search_spans.iter().any(|span| span.selected));
+        assert!(vt.search.spans.iter().any(|span| span.selected));
         assert_eq!(
             vt.selection_text(),
             clipboard_selection,
@@ -3562,7 +3274,9 @@ mod tests {
 
         vt.clear_search();
         assert_eq!(vt.search_progress(), SearchProgress::default());
-        assert!(vt.search_spans.is_empty());
+        assert!(vt.search.spans.is_empty());
+        assert_eq!(first.search_spans.len(), 2);
+        assert!(first.search_spans.iter().all(|span| !span.selected));
     }
 
     #[test]
@@ -3581,10 +3295,10 @@ mod tests {
         assert_eq!(first.search_progress().total, 1);
         assert_eq!(second.search_progress().total, 1);
         assert!(
-            first.search_spans.is_empty(),
+            first.search.spans.is_empty(),
             "old scrollback isn't in the viewport yet"
         );
-        let second_spans = second.search_spans.clone();
+        let second_spans = second.search.spans.clone();
         assert!(
             !second_spans.is_empty(),
             "the second terminal's current match is visible"
@@ -3592,12 +3306,12 @@ mod tests {
 
         assert!(first.search_navigate(false));
         assert!(
-            !first.search_spans.is_empty(),
+            !first.search.spans.is_empty(),
             "selecting a history result scrolls it into view"
         );
-        assert!(first.search_spans.iter().all(|span| span.selected));
+        assert!(first.search.spans.iter().all(|span| span.selected));
         assert_eq!(
-            second.search_spans, second_spans,
+            second.search.spans, second_spans,
             "searching one terminal doesn't draw in another"
         );
     }
@@ -3609,7 +3323,8 @@ mod tests {
             vt.write(text.as_bytes());
             vt.start_search(query);
             finish_search(&mut vt);
-            vt.search_spans
+            vt.search
+                .spans
                 .iter()
                 .map(|span| (span.row, span.start, span.end))
                 .collect::<Vec<_>>()
@@ -4968,21 +4683,21 @@ mod tests {
         vt.start_search("NEEDLE");
         finish_search(&mut vt);
         assert_eq!(vt.search_progress().total, 1);
-        assert!(vt.search_spans.is_empty());
+        assert!(vt.search.spans.is_empty());
 
         vt.scroll_to_row(0);
-        assert_eq!(vt.search_spans.len(), 1);
-        assert_eq!(vt.search_spans[0].row, 0);
+        assert_eq!(vt.search.spans.len(), 1);
+        assert_eq!(vt.search.spans[0].row, 0);
         for row in [500, 1000, 1500] {
             vt.scroll_to_row(row);
-            assert!(vt.search_spans.is_empty(), "stale highlights at row {row}");
+            assert!(vt.search.spans.is_empty(), "stale highlights at row {row}");
             vt.scroll_to_top();
             assert_eq!(
-                vt.search_spans.len(),
+                vt.search.spans.len(),
                 1,
                 "missing top highlight after row {row}"
             );
-            assert_eq!(vt.search_spans[0].row, 0);
+            assert_eq!(vt.search.spans[0].row, 0);
         }
     }
 
