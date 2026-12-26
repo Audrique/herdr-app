@@ -7,7 +7,6 @@ pub use discovery::{Found, scan};
 pub(crate) mod files;
 
 use crate::core::exec::EXEC_LIMIT;
-use crate::layout::Node;
 use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
 use gpui::App;
 use herdr_shell::{
@@ -15,12 +14,19 @@ use herdr_shell::{
 };
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+mod snapshots;
+pub use snapshots::{
+    panes_scrolled, publish_agents, publish_floats, publish_focused, publish_focused_selection,
+    publish_layout, publish_layout_options, publish_machines, publish_pane_program_background,
+    publish_panes, publish_program_backgrounds, publish_selection, publish_spaces,
+    publish_terminals, publish_window, set_shared, snapshot_changed, terminal_address,
+    track_pane_view, untrack_pane_view,
+};
 mod shared_store;
 pub use shared_store::{finish_shared, shared};
 
@@ -129,19 +135,6 @@ pub fn agent_order(available: Vec<String>) -> Vec<String> {
     })
 }
 
-/// Sets a value every mod can read (persisted in shared.json); the copies that read it re-render.
-pub fn set_shared(key: String, value: Value) {
-    let read_key = shared_key(&key);
-    if shared_store::set(key, value) {
-        bump_revision(&read_key);
-        request(Request::Changed);
-    }
-}
-
-fn shared_key(key: &str) -> String {
-    format!("shared\u{0}{key}")
-}
-
 pub fn request_sender() -> Option<async_channel::Sender<Request>> {
     REQUESTS.get().cloned()
 }
@@ -153,411 +146,14 @@ pub fn request(r: Request) {
 }
 
 thread_local! {
-    /// Snapshots the window publishes; mods read them synchronously and
-    /// re-render when they change.
-    static SNAPSHOT: RefCell<Snapshot> = RefCell::new(Snapshot::default());
-    static PANE_VIEWS: RefCell<HashMap<String, gpui::WeakEntity<crate::terminal::TerminalView>>> = RefCell::new(HashMap::new());
     static AGENT_ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Where key commands for each loaded copy go: (copy, mod, sender).
     static COMMANDS: RefCell<Vec<(u64, String, async_channel::Sender<String>)>> = const { RefCell::new(Vec::new()) };
     /// The copies on screen: only they get commands (a hidden copy kept alive must
     /// not act on the person's keys).
     static SHOWN_COPIES: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
-    static LIVE_READS: RefCell<HashMap<u64, Weak<RefCell<LiveReads>>>> = RefCell::new(HashMap::new());
-    /// How often each thing mods read has changed: a snapshot key, `shared\0<key>`.
-    static REVISIONS: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
     static COPY_SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static OVERLAY_SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-pub struct Snapshot {
-    pub layout: Value,
-    pub layout_options: Value,
-    pub spaces: Value,
-    pub machines: Value,
-    pub agents: Value,
-    /// Every pane: { pane, terminal, tab, title, cwd, branch, status, app, focused, zoomed }.
-    pub panes: Value,
-    program_backgrounds: HashMap<String, crate::terminal::vt::Rgb>,
-    pub terminals: Value,
-    pub focused: Value,
-    /// Floating blocks by id: { edge, align, vertical }.
-    pub floats: Value,
-    /// { platform, titlebar, buttons, maximized, fullscreen, active, visible }.
-    pub window: Value,
-}
-
-impl Default for Snapshot {
-    /// Lists start empty, never null, so mods can map over them right away.
-    fn default() -> Self {
-        Snapshot {
-            layout: Value::Null,
-            layout_options: json!({}),
-            spaces: json!([]),
-            machines: json!([]),
-            agents: json!([]),
-            panes: json!([]),
-            program_backgrounds: HashMap::new(),
-            terminals: json!([]),
-            focused: Value::Null,
-            floats: json!({}),
-            window: Value::Null,
-        }
-    }
-}
-
-/// Replaces one part of the snapshot; returns whether it changed.
-fn publish(key: &'static str, set: impl FnOnce(&mut Snapshot) -> (Value, Value)) -> bool {
-    publish_changed(key, |snapshot| {
-        let (old, new) = set(snapshot);
-        old != new
-    })
-}
-
-fn publish_changed(key: &'static str, set: impl FnOnce(&mut Snapshot) -> bool) -> bool {
-    let changed = SNAPSHOT.with(|s| set(&mut s.borrow_mut()));
-    if changed {
-        bump_revision(key);
-    }
-    changed
-}
-
-/// Something mods read changed: the copies that read it redraw.
-fn bump_revision(key: &str) {
-    REVISIONS.with_borrow_mut(|r| match r.get_mut(key) {
-        Some(n) => *n += 1,
-        None => {
-            r.insert(key.to_owned(), 1);
-        }
-    });
-}
-
-pub fn publish_layout(layout: &Node) -> bool {
-    let v = serde_json::to_value(layout).unwrap_or(Value::Null);
-    fn keys(layout: &Value) -> impl Iterator<Item = &String> {
-        layout
-            .get("options")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flat_map(|options| options.keys())
-    }
-    publish_changed("layout", |snapshot| {
-        let old = std::mem::replace(&mut snapshot.layout, v);
-        // Object equality ignores option order seen by mods.
-        old != snapshot.layout || keys(&old).ne(keys(&snapshot.layout))
-    })
-}
-pub fn publish_layout_options(v: Value) -> bool {
-    publish("layoutOptions", |s| {
-        (std::mem::replace(&mut s.layout_options, v.clone()), v)
-    })
-}
-pub fn publish_machines(v: Value) -> bool {
-    publish("machines", |s| {
-        (std::mem::replace(&mut s.machines, v.clone()), v)
-    })
-}
-pub fn publish_spaces(v: Value) -> bool {
-    publish("spaces", |s| {
-        (std::mem::replace(&mut s.spaces, v.clone()), v)
-    })
-}
-pub fn publish_agents(v: Value) -> bool {
-    publish("agents", |s| {
-        (std::mem::replace(&mut s.agents, v.clone()), v)
-    })
-}
-pub fn panes_scrolled() {
-    bump_revision("panes");
-}
-
-pub fn track_pane_view(pane: String, view: &gpui::Entity<crate::terminal::TerminalView>) {
-    PANE_VIEWS.with_borrow_mut(|views| {
-        views.insert(pane, view.downgrade());
-    });
-}
-
-pub fn untrack_pane_view(pane: &str) {
-    PANE_VIEWS.with_borrow_mut(|views| {
-        views.remove(pane);
-    });
-}
-
-pub fn publish_program_backgrounds(backgrounds: HashMap<String, crate::terminal::vt::Rgb>) -> bool {
-    let changed = SNAPSHOT.with_borrow_mut(|s| {
-        if s.program_backgrounds == backgrounds {
-            return false;
-        }
-        s.program_backgrounds = backgrounds;
-        true
-    });
-    if changed {
-        bump_revision("panes");
-    }
-    changed
-}
-
-pub fn publish_pane_program_background(
-    pane: &str,
-    color: Option<crate::terminal::vt::Rgb>,
-) -> bool {
-    let changed = SNAPSHOT.with_borrow_mut(|s| {
-        if s.program_backgrounds.get(pane).copied() == color {
-            return false;
-        }
-        if let Some(color) = color {
-            s.program_backgrounds.insert(pane.to_owned(), color);
-        } else {
-            s.program_backgrounds.remove(pane);
-        }
-        true
-    });
-    if changed {
-        bump_revision("panes");
-    }
-    changed
-}
-
-pub fn publish_panes(v: Value) -> bool {
-    publish("panes", |s| (std::mem::replace(&mut s.panes, v.clone()), v))
-}
-pub fn publish_terminals(mut v: Value) -> bool {
-    publish("terminals", |s| {
-        let selections: HashMap<_, _> = s
-            .terminals
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|t| Some((t["address"].as_str()?, t["selection"].clone())))
-            .collect();
-        for terminal in v.as_array_mut().into_iter().flatten() {
-            terminal["selection"] = terminal["address"]
-                .as_str()
-                .and_then(|address| selections.get(address))
-                .cloned()
-                .unwrap_or(Value::Null);
-        }
-        (std::mem::replace(&mut s.terminals, v.clone()), v)
-    })
-}
-/// Only selection changes refresh readers; output and cursor motion do not.
-pub fn publish_selection(address: &str, selection: Value) -> bool {
-    publish("terminals", |s| {
-        let old = s.terminals.clone();
-        if let Some(terminal) = s
-            .terminals
-            .as_array_mut()
-            .and_then(|list| list.iter_mut().find(|t| t["address"] == address))
-        {
-            terminal["selection"] = selection.clone();
-        }
-        (old, s.terminals.clone())
-    })
-}
-
-pub fn publish_focused_selection(selection: Value) -> bool {
-    publish("focused", |s| {
-        let old = s.focused.clone();
-        if s.focused.is_object() {
-            s.focused["selection"] = selection;
-        }
-        (old, s.focused.clone())
-    })
-}
-
-pub fn terminal_address(word: &str, source: &str) -> Option<String> {
-    SNAPSHOT.with(|s| {
-        let s = s.borrow();
-        let live = s.terminals.as_array()?;
-        crate::terminal::links::terminal_address(
-            word,
-            source,
-            live.iter().filter_map(|t| t["address"].as_str()),
-        )
-    })
-}
-
-pub fn publish_floats(v: Value) -> bool {
-    publish("floats", |s| {
-        (std::mem::replace(&mut s.floats, v.clone()), v)
-    })
-}
-pub fn publish_window(v: Value) -> bool {
-    publish("window", |s| {
-        (std::mem::replace(&mut s.window, v.clone()), v)
-    })
-}
-pub fn publish_focused(mut v: Value) -> bool {
-    publish("focused", |s| {
-        if v.is_object() {
-            v["selection"] = s.focused["selection"].clone();
-        }
-        (std::mem::replace(&mut s.focused, v.clone()), v)
-    })
-}
-
-#[derive(Default)]
-struct LiveReads(HashMap<String, u64>);
-
-impl LiveReads {
-    fn record(&mut self, key: &str, revisions: &HashMap<String, u64>) {
-        if !self.0.contains_key(key) {
-            self.0
-                .insert(key.to_owned(), revisions.get(key).copied().unwrap_or(0));
-        }
-    }
-
-    fn changed(&mut self, revisions: &HashMap<String, u64>) -> bool {
-        let mut changed = false;
-        for (key, seen) in &mut self.0 {
-            let revision = revisions.get(key.as_str()).copied().unwrap_or(0);
-            changed |= *seen != revision;
-            *seen = revision;
-        }
-        changed
-    }
-}
-
-fn record(reads: &RefCell<LiveReads>, key: &str) {
-    REVISIONS.with_borrow(|r| reads.borrow_mut().record(key, r));
-}
-
-fn read(
-    reads: &RefCell<LiveReads>,
-    key: &'static str,
-    f: impl FnOnce(&Snapshot) -> &Value,
-) -> HostValue {
-    record(reads, key);
-    SNAPSHOT.with(|s| {
-        let snapshot = s.borrow();
-        if key != "panes" {
-            return to_host(f(&snapshot));
-        }
-        // Output and resizing change these numbers without invalidating mods.
-        let mut panes = snapshot.panes.clone();
-        for pane in panes.as_array_mut().into_iter().flatten() {
-            let id = pane["pane"].as_str().unwrap_or_default();
-            let background = snapshot
-                .program_backgrounds
-                .get(id)
-                .map(|&crate::terminal::vt::Rgb(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
-            pane["program_background"] = json!(background);
-        }
-        herdr_shell::with_current_app(|cx| {
-            PANE_VIEWS.with_borrow(|views| {
-                for pane in panes.as_array_mut().into_iter().flatten() {
-                    let id = pane["pane"].as_str().unwrap_or_default();
-                    let view = views
-                        .get(&format!("{id}#swap"))
-                        .and_then(|v| v.upgrade())
-                        .or_else(|| views.get(id).and_then(|v| v.upgrade()));
-                    if let Some(view) = view {
-                        let view = view.read(cx);
-                        // A temporary replacement is not the terminal named by this pane.
-                        if pane["terminal"].as_str() == Some(view.address.as_str())
-                            && let Some(bounds) = view.viewport()
-                        {
-                            pane["viewport"] = json!({
-                                "left": f32::from(bounds.left()), "top": f32::from(bounds.top()),
-                                "right": f32::from(bounds.right()), "bottom": f32::from(bounds.bottom()),
-                            });
-                        }
-                        pane["scroll"] = view
-                            .scroll_metrics()
-                            .map(|m| m.json())
-                            .unwrap_or(Value::Null);
-                    }
-                }
-            });
-        });
-        to_host(&panes)
-    })
-}
-
-fn terminal_rows(args: &herdr_shell::HostArguments) -> herdr_shell::HostResult {
-    let terminal = args.string(0)?;
-    let from =
-        u64::try_from(args.integer(1)?).map_err(|_| HostError::new("from must be nonnegative"))?;
-    let count =
-        u64::try_from(args.integer(2)?).map_err(|_| HostError::new("count must be nonnegative"))?;
-    let rows = herdr_shell::with_current(|window, cx| {
-        SNAPSHOT.with_borrow(|snapshot| {
-            let own_pane = snapshot
-                .panes
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|p| p["terminal"].as_str() == Some(terminal))
-                .and_then(|p| p["pane"].as_str());
-            PANE_VIEWS.with_borrow(|views| {
-                views
-                    .iter()
-                    .filter_map(|(pane, view)| {
-                        let view = view.upgrade()?;
-                        let view = view.read(cx);
-                        (view.address == terminal).then_some((pane, view))
-                    })
-                    .max_by_key(|(pane, view)| {
-                        (
-                            view.owns_keyboard_focus(window, cx),
-                            view.on_screen_this_frame(),
-                            own_pane == Some(pane.as_str()),
-                        )
-                    })
-                    .map(|(_, view)| view.text_rows(from, count))
-            })
-        })
-    })
-    .flatten();
-
-    let Some(rows) = rows else {
-        return Ok(HostValue::Null);
-    };
-    let rows_value = rows
-        .rows
-        .into_iter()
-        .map(|row| {
-            HostValue::Object(vec![
-                (
-                    "cells".into(),
-                    HostValue::Array(
-                        row.cells
-                            .into_iter()
-                            .map(|cell| {
-                                HostValue::Object(vec![
-                                    ("text".into(), HostValue::Str(cell.text)),
-                                    ("wide".into(), HostValue::Bool(cell.wide)),
-                                ])
-                            })
-                            .collect(),
-                    ),
-                ),
-                ("wrapped".into(), HostValue::Bool(row.wrapped)),
-            ])
-        })
-        .collect();
-    Ok(HostValue::Object(vec![
-        ("total".into(), HostValue::Number(rows.total as f64)),
-        ("rows".into(), HostValue::Array(rows_value)),
-    ]))
-}
-
-fn reader(
-    reads: Rc<RefCell<LiveReads>>,
-    key: &'static str,
-    f: fn(&Snapshot) -> &Value,
-) -> impl Fn(&herdr_shell::HostArguments) -> herdr_shell::HostResult {
-    move |_| Ok(read(&reads, key, f))
-}
-
-/// Reads in callbacks and child views count too: keep their dependencies until the copy unloads.
-pub fn snapshot_changed(copy: u64) -> bool {
-    LIVE_READS.with_borrow(|copies| {
-        copies
-            .get(&copy)
-            .and_then(Weak::upgrade)
-            .is_some_and(|reads| REVISIONS.with_borrow(|r| reads.borrow_mut().changed(r)))
-    })
 }
 
 struct WhistleInput {
@@ -832,12 +428,7 @@ fn disabled_updates() -> Value {
 }
 
 fn module(inst: Instance, copy: u64) -> HostModule {
-    let reads = Rc::new(RefCell::new(LiveReads::default()));
-    LIVE_READS.with_borrow_mut(|copies| {
-        copies.retain(|_, reads| reads.strong_count() > 0);
-        copies.insert(copy, Rc::downgrade(&reads));
-    });
-    let props = inst.props.clone();
+    let props = inst.props;
     let (cmd_tx, commands) = async_channel::unbounded::<String>();
     COMMANDS.with_borrow_mut(|commands| {
         commands.retain(|(_, _, tx)| !tx.is_closed());
@@ -846,7 +437,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
     let clicks = std::cell::OnceCell::new();
     let click_mod = inst.name.clone();
     let (notify_as, withdraw_as) = (inst.name.clone(), inst.name.clone());
-    let module = HostModule::new("herdr")
+    let module = snapshots::bind(HostModule::new("herdr"),copy,&props)
         .async_function("exec", |a| {
             let command = a.string(0)?.to_owned();
             if checking() {
@@ -1058,13 +649,6 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             }
             Ok(HostValue::Null)
         })
-        .function("spaces", reader(reads.clone(), "spaces", |s| &s.spaces))
-        .function(
-            "machines",
-            reader(reads.clone(), "machines", |s| &s.machines),
-        )
-        .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
-        .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
         .function("setAgentOrder", |a| {
             AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
             Ok(HostValue::Null)
@@ -1111,17 +695,6 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             ));
             Ok(HostValue::Null)
         })
-        .function(
-            "terminals",
-            reader(reads.clone(), "terminals", |s| &s.terminals),
-        )
-        .function("terminalRows", terminal_rows)
-        .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
-        .function("layout", reader(reads.clone(), "layout", |s| &s.layout))
-        .function(
-            "layoutOptions",
-            reader(reads.clone(), "layoutOptions", |s| &s.layout_options),
-        )
         .function("layouts", |_| {
             Ok(to_host(&json!(crate::workspace::SHIPPED)))
         })
@@ -1139,7 +712,6 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 .collect();
             Ok(to_host(&Value::Array(list)))
         })
-        .function("window", reader(reads.clone(), "window", |s| &s.window))
         .function("theme", |_| {
             Ok(to_host(
                 &serde_json::to_value(&*crate::workspace::settings::theme()).unwrap_or(Value::Null),
@@ -1199,38 +771,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             });
             Ok(id.into())
         })
-        .function("placement", {
-            let float = props
-                .get("float")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let reads = reads.clone();
-            move |_| {
-                Ok(float.as_ref().map_or(HostValue::Null, |id| {
-                    read(&reads, "floats", |s| {
-                        s.floats.get(id).unwrap_or(&Value::Null)
-                    })
-                }))
-            }
-        })
         .function("props", move |_| Ok(to_host(&props)))
-        .function("shared", {
-            let reads = reads.clone();
-            move |a| {
-                let k = a.string(0)?;
-                if k == "herd.enabled" {
-                    return Ok(HostValue::Bool(
-                        std::env::var_os("HERDR_HERD").is_some_and(|v| v == "1"),
-                    ));
-                }
-                record(&reads, &shared_key(k));
-                Ok(shared_store::read(k, to_host).unwrap_or(HostValue::Null))
-            }
-        })
-        .function("setShared", |a| {
-            set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
-            Ok(HostValue::Null)
-        })
         .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
             let path = a.string(0)?.to_owned();
             let executor = if crate::platform::wsl::active().is_some() {
@@ -1550,129 +1091,6 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.to_string().contains("0.03 s"), "{error}");
-    }
-
-    #[test]
-    fn live_reads_ignore_unread_inputs_and_keep_pending_changes() {
-        let mut revisions = HashMap::new();
-        let mut list = LiveReads::default();
-        let mut chrome = LiveReads::default();
-        list.record("agents", &revisions);
-        chrome.record("layout", &revisions);
-        revisions.insert("terminals".into(), 1);
-        assert!(!list.changed(&revisions));
-        assert!(!chrome.changed(&revisions));
-        revisions.insert("agents".into(), 1);
-        // A callback reading the new snapshot must not swallow a pending redraw.
-        list.record("agents", &revisions);
-        assert!(list.changed(&revisions));
-        assert!(!chrome.changed(&revisions));
-        assert!(!list.changed(&revisions));
-        // Dependencies first read by a child or a callback remain subscribed.
-        list.record("focused", &revisions);
-        revisions.insert("focused".into(), 1);
-        assert!(list.changed(&revisions));
-    }
-
-    #[test]
-    fn a_shared_value_redraws_only_the_copies_that_read_it() {
-        let scratch = crate::test_home();
-        let dir = scratch.path();
-        let shared_path = dir.join("shared.json");
-        std::thread::spawn(move || {
-            shared_store::load_fixture(shared_path);
-            let (theme, list) = (
-                Rc::new(RefCell::new(LiveReads::default())),
-                Rc::new(RefCell::new(LiveReads::default())),
-            );
-            LIVE_READS.with_borrow_mut(|copies| {
-                copies.insert(1, Rc::downgrade(&theme));
-                copies.insert(2, Rc::downgrade(&list));
-            });
-            record(&theme, &shared_key("test.theme"));
-            record(&list, &shared_key("test.sort"));
-            set_shared("test.theme".into(), json!("light"));
-            set_shared("test.sort".into(), json!("size"));
-            assert!(snapshot_changed(1) && snapshot_changed(2));
-            set_shared("test.sort".into(), json!("name"));
-            assert!(!snapshot_changed(1), "a key it never read");
-            assert!(snapshot_changed(2));
-            set_shared("test.sort".into(), json!("name"));
-            assert!(!snapshot_changed(2), "the same value is no change");
-            set_shared("test.theme".into(), json!("dark"));
-            assert!(snapshot_changed(1));
-            assert!(!snapshot_changed(2));
-            finish_shared();
-        })
-        .join()
-        .unwrap();
-    }
-
-    #[test]
-    fn selection_snapshots_survive_core_refresh() {
-        std::thread::spawn(|| {
-            let list = json!([{"address":"t1"}, {"address":"t2"}]);
-            publish_terminals(list.clone());
-            let selection = json!({"start":{"row":5,"col":2},"end":{"row":1,"col":8}});
-            publish_selection("t1", selection.clone());
-            publish_terminals(list);
-            SNAPSHOT.with_borrow(|s| {
-                assert_eq!(s.terminals[0]["selection"], selection);
-                assert_eq!(s.terminals[1]["selection"], Value::Null);
-            });
-            publish_selection("t1", Value::Null);
-            SNAPSHOT.with_borrow(|s| assert_eq!(s.terminals[0]["selection"], Value::Null));
-        })
-        .join()
-        .unwrap();
-    }
-
-    #[test]
-    fn panes_expose_program_background_without_a_window_scope() {
-        std::thread::spawn(|| {
-            publish_panes(json!([{"pane":"p1"}, {"pane":"p2"}]));
-            assert!(publish_pane_program_background(
-                "p1",
-                Some(crate::terminal::vt::Rgb(24, 87, 149))
-            ));
-            let panes = read(&RefCell::new(LiveReads::default()), "panes", |s| &s.panes);
-            assert_eq!(
-                panes,
-                to_host(&json!([
-                    {"pane":"p1", "program_background":"#185795"},
-                    {"pane":"p2", "program_background":null},
-                ]))
-            );
-        })
-        .join()
-        .unwrap();
-    }
-
-    #[test]
-    fn equal_snapshots_do_not_refresh_readers() {
-        std::thread::spawn(|| {
-            let reads = Rc::new(RefCell::new(LiveReads::default()));
-            LIVE_READS.with_borrow_mut(|copies| {
-                copies.insert(1, Rc::downgrade(&reads));
-            });
-            read(&reads, "agents", |s| &s.agents);
-            assert!(!snapshot_changed(1));
-            assert!(!publish_agents(json!([])));
-            assert!(!snapshot_changed(1));
-            assert!(publish_terminals(json!([{"address":"t1"}])));
-            assert!(!snapshot_changed(1));
-            assert!(publish_agents(json!([{"address":"t1","status":"working"}])));
-            assert!(snapshot_changed(1));
-            assert!(!snapshot_changed(1));
-            assert!(!publish_agents(
-                json!([{"address":"t1","status":"working"}])
-            ));
-            assert!(!snapshot_changed(1));
-            drop(reads);
-            assert!(!snapshot_changed(1));
-        })
-        .join()
-        .unwrap();
     }
 
     #[test]

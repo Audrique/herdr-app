@@ -1,5 +1,6 @@
 //! Shipped JS descriptions and native rendering regressions.
 use super::*;
+use crate::layout::Node;
 use crate::workspace::{DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
 use gpui::TestAppContext;
 use herdr_shell::{DescriptionSession, ShellRuntime, policy::Policy};

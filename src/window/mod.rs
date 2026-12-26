@@ -17,7 +17,7 @@ use crate::layout::{Axis, Node};
 use crate::model::Model;
 use crate::mods;
 use crate::mods::{Found, Instance, Request};
-use crate::terminal::TerminalView;
+use crate::terminal::{SWAP, TerminalView};
 use crate::window::input::{movable, pane_drag};
 use crate::window::render::pane_size;
 use crate::window::session::launch::Launches;
@@ -137,9 +137,6 @@ struct PendingTerminalChange {
     change: TerminalChange,
     reply: std::sync::mpsc::Receiver<Result<(), String>>,
 }
-
-/// The slot of a terminal shown in a pane in place of its own (`<pane>#swap`).
-const SWAP: &str = "#swap";
 
 struct MountedMod {
     inst: Instance,

@@ -33,6 +33,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+/// The slot of a terminal shown in a pane in place of its own (`<pane>#swap`).
+pub(crate) const SWAP: &str = "#swap";
+
 pub fn hsla(c: Rgb) -> Hsla {
     Rgba {
         r: c.0 as f32 / 255.0,
@@ -195,6 +198,21 @@ impl TerminalView {
     /// input owns keyboard focus (notably for search, copy and paste commands).
     pub fn owns_keyboard_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.is_focused(window) || self.find_field_focused(window, cx)
+    }
+
+    /// The same terminal can appear in its pane and in a peek. Commands
+    /// and mod reads should agree on which view the person is using.
+    pub(crate) fn display_priority(
+        &self,
+        window: &Window,
+        cx: &App,
+        in_own_pane: bool,
+    ) -> (bool, bool, bool) {
+        (
+            self.owns_keyboard_focus(window, cx),
+            self.on_screen_this_frame(),
+            in_own_pane,
+        )
     }
 
     /// The window puts this terminal on screen in the frame it's building.

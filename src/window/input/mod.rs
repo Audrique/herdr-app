@@ -133,11 +133,7 @@ impl AppWindow {
             .filter(|(_, t)| t.address == address)
             .max_by_key(|(pane, t)| {
                 let view = t.view.read(cx);
-                (
-                    view.owns_keyboard_focus(window, cx),
-                    view.on_screen_this_frame(),
-                    own_pane.as_deref() == Some(pane.as_str()),
-                )
+                view.display_priority(window, cx, own_pane.as_deref() == Some(pane.as_str()))
             });
         best.map(|(_, t)| t.view.clone()).ok_or_else(|| {
             format!(

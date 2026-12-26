@@ -60,8 +60,10 @@ parent split across a sibling file and directory.
 - [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
-- The [mod bridge](../../src/mods/mod.rs) publishes snapshots, records reads and
-  queues requests back to the window. [Commands](../../src/core/exec.rs) select
+- The [mod bridge](../../src/mods/mod.rs) queues requests back to the window.
+  [Snapshots](../../src/mods/snapshots/mod.rs) track each copy’s reads. A selection
+  belongs to a particular pane and terminal view. When focus moves, clear the
+  old selection before the next frame publishes the new one. [Commands](../../src/core/exec.rs) select
   local, WSL or remote execution. [Text previews](../../src/mods/files.rs) own
   file limits and coalesce concurrent reads by machine and path.
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
