@@ -407,12 +407,9 @@ impl AppWindow {
         window: &Window,
     ) -> Option<(u16, u16)> {
         let (context, area) = self.context_area()?;
-        let frame = match context.content() {
-            Some(Content::Context {
-                pane: Some(frame), ..
-            }) => TabFrame::new(frame, panes, shown),
-            _ => None,
-        };
+        let frame = context
+            .tab_frame()
+            .and_then(|frame| TabFrame::new(frame, panes, shown));
         let zoom = settings::zoom();
         // The absolute bounds canvas already excludes the context border (padding box).
         let (y, x) = padding(context);
@@ -427,12 +424,9 @@ impl AppWindow {
     /// Use the full split layout even if it has never been drawn unzoomed.
     pub(super) fn unzoomed_neighbor(&self, tab: &Tab, from: &str, dir: &str) -> Option<String> {
         let (context, area) = self.context_area()?;
-        let frame = match context.content() {
-            Some(Content::Context {
-                pane: Some(frame), ..
-            }) if frame.lone || tab.root.panes().len() > 1 => Some(frame),
-            _ => None,
-        };
+        let frame = context
+            .tab_frame()
+            .filter(|frame| frame.lone || tab.root.panes().len() > 1);
         let zoom = settings::zoom();
         let (y, x) = padding(context);
         let origin =
@@ -455,7 +449,7 @@ impl AppWindow {
             .shown_chrome()
             .visible_blocks()
             .into_iter()
-            .find(|n| matches!(n.content(), Some(Content::Context { .. })))?;
+            .find(|n| matches!(n.content(), Some(Content::Tab { .. })))?;
         let size = self.bounds.borrow().get(&context.id)?.size;
         (size.width > px(0.0) && size.height > px(0.0)).then_some((context, size))
     }

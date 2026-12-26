@@ -1138,7 +1138,7 @@ impl AppWindow {
                 for node in tree
                     .walk()
                     .into_iter()
-                    .filter(|node| matches!(node.content(), Some(Content::Context { .. })))
+                    .filter(|node| matches!(node.content(), Some(Content::Tab { .. })))
                 {
                     bounds.remove(&node.id);
                 }
@@ -1647,10 +1647,7 @@ impl AppWindow {
             .chrome
             .walk()
             .into_iter()
-            .find_map(|n| match n.content() {
-                Some(Content::Context { pane: Some(f), .. }) => f.header.as_ref(),
-                _ => None,
-            })
+            .find_map(|node| node.tab_frame()?.header.as_ref())
             .and_then(|h| match &h.content {
                 HeaderContent::Mod { name, props } => Some((name.clone(), props.clone())),
                 HeaderContent::Builtin(_) => None,
@@ -1735,7 +1732,7 @@ impl AppWindow {
         self.shown_chrome()
             .visible_blocks()
             .iter()
-            .any(|n| matches!(n.content(), Some(Content::Context { .. })))
+            .any(|n| matches!(n.content(), Some(Content::Tab { .. })))
     }
 
     fn agent_block(&self) -> Option<String> {
@@ -7323,10 +7320,7 @@ impl AppWindow {
         self.shown_chrome()
             .visible_blocks()
             .into_iter()
-            .find_map(|n| match n.content() {
-                Some(Content::Context { pane, .. }) => pane.as_ref(),
-                _ => None,
-            })
+            .find_map(Node::tab_frame)
     }
 
     /// The shown tab block's pane frame, if its panes are framed now: when
@@ -7814,7 +7808,7 @@ impl AppWindow {
                     .child("no agents yet. start claude, codex or pi in a terminal")
                     .into_any_element(),
             },
-            Content::Context { pane, .. } => {
+            Content::Tab { pane, .. } => {
                 let body = match self.model.active_tab() {
                     Some(tab) => {
                         let style = self.pane_style();
@@ -7827,7 +7821,7 @@ impl AppWindow {
                         let frame = frame.map(|frame| {
                             frame.with_selection(selected.as_deref().zip(outline.as_ref()))
                         });
-                        let tab_scope = match (pane.as_ref(), style) {
+                        let tab_scope = match (pane.as_deref(), style) {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => {
                                 scope.for_tab(n, &tab.root, style)
                             }
@@ -13849,7 +13843,7 @@ export default class Probe extends View {
             view.update(cx, |this, cx| {
                 let Kind::Block {
                     content:
-                        Content::Context {
+                        Content::Tab {
                             pane: Some(frame), ..
                         },
                 } = &mut this.chrome.kind
@@ -15535,7 +15529,7 @@ export default class Probe extends View { render() { return div().child("probe")
         assert!(
             main.walk()
                 .iter()
-                .any(|n| matches!(n.content(), Some(super::Content::Context { .. })))
+                .any(|n| matches!(n.content(), Some(super::Content::Tab { .. })))
         );
         assert_eq!(crate::layout::SHIPPED, ["main"]);
         assert!(main.find("files").is_none());

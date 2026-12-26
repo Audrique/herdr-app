@@ -2,6 +2,10 @@
 //! with GPUI, keys and mouse encoded by libghostty-vt and sent back.
 
 mod drag_paths;
+mod drawing;
+#[cfg(test)]
+use drawing::row_ops;
+use drawing::{PaintedRows, RowOp};
 
 use crate::hc::{Core, Stream};
 use crate::links;
@@ -216,10 +220,7 @@ struct Grid {
     /// coordinates (wider than the few px drawn).
     thumb: Option<Bounds<Pixels>>,
     track: Option<Bounds<Pixels>>,
-    /// Each row's drawing, kept while the row is the same `Rc`, wherever it moved.
-    painted: Vec<PaintedRow>,
-    /// Font size, cell size, cell font, bold weight, loaded fonts, `font_ligatures`, and `terminal_rtl` used to draw.
-    painted_with: (u32, Size<Pixels>, Font, u16, u64, bool, bool),
+    painted: Option<PaintedRows>,
 }
 
 pub struct TerminalView {
@@ -529,8 +530,7 @@ impl TerminalView {
                 cursor_at: None,
                 thumb: None,
                 track: None,
-                painted: Vec::new(),
-                painted_with: (0, Size::default(), font(""), 0, 0, false, false),
+                painted: None,
             })),
             focus: cx.focus_handle(),
             was_focused: false,
@@ -2791,17 +2791,24 @@ fn cell_metrics(window: &Window) -> CellMetrics {
     let ts = window.text_system();
     let id = ts.resolve_font(&cell_font(false, false));
     let (fs, scale) = (crate::settings::font_size(), window.scale_factor());
-    // Asked for on every frame; changes with the font, size, scale, line height or cell width.
-    thread_local!(static LAST: Cell<Option<((FontId, u32, u32, u32, u32), CellMetrics)>> = const { Cell::new(None) });
+    #[derive(Clone, Copy, PartialEq)]
+    struct MetricsKey {
+        id: FontId,
+        font_size: u32,
+        scale: u32,
+        line_height: u32,
+        cell_width: u32,
+    }
+    thread_local!(static LAST: Cell<Option<(MetricsKey, CellMetrics)>> = const { Cell::new(None) });
     let s = crate::settings::get();
     let (line_height, cell_width) = (s.terminal_line_height, s.terminal_cell_width);
-    let key = (
+    let key = MetricsKey {
         id,
-        fs.to_bits(),
-        scale.to_bits(),
-        line_height.to_bits(),
-        cell_width.to_bits(),
-    );
+        font_size: fs.to_bits(),
+        scale: scale.to_bits(),
+        line_height: line_height.to_bits(),
+        cell_width: cell_width.to_bits(),
+    };
     if let Some((_, metrics)) = LAST.get().filter(|(last, _)| *last == key) {
         return metrics;
     }
@@ -3267,303 +3274,6 @@ fn bidi_shaping_order(
     order
 }
 
-/// One piece of a row's drawing, in cells from the row's start.
-enum RowOp {
-    Bg {
-        from: usize,
-        to: usize,
-        color: Hsla,
-        selected: bool,
-    },
-    Sprite {
-        x: usize,
-        text: String,
-        color: Hsla,
-    },
-    Icon {
-        x: usize,
-        offset: Point<Pixels>,
-        font: FontId,
-        glyph: GlyphId,
-        size: Pixels,
-        color: Hsla,
-    },
-    Text {
-        x: usize,
-        line: ShapedLine,
-    },
-    /// An underline in its style and color, a strikethrough in the text's color.
-    Decoration {
-        from: usize,
-        to: usize,
-        underline: Option<(vt::Underline, Hsla)>,
-        strike: Option<Hsla>,
-    },
-}
-
-/// A row's drawing as last painted, with the cells and ligature cursor column
-/// it was built from.
-struct PaintedRow {
-    cells: Rc<Vec<vt::Cell>>,
-    cursor: Option<usize>,
-    ops: Vec<RowOp>,
-}
-
-/// This frame's row drawings: a row that is the same `Rc` as one painted last
-/// frame (`Vt::frame` keeps a row that didn't change, even when it moved) with
-/// the same cursor column keeps its drawing; only the others are `build`.
-/// Drawings are in cells from the row's start, so they move with their row.
-fn keep_rows(
-    last: Vec<PaintedRow>,
-    rows: &[Rc<Vec<vt::Cell>>],
-    cursor: Option<(u16, u16)>,
-    mut build: impl FnMut(&[vt::Cell], Option<usize>) -> Vec<RowOp>,
-) -> Vec<PaintedRow> {
-    let mut kept: HashMap<_, _> = last
-        .into_iter()
-        .map(|p| ((Rc::as_ptr(&p.cells), p.cursor), p.ops))
-        .collect();
-    rows.iter()
-        .enumerate()
-        .map(|(y, row)| {
-            let column = cursor
-                .filter(|(_, cy)| *cy as usize == y)
-                .map(|(x, _)| x as usize);
-            let ops = kept
-                .remove(&(Rc::as_ptr(row), column))
-                .unwrap_or_else(|| build(row, column));
-            PaintedRow {
-                cells: row.clone(),
-                cursor: column,
-                ops,
-            }
-        })
-        .collect()
-}
-
-/// A row's drawing: its backgrounds, merged into runs of one color, then its
-/// text in runs of one style (wide characters, sprites and icons on their own),
-/// then its underlines and strikethroughs.
-fn row_ops(
-    row: &[vt::Cell],
-    cell: Size<Pixels>,
-    cursor: Option<usize>,
-    window: &mut Window,
-) -> Vec<RowOp> {
-    crate::bench::count(&crate::bench::ROWS);
-    // Right-to-left text is drawn in visual order; the cursor follows its cell.
-    let settings = crate::settings::get();
-    let visual = if settings.terminal_rtl {
-        bidi_row(row)
-    } else {
-        None
-    };
-    let (row, cursor) = match &visual {
-        Some(BidiRow { cells, map, .. }) => (
-            cells.as_slice(),
-            cursor.and_then(|c| map.iter().position(|&l| l == c)),
-        ),
-        None => (row, cursor),
-    };
-    let map = visual.as_ref().map(|visual| visual.map.as_slice());
-    let ligatures = settings.font_ligatures;
-    let mut ops = Vec::new();
-    let mut x = 0;
-    while x < row.len() {
-        let Some(bg) = row[x].painted_bg() else {
-            x += 1;
-            continue;
-        };
-        let start = x;
-        let selected = row[x].selection_bg.is_some();
-        while x < row.len()
-            && row[x].painted_bg() == Some(bg)
-            && row[x].selection_bg.is_some() == selected
-        {
-            x += 1;
-        }
-        ops.push(RowOp::Bg {
-            from: start,
-            to: x,
-            color: hsla(bg),
-            selected,
-        });
-    }
-    let mut x = 0;
-    while x < row.len() {
-        let start = x;
-        let c = &row[start];
-        // Consume the first cell before dispatch: every path must make progress,
-        // even when a private-use character has no bundled icon glyph.
-        x += 1;
-        if c.text.is_empty() && c.underline.is_none() && !c.strike {
-            continue;
-        }
-        let color = cell_color(c);
-        if crate::sprites::is_sprite(&c.text) {
-            ops.push(RowOp::Sprite {
-                x: start,
-                text: c.text.clone(),
-                color,
-            });
-            continue;
-        }
-        let mut text_font = cell_font(c.bold, c.italic);
-        if let Some(icon) = fallback_icon(&c.text, &text_font, window.text_system()) {
-            // Fit missing icons from the bundled font by their outlines:
-            // centered, as tall as fits, two cells wide when a space
-            // follows (prompts, statuslines, file trees).
-            let room = if row.get(x).is_none_or(|d| d.text.trim().is_empty()) {
-                2.0
-            } else {
-                1.0
-            };
-            let (w, h) = (f32::from(cell.width) * room, f32::from(cell.height));
-            let (gw, gh) = ((icon.x1 - icon.x0).max(1.0), (icon.y1 - icon.y0).max(1.0));
-            // Up to ~1.5 cells of two, so it doesn't touch the next word.
-            let scale = (w * if room > 1.0 { 0.75 } else { 0.9 } / gw).min(h * 0.72 / gh);
-            // Centered in its own cell; a wider icon starts at the cell
-            // and spills into the space after it.
-            let cw = f32::from(cell.width);
-            let left = ((cw - gw * scale) / 2.0).max(0.0) - icon.x0 * scale;
-            let baseline = (h - gh * scale) / 2.0 + icon.y1 * scale;
-            let font = window
-                .text_system()
-                .resolve_font(&font(crate::settings::SYMBOLS_FONT));
-            let size = px(scale * icon.units_per_em);
-            ops.push(RowOp::Icon {
-                x: start,
-                offset: point(px(left), px(baseline)),
-                font,
-                glyph: GlyphId(icon.id),
-                size,
-                color,
-            });
-            continue;
-        }
-        let fitted_size = fallback_size(c, &text_font, cell.width, window.text_system());
-        let mut text = if c.text.is_empty() {
-            " ".to_owned()
-        } else {
-            c.text.clone()
-        };
-        let mut positions = vec![(0, px(0.0))];
-        // Shape the cursor cell separately, so its plain glyph doesn't cover a ligature.
-        if !c.wide && fitted_size.is_none() && cursor != Some(start) {
-            while x < row.len() {
-                let d = &row[x];
-                let same = !d.wide
-                    && (!ligatures || d.painted_bg() == c.painted_bg())
-                    && d.fg == c.fg
-                    && d.bold == c.bold
-                    && d.italic == c.italic
-                    && d.faint == c.faint
-                    && d.underline == c.underline
-                    && d.strike == c.strike;
-                // Bundled fallback icons are fitted separately from the text run.
-                if !same
-                    || cursor == Some(x)
-                    || (d.text.is_empty() && d.underline.is_none() && !d.strike)
-                    || crate::sprites::is_sprite(&d.text)
-                    || fallback_icon(&d.text, &text_font, window.text_system()).is_some()
-                    || fallback_size(d, &text_font, cell.width, window.text_system()).is_some()
-                {
-                    break;
-                }
-                positions.push((text.len(), cell.width * (x - start) as f32));
-                text.push_str(if d.text.is_empty() { " " } else { &d.text });
-                x += 1;
-            }
-        }
-        // Right-to-left letters are shaped in reading order (Arabic joining) and each
-        // glyph is placed in the cell where its letter shows.
-        if map.is_some() && x - start > 1 {
-            let order = bidi_shaping_order(row, start..x, map);
-            if order.iter().zip(start..x).any(|(a, b)| *a != b) {
-                text.clear();
-                positions.clear();
-                for index in order {
-                    positions.push((text.len(), cell.width * (index - start) as f32));
-                    text.push_str(if row[index].text.is_empty() {
-                        " "
-                    } else {
-                        &row[index].text
-                    });
-                }
-            }
-        }
-        if text.trim_matches(' ').is_empty() && c.underline.is_none() && !c.strike {
-            continue;
-        }
-        if ligatures && needs_ligatures(&text, &text_font) {
-            text_font.features = ligature_features(true);
-        }
-        let run = TextRun {
-            len: text.len(),
-            font: text_font,
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let width = cell.width * if c.wide { 2.0 } else { (x - start) as f32 };
-        let line = window
-            .text_system()
-            .shape_line(
-                text.into(),
-                fitted_size.unwrap_or_else(|| px(crate::settings::font_size())),
-                &[run],
-                None,
-            )
-            .with_cell_positions(&positions, width);
-        ops.push(RowOp::Text { x: start, line });
-    }
-    row_decorations(row, &mut ops);
-    ops
-}
-
-/// A cell's text color, dimmed when faint.
-fn cell_color(c: &vt::Cell) -> Hsla {
-    hsla(c.fg).opacity(if c.faint { 0.6 } else { 1.0 })
-}
-
-/// A row's underlines and strikethroughs, from its cells alone, so sprites,
-/// icons and blanks get them too. Neighbours that look the same share one.
-fn row_decorations(row: &[vt::Cell], ops: &mut Vec<RowOp>) {
-    let mut x = 0;
-    while x < row.len() {
-        let c = &row[x];
-        let start = x;
-        x += if c.wide { 2 } else { 1 };
-        if c.underline.is_none() && !c.strike {
-            continue;
-        }
-        let color = cell_color(c);
-        let underline = c.underline.map(|s| {
-            (
-                s,
-                c.underline_color
-                    .map_or(color, |u| hsla(u).opacity(color.a)),
-            )
-        });
-        let strike = c.strike.then_some(color);
-        match ops.last_mut() {
-            Some(RowOp::Decoration {
-                to,
-                underline: u,
-                strike: s,
-                ..
-            }) if *to == start && *u == underline && *s == strike => *to = x,
-            _ => ops.push(RowOp::Decoration {
-                from: start,
-                to: x,
-                underline,
-                strike,
-            }),
-        }
-    }
-}
-
 /// The find field's editor colors, following the theme at open time.
 fn find_input_style() -> InputEditorStyle {
     InputEditorStyle {
@@ -3887,33 +3597,13 @@ fn paint_grid(
         });
     }
 
-    // Each row's drawing is built once and painted again while the row is the
-    // same: an agent's spinner line, or a line of output scrolling the screen,
-    // rebuilds the rows that changed, not the whole screen.
     let settings = crate::settings::get();
-    let ligatures = settings.font_ligatures;
-    let cursor = frame.cursor_cell.filter(|_| ligatures);
-    // The whole cell font and the bold weight, so a weight change redraws kept rows too.
-    let with = (
-        crate::settings::font_size().to_bits(),
-        cell,
-        cell_font(false, false),
-        settings.font_weight_bold,
-        crate::settings::fonts_added(),
-        ligatures,
-        settings.terminal_rtl,
-    );
-    let mut last = std::mem::take(&mut grid.borrow_mut().painted);
-    if grid.borrow().painted_with != with {
-        last.clear();
-    }
-    let painted = keep_rows(last, &frame.rows, cursor, |row, column| {
-        row_ops(row, cell, column, window)
-    });
+    let last = grid.borrow_mut().painted.take();
+    let painted = PaintedRows::prepare(last, &frame, cell, window);
 
     let mut selection = Vec::new();
-    for (y, row) in painted.iter().enumerate() {
-        for op in row.ops.iter() {
+    for (y, ops) in painted.ops().enumerate() {
+        for op in ops {
             if let RowOp::Bg {
                 from,
                 to,
@@ -3980,8 +3670,8 @@ fn paint_grid(
             }
         }
     }
-    for (y, row) in painted.iter().enumerate() {
-        for op in row.ops.iter() {
+    for (y, ops) in painted.ops().enumerate() {
+        for op in ops {
             match op {
                 RowOp::Bg { .. } => {}
                 RowOp::Sprite { x, text, color } => {
@@ -4089,10 +3779,7 @@ fn paint_grid(
             }
         }
     }
-    {
-        let mut g = grid.borrow_mut();
-        (g.painted, g.painted_with) = (painted, with);
-    }
+    grid.borrow_mut().painted = Some(painted);
 
     for &(y, x0, x1) in &link_spans {
         let Some(row) = frame.rows.get(y as usize) else {
@@ -7718,51 +7405,6 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn only_rows_that_changed_are_built_again() {
-        use super::*;
-        fn paint(
-            last: Vec<PaintedRow>,
-            vt: &mut Vt,
-            ligatures: bool,
-            built: &mut Vec<String>,
-        ) -> Vec<PaintedRow> {
-            let frame = vt.frame();
-            let cursor = frame.cursor_cell.filter(|_| ligatures);
-            keep_rows(last, &frame.rows, cursor, |row, _| {
-                built.push(row.iter().map(|c| c.text.as_str()).collect());
-                Vec::new()
-            })
-        }
-        let mut vt = Vt::new(10, 4);
-        let mut built = Vec::new();
-        vt.write(b"a\r\nb\r\nc\r\nd");
-        let painted = paint(Vec::new(), &mut vt, false, &mut built);
-        assert_eq!(built, ["a", "b", "c", "d"]);
-
-        built.clear();
-        let painted = paint(painted, &mut vt, false, &mut built);
-        assert!(built.is_empty(), "nothing changed: {built:?}");
-
-        // Output scrolls the screen: every row moved, one is new.
-        vt.write(b"\r\ne");
-        let painted = paint(painted, &mut vt, false, &mut built);
-        assert_eq!(built, ["e"]);
-
-        built.clear();
-        vt.write(b"\x1b[2;1HC\x1b[4;2H");
-        let painted = paint(painted, &mut vt, false, &mut built);
-        assert_eq!(built, ["C"]);
-
-        // With ligatures the cursor's row is shaped around it: the row it
-        // leaves and the row it enters are built again.
-        let painted = paint(painted, &mut vt, true, &mut built);
-        built.clear();
-        vt.write(b"\r\nf");
-        paint(painted, &mut vt, true, &mut built);
-        assert_eq!(built, ["e", "f"]);
-    }
-
     #[gpui::test]
     fn private_use_rows_always_advance(cx: &mut gpui::TestAppContext) {
         let window = cx.add_window(|_, _| Empty);
@@ -8879,8 +8521,9 @@ mod tests {
         } else {
             b"\x1b[98;3u"
         };
-        const KEYS: &[(&str, Option<&str>, &[u8], &[u8], &[u8])] = &[
-            // key, typed, plain, kitty disambiguate (>1u, Neovim), kitty report-all (>9u)
+        // Key, typed, plain, Kitty disambiguate (>1u), Kitty report-all (>9u).
+        type KeyCase<'a> = (&'a str, Option<&'a str>, &'a [u8], &'a [u8], &'a [u8]);
+        const KEYS: &[KeyCase<'_>] = &[
             ("a", Some("a"), b"a", b"a", b"\x1b[97u"),
             ("shift-a", Some("A"), b"A", b"A", b"\x1b[97;2u"),
             ("shift-;", Some(":"), b":", b":", b"\x1b[59;2u"),

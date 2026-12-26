@@ -59,7 +59,7 @@ impl AppWindow {
             .shown_chrome()
             .visible_blocks()
             .into_iter()
-            .find(|n| matches!(n.content(), Some(Content::Context { .. })));
+            .find(|n| matches!(n.content(), Some(Content::Tab { .. })));
         inherited_movable(&tab.root, pane)
             .or_else(|| owner.and_then(|n| inherited_movable(self.shown_chrome(), &n.id)))
             .unwrap_or(true)

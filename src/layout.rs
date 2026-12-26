@@ -33,12 +33,11 @@ pub enum Content {
     },
     /// A tab's terminals as it arranges them (`"active"`: the selected one),
     /// each pane wrapped as `pane` says.
-    Context {
-        /// `context`: 0.1.0's word, in layouts made then.
+    Tab {
         #[serde(alias = "context")]
         tab: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pane: Option<PaneFrame>,
+        pane: Option<Box<PaneFrame>>,
     },
     /// An agent's terminal, full size (`"focused"`: the selected agent).
     Agent {
@@ -768,6 +767,13 @@ impl Node {
         }
     }
 
+    pub fn tab_frame(&self) -> Option<&PaneFrame> {
+        match self.content()? {
+            Content::Tab { pane, .. } => pane.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn terminal(&self) -> Option<&str> {
         match self.content() {
             Some(Content::Terminal { terminal }) => Some(terminal),
@@ -1335,7 +1341,7 @@ mod tests {
           "pane": { "header": { "content": { "mod": "pane" }, "height": 28, "reveal": "hover", "position": "bottom" },
                     "radius": 10, "gap": 8, "lone": true, "border": { "width": 1, "color": "border" }, "veil": 0.4 } } }"#;
         let n: Node = serde_json::from_str(json).unwrap();
-        let Some(Content::Context { pane: Some(f), .. }) = n.content() else {
+        let Some(Content::Tab { pane: Some(f), .. }) = n.content() else {
             panic!("no frame")
         };
         let h = f.header.as_ref().unwrap();
@@ -1387,7 +1393,7 @@ mod tests {
         assert!(n.window_blur && !n.find("sidebar").unwrap().window_blur);
         assert_eq!(
             n.find("main").unwrap().content(),
-            Some(&Content::Context {
+            Some(&Content::Tab {
                 tab: "active".into(),
                 pane: None
             })

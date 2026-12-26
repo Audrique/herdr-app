@@ -1,9 +1,4 @@
-//! The frame's core screens, shown instead of the main window until a core
-//! that can serve this app runs:
-//! - none found (core_bin.rs): install it for me (the core's own installer),
-//!   or point at one;
-//! - protocol mismatch: explain what is needed and let the user retry.
-//! Then the main window opens.
+//! Install or select Core and resolve protocol mismatches before opening Desktop.
 
 use crate::hc::{Core, Mismatch};
 use crate::mods::Request;
