@@ -241,7 +241,6 @@ pub(crate) enum Component {
     /// that was already published.
     ChildView(ChildViewSpec),
     Text(String),
-    #[allow(dead_code)] // Constructed by descriptor-driven QuickJS installation in the next layer.
     Registered(RegisteredComponentSpec),
     Button(String),
     Link(String),
@@ -457,7 +456,6 @@ pub struct RegisteredComponentSpec {
 }
 
 impl RegisteredComponentSpec {
-    #[allow(dead_code)] // Constructed by descriptor-driven QuickJS installation in the next layer.
     pub fn new(
         id: crate::ComponentId,
         name: &'static str,

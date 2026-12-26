@@ -24,7 +24,7 @@ pub use components::input_tokens::{
 pub use host::capability::install as set_capabilities;
 pub use host::modules::{clear_exported_modules, export_module};
 pub use host::{modules as host_modules, policy};
-pub use quickjs::bindings::{host::set_storage_path, sandbox::set_development_mode};
+pub use quickjs::bindings::host::set_storage_path;
 pub use runtime::metrics;
 pub use runtime::path_identity as bundle_id_for_path;
 pub use typings::{type_declarations, write_type_declarations};

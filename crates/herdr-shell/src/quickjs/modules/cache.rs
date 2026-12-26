@@ -164,7 +164,7 @@ fn tree(root: &Path, hash: &mut Sha256) {
 mod tests {
     use super::*;
     use crate::quickjs::modules::{SOURCE_READ_FAILURE, transient_source_io};
-    use crate::quickjs::{MAX_MODULE_BYTES, ShellRuntime, bindings::sandbox};
+    use crate::quickjs::{MAX_MODULE_BYTES, ShellRuntime, execution::limits};
     use crate::tests::TempTree;
 
     fn value(runtime: &Rc<ShellRuntime>, tree: &TempTree) -> String {
@@ -254,12 +254,7 @@ mod tests {
                 runtime.code_cache.borrow().is_empty(),
                 "transient failure must not be cached"
             );
-            runtime
-                .js_runtime
-                .set_memory_limit(sandbox::memory_limit_bytes());
-            runtime
-                .js_runtime
-                .set_interrupt_handler(Some(Box::new(sandbox::interrupt_handler())));
+            limits::apply(&runtime.js_runtime);
             assert_eq!(value(&runtime, &tree), "ok");
         }
     }

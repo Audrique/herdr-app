@@ -5,7 +5,8 @@ pub(super) mod dock;
 pub(super) mod entities;
 pub(crate) mod host;
 mod overlay;
-pub(crate) mod sandbox;
+pub(super) mod process;
+mod sandbox;
 mod theme;
 mod window;
 

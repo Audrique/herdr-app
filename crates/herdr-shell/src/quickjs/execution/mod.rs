@@ -2,9 +2,9 @@ pub(in crate::quickjs) mod context;
 pub(in crate::quickjs) mod errors;
 pub(in crate::quickjs) mod events;
 pub(in crate::quickjs) mod jit;
+pub(in crate::quickjs) mod limits;
 pub(in crate::quickjs) mod tasks;
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::bindings::sandbox;
 use crate::quickjs::execution::errors::{CodeError, describe};
 use anyhow::{Result, anyhow};
 use rquickjs::{Ctx, Result as JsResult};
@@ -39,7 +39,7 @@ impl ShellRuntime {
             return Err(error);
         }
         let pending_checkpoint = self.nested.checkpoint();
-        sandbox::begin_host_execution();
+        limits::begin_host_execution();
         let result = self.context.with(|ctx| {
             // Restored rather than cleared, because a `with_js` reached from
             // inside a host call is the case this exists for.

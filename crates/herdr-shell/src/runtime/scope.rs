@@ -165,7 +165,6 @@ pub fn enter(
 }
 
 /// Opens a scope for a runtime that the caller already knows.
-#[allow(dead_code)] // Used by the optional overlay engine and its tests.
 pub fn enter_runtime(
     runtime: &Rc<ShellRuntime>,
     window: &mut Window,

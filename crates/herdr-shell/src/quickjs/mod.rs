@@ -13,9 +13,9 @@ mod views;
 
 use crate::FrozenComponentRegistry;
 use crate::application::dependencies::GitDependencyStore;
-use crate::quickjs::bindings::{dock, sandbox};
+use crate::quickjs::bindings::dock;
 use crate::quickjs::elements::templates;
-use crate::quickjs::execution::tasks;
+use crate::quickjs::execution::{limits, tasks};
 #[cfg(test)]
 use crate::quickjs::modules::standard;
 use crate::quickjs::modules::{AppModules, ApplicationModuleLease, cache};
@@ -119,7 +119,7 @@ impl std::fmt::Debug for ViewType {
 #[derive(Clone)]
 pub struct ViewObject {
     value: Persistent<Object<'static>>,
-    #[allow(dead_code)] // Its drop owns the resolver registration lifetime.
+    // Keep the resolver registration alive until this instance drops.
     module_lease: Option<ApplicationModuleLease>,
     application: Option<Rc<ApplicationGeneration>>,
     jit_warm: Rc<Cell<bool>>,
@@ -330,7 +330,7 @@ impl ShellRuntime {
     /// limit.
     pub fn memory_share(&self) -> f64 {
         let used = self.js_runtime.memory_usage().malloc_size.max(0) as f64;
-        used / sandbox::memory_limit_bytes() as f64
+        used / limits::HEAP_BYTES as f64
     }
 
     pub(crate) fn global(cx: &App) -> Option<Rc<Self>> {

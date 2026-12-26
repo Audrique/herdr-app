@@ -68,7 +68,7 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> Result<()> {
     // classes installed by the first initializer.
     quickjs_jit_stdlib::init(ctx)?;
     console::install(ctx)?;
-    crate::quickjs::bindings::sandbox::install_process(ctx)?;
+    crate::quickjs::bindings::process::install(ctx)?;
     fetch::install(ctx)?;
     Ok(())
 }

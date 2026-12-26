@@ -3,10 +3,10 @@ use crate::quickjs::execution::errors::js_setup_error;
 use crate::FrozenComponentRegistry;
 use crate::application::dependencies::GitDependencyStore;
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::bindings::sandbox;
 use crate::quickjs::components::random_component_state_proof;
 #[cfg(test)]
 use crate::quickjs::execution::jit::shell_jit_config;
+use crate::quickjs::execution::limits;
 use crate::quickjs::modules::builtins::{builtin_loader, builtin_resolver};
 use crate::quickjs::modules::{AppModules, host as host_modules, standard};
 use crate::quickjs::views::nested;
@@ -196,13 +196,7 @@ impl ShellRuntime {
             ),
         );
 
-        // Resource limits belong to the sandbox policy, but only the engine
-        // owns the runtime handle, so the policy hands out values and this is
-        // where they are applied. A runaway script must not be able to hold the
-        // UI thread (§19.3).
-        js_runtime.set_memory_limit(sandbox::memory_limit_bytes());
-        js_runtime.set_max_stack_size(sandbox::max_stack_size_bytes());
-        js_runtime.set_interrupt_handler(Some(Box::new(sandbox::interrupt_handler())));
+        limits::apply(&js_runtime);
 
         let runtime = Rc::new(Self {
             callbacks: RefCell::new(CallbackArena::default()),
