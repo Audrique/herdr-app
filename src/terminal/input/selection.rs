@@ -19,7 +19,29 @@ pub(in crate::terminal) fn selection_scroll_lines(y: f32, cell_height: f32, rows
         * if outside < 0.0 { -1 } else { 1 }
 }
 
+pub(in crate::terminal) struct SelectionDrag {
+    pointer: Point<Pixels>,
+    extending: bool,
+    _scroll: Task<()>,
+}
+
 impl TerminalView {
+    pub(in crate::terminal) fn drag_selection(
+        &mut self,
+        ev: &MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(drag) = &mut self.selection_drag else {
+            return;
+        };
+        drag.pointer = ev.position;
+        if ev.pressed_button == Some(MouseButton::Left) {
+            self.select(Select::Drag, ev.position, cx);
+        } else {
+            self.finish_selection(Some(ev.position), cx);
+        }
+    }
+
     pub fn selection(&self) -> Option<vt::SelectionPositions> {
         self.grid.borrow().vt.selection_positions()
     }
@@ -102,35 +124,33 @@ impl TerminalView {
         extend: bool,
         cx: &mut Context<Self>,
     ) {
-        self.selecting = true;
-        self.selection_pointer = pos;
-        self.extending = extend && self.selection().is_some();
-        if self.extending {
+        let extending = extend && self.selection().is_some();
+        if extending {
             // This press bypasses the normal gesture, so end its click sequence.
             self.grid.borrow_mut().vt.reset_selection_gesture();
         }
-        self.select(Select::Press, pos, cx);
-        self.selection_scroll = Some(cx.spawn(async move |this, cx| {
+        let scroll = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(50))
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
-                        if !this.selecting {
+                        let Some(pointer) = this.selection_drag.as_ref().map(|drag| drag.pointer)
+                        else {
                             return false;
-                        }
+                        };
                         if this.shown_in.get() != FRAME.load(Ordering::Relaxed) {
                             this.finish_selection(None, cx);
                             return false;
                         }
                         let mut g = this.grid.borrow_mut();
-                        let y = f32::from(this.selection_pointer.y - g.origin.y);
+                        let y = f32::from(pointer.y - g.origin.y);
                         let lines = selection_scroll_lines(y, f32::from(g.cell.height), g.vt.rows);
                         if lines != 0 {
                             g.vt.scroll_viewport(lines);
                             drop(g);
-                            this.select(Select::Drag, this.selection_pointer, cx);
+                            this.select(Select::Drag, pointer, cx);
                             this.publish_scroll_if_changed(cx);
                         }
                         true
@@ -140,7 +160,13 @@ impl TerminalView {
                     break;
                 }
             }
-        }));
+        });
+        self.selection_drag = Some(SelectionDrag {
+            pointer: pos,
+            extending,
+            _scroll: scroll,
+        });
+        self.select(Select::Press, pos, cx);
     }
 
     pub(in crate::terminal) fn finish_selection(
@@ -148,29 +174,22 @@ impl TerminalView {
         pos: Option<Point<Pixels>>,
         cx: &mut Context<Self>,
     ) {
-        self.selecting = false;
         let mut g = self.grid.borrow_mut();
         g.buttons_down.retain(|b| *b != MouseButton::Left);
         if let Some(pos) = pos {
             drop(g);
             self.select(Select::Release, pos, cx);
-            self.extending = false;
         } else {
-            self.extending = false;
             g.vt.clear_selection();
             drop(g);
             self.selection_changed(cx);
             cx.notify();
         }
+        self.selection_drag = None;
     }
 
     /// Selecting with the mouse (when the program doesn't take it).
-    pub(in crate::terminal) fn select(
-        &mut self,
-        step: Select,
-        pos: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
+    fn select(&mut self, step: Select, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let mut g = self.grid.borrow_mut();
         let (x, y) = local(&g, pos);
         let (cw, ch) = (f32::from(g.cell.width), f32::from(g.cell.height));
@@ -187,7 +206,11 @@ impl TerminalView {
             x
         };
         let col = (x / cw) as u16;
-        if self.extending {
+        if self
+            .selection_drag
+            .as_ref()
+            .is_some_and(|drag| drag.extending)
+        {
             g.vt.extend_selection(col, row);
         } else {
             g.vt.select(step, (col, row), (x, y), cw, height);

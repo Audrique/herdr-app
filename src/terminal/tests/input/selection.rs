@@ -370,23 +370,19 @@ fn copy_on_select_can_be_turned_off(cx: &mut gpui::TestAppContext) {
             root.0.update(cx, |terminal, cx| {
                 #[cfg(target_os = "linux")]
                 let primary = cx.read_from_primary().and_then(|item| item.text());
-                terminal.select(
-                    crate::terminal::vt::Select::Press,
-                    point(px(1.), px(1.)),
-                    cx,
-                );
-                terminal.select(
-                    crate::terminal::vt::Select::Drag,
-                    point(px(16.), px(1.)),
+                terminal.start_selection(point(px(1.), px(1.)), false, cx);
+                terminal.drag_selection(
+                    &MouseMoveEvent {
+                        position: point(px(16.), px(1.)),
+                        pressed_button: Some(MouseButton::Left),
+                        ..Default::default()
+                    },
                     cx,
                 );
                 #[cfg(target_os = "linux")]
                 assert_eq!(cx.read_from_primary().and_then(|item| item.text()), primary);
-                terminal.select(
-                    crate::terminal::vt::Select::Release,
-                    point(px(31.), px(1.)),
-                    cx,
-                );
+                terminal.finish_selection(Some(point(px(31.), px(1.))), cx);
+                assert!(terminal.selection_drag.is_none());
             });
         });
         cx.run_until_parked();
@@ -523,4 +519,29 @@ fn a_click_the_program_takes_ends_the_selection(cx: &mut gpui::TestAppContext) {
         terminal.read_with(cx, |t, _| t.grid.borrow().vt.selection_text()),
         None
     );
+}
+
+#[gpui::test]
+fn hiding_a_pane_ends_its_drag_and_cancels_autoscroll(cx: &mut gpui::TestAppContext) {
+    use crate::terminal::TerminalView;
+    use gpui::*;
+    use std::time::Duration;
+
+    let terminal =
+        cx.new(|cx| TerminalView::attach(crate::core::offline(), "t1".into(), (40, 5), cx));
+    terminal.update(cx, |view, cx| {
+        view.grid.borrow_mut().vt.write(b"remote output");
+        view.select_all(cx);
+        view.start_selection(point(px(20.), px(10.)), true, cx);
+        assert!(view.selection_drag.is_some());
+        // This pane was not painted in the current window frame.
+        view.shown_in.set(u64::MAX);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    terminal.read_with(cx, |view, _| {
+        assert!(view.selection_drag.is_none());
+        assert!(view.selection().is_none());
+    });
 }

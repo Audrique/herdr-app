@@ -3,15 +3,12 @@ pub(in crate::terminal) mod output;
 use crate::core::{Core, Stream};
 use crate::terminal::connection::output::{OUTPUT_TIME_PER_TURN, output_turn};
 use crate::terminal::grid::{device_cell, display_update};
-use crate::terminal::links::interaction::LinkCache;
 use crate::terminal::vt::Vt;
 use crate::terminal::{Grid, TerminalEvent, TerminalView, find, vt};
 use gpui::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 use std::task::Poll;
 use std::time::Duration;
 
@@ -76,50 +73,17 @@ impl TerminalView {
             title: address.clone(),
             ended: None,
             lost: false,
-            selecting: false,
-            extending: false,
+            selection_drag: None,
             published_selection: None,
             scrollbar_grab: None,
-            selection_pointer: Point::default(),
-            selection_scroll: None,
             cwd: None,
             link_handlers: Rc::default(),
-            link: None,
-            link_cache: LinkCache::default(),
-            link_generation: Arc::new(AtomicU64::new(0)),
-            link_resolver: None,
-            link_click_resolver: None,
+            link_resolution: Default::default(),
             right_click_to_program: false,
             sending: Vec::new(),
-            grid: Rc::new(RefCell::new(Grid {
-                padding: None,
-                vt: Vt::new(size_hint.0.max(2), size_hint.1.max(1)),
-                fitted: (size_hint.0.max(2), size_hint.1.max(1)),
-                size_control: core.supports_size_control(),
-                leads: None,
-                core: core.clone(),
-                channel: None,
-                attach_ready: false,
-                fit_ready: None,
-                cell: size(px(9.0), px(18.0)),
-                scale: 1.0,
-                vt_cell: (9, 18),
-                told_display: None,
-                viewport: None,
-                origin: Point::default(),
-                buttons_down: Vec::new(),
-                images: HashMap::new(),
-                hover: None,
-                link_spans: Vec::new(),
-                marked: None,
-                cursor_at: None,
-                thumb: None,
-                track: None,
-                painted: None,
-            })),
+            grid: Rc::new(RefCell::new(Grid::new(core.clone(), size_hint))),
             focus: cx.focus_handle(),
-            was_focused: false,
-            focus_seen: false,
+            last_focus: None,
             pending_focus: false,
             shown_in: Cell::new(0),
             typed_at: Cell::new(None),

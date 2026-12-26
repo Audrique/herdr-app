@@ -18,9 +18,9 @@ pub(crate) use input::scroll::scroll_target;
 pub(crate) use render::fonts::cell_size;
 
 use crate::core::Core;
-
 use crate::terminal::grid::{DisplayFacts, device_cell};
-use crate::terminal::links::interaction::{LinkCache, LinkTarget};
+use crate::terminal::input::selection::SelectionDrag;
+use crate::terminal::links::interaction::LinkResolution;
 use crate::terminal::render::rows::PaintedRows;
 use crate::terminal::vt::{Rgb, Vt};
 use gpui::*;
@@ -117,24 +117,14 @@ pub struct TerminalView {
     pub ended: Option<String>,
     /// The core connection dropped; waiting to reattach.
     pub lost: bool,
-    /// A left-button selection drag is in progress.
-    selecting: bool,
-    /// That drag began with Shift+click on a selection: it moves the selection's end.
-    extending: bool,
+    selection_drag: Option<SelectionDrag>,
     published_selection: Option<vt::SelectionPositions>,
     /// A scroll thumb drag is: the px into the thumb it was grabbed at.
     scrollbar_grab: Option<f32>,
-    selection_pointer: Point<Pixels>,
-    selection_scroll: Option<Task<()>>,
     /// The terminal's folder, for links to relative paths.
     pub cwd: Option<PathBuf>,
     pub link_handlers: Rc<RefCell<links::Handlers>>,
-    /// The link under the pointer while the link modifier is held.
-    link: Option<LinkTarget>,
-    link_cache: LinkCache,
-    link_generation: Arc<AtomicU64>,
-    link_resolver: Option<Task<()>>,
-    link_click_resolver: Option<Task<()>>,
+    link_resolution: LinkResolution,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,
     /// Files on their way to this terminal's machine for over a second: what
@@ -142,8 +132,7 @@ pub struct TerminalView {
     sending: Vec<(u64, &'static str)>,
     grid: Rc<RefCell<Grid>>,
     focus: FocusHandle,
-    was_focused: bool,
-    focus_seen: bool,
+    last_focus: Option<bool>,
     pending_focus: bool,
     /// The window frame this terminal was last put on screen in (`FRAME`).
     shown_in: Cell<u64>,
@@ -214,14 +203,23 @@ impl TerminalView {
 
     /// A hidden pane cannot render its focus loss.
     pub fn blur(&mut self) {
-        self.focus_seen = true;
-        self.pending_focus = false;
-        if self.was_focused {
-            self.was_focused = false;
-            let g = self.grid.borrow();
-            if let Some(ch) = g.channel {
-                g.core.focus(ch, false);
-            }
+        self.report_focus(false);
+    }
+
+    fn report_focus(&mut self, focused: bool) {
+        let previous = self.last_focus.replace(focused);
+        if previous.unwrap_or(false) == focused {
+            return;
+        }
+        let grid = self.grid.borrow();
+        // Restoring focus on the first frame must not claim a shared terminal's size.
+        if previous.is_none() && grid.size_control {
+            return;
+        }
+        if let Some(channel) = grid.channel {
+            grid.core.focus(channel, focused);
+        } else {
+            self.pending_focus = focused;
         }
     }
 

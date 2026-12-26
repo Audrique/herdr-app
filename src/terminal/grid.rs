@@ -63,6 +63,36 @@ pub fn initial_display(window: &Window) -> serde_json::Value {
 }
 
 impl Grid {
+    pub(super) fn new(core: std::sync::Arc<crate::core::Core>, size_hint: (u16, u16)) -> Self {
+        let (cols, rows) = (size_hint.0.max(2), size_hint.1.max(1));
+        Self {
+            padding: None,
+            vt: vt::Vt::new(cols, rows),
+            fitted: (cols, rows),
+            size_control: core.supports_size_control(),
+            leads: None,
+            core,
+            channel: None,
+            attach_ready: false,
+            fit_ready: None,
+            cell: size(px(9.0), px(18.0)),
+            scale: 1.0,
+            vt_cell: (9, 18),
+            told_display: None,
+            viewport: None,
+            origin: Point::default(),
+            buttons_down: Vec::new(),
+            images: Default::default(),
+            hover: None,
+            link_spans: Vec::new(),
+            marked: None,
+            cursor_at: None,
+            thumb: None,
+            track: None,
+            painted: None,
+        }
+    }
+
     pub(in crate::terminal) fn ready_to_attach(&mut self) {
         self.attach_ready = true;
         if let Some(ready) = self.fit_ready.take() {

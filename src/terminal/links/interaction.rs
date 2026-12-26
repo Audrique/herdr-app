@@ -1,10 +1,22 @@
+use crate::terminal::input::pointer::link_mods;
 use crate::terminal::input::pointer::local;
 use crate::terminal::render::bidi::bidi_row;
 use crate::terminal::{TerminalEvent, TerminalView, links, vt};
 use gpui::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+#[derive(Default)]
+pub(in crate::terminal) struct LinkResolution {
+    cache: LinkCache,
+    generation: Arc<AtomicU64>,
+    hover: Option<Task<()>>,
+    click: Option<Task<()>>,
+    active: bool,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::terminal) enum LinkTarget {
@@ -66,6 +78,34 @@ impl LinkCache {
 }
 
 impl TerminalView {
+    pub(in crate::terminal) fn update_link_hover(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let hover = self.grid.borrow().hover;
+        let found = match hover.filter(|_| link_mods(&window.modifiers())) {
+            Some(pos) => self.link_at(pos, cx),
+            None => {
+                self.clear_link_query();
+                None
+            }
+        };
+        self.link_resolution.active = found.is_some();
+        self.grid.borrow_mut().link_spans = found.map(|(_, spans)| spans).unwrap_or_default();
+        self.link_resolution.active
+    }
+    pub(in crate::terminal) fn pointer_left_link(&mut self, cx: &mut Context<Self>) {
+        self.grid.borrow_mut().hover = None;
+        self.clear_link_query();
+        if self.link_resolution.active {
+            cx.notify();
+        }
+    }
+    pub(in crate::terminal) fn tracking_link(&self) -> bool {
+        self.link_resolution.active
+    }
+
     pub(in crate::terminal) fn link_query(
         &self,
         pos: Point<Pixels>,
@@ -88,7 +128,7 @@ impl TerminalView {
 
     /// WSL filesystem checks spawn processes; render only collects candidates and
     /// reads a view-local result. Clicks reuse it when the query matches.
-    pub(in crate::terminal) fn link_at(
+    fn link_at(
         &mut self,
         pos: Point<Pixels>,
         cx: &mut Context<Self>,
@@ -104,17 +144,19 @@ impl TerminalView {
             self.clear_link_query();
             return terminal;
         }
-        if self.link_cache.request(Some(query.clone())) {
-            self.link_generation.fetch_add(1, Ordering::Relaxed);
+        if self.link_resolution.cache.request(Some(query.clone())) {
+            self.link_resolution
+                .generation
+                .fetch_add(1, Ordering::Relaxed);
         }
-        if let Some(resolved) = &self.link_cache.resolved {
+        if let Some(resolved) = &self.link_resolution.cache.resolved {
             return self.link_at_with(pos, |path| resolved.get(path).cloned());
         }
-        if self.link_resolver.is_none() {
-            let generation = self.link_generation.clone();
+        if self.link_resolution.hover.is_none() {
+            let generation = self.link_resolution.generation.clone();
             let ticket = generation.load(Ordering::Relaxed);
             let requested = query.clone();
-            self.link_resolver = Some(cx.spawn(async move |this, cx| {
+            self.link_resolution.hover = Some(cx.spawn(async move |this, cx| {
                 let completed = requested.clone();
                 let resolved = cx
                     .background_executor()
@@ -123,11 +165,11 @@ impl TerminalView {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    this.link_resolver = None;
-                    if this.link_generation.load(Ordering::Relaxed) == ticket
+                    this.link_resolution.hover = None;
+                    if this.link_resolution.generation.load(Ordering::Relaxed) == ticket
                         && this.cwd == completed.cwd
                     {
-                        this.link_cache.complete(&completed, resolved);
+                        this.link_resolution.cache.complete(&completed, resolved);
                     }
                     cx.notify();
                 });
@@ -136,9 +178,11 @@ impl TerminalView {
         None
     }
 
-    pub(in crate::terminal) fn clear_link_query(&mut self) {
-        if self.link_cache.request(None) {
-            self.link_generation.fetch_add(1, Ordering::Relaxed);
+    fn clear_link_query(&mut self) {
+        if self.link_resolution.cache.request(None) {
+            self.link_resolution
+                .generation
+                .fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -158,7 +202,7 @@ impl TerminalView {
             return false;
         }
         let (terminal, query) = self.link_query(pos);
-        self.link_click_resolver = None;
+        self.link_resolution.click = None;
         if query.paths.is_empty() {
             if let Some((target, _)) = terminal {
                 Self::open_link(target, cx);
@@ -166,8 +210,8 @@ impl TerminalView {
             }
             return false;
         }
-        if self.link_cache.query.as_ref() == Some(&query)
-            && let Some(resolved) = &self.link_cache.resolved
+        if self.link_resolution.cache.query.as_ref() == Some(&query)
+            && let Some(resolved) = &self.link_resolution.cache.resolved
         {
             if let Some((target, _)) = self.link_at_with(pos, |path| resolved.get(path).cloned()) {
                 Self::open_link(target, cx);
@@ -175,7 +219,7 @@ impl TerminalView {
             }
             return false;
         }
-        self.link_click_resolver = Some(cx.spawn(async move |this, cx| {
+        self.link_resolution.click = Some(cx.spawn(async move |this, cx| {
             let requested = query.clone();
             let resolved = cx
                 .background_executor()
@@ -183,7 +227,7 @@ impl TerminalView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let (current_terminal, current) = this.link_query(pos);
-                this.link_click_resolver = None;
+                this.link_resolution.click = None;
                 if current == query
                     && current_terminal == terminal
                     && let Some((target, _)) =

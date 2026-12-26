@@ -1,3 +1,4 @@
+mod gestures;
 pub(in crate::terminal) mod keyboard;
 pub(in crate::terminal) mod pointer;
 pub(in crate::terminal) mod scroll;
@@ -147,6 +148,50 @@ impl TerminalView {
                 self.typed_at.set(Some(Instant::now()));
             }
             g.core.input(ch, bytes);
+        }
+    }
+}
+
+impl TerminalView {
+    pub(in crate::terminal) fn handle_action(
+        &mut self,
+        a: &herdr_shell::action::ShellAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let find_focused = self.find_field_focused(window, cx);
+        if find_focused {
+            if matches!(
+                a.id(),
+                "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
+            ) && crate::mods::whistle_owner().is_some()
+            {
+                self.find.focus_controls(window, cx);
+                cx.notify();
+                return;
+            }
+            let action: Option<Box<dyn gpui::Action>> = match a.id() {
+                "terminal.copy" => Some(Box::new(gpui_base::input::Copy)),
+                "terminal.paste" | "terminal.paste_image" if self.find.controls_focused(window) => {
+                    cx.stop_propagation();
+                    return;
+                }
+                "terminal.paste" | "terminal.paste_image" => {
+                    Some(Box::new(gpui_base::input::Paste))
+                }
+                _ => None,
+            };
+            if let Some(action) = action {
+                window.dispatch_action(action, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+        // `send:<text>` bindings from keys.json type into this terminal.
+        match a.id().strip_prefix("send:") {
+            Some(_) if find_focused || crate::mods::whistle_normal() => cx.stop_propagation(),
+            Some(text) => self.send(text.as_bytes()),
+            None => cx.propagate(),
         }
     }
 }

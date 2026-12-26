@@ -1,4 +1,4 @@
-use crate::terminal::links::interaction::LinkQuery;
+use crate::terminal::links::interaction::{LinkCache, LinkQuery};
 use serde_json::json;
 
 #[gpui::test]
