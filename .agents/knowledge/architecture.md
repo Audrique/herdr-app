@@ -19,6 +19,9 @@ Rust code. [Workspace tests](../../tests/workspace.rs) check the Cargo edges.
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/slots.rs) decides
   which copies and terminals survive a layout change.
+- [Nested views](../../crates/herdr-shell/src/engine/quickjs/nested.rs) and
+  dock edits share a queue. Check the owning application before inspecting a
+  handle, then recheck it when the operation runs outside the QuickJS lock.
 - The [mod bridge](../../src/mods.rs) publishes snapshots, records reads and
   queues requests back to the window. [Commands](../../src/exec.rs) select
   local, WSL or remote execution. [Text previews](../../src/mod_files.rs) own
