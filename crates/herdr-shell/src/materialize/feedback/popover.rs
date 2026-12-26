@@ -51,19 +51,20 @@
 //! than to this file, it is P5 of the binding plan, and it is deliberately not
 //! done here.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Refineable as _,
-    SharedString, StyleRefinement, Styled as _, div, prelude::FluentBuilder as _,
+    SharedString, Styled as _, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{HoverCard, Popover, Popup};
 
 use crate::{
     materialize::{
-        Behavior, Children, Slots, StateStyles, dispatch_change, take_slot, tracked_focus,
-        warn_ignored_key, warn_unhonoured_a11y, warn_unread_slots, warn_unsupported,
-        warn_without_surface, with_active_and_focus, with_aria, with_gpui_focus, with_hover,
+        dispatch_change, take_slot, tracked_focus, warn_ignored_key, warn_unhonoured_a11y,
+        warn_unread_slots, warn_unsupported, warn_without_surface, with_active_and_focus,
+        with_aria, with_gpui_focus, with_hover,
     },
     quickjs::ShellRuntime,
 };
@@ -79,12 +80,16 @@ use crate::{
 pub(in crate::materialize) fn popup(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slots: Slots,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slots,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Popup");
     warn_unsupported(
         "Popup",
@@ -139,12 +144,16 @@ pub(in crate::materialize) fn popup(
 pub(in crate::materialize) fn popover(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slots: Slots,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slots,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Popover");
     // `track_focus` is the one it honours: base focuses the tracked handle when
     // the surface opens, which is how the first field of a form inside a
@@ -211,12 +220,16 @@ pub(in crate::materialize) fn popover(
 pub(in crate::materialize) fn hover_card(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slots: Slots,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slots,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "HoverCard");
     warn_unhonoured_a11y(&behavior, "HoverCard", &[]);
     warn_without_surface("HoverCard", &refinement, &states, &children);

@@ -18,22 +18,23 @@
 //! arithmetic; binding them would move a script's own state into a Rust value
 //! that has to be rebuilt every frame to stay in step with it.
 
+use crate::materialize::MaterializeParts;
 use gpui::{
-    AnyElement, IntoElement as _, ParentElement as _, Refineable as _, SharedString,
-    StyleRefinement, Styled as _,
+    AnyElement, IntoElement as _, ParentElement as _, Refineable as _, SharedString, Styled as _,
 };
 use gpui_base::{Pagination, PaginationState};
 
-use crate::materialize::{Behavior, Children, StateStyles, warn_unhonoured_a11y};
+use crate::materialize::warn_unhonoured_a11y;
 
 /// The pagination root.
-pub(in crate::materialize) fn pagination(
-    id: &str,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
-) -> AnyElement {
+pub(in crate::materialize) fn pagination(id: &str, parts: Box<MaterializeParts>) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "Pagination", &["accessibility_label"]);
     if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
         tracing::warn!(

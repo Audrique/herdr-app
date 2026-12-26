@@ -12,15 +12,16 @@
 //! so a group that omits it looks identical and announces nothing about where
 //! the reader is in the set.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
-use gpui::{AnyElement, SharedString, StyleRefinement};
+use gpui::{AnyElement, SharedString};
 use gpui_base::Radio;
 
 use crate::{
     materialize::{
-        Behavior, Children, StateStyles, dispatch_change, finish, tracked_focus, warn_ignored_key,
-        warn_unhonoured_a11y, with_active_and_focus, with_hover, with_input_handlers,
+        dispatch_change, finish, tracked_focus, warn_ignored_key, warn_unhonoured_a11y,
+        with_active_and_focus, with_hover, with_input_handlers,
     },
     quickjs::ShellRuntime,
 };
@@ -29,11 +30,15 @@ use crate::{
 pub(in crate::materialize) fn radio(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Radio");
     // `Radio::render` announces `Role::RadioButton` and mirrors `checked` into
     // `aria_selected`, so those two would be overwritten rather than honoured.

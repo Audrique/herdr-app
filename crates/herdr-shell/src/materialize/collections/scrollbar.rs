@@ -25,25 +25,30 @@
 //! that id. So a bar whose scroll area never turns up says so, rather than
 //! sitting there hit-testable and refusing to move.
 
+use crate::materialize::MaterializeParts;
 use gpui::{
     AnyElement, App, Bounds, ElementId, IntoElement, ListState, ParentElement, Pixels, Point,
-    Refineable as _, ScrollHandle, SharedString, Size, StatefulInteractiveElement, StyleRefinement,
-    Styled, UniformListScrollHandle, Window, div, px,
+    Refineable as _, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled,
+    UniformListScrollHandle, Window, div, px,
 };
 use gpui_base::{ElementExt as _, Scrollbar, ScrollbarAxis, ScrollbarHandle};
 
-use crate::materialize::{Behavior, Children, StateStyles, warn_ignored_key, warn_unhonoured_a11y};
+use crate::materialize::{warn_ignored_key, warn_unhonoured_a11y};
 
 /// The bar. Its identity comes from `new(id)`, so `id()` is ignored.
 pub(in crate::materialize) fn scrollbar(
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Scrollbar");
     // `Scrollbar` is a painted element, not a control: it has no focus handle,
     // no role and no `Interactivity` for one to be set on.

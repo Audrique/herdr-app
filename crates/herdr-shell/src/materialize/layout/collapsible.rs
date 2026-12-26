@@ -11,26 +11,27 @@
 //! one `children` list cannot say "this one is different": the content has to
 //! be renderable somewhere else, or not at all.
 
+use crate::materialize::MaterializeParts;
 use gpui::{
-    AnyElement, IntoElement as _, ParentElement as _, Refineable as _, StyleRefinement,
-    Styled as _, prelude::FluentBuilder as _,
+    AnyElement, IntoElement as _, ParentElement as _, Refineable as _, Styled as _,
+    prelude::FluentBuilder as _,
 };
 use gpui_base::Collapsible;
 
-use crate::materialize::{
-    Behavior, Children, Slots, StateStyles, take_slot, warn_unhonoured_a11y, warn_unread_slots,
-};
+use crate::materialize::{take_slot, warn_unhonoured_a11y, warn_unread_slots};
 
 /// The collapsible root. It has no `new(id)`, so `id()` is not ignored here:
 /// it names the element for motion, which is the one thing an identity buys on
 /// something neither interactive nor stateful.
-pub(in crate::materialize) fn collapsible(
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    mut slots: Slots,
-    children: Children,
-) -> AnyElement {
+pub(in crate::materialize) fn collapsible(parts: Box<MaterializeParts>) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        mut slots,
+        children,
+        ..
+    } = *parts;
     let content = take_slot(&mut slots, "content");
     warn_unread_slots(&slots, "Collapsible");
     warn_unhonoured_a11y(&behavior, "Collapsible", &[]);

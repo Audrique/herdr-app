@@ -90,6 +90,7 @@ mod controls;
 mod feedback;
 mod fields;
 mod layout;
+mod media;
 mod text_view;
 
 use crate::{
@@ -187,7 +188,6 @@ fn takes_typed_children(component: &Component) -> bool {
     matches!(component, Component::Resizable(..))
 }
 
-/// Behavior collected from a node's ops, applied after styling.
 /// Style refinements that apply only in a runtime state.
 #[derive(Default)]
 struct StateStyles {
@@ -492,12 +492,7 @@ impl Behavior {
             || self.on_hover.is_some()
     }
 
-    /// Whether focus or accessibility gave this element a reason to be
-    /// identified.
-    ///
-    /// A tab stop that changes identity between renders is a tab stop the
-    /// keyboard loses on the next repaint, and GPUI produces an accessibility
-    /// node only for an element that has an id — so both halves need one.
+    /// Keyboard focus, accessibility and event handlers require a stable element ID.
     fn needs_identity(&self) -> bool {
         self.focus_handle.is_some()
             || self.tooltip.is_some()
@@ -507,17 +502,12 @@ impl Behavior {
             || self.aria_selected.is_some()
             || self.aria_active_descendant
             || self.on_mouse_move.is_some()
-            || self.on_hover.is_some()
+            || self.wants_pointer_geometry()
             || self.on_key_down.is_some()
             || self.on_drop.is_some()
             || self.drag_paths.is_some()
             || self.on_key_up.is_some()
             || self.on_modifiers_changed.is_some()
-            || !self.on_mouse_down.is_empty()
-            || !self.on_mouse_up.is_empty()
-            || self.on_mouse_down_out.is_some()
-            || self.on_scroll_wheel.is_some()
-            || self.on_pinch.is_some()
             || !self.on_action.is_empty()
             || self.key_context.is_some()
     }
@@ -914,9 +904,9 @@ fn materialize_component(
             materialize_registered_component(source, spec, parts, window, cx)
         }
         Component::ChildView(child) => child.view().clone().into_any_element(),
-        Component::Div | Component::HFlex | Component::VFlex => {
-            materialize_flex_component(runtime, id, component, parts, window, cx)
-        }
+        Component::Div => materialize_flex_component(runtime, id, div(), parts, window, cx),
+        Component::HFlex => materialize_flex_component(runtime, id, h_flex(), parts, window, cx),
+        Component::VFlex => materialize_flex_component(runtime, id, v_flex(), parts, window, cx),
         Component::Module(spec) => materialize_module_component(spec, parts, window, cx),
         Component::TextView(spec) => materialize_text_view(runtime, spec, parts, cx),
         Component::Text(value) => materialize_text_run(value, parts),
@@ -924,45 +914,57 @@ fn materialize_component(
         Component::Link(id) => materialize_link(runtime, id, parts),
         Component::Checkbox(id) => materialize_checkbox(runtime, id, parts),
         Component::Switch(id) => materialize_switch(runtime, id, parts),
-        Component::Tabs(_)
-        | Component::Tab(_)
-        | Component::Progress(_)
-        | Component::ProgressTrack
-        | Component::ProgressIndicator
-        | Component::FpsMonitor
-        | Component::Radio(_)
-        | Component::Toggle(_)
-        | Component::RadioGroup(_)
-        | Component::ToggleGroup(_)
-        | Component::Pagination(_)
-        | Component::Scrollbar(_) => {
-            materialize_control_component(runtime, component, parts, window, cx)
+        Component::Tabs(id) => layout::tabs::tab_list(runtime, id, parts),
+        Component::Tab(id) => layout::tabs::tab(runtime, id, parts),
+        Component::Progress(id) => feedback::progress::progress(id, parts),
+        Component::ProgressTrack => feedback::progress::progress_track(parts),
+        Component::ProgressIndicator => feedback::progress::progress_indicator(parts),
+        Component::FpsMonitor => feedback::fps::fps_monitor(parts, window, cx),
+        Component::Radio(id) => controls::radio::radio(runtime, id, parts),
+        Component::Toggle(id) => controls::toggle::toggle(runtime, id, parts),
+        Component::RadioGroup(id) => controls::group::radio_group(id, parts),
+        Component::ToggleGroup(id) => controls::group::toggle_group(id, parts),
+        Component::Pagination(id) => collections::pagination::pagination(&id, parts),
+        Component::Scrollbar(id) => collections::scrollbar::scrollbar(id, parts, window, cx),
+        Component::Table(id) => collections::table::table(runtime, id, parts),
+        Component::TableHeader(id) => collections::table::table_header(runtime, id, parts),
+        Component::TableBody(id) => collections::table::table_body(runtime, id, parts),
+        Component::TableRow(id, row_index) => {
+            collections::table::table_row(runtime, id, row_index, parts)
         }
-        Component::Table(_)
-        | Component::TableHeader(_)
-        | Component::TableBody(_)
-        | Component::TableRow(..)
-        | Component::TableHead(..)
-        | Component::TableCell(..)
-        | Component::TableCaption(_) => materialize_table_component(runtime, component, parts),
+        Component::TableHead(id, column_index) => {
+            collections::table::table_head(runtime, id, column_index, parts)
+        }
+        Component::TableCell(id, column_index) => {
+            collections::table::table_cell(runtime, id, column_index, parts)
+        }
+        Component::TableCaption(id) => collections::table::table_caption(runtime, id, parts),
         Component::Resizable(id, axis) => {
             layout::resizable::panel_group(source, id, axis, parts, window, cx)
         }
         Component::ResizablePanel => layout::resizable::orphan_panel(parts),
-        Component::Slider(_)
-        | Component::SliderTrack(_)
-        | Component::SliderIndicator(_)
-        | Component::SliderThumb(_) => materialize_slider_component(runtime, component, parts, cx),
-        Component::Collapsible
-        | Component::Popover(_)
-        | Component::HoverCard(_)
-        | Component::Popup(_)
-        | Component::Select(_)
-        | Component::Combobox(_)
-        | Component::DatePicker(..) => materialize_overlay_component(runtime, component, parts),
-        Component::Svg(_) | Component::Image(_) | Component::Path { .. } => {
-            materialize_media_component(node, id, component, inherited, parts)
+        Component::Slider(handle) => controls::slider::slider(runtime, handle, parts),
+        Component::SliderTrack(handle) => controls::slider::slider_track(runtime, handle, parts),
+        Component::SliderIndicator(handle) => {
+            controls::slider::slider_indicator(runtime, handle, parts, cx)
         }
+        Component::SliderThumb(handle) => {
+            controls::slider::slider_thumb(runtime, handle, parts, cx)
+        }
+        Component::Collapsible => layout::collapsible::collapsible(parts),
+        Component::Popover(id) => feedback::popover::popover(runtime, id, parts),
+        Component::HoverCard(id) => feedback::popover::hover_card(runtime, id, parts),
+        Component::Popup(id) => feedback::popover::popup(runtime, id, parts),
+        Component::Select(id) => fields::select::select(runtime, id, parts),
+        Component::Combobox(id) => fields::select::combobox(runtime, id, parts),
+        Component::DatePicker(id, focus) => fields::select::date_picker(runtime, id, focus, parts),
+        Component::Svg(path) => media::svg(path, inherited, parts),
+        Component::Image(path) => media::image(path, id, parts),
+        Component::Path {
+            fill,
+            background,
+            stroke_width,
+        } => media::path(node, fill, background, stroke_width, parts),
         Component::Accordion(id) => layout::accordion::accordion(&id, parts),
         Component::AccordionItem => layout::accordion::accordion_item(source, parts, window, cx),
         Component::AccordionHeader => {
@@ -999,7 +1001,7 @@ fn materialize_component(
 fn materialize_flex_component(
     runtime: &Rc<ShellRuntime>,
     id: SpecId,
-    component: Component,
+    element: gpui::Div,
     parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
@@ -1011,30 +1013,12 @@ fn materialize_flex_component(
         children,
         ..
     } = *parts;
-    let element = match component {
-        Component::Div => div(),
-        Component::HFlex => h_flex(),
-        Component::VFlex => v_flex(),
-        _ => unreachable!(),
-    };
     let element = with_window_mouse(with_hover(element, &states), &behavior, runtime);
     if behavior.key.is_none()
         && !states.needs_identity()
         && !behavior.needs_identity()
         && behavior.on_click.is_none()
-        && behavior.on_mouse_move.is_none()
         && behavior.on_size_change.is_none()
-        && behavior.on_hover.is_none()
-        && behavior.on_key_down.is_none()
-        && behavior.on_key_up.is_none()
-        && behavior.on_modifiers_changed.is_none()
-        && behavior.on_mouse_down.is_empty()
-        && behavior.on_mouse_up.is_empty()
-        && behavior.on_mouse_down_out.is_none()
-        && behavior.on_scroll_wheel.is_none()
-        && behavior.on_pinch.is_none()
-        && behavior.on_action.is_empty()
-        && behavior.key_context.is_none()
         && !behavior.scroll_x
         && !behavior.scroll_y
     {
@@ -1050,10 +1034,6 @@ fn materialize_flex_component(
     };
     let scroll_x = behavior.scroll_x;
     let scroll_y = behavior.scroll_y;
-    // A plain element has no focus or role of its own, so GPUI's builders are
-    // the whole of what it can carry — and they are exactly what a script
-    // needs to build the thing base has no component for: a listbox option, a
-    // toolbar, a composite whose keyboard focus stays on its container.
     let focus = tracked_focus(runtime, &behavior, "div");
     let identity = element_id(id, behavior.key.clone());
     let stateful = element.id(identity.clone());
@@ -1505,246 +1485,6 @@ fn materialize_switch(
     }
     let switch = with_input_handlers(switch, &behavior, runtime);
     finish(switch, refinement, children)
-}
-
-#[inline(never)]
-fn materialize_control_component(
-    runtime: &Rc<ShellRuntime>,
-    component: Component,
-    parts: Box<MaterializeParts>,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    match component {
-        Component::Tabs(id) => {
-            layout::tabs::tab_list(runtime, id, refinement, behavior, states, children)
-        }
-        Component::Tab(id) => {
-            layout::tabs::tab(runtime, id, refinement, behavior, states, children)
-        }
-        Component::Progress(id) => {
-            feedback::progress::progress(id, refinement, behavior, states, children)
-        }
-        Component::ProgressTrack => {
-            feedback::progress::progress_track(refinement, behavior, states, children)
-        }
-        Component::ProgressIndicator => {
-            feedback::progress::progress_indicator(refinement, behavior, states, children)
-        }
-        Component::FpsMonitor => {
-            feedback::fps::fps_monitor(refinement, behavior, states, children, window, cx)
-        }
-        Component::Radio(id) => {
-            controls::radio::radio(runtime, id, refinement, behavior, states, children)
-        }
-        Component::Toggle(id) => {
-            controls::toggle::toggle(runtime, id, refinement, behavior, states, children)
-        }
-        Component::RadioGroup(id) => {
-            controls::group::radio_group(id, refinement, behavior, states, children)
-        }
-        Component::ToggleGroup(id) => {
-            controls::group::toggle_group(id, refinement, behavior, states, children)
-        }
-        Component::Pagination(id) => {
-            collections::pagination::pagination(&id, refinement, behavior, states, children)
-        }
-        Component::Scrollbar(id) => collections::scrollbar::scrollbar(
-            id, refinement, behavior, states, children, window, cx,
-        ),
-        _ => unreachable!(),
-    }
-}
-
-#[inline(never)]
-fn materialize_table_component(
-    runtime: &Rc<ShellRuntime>,
-    component: Component,
-    parts: Box<MaterializeParts>,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    match component {
-        Component::Table(id) => {
-            collections::table::table(runtime, id, refinement, behavior, states, children)
-        }
-        Component::TableHeader(id) => {
-            collections::table::table_header(runtime, id, refinement, behavior, states, children)
-        }
-        Component::TableBody(id) => {
-            collections::table::table_body(runtime, id, refinement, behavior, states, children)
-        }
-        Component::TableRow(id, row_index) => collections::table::table_row(
-            runtime, id, row_index, refinement, behavior, states, children,
-        ),
-        Component::TableHead(id, column_index) => collections::table::table_head(
-            runtime,
-            id,
-            column_index,
-            refinement,
-            behavior,
-            states,
-            children,
-        ),
-        Component::TableCell(id, column_index) => collections::table::table_cell(
-            runtime,
-            id,
-            column_index,
-            refinement,
-            behavior,
-            states,
-            children,
-        ),
-        Component::TableCaption(id) => {
-            collections::table::table_caption(runtime, id, refinement, behavior, states, children)
-        }
-        _ => unreachable!(),
-    }
-}
-
-#[inline(never)]
-fn materialize_slider_component(
-    runtime: &Rc<ShellRuntime>,
-    component: Component,
-    parts: Box<MaterializeParts>,
-    cx: &mut App,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    match component {
-        Component::Slider(handle) => {
-            controls::slider::slider(runtime, handle, refinement, behavior, states, children)
-        }
-        Component::SliderTrack(handle) => {
-            controls::slider::slider_track(runtime, handle, refinement, behavior, states, children)
-        }
-        Component::SliderIndicator(handle) => controls::slider::slider_indicator(
-            runtime, handle, refinement, behavior, states, children, cx,
-        ),
-        Component::SliderThumb(handle) => controls::slider::slider_thumb(
-            runtime, handle, refinement, behavior, states, children, cx,
-        ),
-        _ => unreachable!(),
-    }
-}
-
-#[inline(never)]
-fn materialize_overlay_component(
-    runtime: &Rc<ShellRuntime>,
-    component: Component,
-    parts: Box<MaterializeParts>,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        slots,
-        ..
-    } = *parts;
-    match component {
-        Component::Collapsible => {
-            layout::collapsible::collapsible(refinement, behavior, states, slots, children)
-        }
-        Component::Popover(id) => {
-            feedback::popover::popover(runtime, id, refinement, behavior, states, slots, children)
-        }
-        Component::HoverCard(id) => feedback::popover::hover_card(
-            runtime, id, refinement, behavior, states, slots, children,
-        ),
-        Component::Popup(id) => {
-            feedback::popover::popup(runtime, id, refinement, behavior, states, slots, children)
-        }
-        Component::Select(id) => {
-            fields::select::select(runtime, id, refinement, behavior, states, children)
-        }
-        Component::Combobox(id) => {
-            fields::select::combobox(runtime, id, refinement, behavior, states, children)
-        }
-        Component::DatePicker(id, focus) => {
-            fields::select::date_picker(runtime, id, focus, refinement, behavior, states, children)
-        }
-        _ => unreachable!(),
-    }
-}
-
-#[inline(never)]
-fn materialize_media_component(
-    node: &SpecNode,
-    id: SpecId,
-    component: Component,
-    inherited: gpui::Hsla,
-    parts: Box<MaterializeParts>,
-) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        svg_animation,
-        ..
-    } = *parts;
-    match component {
-        Component::Svg(path) => {
-            // GPUI paints an svg only when the element's own style carries a
-            // text color, and an inherited color reaches children as a text
-            // style rather than as this element's style — so an icon with no
-            // color of its own silently draws nothing. `inherited` already
-            // accounts for this node's own `text_color`, so an explicit color
-            // still wins and an icon in a dark button comes out light.
-            warn_unhonoured_a11y(&behavior, "svg", &[]);
-            let path = crate::AppAssets::cache_key(&path);
-            let mut image = gpui::svg().path(path);
-            image.style().refine(&refinement);
-            image.style().text.color = Some(inherited);
-            if let Some(animation) = svg_animation {
-                image = image.with_timed_transformation(animation);
-            }
-            image.into_any_element()
-        }
-        Component::Image(path) => {
-            warn_unhonoured_a11y(&behavior, "image", &[]);
-            // HERDR: animated images need an identity to retain their frame state.
-            let mut source = gpui::ImageSource::from(path);
-            if let gpui::ImageSource::Resource(gpui::Resource::Embedded(path)) = &mut source {
-                *path = crate::AppAssets::cache_key(path);
-            }
-            let mut image = gpui::img(source).id(element_id(id, behavior.key.clone()));
-            image.style().refine(&refinement);
-            image.into_any_element()
-        }
-        Component::Path {
-            fill,
-            background,
-            stroke_width,
-        } => {
-            warn_unhonoured_a11y(&behavior, "path", &[]);
-            crate::materialize::path::NativePath::new(
-                fill,
-                background,
-                stroke_width,
-                node.ops().to_vec(),
-                refinement,
-            )
-            .into_any_element()
-        }
-        _ => unreachable!(),
-    }
 }
 
 #[inline(never)]

@@ -3,6 +3,7 @@
 //! live state. The indicator alone records the bounds for pointer conversion.
 //! Build the fill here because a script child arrives with its style sealed.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
@@ -44,11 +45,15 @@ pub(in crate::materialize) fn warn_without_indicator(
 pub(in crate::materialize) fn slider(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Slider");
     // The root builds its own accessibility node — `Role::Slider`, the value,
     // the bounds of the value, the orientation and the increment and decrement
@@ -75,11 +80,15 @@ pub(in crate::materialize) fn slider(
 pub(in crate::materialize) fn slider_track(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "SliderTrack");
     warn_unhonoured_a11y(&behavior, "SliderTrack", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
@@ -111,12 +120,16 @@ pub(in crate::materialize) fn slider_track(
 pub(in crate::materialize) fn slider_indicator(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     cx: &App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "SliderIndicator");
     warn_unhonoured_a11y(&behavior, "SliderIndicator", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
@@ -157,12 +170,16 @@ pub(in crate::materialize) fn slider_indicator(
 pub(in crate::materialize) fn slider_thumb(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    mut refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     cx: &App,
 ) -> AnyElement {
+    let MaterializeParts {
+        mut refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "SliderThumb", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
         tracing::error!("slider handle {handle} is no longer live");

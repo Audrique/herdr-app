@@ -1,19 +1,22 @@
 //! The native `gpui-fps` performance overlay.
 
-use gpui::{AnyElement, IntoElement as _, StyleRefinement, prelude::FluentBuilder as _};
+use crate::materialize::MaterializeParts;
+use gpui::{AnyElement, IntoElement as _, prelude::FluentBuilder as _};
 
-use crate::materialize::{
-    Behavior, Children, StateStyles, warn_unhonoured_a11y, warn_without_surface,
-};
+use crate::materialize::{warn_unhonoured_a11y, warn_without_surface};
 
 pub(in crate::materialize) fn fps_monitor(
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_unhonoured_a11y(&behavior, "fps_monitor", &[]);
     warn_without_surface("fps_monitor", &refinement, &states, &children);
 

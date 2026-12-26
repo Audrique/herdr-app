@@ -24,6 +24,7 @@
 //! no role today, so it is a plain identified container that happens to be
 //! where a caption belongs.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
@@ -44,11 +45,15 @@ use crate::{
 pub(in crate::materialize) fn table(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Table");
     warn_unhonoured_a11y(&behavior, "Table", &[]);
     let mut table = Table::new(SharedString::from(id))
@@ -66,11 +71,15 @@ pub(in crate::materialize) fn table(
 pub(in crate::materialize) fn table_header(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableHeader");
     warn_unhonoured_a11y(&behavior, "TableHeader", &[]);
     let header = TableHeader::new(SharedString::from(id));
@@ -81,11 +90,15 @@ pub(in crate::materialize) fn table_header(
 pub(in crate::materialize) fn table_body(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableBody");
     warn_unhonoured_a11y(&behavior, "TableBody", &[]);
     let body = TableBody::new(SharedString::from(id));
@@ -97,11 +110,15 @@ pub(in crate::materialize) fn table_row(
     runtime: &Rc<ShellRuntime>,
     id: String,
     row_index: usize,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableRow");
     warn_unhonoured_a11y(&behavior, "TableRow", &[]);
     let row = TableRow::new(SharedString::from(id), row_index);
@@ -113,11 +130,15 @@ pub(in crate::materialize) fn table_head(
     runtime: &Rc<ShellRuntime>,
     id: String,
     column_index: usize,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableHead");
     warn_unhonoured_a11y(&behavior, "TableHead", &[]);
     let head = TableHead::new(SharedString::from(id), column_index);
@@ -129,11 +150,15 @@ pub(in crate::materialize) fn table_cell(
     runtime: &Rc<ShellRuntime>,
     id: String,
     column_index: usize,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableCell");
     warn_unhonoured_a11y(&behavior, "TableCell", &[]);
     let cell = TableCell::new(SharedString::from(id), column_index);
@@ -145,11 +170,15 @@ pub(in crate::materialize) fn table_cell(
 pub(in crate::materialize) fn table_caption(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "TableCaption");
     warn_unhonoured_a11y(&behavior, "TableCaption", &[]);
     let caption = TableCaption::new(SharedString::from(id));

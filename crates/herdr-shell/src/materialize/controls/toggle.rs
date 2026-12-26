@@ -10,15 +10,16 @@
 //! because the distinction is real to a screen reader: this announces as a
 //! button in a toggled state, not as a checkbox.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
-use gpui::{AnyElement, SharedString, StyleRefinement};
+use gpui::{AnyElement, SharedString};
 use gpui_base::Toggle;
 
 use crate::{
     materialize::{
-        Behavior, Children, StateStyles, dispatch_change, finish, tracked_focus, warn_ignored_key,
-        warn_unhonoured_a11y, with_active_and_focus, with_hover, with_input_handlers,
+        dispatch_change, finish, tracked_focus, warn_ignored_key, warn_unhonoured_a11y,
+        with_active_and_focus, with_hover, with_input_handlers,
     },
     quickjs::ShellRuntime,
 };
@@ -27,11 +28,15 @@ use crate::{
 pub(in crate::materialize) fn toggle(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Toggle");
     // `Toggle::render` announces `Role::Button` itself; the pressed state
     // reaches a screen reader through `pressed`, not through `aria_selected`.

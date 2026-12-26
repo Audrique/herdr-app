@@ -3,6 +3,7 @@
 //! handles focus handoff. DatePicker has no key context of its own, so script
 //! must also provide a way to open it.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
 use gpui::{
@@ -72,11 +73,15 @@ combobox_root!(Combobox);
 pub(in crate::materialize) fn select(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     let root = Select::new(SharedString::from(id))
         .when_some(behavior.accessibility_label.clone(), |root, label| {
             root.accessibility_label(label)
@@ -88,11 +93,15 @@ pub(in crate::materialize) fn select(
 pub(in crate::materialize) fn combobox(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     combobox_root(
         runtime,
         Combobox::new(SharedString::from(id)),
@@ -198,11 +207,15 @@ pub(in crate::materialize) fn date_picker(
     runtime: &Rc<ShellRuntime>,
     id: String,
     focus: EntityHandle,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "DatePicker");
     // Nothing is honoured: the picker sets its own combobox role and tracks the
     // constructor's handle in its own `render`, so anything put here would be

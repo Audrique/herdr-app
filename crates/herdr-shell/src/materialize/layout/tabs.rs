@@ -12,15 +12,16 @@
 //! screen, so a tab list that omits it looks identical and announces nothing
 //! about where the reader is in the set.
 
+use crate::materialize::MaterializeParts;
 use std::rc::Rc;
 
-use gpui::{AnyElement, SharedString, StyleRefinement};
+use gpui::{AnyElement, SharedString};
 use gpui_base::{Tab, Tabs};
 
 use crate::{
     materialize::{
-        Behavior, Children, StateStyles, dispatch_click, finish, warn_ignored_key,
-        warn_unhonoured_a11y, with_active_and_focus, with_hover, with_input_handlers,
+        dispatch_click, finish, warn_ignored_key, warn_unhonoured_a11y, with_active_and_focus,
+        with_hover, with_input_handlers,
     },
     quickjs::ShellRuntime,
 };
@@ -29,11 +30,15 @@ use crate::{
 pub(in crate::materialize) fn tab_list(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Tabs");
     warn_unhonoured_a11y(&behavior, "Tabs", &[]);
     let tabs = Tabs::new(SharedString::from(id)).tab_stop(false);
@@ -47,11 +52,15 @@ pub(in crate::materialize) fn tab_list(
 pub(in crate::materialize) fn tab(
     runtime: &Rc<ShellRuntime>,
     id: String,
-    refinement: StyleRefinement,
-    behavior: Behavior,
-    states: StateStyles,
-    children: Children,
+    parts: Box<MaterializeParts>,
 ) -> AnyElement {
+    let MaterializeParts {
+        refinement,
+        behavior,
+        states,
+        children,
+        ..
+    } = *parts;
     warn_ignored_key(&behavior, "Tab");
     warn_unhonoured_a11y(&behavior, "Tab", &[]);
     let mut tab = Tab::new(SharedString::from(id))
