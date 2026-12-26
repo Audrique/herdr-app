@@ -5,8 +5,8 @@
 Follow [the TypeScript build](../DEVELOPMENT.md#writing-a-view). Run
 `bun run lint` and `just build-frontend`. Keep shared runtime imports local
 with `.js` extensions. A new entry outside `main.ts`, such as a separate link
-handler, needs a root in [the bundle graph](../scripts/bundle.ts). Test its
-[installed path](../scripts/frontend.test.ts).
+handler, needs a root in [the bundle graph](../scripts/frontend/bundle.ts). Test its
+[installed path](../scripts/frontend/bundle.test.ts).
 
 [The installer](../src/workspace/install.rs) reconciles the app home on startup.
 
@@ -44,7 +44,7 @@ For large collections, render just the visible rows. On a virtual list,
 pass the selected index directly to `scroll_to_item`. The [native scroll
 handle](../vendor/gpui-kit/crates/base/src/virtual_list.rs) scrolls just
 enough to reveal it. Passing the first desired row can leave the cursor
-offscreen. Test both ends in a [rendered frame](../scripts/desktop-ui/prs.sh)
+offscreen. Test both ends in a [rendered frame](../scripts/desktop-ui/utilities/prs.sh)
 because shared state can advance even when drawing fails. When two cards
 have the same outline at the same coordinates, wait for a distinct frame
 between them, such as the Back button or list heading after `gg`.
@@ -61,7 +61,7 @@ The native and Whistle sections can fail independently. When changing
 the proposed return to typing with the first strokes in `herdr.keys()`.
 Read that list alongside the client document in one synchronous step and
 keep private command arguments out of diagnostics. The
-[keyboard scenario](../scripts/desktop-ui/keyboard.sh) covers partial
+[keyboard scenario](../scripts/desktop-ui/input/keyboard.sh) covers partial
 reloads in both directions. Check the actual return to TYPE and empty
 terminal input, since a correct-looking hint alone can hide a captured key.
 
@@ -70,11 +70,11 @@ terminal input, since a correct-looking hint alone can hide a captured key.
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
 Keep the `herdr` exports in [the Rust bridge](../src/mods.rs) in sync with
 [the installed declarations](../api/herdr.d.ts). The [kitchen-sink test](../tests/kitchen_sink.rs)
-exercises those exports and [smoke](../scripts/smoke) checks the installed file.
+exercises those exports and [smoke](../scripts/desktop/smoke) checks the installed file.
 
 - After changing the [GPUI type generator](../crates/herdr-shell/src/typings.rs), run
   `just api-update`. The [Rust check](../tests/api_lock.rs) compares its output with
-  [gpui-kit.d.ts](../api/gpui-kit.d.ts). The [TypeScript check](../scripts/api-lock.test.ts)
+  [gpui-kit.d.ts](../api/gpui-kit.d.ts). The [TypeScript check](../scripts/api/compatibility.test.ts)
   checks both APIs against the [released floor](../api/released/).
 - During development leave `just api-bless` alone. It advances the
   released floor. For intentional public changes document the affected

@@ -1,6 +1,6 @@
 //! Compare the generated GPUI API to its checked-in declarations. The hand-written
 //! `api/herdr.d.ts` is installed directly. The kitchen-sink test exercises its exports,
-//! and scripts/api-lock.test.ts checks both declarations against api/released/.
+//! and scripts/api/compatibility.test.ts checks both declarations against api/released/.
 
 use std::path::{Path, PathBuf};
 

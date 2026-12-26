@@ -21,5 +21,5 @@ last tag. Herdr displays it. Use `## [x.y.z] - YYYY-MM-DD`, `### New` and
   media in both What's New and Settings → Updates. Place media below the marker.
   Both markers accept space-separated `macos`, `linux` and `windows`.
 - Keep markers in the file. The [release workflow](../../.github/workflows/release.yml)
-  uploads the changelog unchanged; [media checks](../../scripts/notes-media.ts)
+  uploads the changelog unchanged; [media checks](../../scripts/notes/media.ts)
   validate links rather than rewriting the notes.

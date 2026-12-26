@@ -20,9 +20,9 @@ metadata:
    for visual claims.
 4. Then review cost and maintainability. Look for a second owner, duplicate
    decoding or a compatibility branch without a current caller. Measure hot
-   paths before claiming a speedup. The [duplicate scan](../../../scripts/duplicates.ts)
+   paths before claiming a speedup. The [duplicate scan](../../../scripts/quality/duplicates.ts)
    reports matching runs of ten trimmed code lines. For example, run
-   `bun scripts/duplicates.ts defaults/mods/prs/` to see matches involving that
+   `bun scripts/quality/duplicates.ts defaults/mods/prs/` to see matches involving that
    path. Inspect the decision they share. Similar fixtures and GPUI styling
    are common, so a match alone cannot fail CI. Suggest a [test or rule](../../knowledge/README.md#lint-loop)
    for recurring failures. Check [guides](../../knowledge/README.md#knowledge-loop)

@@ -17,7 +17,7 @@ just check        # Linux lint, hook fixtures, tests and docs
 ```
 
 For an isolated window, run `nix develop .#ui -c just smoke` after setup.
-[The UI shell](scripts/ui-tools.nix) adds checksum-pinned Core 0.1.23 and
+[The UI shell](scripts/desktop/ui-tools.nix) adds checksum-pinned Core 0.1.23 and
 Worktrunk 0.85.1 to PATH. It leaves installed copies alone.
 
 For one command use `nix develop -c just build`. With direnv and its shell
@@ -29,7 +29,7 @@ include an explicit `direnv allow`.
 
 The shell pins Rust 1.95, Zig 0.16 and Bun 1.4.4 to match CI. The first run
 needs network access for Nix, Git submodules, Bun, Cargo and Zig dependencies.
-Allow space and time for separate native builds. [GPUI tests](scripts/test-base)
+Allow space and time for separate native builds. [GPUI tests](scripts/ci/test-base)
 use their own lockfile and target directory. The interactive build optimizes
 dependencies, while the test profile keeps compilation fast. The shell sets
 up a Mesa lavapipe fallback for Vulkan tests without a GPU. It targets x86-64
@@ -62,11 +62,11 @@ the project-local compiler when invoked directly.
 | `just typecheck` | Check QuickJS views, Node helpers, Bun tooling and tests without emitting JavaScript. |
 | `bun run lint` | Run the same type-aware Oxlint command as `just lint` without building Rust. |
 | `just build-frontend` | Runs `bun run build:frontend` to type-check and emit the production modules in `target/frontend/`. |
-| `bun run test:scripts` | Tests routing, views and API compatibility. Focused runs such as `bun test scripts/picker.test.ts` compile their inputs on demand. |
+| `bun run test:scripts` | Tests routing, views and API compatibility. Focused runs such as `bun test tests/frontend/input/picker.test.ts` compile their inputs on demand. |
 | `just build` | Cargo runs the same frontend build in its own `OUT_DIR` and embeds the modules and assets in the app. |
 
 The [locked tools](package.json) use [Cloudflare's default Oxlint preset](oxlint.config.ts)
-with type checking. The [fixture](scripts/oxlint.test.ts) runs that command on
+with type checking. The [fixture](scripts/quality/oxlint.test.ts) runs that command on
 both valid code and mistakes such as unsafe assertions and floating promises.
 `just test` builds the shipped frontend through Cargo. Use `just check` for
 the repository-wide lint and tests. Generated JavaScript belongs in build output.
@@ -77,18 +77,18 @@ the repository-wide lint and tests. Generated JavaScript belongs in build output
   local and use the emitted extension, for example `import { DialogKeys } from "./dialog-keys.js"`.
   Put reusable helpers in [shared](defaults/shared/) and add a new source
   directory to `rootDirs` in [the view project](tsconfig.views.json).
-  [The bundle planner](scripts/bundle.ts) walks emitted imports and writes
+  [The bundle planner](scripts/frontend/bundle.ts) walks emitted imports and writes
   `bundle.json` beside the output. [build.rs](build.rs) embeds each dependency
   inside its consuming mod. Put shared code in one source with a unique
   basename. Keep view-specific code in the view's directory. A process
   launched outside the import graph needs an explicit entry in `installedModules`.
-  Run `bun test scripts/frontend.test.ts` to catch unreachable modules,
+  Run `bun test scripts/frontend/bundle.test.ts` to catch unreachable modules,
   missing imports, name collisions and runtime boundary mistakes.
 - Use `import type` for shared interfaces in [defaults/types](defaults/types/)
   and [the frontend types](defaults/frontend.ts). The strict QuickJS project
   uses the shipped [Herdr](api/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
   declarations without DOM or Node globals. It skips checking declaration
-  internals. The [API lock tests](scripts/api-lock.test.ts) separately check
+  internals. The [API lock tests](scripts/api/compatibility.test.ts) separately check
   public compatibility against the released declarations.
 - Browser and automation helpers use `.mts` and a [Node project](tsconfig.browser.json).
   Desktop launches the emitted `preview.mjs` and `artifacts.mjs` with Node 22+.
@@ -135,7 +135,7 @@ Vulkan driver, not a physical display. It does not check pixel correctness,
 remote connections or installed plugins. It runs separately from `just check`
 so the latter needs no external Core. CI uses the Linux test binary and the
 same pinned UI tools. For longer interactive headless
-sessions, the existing `scripts/sandbox up` / `down` commands remain available.
+sessions, the existing `scripts/desktop/sandbox up` / `down` commands remain available.
 
 Keep separate Cargo target directories for different checkouts and archived
 revisions. Reusing one across older source timestamps can leave stale shell
@@ -152,7 +152,7 @@ In `nix develop .#ui`, run the suites that cover the change.
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
-HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
+HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
@@ -168,22 +168,22 @@ keyboard and pointer driver checks the X server and window PIDs before input.
 No physical display or inherited app routing is used. On an interaction failure,
 the driver prints the scenario's file and line, saves the last screenshots,
 window status and Whistle state under `/var/tmp` and prints the path. Delete
-that directory when done. For a test-script-only change, `scripts/test-desktop-ui`
+that directory when done. For a test-script-only change, `scripts/desktop-ui/test`
 accepts the same options and skips the rebuild. The
 Spaces suite needs JSON approvals from Worktrunk. Outside the UI shell,
 check support with `wt config approvals list --help`. The suite inspects
 hooks in a temporary Git repository.
-The [session setup checks](scripts/desktop-ui/session-setup.sh) use real
-`/bin/sh`; the [worktree check](scripts/desktop-ui/spaces.sh) uses a private
+The [session setup checks](scripts/desktop-ui/workspaces/session-setup.sh) use real
+`/bin/sh`; the [worktree check](scripts/desktop-ui/workspaces/spaces.sh) uses a private
 stand-in for `direnv`, never a real `.envrc` approval.
 
 For `--native-browser`, follow the [WebKitGTK setup](docs/browser.md#linux-x11).
 Keep WebKit's sandbox on. The driver puts only this suite's runtime
 directory in a private directory under `/tmp`. WebKit maps `/var/tmp` to
 `/tmp` inside the sandbox and needs its D-Bus proxy mount to stay distinct.
-The [synthetic site](scripts/desktop-ui/native-browser.py) binds to loopback
+The [synthetic site](scripts/desktop-ui/browser/page.py) binds to loopback
 and checks an expiring cookie and local storage after a full app restart.
-The [test](scripts/desktop-ui/native-browser.sh) uses a stub Firefox,
+The [test](scripts/desktop-ui/browser/native.sh) uses a stub Firefox,
 checks the focus handoff and compares native pixels with a GPUI snapshot.
 
 This suite covers the X11 host. On Windows the MSVC build links the
@@ -197,7 +197,7 @@ redirects, Find, masking during a dialog, persistence across a full restart,
 clear-data confirmation and the absence of page content in Herdr snapshots.
 Never point the helper at an existing profile or use a debugging port.
 
-`scripts/test-desktop-ui --help` lists the suites. The optional
+`scripts/desktop-ui/test --help` lists the suites. The optional
 `--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked
 `whistle/` and `whistle-ui/` pair (the previous opt-in installer payload,
 not a live home). This executes their JS in the test window. The managed
@@ -257,7 +257,7 @@ failed command there.
 | `just check` | The [Linux CI](.github/workflows/ci.yml) recipe. Runs lint, hook fixtures, tests and the CLI documentation check. |
 | `just smoke` and `just test-ui` | Separate checks with a real, isolated Core. CI also runs smoke on the already-built Linux test binary. |
 
-Use `just format-check` for formatting alone. [Source selection](scripts/format)
+Use `just format-check` for formatting alone. [Source selection](scripts/quality/format)
 includes new non-ignored files and is independent of branch history. It omits
 vendor sources and declaration snapshots. Oxlint handles TypeScript. Biome
 lints the plain JavaScript [API fixture](tests/fixtures/kitchen-sink/main.js)

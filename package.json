@@ -3,9 +3,9 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "typecheck": "bun scripts/build-frontend.ts --noEmit && tsc -p tsconfig.tools.json --noEmit",
-    "lint": "oxlint --deny-warnings defaults scripts tests/*.test.ts oxlint.config.ts",
-    "build:frontend": "bun scripts/build-frontend.ts",
+    "typecheck": "bun scripts/frontend/build.ts --noEmit && tsc -p tsconfig.tools.json --noEmit",
+    "lint": "oxlint --deny-warnings defaults scripts tests/frontend oxlint.config.ts",
+    "build:frontend": "bun scripts/frontend/build.ts",
     "test:scripts": "bun test ./scripts ./tests"
   },
   "devDependencies": {

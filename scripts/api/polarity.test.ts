@@ -1,4 +1,4 @@
-import { checkApiCompatibility } from "../api-lock";
+import { checkApiCompatibility } from "./compatibility";
 import { expect, test } from "bun:test";
 import { collectTypePolarities } from "./polarity";
 import { createStandaloneProgram } from "./program";

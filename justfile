@@ -27,22 +27,22 @@ test-hooks:
     bash scripts/repo-hooks/test.sh
 
 notes-clip scene version="":
-    bun scripts/notes-media.ts clip "{{scene}}" "{{version}}"
+    bun scripts/notes/media.ts clip "{{scene}}" "{{version}}"
 
 notes-upload version:
-    bun scripts/notes-media.ts upload "{{version}}"
+    bun scripts/notes/media.ts upload "{{version}}"
 
 notes-check version:
-    bun scripts/notes-media.ts check "{{version}}"
+    bun scripts/notes/media.ts check "{{version}}"
 
 # Apply Rust and Biome formatting to the owned source tree.
 [linux]
 format:
-    bash scripts/format --write
+    bash scripts/quality/format --write
 
 [linux]
 format-check:
-    bash scripts/format --check
+    bash scripts/quality/format --check
 
 [linux]
 [private]
@@ -66,7 +66,7 @@ check: lint test-hooks test _docs
 check: test
 
 notices:
-    bun scripts/notices.ts
+    bun scripts/release/notices.ts
 
 # Before a release: tests, docs, the next version's notes and clips, then what
 # changed since the last release, to review by hand.
@@ -85,7 +85,7 @@ pre-release: test docs-check
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
     last=$(git describe --tags --abbrev=0 --match 'v*')
     if grep -q "^## \[$version\]" CHANGELOG.md; then
-      bun scripts/notes-media.ts check "$version"
+      bun scripts/notes/media.ts check "$version"
     else
       echo "note: CHANGELOG.md has no [$version] entry yet: write the release notes before tagging."
     fi
@@ -104,32 +104,32 @@ build:
 # Open a disposable desktop window and Core, never your installed instance.
 [linux]
 dev: build
-    scripts/dev
+    scripts/desktop/dev
 
 # Exercise a real window on a private headless display (requires external hc).
 [linux]
 smoke: build
-    scripts/smoke
+    scripts/desktop/smoke
 
 # Rebuild and run isolated Desktop regressions (e.g. just test-ui --first-session).
 [linux]
 [positional-arguments]
 test-ui *args: build
-    scripts/test-desktop-ui "$@"
+    scripts/desktop-ui/test "$@"
 
 # Test gpui-base in its own locked workspace.
 [linux]
 [positional-arguments]
 test-base *args:
-    bash scripts/test-base "$@"
+    bash scripts/ci/test-base "$@"
 
 # Test the installed modules, native app, shell, GPUI and packaging.
 [linux]
 test: _ready
     bun run test:scripts
     cargo test --locked --workspace -- --test-threads 4
-    bash scripts/test-base -- --test-threads 4
-    python3 -B -m unittest discover -s scripts -p test_distribution.py
+    bash scripts/ci/test-base -- --test-threads 4
+    python3 -B -m unittest discover -s scripts/release -p test_distribution.py
 
 [macos]
 [windows]
@@ -138,7 +138,7 @@ test: typecheck
     cargo test --locked --workspace
 
 docs-generate: build
-    bun scripts/docs.ts generate
+    bun scripts/docs/commands.ts generate
 
 api-update:
     cargo test --locked -p herdr-app --test api_lock update_api_baseline -- --ignored --nocapture
@@ -148,19 +148,19 @@ api-bless:
 
 [private]
 _docs:
-    bun scripts/docs.ts check
+    bun scripts/docs/commands.ts check
 
 docs-check: build _docs
-    bun test scripts/docs.test.ts
+    bun test scripts/docs/commands.test.ts
 
 [linux]
 install:
-    bash scripts/install-linux
+    bash scripts/install/linux
 
 [macos]
 install:
-    bash scripts/install-macos
+    bash scripts/install/macos
 
 [windows]
 install:
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install/windows.ps1

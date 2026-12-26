@@ -30,13 +30,13 @@ a safety property. Keep proposals in [direction](direction.md) until shipped.
 - For agent-facing window behavior update [the --skill manual](../../src/SKILL.md).
   Regenerate [commands](../../docs/commands.md) from [the catalog](../../src/commands.rs)
   with `just docs-generate`.
-- Link new repository guides here. Run [the guidance tests](../../scripts/agent-guidance.test.ts)
+- Link new repository guides here. Run [the guidance tests](../../scripts/quality/agent-guidance.test.ts)
   to check reachability, links and skill metadata. A review-only task reports gaps.
 
 ## Lint loop
 
 Reproduce the mistake at the boundary that can detect it. Prefer an existing
-compiler check, the [bundle planner](../../scripts/bundle.ts), a
+compiler check, the [bundle planner](../../scripts/frontend/bundle.ts), a
 [workspace dependency test](../../tests/workspace.rs) or a behavior regression.
 For a new gate show one accepted case, one rejected case and the command that
 fails. Fix every existing violation before enabling it in [just lint or just test](../../justfile).

@@ -11,7 +11,7 @@
 //! Coverage split (kept explicit):
 //! - Static coverage (every non-style `NativeElement` method, interface method,
 //!   value export, default export, object type alias, and `View` method) is
-//!   enforced by the TypeScript compiler in `scripts/api-lock.test.ts`.
+//!   enforced by the TypeScript compiler in `scripts/api/compatibility.test.ts`.
 //! - Runtime execution here verifies zero JS/render/shell-WARN diagnostics,
 //!   exact event payloads in the rendered `events:...` line, bounded completion
 //!   of the async `herdr` chain and timers, and execution of every exported

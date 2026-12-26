@@ -19,7 +19,7 @@ For the fork's Linux development environment, see [DEVELOPMENT.md](DEVELOPMENT.m
 
 Discuss bigger changes in an issue first. Keep PRs small and focused.
 
-See [build from source](README.md#build-from-source) for setup. Run `just build` and `just check` (or `cargo test --locked`). On Linux, test UI changes with `scripts/sandbox up`, `scripts/sandbox shot` and `scripts/sandbox down`; it uses its own app home, core and display. Don't test against someone else's running app or core.
+See [build from source](README.md#build-from-source) for setup. Run `just build` and `just check` (or `cargo test --locked`). On Linux, test UI changes with `scripts/desktop/sandbox up`, `scripts/desktop/sandbox shot` and `scripts/desktop/sandbox down`; it uses its own app home, core and display. Don't test against someone else's running app or core.
 
 Keep OS-specific code only where the OS really differs. Keep small quirks near their use; put larger differences behind one small module per concern. Test Windows and macOS changes on those systems.
 

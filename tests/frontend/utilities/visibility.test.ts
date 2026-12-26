@@ -1,0 +1,543 @@
+import { mountInstalled } from "../fixtures/mount";
+import { mainLayout as layout, baseWorld, defaults as mappings } from "../fixtures/whistle";
+import type { LayoutNode } from "../../../defaults/frontend";
+import type { Utility } from "../../../defaults/shared/utility";
+import type { Model, Step, World, Kept } from "../../../defaults/types/whistle";
+import { utilities } from "../../../defaults/shared/whistle/utilities";
+import { eachNode, entryKey, fieldAt, fieldKey } from "../../../defaults/addons/nix-whistle/fields";
+import { start, state, step } from "../../../defaults/addons/nix-whistle/step";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/guide";
+import { ui } from "../../../defaults/addons/nix-whistle-ui/ui";
+import { isObject } from "../../../defaults/shared/json";
+import assert from "node:assert/strict";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { transpileModule } from "../../../scripts/frontend/compiler";
+
+const defaults = join(import.meta.dir, "../../../defaults");
+function find(tree: LayoutNode, id: string) {
+  const matches: Array<LayoutNode> = [];
+  eachNode(tree, (node) => {
+    if (node.id === id) {
+      matches.push(node);
+    }
+  });
+  expect(matches, `unique layout id: ${id}`).toHaveLength(1);
+  return matches[0];
+}
+function contentOf(node: LayoutNode) {
+  const { mod, props } = node.content ?? {};
+  assert(mod && props && props.selectionField, `missing selection field for ${node.id}`);
+  return { mod, props };
+}
+const body = find(layout, "panel-body");
+assert(body.children);
+const ids = body.children.map((child) => child.id);
+
+function world(platform = "linux") {
+  return {
+    ...baseWorld,
+    layout: structuredClone(layout),
+    platform,
+    shared: { [entryKey("utilities")]: { v: 3 } },
+    focused: { space: "s", tab: "t", pane: "p", terminal: null, shown: null },
+    paneNavigation: { pane: "p", panel: { adjacent: true, direction: "right" } },
+  } satisfies World;
+}
+const normal = (field: string): Model => ({ ...start(), mode: "whistle", field, pane: "p" });
+const actions = (out: Step) => out.effects.flatMap((e) => ("run" in e ? [e.run] : "typeKey" in e ? [e.typeKey] : []));
+
+type TestUtility = Pick<Utility, "input" | "close"> & { restoreFocus(editor: { blur(): void }): void };
+function utility(host: object, cx: object, move: (key: string) => void = () => {}) {
+  return mountInstalled<TestUtility>("mods/prs/utility.js", host, {
+    name: "Utility",
+    args: ["prs", cx, move],
+    methods: ["restoreFocus", "input", "close"],
+  });
+}
+
+test("returning the keyboard from a utility preserves the terminal shown in the pane", () => {
+  const calls: Array<unknown> = [];
+  let current: { pane: string; shown?: string } | null = { pane: "p", shown: "machine/helper" };
+  const nav = utility(
+    {
+      checking: () => false,
+      props: () => ({ selectionField: "prs" }),
+      focused: () => current,
+      run: (...args: Array<unknown>) => calls.push(args),
+    },
+    { spawn() {} },
+  );
+  const editor = { blur: () => calls.push("blur") };
+  nav.restoreFocus(editor);
+  current = { pane: "q" };
+  nav.restoreFocus(editor);
+  current = null;
+  nav.restoreFocus(editor);
+  expect(calls).toEqual([
+    ["terminal.show", { pane: "p", terminal: "machine/helper" }],
+    ["pane.focus", { pane: "q" }],
+    "blur",
+  ]);
+});
+
+test("the utility owner stops queued moves on focus and closes only its own session", async () => {
+  const commands: Array<string> = [];
+  const moves: Array<string> = [];
+  let enabled = true;
+  let pending = Promise.withResolvers<string>();
+  const globals = {
+    checking: () => false,
+    props: () => ({ selectionField: "prs" }),
+    shared: (key: string) => (key === "layout" ? "main" : { field: "prs", mode: "whistle", sticky: true, enabled }),
+    spaces: () => [{ id: "remote:s", active: true }],
+    run: (command: string) => commands.push(command),
+    nextCommand: () => pending.promise,
+  };
+  const cx = { spawn: (task: (cx: object) => Promise<void>) => task(cx) };
+  const nav = utility(globals, cx, (key: string) => moves.push(key));
+  const deliver = async () => {
+    pending.resolve("keynav-pick");
+    pending = Promise.withResolvers<string>();
+    await Promise.resolve();
+  };
+  await deliver();
+  nav.input(true);
+  await deliver(); // The shared TYPE publication hasn't arrived.
+  nav.input(false);
+  await deliver();
+  expect(moves).toEqual(["pick", "pick"]);
+  nav.close();
+  expect(commands).toEqual([
+    "nix-whistle.utility-input:prs",
+    "nix-whistle.utility-blur:prs",
+    "sheet-tabs.close-utility:prs:remote%3As",
+  ]);
+  // A blur may land after this copy has stopped managing the editor.
+  nav.input(true);
+  enabled = false;
+  nav.input(false);
+  enabled = true;
+  await deliver();
+  expect(moves).toHaveLength(3);
+  expect(commands.at(-1)).toBe("nix-whistle.utility-input:prs");
+});
+
+test("the default stack and the shipped utility shortcuts agree", () => {
+  expect(find(layout, "tabs").content).toMatchObject({ mod: "sheet-tabs", props: { selectionField: "tabs" } });
+  expect(body.type).toBe("stack");
+  assert(body.active);
+  expect(ids).toContain(body.active);
+  expect(utilities.map(({ id }: { id: string }) => id)).toEqual(ids);
+  const w = world();
+  const menu = step(normal("main"), { key: "U" }, w);
+  const shortcuts = state(menu.model, w).utilityShortcuts;
+  assert(shortcuts);
+  for (const { id, mod, title, key } of utilities) {
+    expect(contentOf(find(layout, id)).mod).toBe(mod);
+    expect(title).not.toBeEmpty();
+    expect(shortcuts[id]).toBe(`U ${key}`);
+    expect(key).toMatch(/^[a-z]$/);
+  }
+  const hints = menu.effects.find((e) => "setShared" in e && e.setShared === "whistle.hints")?.value;
+  assert(hints);
+  const items = hints.items;
+  const commands: Record<string, string> = {};
+  for (const { key } of items) {
+    const runs = actions(step(menu.model, { key }, w));
+    expect(runs).toHaveLength(1);
+    commands[key] = String(runs[0]);
+  }
+  expect(commands).toMatchObject({
+    p: "sheet-tabs.utility-prs:s",
+    b: "sheet-tabs.utility-browser:s",
+    a: "sheet-tabs.utility-automations:s",
+    t: "sheet-tabs.utility-tasks:s",
+    r: "sheet-tabs.utility-artifacts:s",
+  });
+  expect(Object.values(commands).sort()).toEqual(ids.map((id) => `sheet-tabs.utility-${id}:s`).sort());
+  for (const platform of ["windows", "macos"]) {
+    const other = world(platform);
+    const prefix = step(normal("main"), { key: "U" }, other);
+    expect(actions(step(prefix.model, { key: "b" }, other))).toEqual(["sheet-tabs.utility-browser:s"]);
+  }
+});
+
+test("obsolete panel preferences cannot bring back retired utilities or hide available ones", () => {
+  const w = world();
+  const configured = step(normal("main"), { tick: true }, w);
+  for (const panels of [[], ["files", "changes"]]) {
+    const old = { ...w, panels };
+    const prefix = step(configured.model, { key: "U" }, old);
+    for (const key of ["f", "c"]) {
+      expect(actions(step(prefix.model, { key }, old))).toEqual([]);
+    }
+    for (const { key, id } of utilities) {
+      expect(actions(step(prefix.model, { key }, old))).toEqual([`sheet-tabs.utility-${id}:s`]);
+    }
+  }
+});
+
+test("utility menus stay in the original session, including when icons are hidden", () => {
+  const w = { ...world(), shared: {} };
+  w.focused.space = "remote:s";
+  const menu = step(normal("main"), { key: "U" }, w);
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-browser:remote%3As"]);
+  w.focused.space = "other";
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
+});
+
+test("remapped utility prefixes and second keys stay pinned to the original session", () => {
+  const bindings = JSON.stringify({ normal: { "menu-utilities": ["Y"] }, utilities: { prs: ["q", "."], browser: [] } });
+  const w = { ...world(), configFiles: { defaults: mappings, user: null, bindings } };
+  const menu = step(normal("main"), { key: "Y" }, w);
+  const shortcuts = state(menu.model, w).utilityShortcuts;
+  assert(shortcuts);
+  expect(shortcuts.prs).toBe("Y q");
+  expect(shortcuts.browser).toBeUndefined();
+  expect(actions(step(menu.model, { key: "p" }, w))).toEqual([]);
+  expect(actions(step(menu.model, { key: "." }, w))).toEqual(["sheet-tabs.utility-prs:s"]);
+  expect(actions(step(menu.model, { key: "q" }, { ...w, focused: { ...w.focused, space: "other" } }))).toEqual([]);
+  const changed = { ...w, configFiles: { ...w.configFiles, user: '{"map":{"Y":{"map":{"q":null}}}}' } };
+  const custom = step(normal("main"), { key: "Y" }, changed);
+  expect(state(custom.model, changed).utilityShortcuts?.prs).toBe("Y .");
+  expect(actions(step(custom.model, { key: "q" }, changed))).toEqual([]);
+});
+
+test("a custom utility mapping keeps its original command and targeting", () => {
+  const user = JSON.stringify({ map: { U: { map: { b: ["Personal", "sheet-tabs.utility-tasks"] } } } });
+  const w = { ...world(), configFiles: { defaults: mappings, user } };
+  const menu = step(normal("main"), { key: "U" }, w);
+  w.focused.space = "other";
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual(["sheet-tabs.utility-tasks"]);
+});
+
+test("a hidden stack choice is absent from the menu and the frame targets the visible fallback", () => {
+  const w = world();
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  find(w.layout, "browser").hidden = true;
+  const menu = step(normal("main"), { key: "U" }, w);
+  expect(actions(step(menu.model, { key: "b" }, w))).toEqual([]);
+  expect(actions(step(normal("panel"), { key: "x" }, w))).toEqual(["sheet-tabs.close-utility:prs:s"]);
+});
+
+test("consecutive keys see changes to a reused layout and its active utility", () => {
+  const w = world();
+  const panel = find(w.layout, "panel");
+  const stack = find(w.layout, "panel-body");
+  const enter = () => step(normal("panel"), { key: "enter" }, w).model.field;
+  panel.hidden = false;
+  stack.active = "prs";
+  expect(enter()).toBe("prs");
+  stack.active = "tasks";
+  expect(enter()).toBe("tasks");
+  panel.hidden = true;
+  expect(enter()).not.toBe("tasks");
+});
+
+for (const node of body.children) {
+  const { id } = node;
+  const { mod, props } = contentOf(node);
+  test(`${id}: one shipped view, opted in only at its active stack slot`, () => {
+    expect(find(layout, id)).toMatchObject({ type: "block", content: { props: { selectionField: id, bare: true } } });
+    const roots = ["mods", "addons"].filter((root) => existsSync(join(defaults, root, mod, "mod.json")));
+    expect(roots).toHaveLength(1);
+    const dir = `${roots[0]}/${mod}`;
+    const manifest: unknown = JSON.parse(readFileSync(join(defaults, dir, "mod.json"), "utf8"));
+    assert(isObject(manifest));
+    expect(manifest.place).toBe("none");
+    expect(manifest.focusable).not.toBe(true);
+    expect(transpileModule(`${dir}/main.ts`).trim()).not.toBeEmpty();
+
+    const w = world();
+    const panel = find(w.layout, "panel");
+    find(w.layout, "panel-body").active = id;
+    expect(fieldAt(w.layout, id, [], w.shared)).toBeNull();
+    panel.hidden = false;
+    expect(fieldAt(w.layout, "panel", [], w.shared)).toMatchObject({ kind: "panel", child: id });
+    expect(fieldAt(w.layout, id, [], w.shared)).toMatchObject({ mod, key: fieldKey(mod, props), utility: true });
+    for (const other of ids.filter((x) => x !== id)) {
+      expect(fieldAt(w.layout, other, [], w.shared)).toBeNull();
+    }
+    contentOf(find(w.layout, id)).props.selectionField = "not-this-copy";
+    expect(fieldAt(w.layout, "panel", [], w.shared)).toBeNull();
+  });
+
+  test(`${id}: Enter selects in Normal; only subsequent keys drive the active view`, () => {
+    const w = world();
+    const panel = find(w.layout, "panel");
+    panel.hidden = false;
+    find(w.layout, "panel-body").active = id;
+    const frame = step(normal("main"), { key: "l" }, w);
+    expect(state(frame.model, w)).toMatchObject({ field: "panel", mode: "whistle", onTerminal: false });
+    expect(actions(frame)).toEqual([]);
+    const close = [`sheet-tabs.close-utility:${id}:s`];
+    expect(actions(step(normal("utilities"), { key: "enter" }, { ...w, selectedUtility: id }))).toEqual([
+      `sheet-tabs.keynav-pick:${id}:s`,
+    ]);
+    expect(actions(step(frame.model, { key: "x" }, w))).toEqual(close);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: id }))).toEqual([
+      `sheet-tabs.keynav-close:${id}:s`,
+    ]);
+    expect(actions(step(normal("utilities"), { key: "x" }, { ...w, selectedUtility: "different" }))).toEqual([]);
+    const inside = step(frame.model, { key: "enter" }, w);
+    expect(state(inside.model, w)).toMatchObject({ field: id, mode: "whistle", onTerminal: false });
+    expect(actions(inside)).toEqual([]);
+    // Independent strokes from the same selection: no simulated editor or fake command consumer.
+    for (const [key, command] of Object.entries({
+      h: "left",
+      j: "down",
+      k: "up",
+      l: "right",
+      enter: "pick",
+      i: "type",
+      escape: "cancel",
+    })) {
+      const out = step(inside.model, { key }, w);
+      expect(out.handled).toBe(true);
+      expect(actions(out)).toEqual([`${mod}.keynav-${command}`]);
+    }
+    expect(actions(step(inside.model, { key: "x" }, w))).toEqual(close);
+    expect(state(step(inside.model, { key: "p" }, w).model, w)).toMatchObject({ field: "main", mode: "whistle" });
+    panel.hidden = true;
+    const hidden = step(inside.model, { tick: true }, w);
+    expect(state(hidden.model, w)).toMatchObject({ field: "main", onTerminal: true, mode: "whistle" });
+    expect(actions(hidden)).toEqual([]);
+  });
+}
+
+function split() {
+  const w = world();
+  return {
+    ...w,
+    panes: [
+      { pane: "p", tab: "t", terminal: "one", zoomed: false },
+      { pane: "q", tab: "t", terminal: "two", zoomed: false },
+    ],
+    paneNavigation: { pane: "p", visible: ["p", "q"] },
+    focused: { ...w.focused, terminal: "one" },
+  };
+}
+
+test("explicit key bindings can use the current pane without synchronous geometry, never a replacement", () => {
+  const w = { ...split(), paneNavigation: null };
+  const press = (field: string, key: string, changes = {}) =>
+    step(normal(field), { command: `key-${key}` }, { ...w, ...changes });
+  expect(press("tabs", "j").model.field).toBe("main");
+  expect(press("main", "x").effects).toContainEqual({ run: "pane.close", args: { pane: "p" } });
+  expect(press("main", "n").effects).toContainEqual({ run: "pane.split", args: { pane: "p", direction: "right" } });
+  for (const field of ["main", "tabs"]) {
+    const menu = press(field, "P");
+    const close = (changes = {}) => step(menu.model, { command: "key-x" }, { ...w, ...changes });
+    expect(close().effects).toContainEqual({ run: "pane.close", args: { pane: "p" } });
+    for (const changes of [
+      { panes: [] },
+      { focused: { ...w.focused, tab: "other" } },
+      { paneNavigation: { pane: "p", visible: ["q"] } },
+    ]) {
+      expect(actions(press("main", "x", changes))).toEqual([]);
+      expect(actions(close(changes))).toEqual([]);
+    }
+    expect(actions(close({ focused: { ...w.focused, pane: "q" } }))).toEqual([]);
+  }
+});
+
+test("Resize pins the container, survives ticks without geometry, and consumes the stroke that invalidated it", () => {
+  const w = split();
+  const resizing = step(normal("main"), { key: "r" }, w).model;
+  expect(state(resizing, w).resize).toBe("pane");
+  const tick = step(resizing, { tick: true }, { ...w, paneNavigation: null });
+  expect(actions(step(tick.model, { key: "h" }, w))).toEqual(["pane.resize"]);
+  for (const changed of [
+    { focused: { ...w.focused, pane: "q", terminal: "two" }, paneNavigation: { pane: "q" } },
+    { panes: [{ ...w.panes[0], zoomed: true }] },
+    { paneNavigation: { pane: "q", visible: ["q"] } },
+    { focused: { ...w.focused, tab: "new" } },
+  ]) {
+    for (const input of [{ key: "x" }, { command: "key-x" }, { key: "l" }]) {
+      const out = step(resizing, input, { ...w, ...changed });
+      expect(actions(out)).toEqual([]);
+      expect(out.handled).toBe(true);
+      expect(state(out.model, w).resize).toBeUndefined();
+    }
+  }
+  const sidebar = step(normal("spaces"), { key: "r" }, w).model;
+  expect(state(sidebar, w).resize).toBe("sidebar");
+  expect(actions(step(sidebar, { key: "j" }, w))).toEqual([]);
+  expect(actions(step(sidebar, { key: "l" }, w))).toEqual(["layout.resize"]);
+  find(w.layout, "spaces").hidden = true;
+  expect(actions(step(sidebar, { key: "l" }, w))).toEqual([]);
+});
+
+test("TYPE requires a real destination, never resets a displayed swap or escapes a utility frame", () => {
+  const w = split();
+  const type = (field: string, change = {}) => step(normal(field), { key: "i" }, { ...w, ...change });
+  for (const change of [
+    { focused: null },
+    { panes: [] },
+    { panes: [{ ...w.panes[0], terminal: null, mod: "info" }] },
+    { paneNavigation: { pane: "q" } },
+  ]) {
+    const out = type("main", change);
+    expect(out.model.mode).toBe("whistle");
+    expect(actions(out)).toEqual([]);
+  }
+  const changed = {
+    focused: { ...w.focused, pane: "q", terminal: "two" },
+    paneNavigation: { pane: "q" },
+  };
+  expect(type("tabs", changed).model).toMatchObject({ pane: "q", mode: "type" });
+  expect(step(normal("tabs"), { key: "p" }, { ...w, ...changed }).model.pane).toBe("q");
+  const swapped = { focused: { ...w.focused, shown: "helper" } };
+  expect(type("main", swapped).model.mode).toBe("type");
+  expect(actions(type("main", swapped))).toEqual([]);
+  expect(actions(step(normal("main"), { key: "ctrl-u" }, { ...w, ...swapped }))).toEqual(["terminal.scroll"]);
+  expect(actions(step(normal("main"), { key: "x" }, { ...w, ...swapped }))).toEqual(["pane.close"]);
+  expect(actions(step(normal("main"), { key: "l" }, { ...w, ...swapped }))).toEqual(["pane.go"]);
+  find(w.layout, "panel").hidden = false;
+  for (const field of ["utilities", "panel"]) {
+    expect(type(field).model.mode).toBe("whistle");
+    expect(actions(type(field))).toEqual([]);
+    expect(step(normal(field), { key: "r" }, w).model.resize).toBeNull();
+  }
+});
+
+// Native focus belongs in the private desktop suite. Feed Utility's focus commands here,
+// checking the public mode separately from the terminal gate.
+test("Browser TYPE suspends navigation without arming terminal input; blur restores the body", () => {
+  const w = world();
+  const panel = find(w.layout, "panel");
+  panel.hidden = false;
+  find(w.layout, "panel-body").active = "browser";
+  const inside = step(normal("panel"), { key: "enter" }, w);
+  const typing = step(inside.model, { command: "utility-input:browser" }, w);
+  expect(typing.model.mode).toBe("whistle");
+  expect(state(typing.model, w)).toMatchObject({
+    mode: "type",
+    field: null,
+    utilityInput: "browser",
+    onTerminal: false,
+  });
+  expect(typing.effects).toContainEqual({ setShared: "keynav", value: { v: 3, active: null } });
+  expect(actions(typing)).toEqual([]);
+  for (const key of "hjklipx") {
+    const out = step(typing.model, { key }, w);
+    expect(out.handled).toBe(false);
+    expect(actions(out)).toEqual([]);
+  }
+  for (const command of ["mode:type", "switch-mode", "first", "last", "resize:24"]) {
+    const result = step(typing.model, { command }, w);
+    expect(actions(result)).toEqual([]);
+    expect(state(result.model, w).utilityInput).toBe("browser");
+  }
+  const back = step(typing.model, { command: "utility-blur:browser" }, w);
+  expect(state(back.model, w)).toMatchObject({ mode: "whistle", field: "browser" });
+  expect(actions(step(back.model, { key: "escape" }, w))).toEqual(["nix-browser.keynav-cancel"]);
+  panel.hidden = true;
+  const hidden = step(typing.model, { tick: true }, w);
+  expect(state(hidden.model, w)).toMatchObject({ mode: "whistle", field: "main" });
+  expect(actions(hidden)).toEqual([]);
+});
+
+const desktopDefaults = desktopKeys(null, "linux");
+type BarOverrides = Partial<World & Kept>;
+type PrView = NonNullable<World["prView"]>;
+
+function barLabel(field: string, context: BarOverrides = {}, model: Partial<Model> = {}, prView: PrView | null = null) {
+  const w = {
+    ...split(),
+    desktop: { ...desktopDefaults, cancel: "Esc", entry: "Ctrl+Space" },
+    flash: null,
+    last: null,
+    viewport: null,
+    folder: "nix-whistle-ui",
+    spaces: [
+      { id: "s", tabs: [{ id: "t" }] },
+      { id: "s2", tabs: [{ id: "t2" }] },
+    ],
+    spaceRows: ["s", "s2"],
+    spaceGroups: [{ path: "/project", sessions: ["s", "s2"] }],
+    ...context,
+  };
+  find(w.layout, "panel").hidden = false;
+  find(w.layout, "panel-body").active = "prs";
+  const configured = step(normal(field), { tick: true }, w).model;
+  const whistle = state({ ...configured, field, ...model }, w);
+  const world = {
+    ...w,
+    size: { width: 380, height: 22 },
+    shared: { "nix-whistle.pr-view": prView, keynav: null, "whistle-ui.seen": null },
+  };
+  const { bar } = ui({ whistle, events: null, hints: null, config: null }, world).model;
+  assert(bar);
+  const { label } = bar;
+  expect(label.length).toBeLessThanOrEqual(36);
+  return label;
+}
+
+test("the bar distinguishes panes, lists, utility frames and borrowed input", () => {
+  expect(barLabel("main", {}, { mode: "type" })).toBe("Terminal");
+  expect(barLabel("main")).toBe("i type · h j k l move · : go to");
+  expect(barLabel("agents")).toBe("j/k agents · n new");
+  expect(barLabel("agents", { selectedAgentRow: "group" })).toBe("j/k agents · Enter open · n new");
+  expect(barLabel("agents", { selectedAgentRow: "row", selectedAgent: "t1" })).toBe("j/k agents · Enter open · n new");
+  expect(barLabel("tabs")).toBe("h/l tabs · n new · v select");
+  expect(barLabel("spaces")).toBe("j/k sessions · n new · e edit");
+  expect(barLabel("spaces", { project: "/project" })).toContain("v G x review 2 sessions");
+  expect(barLabel("spaces", { project: "/project", foldedProjects: ["/project"] })).toBe("Tab expand · n new session");
+  expect(barLabel("utilities")).toBe("h/l tools · Enter toggle");
+  expect(barLabel("panel")).toBe("Enter browse · x close · p return");
+  const desktop = { ...desktopDefaults, cancel: "F5", entry: "Ctrl+G" };
+  expect(barLabel("prs", { desktop }, { utilityInput: "prs" })).toContain("F5 or Ctrl+G to navigate");
+});
+
+const prLabel = (page: string, view: Partial<PrView> = {}, context: BarOverrides = {}) =>
+  barLabel("prs", context, {}, { page, lines: 0, ...view });
+
+test("PR hints follow the current page, file browser and selected diff row", () => {
+  expect(prLabel("list")).toBe("j/k PRs · Enter open · v select");
+  expect(prLabel("detail")).toBe("f Changes · r review · i comment");
+  expect(prLabel("detail", { action: "merge" })).toContain("m merge");
+  expect(prLabel("files", { row: "file" })).toBe("j/k files · Enter diff · f browse");
+  expect(prLabel("files", { row: "tabs" })).toContain("h/l tabs · Enter switch");
+  expect(prLabel("files", { row: "back" })).toContain("Enter Overview");
+  expect(prLabel("files", { row: "heading" })).not.toContain("Enter diff");
+  expect(prLabel("browse")).toBe("j/k files · i filter · Enter open");
+  expect(prLabel("browse", { action: "batches" })).toContain("h/l batch");
+  expect(prLabel("diff")).toBe("[ ] files · v select · f browse");
+  expect(prLabel("diff", { hunks: true })).toContain("{ } hunks");
+  expect(prLabel("diff", { row: "thread" })).toContain("Enter thread");
+  expect(prLabel("diff", { row: "back" })).toContain("Enter back");
+  expect(prLabel("diff", { row: "heading" })).not.toContain("select");
+  expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
+  expect(prLabel("confirm-action")).toContain("Esc cancel");
+});
+
+test("Resize, Visual Line and PR hints honor remaps, fallback aliases and unbinds", () => {
+  const bindings = JSON.stringify({
+    movement: { type: ["w"] },
+    actions: { create: ["q"] },
+    resize: { left: [",", "h"], right: [".", "l"] },
+    review: { "next-file": [".", "]"], comment: ["y"] },
+  });
+  const configFiles = { defaults: mappings, bindings, user: '{"map":{".":null,"f":null,"v":null}}' };
+  const keys = { configFiles };
+  expect(barLabel("main", keys)).toContain("w type");
+  const blocked = { defaults: mappings, bindings: "{", nativeStrokes: ["i"] };
+  expect(barLabel("main", { configFiles: blocked })).not.toContain("i type");
+  const flash = { text: "Key unavailable", until: 10, sequence: "null" };
+  expect(barLabel("main", { last: 0, flash })).toBe(flash.text);
+  expect(barLabel("tabs", keys)).toBe("h/l tabs · q new · V select");
+  expect(barLabel("main", keys, { resize: { kind: "pane", id: "p", px: 200 } })).toBe(",/j/k/. dividers · w type");
+  expect(barLabel("spaces", keys, { resize: { kind: "sidebar", id: "sidebar", px: 250 } })).toBe(
+    ",/. sidebar · w type",
+  );
+  const visual: Model["visual"] = { kind: "tab", rows: ["a", "b"], anchor: 0, cursor: 1 };
+  expect(barLabel("tabs", keys, { visual })).toBe("2 tabs · h/l extend · x close");
+  expect(prLabel("diff", {}, keys)).toBe("[ ] files · V select · r review");
+  expect(prLabel("diff", { lines: 2 }, keys)).toBe("2 lines · j/k extend · y comment");
+  expect(prLabel("list", { pulls: 2 })).toContain("m merge");
+  expect(prLabel("list", { pulls: 0 })).toContain("Space restore");
+});

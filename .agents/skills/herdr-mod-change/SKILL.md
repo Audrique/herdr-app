@@ -25,8 +25,8 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    to the declaration. Preserve frame-only guards.
 3. Run [the TypeScript checks](../../../DEVELOPMENT.md#typescript-frontend)
    and exercise the real entry point. For view logic use
-   [mountInstalled](../../../scripts/view-fixture.ts) with a small host and
-   the installed `.js` path. [Settings](../../../scripts/settings.test.ts)
+   [mountInstalled](../../../tests/frontend/fixtures/mount.ts) with a small host and
+   the installed `.js` path. [Settings](../../../tests/frontend/settings/preferences.test.ts)
    shows how to trigger a real handler. Avoid stripping imports or mocking
    modules process-wide. For GPUI behavior use [render tests](../../../src/mods/render_tests.rs)
    or [lifecycle tests](../../../src/mods/lifecycle_tests.rs).

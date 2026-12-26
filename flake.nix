@@ -71,7 +71,7 @@
         in
         rec {
           ui = default.overrideAttrs (prev: {
-            nativeBuildInputs = [ (pkgs.callPackage ./scripts/ui-tools.nix { }) ] ++ prev.nativeBuildInputs;
+            nativeBuildInputs = [ (pkgs.callPackage ./scripts/desktop/ui-tools.nix { }) ] ++ prev.nativeBuildInputs;
           });
           default = pkgs.mkShell {
             packages = with pkgs; checkTools pkgs ++ [

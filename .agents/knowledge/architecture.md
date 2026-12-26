@@ -34,18 +34,18 @@ check the dependency directions below.
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
   input to a visible target. A mod owns its cursor, draft and action. Publish
   the selection before repaint and verify its identity again at delivery.
-  Test a disappearing row in [popup tests](../../scripts/popup.test.ts) and
+  Test a disappearing row in [popup tests](../../tests/frontend/input/popup.test.ts) and
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session.ts) binds list and review
   reads to a checkout. [Navigation](../../defaults/mods/prs/navigation.ts)
   determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/actions.ts)
   must survive refreshes without repeating a write. Use
-  [delivery fixtures](../../scripts/pr-delivery.test.ts) and `just test-ui --prs`.
+  [delivery fixtures](../../tests/frontend/pull-requests/delivery.test.ts) and `just test-ui --prs`.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
   [calendar calculations](../../defaults/shared/automations/calendar.ts)
   feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve
   the run identity when an edit races completion. Test scheduling with
-  [fixtures](../../scripts/automations.test.ts) and `just test-ui --automations --artifacts`.
+  [fixtures](../../tests/frontend/utilities/automations.test.ts) and `just test-ui --automations --artifacts`.
 
 ## Where state survives
 
