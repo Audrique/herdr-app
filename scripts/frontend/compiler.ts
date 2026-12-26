@@ -22,14 +22,15 @@ function project(configPath: string) {
 }
 
 export const frontendProjects = ["tsconfig.views.json", "tsconfig.browser.json"];
-const [views, helpers] = frontendProjects.map(project);
+const [viewProject, helpers] = frontendProjects.map(project);
+export { viewProject };
 // Many fixtures mount the same view with different hosts. Reuse emitted
 // source, never the evaluated module or a host's mutable state.
 const compiled = new Map<string, { source: string; code: string }>();
 
 export function transpileModule(path: string) {
   const fileName = resolve(root, "defaults", path);
-  const { options: compilerOptions, fileNames } = fileName.endsWith(".mts") ? helpers : views;
+  const { options: compilerOptions, fileNames } = fileName.endsWith(".mts") ? helpers : viewProject;
   if (!fileNames.includes(fileName.replaceAll("\\", "/"))) {
     throw new Error(`${path} is missing from its frontend project`);
   }

@@ -31,8 +31,12 @@ handler, needs a root in [the bundle graph](../scripts/frontend/bundle.ts). Test
 
 Copies share module code. Keep per-copy state on the `View`, not at module scope.
 Copies with the same mod and props share `localStorage`; preserve existing data.
-Use each callback's own `cx`. Guard helper launches and writes in `init()` with
-`checking()` because checks run real initialization. See the [view rules](../defaults/AGENTS.md#a-mod).
+A click or key event's `Context` expires when the handler returns. Inside
+`cx.spawn(async (task) => …)`, pass `task` to helpers that notify the view
+after a read. [The capture test](../scripts/frontend/context.test.ts) checks
+async functions for references to an outer event context. Guard helper launches
+and writes in `init()` with `checking()` because checks run real initialization.
+See the [view rules](../defaults/AGENTS.md#a-mod).
 
 At host, JSON and process boundaries check fields before trusting them.
 [Preference defaults](../defaults/shared/json.ts) can recover a cosmetic setting.
