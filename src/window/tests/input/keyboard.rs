@@ -341,7 +341,8 @@ fn find_focus_survives_tab_and_space_switches(cx: &mut gpui::TestAppContext) {
             );
             this.model.select_tab("a");
             this.sync(window, cx);
-            this.dispatch("terminal.search", &json!({}), true, window, cx);
+            this.dispatch("terminal.search", &json!({}), true, window, cx)
+                .unwrap();
         })
     });
     cx.run_until_parked();
@@ -354,7 +355,7 @@ fn find_focus_survives_tab_and_space_switches(cx: &mut gpui::TestAppContext) {
     ] {
         cx.update(|window, cx| {
             view.update(cx, |this, cx| {
-                this.dispatch(action, &args, true, window, cx);
+                this.dispatch(action, &args, true, window, cx).unwrap();
             })
         });
         cx.run_until_parked();

@@ -333,7 +333,7 @@ impl AppWindow {
         review: Option<&Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Result<(), String> {
         let mut doomed = kill_targets(
             vec![address.to_owned()],
             &self.model,
@@ -348,7 +348,7 @@ impl AppWindow {
             let scope = json!([address, include_placed, targets]);
             if confirmed != &scope {
                 if confirmed.is_array() {
-                    return self.fail("Close target changed. Review it again.");
+                    return Err("Close target changed. Review it again.".into());
                 }
                 let record = &self.inventory.live[address];
                 let mut detail = address.to_owned();
@@ -363,7 +363,7 @@ impl AppWindow {
                 if include_placed {
                     detail.push_str("\nIncludes descendants in other panes and tabs.");
                 }
-                return self.confirm(
+                self.confirm(
                 "Close agent?",
                 &detail,
                 "terminal.kill",
@@ -371,6 +371,7 @@ impl AppWindow {
                 window,
                 cx,
             );
+                return Ok(());
             }
         }
         if include_placed {
@@ -379,6 +380,7 @@ impl AppWindow {
         }
         let closed = review.and_then(|_| self.closed_agent(address));
         self.kill(doomed, closed, cx);
+        Ok(())
     }
 
     pub(in crate::window) fn close_terminals(

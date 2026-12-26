@@ -93,7 +93,6 @@ impl AppWindow {
                     .as_nanos()
             ),
             notification_actions: VecDeque::new(),
-            reply: None,
             shared_activity: Default::default(),
             watched: Watched::default(),
             inventory: Default::default(),

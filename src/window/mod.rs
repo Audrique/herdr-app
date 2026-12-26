@@ -29,7 +29,7 @@ use herdr_shell::{ShellRoot, ShellRuntime, Watcher};
 use input::{floats, movable, pane_drag};
 use launch::{FreshLaunch, Launches};
 use project::LaunchSequence;
-use render::{corners, pane_size};
+use render::pane_size;
 use serde_json::{Value, json};
 use session::{history, launch, project, reopen};
 use std::cell::RefCell;
@@ -39,7 +39,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 pub(crate) use views::notifications::follow_notification_clicks;
-use views::slots;
 
 use commands::fill_ids;
 #[cfg(test)]
@@ -59,14 +58,14 @@ use render::overlays::overlay_layout;
 #[cfg(test)]
 use render::overlays::position_popup;
 use render::sheet_fit;
-use render::tree::{apply_look, paint, shadow, sized};
+use render::tree::{paint, shadow};
 #[cfg(test)]
 use session::adoption::{adopt_layout, adopt_layouts, adoptable, adoption_id};
 #[cfg(test)]
 use session::changes::{kill_targets, legacy_terminal_core};
+use session::folders::busy;
 #[cfg(test)]
 use session::folders::{FOLDER_FALLBACK, recheck};
-use session::folders::{busy, folder_info};
 #[cfg(test)]
 use session::terminals::launch_failure;
 use session::terminals::{program_of, running_argv};
@@ -330,8 +329,6 @@ pub struct AppWindow {
     person: settings::Person,
     notification_prefix: String,
     notification_actions: VecDeque<(String, Value)>,
-    /// What the last command made or why it didn't (for callers that wait for it).
-    reply: Option<Value>,
     shared_activity: session::AgentActivity,
     watched: Watched,
     inventory: session::terminals::Inventory,

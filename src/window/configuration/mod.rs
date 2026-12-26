@@ -163,13 +163,17 @@ impl AppWindow {
     }
 
     /// An explicit app.reset preserves a backup of the workspace and key file.
-    pub(in crate::window) fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn reset(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let layout = format!("layouts/{}.json", self.layout_name);
         for name in [layout.as_str(), "keys.json"] {
             match herdr_storage::move_aside(&file(name), "reset") {
                 Ok(backup) => tracing::warn!("app.reset saved {name} in {}", backup.display()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return self.fail(format!("cannot set {name} aside: {error}")),
+                Err(error) => return Err(format!("cannot set {name} aside: {error}")),
             }
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
@@ -185,5 +189,6 @@ impl AppWindow {
             self.close_overlay(&id, window, cx);
         }
         self.reload_config(window, cx);
+        Ok(())
     }
 }

@@ -73,9 +73,9 @@ impl AppWindow {
         args: &Value,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<bool, String> {
         if args["confirmed"] == true {
-            return false;
+            return Ok(false);
         } // Already reviewed, e.g. by the worktree mod.
         let (title, space, tab) = match command {
             "space.close" => ("Close session?", self.model.space(id), None),
@@ -128,11 +128,10 @@ impl AppWindow {
         ));
         let scope = json!([command, id, space.id, detail, affected]);
         if args["confirmed"] == scope {
-            return false;
+            return Ok(false);
         }
         if args["confirmed"].is_array() {
-            self.fail("Close target changed. Review it again.");
-            return true;
+            return Err("Close target changed. Review it again.".into());
         }
         let key = if command == "pane.close" {
             "pane"
@@ -147,7 +146,7 @@ impl AppWindow {
             window,
             cx,
         );
-        true
+        Ok(true)
     }
 
     pub(in crate::window) fn confirm(

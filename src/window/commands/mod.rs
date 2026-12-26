@@ -1,7 +1,7 @@
 mod dialogs;
 mod dispatch;
+mod mod_panes;
 mod requests;
-mod tabs;
 
 use super::*;
 
@@ -59,17 +59,6 @@ impl AppWindow {
             None | Some(Value::Null) => Some(true),
             Some(v) => v.as_bool(),
         }
-    }
-
-    pub(in crate::window) fn answer(&mut self, r: Result<Value, String>) {
-        if let Err(e) = &r {
-            tracing::warn!("{e}");
-        }
-        self.reply = Some(r.unwrap_or_else(|e| json!({ "error": e })));
-    }
-
-    pub(in crate::window) fn fail(&mut self, message: impl Into<String>) {
-        self.answer(Err(message.into()));
     }
 
     /// Runs a command for the person (keys, clicks, menus, mods): a missing
@@ -231,10 +220,12 @@ impl AppWindow {
             Ok(None) => {}
             Err(error) => return json!({"error": error}),
         }
-        self.reply = None;
-        self.dispatch(name, &args, person, window, cx);
+        let result = self.dispatch(name, &args, person, window, cx);
         self.flush_documents(false, window, cx);
-        self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
+        result.unwrap_or_else(|error| {
+            tracing::warn!("{error}");
+            json!({ "error": error })
+        })
     }
 
     pub(in crate::window) fn split_axis(args: &Value) -> Result<Axis, String> {

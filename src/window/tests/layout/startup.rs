@@ -178,13 +178,10 @@ export default class Probe extends View {
             "layout.toggle",
             "layout.resize",
         ] {
-            this.dispatch(name, &json!({"id":"meter","px":150}), false, window, cx);
-            assert!(
-                this.reply.take().unwrap()["error"]
-                    .as_str()
-                    .unwrap()
-                    .contains("layout option")
-            );
+            let error = this
+                .dispatch(name, &json!({"id":"meter","px":150}), false, window, cx)
+                .unwrap_err();
+            assert!(error.contains("layout option"));
         }
         assert!(this.resizable_divider(this.shown_chrome(), 0).is_none());
     });
@@ -222,9 +219,9 @@ export default class Probe extends View {
         this.sync(window, cx);
         assert!(this.shown_chrome().find("meter").unwrap().hidden);
         for name in ["layout.show", "layout.hide", "layout.toggle"] {
-            this.dispatch(name, &json!({"id":"meter"}), false, window, cx);
             assert_eq!(
-                this.reply.take().unwrap()["error"],
+                this.dispatch(name, &json!({"id":"meter"}), false, window, cx)
+                    .unwrap_err(),
                 "\"meter\" needs the mod meter-probe"
             );
         }
