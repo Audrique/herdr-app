@@ -27,7 +27,6 @@ type PublishedKey =
   | "whistle.hints"
   | "whistle.events"
   | "whistle.config"
-  | "whistle.copies"
   | "whistle.subscribers"
   | "keynav"
   | "nix-whistle.folded-projects";
@@ -69,7 +68,6 @@ export interface Input {
   tick?: boolean;
   terminalSelected?: boolean;
   wrote?: string;
-  ran?: string;
   ok?: boolean;
   error?: string | null;
 }
@@ -142,7 +140,6 @@ export type Subscriptions = Record<string, Filter>;
 export interface Inert {
   problem: string;
   fix: string;
-  reason: string;
 }
 export interface KeynavEntry {
   v?: number;
@@ -233,9 +230,6 @@ export interface World {
   keys: ReturnType<typeof keys> | null;
   desktop?: WhistleState["desktop"];
   keysText?: string | null;
-  herdr?: string | null;
-  folder: string;
-  copies: Record<string, string>;
   platform: string | null;
   configFiles: {
     defaults?: string | null;
@@ -288,7 +282,8 @@ export interface Kept {
   flash: Flash | null;
   box?: string | null;
 }
-export interface UiWorld extends Kept, Pick<World, "folder" | "layout" | "focused" | "panes" | "now" | "props"> {
+export interface UiWorld extends Kept, Pick<World, "layout" | "focused" | "panes" | "now" | "props"> {
+  folder: string;
   shared: {
     keynav: KeynavEntry | null;
     "whistle-ui.seen": number | null;

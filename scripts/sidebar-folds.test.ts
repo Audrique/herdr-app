@@ -7,7 +7,7 @@ import layout from "../defaults/layouts/main.json";
 const defaults = await Bun.file(new URL("../defaults/addons/nix-whistle/mappings.json", import.meta.url)).text();
 const agents = frontend("mods/sheet-side/agents.ts");
 const projects = frontend("shared/projects.ts");
-const keynav = frontend("addons/nix-whistle/keynav.ts").replace(/^export \{[^;]+;/m, "");
+const keynav = frontend("addons/nix-whistle/keynav.ts");
 
 // Exercise the shipped key resolver and field dispatch, not just the commands in isolation.
 function press(field: string, key: string, world: Record<string, unknown>) {
@@ -17,8 +17,6 @@ function press(field: string, key: string, world: Record<string, unknown>) {
     {
       layout,
       now: 1,
-      folder: "nix-whistle",
-      herdr: "0.1.20",
       sticky: true,
       configFiles: { defaults },
       ...world,

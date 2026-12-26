@@ -8,23 +8,15 @@ import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "./visual-lines.js
 import { visualBlocks } from "./capabilities.js";
 import { groupAt } from "./config.js";
 import { guideKeys, navigationKeys, welcomeKeys } from "./guide.js";
-import { inert, runningCopy } from "./inert.js";
-import { driverName } from "./version.js";
 import { hints, config as configFacts } from "./facts.js";
 import { raised, changes, pushes } from "./events.js";
 import { headerFor } from "./targets.js";
 
-// The private shared key the subscriptions are kept in, so a new copy reads them back.
 export const SUBSCRIBERS = "whistle.subscribers";
 
-// The subscriptions now: whistle.subscribers as whichever copy last wrote it, the one source of
-// truth (a copy keeps no list of its own, which would go stale while another copy runs).
 export const subscribersOf = (world: World) => world.subscribers ?? {};
 
-// Inert, one Herdr notification says why, when whistle stands aside and again only when the
-// reason changes, never per step. A copy doesn't post it when the whistle state already says
-// that reason (world.state.inert): an earlier copy posted it (Herdr makes a new copy whenever
-// the layout changes), or a twin block's copy did.
+// Duplicate anchors should only report a conflict once, including across redraws.
 export function told(out: Step, world: World, why: Inert): Step {
   if (out.model.told === why.problem) {
     return out;
@@ -46,17 +38,10 @@ export function told(out: Step, world: World, why: Inert): Step {
 // The shared key the whistle state goes in (docs/contracts/state.md).
 export const STATE = "whistle";
 
-// The whistle state (ADR 0006): { v: 1, mode, enabled, sequence: null | { keys, group },
-// pane, onTerminal, field, utilityInput?, inert }. A utility editor publishes TYPE
-// without changing the terminal mode. While WHISTLE is switched off mode is also "type"; group is the
-// name of the group the sequence has reached; onTerminal says the terminal is the selected field
-// in WHISTLE (ADR 0015: keynav's active can't say it); field is the selected field's block id in
-// WHISTLE, else null; inert is why whistle stands aside ({ problem, fix }), else null.
-export function state(model: Model, world: World): WhistleState {
+export function state(model: Model, world: World, why: Inert | null = null): WhistleState {
   const enabled = model.config?.enabled !== false;
   const keys = model.sequence ?? null;
   const group = keys?.length ? groupAt(model.config?.map, keys) : null;
-  const why = inert(world);
   const input = world.sticky && enabled && !why && model.utilityInput;
   const mode = !input && !why && enabled && model.mode === "whistle" ? "whistle" : "type";
   const f = mode === "whistle" ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
@@ -71,7 +56,7 @@ export function state(model: Model, world: World): WhistleState {
     pane: model.pane ?? null,
     onTerminal: f?.kind === TERMINAL,
     field: f?.block ?? null,
-    inert: why ? { problem: why.problem, fix: why.fix } : null,
+    inert: why,
   };
   if (world.sticky) {
     snapshot.sticky = true;
@@ -159,15 +144,7 @@ export function publish(out: Step, world: World, after: number, was: WhistleStat
   return { ...written, effects: [...written.effects, ...pushes(model, after, subscribersOf(world), world)] };
 }
 
-// An inert copy's step, only from the copy that would run (inert.js runningCopy): while another
-// copy runs, that copy's state and feed stand. With none running: whistle-inert once per reason,
-// the feed if it changed, and the whistle state, saying why it is inert, when it changed. It
-// pushes nothing. As for the notification (told), whistle-inert isn't raised again when the
-// whistle state already says that reason: an earlier copy, or a twin block's, raised it.
 export function inertPublished(out: Step, world: World, why: Inert): Step {
-  if (runningCopy(world) !== driverName(world)) {
-    return out;
-  }
   const said = out.model.inertRaised === why.problem || world.state?.inert?.problem === why.problem;
   const model = said
     ? { ...out.model, inertRaised: why.problem }
@@ -176,7 +153,7 @@ export function inertPublished(out: Step, world: World, why: Inert): Step {
         { kind: "whistle-inert", problem: why.problem, fix: why.fix, text: why.problem },
       );
   const fed = writePublic({ ...out, model }, [feed(model)]);
-  return published(fed, state(fed.model, world));
+  return published(fed, state(fed.model, world, why));
 }
 
 // The whistle state value written, if it isn't what was last.

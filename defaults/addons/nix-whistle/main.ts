@@ -5,6 +5,16 @@ import type { LayoutNode } from "../../frontend.js";
 import type { Effect, Input, Model, Commands, World, Keynav } from "../../types/whistle.js";
 import { View } from "gpui-kit";
 import {
+  commands,
+  checking,
+  keys as hostKeys,
+  notify,
+  openOverlay,
+  spaces,
+  whistleInputMode,
+  whistleKeybindings,
+  whistlePaneNavigation,
+  window,
   layout,
   focused,
   panes,
@@ -17,18 +27,16 @@ import {
   appHome,
   exec,
 } from "herdr";
-import { blockOptions, call, herdr } from "./whistle-host.js";
+import { blockOptions } from "./whistle-host.js";
 import { start, step, STATE, SUBSCRIBERS } from "./step.js";
 import { DEFAULTS, KEYS, USER } from "./config.js";
-import { KEYBINDINGS, nativeStrokes } from "./bindings.js";
+import { nativeStrokes } from "./bindings.js";
 import { desktopKeys } from "./guide.js";
 import { keyName, hcKey } from "./keynames.js";
 import { renderAnchor } from "./anchor.js";
-import { HOME } from "./version.js";
-import { folderOf, COPIES } from "./inert.js";
 import { modBlocks, entryKey, requestKey } from "./fields.js";
 
-const FOLDER = folderOf(HOME);
+const HOME = "mods/nix-whistle/";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // How often the shell ticks (ms): configuration, field requests and passive state updates.
@@ -44,7 +52,6 @@ export default class Whistle extends View {
   declare model: Model;
   declare configFiles: World["configFiles"];
   declare commands: Commands;
-  declare failed: Array<Input>;
   declare keysText?: string | null;
   declare desktop: World["desktop"];
   declare sticky: boolean;
@@ -53,9 +60,8 @@ export default class Whistle extends View {
     this.handle = cx.focus_handle();
     this.model = start();
     this.configFiles = {};
-    this.commands = call(() => herdr.commands()); // Herdr's commands, to check mappings against
-    this.failed = []; // commands that failed when run, fed back after the effects
-    if (herdr.checking?.()) {
+    this.commands = commands();
+    if (checking()) {
       return;
     }
     cx.spawn(async (cx) => {
@@ -88,24 +94,18 @@ export default class Whistle extends View {
       readTextFile(home(USER)),
       readTextFile(home(KEYS)),
     ]);
-    // Older hosts only have the JSON reader. A present but broken TOML
-    // file must keep the previous bindings, even when JSON also exists.
-    const source = herdr.whistleKeybindings?.();
-    const bindings =
-      source === undefined ? await readTextFile(home(KEYBINDINGS)) : source === null ? null : source.text;
-    const keys = call(() => herdr.keys());
-    const platform = call(() => herdr.window()?.platform ?? null);
+    const source = whistleKeybindings();
+    const keys = hostKeys();
+    const platform = window()?.platform ?? null;
     this.keysText = rawKeys;
-    if (keys) {
-      this.desktop = desktopKeys(keys, platform);
-    }
+    this.desktop = desktopKeys(keys, platform);
     this.configFiles = {
       defaults,
       user,
-      bindings,
+      bindings: source?.text ?? null,
       bindingsSource: source?.file,
       bindingsProblem: source?.problem,
-      nativeStrokes: source && keys ? nativeStrokes(keys, platform) : undefined,
+      nativeStrokes: source ? nativeStrokes(keys, platform) : undefined,
     };
   }
 
@@ -127,7 +127,7 @@ export default class Whistle extends View {
   // Herdr as the core sees it.
   world(input: Input): World {
     const tree = layout();
-    const inputMode = herdr.whistleInputMode?.() ?? null;
+    const inputMode = whistleInputMode();
     const snapshot: World = {
       shared: this.keynavShared(tree),
       now: Date.now(),
@@ -138,12 +138,9 @@ export default class Whistle extends View {
       // Reuse the labels until the next poll. Only command passthrough
       // needs the complete list of effective bindings.
       desktop: this.desktop,
-      keys: input.command ? call(() => herdr.keys()) : null,
+      keys: input.command ? hostKeys() : null,
       keysText: this.keysText,
-      herdr: call(() => herdr.updates().app.version),
-      folder: FOLDER,
-      copies: shared(COPIES) ?? {},
-      platform: call(() => herdr.window()?.platform ?? null),
+      platform: window()?.platform ?? null,
       configFiles: this.configFiles,
       commands: this.commands,
       modMappings: shared("whistle.mappings") ?? {},
@@ -156,8 +153,8 @@ export default class Whistle extends View {
     if (inputMode === "whistle") {
       return {
         ...snapshot,
-        paneNavigation: herdr.whistlePaneNavigation(),
-        spaces: herdr.spaces(),
+        paneNavigation: whistlePaneNavigation(),
+        spaces: spaces(),
         spaceRows: shared("nix-whistle.spaces"),
         prView: shared("nix-whistle.pr-view"),
         agentRows: shared("nix-whistle.agent-rows"),
@@ -195,13 +192,10 @@ export default class Whistle extends View {
     }
     this.model = out.model;
     if (world.sticky && this.model.mode !== world.inputMode) {
-      herdr.whistleInputMode(this.model.mode === "whistle");
+      whistleInputMode(this.model.mode === "whistle");
     }
     for (const e of out.effects) {
       this.carry(e);
-    }
-    for (const f of this.failed.splice(0)) {
-      this.feed(f);
     }
     return out;
   }
@@ -209,14 +203,7 @@ export default class Whistle extends View {
   // One effect (step.js lists the closed set).
   carry(e: Effect) {
     if ("run" in e) {
-      // Herdr's run() returns null on a command it refuses and shows its own error toast (issue
-      // #35); it doesn't throw. The catch only guards a later Herdr that throws: then the core
-      // raises command-failed for { ran, ok: false }.
-      try {
-        run(e.run, e.args ?? {});
-      } catch (error) {
-        this.failed.push({ ran: e.run, ok: false, error: message(error) });
-      }
+      run(e.run, e.args ?? {});
     } else if ("focusAnchor" in e) {
       if (!this.sticky) {
         this.handle.focus();
@@ -224,7 +211,7 @@ export default class Whistle extends View {
     } else if ("setShared" in e) {
       setShared(e.setShared, e.value);
     } else if ("overlay" in e) {
-      herdr.openOverlay(e.overlay);
+      openOverlay(e.overlay);
     } else if ("write" in e && e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok: boolean, error: string | null) =>
@@ -238,7 +225,7 @@ export default class Whistle extends View {
     } else if ("typeKey" in e) {
       exec("hc", ["keys", e.terminal, hcKey(e.typeKey)]).catch(() => {});
     } else if ("notify" in e) {
-      call(() => herdr.notify?.(e.notify));
+      notify(e.notify);
     }
   }
 

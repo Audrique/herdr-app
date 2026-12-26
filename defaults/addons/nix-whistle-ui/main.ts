@@ -2,8 +2,20 @@
 import type { Context, AsyncContext, Size } from "gpui-kit";
 import type { UiEffect, Kept, UiWorld } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
-import { layout, focused, panes, run, theme, shared, setShared, nextCommand, openOverlay, closeOverlay } from "herdr";
-import { blockOptions, call, herdr } from "./whistle-host.js";
+import {
+  checking,
+  layout,
+  focused,
+  panes,
+  run,
+  theme,
+  shared,
+  setShared,
+  nextCommand,
+  openOverlay,
+  closeOverlay,
+} from "herdr";
+import { blockOptions } from "./whistle-host.js";
 import { ui, command, SEEN, canResumeTyping } from "./ui.js";
 import { hintsOf, configOf } from "./whistle-protocol.js";
 import { renderBar } from "./bar.js";
@@ -43,7 +55,7 @@ export default class WhistleUi extends View {
     this.kept = { last: null, flash: null, box: undefined };
     this.size = null; // the bar's drawn size, once measured
     this.drawnAt = null; // the size the last draw used, as JSON
-    if (herdr.checking?.()) {
+    if (checking()) {
       return;
     }
     cx.spawn(async (cx) => {
@@ -102,7 +114,7 @@ export default class WhistleUi extends View {
   closeOverlay(name: string) {
     const id = shared(overlayKey(name)) ?? null;
     if (id) {
-      call(() => closeOverlay(id));
+      closeOverlay(id);
       setShared(overlayKey(name), null);
     }
   }
@@ -110,12 +122,12 @@ export default class WhistleUi extends View {
   // One effect (ui.js lists the set).
   carry(e: UiEffect) {
     if ("run" in e) {
-      call(() => run(e.run.replace(/^whistle\./, "nix-whistle."), {}));
+      run(e.run.replace(/^whistle\./, "nix-whistle."), {});
     } else if ("seen" in e) {
       setShared(SEEN, e.seen);
     } else if ("openOverlay" in e) {
       this.closeOverlay(e.openOverlay);
-      const id = call(() => openOverlay(e.spec));
+      const id = openOverlay(e.spec);
       if (id) {
         setShared(overlayKey(e.openOverlay), id);
       }
@@ -146,7 +158,7 @@ export default class WhistleUi extends View {
       );
     }
     // Measured while drawing, where it is sure to be legal: the window's size, for the hints.
-    this.viewport = call(() => globalThis.window?.viewport_size?.()) ?? this.viewport;
+    this.viewport = globalThis.window?.viewport_size?.() ?? this.viewport;
     const published = this.published();
     const out = ui(published, this.world());
     const { last, flash, box } = out.model;
@@ -171,7 +183,7 @@ export default class WhistleUi extends View {
         this.size = { width: size.width, height: size.height };
       },
       !!this.size && this.size.width < 420,
-      () => call(() => run("nix-whistle.shortcuts", {})),
+      () => run("nix-whistle.shortcuts", {}),
       canResumeTyping(published)
         ? () => {
             if (canResumeTyping(this.published())) {

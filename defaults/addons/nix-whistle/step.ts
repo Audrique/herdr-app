@@ -10,7 +10,6 @@ import type {
   Notice,
   Filter,
   Subscriptions,
-  Inert,
   Field,
   Target,
   Model,
@@ -61,9 +60,7 @@ import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
 import { actionFor } from "./bindings.js";
 import { guide, guideKeys } from "./guide.js";
-import { leftOut } from "./block.js";
-import { inert, announce, runningCopy, COPIES } from "./inert.js";
-import { VERSION, driverName } from "./version.js";
+import { anchor, WHISTLE } from "./block.js";
 import { offered } from "./facts.js";
 import { raised, filterOf, sequenceStarted, sequenceEnded, ENDED_BY } from "./events.js";
 import {
@@ -352,7 +349,7 @@ function whistleMapping(model: Model, world: World, v: string, block?: string): 
     return { ...command(model, world, v), handled: true };
   }
   if (!block) {
-    return unknown(model, world, v);
+    return unknown(model, v);
   }
   if (v === "field") {
     const m = select(model, world, block);
@@ -420,14 +417,13 @@ const setEnabled = (model: Model, world: World, enabled: boolean): Step =>
   });
 
 // A command that failed, as the command-failed event it raises (c: as Herdr hands it over).
-const failed = (model: Model, world: World, c: string, error: string): Step => ({
-  model: raised(model, { kind: "command-failed", command: `${driverName(world)}.${c}`, error, text: error }),
+const failed = (model: Model, c: string, error: string): Step => ({
+  model: raised(model, { kind: "command-failed", command: `${WHISTLE}.${c}`, error, text: error }),
   effects: [],
 });
 
 // A command whistle doesn't know (commands.js parseCommand), its argument included: it fails.
-const unknown = (model: Model, world: World, c: string) =>
-  failed(model, world, c, `unknown whistle command ${driverName(world)}.${c}`);
+const unknown = (model: Model, c: string) => failed(model, c, `unknown whistle command ${WHISTLE}.${c}`);
 
 // whistle.keep-mapping:{ mod, keys } as a write of whistle.json (docs/contracts/commands.md):
 // the mod's mapping at those keys, as the mod wrote it. A mod that maps nothing there fails.
@@ -440,7 +436,7 @@ function keepMod(
   const keys = written.map((key) => canonicalKey(key, world.platform ?? null)).filter((key) => key !== null);
   const value = keys.length === written.length ? offered(world, mod, keys) : undefined;
   if (value === undefined) {
-    return failed(model, world, c, `${mod} maps nothing at ${written.join(" ")}`);
+    return failed(model, c, `${mod} maps nothing at ${written.join(" ")}`);
   }
   return userWrite(model, world, (draft) => keepMapping(draft, keys, value));
 }
@@ -553,7 +549,7 @@ function command(model: Model, world: World, c: string): Step {
     case "unsubscribe":
       return unsubscribe(model, world, p.arg);
     default:
-      return unknown(model, world, c);
+      return unknown(model, c);
   }
 }
 
@@ -1208,31 +1204,20 @@ function standAside(model: Model, input: Input, world: World): Step {
 // The key bound to <folder>.<command> typed through into the focused terminal, as if whistle
 // weren't there: Herdr hands a copy the lines named after its folder (whistle-2.switch-mode).
 function typeThrough(model: Model, world: World, command: string): Step {
-  const k = boundKey(world, `${driverName(world)}.${command}`),
+  const k = boundKey(world, `${WHISTLE}.${command}`),
     t = world.focused?.terminal;
   return { model, effects: k && t ? [{ typeKey: k, terminal: t }] : [] };
 }
 
-// On each tick, whatever the mode: this copy announces itself in whistle.copies.
-function copiesTick(out: Step, world: World): Step {
-  const copies = announce(world, VERSION);
-  return copies ? { ...out, effects: [...out.effects, { setShared: COPIES, value: copies }] } : out;
-}
-
 export function step(model: Model, input: Input, source: World): Step {
   const world = { ...source, layout: forInput(source.layout) };
-  // A copy that is left out (an extra whistle block's, or in a layout with no whistle block,
-  // block.js leftOut): Herdr hands it every command the running copy gets, so
-  // it acts on none of them.
-  if (leftOut(world.layout, driverName(world), world.props)) {
+  const role = anchor(world.layout, world.props);
+  if (role === "inactive") {
     return { model, effects: [], handled: false };
   }
-  const why = inert(world);
-  if (why) {
-    return inertPublished(told(stepped(model, input, world, why), world, why), world, why);
+  if (role !== "active") {
+    return inertPublished(told(stepped(model, input, world, true), world, role), world, role);
   }
-  // A copy that stood aside runs now. Another copy may have published since: what this copy
-  // published last is no guide, so it compares with world.state and writes each public key anew.
   const m = model.told
     ? raised(
         { ...model, told: null, inertRaised: null, published: null, publicSent: {} },
@@ -1242,10 +1227,10 @@ export function step(model: Model, input: Input, source: World): Step {
   // The state to compare with: the one published before, else (none yet) the one before this
   // step, so a fresh copy's first step that switches the mode still raises mode-switched.
   const before = statePublished(m, world) ?? state(configured(m, world), world);
-  return publish(stepped(m, input, world, why), world, model.eventSeq ?? 0, before);
+  return publish(stepped(m, input, world, false), world, model.eventSeq ?? 0, before);
 }
 
-function stepped(model: Model, input: Input, world: World, why: Inert | null): Step {
+function stepped(model: Model, input: Input, world: World, inactive: boolean): Step {
   // A write's outcome counts whether or not whistle is inert now.
   if ("wrote" in input) {
     if (input.wrote !== USER || input.ok) {
@@ -1257,28 +1242,10 @@ function stepped(model: Model, input: Input, world: World, why: Inert | null): S
       effects: [],
     };
   }
-  // A command that failed when pressed only raises command-failed.
-  if ("ran" in input) {
-    const error = input.error ?? "unknown error";
-    return {
-      model: raised(model, {
-        kind: "command-failed",
-        command: input.ran,
-        error,
-        text: `${input.ran} failed: ${error}`,
-      }),
-      effects: [],
-    };
+  if (inactive && input.command && parseCommand(input.command)?.when === KEPT_INERT) {
+    return command(model, world, input.command);
   }
-  // Inert, the copy that would run keeps the commands KEPT_INERT (the subscriptions, events.md
-  // rule 6); a copy standing aside for another copy leaves them to it.
-  if (why && input.command && parseCommand(input.command)?.when === KEPT_INERT) {
-    return runningCopy(world) === driverName(world)
-      ? command(model, world, input.command)
-      : { model, effects: [], handled: false };
-  }
-  const out = why ? standAside(model, input, world) : active(model, input, world);
-  return input.tick ? copiesTick(out, world) : out;
+  return inactive ? standAside(model, input, world) : active(model, input, world);
 }
 
 // A step while whistle runs, then keynav told which field is selected.
@@ -1354,7 +1321,7 @@ function running(model: Model, input: Input, world: World): Step {
   const named = typeof c === "string" && !c.startsWith("key-") && !target;
   // A command whistle doesn't know fails, whether whistle is on or off.
   if (named && !parseCommand(c)) {
-    return unknown(model, world, c);
+    return unknown(model, c);
   }
   // Commands that work switched off too (commands.js `when`).
   if (named && parseCommand(c)?.when) {

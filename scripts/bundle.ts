@@ -1,10 +1,10 @@
 import { posix, resolve } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 const parser = new Bun.Transpiler({ loader: "js" });
 const sources = new Bun.Glob("{addons,frame,mods,shared}/**/*.{js,mjs,ts,mts}");
 const defaults = resolve(import.meta.dir, "../defaults");
-const hostModules = new Set(["herdr", "gpui-kit", "gpui-base", "gpui-shell", "gpui-fps", "fs/promises"]);
+const hostModules = new Set(["herdr", "gpui-kit", "gpui-base", "gpui-shell", "gpui-fps"]);
 const sharedModules = new Set([
   "addons/nix-whistle/keynames.js",
   "addons/nix-whistle/keynav.js",
@@ -112,31 +112,7 @@ export function installedModules(modules: ReadonlyMap<string, string>) {
   return installed;
 }
 
-// These two helpers are public, single-file copies. Link each independently
-// so a personal mod needs only the host, even as the managed add-ons share code.
-export async function standaloneHelpers() {
-  const { outputs } = await Bun.build({
-    root: defaults,
-    entrypoints: ["keynav", "whistle"].map((name) => resolve(defaults, `addons/nix-whistle/${name}.ts`)),
-    external: ["herdr"],
-    target: "browser",
-    format: "esm",
-  });
-  const copies = new Map<string, string>();
-  for (const file of outputs) {
-    const code = await file.text();
-    if (parser.scanImports(code).some(({ path }) => path !== "herdr")) {
-      throw new Error(`${file.path} is no longer a standalone helper`);
-    }
-    copies.set(file.path.replaceAll("\\", "/"), code);
-  }
-  return copies;
-}
-
-export async function bundle(outDir: string) {
-  for (const [file, code] of await standaloneHelpers()) {
-    writeFileSync(resolve(outDir, file), code);
-  }
+export function bundle(outDir: string) {
   const modules = new Map<string, string>();
   for (const path of frontendSources()) {
     const file = emitted(path);

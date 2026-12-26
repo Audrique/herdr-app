@@ -15,5 +15,5 @@ for (const project of projects) {
 if (!args.includes("--noEmit")) {
   const index = args.indexOf("--outDir");
   const outDir = index < 0 ? "target/frontend" : args[index + 1];
-  writeFileSync(resolve(outDir, "bundle.json"), JSON.stringify(await bundle(outDir), null, 2));
+  writeFileSync(resolve(outDir, "bundle.json"), JSON.stringify(bundle(outDir), null, 2));
 }

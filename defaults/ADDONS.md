@@ -25,12 +25,11 @@ resolves focus, and [profile.ts](addons/nix-whistle/profile.ts) rebuilds the
 active bindings. [publication.ts](addons/nix-whistle/publication.ts) compares
 the last published state and emits changes for views and the native outline.
 
-The driver, UI and copyable helpers share
-[one wire protocol](addons/nix-whistle/whistle-protocol.ts). Change field
-identity, version checks or event cursors there. The build bundles the
-protocol into each standalone helper so existing users can still copy
-a single file. Run `bun test scripts/whistle-protocol.test.ts scripts/frontend.test.ts`
-to check both the protocol and the exports of the installed helpers.
+The driver, sidebar and UI share [one wire protocol](addons/nix-whistle/whistle-protocol.ts).
+Change field identity, version checks or event cursors there. The build
+follows imports to install the helpers each mod needs. Run
+`bun test scripts/whistle-protocol.test.ts scripts/frontend.test.ts`
+to check the protocol and the installed module graph.
 
 ## Managed interaction targets
 

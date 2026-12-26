@@ -34,8 +34,6 @@ function world(platform = "linux") {
     sticky: true,
     inputMode: "whistle",
     now: 1,
-    folder: "nix-whistle",
-    herdr: "0.1.20",
     configFiles: { defaults: mappings, user: null },
     shared: { [entryKey("utilities")]: { v: 3 } },
     focused: { space: "s", tab: "t", pane: "p" },

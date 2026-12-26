@@ -1,4 +1,4 @@
-// Pure wire values shared by the driver, the UI and both copyable helpers.
+// Shared wire values for the managed driver, sidebar and UI.
 import type { Published, EventFilter, WhistleEvent } from "../../types/whistle.js";
 
 export const V = 3;

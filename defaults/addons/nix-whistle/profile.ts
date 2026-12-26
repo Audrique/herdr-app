@@ -11,8 +11,7 @@ import { compose, keysProblems, readFile, isGroup, SAFETY, DEFAULTS, USER, LAYOU
 import { defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
 import type { ClientKeys } from "./bindings.js";
 import { utilityShortcuts } from "./guide.js";
-import { blockProps, settings as blockSettings } from "./block.js";
-import { driverName } from "./version.js";
+import { WHISTLE, blockProps, settings as blockSettings } from "./block.js";
 import { raised } from "./events.js";
 import { targetKind } from "./targets.js";
 
@@ -21,7 +20,7 @@ function modsShown(world: World) {
   const out: Array<string> = [];
   eachNode(world.layout, (n) => {
     const m = n.content?.mod;
-    if (m && m !== driverName(world) && !out.includes(m)) {
+    if (m && m !== WHISTLE && !out.includes(m)) {
       out.push(m);
     }
   });
@@ -143,8 +142,7 @@ const why = (read: ReturnType<typeof readFile>) => (read.missing ? "is missing" 
 
 export function configured(model: Model, world: World): Configured {
   const texts = world.configFiles ?? {};
-  const folder = driverName(world);
-  const block = blockProps(world.layout, folder);
+  const block = blockProps(world.layout);
   const props = block.props;
   const offered = world.modMappings ?? {};
   const offers = modsShown(world)
@@ -263,7 +261,7 @@ export function configured(model: Model, world: World): Configured {
       ...block.problems.map((detail) => ({ source: LAYOUT, detail })),
       ...chosen.problems.map((detail) => ({ source: USER, detail })),
       ...composed.problems,
-      ...keysProblems(world.keysText, folder),
+      ...keysProblems(world.keysText, WHISTLE),
     ],
     conflicts: composed.conflicts,
     overrides: composed.overrides,

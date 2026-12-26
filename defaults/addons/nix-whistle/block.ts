@@ -1,23 +1,11 @@
-// The layout's whistle block (docs/contracts/layout-block.md), a public contract: the props a
-// layout gives whistle's blocks, read and checked. Pure: it reads only the layout it is given.
-//
-// Every whistle block is the anchor (ADR 0005): the block whistle runs in, which holds
-// the layout's config layer. The first in layout order runs; the others are extra, listed and left
-// out. Blocks with the same props can't be told apart (a copy knows its block only by its props),
-// so whistle is inert (inert.js). With no whistle block in the layout, nothing runs.
-//
-// Stable props: `mappings` and `keys` (the layout's config layer, checked by config.js), `mods`
-// (switching mods' mappings off, checked by config.js), `enabled` and `nav`. A bad or unknown
-// prop is skipped and listed as a config problem; the rest still count.
-//
-// whistle.json's `enabled` goes over the layout's (settings()).
-
+// Every block receives the same commands. Only the first anchor can act.
+// Equal props make two anchors indistinguishable, so neither should run.
 import type { JsonObject } from "../../shared/json.js";
 import type { LayoutNode } from "../../frontend.js";
 import type { Nav, UserConfig } from "../../types/whistle.js";
 import { fieldKey, eachNode } from "./fields.js";
 import { isObject } from "./json.js";
-import { FOLDER } from "./version.js";
+export const WHISTLE = "nix-whistle";
 
 interface BlockProps extends JsonObject {
   nav?: Nav;
@@ -43,11 +31,11 @@ function ids(layout: LayoutNode) {
 }
 
 // This copy's blocks in the layout: [{ id, props }], in layout order.
-export function blocks(layout: LayoutNode, folder = FOLDER) {
+function blocks(layout: LayoutNode) {
   const out: Array<Block> = [];
   eachNode(layout, (n) => {
     const c = n.content;
-    if (c?.mod === folder) {
+    if (c?.mod === WHISTLE) {
       out.push({ id: n.id, props: isObject(c.props) ? c.props : {} });
     }
   });
@@ -86,15 +74,11 @@ function readNav(nav: unknown, known: Set<string>, problem: (problem: string) =>
   return out;
 }
 
-// The whistle blocks' roles, which copies tell apart only by their props: { runs: the block
-// that runs whistle, the first in layout order | undefined (none, or twins), extra: the blocks
-// left out, twins: the ids of the first group of blocks that share their props | null }. With
-// twins nothing runs: no copy can tell whether it is the first.
-export function roles(layout: LayoutNode, folder = FOLDER) {
-  const all = blocks(layout, folder);
+function roles(layout: LayoutNode) {
+  const all = blocks(layout);
   const byKey = new Map<string, Array<Block>>();
   for (const b of all) {
-    const k = fieldKey(folder, b.props);
+    const k = fieldKey(WHISTLE, b.props);
     byKey.set(k, [...(byKey.get(k) ?? []), b]);
   }
   const group = [...byKey.values()].find((g) => g.length > 1);
@@ -104,27 +88,18 @@ export function roles(layout: LayoutNode, folder = FOLDER) {
   return { runs: all[0], extra: all.slice(1), twins: null };
 }
 
-// Whether this copy is left out, acting on nothing: the layout (when known) has no whistle
-// block, or this copy's props aren't those of the block that runs (an extra block's copy).
-// Unknown props or layout: it isn't.
-export function leftOut(layout: LayoutNode, folder: string, props: JsonObject | undefined) {
-  if (!layout) {
-    return false;
+export function anchor(layout: LayoutNode, props: JsonObject | undefined) {
+  const { runs, twins } = roles(layout);
+  if (twins) {
+    return {
+      problem: `Whistle blocks ${names(twins)} have the same props, so whistle can't tell which one runs`,
+      fix: "Keep one.",
+    };
   }
-  const all = blocks(layout, folder);
-  if (!all.length) {
-    return true;
-  }
-  const { runs } = roles(layout, folder);
-  if (!runs || props === undefined) {
-    return false;
-  }
-  return fieldKey(folder, runs.props) !== fieldKey(folder, isObject(props) ? props : {});
+  return runs && (!props || fieldKey(WHISTLE, runs.props) === fieldKey(WHISTLE, props)) ? "active" : "inactive";
 }
 
-// The props of the block that runs, checked: { props, problems: [detail] }. Extra blocks are
-// listed; their props count for nothing.
-export function blockProps(layout: LayoutNode, folder = FOLDER) {
+export function blockProps(layout: LayoutNode) {
   const problems: Array<string> = [];
   const problem = (d: string) => {
     if (!problems.includes(d)) {
@@ -133,7 +108,7 @@ export function blockProps(layout: LayoutNode, folder = FOLDER) {
   };
   const known = ids(layout);
   const props: BlockProps = {};
-  const { runs, extra } = roles(layout, folder);
+  const { runs, extra } = roles(layout);
   for (const [k, v] of Object.entries(runs?.props ?? {})) {
     if (!KNOWN.has(k)) {
       problem(`${k}: not a whistle block prop`);
@@ -160,19 +135,6 @@ export function blockProps(layout: LayoutNode, folder = FOLDER) {
 
 const names = (all: Array<string>) =>
   all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
-
-// Why whistle can't run in this layout, as inert.js gives it ({ problem, fix }), or null:
-// whistle blocks with the same props.
-export function twinsProblem(layout: LayoutNode, folder = FOLDER) {
-  const { twins } = layout ? roles(layout, folder) : { twins: null };
-  if (!twins) {
-    return null;
-  }
-  return {
-    problem: `Whistle blocks ${names(twins)} have the same props, so whistle can't tell which one runs`,
-    fix: "Keep one.",
-  };
-}
 
 // whistle.json's `enabled` over the layout's props: { settings, problems }.
 // settings: { enabled, nav }.

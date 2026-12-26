@@ -81,7 +81,6 @@ export interface Shared {
   [key: `keynav.field:${string}`]: KeynavEntry;
   [key: `keynav.request:${string}`]: KeynavEntry;
   "whistle.subscribers": Subscriptions;
-  "whistle.copies": Record<string, string>;
   "whistle.mappings": World["modMappings"];
   "nix-whistle.spaces": Array<string>;
   "prs.session-colors": Record<string, "ansi2" | "muted" | "ansi1" | "ansi5">;
