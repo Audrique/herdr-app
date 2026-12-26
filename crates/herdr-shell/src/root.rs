@@ -185,6 +185,7 @@ impl Default for FpsHudRequest {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct MountedApplication {
     pub(crate) view: gpui::Entity<ScriptView>,
     pub(crate) root: PathBuf,

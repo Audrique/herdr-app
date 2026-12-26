@@ -6112,9 +6112,8 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
         // Exercise the watcher itself in both debug and release test builds.
-        let watch =
-            crate::watch::Watcher::start(&runtime, &view, directory.clone(), "main.js", window, cx)
-                .expect("watch");
+        let watch = crate::watch::Watcher::start(&view, directory.clone(), "main.js", window, cx)
+            .expect("watch");
         watch.forget();
         view
     });
@@ -6222,9 +6221,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     std::fs::write(directory.join("main.js"), source("replacement child", true))
         .expect("replacement source");
     context
-        .update(|window, cx| {
-            crate::watch::reload(&runtime, &parent, &directory, "main.js", window, cx)
-        })
+        .update(|window, cx| crate::watch::reload(&parent, &directory, "main.js", window, cx))
         .expect("reload");
 
     assert!(
@@ -6307,9 +6304,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
 
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| {
-            crate::watch::reload(&runtime, &view, &directory, "main.js", window, cx)
-        })
+        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
         .expect("successful reload");
     assert_eq!(
         crate::engine::quickjs::task_count(),
@@ -6325,9 +6320,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("failing source");
     context
-        .update(|window, cx| {
-            crate::watch::reload(&runtime, &view, &directory, "main.js", window, cx)
-        })
+        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
         .expect_err("the replacement must fail");
     assert_eq!(
         crate::engine::quickjs::task_count(),
@@ -6345,9 +6338,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     )
     .expect("initialization-failing source");
     context
-        .update(|window, cx| {
-            crate::watch::reload(&runtime, &view, &directory, "main.js", window, cx)
-        })
+        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
         .expect_err("initialization failure must roll back the candidate generation");
     assert_eq!(
         crate::engine::quickjs::task_count(),
@@ -6402,9 +6393,7 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     observed.set(false);
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
-        .update(|window, cx| {
-            crate::watch::reload(&runtime, &view, &directory, "main.js", window, cx)
-        })
+        .update(|window, cx| crate::watch::reload(&view, &directory, "main.js", window, cx))
         .expect("reload");
     assert!(
         observed.get(),
@@ -7067,9 +7056,8 @@ fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        let watch =
-            crate::watch::Watcher::start(&runtime, &view, directory.clone(), "main.js", window, cx)
-                .expect("watch");
+        let watch = crate::watch::Watcher::start(&view, directory.clone(), "main.js", window, cx)
+            .expect("watch");
         watch.forget();
         view.downgrade()
     });

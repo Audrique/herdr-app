@@ -8,7 +8,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     future::Future,
     rc::Rc,
     time::Duration,
@@ -307,30 +307,24 @@ pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
     });
 }
 
-/// Cancels work owned by exactly one evaluated application incarnation.
-pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneration>) {
+/// Retire one generation. Only a successful reload needs to report which
+/// callbacks the replacement must register again.
+pub(crate) fn cancel_application_generation(
+    generation: &Rc<ApplicationGeneration>,
+) -> BTreeMap<&'static str, usize> {
     generation.retire();
-    let mut stranded = std::collections::BTreeMap::<&'static str, usize>::new();
+    let mut callbacks = BTreeMap::new();
     cancel_where(|task| {
         let owned = task
             .application
             .as_ref()
             .is_some_and(|candidate| Rc::ptr_eq(candidate, generation));
         if owned && task.callback.borrow().is_some() {
-            *stranded.entry(task.api).or_default() += 1;
+            *callbacks.entry(task.api).or_default() += 1;
         }
         owned
     });
-    if !stranded.is_empty() {
-        let summary = stranded
-            .iter()
-            .map(|(api, n)| format!("{n} {api}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        tracing::warn!(
-            "a reload stranded script tasks that will never settle ({summary}); re-register background work from init()"
-        );
-    }
+    callbacks
 }
 
 /// Cancels tasks owned by exactly one retained script view.
@@ -1692,6 +1686,37 @@ mod tests {
             // A cancellation monitor can still own the task after the registry releases it.
             assert!(task.take_callback().is_none());
             assert!(task.take_rejection().is_none());
+        });
+    }
+
+    #[test]
+    fn retiring_a_generation_reports_only_its_pending_callbacks() {
+        let (_runtime, context) = context();
+        context.with(|ctx| {
+            let generation = ApplicationGeneration::new(1);
+            let timer = || {
+                let (_, resolve, _) = ctx.promise().unwrap();
+                register_unchecked(
+                    TaskState::new("timer", None, Some(Persistent::save(&ctx, resolve)))
+                        .with_application(generation.clone()),
+                )
+            };
+            finish(&timer());
+            let first = timer();
+            let second = timer();
+            let idle = register_unchecked(
+                TaskState::new("idle", None, None).with_application(generation.clone()),
+            );
+
+            assert_eq!(
+                cancel_application_generation(&generation),
+                BTreeMap::from([("timer", 2)])
+            );
+            for task in [first, second, idle] {
+                assert!(is_done(task.id));
+                assert!(task.take_callback().is_none());
+            }
+            assert!(cancel_application_generation(&generation).is_empty());
         });
     }
 

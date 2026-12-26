@@ -1,44 +1,6 @@
-//! Hot reload: watching an application directory and rebuilding its view.
-//!
-//! The design (`docs/gpui-shell.md` §21.2) is a five step pipeline:
-//!
-//! ```text
-//! file change detected → debounce ~200ms → tear down the view →
-//! re-evaluate the application module → rebuild the view →
-//! optionally restore serialized state
-//! ```
-//!
-//! Two properties matter more than the mechanism.
-//!
-//! The first is that a script error must never take the host down (§21.1). A
-//! reload runs untrusted script: the module can throw while it is evaluated,
-//! and the view constructor can throw while it runs. [`ShellRuntime::watch`]
-//! therefore
-//! drives reloads that do all fallible work before touching the live entity, so a broken save
-//! leaves the previous working view on screen with the error reported to the
-//! caller — the same promise the render-time error overlay makes.
-//!
-//! The second is that this module stays engine independent. It names
-//! [`ShellRuntime`] and [`Entity<ScriptView>`] and nothing below them, exactly
-//! like every other module above `engine::`. Reloading uses the same engine seam
-//! whatever the engine turns out to be.
-//!
-//! # Why polling, and what a real watcher would buy
-//!
-//! The internal source watcher compares modification stamps instead of subscribing to
-//! filesystem events, because `gpui-shell` deliberately takes no dependency on
-//! `notify`. Polling is honest for the job it has: the host drives it from a
-//! 250 ms GPUI timer, and the cost is one `stat` per
-//! source file in a directory that holds a handful of them.
-//!
-//! A `notify`-based watcher would improve three things, none of which is fatal
-//! here: latency would drop from "up to one poll interval" to milliseconds; the
-//! cost would stop scaling with the file count, which matters for an
-//! application that vendors a large dependency tree; and it would see the
-//! changes a stamp cannot — a rename or an atomic replace that preserves both
-//! size and timestamp. An event-backed detector could replace this internal
-//! polling mechanism without changing the public [`ShellRuntime::watch`]
-//! lifecycle.
+//! Debounce source edits and reload the mounted view in its own runtime.
+//! Evaluation and construction must both succeed before retiring the old
+//! generation. A failed save leaves the last working view and tasks alive.
 
 use std::{
     path::{Path, PathBuf},
@@ -51,7 +13,7 @@ use gpui::{AnyWindowHandle, App, Entity, Task, Window};
 
 use crate::{
     engine::ShellRuntime,
-    root::{ShellRoot, ToastLevel, ToastRequest},
+    root::{MountedApplication, ShellRoot, ToastLevel, ToastRequest},
     scope,
     view::ScriptView,
 };
@@ -92,30 +54,16 @@ const SOURCE_EXTENSIONS: [&str; 2] = ["js", "mjs"];
 /// contents are stated. Hidden entries are skipped separately.
 const SKIPPED_DIRECTORIES: [&str; 2] = ["node_modules", "target"];
 
-/// Watches an application directory and reports when its sources change.
-///
-/// The watcher answers one question — "has the tree settled after a change?" —
-/// and deliberately does not know what to do about it. Deciding to reload, and
-/// what to do when the reload fails, belongs to the host.
+/// Report a change once the source tree has been quiet for a full debounce interval.
 pub(crate) struct SourceWatcher {
     directory: PathBuf,
     debounce: Duration,
-    /// The stamp reported by the last scan. A change is a difference from this.
     stamp: TreeStamp,
-    /// When the tree was last seen changing. `Some` means a change has been
-    /// observed but not yet reported, because the debounce window is still
-    /// open. Every further change pushes this forward, which is what collapses
-    /// a burst into one report.
     changed_at: Option<Instant>,
 }
 
 impl SourceWatcher {
-    /// Starts watching `directory`, taking the current tree as the baseline.
-    ///
-    /// The baseline is captured here rather than on the first [`poll`] so that
-    /// starting a watcher does not itself look like a change.
-    ///
-    /// [`poll`]: Self::poll
+    /// Capture the baseline immediately so the first poll can detect a save.
     pub(crate) fn new(directory: PathBuf) -> Result<Self> {
         let stamp = scan(&directory)?;
         Ok(Self {
@@ -259,95 +207,32 @@ fn is_source(name: &str) -> bool {
         .is_some_and(|(_, extension)| SOURCE_EXTENSIONS.contains(&extension))
 }
 
-/// Reloads an application in place, keeping the window and its entity.
-///
-/// The window, the entity handle, and every host-side reference to it survive:
-/// only the script object behind the view is replaced. That is what makes a
-/// reload invisible to the host — no window is reopened, no layout is rebuilt.
-///
-/// # Atomicity
-///
-/// Both fallible steps happen before the live view is touched:
-///
-/// 1. re-evaluate the application module, which can throw;
-/// 2. construct a new view instance, which can also throw;
-/// 3. only then swap the object in and notify.
-///
-/// So a save that does not compile returns `Err` and changes nothing on screen.
-/// The caller should surface the error — a toast, or the same error surface a
-/// render failure uses — and keep the previous view running (§21.1).
-///
-/// # Phase
-///
-/// A reload mutates a view and requests a repaint, so it may only run from a
-/// phase that allows a notify: an event or a task, never a render or a layout
-/// pass (see [`crate::scope`]). Calling it mid-render would swap the object out
-/// from under the element tree currently being built. Outside any scope — from
-/// a host timer, which is the expected caller — there is no frame in progress
-/// and the reload is safe.
-///
-/// # State preservation
-///
-/// §21.2 lists carrying state across a reload as optional, and routes it
-/// through the same `serialize()` / `deserialize()` round trip as layout
-/// persistence (§15.3). That path does not exist yet, so this function does not
-/// invent a second one: the new instance starts from its constructor's state.
-/// When the serialization path lands, it belongs between steps 2 and 3 above —
-/// read the old object's state before the swap, hand it to the new object
-/// after — which is why the swap is a single statement at the end.
-/// How often an embedded watcher looks. The binary uses the same figure; a
-/// quarter second is under the threshold at which a save feels like it did not
-/// take, and far above the cost of one `stat` per source file.
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-/// A running source watch. Dropping it stops the loop.
-///
-/// Returned rather than detached so a host that unmounts a panel can stop
-/// watching for it. The loop also ends on its own when the view, the runtime or
-/// the window goes away — the handle is for the case where none of those has
-/// happened and the host simply wants it to stop.
+/// Dropping this handle stops the watcher. It never keeps the view alive.
 #[must_use = "dropping the handle stops the watcher; use `.forget()` to keep it running"]
 pub struct Watcher {
-    task: Option<Task<()>>,
+    task: Task<()>,
 }
 
 impl Watcher {
-    /// Starts reloading `view` whenever application sources change.
-    ///
-    /// This method has no hidden build-mode policy. A command-line host can
-    /// call it after parsing `--watch`; an embedded host can place the call in
-    /// a `#[cfg(debug_assertions)]` block. A failed reload leaves the last good
-    /// view running and reports the error through tracing and, when available,
-    /// the window's [`ShellRoot`] toast stack.
-    ///
-    /// The watcher holds the runtime and view weakly, so it cannot keep an
-    /// unmounted application alive.
     pub(crate) fn start(
-        runtime: &Rc<ShellRuntime>,
         view: &Entity<ScriptView>,
         directory: PathBuf,
         entry: impl Into<String>,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Self> {
-        if !Rc::ptr_eq(&view.read(cx).runtime(), runtime) {
-            bail!("this ScriptView belongs to a different gpui-shell runtime");
-        }
         let entry = entry.into();
         let handle = window.window_handle();
-        let mut watcher = SourceWatcher::new(directory.clone())?;
-        let runtime = Rc::downgrade(runtime);
+        let mut watcher = SourceWatcher::new(directory)?;
         let view = view.downgrade();
 
         let task = cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(POLL_INTERVAL).await;
 
-                // The scan runs on a background thread. It is bounded — depth 8,
-                // 4,096 files — but that bound is a `stat` per source file, four
-                // times a second, and on a slow directory that is a steady periodic
-                // stall in a place a user would experience as the window hitching.
-                // Only the answer comes back.
+                // A full directory scan would block the UI thread.
                 let (changed, scanned) = cx
                     .background_executor()
                     .spawn(async move {
@@ -357,7 +242,7 @@ impl Watcher {
                     .await;
                 watcher = scanned;
 
-                let (Some(runtime), Some(view)) = (runtime.upgrade(), view.upgrade()) else {
+                let Some(view) = view.upgrade() else {
                     break;
                 };
 
@@ -378,10 +263,10 @@ impl Watcher {
                 }
 
                 let reached = handle.update(cx, |_, window, cx| {
-                    match reload(&runtime, &view, &directory, &entry, window, cx) {
+                    match reload(&view, &watcher.directory, &entry, window, cx) {
                         Ok(()) => {
-                            tracing::info!("reloaded {}", directory.display());
-                            retract_failure(handle, window, cx);
+                            tracing::info!("reloaded {}", watcher.directory.display());
+                            retract_failure(handle, cx);
                         }
                         // `{error:#}` keeps the `anyhow` context chain, which is what
                         // names the file and the stage that failed.
@@ -399,18 +284,31 @@ impl Watcher {
             }
         });
 
-        Ok(Self { task: Some(task) })
+        Ok(Self { task })
     }
 
     /// Lets the watcher run for as long as the view does.
-    pub fn forget(mut self) {
-        if let Some(task) = self.task.take() {
-            task.detach();
-        }
+    pub fn forget(self) {
+        self.task.detach();
     }
 }
 
 impl ShellRuntime {
+    fn mounted_application<'a>(
+        &self,
+        root: &Entity<ShellRoot>,
+        cx: &'a App,
+    ) -> Result<&'a MountedApplication> {
+        let app = root
+            .read(cx)
+            .application()
+            .context("this ShellRoot does not contain a loaded script application")?;
+        if !std::ptr::eq(app.view.read(cx).runtime().as_ref(), self) {
+            bail!("this ShellRoot belongs to a different gpui-shell runtime");
+        }
+        Ok(app)
+    }
+
     /// Starts watching an application previously mounted with [`Self::load`]
     /// or [`Self::try_load`].
     ///
@@ -427,75 +325,35 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Watcher> {
-        let (view, application_root, entry) = {
-            let root = root.read(cx);
-            let application = root
-                .application()
-                .context("this ShellRoot does not contain a loaded script application")?;
-            (
-                application.view.clone(),
-                application.root.clone(),
-                application.entry.clone(),
-            )
-        };
-        if !Rc::ptr_eq(&view.read(cx).runtime(), self) {
-            bail!("this ShellRoot belongs to a different gpui-shell runtime");
-        }
-        Watcher::start(self, &view, application_root, entry, window, cx)
+        let app = self.mounted_application(root, cx)?.clone();
+        Watcher::start(&app.view, app.root, app.entry, window, cx)
     }
 
-    /// HERDR: reloads the application now, for a host that watches its files
-    /// itself (one OS watcher for many applications instead of a polling loop
-    /// each). Same rules as [`Self::watch`]: a failed reload keeps the last
-    /// good view and returns the error.
+    /// Reload the mounted view after a host file notification. A failed reload
+    /// leaves the previous view running. Call from an event or task, outside
+    /// rendering and layout. The replacement starts with its own initial state.
     pub fn reload_now(
         self: &Rc<Self>,
         root: &Entity<ShellRoot>,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<()> {
-        let (view, application_root, entry) = {
-            let root = root.read(cx);
-            let application = root
-                .application()
-                .context("this ShellRoot does not contain a loaded script application")?;
-            (
-                application.view.clone(),
-                application.root.clone(),
-                application.entry.clone(),
-            )
-        };
-        reload(self, &view, &application_root, &entry, window, cx)
+        let app = self.mounted_application(root, cx)?.clone();
+        reload(&app.view, &app.root, &app.entry, window, cx)
     }
 
     /// Rebuilds the snapshot for an application mounted by [`Self::load`] or
     /// [`Self::try_load`] after host-owned state changes.
     pub fn refresh(&self, root: &Entity<ShellRoot>, cx: &mut App) -> Result<()> {
-        let view = root
-            .read(cx)
-            .application()
-            .context("this ShellRoot does not contain a loaded script application")?
-            .view
-            .clone();
-        if !std::ptr::eq(view.read(cx).runtime().as_ref(), self) {
-            bail!("this ShellRoot belongs to a different gpui-shell runtime");
-        }
+        let view = self.mounted_application(root, cx)?.view.clone();
         view.update(cx, |view, cx| view.refresh(cx));
         Ok(())
     }
 }
 
-/// The toast id, fixed so a repeated failure replaces the standing message
-/// rather than stacking a column of them.
+/// Replace a standing failure on repeated saves.
 const RELOAD_TOAST: &str = "shell-reload";
 
-/// Reports a failed reload in the window, when the host mounted a [`ShellRoot`].
-///
-/// The log is the one channel that always works, and it is written either way.
-/// But a developer with the window in front of them is looking at the window,
-/// and this used to be something only the `gpui-shell` binary did — so an
-/// embedded panel silently kept rendering its old view and the reason was in a
-/// terminal nobody had open.
 fn report_failure(handle: AnyWindowHandle, message: &str, window: &mut Window, cx: &mut App) {
     let Some(root) = handle.downcast::<ShellRoot>() else {
         return;
@@ -513,18 +371,16 @@ fn report_failure(handle: AnyWindowHandle, message: &str, window: &mut Window, c
     });
 }
 
-fn retract_failure(handle: AnyWindowHandle, window: &mut Window, cx: &mut App) {
+fn retract_failure(handle: AnyWindowHandle, cx: &mut App) {
     let Some(root) = handle.downcast::<ShellRoot>() else {
         return;
     };
     let _ = root.update(cx, |root, _, cx| {
         root.remove_toast(RELOAD_TOAST, cx);
     });
-    let _ = window;
 }
 
 pub(crate) fn reload(
-    runtime: &Rc<ShellRuntime>,
     view: &Entity<ScriptView>,
     directory: &Path,
     entry: &str,
@@ -541,22 +397,16 @@ pub(crate) fn reload(
         );
     }
 
+    let runtime = view.read(cx).runtime();
     let policy = view.read(cx).policy();
-
-    // Everything that can fail runs first. On QuickJS this re-evaluates the
-    // module into the same context, which §21.2 notes is one grade coarser than
-    // a full teardown — an ES module cannot be unloaded, so old definitions stay
-    // reachable from anything that captured them. Discarding and rebuilding the
-    // whole context is the clean form, and belongs behind the engine seam
-    // rather than here.
-    let loaded = {
+    let object = {
         let (_scope, _) = scope::enter_with_runtime(
-            runtime,
+            &runtime,
             window,
             cx,
             scope::ScopePhase::Task,
             Some(view.clone()),
-            policy.clone(),
+            policy,
         );
         runtime
             .load_app(directory, entry)
@@ -566,9 +416,7 @@ pub(crate) fn reload(
                     .instantiate_for_view(&view_type, view.clone(), window, cx)
                     .with_context(|| format!("rebuilding the view from {}", directory.display()))
             })
-    };
-
-    let object = loaded?;
+    }?;
 
     let previous = view.read(cx).object().application_generation();
     let replacement = object.application_generation();
@@ -577,7 +425,17 @@ pub(crate) fn reload(
             .as_ref()
             .is_none_or(|replacement| !Rc::ptr_eq(&previous, replacement))
     {
-        runtime.release_application_generation(&previous, cx);
+        let callbacks = runtime.release_application_generation(&previous, cx);
+        if !callbacks.is_empty() {
+            let summary = callbacks
+                .into_iter()
+                .map(|(api, count)| format!("{count} {api}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            tracing::warn!(
+                "reload cancelled pending script callbacks ({summary}). Re-register background work in init()"
+            );
+        }
     }
 
     view.update(cx, |view, cx| {
@@ -594,10 +452,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// A unique directory under the system temp directory, removed on drop.
-    ///
-    /// The crate has no `tempfile` dependency and this is the only place that
-    /// wants one, which is not enough reason to add it.
     struct TempTree(PathBuf);
 
     impl TempTree {

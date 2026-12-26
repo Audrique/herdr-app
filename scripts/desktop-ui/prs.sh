@@ -3,7 +3,10 @@
 test_prs() {
   local left terminal folder=$HOME/project
   app check "$HERDR_APP_HOME/mods/prs"
-  app check "$HERDR_APP_HOME/mods/help"
+  app check "$HERDR_APP_HOME/mods/help" 2>&1 | tee "$root/help-check.log"
+  if grep -Eq 'WARN .*reload' "$root/help-check.log"; then
+    fail 'Checking Help should retire its focus timer without reporting a reload.'
+  fi
   git init -q -b review "$folder"
   git -C "$folder" remote add origin https://github.com/example/project.git
   printf '#!%s\n' "$BASH" >"$root/bin/gh"

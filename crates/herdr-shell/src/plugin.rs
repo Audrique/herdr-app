@@ -1803,11 +1803,29 @@ mod tests {
             .update(|_, cx| runtime.refresh(&root, cx))
             .expect("loaded root can be refreshed without exposing ScriptView");
 
-        let other_runtime = ShellRuntime::new_isolated().expect("other runtime");
-        let error = context
-            .update(|_, cx| other_runtime.refresh(&root, cx))
-            .expect_err("a runtime must not refresh another runtime's application");
-        assert!(error.to_string().contains("different gpui-shell runtime"));
+        context
+            .update(|window, cx| runtime.reload_now(&root, window, cx))
+            .expect("the owner can reload the mounted application");
+
+        let other = ShellRuntime::new_isolated().expect("other runtime");
+        std::fs::write(
+            application.path().join("main.js"),
+            "throw new Error('foreign load')",
+        )
+        .unwrap();
+        context.update(|window, cx| {
+            for result in [
+                other.refresh(&root, cx),
+                other.watch(&root, window, cx).map(drop),
+                other.reload_now(&root, window, cx),
+            ] {
+                let error = result.expect_err("the other runtime must reject this root");
+                assert!(
+                    error.to_string().contains("different gpui-shell runtime"),
+                    "{error:#}"
+                );
+            }
+        });
     }
 
     #[gpui::test]

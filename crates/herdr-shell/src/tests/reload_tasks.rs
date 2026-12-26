@@ -68,10 +68,8 @@ impl App {
     fn save(&mut self, view: &Entity<ScriptView>, source: &str) -> anyhow::Result<()> {
         std::fs::write(self.directory.join("main.js"), source).expect("source");
         self.revision.set(self.revision.get() + 1);
-        let (runtime, directory) = (self.runtime.clone(), self.directory.clone());
-        self.context.update(|window, cx| {
-            crate::watch::reload(&runtime, view, &directory, "main.js", window, cx)
-        })
+        self.context
+            .update(|window, cx| crate::watch::reload(view, &self.directory, "main.js", window, cx))
     }
 
     fn settle(&mut self) {

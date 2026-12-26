@@ -989,22 +989,12 @@ mod overlay;
 pub(crate) mod sandbox;
 mod scheduler;
 
-pub(crate) fn cancel_policy_tasks(policy: &Rc<Policy>) {
-    scheduler::cancel_policy(policy);
-}
-
-pub(crate) fn cancel_application_tasks(generation: &Rc<ApplicationGeneration>) {
-    scheduler::cancel_application_generation(generation);
-}
-
-pub(crate) fn cancel_view_tasks(runtime: &Rc<ShellRuntime>, entity_id: gpui::EntityId) {
-    scheduler::cancel_view(runtime, entity_id);
-}
-
 #[cfg(test)]
-pub(crate) fn task_count() -> usize {
-    scheduler::task_count()
-}
+pub(crate) use scheduler::task_count;
+pub(crate) use scheduler::{
+    cancel_application_generation as cancel_application_tasks,
+    cancel_policy as cancel_policy_tasks, cancel_view as cancel_view_tasks,
+};
 
 mod callbacks;
 use callbacks::{RenderCall, SubscriptionHandler};
@@ -1848,14 +1838,15 @@ impl ShellRuntime {
         &self,
         application: &Rc<ApplicationGeneration>,
         cx: &mut impl gpui::AppContext,
-    ) {
+    ) -> BTreeMap<&'static str, usize> {
         self.component_app_effects.retire(application, cx);
         self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
-        cancel_application_tasks(application);
+        let callbacks = cancel_application_tasks(application);
         self.retire_templates(application);
+        callbacks
     }
 
     /// The `Drop`-path counterpart of [`Self::release_application_generation`].
