@@ -11,14 +11,12 @@ use gpui::{
     px, uniform_list,
 };
 
+use super::{
+    scrollbar::{SharedScroll, shared_scroll_position},
+    virtual_list::{ItemHandlers, render_range, warn_lazy_list_misuse},
+};
 use crate::{
-    materialize::{
-        collections::{
-            scrollbar::{SharedScroll, shared_scroll_position},
-            virtual_list::{ItemHandlers, render_range, warn_lazy_list_misuse},
-        },
-        warn_ignored_key, warn_unhonoured_a11y,
-    },
+    materialize::{warn_ignored_key, warn_unhonoured_a11y},
     quickjs::ShellRuntime,
     view::spec::{ListKind, ListSpec},
 };

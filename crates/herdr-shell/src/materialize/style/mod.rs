@@ -40,6 +40,7 @@
 //! because `nullary_name` is called from `SpecArena::debug_tree`, which runs in
 //! tests without a GPUI `App`.
 
+pub(crate) mod theme_tokens;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 

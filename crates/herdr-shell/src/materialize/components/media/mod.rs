@@ -1,4 +1,5 @@
-use super::{MaterializeParts, element_id, warn_unhonoured_a11y};
+mod path;
+use crate::materialize::{MaterializeParts, element_id, warn_unhonoured_a11y};
 use crate::view::spec::{BackgroundSpec, SpecId, SpecNode};
 use gpui::{AnyElement, InteractiveElement as _, IntoElement, Refineable as _, Styled};
 
@@ -51,7 +52,7 @@ pub(super) fn path(
         ..
     } = *parts;
     warn_unhonoured_a11y(&behavior, "path", &[]);
-    super::path::NativePath::new(
+    path::NativePath::new(
         fill,
         background,
         stroke_width,

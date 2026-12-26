@@ -17,11 +17,11 @@ use gpui::{
 };
 use gpui_base::{VirtualListScrollHandle, h_virtual_list, v_virtual_list};
 
+use super::scrollbar::{SharedScroll, shared_scroll_position};
 use crate::{
     materialize::{
-        Behavior, Children, StateStyles,
-        collections::scrollbar::{SharedScroll, shared_scroll_position},
-        materialize_subtree, warn_ignored_key, warn_unhonoured_a11y,
+        Behavior, Children, StateStyles, materialize_subtree, warn_ignored_key,
+        warn_unhonoured_a11y,
     },
     quickjs::ShellRuntime,
     view::spec::{CallbackId, VirtualListSpec},
