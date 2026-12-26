@@ -1,8 +1,9 @@
+import { visibleMod } from "./visibility.js";
 import type { PageReads } from "./cache.js";
 import type { Review } from "./review.js";
 import { urlFor } from "./checkout.js";
 import type { Context, AsyncContext, Color } from "gpui-kit";
-import type { Theme, LayoutNode, Shared } from "../../frontend.js";
+import type { Theme, Shared } from "../../frontend.js";
 import type { Detail, FileChange, Anchor, Draft, Stack, Activity, PullRow } from "../../types/pulls.js";
 import type { PullAction } from "./actions.js";
 import type { Agent, NewPage, Page, PageOf } from "./navigation.js";
@@ -69,22 +70,9 @@ import type { Recipient } from "./delivery.js";
 import { selectedRows, visualLines, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
 
 const deliveryHost = { focused, panes, spaces };
-function visible(node: LayoutNode | undefined): boolean {
-  if (!node || node.hidden) {
-    return false;
-  }
-  if (node.type === "block") {
-    return node.id === "prs" && node.content?.mod === "prs";
-  }
-  const children = node.children ?? [];
-  if (node.type === "stack") {
-    return visible(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden));
-  }
-  return children.some(visible);
-}
 
 function context() {
-  if (checking() || !window()?.visible || !visible(layout())) {
+  if (checking() || !window()?.visible || !visibleMod(layout(), "prs")) {
     return;
   }
   const space = spaces().find((s) => s.active);

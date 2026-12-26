@@ -28,6 +28,7 @@ export interface ArchivePage {
   skipped: number;
 }
 export type RunInfo = { taskId: string; task: string; id: string; started: number };
+export type Plan = { root: string; run: RunInfo; previous?: { id: string; path: string } };
 export type Request =
   | { action: "list"; taskId?: string; offset: number }
   | { action: "read"; path: string }

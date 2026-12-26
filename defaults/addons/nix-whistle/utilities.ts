@@ -54,11 +54,6 @@ export const utilityFor = (id: string | null) => utilities.find((tool) => tool.i
 export const offered = (platform: string | null | undefined) =>
   utilities.filter((tool) => !tool.platforms || tool.platforms.includes(platform ?? ""));
 
-// Match layout::active_child, including when a saved selection is hidden.
-export const stackActive = (stack: LayoutNode) =>
-  stack.children?.find((child) => !child.hidden && child.id === stack.active)?.id ??
-  stack.children?.find((child) => !child.hidden)?.id;
-
 export function availableUtilities(platform: string | null | undefined, body: LayoutNode | null | undefined) {
   const supported = offered(platform);
   if (!body || body.hidden) {

@@ -1,23 +1,22 @@
+import { fields as formFields, draft, readForm } from "../defaults/shared/automations/rule-form.ts";
+import { amount, difference } from "../defaults/shared/automations/metrics.ts";
+import { ok, rejects } from "node:assert/strict";
+import { visibleMod } from "../defaults/shared/visibility.ts";
 import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
 import { expect, test } from "bun:test";
-import { frontend } from "./frontend";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import type AutomationRunner from "../defaults/mods/automation-runner/main.ts";
+import type { Panel } from "../defaults/shared/automations/panel.ts";
+import { mountView, viewSource } from "./view-fixture";
 import { discoverCheckout, urlFor } from "../defaults/mods/prs/checkout.ts";
 import { listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
 import { Rules, validate, command, localRun } from "../defaults/shared/automations/rules.ts";
-import { schedule, describe, date, stamp, weekdays } from "../defaults/shared/automations/calendar.ts";
+import { schedule, describe, stamp, weekdays } from "../defaults/shared/automations/calendar.ts";
 import { commandData, runInfo } from "../defaults/shared/automations/run-info.ts";
 import { isObject } from "../defaults/shared/json.ts";
 import { Runner, ready } from "../defaults/mods/automation-runner/runner.ts";
 import type { Fields, LocalTerminal } from "../defaults/types/automations.ts";
 
-// build.rs installs both helpers beside the runner. Exercise the shipped
-// sources without running a shell, Core, Git, gh or any agent.
-function load(file: string, bindings: object, names: string) {
-  const code = frontend(file)
-    .replaceAll(/^import [^;]+;/gm, "")
-    .replaceAll(/^export (default )?/gm, "");
-  return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
-}
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86_400_000;
 const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
 const daily = { kind: "days" as const, start: "2026-01-05", every: 1, time: "09:00" };
@@ -46,7 +45,7 @@ test("one-time tasks run at their local minute or catch up just once", async () 
     expect(schedule(trigger, due, null, now)).toEqual({ due: null, next: null });
   }
   const { store } = fixture();
-  await expect(store.save(undefined, { ...fields, trigger }, due)).rejects.toThrow("future");
+  await rejects(store.save(undefined, { ...fields, trigger }, due), /future/);
   const rule = await store.save(undefined, { ...fields, trigger }, before);
   const updated = await store.save(rule, { ...fields, trigger, name: "Edited" }, later);
   expect(updated.since).toBe(before);
@@ -61,6 +60,7 @@ test("intervals stay anchored across leap day, long gaps, future starts and cloc
   expect(schedule(every, initial, leap, time("2024-02-28"))).toEqual({ due: null, next: time("2024-03-02") });
   expect(schedule(every, time("2024-03-03"), null, initial)).toEqual({ due: null, next: time("2024-03-04") });
   const result = schedule(every, initial, leap, later);
+  ok(result.due !== null);
   expect((result.due - day(every.start)) % 2).toBe(0);
   expect(day("2026-01-08") - result.due).toBeLessThan(2);
 });
@@ -262,7 +262,8 @@ function fixture() {
           return { code: 78, stdout: "", stderr: data.checkoutError };
         }
         return result({
-          prefix: ["/bin/node", args[0], "run", request.run.id],
+          runtime: "/bin/node",
+          root: "/fixture/agent-artifacts",
           instructions: "Brief for " + request.run.id,
         });
       }
@@ -299,11 +300,11 @@ test("unreadable or corrupt records cannot hang the calendar or overwrite the sh
     { active: { id: "run", started: "never" } },
   ]) {
     data.raw = JSON.stringify({ version: 1, rules: [{ ...valid, ...patch }] });
-    await expect(store.read()).rejects.toThrow();
+    await rejects(store.read());
   }
   for (const bad of ["{", "[]", JSON.stringify({ version: 1, rules: [valid, valid] })]) {
     data.raw = bad;
-    await expect(store.toggle(valid, later)).rejects.toThrow();
+    await rejects(store.toggle(valid, later));
     expect(data.raw).toBe(bad);
   }
   expect(data.writes).toBe(1);
@@ -316,12 +317,13 @@ test("edits from either panel preserve a concurrent run and reject stale edits, 
   await runner.tick(rule, due);
   const active = await read();
   const edited = await other.save(rule, { ...rule, name: "New name" }, later);
+  ok(active.active);
   expect(edited.active).toEqual(active.active);
   expect(edited.last).toBe(day(daily.start));
-  await expect(store.save(rule, fields, later)).rejects.toThrow("changed");
-  await expect(store.remove(rule)).rejects.toThrow("changed");
-  await expect(runner.launch(rule, null, later)).rejects.toThrow("changed");
-  await expect(store.remove(edited)).rejects.toThrow("finish");
+  await rejects(store.save(rule, fields, later), /changed/);
+  await rejects(store.remove(rule), /changed/);
+  await rejects(runner.launch(rule, null, later), /changed/);
+  await rejects(store.remove(edited), /finish/);
   await runner.finish(active, "Finished", "t1");
   const done = await read();
   expect(done.name).toBe("New name");
@@ -336,7 +338,7 @@ test("a missing archive releases the slot, waits one minute and retries only the
   const { store, data, runner, read } = fixture();
   const rule = await store.save(undefined, fields, before);
   data.checkoutError = "Missing agent-artifacts";
-  await expect(runner.tick(rule, due)).rejects.toThrow("agent-artifacts");
+  await rejects(runner.tick(rule, due), /agent-artifacts/);
   expect(await read()).toMatchObject({
     active: null,
     last: null,
@@ -353,18 +355,36 @@ test("a missing archive releases the slot, waits one minute and retries only the
   const saved = await read();
   expect(saved).toMatchObject({ error: null, last: day(daily.start), active: { reason: "Scheduled" } });
   const { run } = JSON.parse(data.helpers[1][3]);
+  ok(saved.active);
   expect(run).toEqual({ taskId: rule.id, task: fields.name, id: saved.active.id, started: due + 60_000 });
   expect(data.core[0].at(-1)).toBe(fields.prompt + "\n\nBrief for " + run.id);
 });
 
+test("a malformed Brief launch cannot choose a Core command or consume the slot", async () => {
+  const { store, host, data, runner, read } = fixture();
+  const rule = await store.save(undefined, fields, before);
+  host.exec = async () => result({ prefix: ["unrelated"], instructions: "unexpected" });
+  await rejects(runner.tick(rule, due), /Invalid Brief launch/);
+  expect(data.core).toEqual([]);
+  expect(await read()).toMatchObject({ active: null, last: null });
+});
+
+test("incomplete reports are rejected before watch registration or rendering", async () => {
+  const { host } = fixture();
+  host.exec = async () => result({ root: "/unrelated", items: [{}], path: "foo" });
+  await rejects(listBriefs(host, undefined, 0), /Invalid Brief list/);
+  await rejects(readBrief(host, "foo"), /Invalid Brief/);
+});
+
 test("manual runs work while paused, leave the schedule alone and cannot overlap", async () => {
-  const { host, store, runner, read, data } = fixture();
+  const { store, runner, read, data } = fixture();
   const paused = await store.toggle(await store.save(undefined, fields, before), before);
   await runner.check(() => later);
   expect(data.core).toEqual([]);
   await runner.launch(paused, null, later);
-  await expect(runner.launch(paused, null, later)).rejects.toThrow("Already running");
+  await rejects(runner.launch(paused, null, later), /Already running/);
   const run = await read();
+  ok(run.active);
   expect(run).toMatchObject({ enabled: false, last: null, active: { reason: "Manual" } });
   expect(data.core).toEqual([
     [
@@ -383,7 +403,10 @@ test("manual runs work while paused, leave the schedule alone and cannot overlap
       "/bin/node",
       "/fixture/app/mods/automation-runner/artifacts.mjs",
       "run",
-      run.active.id,
+      JSON.stringify({
+        root: "/fixture/agent-artifacts",
+        run: { taskId: run.id, task: fields.name, id: run.active.id, started: later },
+      }),
       ...command(fields, undefined, "Brief for " + run.active.id),
     ],
   ]);
@@ -424,6 +447,7 @@ test("a live labelled terminal skips one missed slot, including on restart, with
   const { store, runner, host, read, data } = fixture();
   await runner.tick(await store.save(undefined, fields, before), due);
   const { active } = await read();
+  ok(active);
   data.live = [{ address: "t1", state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
   for (let i = 0; i < 2; i++) {
     await new Runner(host, new Rules(host)).tick(await read(), later);
@@ -445,6 +469,7 @@ test("reopening uses a verified Core finish time to skip overlaps and still catc
     const { store, runner, host, read, data } = fixture();
     await runner.tick(await store.save(undefined, fields, before), due);
     const { active } = await read();
+    ok(active);
     const name = "auto-" + active.id;
     data.found = [{ name, state: "finished", address: "t9", exit_code: 0 }];
     data.info = { name, finished_ms: finished, labels: { "herdr.automation": active.id } };
@@ -471,7 +496,7 @@ test("a timeout retains the claim until the missing-terminal grace period expire
     }
     return response;
   };
-  await expect(runner.tick(await store.save(undefined, fields, before), due)).rejects.toThrow("confirm");
+  await rejects(runner.tick(await store.save(undefined, fields, before), due), /confirm/);
   await runner.tick(await read(), due + 30_000);
   expect((await read()).active).toBeTruthy();
   await runner.tick(await read(), due + 61_000);
@@ -521,7 +546,7 @@ test("only new matching open PRs with a canonical URL trigger, once each, in num
     pull(43),
     pull(42),
   ];
-  await expect(runner.launch(rule, null, due)).rejects.toThrow("PR");
+  await rejects(runner.launch(rule, null, due), /PR/);
   await runner.tick(rule, due);
   const first = await read();
   expect(first).toMatchObject({ last: 42, active: { reason: "#42" } });
@@ -612,7 +637,7 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
   const event = await store.save(undefined, watch, before);
   await store.save(undefined, fields, before);
   await runner.check(() => due);
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   expect(data.core).toHaveLength(1);
   const scheduled = await read(1);
   expect(scheduled.last).toBe(day(daily.start));
@@ -620,7 +645,7 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
   await runner.check(() => due + 61_000);
   await store.toggle(event, due + 62_000);
   pending.resolve(result([pull(42)]));
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTurn();
   expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
   expect(data.core).toHaveLength(1);
   expect(await read()).toMatchObject({ enabled: false, last: null, error: null });
@@ -653,6 +678,7 @@ test("a late Core result can complete a paused run, never a replacement run", as
   const rule = await store.save(undefined, fields, before);
   await runner.tick(rule, due);
   const original = await read();
+  ok(original.active);
   const pending = Promise.withResolvers<ReturnType<typeof result>>();
   const hc = host.hc;
   host.hc = () => pending.promise;
@@ -668,7 +694,9 @@ test("a late Core result can complete a paused run, never a replacement run", as
   host.hc = hc;
   await runner.launch(paused, null, later);
   await runner.finish(original, "Finished", "t6");
-  expect((await read()).active.id).not.toBe(original.active.id);
+  const replacement = await read();
+  ok(replacement.active);
+  expect(replacement.active.id).not.toBe(original.active.id);
   expect(data.notices).toHaveLength(1);
 });
 
@@ -680,20 +708,18 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
     [false, true],
   ]) {
     const instance = { ...host, checking: () => checking, props: () => ({ background }) };
-    const { AutomationRunner } = load(
-      "mods/automation-runner/main.ts",
-      { View: class {}, host: instance, blockOptions: instance.props, Rules, Runner, ready },
-      "AutomationRunner",
-    );
     let spawns = 0;
-    new AutomationRunner().init(
-      {},
-      {
-        spawn: () => {
-          spawns++;
-        },
+    const cx = {
+      spawn: () => {
+        spawns++;
       },
+    };
+    const owner = mountView<AutomationRunner, typeof cx>(
+      viewSource("mods/automation-runner/main.ts", "AutomationRunner"),
+      { View: class {}, host: instance, blockOptions: instance.props, Rules, Runner, ready },
+      "init",
     );
+    owner.init({}, cx);
     expect(spawns).toBe(checking || !background ? 0 : 2);
   }
   const task = await store.save(undefined, fields, before);
@@ -722,6 +748,7 @@ test("a missing terminal during launch grace does not prove a schedule overlap",
   const rule = await store.save(undefined, fields, before);
   await runner.launch(rule, null, due - 20_000);
   const { active } = await read();
+  ok(active);
   const reopened = new Runner(host, new Rules(host));
   await reopened.tick(await read(), due);
   expect((await read()).last).toBeNull();
@@ -730,32 +757,37 @@ test("a missing terminal during launch grace does not prove a schedule overlap",
   data.info = { name, finished_ms: due - 1000, labels: { "herdr.automation": active.id } };
   await reopened.tick(await read(), due + 5000);
   expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(2);
-  expect((await read()).active.reason).toBe("Scheduled");
+  expect((await read()).active?.reason).toBe("Scheduled");
 });
 
 test("a signalled Core helper leaves an uncertain launch claimed across restart", async () => {
   const { store, runner, host, read, data } = fixture();
   const hc = host.hc;
   host.hc = async (args) => ({ ...(await hc(args)), code: -1 });
-  await expect(runner.tick(await store.save(undefined, fields, before), due)).rejects.toThrow("confirm");
+  await rejects(runner.tick(await store.save(undefined, fields, before), due), /confirm/);
   const rule = await read();
+  ok(rule.active);
   host.hc = hc;
   data.live = [
     { address: "t1", name: "auto-" + rule.active.id, state: "live", labels: { "herdr.automation": rule.active.id } },
   ];
   await new Runner(host, new Rules(host)).tick(rule, later);
-  await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
+  await rejects(runner.launch(await read(), null, later), /Already running/);
   expect(data.core).toHaveLength(1);
 });
 
 function panel(host: object) {
-  const { Panel } = load(
-    "shared/automations/panel.ts",
+  const view = mountView<Panel, { notify(): void; spawn?(fn: (cx: object) => Promise<void>): void }>(
+    viewSource("shared/automations/panel.ts", "Panel"),
     {
       View: class {},
       ListSelection,
       listIndex,
       host,
+      fields: formFields,
+      draft,
+      readForm,
+      visibleMod,
       listBriefs,
       commandData,
       runInfo,
@@ -765,22 +797,38 @@ function panel(host: object) {
       urlFor,
       Rules,
       describe,
-      date,
       localRun,
       stamp,
       schedule,
       weekdays,
     },
-    "Panel",
+    "home",
+    "rows",
+    "pick",
   );
-  const view = new Panel();
-  view.page = {};
+  view.page = view.home();
+  const inputs = Object.fromEntries(
+    Object.keys(formFields).map((key) => {
+      let text = "";
+      return [
+        key,
+        {
+          state: {
+            value: () => text,
+            set_value: (s: string) => {
+              text = s;
+            },
+          },
+        },
+      ];
+    }),
+  );
+  Object.assign(view, { inputs, nav: { select() {} } });
   view.shown = () => true;
   return view;
 }
 
 test("Brief comparisons show absolute differences, including percentage points for rates", () => {
-  const { amount, difference } = load("shared/automations/brief-view.ts", {}, "amount, difference");
   const rate = { label: "Coverage", unit: "%", value: 72 };
   expect(amount(rate)).toBe("72%");
   expect(difference(rate, 72 - 60)).toBe("+12 percentage points");
@@ -792,7 +840,16 @@ test("Brief comparisons show absolute differences, including percentage points f
 
 test("the archive is idle on selection, watches only while shown and follows the selected path across refreshes", async () => {
   const calls: Array<object> = [];
-  let items = [{ path: "old.md" }];
+  const item = {
+    taskId: "prices",
+    task: "Prices",
+    id: "before",
+    time: before,
+    title: "Results",
+    conclusion: "Nothing changed",
+    path: "old.md",
+  };
+  let items = [item];
   const watches: Array<{ cancel: () => void; change: () => void }> = [];
   let cancelled = 0;
   const view = panel({
@@ -841,11 +898,11 @@ test("the archive is idle on selection, watches only while shown and follows the
   view.refresh(cx);
   expect(calls).toEqual([]);
   expect(paint()[0].id).toBe("load");
-  paint()[0].action(cx);
+  view.pick(p, cx, "load");
   await work;
   expect(calls).toEqual([{ action: "list", offset: 0 }]);
   expect(paint()[p.at].id).toBe("old.md");
-  items = [{ path: "new.md" }, ...items];
+  items = [{ ...item, id: "next", path: "new.md" }, ...items];
   watches[0].change();
   await work;
   view.refresh(cx);
@@ -859,6 +916,7 @@ test("the archive is idle on selection, watches only while shown and follows the
   await work;
   expect(cancelled).toBe(previous + 1);
   expect(view.watch).toBeUndefined();
+  ok(view.page.kind === "archive");
   expect(view.page.data).toBeUndefined();
   view.shown = () => true;
   view.refresh(cx);
@@ -867,17 +925,26 @@ test("the archive is idle on selection, watches only while shown and follows the
 
 test("PR rules have no archive and scheduled history opens by immutable task ID even after a rename", async () => {
   const view = panel({});
-  const task = { ...fields, id: "one", name: "New name", enabled: false, history: [] };
+  const task = {
+    ...fields,
+    revision: "first",
+    since: before,
+    id: "one",
+    name: "New name",
+    enabled: false,
+    history: [],
+  };
   view.rules = [task];
-  view.page = { kind: "detail", id: "one" };
-  const archive = view.rows(view.page).find((row: { id: string }) => row.id === "artifacts");
-  view.show = (next: object) => {
+  const detail: Panel["page"] = { ...view.home(), kind: "detail", id: "one" };
+  view.page = detail;
+  detail.selection.reconcile(view.rows(detail), 0, (row) => row.id);
+  view.show = (next) => {
     view.page = next;
   };
-  archive.action({});
+  view.pick(detail, { notify() {} }, "artifacts");
   expect(view.page).toMatchObject({ kind: "archive", taskId: "one", parent: { kind: "detail", id: "one" } });
   view.rules = [{ ...task, trigger: pr }];
-  expect(view.rows(view.page.parent).some((row: { id: string }) => row.id === "artifacts")).toBeFalse();
+  expect(view.rows(detail).some((row) => row.id === "artifacts")).toBeFalse();
 });
 
 test("output reads the verified Core address even if the terminal name changed", async () => {
@@ -903,6 +970,7 @@ test("output reads the verified Core address even if the terminal name changed",
     ["get", "--json", "t7"],
     ["read", "--json", "--lines", "320", "t7"],
   ]);
+  ok(view.page.kind === "result");
   expect(view.page.text).toBe("fixture");
 });
 
@@ -980,10 +1048,10 @@ test("sleep during a claim cannot replay an older occurrence on wake", async () 
   };
   for (let i = 0; i < 2; i++) {
     await runner.check(() => now);
-    await new Promise((resolve) => setImmediate(resolve));
+    await nextTurn();
   }
   expect((await read()).last).toBe(day("2026-01-07"));
-  expect((await read()).active.started).toBe(later);
+  expect((await read()).active?.started).toBe(later);
   expect(data.core).toHaveLength(1);
 });
 
@@ -1002,16 +1070,6 @@ test("PR discovery and save use the pane's exact folder even when another agent 
   });
   view.store = store;
   view.rules = [];
-  view.inputs = {};
-  for (const key of ["name", "prompt", "model", "effort", "stop", "cwd"]) {
-    let text = "";
-    view.inputs[key] = {
-      value: () => text,
-      set_value: (s: string) => {
-        text = s;
-      },
-    };
-  }
   let work: Promise<void> | undefined;
   const cx = {
     notify() {},
@@ -1021,9 +1079,10 @@ test("PR discovery and save use the pane's exact folder even when another agent 
   };
   view.newPR(cx);
   await work;
-  expect(view.page.trigger).toEqual(pr);
-  view.inputs.name.set_value("Review");
-  view.inputs.prompt.set_value("Review changes");
+  ok(view.page.kind === "form");
+  expect(view.page.branch).toEqual(pr);
+  view.inputs.name.state.set_value("Review");
+  view.inputs.prompt.state.set_value("Review changes");
   view.save(cx, view.page);
   await work;
   expect(await read()).toMatchObject({ cwd, trigger: pr });
@@ -1033,8 +1092,9 @@ test("incomplete Core listings keep the running claim and never start another te
   const { store, runner, data, read } = fixture();
   await runner.tick(await store.save(undefined, fields, before), due);
   const rule = await read();
+  ok(rule.active);
   data.found = [{ address: "t2" }];
-  await expect(runner.tick(rule, later)).rejects.toThrow("terminal record");
+  await rejects(runner.tick(rule, later), /terminal record/);
   expect((await read()).active).toEqual(rule.active);
   expect(data.core.filter(([op]) => op === "run")).toHaveLength(1);
 });
@@ -1043,16 +1103,17 @@ test("a renamed local run still blocks overlap and exposes output after restart"
   const { store, runner, host, read, data } = fixture();
   await runner.tick(await store.save(undefined, fields, before), due);
   const rule = await read();
+  ok(rule.active);
   const labels = { "herdr.automation": rule.active.id };
   const local = { address: "t9", state: "live", name: "renamed", labels };
   data.found = [local];
   await new Runner(host, new Rules(host)).tick(rule, later);
   expect((await read()).active).toEqual(rule.active);
-  await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
+  await rejects(runner.launch(await read(), null, later), /Already running/);
   data.live = [local];
   const view = panel(host);
   view.rules = [rule];
-  const live = view.rows({ kind: "detail", id: rule.id }).find((row: { tag: string }) => row.tag === "Output ›");
+  const live = view.rows({ ...view.home(), kind: "detail", id: rule.id }).find((row) => row.tag === "Output ›");
   expect(live?.action).toBeFunction();
   data.live = [];
   data.found = [{ ...local, state: "finished", exit_code: 0 }];
@@ -1062,9 +1123,10 @@ test("a renamed local run still blocks overlap and exposes output after restart"
 });
 
 test("a matching remote terminal cannot mask a finished local run or consume its next slot", async () => {
-  const { host, store, runner, read, data } = fixture();
+  const { store, runner, read, data } = fixture();
   await runner.tick(await store.save(undefined, fields, before), due);
   const rule = await read();
+  ok(rule.active);
   const name = "auto-" + rule.active.id;
   const labels = { "herdr.automation": rule.active.id };
   data.live = [{ address: "peer/t9", name, labels, state: "live" }];
@@ -1082,10 +1144,8 @@ test("a new schedule defaults to the local pane folder even when focus reports a
     focused: () => ({ ...pane, space: pr.space, cwd: "/different" }),
     panes: () => [pane],
   });
-  let cwd = "";
-  view.inputs = { cwd: { set_value: (s: string) => (cwd = s) } };
   view.edit({ notify() {} });
-  expect(cwd).toBe(fields.cwd);
+  expect(view.inputs.cwd.state.value()).toBe(fields.cwd);
 });
 
 test("a remote pane cannot supply a local PR checkout or schedule folder", () => {
@@ -1098,10 +1158,8 @@ test("a remote pane cannot supply a local PR checkout or schedule folder", () =>
   const cx = { notify() {} };
   view.newPR(cx);
   expect(view.page.error).toContain("local terminal");
-  let cwd = "";
-  view.inputs = { cwd: { set_value: (s: string) => (cwd = s) } };
   view.edit(cx);
-  expect(cwd).toBe("/project");
+  expect(view.inputs.cwd.state.value()).toBe("/project");
 });
 
 test("a reused local address with another run label never supplies output", async () => {
@@ -1123,4 +1181,49 @@ test("a reused local address with another run label never supplies output", asyn
   );
   await work;
   expect(view.page.error).toContain("no longer available");
+});
+
+test("switching schedules cannot retain stale repeat options or mutate the saved rule", async () => {
+  const { store } = fixture();
+  const saved = await store.save(
+    undefined,
+    { ...fields, trigger: { kind: "weekly", start: daily.start, time: daily.time, days: [1, 4] } },
+    before,
+  );
+  const { form, initial } = draft("/other", saved);
+  form.days.push(6);
+  form.mode = "once";
+  const updated = readForm(form, (key) => initial[key]);
+  expect(updated.trigger).toEqual({ kind: "once", start: daily.start, time: daily.time });
+  expect(updated.cwd).toBe(fields.cwd);
+  expect(saved.trigger).toMatchObject({ days: [1, 4] });
+  form.mode = "days";
+  initial.every = " 3 ";
+  expect(readForm(form, (key) => initial[key]).trigger).toEqual({ ...daily, every: 3 });
+});
+
+test("cycling and choosing an option share the same rule draft", () => {
+  const view = panel({ spaces: () => [], home: () => fields.cwd });
+  const cx = { notify() {} };
+  view.edit(cx);
+  const form = view.page;
+  ok(form.kind === "form");
+  const pick = (id: string, key?: string) => {
+    const p = view.page;
+    p.selection.reconcile(view.rows(p), p.at, (row) => row.id);
+    view.pick(p, cx, id, key);
+  };
+  pick("agent", "right");
+  expect(form.agent).toBe("pi");
+  pick("agent");
+  expect(view.page.kind).toBe("options");
+  pick("custom");
+  expect(view.page).toBe(form);
+  expect(form.agent).toBe("custom");
+  expect(view.rows(form).some((row) => row.id === "command")).toBe(true);
+  pick("mode");
+  pick("weekly");
+  expect(view.page).toBe(form);
+  expect(form.mode).toBe("weekly");
+  expect(view.rows(form).some((row) => row.id === "days")).toBe(true);
 });

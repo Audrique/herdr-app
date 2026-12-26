@@ -1,9 +1,11 @@
+import { visibleMod } from "./visibility.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import type { Theme, LayoutNode } from "../../frontend.js";
-import type { Branch, Trigger, Agent, Run, Rule, Calendar } from "../../types/automations.js";
+import type { Theme } from "../../frontend.js";
+import type { Branch, Agent, Run, Rule, Calendar } from "../../types/automations.js";
 import type { ArchivePage, Brief } from "../../types/artifacts.js";
 
-type Field = keyof typeof fields;
+import type { Draft, Field } from "./rule-form.js";
+import { fields, draft, readForm } from "./rule-form.js";
 type Action = (cx: Context) => void;
 interface Row {
   id: string;
@@ -24,13 +26,8 @@ interface Frame {
   at: number;
   selection: ListSelection<Row>;
 }
-interface Form extends Frame {
+interface Form extends Frame, Draft {
   kind: "form";
-  rule?: Rule;
-  trigger?: Trigger & Partial<{ days: Array<number>; start: string; time: string; every: number; space: string }>;
-  mode: Trigger["kind"];
-  days: Array<number>;
-  agent: Agent;
 }
 interface Archive extends Frame {
   kind: "archive";
@@ -44,7 +41,7 @@ type Page = Frame &
     | { kind: "list" }
     | Form
     | { kind: "days"; parent: Form }
-    | { kind: "options"; parent: Form; key: "agent" | "mode"; values: Record<string, string> }
+    | { kind: "options"; choices: Array<Row> }
     | { kind: "detail"; id: string }
     | Archive
     | { kind: "brief"; report: Brief }
@@ -63,25 +60,22 @@ import { Utility } from "./utility.js";
 import { dialogShortcut } from "./dialog-keys.js";
 import { listIndex, ListSelection } from "./selection.js";
 import { Rules, localRun } from "./rules.js";
-import { describe, date, stamp, schedule, weekdays } from "./calendar.js";
+import { describe, stamp, schedule, weekdays } from "./calendar.js";
 import { discoverCheckout } from "./checkout.js";
 import { listBriefs, readBrief } from "./archive.js";
 import { briefRows, summaryLine } from "./brief-view.js";
 
-const agents = { codex: "Codex", pi: "Pi", claude: "Claude Code", custom: "Custom command" };
-const schedules = { days: "Every N days", weekly: "Days of the week", once: "Once" };
-const fields = {
-  name: ["Name", "e.g. Compare computer prices"],
-  prompt: ["Instructions", "What should the agent do?"],
-  every: ["Repeat every (days)", "1"],
-  start: ["Start date", "YYYY-MM-DD"],
-  time: ["Local time", "HH:MM"],
-  cwd: ["Working folder", "Absolute local path"],
-  command: ["Command and arguments", '["agent", "--print", "{prompt}"]'],
-  model: ["Model", "Agent default"],
-  effort: ["Reasoning effort", "Agent default"],
-  stop: ["Stop when", "Optional instruction for the agent"],
-};
+const agents = new Map<Agent, string>([
+  ["codex", "Codex"],
+  ["pi", "Pi"],
+  ["claude", "Claude Code"],
+  ["custom", "Custom command"],
+]);
+const schedules = new Map<Calendar["kind"], string>([
+  ["days", "Every N days"],
+  ["weekly", "Days of the week"],
+  ["once", "Once"],
+]);
 const row = (id: string, title: string, action: Action | null, note?: string | null, tag?: string) => ({
   id,
   title,
@@ -90,24 +84,22 @@ const row = (id: string, title: string, action: Action | null, note?: string | n
   tag,
 });
 const field = (id: Field) => ({ id, title: fields[id][0], input: true });
-const page = <K extends Page["kind"], P extends Page | undefined = undefined>(
-  kind: K,
-  title: string,
-  parent?: P,
-): Frame & { kind: K; parent: P } => ({ kind, title, parent: parent as P, at: 0, selection: new ListSelection<Row>() });
+const page = <K extends Page["kind"]>(kind: K, title: string, parent?: Page) => ({
+  kind,
+  title,
+  parent,
+  at: 0,
+  selection: new ListSelection<Row>(),
+});
 
-function visible(node: LayoutNode | undefined, id: string): boolean {
-  if (!node || node.hidden) {
-    return false;
+function editor(key: string, placeholder: string, submit: Action) {
+  if (key === "prompt" || key === "command") {
+    const state = TextareaState.new({ placeholder, rows: 3 });
+    return { state, draw: () => Textarea.new(state).h(78) };
   }
-  if (node.type === "block") {
-    return node.id === id && node.content?.mod === id;
-  }
-  const children = node.children ?? [];
-  if (node.type === "stack") {
-    return visible(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden), id);
-  }
-  return children.some((c) => visible(c, id));
+  const state = InputState.new({ placeholder });
+  state.on("submit", (_e, cx) => submit(cx));
+  return { state, draw: () => Input.new(state).h(32) };
 }
 
 // A focused layout block can report the active space but another
@@ -143,10 +135,11 @@ function status(r: Rule) {
   if (r.error) {
     return "Check rule";
   }
-  if (r.trigger.kind === "pr") {
-    return host.spaces().some((s) => !s.machine && s.id === (r.trigger as Branch).space) ? "Watching" : "No session";
+  const { trigger } = r;
+  if (trigger.kind === "pr") {
+    return host.spaces().some((s) => !s.machine && s.id === trigger.space) ? "Watching" : "No session";
   }
-  const { next, due } = schedule(r.trigger, r.since, r.last, Date.now());
+  const { next, due } = schedule(trigger, r.since, r.last, Date.now());
   return due !== null ? "Due" : next === null ? "Complete" : "Enabled";
 }
 
@@ -157,7 +150,7 @@ export class Panel extends View {
   declare store: Rules;
   declare scroll: ScrollHandle;
   declare rules: Array<Rule>;
-  declare inputs: Record<string, InputState | TextareaState>;
+  declare inputs: Record<string, ReturnType<typeof editor>>;
   declare page: Page;
   declare typing?: string | null;
   declare reading?: boolean;
@@ -176,20 +169,19 @@ export class Panel extends View {
     this.inputs = {};
     this.page = this.home();
     for (const [key, [, placeholder]] of Object.entries(id === "artifacts" ? {} : fields)) {
-      const multiline = key === "prompt" || key === "command";
-      const editor = multiline ? TextareaState.new({ placeholder, rows: 3 }) : InputState.new({ placeholder });
-      this.inputs[key] = editor;
-      editor.on("focus", (_e, cx) => {
-        const at = this.page.selection.listIds?.indexOf(key);
-        if (this.page.kind !== "form" || !(at! >= 0) || !this.shown()) {
+      const input = editor(key, placeholder, (cx) => this.normal(cx));
+      this.inputs[key] = input;
+      input.state.on("focus", (_e, cx) => {
+        const at = this.page.selection.listIds?.indexOf(key) ?? -1;
+        if (this.page.kind !== "form" || at < 0 || !this.shown()) {
           return;
         }
-        this.page.at = at!;
+        this.page.at = at;
         this.typing = key;
         this.nav.input(true);
         cx.notify();
       });
-      editor.on("blur", (_e, cx) => {
+      input.state.on("blur", (_e, cx) => {
         if (this.typing !== key) {
           return;
         }
@@ -197,9 +189,6 @@ export class Panel extends View {
         this.nav.input(false);
         cx.notify();
       });
-      if (!multiline) {
-        (editor as InputState).on("submit", (_e, cx) => this.normal(cx));
-      }
     }
     if (host.checking()) {
       return;
@@ -216,7 +205,7 @@ export class Panel extends View {
   }
 
   shown() {
-    return !host.checking() && host.window()?.visible && visible(host.layout(), this.id);
+    return !host.checking() && host.window()?.visible && visibleMod(host.layout(), this.id);
   }
 
   refresh(cx: Context) {
@@ -379,10 +368,10 @@ export class Panel extends View {
   }
 
   normal(cx: Context) {
-    const editor = this.inputs[this.typing!];
+    const input = this.typing ? this.inputs[this.typing].state : undefined;
     this.typing = null;
     this.nav.normal();
-    this.nav.restoreFocus(editor);
+    this.nav.restoreFocus(input);
     cx.notify();
   }
 
@@ -429,25 +418,11 @@ export class Panel extends View {
   edit(cx: Context, rule?: Rule, trigger?: Branch) {
     const space = host.spaces().find((s) => s.active);
     const cwd = space && !space.machine ? localCheckout()?.cwd || space.folder : "";
-    const p = page(
-      "form",
-      rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task",
-      this.page,
-    ) as Form;
-    p.rule = rule;
-    p.trigger = rule?.trigger ?? trigger;
-    p.mode = p.trigger?.kind ?? "days";
-    p.days = [...(p.trigger?.days ?? [1, 2, 3, 4, 5])];
-    p.agent = rule?.agent ?? "codex";
-    const source = {
-      cwd: cwd || host.home(),
-      ...rule,
-      start: p.trigger?.start ?? date(Date.now()),
-      every: String(p.trigger?.every ?? 1),
-      time: p.trigger?.time ?? "09:00",
-    };
-    for (const [key, input] of Object.entries(this.inputs)) {
-      input.set_value(source[key as Field] ?? "");
+    const { form, initial } = draft(cwd || host.home(), rule, trigger);
+    const title = rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task";
+    const p: Form = { ...page("form", title, this.page), ...form };
+    for (const [key, value] of Object.entries(initial)) {
+      this.inputs[key].state.set_value(value);
     }
     this.show(p, cx);
   }
@@ -476,57 +451,57 @@ export class Panel extends View {
       }
       checkSession();
       this.edit(cx, undefined, { kind: "pr", repo, branch, space });
-      this.inputs.cwd.set_value(cwd);
+      this.inputs.cwd.state.set_value(cwd);
     });
   }
 
   save(cx: Context, p: Form) {
-    const value = (k: Field) => this.inputs[k].value().trim();
-    const trigger = (
-      p.mode === "pr"
-        ? p.trigger
-        : {
-            kind: p.mode,
-            start: value("start"),
-            time: value("time"),
-            ...(p.mode === "weekly" ? { days: p.days } : p.mode === "days" ? { every: Number(value("every")) } : {}),
-          }
-    ) as Trigger;
-    const fields = {
-      name: value("name"),
-      prompt: value("prompt"),
-      cwd: this.inputs.cwd.value(),
-      agent: p.agent,
-      model: value("model"),
-      effort: value("effort"),
-      stop: value("stop"),
-      command: p.agent === "custom" ? value("command") : "",
-      trigger,
-    };
+    const fields = readForm(p, (key) => this.inputs[key].state.value());
+    const { trigger } = fields;
     this.request(cx, async () => {
       if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine)) {
         throw new Error("The original session closed. Start a new rule in the right session.");
       }
-      const saved = (await this.store.save(p.rule, fields, Date.now()))!;
+      const saved = await this.store.save(p.rule, fields, Date.now());
       this.rules = [...this.rules.filter((r) => r.id !== saved.id), saved];
       return { ...page("detail", saved.name, this.home()), id: saved.id };
     });
   }
 
   form(p: Form): Array<Row> {
-    const choice = <K extends "agent" | "mode">(key: K, title: string, values: Record<string, string>) => ({
-      id: key,
-      title,
-      note: values[p[key]],
-      tag: "‹   ›",
-      cycle: (step: number) => {
-        const keys = Object.keys(values) as Array<Form[K]>;
-        p[key] = keys[Math.max(0, Math.min(keys.length - 1, keys.indexOf(p[key]) + step))];
-      },
-      action: (cx: Context) =>
-        this.show({ ...page("options", title, p), key, values, at: Object.keys(values).indexOf(p[key]) }, cx),
-    });
-    const event = p.mode === "pr";
+    const choice = <T extends string>(
+      key: string,
+      title: string,
+      values: ReadonlyMap<T, string>,
+      current: T,
+      apply: (value: T) => void,
+    ) => {
+      const keys = [...values.keys()];
+      const at = keys.indexOf(current);
+      return {
+        id: key,
+        title,
+        note: values.get(current),
+        tag: "‹   ›",
+        cycle: (step: number) => apply(keys[Math.max(0, Math.min(keys.length - 1, at + step))]),
+        action: (cx: Context) => {
+          const choices = Array.from(values, ([id, label]) =>
+            row(
+              id,
+              label,
+              (cx) => {
+                apply(id);
+                this.back(cx);
+              },
+              null,
+              current === id ? "✓" : "",
+            ),
+          );
+          this.show({ ...page("options", title, p), at, choices }, cx);
+        },
+      };
+    };
+    const event = p.branch;
     return [
       field("name"),
       field("prompt"),
@@ -534,13 +509,15 @@ export class Panel extends View {
         ? [
             row(
               "watch",
-              "PR opened · " + (host.spaces().find((s) => s.id === p.trigger!.space)?.name || "Session closed"),
+              "PR opened · " + (host.spaces().find((s) => s.id === event.space)?.name || "Session closed"),
               null,
-              describe(p.trigger!),
+              describe(event),
             ),
           ]
         : [
-            choice("mode", "Schedule", schedules),
+            choice("mode", "Schedule", schedules, p.mode, (mode) => {
+              p.mode = mode;
+            }),
             ...(p.mode === "days"
               ? [field("every")]
               : p.mode === "weekly"
@@ -548,7 +525,7 @@ export class Panel extends View {
                     row(
                       "days",
                       "Weekdays",
-                      (cx) => this.show(page("days", "Choose weekdays", p), cx),
+                      (cx) => this.show({ ...page("days", "Choose weekdays"), parent: p }, cx),
                       p.days.map((i) => weekdays[i]).join(", ") || "None",
                     ),
                   ]
@@ -556,20 +533,22 @@ export class Panel extends View {
             field("start"),
             field("time"),
           ]),
-      choice("agent", "Agent", agents),
+      choice("agent", "Agent", agents, p.agent, (agent) => {
+        p.agent = agent;
+      }),
       ...(p.agent === "custom" ? [field("command")] : []),
       field("model"),
       field("effort"),
       field("stop"),
       ...(event
-        ? [row("path", "Working folder", null, this.inputs.cwd.value())]
+        ? [row("path", "Working folder", null, this.inputs.cwd.state.value())]
         : [
             field("cwd"),
             row("folder", "Choose folder…", (cx) =>
               this.request(cx, async (current) => {
                 const folder = await host.pickFolder();
                 if (folder && current()) {
-                  this.inputs.cwd.set_value(folder);
+                  this.inputs.cwd.state.set_value(folder);
                 }
               }),
             ),
@@ -644,7 +623,7 @@ export class Panel extends View {
               () => {
                 p.parent.days = p.parent.days.includes(i)
                   ? p.parent.days.filter((d) => d !== i)
-                  : [...p.parent.days, i].sort();
+                  : [...p.parent.days, i].sort((a, b) => a - b);
               },
               null,
               p.parent.days.includes(i) ? "✓" : "",
@@ -653,18 +632,7 @@ export class Panel extends View {
           row("done", "Done", (cx) => this.back(cx)),
         ];
       case "options":
-        return Object.entries(p.values).map(([key, title]) =>
-          row(
-            key,
-            title,
-            (cx) => {
-              (p.parent as Record<"agent" | "mode", string>)[p.key] = key;
-              this.back(cx);
-            },
-            null,
-            p.parent[p.key] === key ? "✓" : "",
-          ),
-        );
+        return p.choices;
       case "delete":
         return [
           row("cancel", "Keep rule", (cx) => this.back(cx)),
@@ -693,10 +661,11 @@ export class Panel extends View {
         if (!r) {
           return [row("missing", "Rule removed", (cx) => this.back(cx))];
         }
-        const event = r.trigger.kind === "pr";
+        const { trigger } = r;
+        const event = trigger.kind === "pr";
         const active = r.active;
         const live = active && host.terminals().find((t) => t.state === "live" && localRun(t, active.id));
-        const next = event ? null : schedule(r.trigger as Calendar, r.since, r.last, Date.now()).next;
+        const next = event ? null : schedule(trigger, r.since, r.last, Date.now()).next;
         const upcoming = event
           ? "PR opened · " + describe(r.trigger)
           : r.enabled && next !== null
@@ -718,7 +687,7 @@ export class Panel extends View {
             : []),
           row(r.enabled ? "pause" : "resume", r.enabled ? "Pause" : "Resume", (cx) =>
             this.request(cx, async () => {
-              const updated = (await this.store.toggle(r, Date.now()))!;
+              const updated = await this.store.toggle(r, Date.now());
               this.rules = this.rules.map((item) => (item.id === r.id ? updated : item));
               return { ...page("detail", r.name, p.parent), id: r.id };
             }),
@@ -746,7 +715,7 @@ export class Panel extends View {
             ? [row("delete", "Delete…", (cx) => this.show({ ...page("delete", "Delete rule?", p), rule: r }, cx))]
             : []),
           ...(r.error ? [{ id: "error", text: r.error }] : []),
-          { id: "summary", text: [agents[r.agent], r.model, r.effort].filter(Boolean).join(" · ") + "\n" + r.cwd },
+          { id: "summary", text: [agents.get(r.agent), r.model, r.effort].filter(Boolean).join(" · ") + "\n" + r.cwd },
           { id: "instructions", text: r.prompt + (r.stop ? "\nStop when: " + r.stop : "") },
           { id: "history", text: "Recent runs" },
           ...(active
@@ -790,7 +759,7 @@ export class Panel extends View {
     }
     this.nav.select();
     if (item.input) {
-      this.inputs[item.id].focus();
+      this.inputs[item.id].state.focus();
     } else if (key === "left" || key === "right") {
       item.cycle?.(key === "left" ? -1 : 1);
     } else if (key !== "type") {
@@ -827,6 +796,8 @@ export class Panel extends View {
   }
 
   line(item: Row, p: Page, index: number, t: Theme) {
+    const { title = item.id, tag = "" } = item;
+    const note = item.note ?? "";
     const selected = !this.typing && this.nav.inside && p.at === index;
     const line = v_flex()
       .id("auto-" + item.id)
@@ -845,11 +816,9 @@ export class Panel extends View {
           .on_click((_e, cx) => this.pick(p, cx, item.id));
       }
     } else if (item.input) {
-      const input = this.inputs[item.id];
-      const multi = item.id === "prompt" || item.id === "command";
-      line.child(div().text_size(11).text_color(t.muted).child(item.title!)).child(
-        (multi ? Textarea.new(input as TextareaState) : Input.new(input as InputState))
-          .h(multi ? 78 : 32)
+      line.child(div().text_size(11).text_color(t.muted).child(title)).child(
+        this.inputs[item.id]
+          .draw()
           .p(6)
           .rounded(5)
           .border_1()
@@ -872,7 +841,7 @@ export class Panel extends View {
           .on_click((_e, cx) => this.pick(p, cx, item.id));
       }
       line
-        .tooltip(item.note || item.title!)
+        .tooltip(note || title)
         .child(
           h_flex()
             .items_center()
@@ -884,11 +853,11 @@ export class Panel extends View {
                 .truncate()
                 .font_medium()
                 .text_color(primary ? t.accent : item.id === "remove" ? t.ansi1 : t.foreground)
-                .child((item.id.startsWith("new") ? "＋  " : "") + item.title),
+                .child((item.id.startsWith("new") ? "＋  " : "") + title),
             )
-            .when(!!item.tag, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(item.tag!))),
+            .when(!!tag, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(tag))),
         )
-        .when(!!item.note, (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(item.note!)));
+        .when(!!note, (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(note)));
     }
     return this.nav.mark(line, selected);
   }

@@ -1,7 +1,7 @@
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
-import { stackActive } from "../defaults/addons/nix-whistle/utilities.ts";
+import { stackActive } from "../defaults/shared/visibility.ts";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
   const source = frontend(`mods/${mod}/${file}`)

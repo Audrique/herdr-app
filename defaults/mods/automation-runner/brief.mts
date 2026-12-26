@@ -1,7 +1,7 @@
 // Only the documented Markdown subset is data. Never evaluate YAML, HTML, links or code.
 import type { Brief, Evidence, RunInfo } from "../../types/artifacts.js";
 
-export function validId(id: string) {
+export function validId(id: unknown): id is string {
   return typeof id === "string" && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(id);
 }
 
@@ -87,17 +87,16 @@ export function parseBrief(source: string): Brief {
     let value = line.slice(at + 1).trim();
     if (value.startsWith('"')) {
       try {
-        value = JSON.parse(value);
+        const quoted: unknown = JSON.parse(value);
+        if (typeof quoted !== "string") {
+          throw Error();
+        }
+        value = quoted;
       } catch {
         throw Error("Check the quotes around " + k + ".");
       }
     }
-    if (
-      typeof value !== "string" ||
-      !value.trim() ||
-      Array.from(value).some((char) => char.charCodeAt(0) < 32) ||
-      value.length > 160
-    ) {
+    if (!value.trim() || Array.from(value).some((char) => char.charCodeAt(0) < 32) || value.length > 160) {
       throw Error("Invalid " + k + ".");
     }
     fields.set(k, value);

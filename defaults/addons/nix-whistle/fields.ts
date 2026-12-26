@@ -15,7 +15,8 @@ import type { Nav, Config, KeynavEntry, Keynav, Field } from "../../types/whistl
 import { V as KEYNAV_V, entryKey, fieldKey } from "./whistle-protocol.js";
 export { V as KEYNAV_V, entryKey, fieldKey, requestKey } from "./whistle-protocol.js";
 import { canonicalKey, isChord } from "./keynames.js";
-import { stackActive, utilityFor } from "./utilities.js";
+import { stackActive, visibleChildren } from "./visibility.js";
+import { utilityFor } from "./utilities.js";
 
 export const TERMINAL = "terminal";
 export const STOCK = "stock";
@@ -104,10 +105,6 @@ function buildIndex(layout: LayoutNode) {
 }
 
 const index = (layout: Snapshot) => layout?.[lookup] ?? buildIndex(layout);
-
-// The children that show: not hidden, and only the selected one of a stack.
-const kids = (n: LayoutNode) =>
-  (n.children ?? []).filter((c) => !c.hidden && (n.type !== "stack" || c.id === stackActive(n)));
 
 function shows(idx: ReturnType<typeof index>, id: string) {
   for (let n: LayoutNode | null | undefined = idx.nodes.get(id); n; n = idx.parent.get(n)) {
@@ -298,7 +295,7 @@ export function neighbour(
     if (p?.type !== axis) {
       continue;
     }
-    const row = kids(p);
+    const row = visibleChildren(p);
     for (let i = row.indexOf(n) + d; i >= 0 && i < row.length; i += d) {
       const there = all.filter((f) => inside(idx, row[i], f.block));
       if (there.length) {
@@ -337,7 +334,7 @@ export function hideTarget(layout: LayoutNode, id: string) {
   let n: LayoutNode | null | undefined = idx.nodes.get(id);
   for (
     let p = idx.parent.get(n);
-    p && idx.parent.get(p) && (p.type === "stack" || kids(p).length <= 1);
+    p && idx.parent.get(p) && (p.type === "stack" || visibleChildren(p).length <= 1);
     p = idx.parent.get(n)
   ) {
     n = p;

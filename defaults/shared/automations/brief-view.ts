@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "../../frontend.js";
 import type { Brief, BriefSummary, Measure } from "../../types/artifacts.js";
+import { amount, difference } from "./metrics.js";
 import { stamp } from "./calendar.js";
 
 export function summaryLine(t: Theme, item: BriefSummary) {
@@ -18,24 +19,6 @@ export function summaryLine(t: Theme, item: BriefSummary) {
     )
     .child(div().truncate().font_semibold().text_size(14).child(item.title))
     .child(div().truncate().text_color(t.muted).child(item.conclusion));
-}
-
-function amount(m: Measure, n = m.value) {
-  const symbol = ({ EUR: "€", USD: "$", GBP: "£" } as Record<string, string>)[m.unit];
-  const value = String(Math.abs(n));
-  const sign = n < 0 ? "−" : "";
-  if (typeof symbol === "string") {
-    return sign + symbol + value;
-  }
-  return sign + value + (m.unit === "count" ? "" : m.unit === "%" ? "%" : " " + m.unit);
-}
-
-// The reader subtracts two observations. A move from 60% to 72% is
-// 12 percentage points, even though the relative change is 20%.
-function difference(m: Measure, delta: number) {
-  const points = Math.abs(delta) === 1 ? "percentage point" : "percentage points";
-  const unit = m.unit === "%" || m.unit === "percent" ? points : m.unit;
-  return (delta > 0 ? "+" : "") + amount({ ...m, unit }, delta);
 }
 
 function measurement(t: Theme, m: Measure, delta?: number) {
@@ -71,6 +54,24 @@ function measurement(t: Theme, m: Measure, delta?: number) {
 function label(t: Theme, text: string) {
   return div().text_size(12).font_semibold().text_color(t.accent).child(text);
 }
+
+const line = (t: Theme, cells: Array<string>, header = false) =>
+  h_flex()
+    .gap(6)
+    .px(7)
+    .py(5)
+    .when(header, (el) => el.bg(t.popover).text_color(t.muted).text_size(12))
+    .when(!header, (el) => el.border_b(1).border_color(t.border))
+    .children(
+      cells.map((cell, index) =>
+        div()
+          .flex_1()
+          .min_w(0)
+          .whitespace_normal()
+          .when(index === cells.length - 1, (el) => el.text_right().font_medium())
+          .child(cell),
+      ),
+    );
 
 // Keep individual rows small enough for Whistle to reveal them in a narrow
 // or stacked panel. The previous row remains stable when new reports arrive.
@@ -123,23 +124,6 @@ export function briefRows(b: Brief) {
     data.columns.length <= 4 &&
     [data.columns, ...data.rows].every((row) => row.every((cell) => cell.length <= 12))
   ) {
-    const line = (t: Theme, cells: Array<string>, header = false) =>
-      h_flex()
-        .gap(6)
-        .px(7)
-        .py(5)
-        .when(header, (el) => el.bg(t.popover).text_color(t.muted).text_size(12))
-        .when(!header, (el) => el.border_b(1).border_color(t.border))
-        .children(
-          cells.map((cell, index) =>
-            div()
-              .flex_1()
-              .min_w(0)
-              .whitespace_normal()
-              .when(index === cells.length - 1, (el) => el.text_right().font_medium())
-              .child(cell),
-          ),
-        );
     // Keep a small table together, but retain a navigable row for longer tables.
     rows.push({
       id: "evidence",

@@ -1,3 +1,5 @@
+import { stackActive } from "../defaults/shared/visibility.ts";
+import { availableUtilities } from "../defaults/addons/nix-whistle/utilities.ts";
 import { formatShortcut } from "../defaults/shared/shortcut.ts";
 import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
 import { frontend } from "./frontend";
@@ -42,7 +44,6 @@ class Element {
     return proxy;
   }
 }
-const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
 const source = frontend("mods/sheet-tabs/main.ts");
 const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
   .map(frontend)

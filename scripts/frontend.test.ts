@@ -1,3 +1,4 @@
+import { visibleBlocks, visibleMod, visibleChildren, stackActive } from "../defaults/shared/visibility.ts";
 import { expect, test } from "bun:test";
 import { emitted, frontendSources, installedModules, planBundle } from "./bundle";
 import { frontend } from "./frontend";
@@ -68,4 +69,22 @@ test("shared helper names are unique in the flat runtime lookup", () => {
     ["shared/right/key.js", ""],
   ]);
   expect(() => planBundle(sources)).toThrow("Duplicate shared module key.js");
+});
+
+test("utility visibility follows the selected stack child and all its ancestors", () => {
+  const block = { id: "browser", type: "block", content: { mod: "nix-browser" } };
+  const branch = { id: "pane", type: "column", children: [block] };
+  const prs = { id: "prs", type: "block", content: { mod: "prs" }, hidden: false };
+  const stack = { id: "utilities", type: "stack", active: "prs", children: [branch, prs] };
+  expect(visibleMod(stack, "browser", "nix-browser")).toBe(false);
+  expect(visibleMod(stack, "prs")).toBe(true);
+  prs.hidden = true;
+  expect(stackActive(stack)).toBe("pane");
+  expect(visibleChildren(stack)).toEqual([branch]);
+  expect([...visibleBlocks(stack)]).toEqual([block]);
+  expect(visibleMod(stack, "browser", "nix-browser")).toBe(true);
+  expect(visibleMod(stack, "browser")).toBe(false);
+  expect(visibleMod({ ...stack, hidden: true }, "browser", "nix-browser")).toBe(false);
+  expect(visibleMod({ ...stack, active: "gone" }, "browser", "nix-browser")).toBe(true);
+  expect([...visibleBlocks({ ...stack, children: [prs] })]).toEqual([]);
 });

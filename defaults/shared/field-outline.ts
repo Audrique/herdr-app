@@ -3,26 +3,13 @@ import type { LayoutNode } from "../frontend.js";
 import { div } from "gpui-kit";
 import { layout, setShared, shared, window } from "herdr";
 
-function* visibleBlocks(node: LayoutNode | undefined): Generator<LayoutNode> {
-  if (!node || node.hidden) {
-    return;
-  }
-  if (node.type === "block") {
-    yield node;
-    return;
-  }
-  const children = node.children ?? [];
-  if (node.type === "stack") {
-    yield* visibleBlocks(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden));
-  } else {
-    for (const child of children) {
-      yield* visibleBlocks(child);
-    }
-  }
-}
+import { visibleBlocks } from "./visibility.js";
+
+type HoverKey = "nix-whistle.tab-hover" | "nix-whistle.space-hover";
+const unchanged = (el: Element) => el;
 
 function paneFrame(blocks: Array<LayoutNode>) {
-  return blocks.find((b) => b.content?.tab != null && b.content.pane)?.content?.pane;
+  return blocks.find((b) => typeof b.content?.tab === "string" && b.content.pane)?.content?.pane;
 }
 
 export function dialogMode(typing: boolean) {
@@ -39,7 +26,7 @@ export function dialogMode(typing: boolean) {
 
 // Only physical motion grants the pointer priority over the keyboard outline.
 // A drag handler can forward ordinary movement instead of registering twice.
-export function rowHover(field: string, key: string) {
+export function rowHover(field: string, key: HoverKey) {
   setShared(key, null);
   const move = (id: string, event: MouseMoveEvent) => {
     if (event.pressed_button) {
@@ -67,7 +54,7 @@ export function rowHover(field: string, key: string) {
     },
     retain(visible: (id: string) => boolean) {
       const id = shared(key);
-      if (id && (!window()?.active || !visible(id as string))) {
+      if (id && (!window()?.active || !visible(id))) {
         setShared(key, null);
       }
     },
@@ -77,8 +64,7 @@ export function rowHover(field: string, key: string) {
 // A renderer supplies its Whistle block ID and one selected item key. The
 // returned decorator can also target a visible stand-in for a folded item.
 export function fieldOutline(field: string | undefined, selected: string | boolean | null | undefined, accent?: Color) {
-  const unchanged = (el: Element) => el;
-  if (!field || selected == null) {
+  if (!field || selected === null || selected === undefined) {
     return unchanged;
   }
   const state = shared("whistle");
@@ -86,7 +72,7 @@ export function fieldOutline(field: string | undefined, selected: string | boole
     state?.v !== 1 ||
     state.mode !== "whistle" ||
     state.enabled !== true ||
-    state.inert != null ||
+    state.inert ||
     state.onTerminal !== false ||
     state.field !== field
   ) {
@@ -96,9 +82,9 @@ export function fieldOutline(field: string | undefined, selected: string | boole
   const blocks = [...visibleBlocks(layout())];
   const frame = paneFrame(blocks);
   const style = frame?.selection_outline;
-  const width = frame?.border?.width;
+  const width = frame?.border?.width ?? 0;
   if (
-    !(width! > 0) ||
+    width <= 0 ||
     !style?.whistle ||
     !style.whistle_anchor ||
     !blocks.some((b) => b.id === style.whistle_anchor && b.content?.mod)
@@ -111,7 +97,7 @@ export function fieldOutline(field: string | undefined, selected: string | boole
   return (el: Element, item: string | boolean | null, radius: number, secondary?: Color) => {
     const stroke = item === selected ? color : secondary;
     return stroke
-      ? el.relative().child(div().absolute().inset_0().rounded(radius).border(width!).border_color(stroke))
+      ? el.relative().child(div().absolute().inset_0().rounded(radius).border(width).border_color(stroke))
       : el;
   };
 }

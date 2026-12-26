@@ -1,3 +1,4 @@
+import { launchBrief, listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -213,19 +214,47 @@ test("publication is create-only and an identical late result is harmless", () =
   expect(readdirSync(join(root, "scheduled", run.taskId))).toEqual(["20261221T080000Z--r2.md"]);
 });
 
-test("a fresh helper streams output, passes the prior file by reference and saves only a successful marked answer", () => {
-  const { root, dir } = fixture();
-  const prior = seed(root, first, price);
+function installHelper(dir: string) {
+  mkdirSync(dir, { recursive: true });
   for (const file of ["brief", "repository", "artifacts"]) {
     writeFileSync(join(dir, file + ".mjs"), frontend("mods/automation-runner/" + file + ".mts"));
   }
+}
+
+test.each(["node", "bun"])("the panel reads the installed %s helper's list and detail replies", async (runtime) => {
+  const { root, dir } = fixture();
+  seed(root, first, price);
+  const path = pathOf(first);
+  installHelper(join(dir, "mods/automation-runner"));
+  const host = {
+    appHome: () => dir,
+    exec: async (_program: string, args: Array<string>) => {
+      const result = spawnSync(runtime, args, { env: { ...process.env, HERDR_ARTIFACTS_DIR: root }, encoding: "utf8" });
+      return { code: result.status ?? 1, stderr: result.stderr, stdout: result.stdout };
+    },
+  };
+  expect(await listBriefs(host, first.taskId, 0)).toEqual(list(root, first.taskId, 0));
+  expect(await readBrief(host, path)).toEqual(detail(root, path));
+  const result = await host.exec(runtime, [
+    join(dir, "mods/automation-runner/artifacts.mjs"),
+    "query",
+    JSON.stringify({ action: "prepare", run: { id: first.id } }),
+  ]);
+  expect(result.code).toBe(78);
+  expect(result.stderr).toContain("Invalid artifact operation");
+});
+
+test("a fresh helper streams output, passes the prior file by reference and saves only a successful marked answer", () => {
+  const { root, dir } = fixture();
+  const prior = seed(root, first, price);
+  installHelper(dir);
   const env = { ...process.env, HERDR_ARTIFACTS_DIR: root, HERDR_PREVIOUS_BRIEF: "untrusted" };
   const prepared = execFileSync(
     process.execPath,
     [join(dir, "artifacts.mjs"), "query", JSON.stringify({ action: "prepare", run })],
     { env, encoding: "utf8" },
   );
-  const { prefix, instructions } = JSON.parse(prepared);
+  const { prefix, instructions } = launchBrief(join(dir, "artifacts.mjs"), run, JSON.parse(prepared));
   expect(instructions).toContain("BEGIN_BRIEF " + run.id);
   expect(instructions).not.toContain(prior);
   const agent = join(dir, "agent.mjs");

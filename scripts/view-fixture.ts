@@ -1,3 +1,4 @@
+import { frontend } from "./frontend";
 import type { Context } from "gpui-kit";
 
 // Run the actual transpiled View with an isolated host.
@@ -20,6 +21,13 @@ function constructor<View extends object>(value: unknown, methods: Array<keyof V
     prototype !== null &&
     methods.every((key) => typeof Object.getOwnPropertyDescriptor(prototype, key)?.value === "function")
   );
+}
+
+export function viewSource(path: string, className: string) {
+  const code = frontend(path)
+    .replaceAll(/^import [^;]+;/gm, "")
+    .replaceAll(/^export (default )?/gm, "");
+  return code + "\nreturn " + className + ";";
 }
 
 export function mountView<View extends object, Host>(

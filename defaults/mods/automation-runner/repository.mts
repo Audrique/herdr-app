@@ -27,6 +27,13 @@ const pageSize = 30;
 const namePattern = /^(\d{8}T\d{6}Z)--([a-z0-9][a-z0-9_-]{0,79})\.md$/;
 const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
+const alreadyExists = (error: unknown) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
+
+function spaceList(value: unknown): value is Array<unknown> {
+  return Array.isArray(value);
+}
+
 // A scheduled task can run in any folder. Resolve this once per request from
 // the saved local project list, never from that task or the focused terminal.
 export function location(appHome: string, override = process.env.HERDR_ARTIFACTS_DIR): string {
@@ -39,14 +46,20 @@ export function location(appHome: string, override = process.env.HERDR_ARTIFACTS
     let spaces: unknown;
     try {
       spaces = JSON.parse(readFileSync(file, "utf8"));
-      if (!Array.isArray(spaces)) {
+      if (!spaceList(spaces)) {
         throw Error();
       }
     } catch {
       throw Error("Cannot read spaces.json. Fix it or set HERDR_ARTIFACTS_DIR to the agent-artifacts checkout.");
     }
     for (const space of spaces) {
-      if (typeof space?.folder !== "string" || space.machine) {
+      if (
+        typeof space !== "object" ||
+        space === null ||
+        !("folder" in space) ||
+        typeof space.folder !== "string" ||
+        ("machine" in space && space.machine)
+      ) {
         continue;
       }
       const path = space.folder.replace(/^~(?=\/)/, () => homedir());
@@ -102,7 +115,7 @@ function folder(parent: string, name: string, create = false) {
     try {
       mkdirSync(path, { mode: 0o700 });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      if (!alreadyExists(error)) {
         throw error;
       }
     }
@@ -279,7 +292,7 @@ export function publish(root: string, run: RunInfo, source: string) {
     writeFileSync(fd, source, "utf8");
     linkSync(tmp, dest);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST" || readFile(dest) !== source) {
+    if (!alreadyExists(error) || readFile(dest) !== source) {
       throw Error("Could not save this Brief. Check for a conflict or a read-only folder.", { cause: error });
     }
   } finally {

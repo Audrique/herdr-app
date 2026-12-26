@@ -1,13 +1,51 @@
+import type { JsonObject } from "../../shared/json.js";
 // The same helper runs under Node or Bun. The background Core terminal owns
 // the agent and its final write, even if Desktop closes during a long task.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { dirname, join, resolve } from "node:path";
-import type { Request, RunInfo } from "../../types/artifacts.js";
-import { fromAnswer, instructions, MAX_BYTES } from "./brief.mjs";
+import type { Plan, Request, RunInfo } from "../../types/artifacts.js";
+import { fromAnswer, instructions, MAX_BYTES, validId } from "./brief.mjs";
 import { checkout, detail, list, location, prepare, publish } from "./repository.mjs";
 
-type Plan = { root: string; run: RunInfo; previous?: { id: string; path: string } };
+function record(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function runInfo(value: unknown): value is RunInfo {
+  return (
+    record(value) &&
+    validId(value.taskId) &&
+    validId(value.id) &&
+    typeof value.task === "string" &&
+    typeof value.started === "number" &&
+    Number.isSafeInteger(value.started)
+  );
+}
+
+function request(value: unknown): value is Request {
+  if (!record(value)) {
+    return false;
+  }
+  switch (value.action) {
+    case "list":
+      return (value.taskId === undefined || validId(value.taskId)) && typeof value.offset === "number";
+    case "read":
+      return typeof value.path === "string";
+    case "prepare":
+      return runInfo(value.run);
+    default:
+      return false;
+  }
+}
+
+function plan(value: unknown): value is Plan {
+  if (!record(value) || typeof value.root !== "string" || !runInfo(value.run)) {
+    return false;
+  }
+  const prior = value.previous;
+  return prior === undefined || (record(prior) && validId(prior.id) && typeof prior.path === "string");
+}
 
 function query(request: Request) {
   // This helper is installed at <appHome>/mods/automation-runner/artifacts.mjs.
@@ -20,9 +58,10 @@ function query(request: Request) {
     case "prepare": {
       const { run } = request;
       const previous = prepare(root, run);
-      const plan: Plan = { root, run, previous };
       return {
-        prefix: [process.execPath, process.argv[1], "run", JSON.stringify(plan)],
+        runtime: process.execPath,
+        root,
+        previous,
         instructions: instructions(run.id, !!previous),
       };
     }
@@ -55,9 +94,9 @@ async function runAgent({ root, run, previous }: Plan, [program, ...args]: Array
     }
     tail = Buffer.concat([tail, chunk]).subarray(-(MAX_BYTES + 1024));
   });
-  const [code] = await once(child, "close");
+  const code: unknown = (await once(child, "close"))[0];
   if (code !== 0) {
-    process.exitCode = code ?? 1;
+    process.exitCode = typeof code === "number" ? code : 1;
     return;
   }
   const source = fromAnswer(tail.toString("utf8"), run, previous?.id);
@@ -66,12 +105,13 @@ async function runAgent({ root, run, previous }: Plan, [program, ...args]: Array
 
 const [mode, payload, ...args] = process.argv.slice(2);
 try {
-  if (mode === "run") {
-    await runAgent(JSON.parse(payload), args);
-  } else if (mode === "query") {
-    process.stdout.write(JSON.stringify(query(JSON.parse(payload))));
+  const data: unknown = JSON.parse(payload);
+  if (mode === "run" && plan(data) && args[0]) {
+    await runAgent(data, args);
+  } else if (mode === "query" && request(data)) {
+    process.stdout.write(JSON.stringify(query(data)));
   } else {
-    throw Error("Unknown artifact operation.");
+    throw Error("Invalid artifact operation.");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Could not access scheduled Briefs.");

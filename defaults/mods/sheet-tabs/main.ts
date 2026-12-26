@@ -21,7 +21,8 @@ import {
 } from "herdr";
 import { fieldOutline, rowHover } from "./field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./visual-lines.js";
-import { availableUtilities, stackActive } from "./utilities.js";
+import { stackActive } from "./visibility.js";
+import { availableUtilities } from "./utilities.js";
 import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 

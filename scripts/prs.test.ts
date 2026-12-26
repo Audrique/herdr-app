@@ -1,3 +1,4 @@
+import { visibleMod } from "../defaults/shared/visibility.ts";
 import type { Detail, FileChange, Activity } from "../defaults/types/pulls.ts";
 import { ok, rejects } from "node:assert/strict";
 
@@ -388,6 +389,7 @@ function view(overrides = {}) {
   let id = "s";
   const actions: Array<unknown> = [];
   const bindings = {
+    visibleMod,
     PullSession,
     localStorage: store(),
     checkStatus,

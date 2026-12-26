@@ -1,3 +1,4 @@
+import { visibleMod } from "./visibility.js";
 import type { PreviewState } from "../../types/browser.js";
 import { isObject } from "./json.js";
 
@@ -40,21 +41,7 @@ export function readPreviewState(text: string): PreviewState {
 
 export type PointerEvent = MouseButtonEvent | MouseMoveEvent | ScrollWheelEvent;
 
-// Match layout.visible_blocks: hiding any ancestor or selecting another stack
-// child must retire this preview, even if its View is still alive.
-export function shown(node: LayoutNode | undefined): boolean {
-  if (!node || node.hidden) {
-    return false;
-  }
-  if (node.type === "block") {
-    return node.id === "browser" && node.content?.mod === "nix-browser";
-  }
-  const children = node.children ?? [];
-  if (node.type === "stack") {
-    return shown(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden));
-  }
-  return children.some(shown);
-}
+export const shown = (node: LayoutNode | undefined) => visibleMod(node, "browser", "nix-browser");
 
 // QuickJS has no URL global. Accept explicit loopback ports or dotted DNS
 // names (not IP literals or ambiguous numeric host spellings). The helper
