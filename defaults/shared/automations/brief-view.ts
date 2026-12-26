@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "../../frontend.js";
 import type { Brief, BriefSummary, Measure } from "../../types/artifacts.js";
-import { stamp } from "./rules.js";
+import { stamp } from "./calendar.js";
 
 export function summaryLine(t: Theme, item: BriefSummary) {
   return v_flex()

@@ -1,7 +1,7 @@
 import type { ArchivePage, Brief, Launch, Request } from "../../types/artifacts.js";
-import type { Host, Rule, Run } from "../../types/automations.js";
+import type { ArchiveHost, Rule, Run } from "../../types/automations.js";
 
-async function query<T>(host: Host, request: Request): Promise<T> {
+async function query<T>(host: ArchiveHost, request: Request): Promise<T> {
   const args = [host.appHome() + "/mods/automation-runner/artifacts.mjs", "query", JSON.stringify(request)];
   // The Linux development shell already ships Bun. An installed Desktop can
   // also use the same Node installation as Browser. Never retry a failed run.
@@ -17,10 +17,10 @@ async function query<T>(host: Host, request: Request): Promise<T> {
   }
   throw Error("Scheduled Briefs require Node.js or Bun on PATH.");
 }
-export const listBriefs = (host: Host, taskId: string | undefined, offset: number) =>
+export const listBriefs = (host: ArchiveHost, taskId: string | undefined, offset: number) =>
   query<ArchivePage>(host, { action: "list", taskId, offset });
-export const readBrief = (host: Host, path: string) => query<Brief>(host, { action: "read", path });
-export function prepareBrief(host: Host, rule: Rule, run: Run) {
+export const readBrief = (host: ArchiveHost, path: string) => query<Brief>(host, { action: "read", path });
+export function prepareBrief(host: ArchiveHost, rule: Rule, run: Run) {
   return query<Launch>(host, {
     action: "prepare",
     run: {

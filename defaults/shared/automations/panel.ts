@@ -55,11 +55,15 @@ type Work = (current: () => boolean | undefined, cx: AsyncContext) => Promise<Pa
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
-import * as host from "herdr";
+import type { FolderWatch } from "herdr";
+import { host } from "./automation-host.js";
+import { runInfo, commandData } from "./run-info.js";
+import { isObject } from "./json.js";
 import { Utility } from "./utility.js";
 import { dialogShortcut } from "./dialog-keys.js";
 import { listIndex, ListSelection } from "./selection.js";
-import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
+import { Rules, localRun } from "./rules.js";
+import { describe, date, stamp, schedule, weekdays } from "./calendar.js";
 import { discoverCheckout } from "./checkout.js";
 import { listBriefs, readBrief } from "./archive.js";
 import { briefRows, summaryLine } from "./brief-view.js";
@@ -160,7 +164,7 @@ export class Panel extends View {
   declare raw?: string | null;
   declare readError?: string | null;
   declare reveal?: boolean;
-  declare watch?: host.FolderWatch;
+  declare watch?: FolderWatch;
 
   setup(id: string, cx: AsyncContext) {
     this.id = id;
@@ -579,23 +583,28 @@ export class Panel extends View {
     ];
   }
 
-  output(cx: Context, run: Run & { address?: string }) {
+  output(cx: Context, run: Pick<Run, "id"> & { address?: string }) {
+    const { address } = run;
     this.request(cx, async (current) => {
-      if (!/^t[0-9a-z]+$/.test(run.address!) || !/^[a-z0-9-]+$/.test(run.id)) {
+      if (!address || !/^t[0-9a-z]+$/.test(address) || !/^[a-z0-9-]+$/.test(run.id)) {
         throw new Error("Invalid run.");
       }
-      const info = await host.hc(["get", "--json", run.address!]);
-      if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id) {
+      const info = await host.hc(["get", "--json", address]);
+      if (!runInfo(info, run.id)) {
         throw new Error("This run is no longer available in Core.");
       }
       if (!current()) {
         return;
       }
-      const result = await host.hc(["read", "--json", "--lines", "320", run.address!]);
+      const result = await host.hc(["read", "--json", "--lines", "320", address]);
       if (result.code !== 0) {
         throw new Error("Core could not read this run.");
       }
-      const text = JSON.parse(result.stdout).text ?? "";
+      const data = commandData(result);
+      if (!isObject(data) || typeof data.text !== "string") {
+        throw new Error("Invalid output from Core.");
+      }
+      const { text } = data;
       return { ...page("result", "Run output", this.page), text: text.slice(-16_000) || "No output." };
     });
   }

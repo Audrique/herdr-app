@@ -2,8 +2,13 @@ import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
 import { expect, test } from "bun:test";
 import { frontend } from "./frontend";
 import { discoverCheckout, urlFor } from "../defaults/mods/prs/checkout.ts";
-import { prepareBrief, listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
-import * as rules from "../defaults/shared/automations/rules.ts";
+import { listBriefs, readBrief } from "../defaults/shared/automations/archive.ts";
+import { Rules, validate, command, localRun } from "../defaults/shared/automations/rules.ts";
+import { schedule, describe, date, stamp, weekdays } from "../defaults/shared/automations/calendar.ts";
+import { commandData, runInfo } from "../defaults/shared/automations/run-info.ts";
+import { isObject } from "../defaults/shared/json.ts";
+import { Runner, ready } from "../defaults/mods/automation-runner/runner.ts";
+import type { Fields, LocalTerminal } from "../defaults/types/automations.ts";
 
 // build.rs installs both helpers beside the runner. Exercise the shipped
 // sources without running a shell, Core, Git, gh or any agent.
@@ -13,17 +18,11 @@ function load(file: string, bindings: object, names: string) {
     .replaceAll(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
 }
-const { Runner, ready } = load(
-  "mods/automation-runner/runner.ts",
-  { ...rules, discoverCheckout, urlFor, prepareBrief },
-  "Runner, ready",
-);
-const { Rules, schedule, validate, command } = rules;
 const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86_400_000;
 const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
-const daily = { kind: "days", start: "2026-01-05", every: 1, time: "09:00" };
-const pr = { kind: "pr", space: "s1", repo: "Example/Repo", branch: "topic/fix+test" };
-const fields = {
+const daily = { kind: "days" as const, start: "2026-01-05", every: 1, time: "09:00" };
+const pr = { kind: "pr" as const, space: "s1", repo: "Example/Repo", branch: "topic/fix+test" };
+const fields: Fields = {
   name: "Prices",
   cwd: "/fixture/my project",
   agent: "codex",
@@ -39,7 +38,7 @@ const due = time(daily.start);
 const later = time("2026-01-08", "11:00");
 
 test("one-time tasks run at their local minute or catch up just once", async () => {
-  const trigger = { kind: "once", start: daily.start, time: daily.time };
+  const trigger = { kind: "once" as const, start: daily.start, time: daily.time };
   expect(schedule(trigger, before, null, due - 1)).toEqual({ due: null, next: due });
   for (const now of [due, later]) {
     expect(schedule(trigger, before, null, now)).toEqual({ due: day(daily.start), next: null });
@@ -47,8 +46,8 @@ test("one-time tasks run at their local minute or catch up just once", async () 
     expect(schedule(trigger, due, null, now)).toEqual({ due: null, next: null });
   }
   const { store } = fixture();
-  await expect(store.save(null, { ...fields, trigger }, due)).rejects.toThrow("future");
-  const rule = await store.save(null, { ...fields, trigger }, before);
+  await expect(store.save(undefined, { ...fields, trigger }, due)).rejects.toThrow("future");
+  const rule = await store.save(undefined, { ...fields, trigger }, before);
   const updated = await store.save(rule, { ...fields, trigger, name: "Edited" }, later);
   expect(updated.since).toBe(before);
 });
@@ -67,7 +66,7 @@ test("intervals stay anchored across leap day, long gaps, future starts and cloc
 });
 
 test("weekly schedules honor the start, selected days and the resume boundary", () => {
-  const weekly = { ...daily, kind: "weekly", days: [2, 4] };
+  const weekly = { ...daily, kind: "weekly" as const, days: [2, 4] };
   expect(schedule(weekly, before, null, due)).toEqual({ due: null, next: time("2026-01-06") });
   expect(schedule(weekly, before, null, later - 3 * 3_600_000)).toEqual({
     due: day("2026-01-06"),
@@ -88,7 +87,7 @@ test("local clock time survives DST, including the missing and repeated hour", (
     [{ ...daily, time: "01:30" }, before, null, Date.parse("2026-11-01T01:30:00-04:00")],
     [{ ...daily, time: "01:30" }, before, day("2026-11-01"), Date.parse("2026-11-01T01:30:00-05:00")],
   ];
-  const url = new URL("../defaults/shared/automations/rules.ts", import.meta.url);
+  const url = new URL("../defaults/shared/automations/calendar.ts", import.meta.url);
   const code =
     "import {schedule} from " +
     JSON.stringify(url.href) +
@@ -175,7 +174,7 @@ test("presets pass model, effort, canonical URL and stop instructions as literal
 test("custom argv substitutes once without a shell and requires placeholders for configured options", () => {
   const options = {
     ...fields,
-    agent: "custom",
+    agent: "custom" as const,
     model: "a {effort}",
     effort: "high",
     prompt: "{model}\n$&",
@@ -209,7 +208,7 @@ function fixture() {
     branch: pr.branch,
     repo: pr.repo,
     pulls: [] as Array<object>,
-    live: [] as Array<object>,
+    live: Array<LocalTerminal>(),
     found: [] as Array<object>,
     info: {} as object,
     writes: 0,
@@ -253,7 +252,7 @@ function fixture() {
       }
       throw new Error("unexpected Core request");
     },
-    exec: async (program: string, args: Array<string>, options?: { cwd: string }) => {
+    exec: async (program: string, args: Array<string>, options?: { cwd?: string }) => {
       data.helpers.push([program, ...args]);
       if (program === "node") {
         expect(args.slice(0, 2)).toEqual(["/fixture/app/mods/automation-runner/artifacts.mjs", "query"]);
@@ -282,12 +281,12 @@ function fixture() {
   };
   const store = new Rules(host);
   const read = async (index = 0) => (await store.read()).rules[index];
-  return { data, host, store, read, runner: new Runner(store) };
+  return { data, host, store, read, runner: new Runner(host, store) };
 }
 
 test("unreadable or corrupt records cannot hang the calendar or overwrite the shared file", async () => {
   const { store, data } = fixture();
-  const valid = await store.save(null, fields, before);
+  const valid = await store.save(undefined, fields, before);
   for (const patch of [
     { id: null },
     { revision: [] },
@@ -313,7 +312,7 @@ test("unreadable or corrupt records cannot hang the calendar or overwrite the sh
 test("edits from either panel preserve a concurrent run and reject stale edits, deletes and manual launches", async () => {
   const { store, host, runner, read } = fixture();
   const other = new Rules(host);
-  const rule = await store.save(null, fields, before);
+  const rule = await store.save(undefined, fields, before);
   await runner.tick(rule, due);
   const active = await read();
   const edited = await other.save(rule, { ...rule, name: "New name" }, later);
@@ -335,7 +334,7 @@ test("edits from either panel preserve a concurrent run and reject stale edits, 
 
 test("a missing archive releases the slot, waits one minute and retries only the affected task", async () => {
   const { store, data, runner, read } = fixture();
-  const rule = await store.save(null, fields, before);
+  const rule = await store.save(undefined, fields, before);
   data.checkoutError = "Missing agent-artifacts";
   await expect(runner.tick(rule, due)).rejects.toThrow("agent-artifacts");
   expect(await read()).toMatchObject({
@@ -359,8 +358,8 @@ test("a missing archive releases the slot, waits one minute and retries only the
 });
 
 test("manual runs work while paused, leave the schedule alone and cannot overlap", async () => {
-  const { store, runner, read, data } = fixture();
-  const paused = await store.toggle(await store.save(null, fields, before), before);
+  const { host, store, runner, read, data } = fixture();
+  const paused = await store.toggle(await store.save(undefined, fields, before), before);
   await runner.check(() => later);
   expect(data.core).toEqual([]);
   await runner.launch(paused, null, later);
@@ -396,16 +395,16 @@ test("manual runs work while paused, leave the schedule alone and cannot overlap
 });
 
 test("concurrent due clocks serialize claims and catch up only their latest slots", async () => {
-  const { store, runner, read, data } = fixture();
-  const first = await store.save(null, fields, before);
-  const second = await store.save(null, { ...fields, name: "Other" }, before);
+  const { host, store, runner, read, data } = fixture();
+  const first = await store.save(undefined, fields, before);
+  const second = await store.save(undefined, { ...fields, name: "Other" }, before);
   await Promise.all([runner.tick(first, later), runner.tick(second, later), runner.tick(first, later)]);
   expect(data.core).toHaveLength(2);
   for (const index of [0, 1]) {
     const running = await read(index);
     expect(running.last).toBe(day("2026-01-08"));
     await runner.finish(running, "Finished", "t" + index);
-    await new Runner(store).tick(await read(index), later);
+    await new Runner(host, store).tick(await read(index), later);
   }
   expect(data.core).toHaveLength(2);
   expect(data.raw).not.toContain("private task output");
@@ -413,8 +412,8 @@ test("concurrent due clocks serialize claims and catch up only their latest slot
 
 test("competing owners cannot launch before an accepted stale-snapshot write", async () => {
   const { store, runner, host, data } = fixture();
-  const rule = await store.save(null, fields, before);
-  const another = new Runner(new Rules(host));
+  const rule = await store.save(undefined, fields, before);
+  const another = new Runner(host, new Rules(host));
   const result = await Promise.allSettled([runner.tick(rule, due), another.tick(rule, due)]);
   expect(result.filter((r) => r.status === "rejected")).toHaveLength(1);
   await another.tick(rule, due);
@@ -423,11 +422,11 @@ test("competing owners cannot launch before an accepted stale-snapshot write", a
 
 test("a live labelled terminal skips one missed slot, including on restart, without polling Core", async () => {
   const { store, runner, host, read, data } = fixture();
-  await runner.tick(await store.save(null, fields, before), due);
+  await runner.tick(await store.save(undefined, fields, before), due);
   const { active } = await read();
   data.live = [{ address: "t1", state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
   for (let i = 0; i < 2; i++) {
-    await new Runner(new Rules(host)).tick(await read(), later);
+    await new Runner(host, new Rules(host)).tick(await read(), later);
   }
   const skipped = await read();
   expect(skipped.last).toBe(day("2026-01-08"));
@@ -444,12 +443,12 @@ test("reopening uses a verified Core finish time to skip overlaps and still catc
     [0, 1],
   ]) {
     const { store, runner, host, read, data } = fixture();
-    await runner.tick(await store.save(null, fields, before), due);
+    await runner.tick(await store.save(undefined, fields, before), due);
     const { active } = await read();
     const name = "auto-" + active.id;
     data.found = [{ name, state: "finished", address: "t9", exit_code: 0 }];
     data.info = { name, finished_ms: finished, labels: { "herdr.automation": active.id } };
-    await new Runner(new Rules(host)).tick(await read(), later);
+    await new Runner(host, new Rules(host)).tick(await read(), later);
     const done = await read();
     expect(done.history[0]).toMatchObject({ id: active.id, address: "t9", status: "Finished" });
     expect(done.history[1].status).toContain("Skipped");
@@ -472,7 +471,7 @@ test("a timeout retains the claim until the missing-terminal grace period expire
     }
     return response;
   };
-  await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
+  await expect(runner.tick(await store.save(undefined, fields, before), due)).rejects.toThrow("confirm");
   await runner.tick(await read(), due + 30_000);
   expect((await read()).active).toBeTruthy();
   await runner.tick(await read(), due + 61_000);
@@ -483,7 +482,7 @@ test("a timeout retains the claim until the missing-terminal grace period expire
 test("failed launches keep only the latest ten run records and never copy command output", async () => {
   const { store, runner, host, read, data } = fixture();
   host.hc = async () => ({ code: 1, stdout: "private output", stderr: "private diagnostic" });
-  const rule = await store.save(null, fields, before);
+  const rule = await store.save(undefined, fields, before);
   for (let i = 0; i < 12; i++) {
     await runner.launch(rule, null, due + i);
   }
@@ -510,8 +509,8 @@ function pull(number: number) {
 }
 
 test("only new matching open PRs with a canonical URL trigger, once each, in number order", async () => {
-  const { store, runner, data, read } = fixture();
-  const rule = await store.save(null, watch, before);
+  const { host, store, runner, data, read } = fixture();
+  const rule = await store.save(undefined, watch, before);
   data.pulls = [
     { ...pull(1), created_at: new Date(before).toISOString() },
     { ...pull(2), state: "closed" },
@@ -543,14 +542,14 @@ test("only new matching open PRs with a canonical URL trigger, once each, in num
   await runner.tick(await read(), due + 60_000);
   expect((await read()).last).toBe(43);
   await runner.finish(await read(), "Finished", "t2");
-  await new Runner(store).tick(await read(), later);
+  await new Runner(host, store).tick(await read(), later);
   expect(data.core).toHaveLength(2);
 });
 
 test("an absent, remote or paused session never polls, and a terminal label alone cannot launch", async () => {
   const { store, runner, data } = fixture();
-  const rule = await store.save(null, watch, before);
-  data.live = [{ state: "live", labels: { "herdr.pr.42": urlFor(pr.repo, 42) } }];
+  const rule = await store.save(undefined, watch, before);
+  data.live = [{ name: "fixture", address: "t2", state: "live", labels: { "herdr.pr.42": urlFor(pr.repo, 42) } }];
   data.session = "elsewhere";
   await runner.tick(rule, due);
   data.session = pr.space;
@@ -572,7 +571,7 @@ test("closing the session during discovery prevents the next helper call", async
     data.session = "other";
     return response;
   };
-  await runner.tick(await store.save(null, watch, before), due);
+  await runner.tick(await store.save(undefined, watch, before), due);
   expect(data.helpers).toHaveLength(1);
   expect(data.core).toEqual([]);
 });
@@ -589,7 +588,7 @@ test("session, layout, origin or branch changes during GitHub prevent dispatch a
       }
       return response;
     };
-    await runner.tick(await store.save(null, watch, before), due);
+    await runner.tick(await store.save(undefined, watch, before), due);
     const blocked = await read();
     expect(data.core).toEqual([]);
     expect(blocked.active).toBeFalsy();
@@ -610,8 +609,8 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
     const response = await exec(...args);
     return args[0] === "gh" ? pending.promise : response;
   };
-  const event = await store.save(null, watch, before);
-  await store.save(null, fields, before);
+  const event = await store.save(undefined, watch, before);
+  await store.save(undefined, fields, before);
   await runner.check(() => due);
   await new Promise((resolve) => setImmediate(resolve));
   expect(data.core).toHaveLength(1);
@@ -632,7 +631,7 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
 test("a pause or layout switch while persisting a claim cancels before Core launch", async () => {
   for (const pause of [true, false]) {
     const { store, host, runner, data, read } = fixture();
-    const rule = await store.save(null, fields, before);
+    const rule = await store.save(undefined, fields, before);
     const write = host.writeTextFile;
     host.writeTextFile = async (...args) => {
       await write(...args);
@@ -651,7 +650,7 @@ test("a pause or layout switch while persisting a claim cancels before Core laun
 
 test("a late Core result can complete a paused run, never a replacement run", async () => {
   const { store, runner, host, data, read } = fixture();
-  const rule = await store.save(null, fields, before);
+  const rule = await store.save(undefined, fields, before);
   await runner.tick(rule, due);
   const original = await read();
   const pending = Promise.withResolvers<ReturnType<typeof result>>();
@@ -683,7 +682,7 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
     const instance = { ...host, checking: () => checking, props: () => ({ background }) };
     const { AutomationRunner } = load(
       "mods/automation-runner/main.ts",
-      { View: class {}, host: instance, Rules, Runner, ready },
+      { View: class {}, host: instance, blockOptions: instance.props, Rules, Runner, ready },
       "AutomationRunner",
     );
     let spawns = 0;
@@ -697,7 +696,7 @@ test("checks and ordinary view copies never mount the owner, and an unavailable 
     );
     expect(spawns).toBe(checking || !background ? 0 : 2);
   }
-  const task = await store.save(null, fields, before);
+  const task = await store.save(undefined, fields, before);
   data.ready = false;
   await runner.check(() => due);
   await runner.launch(task, null, due);
@@ -720,10 +719,10 @@ test("Pi receives a message, never a flag or file reference, and Codex never wai
 
 test("a missing terminal during launch grace does not prove a schedule overlap", async () => {
   const { store, runner, host, read, data } = fixture();
-  const rule = await store.save(null, fields, before);
+  const rule = await store.save(undefined, fields, before);
   await runner.launch(rule, null, due - 20_000);
   const { active } = await read();
-  const reopened = new Runner(new Rules(host));
+  const reopened = new Runner(host, new Rules(host));
   await reopened.tick(await read(), due);
   expect((await read()).last).toBeNull();
   const name = "auto-" + active.id;
@@ -738,13 +737,13 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
   const { store, runner, host, read, data } = fixture();
   const hc = host.hc;
   host.hc = async (args) => ({ ...(await hc(args)), code: -1 });
-  await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
+  await expect(runner.tick(await store.save(undefined, fields, before), due)).rejects.toThrow("confirm");
   const rule = await read();
   host.hc = hc;
   data.live = [
     { address: "t1", name: "auto-" + rule.active.id, state: "live", labels: { "herdr.automation": rule.active.id } },
   ];
-  await new Runner(new Rules(host)).tick(rule, later);
+  await new Runner(host, new Rules(host)).tick(rule, later);
   await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
   expect(data.core).toHaveLength(1);
 });
@@ -752,7 +751,26 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
 function panel(host: object) {
   const { Panel } = load(
     "shared/automations/panel.ts",
-    { View: class {}, ListSelection, listIndex, host, listBriefs, readBrief, discoverCheckout, urlFor, ...rules },
+    {
+      View: class {},
+      ListSelection,
+      listIndex,
+      host,
+      listBriefs,
+      commandData,
+      runInfo,
+      isObject,
+      readBrief,
+      discoverCheckout,
+      urlFor,
+      Rules,
+      describe,
+      date,
+      localRun,
+      stamp,
+      schedule,
+      weekdays,
+    },
     "Panel",
   );
   const view = new Panel();
@@ -904,8 +922,8 @@ test("a layout terminal outside the session cannot supply the PR checkout", () =
 
 test("a concurrent panel write cannot strand a cancelled PR claim", async () => {
   const { host, store, runner, read, data } = fixture();
-  const rule = await store.save(null, watch, before);
-  const other = await store.save(null, fields, before);
+  const rule = await store.save(undefined, watch, before);
+  const other = await store.save(undefined, fields, before);
   data.pulls = [pull(42)];
   const write = host.writeTextFile;
   host.writeTextFile = async (...args) => {
@@ -953,8 +971,8 @@ test("discovery stops if the session's fallback folder changes between Git calls
 test("sleep during a claim cannot replay an older occurrence on wake", async () => {
   const { host, store, data, read } = fixture();
   let now = due;
-  const runner = new Runner(store);
-  await store.save(null, { ...fields, trigger: { ...daily, every: 2 } }, before);
+  const runner = new Runner(host, store);
+  await store.save(undefined, { ...fields, trigger: { ...daily, every: 2 } }, before);
   const write = host.writeTextFile;
   host.writeTextFile = async (...args) => {
     await write(...args);
@@ -1011,14 +1029,24 @@ test("PR discovery and save use the pane's exact folder even when another agent 
   expect(await read()).toMatchObject({ cwd, trigger: pr });
 });
 
+test("incomplete Core listings keep the running claim and never start another terminal", async () => {
+  const { store, runner, data, read } = fixture();
+  await runner.tick(await store.save(undefined, fields, before), due);
+  const rule = await read();
+  data.found = [{ address: "t2" }];
+  await expect(runner.tick(rule, later)).rejects.toThrow("terminal record");
+  expect((await read()).active).toEqual(rule.active);
+  expect(data.core.filter(([op]) => op === "run")).toHaveLength(1);
+});
+
 test("a renamed local run still blocks overlap and exposes output after restart", async () => {
   const { store, runner, host, read, data } = fixture();
-  await runner.tick(await store.save(null, fields, before), due);
+  await runner.tick(await store.save(undefined, fields, before), due);
   const rule = await read();
   const labels = { "herdr.automation": rule.active.id };
   const local = { address: "t9", state: "live", name: "renamed", labels };
   data.found = [local];
-  await new Runner(new Rules(host)).tick(rule, later);
+  await new Runner(host, new Rules(host)).tick(rule, later);
   expect((await read()).active).toEqual(rule.active);
   await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
   data.live = [local];
@@ -1034,8 +1062,8 @@ test("a renamed local run still blocks overlap and exposes output after restart"
 });
 
 test("a matching remote terminal cannot mask a finished local run or consume its next slot", async () => {
-  const { store, runner, read, data } = fixture();
-  await runner.tick(await store.save(null, fields, before), due);
+  const { host, store, runner, read, data } = fixture();
+  await runner.tick(await store.save(undefined, fields, before), due);
   const rule = await read();
   const name = "auto-" + rule.active.id;
   const labels = { "herdr.automation": rule.active.id };

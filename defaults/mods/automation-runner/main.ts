@@ -1,17 +1,18 @@
 // One zero-height main-layout owner, independent of both utility panels.
 import type { AsyncContext } from "gpui-kit";
 import { View, div } from "gpui-kit";
-import * as host from "herdr";
+import { host } from "./automation-host.js";
+import { blockOptions } from "./whistle-host.js";
 import { Rules } from "./rules.js";
 import { Runner, ready } from "./runner.js";
 
 export default class AutomationRunner extends View {
   init(_props: unknown, cx: AsyncContext) {
-    if (host.checking() || !host.props()?.background) {
+    if (host.checking() || !blockOptions().background) {
       return;
     }
     const store = new Rules(host);
-    const runner = new Runner(store);
+    const runner = new Runner(host, store);
     cx.spawn(async (cx) => {
       for (;;) {
         if (ready(host)) {

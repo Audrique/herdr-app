@@ -1,5 +1,25 @@
 // Private data exchanged by the two utility panels and the background runner.
-export type Host = typeof import("herdr");
+import type { ExecResult, notify } from "herdr";
+
+export interface RuleFiles {
+  appHome(): string;
+  readTextFile(path: string): Promise<string | null>;
+  writeTextFile(path: string, text: string, expected: string | null): Promise<void | null>;
+}
+
+export interface ArchiveHost {
+  appHome(): string;
+  exec(program: string, args: Array<string>, options?: { cwd?: string }): Promise<ExecResult>;
+}
+
+export interface Host extends RuleFiles, ArchiveHost {
+  shared(key: "layout"): string | null;
+  machines(): Array<{ name: string | null; layout: string }>;
+  spaces(): Array<{ id: string; machine?: string | null }>;
+  terminals(): Array<LocalTerminal>;
+  notify(notice: Parameters<typeof notify>[0]): void;
+  hc(args: Array<string>): Promise<ExecResult>;
+}
 export type Calendar = { start: string; time: string } & (
   | { kind: "days"; every: number }
   | { kind: "weekly"; days: Array<number> }
