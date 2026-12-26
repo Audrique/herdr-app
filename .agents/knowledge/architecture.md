@@ -34,10 +34,13 @@ modules in individual files.
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
   which copies and terminals survive a layout change.
-- [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs) require
+- [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs)
+  and [close](../../crates/herdr-shell/src/quickjs/views/lifecycle.rs) require
   the runtime that mounted the root. Keep the current script and its tasks
-  until the replacement loads and initializes. A check only creates and
-  retires a disposable view. [Desktop](../../src/commands/cli/mods.rs) parses
+  until the replacement initializes. When GPUI releases the root, retire
+  the script the [view](../../crates/herdr-shell/src/view/mod.rs) owns then.
+  A frame may still hold the view after a reload or close.
+- A check only creates and retires a disposable view. [Desktop](../../src/commands/cli/mods.rs) parses
   `check` and `types`. The [checker](../../src/mods/check/mod.rs) validates links
   before creating a hidden window for a view.
 - [QuickJS startup](../../crates/herdr-shell/src/quickjs/bindings/mod.rs) installs

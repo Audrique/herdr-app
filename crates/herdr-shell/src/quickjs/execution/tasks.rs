@@ -299,7 +299,7 @@ pub(in crate::quickjs) fn shutdown(runtime: &ShellRuntime) {
     cancel_where(|task| std::ptr::eq(task.runtime.as_ptr(), runtime));
 }
 
-/// Unloading a plugin also revokes owner-less timers and host calls.
+/// Releasing the root also revokes timers and host calls without a view owner.
 pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
     cancel_where(|task| {
         task.policy

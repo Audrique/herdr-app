@@ -12,7 +12,7 @@
 //! `gpui-base` only (see `docs/gpui-shell.md` §4.2), so the equivalent
 //! host has to be written here rather than reused.
 
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use gpui::{
     Anchor, AnyElement, AnyView, App, AppContext as _, ClickEvent, ClipboardItem, Context,
@@ -135,10 +135,6 @@ const TOAST_WIDTH: gpui::Pixels = px(320.);
 pub struct ShellRoot {
     content: AnyView,
     application: Option<MountedApplication>,
-    /// Retains a script application's policy and cancels its work when this
-    /// window root is dropped. Ordinary Rust content leaves it empty.
-    application_policy: Option<Rc<crate::host::policy::Policy>>,
-    application_generation: Option<Rc<crate::runtime::ApplicationGeneration>>,
     /// Open dialogs, oldest first. The last entry is the topmost and the only
     /// interactive one.
     dialogs: Vec<ActiveDialog>,
@@ -229,8 +225,6 @@ impl ShellRoot {
         Self {
             content,
             application: None,
-            application_policy: None,
-            application_generation: None,
             dialogs: Vec::new(),
             sheet: None,
             toasts: ToastManager::new(ToastMotion::sonner()),
@@ -257,14 +251,19 @@ impl ShellRoot {
         view: gpui::Entity<ScriptView>,
         root: PathBuf,
         entry: String,
-        policy: Rc<crate::host::policy::Policy>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut shell_root = Self::new(view.clone().into(), window, cx);
-        shell_root.application_generation = view.read(cx).application_generation();
         shell_root.application = Some(MountedApplication { view, root, entry });
-        shell_root.application_policy = Some(policy);
+        // A reload replaces the script behind this entity. Retire the object it
+        // owns at release, even if a rendered frame still holds the view.
+        cx.on_release(|root, cx| {
+            if let Some(app) = root.application.take() {
+                ScriptView::release_root(&app.view, cx);
+            }
+        })
+        .detach();
         shell_root
     }
 
@@ -777,17 +776,6 @@ impl ShellRoot {
                 .w(TOAST_WIDTH),
         )
         .with_priority(TOAST_PRIORITY)
-    }
-}
-
-impl Drop for ShellRoot {
-    fn drop(&mut self) {
-        if let Some(application) = self.application_generation.take() {
-            crate::quickjs::cancel_application_tasks(&application);
-        }
-        if let Some(policy) = self.application_policy.take() {
-            crate::quickjs::cancel_policy_tasks(&policy);
-        }
     }
 }
 

@@ -70,7 +70,7 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Closing> {
-        let view = root.read(cx).application()?.view.clone();
+        let view = self.mounted_application(root, cx).ok()?.view.clone();
         let object = view.read(cx).object().clone();
         let policy = view.read(cx).policy();
         let application = object.application_generation()?;

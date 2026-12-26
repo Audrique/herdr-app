@@ -187,7 +187,6 @@ impl ScriptView {
         &self.object
     }
 
-    /// The published description, if one has been built.
     /// Why the most recent build failed, if it did.
     ///
     /// A view with no snapshot is not the same as a view with nothing to draw:
@@ -202,7 +201,6 @@ impl ScriptView {
         self.current.as_ref()
     }
 
-    /// Whether the next GPUI render will enter the VM.
     /// The authority this view's script runs under.
     pub fn policy(&self) -> Rc<Policy> {
         self.policy.clone()
@@ -270,6 +268,20 @@ impl ScriptView {
         !self.retired && self.dirty
     }
 
+    pub(crate) fn release_root(view: &gpui::Entity<Self>, cx: &mut gpui::App) {
+        let (runtime, generation, policy) = view.update(cx, |view, _| {
+            view.retire();
+            (view.runtime(), view.application_generation(), view.policy())
+        });
+        runtime.retire_view_callbacks(view.entity_id());
+        if let Some(generation) = generation
+            && generation.is_active()
+        {
+            runtime.release_application_generation(&generation, cx);
+        }
+        crate::quickjs::cancel_policy_tasks(&policy);
+    }
+
     /// Makes a retained entity inert before its store handle is removed.
     /// A rendered GPUI frame may still retain the entity after script release.
     pub(crate) fn retire(&mut self) {
@@ -327,7 +339,9 @@ impl Drop for ScriptView {
     fn drop(&mut self) {
         match self.ownership {
             ViewOwnership::Root => {
-                if let Some(application) = self.object.application_generation() {
+                if !self.retired
+                    && let Some(application) = self.object.application_generation()
+                {
                     self.runtime
                         .release_application_generation_without_context(&application);
                 }

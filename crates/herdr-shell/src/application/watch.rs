@@ -15,7 +15,7 @@ use crate::{
     quickjs::ShellRuntime,
     runtime::scope,
     view::ScriptView,
-    view::root::{MountedApplication, ShellRoot, ToastLevel, ToastRequest},
+    view::root::{ShellRoot, ToastLevel, ToastRequest},
 };
 
 /// Whether a path relative to an application root is a relevant source/asset
@@ -294,21 +294,6 @@ impl Watcher {
 }
 
 impl ShellRuntime {
-    fn mounted_application<'a>(
-        &self,
-        root: &Entity<ShellRoot>,
-        cx: &'a App,
-    ) -> Result<&'a MountedApplication> {
-        let app = root
-            .read(cx)
-            .application()
-            .context("this ShellRoot does not contain a loaded script application")?;
-        if !std::ptr::eq(app.view.read(cx).runtime().as_ref(), self) {
-            bail!("this ShellRoot belongs to a different gpui-shell runtime");
-        }
-        Ok(app)
-    }
-
     /// Starts watching an application previously mounted with [`Self::load`]
     /// or [`Self::try_load`].
     ///

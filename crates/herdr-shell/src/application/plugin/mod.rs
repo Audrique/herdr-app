@@ -49,7 +49,7 @@ use crate::{
     runtime::failure_surface,
     runtime::scope::{self, ScopePhase},
     view::ScriptView,
-    view::root::ShellRoot,
+    view::root::{MountedApplication, ShellRoot},
 };
 
 /// The gpui-shell release that parses and executes this manifest.
@@ -1309,6 +1309,21 @@ impl Render for ApplicationLoadFailure {
 }
 
 impl ShellRuntime {
+    pub(crate) fn mounted_application<'a>(
+        &self,
+        root: &Entity<ShellRoot>,
+        cx: &'a App,
+    ) -> Result<&'a MountedApplication> {
+        let app = root
+            .read(cx)
+            .application()
+            .context("this ShellRoot does not contain a loaded script application")?;
+        if !std::ptr::eq(app.view.read(cx).runtime().as_ref(), self) {
+            bail!("this ShellRoot belongs to a different gpui-shell runtime");
+        }
+        Ok(app)
+    }
+
     /// Loads one application as this window's root view.
     ///
     /// The common single-application host needs no plugin discovery or id
@@ -1347,8 +1362,8 @@ impl ShellRuntime {
         };
         let root = crate::runtime::resolve_app_root(&root, &entry)?;
         let policy = Rc::new(crate::host::policy::default().duplicate());
-        let view = load_view_with_policy(self, &root, &entry, policy.clone(), window, cx)?;
-        Ok(cx.new(|cx| ShellRoot::with_application(view, root, entry, policy, window, cx)))
+        let view = load_view_with_policy(self, &root, &entry, policy, window, cx)?;
+        Ok(cx.new(|cx| ShellRoot::with_application(view, root, entry, window, cx)))
     }
 
     /// Loads an application, builds its description, and materializes its
@@ -2992,5 +3007,84 @@ mod tests {
                 &ManifestProblem::InvalidShellVersion(required.to_owned())
             );
         }
+    }
+
+    #[gpui::test]
+    fn only_the_mounting_runtime_can_begin_closing_a_root(cx: &mut TestAppContext) {
+        use std::time::Instant;
+
+        cx.update(crate::init);
+        let fixture = TempTree::new("root-owner");
+        fixture.write(
+            "main.js",
+            r#"
+          import { View, div } from "gpui-kit";
+          export default class extends View { render() { return div(); } }
+        "#,
+        );
+        let owner = ShellRuntime::new_isolated().unwrap();
+        let other = ShellRuntime::new_isolated().unwrap();
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let mut context = VisualTestContext::from_window(*window.deref(), cx);
+        context.update(|window, cx| {
+            let root = owner.try_load(fixture.path(), window, cx).unwrap();
+            let view = &root.read(cx).application().unwrap().view;
+            let generation = view.read(cx).application_generation().unwrap();
+            other.close_now(&root, Instant::now(), window, cx);
+            assert!(generation.is_active(), "a foreign close retired the owner");
+            assert!(generation.close_deadline.get().is_none());
+            owner.close_now(&root, Instant::now(), window, cx);
+            assert!(!generation.is_active());
+        });
+    }
+
+    #[gpui::test]
+    fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::init);
+        let fixture = TempTree::new("retained-after-reload");
+        fixture.write(
+            "main.js",
+            r#"
+          import { View } from "gpui-kit";
+          import { Input, InputState } from "gpui-base";
+          export default class extends View {
+            init(_props, cx) {
+              this.field = InputState.new({value: "owned"});
+              this.field.on("change", () => {});
+              cx.timer.every(60_000, () => {});
+            }
+            render() { return Input.new(this.field); }
+          }
+        "#,
+        );
+        let runtime = ShellRuntime::new_isolated().unwrap();
+        let tasks = crate::quickjs::task_count();
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let mut context = VisualTestContext::from_window(*window.deref(), cx);
+        let (root, retained, live) = context.update(|window, cx| {
+            let root = runtime.try_load(fixture.path(), window, cx).unwrap();
+            let view = root.read(cx).application().unwrap().view.clone();
+            let original = view.read(cx).application_generation().unwrap();
+            runtime.reload_now(&root, window, cx).unwrap();
+            let live = view.read(cx).application_generation().unwrap();
+            assert!(!original.is_active());
+            assert!(live.is_active());
+            (root, view, live)
+        });
+        assert_eq!(runtime.entities().len(), 1);
+        assert_eq!(crate::quickjs::task_count(), tasks + 1);
+        context.update(|_, _| drop(root));
+        assert!(
+            !live.is_active(),
+            "the mounted root still owns the live generation after reload"
+        );
+        assert!(
+            runtime.entities().is_empty(),
+            "the input and its subscriptions outlived their root"
+        );
+        assert_eq!(crate::quickjs::task_count(), tasks);
+        context.update(|_, cx| assert!(!retained.read(cx).is_dirty()));
     }
 }
