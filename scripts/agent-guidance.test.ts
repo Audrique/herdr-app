@@ -27,13 +27,42 @@ function links(file: string) {
   return targets;
 }
 
-test("repository guidance links resolve locally and the knowledge index is reachable", () => {
-  for (const guide of guides) {
-    const targets = links(resolve(root, guide));
-    if (guide === "AGENTS.md") {
-      expect(targets).toContain(index);
+function unreachable(start: string, graph: Map<string, Array<string>>) {
+  const reachable = new Set([start]);
+  for (const file of reachable) {
+    for (const link of graph.get(file) ?? []) {
+      if (graph.has(link)) {
+        reachable.add(link);
+      }
     }
   }
+  return [...graph.keys()].filter((file) => !reachable.has(file));
+}
+
+test("unindexed guides cannot mask each other with a cycle", () => {
+  const graph = new Map([
+    ["index", ["linked", "src/lib.rs"]],
+    ["linked", ["index"]],
+    ["orphan", ["child"]],
+    ["child", ["orphan"]],
+  ]);
+  expect(unreachable("index", graph)).toEqual(["orphan", "child"]);
+  graph.set("linked", ["orphan"]);
+  expect(unreachable("index", graph)).toEqual([]);
+});
+
+test("guidance links resolve locally and the knowledge index reaches every guide", () => {
+  const graph = new Map<string, Array<string>>();
+  for (const guide of guides) {
+    const file = resolve(root, guide);
+    const targets = links(file);
+    if (guide === "AGENTS.md") {
+      expect(targets).toContain(index);
+    } else {
+      graph.set(file, targets);
+    }
+  }
+  expect(unreachable(index, graph), "Link missing guides from .agents/knowledge/README.md").toEqual([]);
 });
 
 test("repository skills are indexed and have portable discovery metadata", () => {

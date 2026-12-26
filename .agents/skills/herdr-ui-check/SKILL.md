@@ -7,28 +7,29 @@ metadata:
 
 # Verify a desktop UI change
 
-Follow [DEVELOPMENT.md](../../../DEVELOPMENT.md) for setup. Define the starting
-state, user action and observable result, then choose the smallest check:
+After [setup](../../../DEVELOPMENT.md#first-checkout), enter `nix develop .#ui`
+for pinned Core and Worktrunk on Linux. Define the starting state, user action
+and observable result. Choose the smallest check that can demonstrate them.
 
-- **Startup or terminal integration:** run `just smoke`. [The smoke script](../../../scripts/smoke)
+- For **startup or terminal integration** run `just smoke`. [The smoke script](../../../scripts/smoke)
   checks the active tab and pane, Core output, PNG capture and window errors.
   A valid PNG does not prove the pixels are correct.
-- **Whistle, Spaces, popups, outlines, upgrades and closes:** run `just test-ui`
-  in the dev shell. It rebuilds before running [scripts/test-desktop-ui](../../../scripts/test-desktop-ui).
+- For **Whistle, Spaces, popups, outlines, upgrades and closes** run `just test-ui`
+  in the UI shell. It rebuilds before running [scripts/test-desktop-ui](../../../scripts/test-desktop-ui).
   [Select the relevant suites](../../../DEVELOPMENT.md#desktop-interaction-tests),
   e.g. `just test-ui --first-session --overlay-feedback`. On failure, inspect
   the reported scenario line and saved PNG, status and Whistle snapshots.
-  The private Xvfb driver verifies its server and window before sending input;
-  don't redirect it to a desktop display. For focus regressions, assert both
+  The private Xvfb driver verifies its server and window before sending input.
+  Never redirect it to a desktop display. For focus regressions, assert both
   the expected edit and the absence of terminal bytes (see [input safety](../../../scripts/desktop-ui/input-safety.sh)).
   For scrolling and clamping, use the driver's `resize` and check the visible
   outline **before** activation (see [Space forms](../../../scripts/desktop-ui/space-forms.sh)).
   The selection in shared state can precede the next paint. For clicks or
   screenshots that depend on the new geometry, [wait for the drawn row](../../../scripts/desktop-ui/prs.sh)
   so slow renderers don't capture or activate the previous one.
-- **Other appearance or interaction:** use [scripts/sandbox](../../../scripts/sandbox).
-  Adapt this Bash block from the repository root. Keep all steps in one subshell;
-  reserve a fresh name and private window home before arming cleanup.
+- For **other appearance or interaction** use [scripts/sandbox](../../../scripts/sandbox).
+  Adapt this Bash block from the repository root. Keep all steps in one subshell.
+  Reserve a fresh name and private window home before arming cleanup.
 
 ```bash
 (
@@ -52,7 +53,7 @@ After startup, prefix every control, screenshot, Core and input command with
 `scripts/sandbox` (e.g. `scripts/sandbox shot` or `scripts/sandbox hc ls`). Never automate a real display or control an
 unscoped app or Core. If isolation is uncertain, stop and report the gap.
 
-A fresh home may show `frame-welcome`; check `overlays` before sending input.
-Compare before and after: poll `status` with a deadline for the expected focus
+A fresh home may show `frame-welcome`. Check `overlays` before sending input.
+Poll `status` with a deadline for the expected focus
 or layout, inspect `shot` for clipping or overlap, and check `log` for failures.
 Report the action, observed result, cleanup outcome and anything unverified.

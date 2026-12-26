@@ -174,7 +174,9 @@ just build
 just test
 ```
 
-`just setup` fetches the pinned Ghostty submodule and installs the locked TypeScript compiler.
+`just setup` fetches the pinned Ghostty submodule and installs the locked TypeScript tools.
+For the full Linux checks run `nix develop -c just check`. To [test a private window](DEVELOPMENT.md#run-the-candidate)
+with a separate Core, run `nix develop .#ui -c just smoke`.
 Cargo compiles the frontend during debug and release builds. Use `just build-frontend` for the frontend alone.
 
 To install the app, `just install` builds a release and adds it to your desktop.

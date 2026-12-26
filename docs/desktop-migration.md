@@ -13,7 +13,7 @@ The rows follow the former `herdr-app.nix` order. Patch names omit
 
 | Former input | Source in this checkout |
 | --- | --- |
-| `defaults` | `build.rs`, `defaults/layouts/main.json`, `src/mods.rs` and `src/keys.rs`: separate managed add-on records and layout-scoped shortcuts. |
+| `defaults` | `build.rs`, `defaults/layouts/main.json`, `src/workspace/install.rs` and `src/keys.rs` own managed add-on records and layout-scoped shortcuts. |
 | `pane-outline`, `field-outline` | `crates/herdr-model/src/layout.rs`, `src/window.rs`, `src/window/{corners,pane_size}.rs`, `defaults/shared/field-outline.ts`, `sheet-side` and `sheet-tabs`. The former `pane-frame.json` values are part of the layout, not a second config file. |
 | `agent-navigation`, `sticky-normal` | `sheet-side/agents.ts`, the shell view and Desktop input path (`src/{terminal,window,mods}.rs`). Only the managed Linux main anchor gates terminal typing; a popup can take its own input. |
 | `close-agent`, `management-shortcuts`, `boundary-navigation` | Window target resolution, terminal tree traversal, `src/commands.rs`, `src/keys.rs`, sidebar rows and the Whistle host calls. The staged key original is in `src/keys/shipped/`. |

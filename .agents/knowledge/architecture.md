@@ -1,0 +1,53 @@
+# Current architecture
+
+Herdr Desktop owns the window. Core is an external process that owns running
+terminals. [The app](../../src/main.rs) connects three independent pieces of
+Rust code. [Workspace tests](../../tests/workspace.rs) check the Cargo edges.
+
+| Owner | What belongs here | First regression to run |
+| --- | --- | --- |
+| [herdr-model](../../crates/herdr-model/src/lib.rs) | Spaces, tabs, splits, layout files and per-machine documents. No GPUI, filesystem writes or RPCs. | `cargo test --locked -p herdr-model` |
+| [herdr-shell](../../crates/herdr-shell/src/) | GPUI views, the QuickJS runtime, host capabilities and per-copy lifetimes. | `cargo test --locked -p herdr-shell --lib` |
+| [ghostty-sys](../../crates/ghostty-sys/) | Bindings to the pinned terminal library. [VT](../../src/vt.rs) owns native handles and [the pane](../../src/terminal.rs) turns snapshots into frames. | `cargo test --locked -p herdr-app --bin herdr-app -- vt:: terminal::` |
+| [herdr-storage](../../crates/herdr-storage/src/) | Atomic file replacement and the on-disk mod store format, shared by Desktop and the shell. | `cargo test --locked -p herdr-storage` |
+
+## Follow an action
+
+- A key, menu, mod or [control request](../../src/control.rs) enters the
+  [command catalog](../../src/commands.rs). The [window](../../src/window.rs)
+  applies it. A [terminal launch](../../src/window/launch.rs) captures its Core
+  connection and destination before leaving the UI thread. Recheck both before
+  attaching a late result. [Slot traversal](../../src/window/slots.rs) decides
+  which copies and terminals survive a layout change.
+- The [mod bridge](../../src/mods.rs) publishes snapshots, records reads and
+  queues requests back to the window. [Commands](../../src/exec.rs) select
+  local, WSL or remote execution. [Text previews](../../src/mod_files.rs) own
+  file limits and coalesce concurrent reads by machine and path.
+- [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
+  input to a visible target. A mod owns its cursor, draft and action. Publish
+  the selection before repaint and verify its identity again at delivery.
+  Test a disappearing row in [popup tests](../../scripts/popup.test.ts) and
+  actual terminal input with `just test-ui --keyboard-only`.
+- [PullSession](../../defaults/mods/prs/session.ts) binds list and review
+  reads to a checkout. [Navigation](../../defaults/mods/prs/navigation.ts)
+  determines the selected row. Sendable notes and [stack actions](../../defaults/mods/prs/actions.ts)
+  must survive refreshes without repeating a write. Use
+  [delivery fixtures](../../scripts/pr-delivery.test.ts) and `just test-ui --prs`.
+- [Automation rules](../../defaults/shared/automations/rules.ts) and
+  [calendar calculations](../../defaults/shared/automations/calendar.ts)
+  feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve
+  the run identity when an edit races completion. Test scheduling with
+  [fixtures](../../scripts/automations.test.ts) and `just test-ui --automations --artifacts`.
+
+## Where state survives
+
+- [Mirror documents](../../crates/herdr-model/src/mirror.rs) carry shared
+  structure. Focus and zoom remain local. [Layout edits](../../crates/herdr-model/src/layout_sync.rs)
+  take precedence over older clicks on the same field.
+- [Installation](../../src/workspace/install.rs) reconciles embedded files
+  with the app home. Edited defaults, managed add-ons and personal files have
+  different ownership. Cover both first run and `just test-ui --upgrade`.
+- [Mod storage](../../crates/herdr-shell/src/storage.rs) tracks revisions for
+  copies sharing an identity. [Shared state](../../src/mods/shared_store.rs)
+  writes complete snapshots. Only the newest pending snapshot is needed.
+  Never coalesce a sequence of actions this way.

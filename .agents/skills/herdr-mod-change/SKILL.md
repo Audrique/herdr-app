@@ -24,10 +24,12 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    Match argument validation, return values and sync versus Promise behavior
    to the declaration. Preserve frame-only guards.
 3. Run [the TypeScript checks](../../../DEVELOPMENT.md#typescript-frontend)
-   and test the changed behavior with a focused Bun test for view logic
-   (see [settings](../../../scripts/settings.test.ts) or [storage](../../../scripts/mod-storage.test.ts)),
-   [render tests](../../../src/mods/render_tests.rs) for shipped views, or
-   [lifecycle tests](../../../src/mods/lifecycle_tests.rs) for host calls and cleanup.
+   and exercise the real entry point. For view logic use
+   [mountInstalled](../../../scripts/view-fixture.ts) with a small host and
+   the installed `.js` path. [Settings](../../../scripts/settings.test.ts)
+   shows how to trigger a real handler. Avoid stripping imports or mocking
+   modules process-wide. For GPUI behavior use [render tests](../../../src/mods/render_tests.rs)
+   or [lifecycle tests](../../../src/mods/lifecycle_tests.rs).
 4. For public API changes, follow the [lock steps](../../mod-conventions.md#mod-api-lock).
    Exercise new `herdr` functions in the [kitchen-sink fixture](../../../tests/fixtures/kitchen-sink/main.js)
    and update its [host stubs](../../../tests/kitchen_sink.rs). Test real handlers

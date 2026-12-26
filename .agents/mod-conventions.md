@@ -2,23 +2,22 @@
 
 ## Shipped Defaults
 
-Use [TypeScript](../DEVELOPMENT.md#typescript-frontend) for shipped views and helpers.
-Edit `main.ts`, `link.ts` or the corresponding module in [defaults](../defaults/).
-Keep runtime imports local with `.js` extensions and use `import type` for
-types outside that directory. Run `just typecheck` and `just build-frontend`.
-The native build embeds JavaScript, and personal mods can still use it directly.
+Follow [the TypeScript build](../DEVELOPMENT.md#writing-a-view). Run
+`bun run lint` and `just build-frontend`. Keep shared runtime imports local
+with `.js` extensions. A new entry outside `main.ts`, such as a separate link
+handler, needs a root in [the bundle graph](../scripts/bundle.ts). Test its
+[installed path](../scripts/frontend.test.ts).
 
-On startup:
+[The installer](../src/workspace/install.rs) reconciles the app home on startup.
 
 - Herdr replaces shipped [mods](../defaults/mods/) and [layouts](../defaults/layouts/),
   moving edited versions to personal copies. Layout clicks are stored separately.
   Herdr rewrites its own [frame screens](../defaults/frame/) (`frame-<name>`)
   without preserving edits.
 - [Managed add-ons](../defaults/ADDONS.md) have a separate `installed-addons.json`.
-  Never replace an edited or untracked copy. QuickJS loads imports from a single
-  mod directory. The [bundle planner](../scripts/bundle.ts) follows emitted
-  imports and [build.rs](../build.rs) embeds their helpers in each consumer.
-  Keep shared helper filenames unique and test the [installed paths](../scripts/frontend.test.ts).
+  Preserve edited and untracked copies, including symlinks. When renaming
+  a block, verify [data imports](../src/workspace/install/tests.rs) using
+  the complete props of the actual [main layout](../defaults/layouts/main.json).
 - Herdr installs a missing `keys.json` from [Linux defaults](../defaults/keys.json),
   [Windows defaults](../src/keys/shipped/v0.1.20-keys.json) or
   [macOS defaults](../defaults/keys.macos.json). It upgrades only byte-for-byte
@@ -32,6 +31,12 @@ Copies share module code. Keep per-copy state on the `View`, not at module scope
 Copies with the same mod and props share `localStorage`; preserve existing data.
 Use each callback's own `cx`. Guard helper launches and writes in `init()` with
 `checking()` because checks run real initialization. See the [view rules](../defaults/AGENTS.md#a-mod).
+
+At host, JSON and process boundaries check fields before trusting them.
+[Preference defaults](../defaults/shared/json.ts) can recover a cosmetic setting.
+Keep malformed draft data intact and surface the error. Await writes and tie
+each late result to the original visit, run or row. Use names that distinguish
+a visible index from a stable ID and a decoded result from a raw response.
 
 For large collections, render just the visible rows. On a virtual list,
 pass the selected index directly to `scroll_to_item`. The [native scroll
@@ -69,6 +74,7 @@ exercises those exports and [smoke](../scripts/smoke) checks the installed file.
   `just api-update`. The [Rust check](../tests/api_lock.rs) compares its output with
   [gpui-kit.d.ts](../api/gpui-kit.d.ts). The [TypeScript check](../scripts/api-lock.test.ts)
   checks both APIs against the [released floor](../api/released/).
-- Breaking changes require explicit maintainer approval. Don't run `just api-bless`
-  during development: it advances the released floor. See the separate
+- During development leave `just api-bless` alone. It advances the
+  released floor. For intentional public changes document the affected
+  callers and follow the
   [upstream release rules](knowledge/releases.md).
