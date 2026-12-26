@@ -1,3 +1,4 @@
+import { spaceAvatar } from "./avatar.js";
 import { listMachines, checkCore, coreIssue } from "./core-results.js";
 import { textOption } from "./host-options.js";
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
@@ -95,13 +96,6 @@ async function both(a: Promise<ExecResult>, b: Promise<ExecResult>) {
   return done.map((d) => (d as PromiseFulfilledResult<ExecResult>).value);
 }
 
-// Keep the whole leading emoji in the avatar (same rule in spaces and picker).
-// Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
-// selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI =
-  /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-
-// A space speaks up only when something in it needs you.
 function glyph(status: Status | null) {
   return status === "blocked" || status === "done" ? "●" : "·";
 }
@@ -1055,7 +1049,6 @@ export class SpaceList {
   }
 
   compact({ w }: Row, t: Theme, outline: ReturnType<typeof fieldOutline>) {
-    const emoji = EMOJI.exec(w.name)?.[0];
     const cell = h_flex()
       .when(!!this.hover, (row) => this.hover!.track(row, w.id))
       .id(`space-${w.id}`)
@@ -1070,12 +1063,7 @@ export class SpaceList {
       .on_click(() => this.selectSession(w.id))
       .on_mouse_down("right", () => this.menu(w))
       .tooltip(w.name)
-      .child(
-        div()
-          .text_size(14)
-          .text_color(t.foreground)
-          .child(emoji ?? [...w.name][0]?.toUpperCase() ?? "?"),
-      )
+      .child(div().text_size(14).text_color(t.foreground).child(spaceAvatar(w.name)))
       .child(div().absolute().right(2).text_size(10).text_color(tone(t, w.status)).child(glyph(w.status)));
     return railCell(outline(cell, w.id, 6));
   }

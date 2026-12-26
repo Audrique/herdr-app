@@ -1,3 +1,4 @@
+import { agentLabels } from "../defaults/shared/agent-labels.ts";
 import { V, entryKey, fieldKey, requestKey } from "../defaults/addons/nix-whistle/whistle-protocol.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
@@ -5,7 +6,7 @@ import { start, step } from "../defaults/addons/nix-whistle/step.ts";
 import layout from "../defaults/layouts/main.json";
 
 const defaults = await Bun.file(new URL("../defaults/addons/nix-whistle/mappings.json", import.meta.url)).text();
-const agents = frontend("mods/sheet-side/agents.ts");
+const agents = frontend("shared/terminal-tree.ts") + "\n" + frontend("mods/sheet-side/agents.ts");
 const projects = frontend("shared/projects.ts");
 const keynav = frontend("addons/nix-whistle/keynav.ts");
 
@@ -157,10 +158,12 @@ test("agent captions keep names and tasks, adding addresses only for matching se
     program,
     space_name: "cleanupthings",
   }));
-  const { labelsFor } = load(agents, "labelsFor", {
-    panes: () => list.map((a) => ({ ...a, terminal: a.address })),
-    spaces: () => [{ tabs: list.map((a, i) => ({ id: a.tab, named: true, name: i === 3 ? "Review" : "Pi" })) }],
-  });
+  const labelsFor = (agents: Parameters<typeof agentLabels>[0]) =>
+    agentLabels(
+      agents,
+      list.map((a) => ({ ...a, terminal: a.address })),
+      list.map((a, i) => ({ id: a.tab, named: true, name: i === 3 ? "Review" : "Pi" })),
+    );
   const captions = (rows: Array<(typeof list)[number] & { displayName?: string }>) =>
     [...labelsFor(rows).values()].map((row) => row.detail);
   expect(captions(list.slice(0, 1))).toEqual([null]);
@@ -184,6 +187,7 @@ function agentList() {
   const helper = { address: "kid", parent: "parent", state: "live", status: "working" };
   const panes = [{ terminal: "parent" }, { terminal: "other" }];
   const { AgentList } = load(agents, "AgentList", {
+    agentLabels,
     ...host,
     ...load(keynav, "announce, isActive, move, toTerminal", { ...host, V, entryKey, fieldKey, requestKey }),
     localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },

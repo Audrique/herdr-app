@@ -1,9 +1,13 @@
+import { tabLabel, leadPanes } from "./agent-labels.js";
+import { programColors } from "./program-colors.js";
+import { programIcon } from "./program-icon.js";
+import { preferenceMap } from "./json.js";
 import { strings } from "./options.js";
 import { blockOptions, textOption, dismiss } from "./host-options.js";
-import type { Context, AsyncContext, Element, ScrollWheelEvent, Task, Color } from "gpui-kit";
+import type { Context, AsyncContext, Element, ScrollWheelEvent, Task } from "gpui-kit";
 import type { Theme, LayoutNode, Click } from "../../frontend.js";
-import type { TabInfo, SpaceInfo, PaneInfo } from "herdr";
-import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
+import type { TabInfo, SpaceInfo } from "herdr";
+import { View, div, svg, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   spaces,
@@ -31,69 +35,35 @@ interface Edges {
   right: Array<string>;
 }
 
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s: string | null | undefined) =>
-  (s ?? "")
-    .replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "")
-    .replace(/^\[ [!.] \] /, "")
-    .trim();
 const TAB_HEIGHT = 35;
 const MENU_ROW_HEIGHT = 31;
-
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
-function label(tab: TabInfo, lead: PaneInfo | undefined) {
-  const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : (prog ?? "Terminal");
-  if (!lead?.program?.agent) {
-    return base;
-  }
-  const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling =
-    live &&
-    live !== lead.terminal &&
-    live !== prog &&
-    !path &&
-    !live.includes("@") &&
-    live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
-}
-
-// Black or white text, whichever reads better on a program's background.
-function inkOn(hex: string) {
-  const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const [r, g, b] = [1, 3, 5].map((i) => lin(Number.parseInt(hex.slice(i, i + 2), 16)));
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
-}
-
-function mix(background: string, foreground: string, weight: number) {
-  return ("#" +
-    [1, 3, 5]
-      .map((i) => {
-        const base = Number.parseInt(background.slice(i, i + 2), 16);
-        const ink = Number.parseInt(foreground.slice(i, i + 2), 16);
-        return Math.round(base + (ink - base) * weight)
-          .toString(16)
-          .padStart(2, "0");
-      })
-      .join("")) as Color;
-}
 
 function shownPanel(panel: LayoutNode | null, body: LayoutNode | null) {
   return panel && !panel.hidden && body && !body.hidden ? (stackActive(body) ?? null) : null;
 }
 
-function savedPanels(): Record<string, string | null> {
-  try {
-    const panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    if (panels && typeof panels === "object" && !Array.isArray(panels)) {
-      return panels;
+function savedPanels() {
+  const values = preferenceMap(localStorage.getItem("panels"));
+  const panels: Record<string, string | null> = {};
+  for (const [id, panel] of Object.entries(values)) {
+    if (typeof panel === "string" || panel === null) {
+      panels[id] = panel;
     }
-  } catch {}
-  return {};
+  }
+  return panels;
+}
+
+function pick(tab: TabInfo) {
+  dismiss();
+  run("tab.select", { id: tab.id });
+}
+
+function stop(_event: unknown, cx: Context) {
+  cx.stop_propagation();
+}
+
+function sameIds(a: Array<string>, b: Array<string>) {
+  return a.length === b.length && a.every((id, i) => b[i] === id);
 }
 
 export default class Tabs extends View {
@@ -149,8 +119,7 @@ export default class Tabs extends View {
     this.measuring = cx.timer.after(30 * 2 ** attempt, (cx) => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
-      const next = this.hidden(),
-        key = (e: Edges) => `${e.left}|${e.right}`;
+      const next = this.hidden();
       const id = this.selected;
       if (
         attempt < 4 &&
@@ -162,7 +131,7 @@ export default class Tabs extends View {
         this.measure(cx, attempt + 1);
         return;
       }
-      if (key(next) !== key(this.edges)) {
+      if (!sameIds(next.left, this.edges.left) || !sameIds(next.right, this.edges.right)) {
         this.edges = next;
         cx.notify();
       }
@@ -394,7 +363,7 @@ export default class Tabs extends View {
       const switching = this.space !== undefined;
       this.space = space.id;
       this.pending = null;
-      const want = enabled.includes(stored!) ? stored : null;
+      const want = typeof stored === "string" && enabled.includes(stored) ? stored : null;
       if (switching && want !== now) {
         this.showPanel(want, cx);
         return;
@@ -410,16 +379,15 @@ export default class Tabs extends View {
     }
   }
 
-  renderMenu(t: Theme) {
-    const close = () => dismiss();
-    const menu = this.menu!;
+  renderMenu(t: Theme, menu: NonNullable<Tabs["menu"]>) {
     const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => menu.ids.includes(tab.id));
     // An empty popup would still own the keyboard, even without any rows.
     if (!tabs.length) {
-      close();
+      dismiss();
       return div();
     }
     const allPanes = panes();
+    const leads = leadPanes(allPanes);
     // A terminal can exit while the menu is open. Keep the same tab, or
     // the nearest remaining row if the selected tab itself disappeared.
     const retained = tabs.findIndex((tab) => tab.id === menu.selected);
@@ -429,10 +397,6 @@ export default class Tabs extends View {
     }
     menu.at = next;
     menu.selected = tabs[menu.at].id;
-    const pick = (tab: TabInfo) => {
-      close();
-      run("tab.select", { id: tab.id });
-    };
     const root = menu.keys
       .popup(v_flex().id("hidden-tabs"), {
         list: {
@@ -446,7 +410,7 @@ export default class Tabs extends View {
           },
         },
         activate: (at: number) => pick(tabs[at]),
-        cancel: close,
+        cancel: dismiss,
       })
       .w_full()
       .min_h(0)
@@ -474,9 +438,8 @@ export default class Tabs extends View {
       .track_scroll(menu.scroll)
       .children(
         tabs.map((tab, i) => {
-          const lead =
-            allPanes.find((p) => p.tab === tab.id && p.program?.agent) ?? allPanes.find((p) => p.tab === tab.id);
-          const program = lead?.program;
+          const lead = leads.get(tab.id);
+          const pic = programIcon(lead?.program, 14, t.muted);
           return h_flex()
             .id(`hidden-tab-${tab.id}`)
             .h(MENU_ROW_HEIGHT)
@@ -494,18 +457,16 @@ export default class Tabs extends View {
               div()
                 .size(14)
                 .flex_none()
-                .when(Boolean(program?.icon), (el) =>
-                  el.child(
-                    program!.tint ? svg(program!.icon!).size(14).text_color(t.muted) : image(program!.icon!).size(14),
-                  ),
-                ),
+                .children(pic ? [pic] : []),
             )
-            .child(div().flex_1().min_w(0).truncate().child(label(tab, lead)))
+            .child(div().flex_1().min_w(0).truncate().child(tabLabel(tab, lead)))
             .when(tab.status === "working", (el) =>
               el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)),
             )
-            .when(tab.status === "blocked" || tab.status === "done", (el) =>
-              el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status!])),
+            .children(
+              tab.status === "blocked" || tab.status === "done"
+                ? [div().size(6).rounded(3).flex_none().bg(t[tab.status])]
+                : [],
             );
         }),
       );
@@ -520,7 +481,7 @@ export default class Tabs extends View {
   render(cx: Context) {
     const t = theme();
     if (this.menu) {
-      return this.renderMenu(t);
+      return this.renderMenu(t, this.menu);
     }
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
@@ -532,6 +493,7 @@ export default class Tabs extends View {
     this.hover?.retain((id) => shown.some((c) => c.id === id && !c.settled));
     const outline = fieldOutline(textOption("selectionField"), selected, visual && VISUAL_ACCENT);
     const allPanes = panes();
+    const leads = leadPanes(allPanes);
     const root = layout(),
       sidebar = findNode(root, SIDEBAR.id),
       w = window();
@@ -584,7 +546,6 @@ export default class Tabs extends View {
       tabRoom - (showHeading ? headingWidth : 0) - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
     const narrowTab = tabWidth < 145;
 
-    const stop = (_e: unknown, cx: Context) => cx.stop_propagation();
     const button = (id: string, icon: Element, label: string, action: Click, round = false, size = round ? 22 : 28) =>
       div()
         .id(id)
@@ -606,11 +567,12 @@ export default class Tabs extends View {
     // active tab: the tab takes that color too, so it still reads as part of the sheet.
     const currentTab = shown.find((tab) => tab.active)?.id;
     const onSheet = allPanes.filter((p) => p.tab === currentTab);
-    const sheetColor =
-      ((onSheet.find((p) => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))
-        ?.program_background as Color | null) ?? null;
-    const sheetInk = sheetColor && inkOn(sheetColor);
-    const closeInk = sheetColor && mix(sheetColor, sheetInk!, 0.78);
+    const sheet = programColors(
+      (onSheet.find((p) => p.zoomed) ?? (onSheet.length === 1 ? onSheet[0] : null))?.program_background,
+    );
+    const sheetColor = sheet?.background;
+    const sheetInk = sheet?.foreground;
+    const closeInk = sheet?.dim;
     const foot = (side: string) =>
       svg(`mods/sheet-tabs/foot-${side}.svg`)
         .size(9)
@@ -618,11 +580,11 @@ export default class Tabs extends View {
         .bottom(0)
         .text_color(sheetColor ?? t.background);
     const item = (c: TabInfo, i: number) => {
-      const lead = allPanes.find((p) => p.tab === c.id && p.program?.agent) ?? allPanes.find((p) => p.tab === c.id);
-      const program = lead?.program;
-      const name = label(c, lead);
+      const lead = leads.get(c.id);
+      const name = tabLabel(c, lead);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? (sheetInk ?? t.foreground) : t.muted;
+      const pic = programIcon(lead?.program, 14, ink);
       const squeeze = c.active && narrowTab;
       const tab = h_flex()
         .id(`tab-${c.id}`)
@@ -663,20 +625,25 @@ export default class Tabs extends View {
         })
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
+          if (!space) {
+            return;
+          }
           openOverlay({
             mod: "menu",
             kind: "popup",
             width: 200,
-            props: { tab: "tab", target: { id: c.id, space: space!.id } },
+            props: { tab: "tab", target: { id: c.id, space: space.id } },
           });
         })
-        .when(Boolean(program?.icon), (el) =>
-          el.child(
-            div()
-              .flex_none()
-              .opacity(c.active ? 1 : 0.6)
-              .child(program!.tint ? svg(program!.icon!).size(14).text_color(ink) : image(program!.icon!).size(14)),
-          ),
+        .children(
+          pic
+            ? [
+                div()
+                  .flex_none()
+                  .opacity(c.active ? 1 : 0.6)
+                  .child(pic),
+              ]
+            : [],
         )
         .child(div().min_w(0).max_w(170).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), (el) =>
@@ -685,8 +652,8 @@ export default class Tabs extends View {
         .when(!squeeze && c.status === "working", (el) =>
           el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)),
         )
-        .when(!squeeze && (c.status === "blocked" || c.status === "done"), (el) =>
-          el.child(div().size(6).rounded(3).bg(t[c.status!])),
+        .children(
+          !squeeze && (c.status === "blocked" || c.status === "done") ? [div().size(6).rounded(3).bg(t[c.status])] : [],
         )
         .when(c.active && !squeeze, (el) =>
           el.child(
@@ -842,11 +809,7 @@ export default class Tabs extends View {
           .hover((s) => s.bg(t.hover))
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => this.activateUtility(id, cx, encodeURIComponent(space?.id ?? "")))
-          .child(
-            svg(icon)
-              .size(14)
-              .when(!!tint, (el) => el.text_color(t[tint!])),
-          )
+          .child(tint ? svg(icon).size(14).text_color(t[tint]) : svg(icon).size(14))
           .when(panelLabels, (el) => el.child(label)),
         id,
         7,
@@ -987,8 +950,8 @@ export default class Tabs extends View {
                 .child(
                   button(
                     "maximize",
-                    windowIcon(w!.maximized ? "restore" : "max"),
-                    w!.maximized ? "Restore" : "Maximize",
+                    windowIcon(w?.maximized ? "restore" : "max"),
+                    w?.maximized ? "Restore" : "Maximize",
                     () => run("window.maximize"),
                     !windows,
                     captionSize,

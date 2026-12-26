@@ -1,62 +1,16 @@
-import { withOptions } from "./view-fixture";
-import { stackActive } from "../defaults/shared/visibility.ts";
-import { availableUtilities } from "../defaults/addons/nix-whistle/utilities.ts";
-import { formatShortcut } from "../defaults/shared/shortcut.ts";
-import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
-import { frontend } from "./frontend";
+import type Tabs from "../defaults/mods/sheet-tabs/main.ts";
+import type NewMenu from "../defaults/mods/new-menu/main.ts";
+import { tabLabel as label } from "../defaults/shared/agent-labels.ts";
+import { element } from "./element-fixture";
+import type { Element } from "./element-fixture";
+import { mountInstalled } from "./view-fixture";
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 
-// Exercise the shipped tab bars without a window or a core.
-type Handler = (event: unknown) => void;
-class Element {
-  nodes: Array<Element> = [];
-  calls: Record<string, Array<unknown>> = {};
-  findById(id: string): Element | undefined {
-    if (this.calls.id?.[0] === id) {
-      return this;
-    }
-    for (const child of this.nodes) {
-      const found = child?.findById?.(id);
-      if (found) {
-        return found;
-      }
-    }
-  }
-  constructor() {
-    const proxy: Element = new Proxy(this, {
-      get: (target, key: string) =>
-        key in target
-          ? Reflect.get(target, key)
-          : (...args: Array<unknown>) => {
-              if (key === "child") {
-                target.nodes.push(args[0] as Element);
-              } else if (key === "children") {
-                target.nodes.push(...(args[0] as Array<Element>));
-              } else if (key === "when") {
-                if (args[0]) {
-                  (args[1] as (el: Element) => void)(proxy);
-                }
-              } else {
-                target.calls[key] = args;
-              }
-              return proxy;
-            },
-    });
-    return proxy;
-  }
-}
-const source = frontend("mods/sheet-tabs/main.ts");
-const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
-  .map(frontend)
-  .join("\n")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replaceAll(/^export /gm, "");
-const element = () => new Element();
+type TabsView = Omit<Tabs, "render"> & { render(...args: Parameters<Tabs["render"]>): Element };
+type MenuView = Omit<NewMenu, "render"> & { render(): Element };
 const commands: Array<string> = [];
 const store: Record<string, string> = {};
-const values: Record<string, unknown> = {
-  keyName,
-  keyLabel,
+const values = {
   View: class {},
   div: element,
   svg: element,
@@ -94,7 +48,7 @@ const values: Record<string, unknown> = {
 let now = 1_000_000;
 function wheel() {
   const sheet = sheetTabs(["t1", "t2", "t3"], undefined, { spaces: values.spaces, run: values.run });
-  const handler = sheet.render().calls.on_scroll_wheel[0] as Handler;
+  const handler = sheet.render().handler("on_scroll_wheel");
   return (y: number, touch_phase = "moved", lines?: number, ms = 8) => {
     now += ms;
     setSystemTime(new Date(now));
@@ -177,22 +131,14 @@ test("each wheel notch switches one tab", () => {
   expect(commands).toEqual(["tab.next", "tab.next", "tab.prev"]);
 });
 
-const label = new Function(
-  "View",
-  `${source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "class Tabs")}; return label;`,
-)(class {});
-
 const claude = { program: { name: "Claude Code", key: "claude", agent: true }, title: "my-task" };
 
 test("opening an agent from the + menu leaves the tab label free to follow the shell and the next agent", async () => {
-  const menuSource = frontend("mods/new-menu/main.ts");
   const launches: Array<{ name?: string; space: string; argv: Array<string> }> = [];
   const globals = {
     ...values,
-    formatShortcut,
     v_flex: element,
     keys: () => [],
-    dialogOutline: (el: Element) => el,
     props: () => ({}),
     closeOverlay() {},
     run(command: string, args: (typeof launches)[number]) {
@@ -200,20 +146,24 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
       launches.push(args);
     },
   };
-  const bindings = withOptions(globals);
-  const Menu = new Function(
-    ...Object.keys(bindings),
-    dialog +
-      "\n" +
-      menuSource.replaceAll(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
-  )(...Object.values(bindings));
-  const menu = new Menu();
   const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, spawn() {} };
+  const menu = mountInstalled<MenuView, typeof cx>("mods/new-menu/main.js", globals, { methods: ["init", "render"] });
   menu.init({}, cx);
-  menu.agents = [{ ...claude.program, run: ["claude"], installed: true }];
+  menu.agents = [
+    {
+      ...claude.program,
+      icon: null,
+      tint: false,
+      tile: null,
+      color: null,
+      shell: false,
+      run: ["claude"],
+      installed: true,
+    },
+  ];
   const root: Element = menu.render();
-  (root.findById("claude")!.calls.on_click[0] as () => void)();
-  const press = root.calls.on_key_down[0] as (event: object, context: typeof cx) => void;
+  root.get("claude").handler("on_click")();
+  const press = root.handler("on_key_down");
   press({ key: "1", modifiers: {} }, cx);
   press({ key: "1", modifiers: {}, is_held: true }, cx);
 
@@ -270,18 +220,16 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   const globals = {
     View: class {},
     spaces: () => [space],
-    stackActive,
     shared: () => null,
     layout: () => ({}),
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : { hidden: false }),
   };
-  const Tabs = new Function(
-    ...Object.keys(globals),
-    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
-  )(...Object.values(globals));
-  const tabs = new Tabs();
+  const tabs = mountInstalled<Tabs, object>("mods/sheet-tabs/main.js", globals, {
+    methods: ["navigate", "choosePanel"],
+    override: (id) => (id === "./sidebar.js" ? { findNode: globals.findNode } : undefined),
+  });
   const changes: Array<unknown> = [];
-  tabs.choosePanel = (_owner: object, id: unknown) => changes.push(id);
+  tabs.choosePanel = (_owner, id) => changes.push(id);
   tabs.utilities = [];
   tabs.space = space.id;
   tabs.openUtility = "prs";
@@ -321,8 +269,8 @@ test("utility motion publishes before paint and activation rechecks the icon, se
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: true } : null),
     run: (command: string) => commands.push(command),
   });
-  const changes: Array<string> = [];
-  sheet.view.choosePanel = (_owner: object, id: string) => changes.push(id);
+  const changes: Array<string | null> = [];
+  sheet.view.choosePanel = (_owner, id) => changes.push(id);
   const send = (command: string) => sheet.view.navigate(command, sheet.cx);
   sheet.render();
   send("keynav-last");
@@ -359,8 +307,7 @@ test("overflow keeps the outlined tab when a different tab exits, and falls back
     [["a", "b"], "b"],
   ] as const) {
     const sheet = sheetTabs(ids, ids);
-    const press = (root: Element, key: string) =>
-      (root.calls.on_key_down[0] as (event: { key: string }, cx: unknown) => void)({ key }, sheet.cx);
+    const press = (root: Element, key: string) => root.handler("on_key_down")({ key }, sheet.cx);
     const root = sheet.render();
     press(root, "down");
     press(root, "down");
@@ -395,8 +342,6 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
   const globals = {
     ...values,
     v_flex: element,
-    availableUtilities,
-    stackActive,
     spaces: () => (ids.length ? [{ active: true, tabs: ids.map((id) => ({ id, named: true, name: id })) }] : []),
     props: () => ({ hidden, overlay: "overflow" }),
     checking: () => false,
@@ -414,12 +359,6 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
     sidebarMode: () => "rail",
     ...extra,
   };
-  const bindings = withOptions(globals);
-  const SheetTabs = new Function(
-    ...Object.keys(bindings),
-    dialog + "\n" + source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
-  )(...Object.values(bindings));
-  const view = new SheetTabs();
   const pending = new Set<() => void>();
   const cx = {
     spawn() {},
@@ -437,6 +376,17 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
       },
     },
   };
+  const view = mountInstalled<TabsView, typeof cx>("mods/sheet-tabs/main.js", globals, {
+    methods: ["render", "init", "navigate"],
+    override(id) {
+      if (id === "./sidebar.js") {
+        return { findNode: globals.findNode, rememberWidth: globals.rememberWidth, SIDEBAR: globals.SIDEBAR };
+      }
+      if (id === "./field-outline.js") {
+        return { fieldOutline: globals.fieldOutline, rowHover: () => ({ retain() {} }) };
+      }
+    },
+  });
   view.init(undefined, cx);
   return {
     view,
@@ -445,7 +395,9 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
       return view.render(cx);
     },
     measureOnce: () => {
-      for (const fire of [...pending]) {
+      // Timers scheduled during this paint run on the next one.
+      const frame = Array.from(pending);
+      for (const fire of frame) {
         fire();
       }
     },
@@ -496,16 +448,17 @@ test("a queued strip close cannot follow the previous icon or reopen a hidden pa
   expect(changes).toEqual([null]);
 });
 
+const clickMore = (root: Element, side: string, count: number) => {
+  const button = root.get(`more-${side}`);
+  expect(button.calls.accessibility_label).toEqual([`${count} more tabs`]);
+  button.handler("on_click")();
+};
+
 test("closing and moving tabs keeps overflow counts and popup targets tied to each tab", () => {
   const sheet = sheetTabs(["a", "b", "c", "d"]);
   const size = (root: Element, id: string, width: number) => {
-    const handler = root.findById(id)!.calls.on_size_change[0] as (size: { width: number }, cx: unknown) => void;
+    const handler = root.get(id).handler("on_size_change");
     handler({ width }, sheet.cx);
-  };
-  const clickMore = (root: Element, side: string, count: number) => {
-    const button = root.findById(`more-${side}`)!;
-    expect(button.calls.accessibility_label).toEqual([`${count} more tabs`]);
-    (button.calls.on_click[0] as () => void)();
   };
   const root = sheet.render();
   for (const [id, width] of [
@@ -543,10 +496,7 @@ test("overflow follows the selected tab when its scroll lands after the first me
   const sheet = sheetTabs([], undefined, { spaces: () => [{ active: true, tabs }] });
   const root = sheet.render();
   for (const { id } of tabs) {
-    const resize = root.findById(`tab-slot-${id}`)!.calls.on_size_change[0] as (
-      size: { width: number },
-      cx: unknown,
-    ) => void;
+    const resize = root.get(`tab-slot-${id}`).handler("on_size_change");
     resize({ width: 100 }, sheet.cx);
   }
   sheet.viewport.width = 150;
@@ -582,10 +532,7 @@ test("overflow follows the selected tab when its scroll lands after the first me
 test("an empty or collapsed strip leaves no retry timer and measures again when laid out", () => {
   const sheet = sheetTabs([]);
   const resize = (root: Element, width: number) => {
-    const handler = root.findById("tab-scroll")!.calls.on_size_change[0] as (
-      size: { width: number },
-      cx: unknown,
-    ) => void;
+    const handler = root.get("tab-scroll").handler("on_size_change");
     handler({ width }, sheet.cx);
   };
   resize(sheet.render(), 0);
@@ -596,10 +543,7 @@ test("an empty or collapsed strip leaves no retry timer and measures again when 
   sheet.measureOnce();
   expect(sheet.pending.size).toBe(0);
 
-  const tabResized = collapsed.findById("tab-slot-a")!.calls.on_size_change[0] as (
-    size: { width: number },
-    cx: unknown,
-  ) => void;
+  const tabResized = collapsed.get("tab-slot-a").handler("on_size_change");
   tabResized({ width: 100 }, sheet.cx);
   sheet.viewport.width = 50;
   resize(collapsed, 50);
@@ -619,7 +563,7 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
   const list = root.findById("hidden-tab-list");
   expect(list?.calls.track_scroll).toEqual([sheet.scroll]);
   expect(list?.nodes.map((row) => row.calls.id[0])).toEqual(ids.map((id) => `hidden-tab-${id}`));
-  const press = root.calls.on_key_down[0] as (event: { key: string }, cx: unknown) => void;
+  const press = root.handler("on_key_down");
   for (const key of ["up", "down", "down", "up", "up", "enter"]) {
     press({ key }, sheet.cx);
   }

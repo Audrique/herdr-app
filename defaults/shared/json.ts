@@ -29,3 +29,17 @@ export function parseJson(text: string): Json {
 export function isArray(value: unknown): value is Array<Json> {
   return Array.isArray(value);
 }
+
+// A corrupt preference must not stop a view from opening. Files containing
+// drafts or other user work require explicit recovery at their own boundary.
+export function preferenceMap(raw: string | null): JsonObject {
+  if (!raw) {
+    return {};
+  }
+  try {
+    const value = parseJson(raw);
+    return isObject(value) ? value : {};
+  } catch {
+    return {};
+  }
+}

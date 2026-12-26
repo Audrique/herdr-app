@@ -1,9 +1,36 @@
-import { withOptions } from "./view-fixture";
-import { formatShortcut } from "../defaults/shared/shortcut.ts";
+import { mountInstalled } from "./view-fixture";
+import { Element } from "./element-fixture";
+import type Confirm from "../defaults/mods/confirm/main.ts";
+import type Menu from "../defaults/mods/menu/main.ts";
+import type { SidebarMenu } from "../defaults/mods/sheet-side/menus.ts";
+import type { DialogKeys } from "../defaults/shared/dialog-keys.ts";
 import dialogDefaults from "../src/keys/dialog.json";
-import { keyName, keyLabel } from "../defaults/addons/nix-whistle/keynames.ts";
-import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
+
+interface Session {
+  id: string;
+  name: string;
+  machine: string | null;
+  active?: boolean;
+  tabs: Array<{ id: string; panes: number; name?: string; active?: boolean }>;
+}
+
+interface Popups {
+  prompt: object;
+  confirm: Pick<Confirm, "review" | "scroll">;
+  menu: Pick<Menu, "at" | "git">;
+  "new-menu": { agents: Array<{ key: string; name: string; installed: boolean; run: Array<string> }> };
+  "sheet-side": Pick<SidebarMenu, "at" | "git" | "coreMachines">;
+}
+
+type Popup<Name extends keyof Popups> = Popups[Name] & {
+  init?(props: object, cx: object): void;
+  render(theme?: object): Element;
+  keys: {
+    field: string | null;
+    popup(element: Element, options: Parameters<DialogKeys["popup"]>[1]): void;
+  };
+};
 
 function sessions() {
   return {
@@ -20,7 +47,7 @@ function sessions() {
     spaces: [
       { id: "local", name: "One", tabs: [{ id: "a", panes: 2 }], machine: null },
       { id: "cloud/one", name: "Two", tabs: [{ id: "b", panes: 1 }], machine: "cloud" },
-    ],
+    ] as Array<Session>,
     panes: [
       { tab: "a", pane: "p", terminal: "t1" },
       { tab: "a", pane: "q", terminal: null },
@@ -33,10 +60,14 @@ function sessions() {
   };
 }
 
+function isHandler(value: unknown): value is (event: object, cx: object) => void {
+  return typeof value === "function";
+}
+
 // Run the actual views and bindings. Track keyboard ownership independently
 // from DialogKeys.typing so a stale native input focus can't pass unnoticed.
-function popup(
-  name: "prompt" | "confirm" | "menu" | "new-menu" | "sheet-side",
+function popup<Name extends keyof Popups>(
+  name: Name,
   managed = true,
   tab = "tab",
   batch?: ReturnType<typeof sessions>,
@@ -82,43 +113,16 @@ function popup(
     },
     value: () => "edited",
   };
-  type Node = { items: Array<Node | string>; name?: string; height?: number };
   const element = () =>
-    new Proxy(
-      { items: [] },
-      {
-        get: (node, method, el) => {
-          if (method === "items" || method === "name" || method === "height") {
-            return node[method];
-          }
-          return (value: unknown, fn: Handler) => {
-            if (method === "id") {
-              node.name = String(value);
-            }
-            if (method === "h") {
-              node.height = Number(value);
-            }
-            if (method === "child") {
-              node.items.push(value as Node | string);
-            }
-            if (method === "on_action") {
-              actions.set(String(value), fn);
-            }
-            if (method === "on_key_down") {
-              actions.set("key", value as Handler);
-            }
-            if (method === "when" && value) {
-              fn(el, cx);
-            }
-            return el;
-          };
-        },
-      },
-    );
+    new Element((name, [first, second]) => {
+      if (name === "on_action" && typeof first === "string" && isHandler(second)) {
+        actions.set(first, second);
+      }
+      if (name === "on_key_down" && isHandler(first)) {
+        actions.set("key", first);
+      }
+    });
   const host = {
-    formatShortcut,
-    keyName,
-    keyLabel,
     View: class {},
     div: element,
     h_flex: element,
@@ -137,13 +141,6 @@ function popup(
     terminals: () => batch?.terminals ?? [],
     panes: () => batch?.panes ?? [],
     notify: ({ title }: { title: string }) => calls.push(["notify", title]),
-    place: () => null,
-    DEFAULT_COLOR: "blue",
-    PALETTE: [
-      ["blue", "Blue"],
-      ["red", "Red"],
-    ],
-    markFill: () => "",
     setShared: (key: string, value: unknown) => calls.push([key, value]),
     openOverlay: (spec: object) => calls.push(["open", spec]),
     props: () => ({
@@ -158,34 +155,30 @@ function popup(
     closeOverlay: (id: string) => calls.push(["close", id]),
     run: (id: string, args: object) => calls.push([id, args]),
   };
-  const read = (path: string) => frontend(`${path}.ts`).replaceAll(/^import [^;]+;/gm, "");
-  const source =
-    (name === "confirm" ? read("mods/confirm/review").replaceAll(/^export /gm, "") + "\n" : "") +
-    read("shared/visual-lines").replaceAll(/^export /gm, "") +
-    "\n" +
-    read("addons/nix-whistle-ui/bar").replaceAll(/^export /gm, "") +
-    "\n" +
-    read("shared/selection").replaceAll(/^export /gm, "") +
-    "\n" +
-    read("shared/dialog-keys").replaceAll(/^export /gm, "") +
-    "\n" +
-    (name === "sheet-side"
-      ? `${read("mods/sheet-side/menus").replaceAll(/^export /gm, "")}\nreturn SidebarMenu;`
-      : read(`mods/${name}/main`).replace("export default class", "return class"));
-  const bindings = withOptions(host);
-  const View = new Function(...Object.keys(bindings), source)(...Object.values(bindings));
-  const view = name === "sheet-side" ? new View({ menu: tab, space: "s" }, cx) : new View();
+  const sidebar = name === "sheet-side";
+  const view = mountInstalled<Popup<Name>>(sidebar ? "mods/sheet-side/menus.js" : `mods/${name}/main.js`, host, {
+    methods: ["render"],
+    name: sidebar ? "SidebarMenu" : "default",
+    args: sidebar ? [{ menu: tab, space: "s" }, cx] : [],
+    override(id) {
+      if (id === "./field-outline.js") {
+        return { dialogMode: host.dialogMode };
+      }
+      if (id === "./spaces.js") {
+        return { place: () => null };
+      }
+    },
+  });
   view.init?.({}, cx);
   view.render({});
   return {
     calls,
     view,
     footer() {
-      const root = view.render({}) as Node;
-      const bottom = root.items.at(-1) as Node;
-      const bar = bottom.items?.[0] as Node;
-      const badge = bar?.items?.[0] as Node;
-      return [bottom?.height, bar?.name, badge?.name, badge?.items?.[0]];
+      const bottom = view.render({}).nodes.at(-1);
+      const bar = bottom?.nodes[0];
+      const badge = bar?.nodes[0];
+      return [bottom?.calls.h?.[0], bar?.calls.id?.[0], badge?.calls.id?.[0], badge?.labels[0]];
     },
     space,
     focus: () => focus,
@@ -310,7 +303,7 @@ test("agent review deduplicates selected subtrees, checks every descendant and h
   ];
   const show = () => popup("confirm", true, "tab", batch);
   const review = show();
-  expect(review.view.review.total).toBe(4);
+  expect(review.view.review?.total).toBe(4);
   review.key("enter");
   expect(review.calls.slice(1)).toEqual([
     [
@@ -375,9 +368,9 @@ test("pane review respects skips, rechecks every terminal and promotes only a co
     ["notify", "No panes closed"],
   ]);
   batch.selection.skipped = [];
-  expect(show().view.review.commands.map((c) => c.name)).toEqual(["tab.close"]);
+  expect(show().view.review?.commands.map((c) => c.name)).toEqual(["tab.close"]);
   space.tabs.pop();
-  expect(show().view.review.commands.map((c) => c.name)).toEqual(["space.close"]);
+  expect(show().view.review?.commands.map((c) => c.name)).toEqual(["space.close"]);
 });
 
 test("tab review closes right-to-left, checks pane scope and escalates all tabs to one session", () => {
@@ -413,7 +406,7 @@ test("tab review closes right-to-left, checks pane scope and escalates all tabs 
   expect(stale.calls.at(-1)).toEqual(["notify", "No tabs closed"]);
   batch.selection.cursor = 2;
   const all = show();
-  expect(all.view.review.closesSession).toBeTrue();
+  expect(all.view.review?.closesSession).toBeTrue();
   all.key("enter");
   expect(all.calls.slice(1)).toEqual([["space.close", expect.objectContaining({ id: "local" })]]);
 });
@@ -421,8 +414,8 @@ test("tab review closes right-to-left, checks pane scope and escalates all tabs 
 test("one session review sends only the pinned native close scopes, even after reordering", () => {
   const batch = sessions();
   const d = popup("confirm", true, "tab", batch);
-  expect(d.view.review.total).toBe(2);
-  expect(d.view.review.rows).toEqual([
+  expect(d.view.review?.total).toBe(2);
+  expect(d.view.review?.rows).toEqual([
     { id: "local", name: "One", machine: null, tabs: 1, panes: 2, terminals: 1 },
     { id: "cloud/one", name: "Two", machine: "cloud", tabs: 1, panes: 1, terminals: 1 },
   ]);
@@ -476,9 +469,12 @@ test("reviewing a long selection never moves the action or changes the close tar
   Object.assign(batch.selection, { rows, anchor: 0, cursor: rows.length - 1, skipped: ["item-3"] });
   const d = popup("confirm", true, "tab", batch);
   const seen: Array<number> = [];
+  if (!d.view.scroll) {
+    throw new Error("Missing review scroll");
+  }
   d.view.scroll.scroll_to_item = (index: number) => seen.push(index);
-  expect(d.view.review.total).toBe(11);
-  expect(d.view.review.rows.map((item: { id: string }) => item.id)).toEqual(rows.filter((id) => id !== "item-3"));
+  expect(d.view.review?.total).toBe(11);
+  expect(d.view.review?.rows.map((item: { id: string }) => item.id)).toEqual(rows.filter((id) => id !== "item-3"));
   for (const key of ["k", "down", "j", "pagedown", "pagedown", "up", "pageup"]) {
     expect(d.key(key)).toBe(true);
   }

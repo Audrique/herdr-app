@@ -11,7 +11,13 @@ import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const source = ["shared/projects.ts", "shared/visual-lines.ts", "mods/sheet-side/spaces.ts", "mods/sheet-side/main.ts"]
+const source = [
+  "shared/avatar.ts",
+  "shared/projects.ts",
+  "shared/visual-lines.ts",
+  "mods/sheet-side/spaces.ts",
+  "mods/sheet-side/main.ts",
+]
   .map((file) => frontend(file))
   .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")

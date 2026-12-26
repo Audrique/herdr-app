@@ -1,23 +1,9 @@
-// The bar: draws what ui.js's model says the bar shows, and nothing else.
-
-import type { Color, Size } from "gpui-kit";
+import { programColors } from "./program-colors.js";
+import type { Size } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Bar } from "../../types/whistle.js";
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-
-function contrastingInk(color: Color | undefined) {
-  if (!color || !/^#[\da-f]{6}$/i.test(color)) {
-    return null;
-  }
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = Number.parseInt(color.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  // Black and white have equal contrast at this luminance.
-  return luminance >= 0.179 ? "#000000" : "#ffffff";
-}
 
 // onSize reports the bar's drawn size so the hints box can dock on it.
 export function renderBar(
@@ -29,7 +15,7 @@ export function renderBar(
   resumeTyping?: () => void,
 ) {
   const fill = vm.color && (t[vm.color] ?? vm.color);
-  const ink = contrastingInk(fill);
+  const ink = programColors(fill)?.foreground;
   const row = h_flex()
     .id("whistle-ui")
     .size_full()

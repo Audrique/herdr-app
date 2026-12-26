@@ -1,6 +1,9 @@
+import type { Caption } from "./agent-labels.js";
+import { agentLabels } from "./agent-labels.js";
+import { liveFamilies } from "./terminal-tree.js";
 import type { Context, Element } from "gpui-kit";
 import type { Theme, Click, Terminal } from "../../frontend.js";
-import type { Status, AgentInfo, Program, PaneInfo } from "herdr";
+import type { Status, AgentInfo, Program } from "herdr";
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window } from "herdr";
@@ -10,10 +13,6 @@ import { announce, isActive, move, toTerminal } from "./keynav.js";
 
 interface Options {
   selectionField?: string;
-}
-interface Caption {
-  detail: string | null;
-  key: string;
 }
 type Agent = AgentInfo & { displayName?: string };
 interface Child {
@@ -46,85 +45,6 @@ const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = (status: Status | null) => (status ? (rank[status] ?? 0) : 0);
 const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
-
-// Keep the same title rules as the shipped Agents list.
-const clean = (s: string | null | undefined) =>
-  (s ?? "")
-    .replace(
-      /^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u,
-      "",
-    )
-    .trim();
-
-// Pi supplies “π - task - session” or just “π - session”. The icon and session are already visible.
-function caption(text: string, a: AgentInfo) {
-  const session = a.space_name?.trim().toLowerCase();
-  const harness = [a.program?.name, a.program?.key, a.app].map((s) => s?.toLowerCase());
-  if (harness.includes("pi")) {
-    harness.push("π");
-  }
-  const parts = text.trim().split(" - ");
-  if (harness.includes(parts[0].toLowerCase())) {
-    parts.shift();
-    if (parts.at(-1)?.toLowerCase() === session) {
-      parts.pop();
-    }
-  }
-  const label = parts.join(" - ");
-  return label.toLowerCase() === session ? "" : label;
-}
-
-function labelsFor(list: Array<Agent>) {
-  const leads = new Map<string, PaneInfo>();
-  for (const pane of panes()) {
-    if (!pane.terminal) {
-      continue;
-    }
-    const lead = leads.get(pane.tab);
-    if (!lead || (!lead.program?.agent && (pane.program?.agent || (!lead.focused && pane.focused)))) {
-      leads.set(pane.tab, pane);
-    }
-  }
-  const tabs = new Map(
-    spaces()
-      .flatMap((s) => s.tabs)
-      .map((tab) => [tab.id, tab]),
-  );
-  const counts = new Map<string, number>();
-  for (const a of list) {
-    counts.set(a.tab, (counts.get(a.tab) ?? 0) + 1);
-  }
-  const labels = new Map<string, Caption>();
-  const seen = new Map<string, number>();
-  for (const a of list) {
-    const tab = tabs.get(a.tab);
-    const many = counts.get(a.tab)! > 1;
-    const lead: { program: Program; title: string; terminal?: string | null; address?: string } | undefined = many
-      ? a
-      : (leads.get(a.tab) ?? a);
-    const live = caption(clean(lead?.title), a);
-    const path = /^[~/]|^[A-Za-z]:\\/.test((lead?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-    const telling =
-      live &&
-      live !== (lead?.terminal ?? lead?.address) &&
-      !path &&
-      !live.includes("@") &&
-      live.toLowerCase() !== lead?.program?.key;
-    // A deliberately named tab takes precedence even if we only display its name once.
-    const named = tab?.named && (tab.name === a.space_name || caption(tab.name, a)) ? tab.name : null;
-    const label = telling && (many || !named) ? live : named;
-    const detail = a.displayName || (label === a.space_name ? null : label);
-    const key = JSON.stringify([a.space_name, a.program?.icon || a.program?.key, detail]);
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-    labels.set(a.address, { detail, key });
-  }
-  for (const [address, entry] of labels) {
-    if (seen.get(entry.key)! > 1) {
-      entry.detail = entry.detail ? `${entry.detail} · ${address}` : address;
-    }
-  }
-  return labels;
-}
 
 const agentName = (terminal: Terminal) => terminal.labels?.["herdr.agent_name"];
 
@@ -711,28 +631,15 @@ export class AgentList {
       return { ...agent, pinned: request.pinned };
     });
     const listed = new Map(list.map((a) => [a.address, a.status]));
-    const families = new Map<string, Array<Terminal>>();
-    for (const k of all) {
-      if (!k.parent || k.state !== "live") {
-        continue;
-      }
-      if (!families.has(k.parent)) {
-        families.set(k.parent, []);
-      }
-      families.get(k.parent)!.push(k);
-    }
-    const tree = (parent: string, lead: Array<string> = []): Array<Child> => {
-      const members = families.get(parent) ?? [];
-      return members.flatMap((k, i) => {
-        const last = i === members.length - 1;
-        const status =
-          listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
-        return [
-          { terminal: k, status, lines: [...lead, last ? "└" : "├"] },
-          ...tree(k.address, [...lead, last ? "" : "│"]),
-        ];
-      });
-    };
+    const descendants = liveFamilies(all);
+    const tree = (parent: string): Array<Child> =>
+      descendants(parent).map(({ terminal, lines }) => ({
+        terminal,
+        lines,
+        status:
+          listed.get(terminal.address) ??
+          (terminal.status === "error" ? "blocked" : terminal.status === "done" ? "idle" : terminal.status),
+      }));
     const helpers = new Map(list.map((a) => [a.address, tree(a.address)]));
     const nested = new Set([...helpers.values()].flatMap((ks) => ks.map((k) => k.terminal.address)));
     const status = (a: Agent) =>
@@ -850,7 +757,11 @@ export class AgentList {
     now: number,
     byPriority: boolean,
   ) {
-    const titles = labelsFor([...pinned, ...rest].map(({ agent }) => agent));
+    const titles = agentLabels(
+      [...pinned, ...rest].map(({ agent }) => agent),
+      panes(),
+      spaces().flatMap((s) => s.tabs),
+    );
     const groups: Array<Group> = pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : [];
     for (const item of rest) {
       const { agent, state } = item;

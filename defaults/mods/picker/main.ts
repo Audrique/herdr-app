@@ -1,9 +1,7 @@
+import { liveFamilies } from "./terminal-tree.js";
+import { spaceAvatar } from "./avatar.js";
 import { listMachines } from "./core-results.js";
 import { dismiss } from "./host-options.js";
-// Whistle opens the tab and space picker with `:`. Work that needs
-// attention comes first. Quiet spaces fold into Earlier. Type to filter,
-// press Enter to select a result or Ctrl+D to close the selected tab.
-
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
@@ -25,15 +23,6 @@ type Row =
   | { kind: "earlier"; count: number; expanded: boolean }
   | { kind: "new" }
   | { kind: "space"; machine: string | null };
-
-// Keep the whole leading emoji in the avatar (same rule in spaces and picker).
-// Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
-// selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI =
-  /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-function spaceAvatar(name: string) {
-  return EMOJI.exec(name)?.[0] ?? [...name][0]?.toUpperCase() ?? "?";
-}
 
 const rowId = (row: Row) =>
   row.kind === "ctx" ? `tab:${row.ctx.id}` : row.kind === "space" ? `machine:${row.machine ?? ""}` : row.kind;
@@ -90,18 +79,12 @@ export default class Picker extends View {
   rows() {
     const f = this.filter.toLowerCase();
     const all = agents();
-    const live = terminals().filter((x) => x.state === "live");
-    const teamOf = (addrs: Array<string>) => {
-      let n = 0;
-      const walk = (a: string): void => live.filter((x) => x.parent === a).forEach((k) => (n++, walk(k.address)));
-      addrs.forEach(walk);
-      return n;
-    };
+    const descendants = liveFamilies(terminals());
     const groups = spaces().map((w) => {
       const ctxs = w.tabs
         .map((ctx) => {
           const mine = all.filter((a) => a.tab === ctx.id);
-          return { w, ctx, mine, team: teamOf(mine.map((a) => a.address)) };
+          return { w, ctx, mine, team: mine.reduce((sum, a) => sum + descendants(a.address).length, 0) };
         })
         .filter(
           (c) =>
@@ -139,13 +122,16 @@ export default class Picker extends View {
   }
 
   selected() {
+    if (this.at === null) {
+      return;
+    }
     return this.keys.chosen(
       this.rows().filter((r) => r.kind !== "head"),
-      this.at!,
+      this.at,
     );
   }
 
-  go(r: Row | undefined, cx?: Context) {
+  go(r: Row | undefined, cx: Context) {
     if (!r) {
       return;
     }
@@ -161,7 +147,7 @@ export default class Picker extends View {
       if (this.keys.typing) {
         this.input.focus();
       }
-      cx!.notify();
+      cx.notify();
       return;
     }
     this.close();
@@ -181,7 +167,7 @@ export default class Picker extends View {
     return div()
       .w(12)
       .flex_none()
-      .text_color(t[st!] ?? t.dim)
+      .text_color(st ? (t[st] ?? t.dim) : t.dim)
       .child(st === "idle" ? "○" : st ? "●" : "·");
   }
 
@@ -189,7 +175,6 @@ export default class Picker extends View {
     const t = theme();
     const rows = this.rows();
     const pickable = rows.filter((r) => r.kind !== "head");
-    // Opens on where you are.
     if (this.at === null) {
       this.at = Math.max(
         0,
@@ -198,29 +183,27 @@ export default class Picker extends View {
     }
     this.at = this.keys.reconcile(pickable, this.at, rowId);
     const sel = pickable[this.at];
-    // One continuous strip: each row (and the group title before it) at a fixed
-    // y. Scrolling moves the strip only as far as it takes to keep the selected
-    // row in view, so the arrows can't run the selection off the list.
     const H = { head: 29, earlier: 35, new: 36, ctx: 32, space: 32 };
-    const tops: Array<number> = [];
+    type Bounds = { top: number; bottom: number };
+    const selectable: Array<Bounds> = [];
     let y = 0;
-    rows.forEach((r) => {
-      tops.push(y);
-      y += H[r.kind] ?? 32;
+    const bounds = rows.map((r) => {
+      const top = y;
+      y += H[r.kind];
+      const range = { top, bottom: y };
+      if (r.kind !== "head") {
+        selectable.push(range);
+      }
+      return range;
     });
     const total = y;
     const height = Math.min(320, this.listHeight ?? 320);
     const fixed = total > height;
     const maxScroll = Math.max(0, total - height);
     this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
-    const si = rows.indexOf(sel);
-    if (si >= 0) {
-      if (tops[si] < this.scroll) {
-        this.scroll = tops[si];
-      }
-      if (tops[si] + (H[sel.kind] ?? 32) > this.scroll + height) {
-        this.scroll = tops[si] + (H[sel.kind] ?? 32) - height;
-      }
+    const selected = selectable[this.at];
+    if (selected) {
+      this.scroll = Math.max(selected.bottom - height, Math.min(this.scroll, selected.top));
     }
     const place = (el: Element, i: number) =>
       fixed
@@ -228,11 +211,10 @@ export default class Picker extends View {
             .absolute()
             .left(0)
             .right(0)
-            .top(tops[i] - this.scroll)
-            .bottom(height - (tops[i] + (H[rows[i].kind] ?? 32) - this.scroll))
+            .top(bounds[i].top - this.scroll)
+            .bottom(height - (bounds[i].bottom - this.scroll))
         : el;
-    const visible = (i: number) =>
-      !fixed || (tops[i] + (H[rows[i].kind] ?? 32) > this.scroll && tops[i] < this.scroll + height);
+    const visible = (i: number) => !fixed || (bounds[i].bottom > this.scroll && bounds[i].top < this.scroll + height);
 
     const row = (r: Row) => {
       if (r.kind === "head") {
@@ -280,7 +262,7 @@ export default class Picker extends View {
           .cursor_pointer()
           .when(on, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
-          .on_click(() => this.go(r))
+          .on_click((_e, cx) => this.go(r, cx))
           .child(div().w(12).child("+"))
           .child(label);
       }
@@ -297,7 +279,7 @@ export default class Picker extends View {
         .cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
-        .on_click(() => this.go(r))
+        .on_click((_e, cx) => this.go(r, cx))
         .child(this.glyph(t, r.ctx.status))
         .child(
           div()
@@ -323,7 +305,7 @@ export default class Picker extends View {
       .popup(v_flex().id("picker"), {
         list: {
           count: pickable.length,
-          index: () => this.at!,
+          index: () => this.at ?? -1,
           select: (at: number) => {
             this.at = at;
           },
@@ -400,14 +382,15 @@ export default class Picker extends View {
             el.overflow_hidden().on_scroll_wheel((e, cx) => {
               this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
               // The selection follows the wheel, so the next frame doesn't scroll back to it.
-              while (this.at! < pickable.length - 1 && tops[rows.indexOf(pickable[this.at!])] < this.scroll) {
-                this.at!++;
-              }
-              while (
-                this.at! > 0 &&
-                tops[rows.indexOf(pickable[this.at!])] + (H[pickable[this.at!].kind] ?? 32) > this.scroll + height
-              ) {
-                this.at!--;
+              let at = this.at;
+              if (at !== null && selectable[at]) {
+                while (at < selectable.length - 1 && selectable[at].top < this.scroll) {
+                  at++;
+                }
+                while (at > 0 && selectable[at].bottom > this.scroll + height) {
+                  at--;
+                }
+                this.at = at;
               }
               cx.notify();
             }),
