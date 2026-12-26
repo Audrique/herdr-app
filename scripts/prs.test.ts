@@ -1,8 +1,11 @@
+import { backLabel, preparePage, previousPage, viewContext } from "../defaults/mods/prs/navigation.ts";
+import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
 import { frontend } from "./frontend";
 import * as visual from "../defaults/shared/visual-lines.ts";
 import { expect, test } from "bun:test";
 import * as operations from "../defaults/mods/prs/actions.ts";
-import { ListCache, POLL_INTERVAL, ReviewCache } from "../defaults/mods/prs/cache.ts";
+import { ReviewCache } from "../defaults/mods/prs/cache.ts";
+import { PullSession } from "../defaults/mods/prs/session.ts";
 import { cardSizes, cardStep } from "../defaults/mods/prs/card-list.ts";
 import * as diff from "../defaults/mods/prs/diff.ts";
 import * as browser from "../defaults/mods/prs/file-browser.ts";
@@ -54,7 +57,7 @@ const child = pull(12, "child", "topic");
 const fork = pull(13, "topic", "parent", "Elsewhere/repo");
 const patch = "@@ -3,3 +4,3 @@\n one\n-old\n+new\n two\n@@ -30 +90 @@\n-old\n\\ No newline at end of file\n+new";
 const file = { filename: "@some path", patch, status: "modified", additions: 2, deletions: 2 };
-const anchor = github.patchRows(pr, file)[2].anchor;
+const anchor = diff.patchRows(pr, file)[2].anchor;
 const draft = { id: "local", anchor, body: "@not-a-file\n$(not a command) {owner}" };
 function store() {
   const data = new Map<string, string>();
@@ -85,9 +88,9 @@ test("session icons prioritize linked open, draft, closed, then merged regardles
     },
   });
   panel.page.kind = "list";
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([10, 11, 12, 14]);
-  panel.pulls = [
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([10, 11, 12, 14]);
+  panel.session.pulls = [
     { ...parent, state: "MERGED" },
     { ...pr, state: "CLOSED", isDraft: true },
     { ...child, state: "OPEN", isDraft: true },
@@ -102,8 +105,8 @@ test("session icons prioritize linked open, draft, closed, then merged regardles
   ]) {
     expect(panel.sessionColor()).toBe(color);
     expect(sharedState["prs.session-colors"]).toEqual({ s: color });
-    panel.pulls.reverse();
-    panel.review.update(number, (entry) => {
+    panel.session.pulls.reverse();
+    panel.session.review.update(number, (entry) => {
       entry.reason = "Hidden";
     });
   }
@@ -181,7 +184,7 @@ test("drafts survive reload without crossing sessions, repositories, or PRs; lat
 
 test("old/new side line numbers reset at each hunk and skip metadata", () => {
   expect(
-    github
+    diff
       .patchRows(pr, file)
       .filter((r) => r.anchor)
       .map((r) => [r.oldLine, r.newLine]),
@@ -193,7 +196,7 @@ test("old/new side line numbers reset at each hunk and skip metadata", () => {
     [30, null],
     [null, 90],
   ]);
-  expect(github.patchRows(pr, file).map((r) => r.anchor && [r.anchor.side, r.anchor.line])).toEqual([
+  expect(diff.patchRows(pr, file).map((r) => r.anchor && [r.anchor.side, r.anchor.line])).toEqual([
     undefined,
     ["RIGHT", 4],
     ["LEFT", 4],
@@ -258,21 +261,19 @@ test("never publish, or offer a mixed-revision patch, if the PR moved", async ()
   expect(calls).toEqual([]);
 });
 
-// Exercise the shared cursor and real visit guard without running any helpers.
-const dialog = frontend("shared/dialog-keys.ts")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replaceAll(/^export /gm, "");
-const { ListSelection, listIndex } = new Function(`${dialog}\nreturn {ListSelection, listIndex};`)();
 function view(overrides = {}) {
   let id = "s";
   const actions: Array<unknown> = [];
   const bindings = {
-    ListCache,
-    POLL_INTERVAL,
-    ReviewCache,
+    PullSession,
+    localStorage: store(),
     ...github,
     ...operations,
     ...diff,
+    backLabel,
+    preparePage,
+    previousPage,
+    viewContext,
     ...browser,
     cardSizes,
     cardStep,
@@ -321,9 +322,9 @@ function view(overrides = {}) {
 test("handoff only starts the chosen installed agent with local notes, never PR prose or keystrokes", () => {
   const { panel, actions, switchSession } = view();
   const page = { pr, drafts: [draft, { id: "general", body: "general" }], parent: {} };
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   for (const note of page.drafts) {
-    panel.review.save(pr.number, note);
+    panel.session.review.save(pr.number, note);
   }
   const agent = { run: ["example-agent", "--profile", "test"] };
   panel.page = page;
@@ -356,7 +357,7 @@ test("late visit responses never replace the next session's selection", async ()
       work = fn(cx);
     },
   };
-  panel.load(page, cx, () => pending.promise);
+  panel.schedule(page, cx, () => pending.promise);
   switchSession();
   pending.resolve({ pr });
   await work;
@@ -422,7 +423,7 @@ test("a hidden PR cannot publish after async SHA verification", async () => {
       return snapshotResult(pr);
     },
   });
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   const api = panel.client(panel.page);
   await expect(api.post(pr, draft)).rejects.toThrow("no longer visible");
   expect(calls).toHaveLength(1);
@@ -432,10 +433,10 @@ test("a hidden PR cannot publish after async SHA verification", async () => {
 
 test("a report moving another PR ahead of the selected one cannot redirect Enter or a click", () => {
   const { panel } = view();
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   // Once unlinked, a closed PR disappears instead of moving to Other open PRs.
-  panel.pulls = [{ ...pr, state: "CLOSED" }, parent];
-  panel.review.associate([pr.number]);
+  panel.session.pulls = [{ ...pr, state: "CLOSED" }, parent];
+  panel.session.review.associate([pr.number]);
   const page = panel.page;
   page.kind = "list";
   const rows = panel.rows(page);
@@ -443,12 +444,12 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   page.at = page.selection.reconcile(rows, 1, id);
   const opened: Array<number> = [];
   panel.open = (n: number) => opened.push(n);
-  panel.review.associate([parent.number]);
+  panel.session.review.associate([parent.number]);
   panel.navigate("pick", { notify() {} });
   page.at = page.selection.reconcile(panel.rows(page), page.at, id);
   expect(page.at).toBe(2);
   panel.pick(page, 1, { notify() {} }, rows[1].id);
-  panel.review.update(pr.number, (item) => {
+  panel.session.review.update(pr.number, (item) => {
     item.reason = "Hidden";
   });
   panel.navigate("pick", { notify() {} });
@@ -457,8 +458,8 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
 
 test("navigation immediately after a fold uses the new rows before the next paint", () => {
   const { panel } = view();
-  panel.review = new review.Review(store(), "s", repo);
-  panel.pulls = [{ ...pr, state: "OPEN" }];
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.pulls = [{ ...pr, state: "OPEN" }];
   const page = panel.page;
   page.kind = "list";
   const paint = () => {
@@ -515,8 +516,8 @@ test("a queued activation cannot run a replacement agent command under the same 
 test("a failed publish keeps the draft and never retries on a second activation", async () => {
   const { panel } = view();
   panel.sending = new Set();
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.save(pr.number, draft);
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.save(pr.number, draft);
   const page = { kind: "confirm", pr, draft, parent: {} };
   panel.page = page;
   const pending = Promise.withResolvers<void>();
@@ -535,7 +536,7 @@ test("a failed publish keeps the draft and never retries on a second activation"
   await Promise.all(work);
   expect(panel.page.error).toContain("offline");
   expect(panel.rows(page).map((r: { title: string }) => r.title)).toEqual(["Go back"]);
-  expect(panel.review.drafts(pr.number)).toEqual([draft]);
+  expect(panel.session.review.drafts(pr.number)).toEqual([draft]);
 });
 
 test("link only exact same-origin pull URLs or positive safe numbers", () => {
@@ -570,11 +571,11 @@ test("general and inline comments retain their threads, without attaching a diff
   const general = { id: 1, created_at: "2026-01-01" };
   const groups = github.threads([general], [comment, reply]);
   expect(groups).toEqual([[general], [comment, reply]]);
-  expect(github.lineThreads(groups, anchor)).toEqual([[comment, reply]]);
+  expect(diff.lineThreads(groups, anchor)).toEqual([[comment, reply]]);
   for (const change of [{ side: "RIGHT" }, { head: "new" }, { path: "other" }, { line: 90 }]) {
-    expect(github.lineThreads(groups, { ...anchor, ...change })).toEqual([]);
+    expect(diff.lineThreads(groups, { ...anchor, ...change })).toEqual([]);
   }
-  expect(github.lineThreads(github.threads([], [reply]), anchor)).toEqual([]);
+  expect(diff.lineThreads(github.threads([], [reply]), anchor)).toEqual([]);
 });
 
 test("check runs and status contexts handle pending, neutral, failed and successful results", async () => {
@@ -685,7 +686,7 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
     },
   });
   const { cx, done } = tasks();
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   const visit = panel.visit;
   const open = async () => {
     panel.open(11, cx);
@@ -710,7 +711,7 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
   expect(calls).toHaveLength(12);
   panel.reset(null);
   panel.reset(visit);
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   await open();
   expect(calls).toHaveLength(18);
 });
@@ -807,9 +808,9 @@ test("a cached review does not satisfy a write preflight, even within its freshn
       return result(rest(pr));
     },
   });
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   const raw = panel.client(panel.page);
-  const cached = panel.cache.forPage(raw, () => true);
+  const cached = panel.session.cache.forPage(raw, () => true);
   await cached.pull(pr.number);
   await cached.pull(pr.number);
   expect(calls).toHaveLength(1);
@@ -936,13 +937,13 @@ test("long Changes lists page by file height and preserve file identity below th
   expect(page.at).toBe(2);
   panel.navigate("left", cx);
   expect(rows[page.at].tabs).toBeTruthy();
-  expect(panel.viewContext(page, rows).row).toBe("tabs");
+  expect(viewContext(page, rows).row).toBe("tabs");
   panel.navigate("page-down", cx);
   expect(rows[page.at].file).toBe(files[5]);
-  expect(panel.viewContext(page, rows)).toEqual({ page: "files", lines: 0, row: "file" });
-  expect(panel.viewContext({ ...page, onBack: true }, rows).row).toBe("back");
+  expect(viewContext(page, rows)).toEqual({ page: "files", lines: 0, row: "file" });
+  expect(viewContext({ ...page, onBack: true }, rows).row).toBe("back");
   panel.navigate("last", cx);
-  expect(panel.viewContext(page, rows).row).not.toBe("file");
+  expect(viewContext(page, rows).row).not.toBe("file");
   panel.navigate("up", cx);
   expect(rows[page.at].file).toBe(files.at(-1));
   const last = files.at(-1);
@@ -993,9 +994,9 @@ test("one list query covers 16 linked open PRs and proposes the two layers above
   expect(rows().filter((r: { pr?: unknown }) => r.pr)).toHaveLength(count);
   expect(cardSizes(rows().slice(0, -1))?.slice(0, 3)).toEqual([38, 68, 122]);
   expect(cardSizes(rows().slice(0, 4))).toBeUndefined();
-  expect(panel.pulls[0].stack).toBeNull();
-  expect(panel.pulls.at(-1).stack).toMatchObject({ number: 30, position: 1, size: count - 2 });
-  expect(panel.pulls[0].stackEntry).toBeUndefined();
+  expect(panel.session.pulls[0].stack).toBeNull();
+  expect(panel.session.pulls.at(-1).stack).toMatchObject({ number: 30, position: 1, size: count - 2 });
+  expect(panel.session.pulls[0].stackEntry).toBeUndefined();
 
   // An addition changes membership while leaving the refs and updatedAt
   // untouched. The previous map must never replace a new list response.
@@ -1138,7 +1139,7 @@ test("returning to one checkout reuses the list until its original deadline and 
   host.open = [];
   await reopen();
   expect(calls.at(-1)).toBe("graphql");
-  expect(panel.review.repo).toBe("New/Checkout");
+  expect(panel.session.review.repo).toBe("New/Checkout");
   expect(ids()).not.toContain("session");
   expect(ids()).not.toContain("pr:11");
 });
@@ -1206,7 +1207,7 @@ test("automatic refresh compares both SHAs and limits the lifetime of stack and 
     setCard();
     await poll();
     expect(detailCount()).toBe(3);
-    expect(panel.pulls[0].headRefOid).toBe("moved-head");
+    expect(panel.session.pulls[0].headRefOid).toBe("moved-head");
     await poll(90_000);
     expect(detailCount()).toBe(4);
     host.open = [];
@@ -1252,7 +1253,7 @@ test("plain gh branch chains survive closing and merging, while explicit unlinks
   panel.page.nextRefresh = 0;
   await tick();
   expect(rows().slice(1, 3)).toMatchObject([{ pr: { state: "MERGED" } }, { pr: { state: "CLOSED" } }]);
-  panel.review.update(252, (entry: { reason: string }) => {
+  panel.session.review.update(252, (entry: { reason: string }) => {
     entry.reason = "Hidden";
   });
   host.branch = tip.headRefName;
@@ -1266,7 +1267,7 @@ test("a repository card can be linked directly from Overview without losing a dr
   const { panel, tick, cx, ids } = listing();
   await tick();
   const list = panel.page;
-  panel.review.save(pr.number, draft);
+  panel.session.review.save(pr.number, draft);
   panel.show({ kind: "detail", parent: list, pr }, cx);
   const detail = panel.page;
   const rows = panel.rows(detail);
@@ -1275,7 +1276,7 @@ test("a repository card can be linked directly from Overview without losing a dr
   panel.pick(detail, at, cx);
   expect(panel.page).toBe(list);
   expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
-  expect(panel.review.drafts(11)).toEqual([draft]);
+  expect(panel.session.review.drafts(11)).toEqual([draft]);
 });
 
 test("a failed repository read keeps linked history available and a later poll recovers", async () => {
@@ -1296,7 +1297,7 @@ test("explicit linking verifies the response before restoring hidden drafts, and
   for (const mode of ["success", "wrong", "hidden"]) {
     const { panel, switchSession } = view({ exec: async () => result(rest(mode === "wrong" ? parent : pr)) });
     const reviewStore = new review.Review(store(), "s", repo);
-    panel.review = reviewStore;
+    panel.session.checkout = reviewStore;
     reviewStore.save(11, draft);
     reviewStore.update(11, (entry) => {
       entry.reason = "Hidden";
@@ -1352,7 +1353,7 @@ test("links are immediately available and a round trip retires the remaining det
   pending.resolve(feed([], "next"));
   await done();
   expect(calls).toEqual(["graphql"]);
-  expect(panel.pulls).toEqual([]);
+  expect(panel.session.pulls).toEqual([]);
 });
 
 test("tab motions never launch helpers and Back keeps priority over a pending activation", () => {
@@ -1360,8 +1361,8 @@ test("tab motions never launch helpers and Back keeps priority over a pending ac
   const list = panel.page;
   const page = { kind: "detail", pr, parent: list, at: 1, selection: new ListSelection() };
   panel.page = page;
-  panel.pulls = [pr];
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.pulls = [pr];
+  panel.session.checkout = new review.Review(store(), "s", repo);
   const cx = { notify() {} };
   const calls: Array<number> = [];
   panel.files = (_pr: object, n: number) => calls.push(n);
@@ -1412,23 +1413,22 @@ test("Overview keeps G then Enter on refresh even with local drafts", () => {
   const cx = { notify() {} };
   const page = { kind: "detail", pr, parent: panel.page, at: 1, selection: new ListSelection() };
   panel.page = page;
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([pr.number]);
-  panel.review.save(pr.number, draft);
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([pr.number]);
+  panel.session.review.save(pr.number, draft);
   const seen: Array<number> = [];
   panel.open = (number: number) => seen.push(number);
   page.selection.reconcile(panel.rows(page), page.at, (r: { id: string }) => r.id);
   panel.navigate("last", cx);
   panel.navigate("pick", cx);
   expect(seen).toEqual([pr.number]);
-  expect(panel.review.rows([])[0].reason).toBe("Reported");
+  expect(panel.session.review.rows([])[0].reason).toBe("Reported");
 });
 
 test("a large deleted line reserves both line-number gutters without counting patch metadata", () => {
   const { panel } = view();
-  panel.page.parent = {};
-  panel.horizontal = { scroll_to_item() {} };
-  panel.diff(pr, { filename: "long.txt", patch: "@@ -100000,1 +1,0 @@\n-old" }, { notify() {} });
+  panel.page = preparePage({ kind: "files", parent: panel.page, files: [], n: 1, pr });
+  panel.diff(panel.page, { filename: "long.txt", patch: "@@ -100000,1 +1,0 @@\n-old" }, { notify() {} });
   expect(panel.page.digits).toBe(6);
   expect(panel.page.rows[1].oldLine).toBe(100_000);
   expect(panel.page.rows[1].newLine).toBeNull();
@@ -1550,9 +1550,9 @@ test("preview is local, follows keyboard selection through regrouping and reject
   const { panel, actions } = view();
   const cx = { notify() {} };
   const page = panel.page;
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([10, 11]);
-  panel.pulls = stackMembers;
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([10, 11]);
+  panel.session.pulls = stackMembers;
   page.kind = "list";
   const id = (r: { id: string }) => r.id;
   const before = panel.rows(page);
@@ -1567,7 +1567,7 @@ test("preview is local, follows keyboard selection through regrouping and reject
     "refresh",
   ]);
   page.at = page.selection.reconcile(before, 2, id);
-  panel.review.associate([12]);
+  panel.session.review.associate([12]);
   page.at = page.selection.reconcile(panel.rows(page), page.at, id);
   expect(page.at).toBe(3);
   panel.pick(page, 1, cx, before[1].id);
@@ -1580,7 +1580,7 @@ test("preview is local, follows keyboard selection through regrouping and reject
   const layers = panel.rows(map);
   expect(layers.filter((r: { pr: unknown }) => r.pr).map((r: { pr: typeof pr }) => r.pr.number)).toEqual([12, 11, 10]);
   map.at = map.selection.reconcile(layers, 1, id);
-  panel.review.update(12, (e) => {
+  panel.session.review.update(12, (e) => {
     e.reason = "Hidden";
   });
   panel.navigate("pick", cx);
@@ -1593,9 +1593,9 @@ test("preview is local, follows keyboard selection through regrouping and reject
 
 test("a stack preview from Overview starts on the current layer and Back preserves the original tab", () => {
   const { panel } = view();
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([10, 11, 12]);
-  panel.pulls = stackMembers;
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([10, 11, 12]);
+  panel.session.pulls = stackMembers;
   const cx = { notify() {} };
   const detail = { kind: "detail", pr: middle, parent: panel.page, selection: new ListSelection(), at: 1, tab: 0 };
   panel.page = detail;
@@ -1617,9 +1617,9 @@ test("a partial GitHub stack keeps the real layer number and hides unlinked PRs,
   const cx = { notify() {} };
   const page = panel.page;
   page.kind = "list";
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([11]);
-  panel.pulls = stackMembers.map((pr) => ({
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([11]);
+  panel.session.pulls = stackMembers.map((pr) => ({
     ...pr,
     stack: { number: 31, position: pr.number - 9, size: 3, base: { ref: "master" } },
   }));
@@ -1641,10 +1641,10 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   const { panel } = view();
   const list = panel.page;
   list.kind = "list";
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([10, 11, 12]);
-  panel.review.save(11, draft);
-  panel.pulls = stackMembers;
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([10, 11, 12]);
+  panel.session.review.save(11, draft);
+  panel.session.pulls = stackMembers;
   const original = { kind: "detail", pr: middle, parent: list };
   const page = {
     kind: "detail",
@@ -1660,7 +1660,7 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   expect(panel.page).toBe(list);
   const ids = panel.rows(list).map((r: { id: string }) => r.id);
   expect(ids.slice(0, 5)).toEqual(["session", "pr:10", "pr:12", "repository", "pr:11"]);
-  expect(panel.review.drafts(11)).toEqual([draft]);
+  expect(panel.session.review.drafts(11)).toEqual([draft]);
 });
 
 const repository = {
@@ -1708,9 +1708,9 @@ function actionPanel(
     refreshed = note;
   };
   panel.sending = new Set();
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.associate([10, 11, 12]);
-  panel.pulls = stackMembers;
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.associate([10, 11, 12]);
+  panel.session.pulls = stackMembers;
   panel.page.kind = "list";
   function pick(title: string) {
     const page = panel.page;
@@ -1735,14 +1735,14 @@ function selectedPulls(response: (args: Array<string>, number: number, card: Ret
     return response(args, number, cards.find((card) => card.number === number)!);
   });
   const { panel, cx } = fixture;
-  panel.pulls = cards;
+  panel.session.pulls = cards;
   const list = panel.page;
   const rows = panel.rows(list);
   list.at = list.selection.reconcile(rows, 0, (row) => row.id ?? `text:${row.text}`);
   const key = (key: string) => panel.navigate(key, cx);
   key("visual");
   key("last");
-  expect(panel.viewContext(list)).toEqual({ page: "list", lines: 0, pulls: 3 });
+  expect(viewContext(list)).toEqual({ page: "list", lines: 0, pulls: 3 });
   return { ...fixture, key, list };
 }
 
@@ -1762,7 +1762,7 @@ test("PR range skips cards, confirms a method, merges serially and accepts only 
   key("up");
   key("skip");
   key("down");
-  expect(panel.viewContext(list).pulls).toBe(2);
+  expect(viewContext(list).pulls).toBe(2);
   key("merge-options");
   await done();
   expect(calls).toHaveLength(2);
@@ -1786,9 +1786,9 @@ test("PR range cancels on reorder, empty ranges and Escape never act on the card
   key("visual");
   key("skip");
   key("close-selection");
-  expect(panel.viewContext(list).pulls).toBe(0);
+  expect(viewContext(list).pulls).toBe(0);
   key("first");
-  panel.review.update(10, (item) => {
+  panel.session.review.update(10, (item) => {
     item.reason = "Hidden";
   });
   key("merge-options");
@@ -1807,7 +1807,7 @@ test("closing PRs requires confirmation, preserves drafts and stops at the first
     closed.push(number);
     return { number, state: "closed", merged: false };
   });
-  panel.review.save(10, draft);
+  panel.session.review.save(10, draft);
   key("close-list");
   await done();
   expect(closed).toEqual([]);
@@ -1815,7 +1815,7 @@ test("closing PRs requires confirmation, preserves drafts and stops at the first
   await done();
   expect(closed).toEqual([10]);
   expect(panel.page.result).toContain("Closed 1 of 3. Stopped at #11");
-  expect(panel.review.drafts(10)).toEqual([draft]);
+  expect(panel.session.review.drafts(10)).toEqual([draft]);
   expect(panel.rows(panel.page).at(-1).text).toStartWith("Not attempted · #12");
 });
 
@@ -2009,7 +2009,7 @@ test("when GitHub resolves mergeability between reads, only activity for the sam
       },
     });
     const { cx, done } = tasks();
-    panel.review = new review.Review(store(), "s", repo);
+    panel.session.checkout = new review.Review(store(), "s", repo);
     panel.open(11, cx);
     await done();
     expect(panel.page.pr.mergeable).toBe(moved ? "UNKNOWN" : "MERGEABLE");
@@ -2028,7 +2028,7 @@ test("Overview updates a clean REST badge when newer activity reports a blocker 
     },
   });
   const { cx, done } = tasks();
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   panel.open(11, cx);
   await done();
   expect(panel.page.pr.mergeStateStatus).toBe("BLOCKED");
@@ -2045,11 +2045,11 @@ test("blocked rules leave a queue route while conflicts and unknown lower layers
   );
   Object.assign(panel.page, { kind: "detail", pr: liveTip });
   for (const mergeable of ["UNKNOWN", "CONFLICTING"]) {
-    panel.pulls = [{ ...baseLayer, mergeable }, liveTip];
+    panel.session.pulls = [{ ...baseLayer, mergeable }, liveTip];
     expect(panel.rows(panel.page).some((row) => row.title === "Review #10")).toBeTrue();
     expect(panel.rows(panel.page).some((row) => row.id === "merge-options")).toBeFalse();
   }
-  panel.pulls = [{ ...baseLayer, mergeStateStatus: "BLOCKED" }, liveTip];
+  panel.session.pulls = [{ ...baseLayer, mergeStateStatus: "BLOCKED" }, liveTip];
   pick("Merge pull request…");
   await done();
   expect(
@@ -2089,7 +2089,7 @@ test("the merge shortcut opens only visible options and never submits a confirma
   const draw = () => {
     const rows = panel.rows(detail);
     detail.selection.reconcile(rows, 1, (row) => row.id);
-    return panel.viewContext(detail, rows);
+    return viewContext(detail, rows);
   };
   panel.navigate("merge-options", cx);
   expect(panel.page).toBe(detail);
@@ -2114,7 +2114,7 @@ test("Overview requires method and confirmation, pins the head and preserves dra
   const { panel, calls, pick, done, refreshed, cx } = actionPanel((args) =>
     args.includes("PUT") ? { merged: true } : rest(middle),
   );
-  panel.review.save(11, draft);
+  panel.session.review.save(11, draft);
   const page = panel.page;
   page.kind = "detail";
   for (const change of [{ isDraft: true }, { state: "MERGED" }, { state: "CLOSED" }]) {
@@ -2149,7 +2149,7 @@ test("Overview requires method and confirmation, pins the head and preserves dra
     ],
   ]);
   expect(refreshed()).toContain("Merged #11 into parent");
-  expect(panel.review.drafts(11)).toEqual([draft]);
+  expect(panel.session.review.drafts(11)).toEqual([draft]);
 });
 
 test("creating a suggested GitHub stack confirms every layer bottom to top including drafts", async () => {
@@ -2242,8 +2242,8 @@ test("adding two PRs to an existing stack pins its tip and sends only the additi
     const layer = additions.find((layer) => args[3].endsWith("/" + layer.number));
     return { ...rest(layer), draft: layer.isDraft, stack: layer.stack };
   });
-  panel.pulls = additions;
-  panel.review.associate([13]);
+  panel.session.pulls = additions;
+  panel.session.review.associate([13]);
   const rows = panel.rows(panel.page);
   expect(rows.filter((row) => row.banner)).toHaveLength(1);
   expect(rows[1]).toMatchObject({ title: "Preview stack", tag: "+2 new" });
@@ -2301,7 +2301,7 @@ test("stack append stops on stale tip, changed membership or navigation and neve
         response.stack = { ...baseStack, position: 1 };
       }
       if (cause === "unlink") {
-        panel.review.update(13, (entry) => {
+        panel.session.review.update(13, (entry) => {
           entry.reason = "Hidden";
         });
       }
@@ -2310,8 +2310,8 @@ test("stack append stops on stale tip, changed membership or navigation and neve
       }
       return response;
     });
-    panel.pulls = additions;
-    panel.review.associate([13]);
+    panel.session.pulls = additions;
+    panel.session.review.associate([13]);
     pick("Preview stack");
     pick("Add to stack #42…");
     pick("Add to stack #42");
@@ -2348,7 +2348,7 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
         switchSession();
       }
       if (change === "unlink") {
-        panel.review.update(12, (entry) => {
+        panel.session.review.update(12, (entry) => {
           entry.reason = "Hidden";
         });
       }
@@ -2387,12 +2387,12 @@ test("the native stack map offers one atomic merge through the tip for every dir
       const layer = args[3].endsWith("/10") ? baseLayer : liveTip;
       return { ...rest(layer), stack: layer.stack };
     });
-    panel.pulls = [liveTip, baseLayer];
+    panel.session.pulls = [liveTip, baseLayer];
     pick("View stack");
     const map = panel.page;
     const rows = panel.rows(map);
     expect(rows.at(-1).title).toBe("Merge entire stack…");
-    expect(panel.viewContext(map, rows).action).toBe("merge");
+    expect(viewContext(map, rows).action).toBe("merge");
     map.selection.reconcile(rows, 1, (row) => row.id);
     panel.navigate("merge-options", cx);
     await done();
@@ -2423,7 +2423,7 @@ test("restacking opens the linked PR on GitHub without merging or changing the c
   const { panel, pick, cx, calls, policyCalls, switchSession } = actionPanel(() => ({}));
   const opened: Array<string> = [];
   cx.open_url = (url: string) => opened.push(url);
-  panel.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
+  panel.session.pulls = [baseLayer, { ...liveTip, mergeStateStatus: "BEHIND" }];
   pick("View stack");
   const map = panel.page;
   pick("Rebase stack on GitHub ↗");
@@ -2444,7 +2444,7 @@ test("a partial stack or one with a draft cannot be merged from its map", () => 
     [{ ...baseLayer, isDraft: true }, liveTip],
   ]) {
     const { panel, pick } = actionPanel(() => ({}));
-    panel.pulls = members;
+    panel.session.pulls = members;
     pick("View stack");
     expect(panel.rows(panel.page).some((row) => row.id === "merge-options")).toBeFalse();
   }
@@ -2472,10 +2472,10 @@ test("native stack merges require every lower layer, show the full impact and po
   cx.sleep = async () => {};
   Object.assign(panel.page, { kind: "detail", pr: upper });
   for (const members of [[upper], [upper, { ...lower, isDraft: true }]]) {
-    panel.pulls = members;
+    panel.session.pulls = members;
     expect(panel.rows(panel.page).some((r) => r.title === "Merge pull request…")).toBeFalse();
   }
-  panel.pulls = [upper, lower];
+  panel.session.pulls = [upper, lower];
   pick("Merge pull request…");
   await done();
   pick("Add to merge queue…");
@@ -2515,7 +2515,7 @@ test("paired patches emphasize only the changed span and leave unpaired and over
     ...file,
     patch: `@@ -1,3 +1,4 @@\n-let value = "😀";\n-${long}true\n+let value = "😄";\n+${long}false\n+extra\n context`,
   };
-  const rows = diff.emphasize(github.patchRows(pr, input));
+  const rows = diff.emphasize(diff.patchRows(pr, input));
   expect(rows[1].emphasis).toEqual(['let value = "', "😀", '";']);
   expect(rows[3].emphasis).toEqual(['let value = "', "😄", '";']);
   expect(rows.filter((r) => r.emphasis)).toHaveLength(2);
@@ -2542,7 +2542,7 @@ test("previous and next files share one Changes page and retain the cursor, scro
   const parent = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
   panel.page = parent;
   panel.lines = { offset: () => ({ y: 48 }) };
-  panel.diff(changed, file, cx);
+  panel.diff(panel.page, file, cx);
   panel.page.top = undefined;
   panel.page.pan = 48;
   panel.page.at = 4;
@@ -2570,7 +2570,7 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   const files = Array.from({ length: 10 }, (_, n) => ({ ...file, filename: `dir-${n}/index.ts` }));
   const changed = { ...pr, changedFiles: files.length };
   panel.page = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
-  panel.diff(changed, files[2], cx);
+  panel.diff(panel.page, files[2], cx);
   const original = panel.page;
   original.at = 4;
   original.pan = 80;
@@ -2621,7 +2621,7 @@ test("the side file column pages by its actual viewport and keeps the selected f
   const files = Array.from({ length: 60 }, (_, i) => ({ ...file, filename: `src/${i}.ts` }));
   const changed = { ...pr, changedFiles: files.length };
   panel.page = { kind: "files", files, parent: panel.page, n: 1, selection: new ListSelection(), pr: changed };
-  panel.diff(changed, files[2], cx);
+  panel.diff(panel.page, files[2], cx);
   const original = panel.page;
   original.at = 4;
   original.pan = 80;
@@ -2691,7 +2691,7 @@ test("browsing across batches keeps the patch in place until selection and ignor
         return request.promise;
       },
     });
-    panel.review = new review.Review(store(), "s", repo);
+    panel.session.checkout = new review.Review(store(), "s", repo);
     panel.page = { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4, selection: new ListSelection() };
     panel.navigate("browse-files", cx);
     const original = panel.page;
@@ -2750,7 +2750,7 @@ test("file navigation crosses a verified page boundary, and leaving during the r
     const changed = { ...pr, changedFiles: 101 };
     const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: String(i) }));
     const overview = panel.page;
-    panel.review = new review.Review(store(), "s", repo);
+    panel.session.checkout = new review.Review(store(), "s", repo);
     panel.client = () => ({
       files: async (target: object, n: number) => {
         expect(target).toBe(changed);
@@ -2759,7 +2759,7 @@ test("file navigation crosses a verified page boundary, and leaving during the r
       },
     });
     panel.page = { kind: "files", files, parent: overview, n: 1, selection: new ListSelection(), pr: changed };
-    panel.diff(changed, files[99], cx);
+    panel.diff(panel.page, files[99], cx);
     const previous = panel.page;
     panel.navigate("next-file", cx);
     if (canceled) {
@@ -2798,7 +2798,7 @@ test("hunk controls reveal the next group with its heading and never wrap into a
   const { panel } = view();
   const { cx } = tasks();
   panel.page = { kind: "files", files: [file], parent: panel.page, n: 1, pr };
-  panel.diff(pr, file, cx);
+  panel.diff(panel.page, file, cx);
   const page = panel.page;
   panel.stepHunk(page, 1, cx);
   expect(page.rows[page.at].oldLine).toBe(30);
@@ -2821,6 +2821,8 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
   panel.lines = { offset: () => ({ y: 0 }), viewport_size: () => ({ height: 120 }) };
   panel.page = {
     kind: "files",
+    pr,
+    n: 1,
     files: [source],
     parent: {
       kind: "detail",
@@ -2829,17 +2831,17 @@ test("Visual Line skips discussions, extends backwards, cancels and opens the lo
     },
   };
   panel.input = { set_value() {}, focus() {} };
-  panel.diff(pr, source, cx);
+  panel.diff(panel.page, source, cx);
   const page = panel.page;
   page.at = 5;
   for (const key of ["visual", "up", "up"]) {
     panel.navigate(key, cx);
   }
-  expect(panel.viewContext(page)).toEqual({ page: "diff", lines: 3, hunks: true });
-  expect(panel.viewContext(page)).not.toHaveProperty("row");
-  expect(panel.viewContext({ ...page, onBack: true }).row).toBe("back");
-  expect(panel.viewContext({ ...page, at: 0 }).row).toBe("heading");
-  expect(panel.viewContext({ ...page, at: 4 }).row).toBe("thread");
+  expect(viewContext(page)).toEqual({ page: "diff", lines: 3, hunks: true });
+  expect(viewContext(page)).not.toHaveProperty("row");
+  expect(viewContext({ ...page, onBack: true }).row).toBe("back");
+  expect(viewContext({ ...page, at: 0 }).row).toBe("heading");
+  expect(viewContext({ ...page, at: 4 }).row).toBe("thread");
   expect(page.at).toBe(2);
   panel.navigate("cancel", cx);
   expect(panel.page).toBe(page);
@@ -2883,10 +2885,10 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
     },
   });
   panel.sending = new Set();
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.save(pr.number, draft);
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.save(pr.number, draft);
   const general = { id: "general", body: "another note" };
-  panel.review.save(pr.number, general);
+  panel.session.review.save(pr.number, general);
   const tasks: Array<Promise<void>> = [];
   const cx = {
     notify() {},
@@ -2912,7 +2914,7 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
   expect(sent).toHaveLength(1);
   expect(sent[0].slice(0, 2)).toEqual([target, review.handoff(pr, [draft, general])]);
   expect(actions).toEqual([]);
-  expect(panel.review.drafts(pr.number)).toEqual([draft, general]);
+  expect(panel.session.review.drafts(pr.number)).toEqual([draft, general]);
   expect(panel.page).toBe(tray);
 });
 
@@ -2920,8 +2922,8 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
   for (const failed of [true, false]) {
     const { panel } = view({ recipient: () => null });
     panel.sending = new Set();
-    panel.review = new review.Review(store(), "s", repo);
-    panel.review.save(pr.number, draft);
+    panel.session.checkout = new review.Review(store(), "s", repo);
+    panel.session.review.save(pr.number, draft);
     const tasks: Array<Promise<void>> = [];
     const cx = {
       notify() {},
@@ -2944,7 +2946,7 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
     if (failed) {
       pending.reject(new Error("network"));
     } else {
-      panel.review.save(pr.number, { ...draft, body: "edited" });
+      panel.session.review.save(pr.number, { ...draft, body: "edited" });
       pending.resolve();
     }
     await Promise.all(tasks);
@@ -2953,14 +2955,14 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
     } else {
       expect(panel.page).toBe(tray);
     }
-    expect(panel.review.drafts(pr.number)).toEqual([failed ? draft : { ...draft, body: "edited" }]);
+    expect(panel.session.review.drafts(pr.number)).toEqual([failed ? draft : { ...draft, body: "edited" }]);
   }
 });
 
 test("Show in diff and repeated Review shortcuts return to the same tray without nesting pages", async () => {
   const { panel } = view({ recipient: () => null });
-  panel.review = new review.Review(store(), "s", repo);
-  panel.review.save(pr.number, draft);
+  panel.session.checkout = new review.Review(store(), "s", repo);
+  panel.session.review.save(pr.number, draft);
   panel.lines = { offset: () => ({ y: 0 }) };
   const tasks: Array<Promise<void>> = [];
   const cx = {
@@ -2991,9 +2993,9 @@ test("Show in diff and repeated Review shortcuts return to the same tray without
 
 test("older draft coordinates block the Overview shortcut and the review destinations", () => {
   const { panel, actions } = view();
-  panel.review = new review.Review(store(), "s", repo);
+  panel.session.checkout = new review.Review(store(), "s", repo);
   const stale = { ...draft, anchor: { ...anchor, head: "old" } };
-  panel.review.save(pr.number, stale);
+  panel.session.review.save(pr.number, stale);
   const cx = { notify() {} };
   Object.assign(panel.page, { kind: "detail", pr });
   const titles = () => panel.rows(panel.page).map((r: { title: string }) => r.title);

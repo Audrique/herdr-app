@@ -17,7 +17,8 @@ import {
 } from "./projects.js";
 import { ApprovalRequired, createWorktree, localBranches, prepareWorktree } from "./worktree.js";
 import { dialogMode } from "./field-outline.js";
-import { DialogKeys, dialogHints, listIndex, neighbor } from "./dialog-keys.js";
+import { DialogKeys, dialogHints } from "./dialog-keys.js";
+import { listIndex, neighbor } from "./selection.js";
 import { renderBar } from "./bar.js";
 
 function suggestName(project?: Project, branches: Array<string> = []) {

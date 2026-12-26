@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 
 // Exercise the shared dialog with real key handling and spaces.json serialization.
 // File reads and branch discovery resolve after the first synchronous input events.
-const source = ["shared/projects.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
+const source = ["shared/projects.ts", "shared/selection.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
   .map(frontend)
   .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")

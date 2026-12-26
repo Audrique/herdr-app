@@ -1,3 +1,4 @@
+import { listIndex, ListSelection } from "../defaults/shared/selection.ts";
 import { expect, test } from "bun:test";
 import { frontend } from "./frontend";
 import { discoverCheckout, urlFor } from "../defaults/mods/prs/checkout.ts";
@@ -747,8 +748,6 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
   await expect(runner.launch(await read(), null, later)).rejects.toThrow("Already running");
   expect(data.core).toHaveLength(1);
 });
-
-const { ListSelection, listIndex } = load("shared/dialog-keys.ts", {}, "ListSelection, listIndex");
 
 function panel(host: object) {
   const { Panel } = load(

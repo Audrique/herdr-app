@@ -5,7 +5,8 @@ import type Settings from "../main.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
 import { MONO } from "../ui.js";
-import { dialogBorder, dialogOutline, neighbor, listIndex, listMotion } from "../dialog-keys.js";
+import { dialogBorder, dialogOutline } from "../dialog-keys.js";
+import { neighbor, listIndex, listMotion } from "../selection.js";
 import { hc, exec, run, machines, settings, shared, openOverlay, window } from "herdr";
 
 async function herdCommand(args: Array<string>): Promise<HerdStatus> {

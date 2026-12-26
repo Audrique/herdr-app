@@ -5,7 +5,8 @@ import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { SpaceInfo, PaneInfo, ExecResult } from "herdr";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
+import { DialogKeys, dialogBorder, dialogOutline } from "./dialog-keys.js";
+import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, terminals, exec, home, appHome, readTextFile } from "herdr";
 

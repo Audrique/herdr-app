@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { github, patchRows } from "../defaults/mods/prs/github.ts";
+import { github } from "../defaults/mods/prs/github.ts";
+import { patchRows } from "../defaults/mods/prs/diff.ts";
 import { handoff, location, rangeAnchor, Review } from "../defaults/mods/prs/review.ts";
 import { visualLines } from "../defaults/shared/visual-lines.ts";
 

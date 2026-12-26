@@ -1,3 +1,4 @@
+import { listMotion, listIndex, neighbor, ListSelection } from "./selection.js";
 import type { Context, Element, KeyEvent, FocusHandle, ClickEvent } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
@@ -210,87 +211,6 @@ export function dialogKey(
   }
   if (!m.shift) {
     return directions[key] ?? key;
-  }
-}
-
-export function listMotion(key: string | undefined) {
-  return key !== undefined && ["up", "down", "first", "last", "row-start", "row-end"].includes(key);
-}
-
-export function listIndex(at: number, key: string | undefined, count: number) {
-  if (key === "first" || key === "row-start") {
-    return 0;
-  }
-  if (key === "last" || key === "row-end") {
-    return Math.max(0, count - 1);
-  }
-  const delta = key === "up" ? -1 : key === "down" ? 1 : 0;
-  return Math.max(0, Math.min(count - 1, at + delta));
-}
-
-// A two-button footer is one row. Vertical entry lands on its primary (right)
-// button. Only explicit Tab traversal cycles through the entire form.
-export function neighbor(rows: Array<Array<string>>, field: string, key: string) {
-  const y = rows.findIndex((row) => row.includes(field));
-  if (y < 0) {
-    return field;
-  }
-  const row = rows[y];
-  if (key === "first") {
-    return rows[0][0] ?? field;
-  }
-  if (key === "last") {
-    return rows.at(-1)?.at(-1) ?? field;
-  }
-  if (key === "row-start") {
-    return row[0];
-  }
-  if (key === "row-end") {
-    return row.at(-1) ?? field;
-  }
-  if (key === "next" || key === "previous") {
-    const fields = rows.flat();
-    const step = key === "next" ? 1 : -1;
-    return fields[(fields.indexOf(field) + step + fields.length) % fields.length];
-  }
-  if (key === "left" || key === "right") {
-    return row[row.indexOf(field) + (key === "left" ? -1 : 1)] ?? field;
-  }
-  if (key === "up" || key === "down") {
-    return rows[y + (key === "down" ? 1 : -1)]?.at(-1) ?? field;
-  }
-  return field;
-}
-
-// Utilities need the same selection guarantees as popups, without taking
-// native focus. Keep one cursor per independently changing list.
-export class ListSelection<T> {
-  declare listIds?: Array<string> | null;
-  declare identify: (item: T) => string;
-
-  // Remember the *rendered* IDs, not just an index. A list can reorder
-  // between paints (agent status, asynchronous menu items). Losing the row
-  // leaves no selection until the user moves or explicitly resets the list.
-  reconcile(items: Array<T>, at: number, identify: (item: T) => string) {
-    const previous = this.listIds?.[at];
-    this.identify = identify;
-    this.listIds = items.map((item) => identify(item));
-    if (previous !== undefined) {
-      return this.listIds.indexOf(previous);
-    }
-    return Math.min(at, Math.max(0, items.length - 1));
-  }
-
-  resetList() {
-    this.listIds = null;
-  }
-
-  chosen(items: Array<T>, at: number) {
-    if (!this.listIds) {
-      return items[at];
-    }
-    const id = this.listIds[at];
-    return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
   }
 }
 

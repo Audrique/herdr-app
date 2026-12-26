@@ -1,3 +1,4 @@
+import { listMotion, listIndex, neighbor, ListSelection } from "../defaults/shared/selection.ts";
 import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 import { start, step } from "../defaults/addons/nix-whistle/step.ts";
@@ -11,7 +12,11 @@ async function load(file: string, names: Array<string>, host: Record<string, unk
 }
 
 test("popup jumps are local to Normal, visible rows and the current set of controls", async () => {
-  const { DialogKeys, listIndex, neighbor } = await load("dialog-keys", ["DialogKeys", "listIndex", "neighbor"], {
+  const { DialogKeys } = await load("dialog-keys", ["DialogKeys"], {
+    listMotion,
+    listIndex,
+    neighbor,
+    ListSelection,
     shared: (key: string) => (key === "layout" ? "main" : { sticky: true, enabled: true }),
   });
   const rows = [["name"], ["folder"], ["cancel", "save"]];

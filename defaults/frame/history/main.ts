@@ -1,7 +1,8 @@
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Click } from "../../frontend.js";
 import { View, div } from "gpui-kit";
-import { DialogKeys, dialogHints, dialogLabel, dialogOutline, listIndex, listMotion, managed } from "./dialog-keys.js";
+import { DialogKeys, dialogHints, dialogLabel, dialogOutline, managed } from "./dialog-keys.js";
+import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
 

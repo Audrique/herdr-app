@@ -44,7 +44,9 @@ class Element {
 }
 const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
 const source = frontend("mods/sheet-tabs/main.ts");
-const dialog = frontend("shared/dialog-keys.ts")
+const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
+  .map(frontend)
+  .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")
   .replaceAll(/^export /gm, "");
 const element = () => new Element();

@@ -6,15 +6,8 @@ import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { ShortcutGroup } from "../../types/whistle.js";
 import { View, div } from "gpui-kit";
-import {
-  DialogKeys,
-  dialogHints,
-  dialogLabel,
-  dialogBorder,
-  dialogOutline,
-  listIndex,
-  listMotion,
-} from "./dialog-keys.js";
+import { DialogKeys, dialogHints, dialogLabel, dialogBorder, dialogOutline } from "./dialog-keys.js";
+import { listIndex, listMotion } from "./selection.js";
 import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
 import { appHome, keys, props, closeOverlay, theme, window } from "herdr";
 import { desktopBinding, keyLabel, keyName } from "./keynames.js";

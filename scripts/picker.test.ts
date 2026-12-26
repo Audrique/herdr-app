@@ -82,7 +82,9 @@ const values: Record<string, any> = {
   hc() {},
 };
 // Use the shipped navigation logic, including selection at list boundaries.
-const dialog = frontend("shared/dialog-keys.ts")
+const dialog = ["shared/selection.ts", "shared/dialog-keys.ts"]
+  .map(frontend)
+  .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")
   .replaceAll(/^export /gm, "");
 const Picker = new Function(

@@ -2,7 +2,7 @@ import { frontend } from "./frontend";
 import { expect, test } from "bun:test";
 
 // Run the shipped view and DialogKeys together; only the GPUI builder and host are stubbed.
-const source = ["shared/dialog-keys.ts", "frame/history/main.ts"]
+const source = ["shared/selection.ts", "shared/dialog-keys.ts", "frame/history/main.ts"]
   .map(frontend)
   .join("\n")
   .replaceAll(/^import [^;]+;/gm, "")

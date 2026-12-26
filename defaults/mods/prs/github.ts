@@ -1,6 +1,6 @@
 import type { ExecResult } from "herdr";
 import type { Json } from "../../shared/json.js";
-import type { Detail, FileChange, Comment, Anchor, Draft, Check, Activity } from "../../types/pulls.js";
+import type { Detail, Comment, Anchor, Draft, Check, Activity } from "../../types/pulls.js";
 import { parseJson } from "./json.js";
 import {
   activityOf,
@@ -327,32 +327,6 @@ function validateAnchor(anchor: Anchor, pr: Detail) {
   }
 }
 
-// REST patches start with a hunk, not file headers. Context uses the new
-// side; deleted lines must use the old side, including in later hunks.
-export function patchRows(pr: Detail, file: FileChange) {
-  let hunkLines: { left: number; right: number } | undefined;
-  return (file.patch || "").split("\n").map((text) => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
-    if (hunk) {
-      hunkLines = { left: Number(hunk[1]), right: Number(hunk[2]) };
-    }
-    if (!hunkLines || !/^[ +-]/.test(text)) {
-      return { text };
-    }
-    const removed = text[0] === "-";
-    const anchor: Anchor = {
-      path: file.filename,
-      side: removed ? "LEFT" : "RIGHT",
-      line: removed ? hunkLines.left : hunkLines.right,
-      head: pr.headRefOid,
-      base: pr.baseRefOid,
-    };
-    const oldLine = text[0] === "+" ? null : hunkLines.left++;
-    const newLine = removed ? null : hunkLines.right++;
-    return { text, anchor, oldLine, newLine };
-  });
-}
-
 // Replies retain the root's location. Orphans on a truncated page are
 // readable but never borrow the coordinates of another thread.
 export function threads(general: Array<Comment>, inline: Array<Comment>) {
@@ -368,17 +342,6 @@ export function threads(general: Array<Comment>, inline: Array<Comment>) {
   }
   return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
     a[0].created_at.localeCompare(b[0].created_at),
-  );
-}
-
-export function lineThreads(groups: Array<Array<Comment>>, anchor: Anchor) {
-  return groups.filter(
-    ([c]) =>
-      !c.in_reply_to_id &&
-      c.commit_id === anchor.head &&
-      c.path === anchor.path &&
-      c.side === anchor.side &&
-      c.line === anchor.line,
   );
 }
 

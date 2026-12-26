@@ -163,6 +163,8 @@ function popup(
     "\n" +
     read("addons/nix-whistle-ui/bar").replaceAll(/^export /gm, "") +
     "\n" +
+    read("shared/selection").replaceAll(/^export /gm, "") +
+    "\n" +
     read("shared/dialog-keys").replaceAll(/^export /gm, "") +
     "\n" +
     (name === "sheet-side"
