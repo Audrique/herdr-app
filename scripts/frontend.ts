@@ -2,9 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 
-// The view harnesses replace imports with stub hosts before calling new Function.
-// Compile on demand so a focused Bun test never depends on old build output.
-// The full project is type-checked by both just typecheck and the Cargo build.
 const root = resolve(import.meta.dir, "..");
 
 function project(configPath: string) {

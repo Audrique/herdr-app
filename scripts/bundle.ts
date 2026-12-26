@@ -1,7 +1,7 @@
 import { posix, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 
-const parser = new Bun.Transpiler({ loader: "js" });
+const parser = new Bun.Transpiler({ loader: "ts" });
 const sources = new Bun.Glob("{addons,frame,mods,shared}/**/*.{js,mjs,ts,mts}");
 const defaults = resolve(import.meta.dir, "../defaults");
 const hostModules = new Set(["herdr", "gpui-kit", "gpui-base", "gpui-shell", "gpui-fps"]);
@@ -107,11 +107,14 @@ export function installedModules(modules: ReadonlyMap<string, string>) {
   return installed;
 }
 
-export function bundle(outDir: string) {
+// Focused tests can discover runtime imports before compiling any view.
+// frontend.test.ts compares this index with the emitted JavaScript graph.
+export function bundle(outDir?: string) {
   const modules = new Map<string, string>();
   for (const path of frontendSources()) {
     const file = emitted(path);
-    modules.set(file, readFileSync(resolve(outDir, file), "utf8"));
+    const input = outDir === undefined ? resolve(defaults, path) : resolve(outDir, file);
+    modules.set(file, readFileSync(input, "utf8"));
   }
-  return Object.fromEntries(installedModules(modules));
+  return installedModules(modules);
 }

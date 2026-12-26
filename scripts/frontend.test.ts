@@ -1,7 +1,7 @@
 import { bindOptions, readCommand } from "../defaults/shared/options.ts";
 import { visibleBlocks, visibleMod, visibleChildren, stackActive } from "../defaults/shared/visibility.ts";
 import { expect, test } from "bun:test";
-import { emitted, frontendSources, installedModules, planBundle } from "./bundle";
+import { emitted, frontendSources, installedModules, planBundle, bundle } from "./bundle";
 import { frontend } from "./frontend";
 
 const sources = frontendSources();
@@ -13,6 +13,7 @@ test.each(sources)("bundled module %s belongs to its TypeScript project", (path)
 test("views get their transitive helpers without installing unrelated operations", () => {
   const modules = new Map(sources.map((path) => [emitted(path), frontend(path)]));
   const installed = installedModules(modules);
+  expect(bundle()).toEqual(installed);
   expect(installed.get("addons/nix-space-create/main.js")).toBe("shared/project-dialog.js");
   expect(installed.get("frame/settings/dialog-keys.js")).toBe("shared/dialog-keys.js");
   expect(installed.get("mods/automations/keynames.js")).toBe("shared/whistle/keynames.js");

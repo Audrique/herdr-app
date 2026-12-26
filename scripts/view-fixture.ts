@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import ts from "typescript";
-import { frontendSources, emitted, installedModules } from "./bundle";
+import { bundle } from "./bundle";
 import { frontend } from "./frontend";
 import type { Context } from "gpui-kit";
 
@@ -40,18 +40,17 @@ const factories = new Map<
 >();
 
 function prepare() {
-  const sources = new Map(frontendSources().map((path) => [emitted(path), frontend(path)]));
-  const installed = installedModules(sources);
+  const installed = bundle();
   return (path: string) => {
     const source = installed.get(path);
-    const code = source && sources.get(source);
-    if (!source || code === undefined || !path.endsWith(".js")) {
+    if (!source || !path.endsWith(".js")) {
       throw new Error(`No installed QuickJS module at ${path}`);
     }
     const previous = factories.get(source);
     if (previous) {
       return previous;
     }
+    const code = frontend(source.replace(/\.js$/, ".ts"));
     const { outputText } = ts.transpileModule(code, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
       fileName: source,
