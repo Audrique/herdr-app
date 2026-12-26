@@ -3011,7 +3011,7 @@ fn apply_motion(
         match motion.property {
             MotionProperty::Opacity => {
                 if let Some(target) = refinement.opacity {
-                    refinement.opacity = Some(sample_f32(
+                    refinement.opacity = Some(sample_motion(
                         identity.clone(),
                         channel,
                         target,
@@ -3069,7 +3069,7 @@ fn animate_length(
     else {
         return;
     };
-    let sampled = sample_pixels(identity, channel, pixels, policy, window, cx);
+    let sampled = sample_motion(identity, channel, pixels, policy, window, cx);
     *target = Some(sampled.into());
 }
 
@@ -3083,50 +3083,17 @@ fn transition_policy(duration: Duration, delay: Duration, easing: &str) -> Trans
     }
 }
 
-fn sample_f32(
+fn sample_motion<T>(
     identity: gpui::ElementId,
     channel: &'static str,
-    target: f32,
+    target: T,
     policy: &MotionPolicy,
     window: &mut Window,
     cx: &mut App,
-) -> f32 {
-    match policy {
-        MotionPolicy::Transition {
-            duration,
-            delay,
-            easing,
-        } => transition(
-            (identity, channel),
-            target,
-            transition_policy(*duration, *delay, easing),
-            window,
-            cx,
-        ),
-        MotionPolicy::Spring {
-            response,
-            damping,
-            epsilon,
-        } => spring(
-            (identity, channel),
-            target,
-            Spring::new(*response)
-                .with_damping(*damping)
-                .with_epsilon(*epsilon),
-            window,
-            cx,
-        ),
-    }
-}
-
-fn sample_pixels(
-    identity: gpui::ElementId,
-    channel: &'static str,
-    target: Pixels,
-    policy: &MotionPolicy,
-    window: &mut Window,
-    cx: &mut App,
-) -> Pixels {
+) -> T
+where
+    T: gpui_base::motion::Interpolate + PartialEq + gpui::SpringTarget<Output = T>,
+{
     match policy {
         MotionPolicy::Transition {
             duration,

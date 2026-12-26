@@ -158,6 +158,21 @@ pub struct ComponentElementFactory {
     building: Rc<Cell<bool>>,
 }
 
+struct ActiveCall<'a>(&'a Cell<bool>);
+
+impl<'a> ActiveCall<'a> {
+    fn enter(flag: &'a Cell<bool>, message: &'static str) -> anyhow::Result<Self> {
+        anyhow::ensure!(!flag.replace(true), message);
+        Ok(Self(flag))
+    }
+}
+
+impl Drop for ActiveCall<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
 impl ComponentElementFactory {
     pub(crate) fn new(
         build: impl Fn(&mut Window, &mut App) -> anyhow::Result<AnyElement> + 'static,
@@ -169,17 +184,10 @@ impl ComponentElementFactory {
     }
 
     pub fn build(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<AnyElement> {
-        anyhow::ensure!(
-            !self.building.replace(true),
-            "component element factory is already building"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false);
-            }
-        }
-        let _reset = Reset(&self.building);
+        let _call = ActiveCall::enter(
+            &self.building,
+            "component element factory is already building",
+        )?;
         (self.build)(window, cx)
     }
 }
@@ -1270,22 +1278,8 @@ impl ComponentDataCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<ComponentDataValue> {
-        anyhow::ensure!(
-            !self.active.replace(true),
-            "component data callback is already running"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false)
-            }
-        }
-        let _reset = Reset(&self.active);
-        let runtime = self
-            .callback
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let _call = ActiveCall::enter(&self.active, "component data callback is already running")?;
+        let runtime = self.callback.runtime()?;
         runtime.dispatch_component_data_callback(self.callback.id, arguments, window, cx)
     }
 
@@ -1315,22 +1309,11 @@ impl ComponentElementCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Option<AnyElement>> {
-        anyhow::ensure!(
-            !self.active.replace(true),
-            "component element callback is already running"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false)
-            }
-        }
-        let _reset = Reset(&self.active);
-        let runtime = self
-            .callback
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let _call = ActiveCall::enter(
+            &self.active,
+            "component element callback is already running",
+        )?;
+        let runtime = self.callback.runtime()?;
         runtime.dispatch_component_element_callback(self.callback.id, arguments, window, cx)
     }
 
@@ -1340,22 +1323,11 @@ impl ComponentElementCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Option<AnyElement>> {
-        anyhow::ensure!(
-            !self.active.replace(true),
-            "component element callback is already running"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false)
-            }
-        }
-        let _reset = Reset(&self.active);
-        let runtime = self
-            .callback
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let _call = ActiveCall::enter(
+            &self.active,
+            "component element callback is already running",
+        )?;
+        let runtime = self.callback.runtime()?;
         runtime.dispatch_component_element_data_callback(self.callback.id, arguments, window, cx)
     }
     /// Build a frame-owned inline subtree whose child callbacks retire with that frame.
@@ -1365,22 +1337,11 @@ impl ComponentElementCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Option<AnyElement>> {
-        anyhow::ensure!(
-            !self.active.replace(true),
-            "component element callback is already running"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false)
-            }
-        }
-        let _reset = Reset(&self.active);
-        let runtime = self
-            .callback
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let _call = ActiveCall::enter(
+            &self.active,
+            "component element callback is already running",
+        )?;
+        let runtime = self.callback.runtime()?;
         runtime.dispatch_inline_element_data(self.callback.id, arguments, true, window, cx)
     }
 }
@@ -1458,17 +1419,10 @@ impl ComponentWindowEffects {
         cx: &mut App,
         body: impl FnOnce(&mut ComponentEventEffects<'_>) -> anyhow::Result<R>,
     ) -> anyhow::Result<R> {
-        anyhow::ensure!(
-            !self.active.replace(true),
-            "component window effect event is already running"
-        );
-        struct Reset<'a>(&'a Cell<bool>);
-        impl Drop for Reset<'_> {
-            fn drop(&mut self) {
-                self.0.set(false);
-            }
-        }
-        let _reset = Reset(&self.active);
+        let _call = ActiveCall::enter(
+            &self.active,
+            "component window effect event is already running",
+        )?;
         let runtime =
             self.reporter.runtime.upgrade().ok_or_else(|| {
                 anyhow::anyhow!("component window effect runtime has been released")
@@ -1513,6 +1467,12 @@ impl ComponentClickCallback {
 }
 
 impl ComponentCallback {
+    fn runtime(&self) -> anyhow::Result<Rc<crate::ShellRuntime>> {
+        self.runtime
+            .upgrade()
+            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))
+    }
+
     pub(crate) fn from_runtime(runtime: &Rc<crate::ShellRuntime>, id: u64) -> Self {
         Self {
             runtime: Rc::downgrade(runtime),
@@ -1555,10 +1515,7 @@ impl ComponentCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<ComponentCallbackValue> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let runtime = self.runtime()?;
         runtime.dispatch_component_callback_value(self.id, arguments, window, cx)
     }
 
@@ -1573,10 +1530,7 @@ impl ComponentCallback {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<()> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("component callback runtime has been released"))?;
+        let runtime = self.runtime()?;
         runtime
             .dispatch_component_event_data(self.id, arguments, window, cx)
             .map(|_| ())
@@ -2366,6 +2320,16 @@ impl FrozenComponentRegistry {
 mod tests {
     use super::*;
     use gpui::div;
+
+    #[test]
+    fn denied_reentry_does_not_release_the_outer_call() {
+        let active = Cell::new(false);
+        let outer = ActiveCall::enter(&active, "busy").unwrap();
+        assert!(ActiveCall::enter(&active, "busy").is_err());
+        assert!(active.get());
+        drop(outer);
+        assert!(ActiveCall::enter(&active, "busy").is_ok());
+    }
 
     fn test_slot_factory(_: u32) -> ComponentElementFactory {
         ComponentElementFactory::new(|_, _| Ok(div().into_any_element()))
