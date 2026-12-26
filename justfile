@@ -127,7 +127,7 @@ test-base *args:
 [linux]
 test: _ready
     bun run test:scripts
-    cargo test --locked -p herdr-app -p herdr-shell -- --test-threads 4
+    cargo test --locked --workspace -- --test-threads 4
     bash scripts/test-base -- --test-threads 4
     python3 -B -m unittest discover -s scripts -p test_distribution.py
 
@@ -135,7 +135,7 @@ test: _ready
 [windows]
 test: typecheck
     bun run test:scripts
-    cargo test --locked -p herdr-app -p herdr-shell
+    cargo test --locked --workspace
 
 docs-generate: build
     bun scripts/docs.ts generate

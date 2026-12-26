@@ -8,13 +8,13 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 mod option_sets;
-pub(crate) use option_sets::Projection;
+pub use option_sets::Projection;
 
-pub(crate) const MAIN: &str = "main";
-pub(crate) const MAIN_JSON: &str = include_str!("../defaults/layouts/main.json");
-pub(crate) const SHIPPED: [&str; 1] = [MAIN];
+pub const MAIN: &str = "main";
+pub const MAIN_JSON: &str = include_str!("../../../defaults/layouts/main.json");
+pub const SHIPPED: [&str; 1] = [MAIN];
 
-pub(crate) fn main_layout() -> Node {
+pub fn main_layout() -> Node {
     serde_json::from_str(MAIN_JSON).expect("valid main layout")
 }
 
@@ -455,7 +455,7 @@ struct LayoutOptionEntry {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct LayoutOptions(Vec<LayoutOptionEntry>);
+struct LayoutOptions(Vec<LayoutOptionEntry>);
 
 impl Serialize for LayoutOptions {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -542,7 +542,7 @@ pub struct Node {
         deserialize_with = "read_options",
         skip_serializing_if = "Option::is_none"
     )]
-    pub(crate) options: Option<LayoutOptions>,
+    options: Option<LayoutOptions>,
     #[serde(flatten)]
     pub kind: Kind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -686,6 +686,41 @@ impl Node {
 
     pub fn block(id: impl Into<String>, content: Content) -> Node {
         Node::new(id, Kind::Block { content })
+    }
+
+    /// Dock a mod at the root. Window choices stay on the root when the axis changes.
+    pub fn dock(&mut self, block: Node, edge: Edge, wrapper_id: String) {
+        let axis = if edge.vertical() {
+            Axis::Row
+        } else {
+            Axis::Column
+        };
+        let first = matches!(edge, Edge::Left | Edge::Top);
+        if self.axis() != Some(axis) {
+            let mut wrapper = Self::container(wrapper_id, axis, Vec::with_capacity(2));
+            wrapper.options = self.options.take();
+            wrapper.titlebar = self.titlebar.take();
+            wrapper.preview = self.preview.take();
+            wrapper.traffic_lights = self.traffic_lights.take();
+            wrapper.window_blur = std::mem::take(&mut self.window_blur);
+            wrapper.terminal_menu = self.terminal_menu.take();
+            wrapper.toast = self.toast.take();
+            wrapper.link_handlers = std::mem::take(&mut self.link_handlers);
+            wrapper.divider = Some(Divider {
+                width: 1.0,
+                color: "border".into(),
+                hover: None,
+                active: None,
+            });
+            let original = std::mem::replace(self, wrapper);
+            self.children_mut().unwrap().push(original);
+        }
+        let children = self.children_mut().unwrap();
+        if first {
+            children.insert(0, block)
+        } else {
+            children.push(block)
+        }
     }
 
     pub fn container(id: impl Into<String>, axis: Axis, children: Vec<Node>) -> Node {
@@ -905,7 +940,7 @@ impl Node {
     }
 
     /// Follow the top-right corner through visible splits, even before first paint.
-    pub(crate) fn top_right_pane(&self) -> Option<&Node> {
+    pub fn top_right_pane(&self) -> Option<&Node> {
         if self.hidden {
             return None;
         }

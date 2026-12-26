@@ -1,6 +1,80 @@
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
+#[derive(serde::Deserialize)]
+struct Package {
+    name: String,
+    manifest_path: std::path::PathBuf,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(serde::Deserialize)]
+struct Dependency {
+    name: String,
+}
+
+fn packages() -> &'static [Package] {
+    #[derive(serde::Deserialize)]
+    struct Metadata {
+        packages: Vec<Package>,
+    }
+    static MEMBERS: std::sync::OnceLock<Vec<Package>> = std::sync::OnceLock::new();
+    MEMBERS.get_or_init(|| {
+        let metadata = Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
+            .output()
+            .unwrap();
+        assert!(
+            metadata.status.success(),
+            "{}",
+            String::from_utf8_lossy(&metadata.stderr)
+        );
+        serde_json::from_slice::<Metadata>(&metadata.stdout)
+            .unwrap()
+            .packages
+    })
+}
+
+fn crosses_boundary(owner: &str, dependency: &str) -> bool {
+    let peer = matches!(
+        dependency,
+        "herdr-model" | "herdr-shell" | "ghostty-sys" | "herdr-app"
+    );
+    match owner {
+        "herdr-model" | "ghostty-sys" => {
+            peer || dependency == "gpui" || dependency.starts_with("gpui-")
+        }
+        "herdr-shell" => peer,
+        _ => false,
+    }
+}
+
+#[test]
+fn desktop_owns_the_bridges_between_model_shell_and_terminal() {
+    for package in packages() {
+        for dependency in &package.dependencies {
+            assert!(
+                !crosses_boundary(&package.name, &dependency.name),
+                "{} depends on {}. Connect these in herdr-app instead.",
+                package.name,
+                dependency.name
+            );
+        }
+    }
+}
+
+#[test]
+fn model_state_and_platform_bindings_are_independent_of_the_ui() {
+    assert!(!crosses_boundary("herdr-model", "serde_json"));
+    assert!(!crosses_boundary("herdr-shell", "gpui-pre"));
+    assert!(!crosses_boundary("herdr-app", "herdr-model"));
+    assert!(crosses_boundary("herdr-model", "gpui-pre"));
+    assert!(crosses_boundary("herdr-model", "herdr-shell"));
+    assert!(crosses_boundary("herdr-shell", "ghostty-sys"));
+    assert!(crosses_boundary("ghostty-sys", "herdr-model"));
+}
+
 fn lock_inputs(lock: &str, workspace_names: &BTreeSet<&str>) -> String {
     let mut packages = Vec::new();
     for package in lock.split("[[package]]").skip(1) {
@@ -96,28 +170,9 @@ fn third_party_notices_are_current_and_complete() {
             .unwrap()
             .replace("\r\n", "\n")
     };
-    let metadata = Command::new(env!("CARGO"))
-        .current_dir(root)
-        .args(["metadata", "--no-deps", "--format-version", "1", "--locked"])
-        .output()
-        .unwrap();
-    assert!(
-        metadata.status.success(),
-        "{}",
-        String::from_utf8_lossy(&metadata.stderr)
-    );
-    let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
-    let workspace_names = metadata["packages"]
-        .as_array()
-        .unwrap()
+    let workspace_names = packages()
         .iter()
-        .filter(|package| {
-            metadata["workspace_members"]
-                .as_array()
-                .unwrap()
-                .contains(&package["id"])
-        })
-        .map(|package| package["name"].as_str().unwrap())
+        .map(|package| package.name.as_str())
         .collect();
     let notices = read("THIRD-PARTY-NOTICES");
     let inventory: serde_json::Value =
@@ -127,6 +182,19 @@ fn third_party_notices_are_current_and_complete() {
         inputs.insert(path.as_str().unwrap());
     }
     assert!(inputs.contains("Cargo.lock"));
+    for package in packages() {
+        let manifest = package
+            .manifest_path
+            .strip_prefix(root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace('\\', "/");
+        assert!(
+            inputs.contains(manifest.as_str()),
+            "Add {manifest} to licenses/inventory.json and run just notices"
+        );
+    }
     for component in inventory["components"].as_array().unwrap() {
         for path in component["files"].as_array().unwrap() {
             let path = path.as_str().unwrap();

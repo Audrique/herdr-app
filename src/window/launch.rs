@@ -131,8 +131,8 @@ impl TerminalLaunch {
         let on = self.machine.as_deref();
         let argv = self.argv.as_deref().unwrap_or_default();
         let labels = json!({
-            "herdr.space": crate::mirror::local(&self.space, on),
-            "herdr.tab": crate::mirror::local(&self.tab, on),
+            "herdr.space": crate::model::local_id(&self.space, on),
+            "herdr.tab": crate::model::local_id(&self.tab, on),
             "herdr.seen": "0",
             "herdr.launch": self.pane,
         });

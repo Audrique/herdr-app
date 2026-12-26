@@ -7,14 +7,14 @@
   Keep argument validation and errors consistent across callers. The
   [control socket](../src/control.rs) is a client of that path, not a second
   implementation. Regenerate docs with `just docs-generate` when the catalog changes.
-- **State:** keep [the model](../src/model.rs) independent of GPUI. The window
-  drives it. In [the mirror](../src/mirror.rs), `Document` shares spaces, tabs
+- **State:** keep [the model](../crates/herdr-model/src/lib.rs) independent of GPUI. The window
+  drives it. In [the mirror](../crates/herdr-model/src/mirror.rs), `Document` shares spaces, tabs
   and splits per machine; `View` keeps focus and zoom private. Preserve unknown
   space and tab fields across writes. [Sync](../src/mirror_sync.rs) flushes
   versioned snapshots, not queued operations. Test a conflict or reconnect
   before relying on an edit surviving one.
-- **Layout files:** [layout clicks](../src/layout_sync.rs) live separately from
-  the [layout tree](../src/layout.rs). A file edit must win over the older click
+- **Layout files:** [layout clicks](../crates/herdr-model/src/layout_sync.rs) live separately from
+  the [layout tree](../crates/herdr-model/src/layout.rs). A file edit must win over the older click
   for that field, including edits made while the app was closed.
 - **Terminals:** the [Core connection](../src/hc.rs) carries RPCs and byte streams.
   A Core terminal address is not a pane ID. Qualify remote identities, not

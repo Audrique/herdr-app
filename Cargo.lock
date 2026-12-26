@@ -3579,6 +3579,7 @@ dependencies = [
  "gpui-pre-platform",
  "gpui-pre-wgpu",
  "gpui-pre-windows",
+ "herdr-model",
  "herdr-shell",
  "image",
  "libc",
@@ -3607,6 +3608,14 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "winresource",
+]
+
+[[package]]
+name = "herdr-model"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

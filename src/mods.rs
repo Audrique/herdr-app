@@ -652,12 +652,25 @@ fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<(
 #[derive(Deserialize, Default, Clone)]
 pub struct Hint {
     #[serde(default)]
-    pub place: Option<String>,
+    place: Option<String>,
     #[serde(default)]
     pub size: Option<f32>,
     /// `pane.go` can give it the keyboard.
     #[serde(default)]
     pub focusable: bool,
+}
+
+impl Hint {
+    pub fn dock_edge(&self) -> Option<crate::layout::Edge> {
+        use crate::layout::Edge;
+        match self.place.as_deref() {
+            Some("none") => None,
+            Some("left") => Some(Edge::Left),
+            Some("top") => Some(Edge::Top),
+            Some("bottom") => Some(Edge::Bottom),
+            _ => Some(Edge::Right),
+        }
+    }
 }
 
 fn parse_link_rules(

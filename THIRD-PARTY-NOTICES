@@ -3,7 +3,7 @@ Herdr third-party notices
 Regenerate with just notices. See licenses/README.md.
 
 Input-SHA256: 378c424d5bf60e94239f786b92fdd74ea4ec1c55528d1d428fa9524e503a165a Cargo.lock
-Input-SHA256: 7eeb901c4e1e0ce09c8438bfbc63fe7b1adf7bc58489e45a5ec6aa4da4e93a10 Cargo.toml
+Input-SHA256: 5ba88219e00a3a4c07ea9f070740e97d2a9ec0bd143f1d4204d61164f2870ce9 Cargo.toml
 Input-SHA256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 LICENSE
 Input-SHA256: e58cb0de2dde300bcda769ca993fde2737f42c0274082f038621ab22975a49e2 about.toml
 Input-SHA256: 84a7a98c82140fb12c37fe42b93805baa16024cb3e5acc599b7ffe612c55d847 assets/fonts/LICENSE-SymbolsNerdFont.txt
@@ -11,6 +11,7 @@ Input-SHA256: 30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad a
 Input-SHA256: e5e56b793839774266243b8dd89c618f2962f098a2076757a5f2839c27eaaabd assets/fonts/OFL.txt
 Input-SHA256: 0f38401ac114510f649c60751b8473ad5b14b6397abb922b8e79d2c7071ad345 crates/ghostty-sys/Cargo.toml
 Input-SHA256: 09e748537c6ed9f54ae51c43f090421ef6699224039702676e0aa848daa1f418 crates/ghostty-sys/build.rs
+Input-SHA256: 2a565726b8ff4feddab93190ca103da86f65401f8fac27ef9a6e3712d1a05977 crates/herdr-model/Cargo.toml
 Input-SHA256: 772fceb095628ddb6f7b9a5a5c75c128b60bfcde7fb3495ff67c0303c9995e51 crates/herdr-shell/Cargo.toml
 Input-SHA256: d1b0449e5478c574ba4f686c2656df7fe77d66821a61f8b6ed3378a58ed9a811 crates/herdr-shell/LICENSE-APACHE
 Input-SHA256: cd6a0e1b53913eb4f2559b79aae3b7877b41e9c559c56a0231501cbd0fe2ad3a crates/herdr-shell/rquickjs-compat/Cargo.toml
@@ -22,7 +23,7 @@ Input-SHA256: df51f0268b1749b0c94b3cfb9ba2851e94632062bae6935365c6f7a6c8e1cc50 d
 Input-SHA256: a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499 licenses/CC0-1.0.txt
 Input-SHA256: 22c1bd99806822d9b184c4e5079ff3845b1e9fcaaabfd3a6e48dd9f443fd4cff licenses/QuickJS-source.txt
 Input-SHA256: 96f73f9d2a16c21a36b418f06073be26e7d6d5e7c1bc99756b21a4f2c74ef171 licenses/QuickJS.txt
-Input-SHA256: 6151e7ff2507df829f967f1e9b8722d8a158e51fe2b4e7e5fcba84dfc99c5f8c licenses/README.md
+Input-SHA256: 70c06bb153a502ee8d7502810ef2248da73bff3252afc3ce97b2f75aa54ebdcf licenses/README.md
 Input-SHA256: f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a licenses/Taffy-LICENSE.txt
 Input-SHA256: e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96 licenses/Unicode.txt
 Input-SHA256: 9995174528dba139ca753d02d8667dbec49f65ab17e65c643a914f2b58cfb4a2 licenses/WebView2-LICENSE.txt
@@ -33,7 +34,7 @@ Input-SHA256: f8ac2c75e7f629a87565c80d61ff9fe5aa15cdea0bda997d52a4dc13fdbd19cb l
 Input-SHA256: 5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177 licenses/Zig.txt
 Input-SHA256: d25e82e26acd42ca3ccc9993622631163425b869b9e16284226d534cff6470f2 licenses/highway-BSD3.txt
 Input-SHA256: 43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1 licenses/highway.txt
-Input-SHA256: bad1073f83f4dea200cacd5e5ec643ca53c4130c19b0635c5b9752311af12ec5 licenses/inventory.json
+Input-SHA256: c07d4d892e0948f07bb17b7647a8fcda54fcbb19bbc0d815f2dd4adc61f4a5eb licenses/inventory.json
 Input-SHA256: f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af licenses/musl.txt
 Input-SHA256: 204bbed08ddeeecb362b4da36d3479a0167b7356a9d6024a24f9833affbe228a licenses/simdutf-TH.txt
 Input-SHA256: fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f licenses/simdutf.txt
@@ -11776,6 +11777,7 @@ Apache License 2.0 (Apache-2.0)
   llrt_utils 0.9.0-beta — https://github.com/awslabs/llrt
   llrt_zlib 0.9.0-beta — https://github.com/awslabs/llrt
   ghostty-sys 0.0.0
+  herdr-model 0.0.0
   gpui-fps 0.11.0 — https://github.com/longbridge/gpui-kit/tree/main/crates/fps
   accesskit 0.24.1 — https://github.com/AccessKit/accesskit
   accesskit_atspi_common 0.19.1 — https://github.com/AccessKit/accesskit

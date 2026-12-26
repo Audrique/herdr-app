@@ -11,8 +11,8 @@ struct Patch {
     fields: Vec<(Vec<String>, Value)>,
 }
 
-pub(crate) struct Projection {
-    pub(crate) tree: Node,
+pub struct Projection {
+    pub tree: Node,
     applied: Vec<Patch>,
     suppressed: Vec<Suppression>,
     missing_blocks: BTreeMap<String, String>,
@@ -343,7 +343,7 @@ impl Patch {
 }
 
 impl Node {
-    pub(crate) fn has_option_sets(&self) -> bool {
+    fn has_option_sets(&self) -> bool {
         self.option_entries()
             .any(|entry| entry.sets.0.values().any(|patches| !patches.is_empty()))
     }
@@ -414,7 +414,7 @@ impl Node {
         dependencies
     }
 
-    pub(crate) fn project_options(
+    pub fn project_options(
         &self,
         authored: &Node,
         values: &Value,
@@ -585,20 +585,20 @@ impl Node {
 }
 
 impl Projection {
-    pub(crate) fn effects_changed(previous: Option<&Self>, next: Option<&Self>) -> bool {
+    pub fn effects_changed(previous: Option<&Self>, next: Option<&Self>) -> bool {
         fn effects(projection: Option<&Projection>) -> (&[Patch], &[Suppression]) {
             projection.map_or((&[], &[]), |p| (&p.applied, &p.suppressed))
         }
         effects(previous) != effects(next)
     }
 
-    pub(crate) fn binds(&self, node: &str, field: &str) -> bool {
+    pub fn binds(&self, node: &str, field: &str) -> bool {
         self.applied
             .iter()
             .any(|patch| patch.id == node && patch.fields.iter().any(|(path, _)| path[0] == field))
     }
 
-    pub(crate) fn missing_mod(&self, node: &str) -> Option<&str> {
+    pub fn missing_mod(&self, node: &str) -> Option<&str> {
         self.missing_blocks.get(node).map(String::as_str)
     }
 }

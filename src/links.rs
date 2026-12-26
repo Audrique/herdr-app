@@ -78,7 +78,7 @@ pub fn terminal_address<'a>(
     let address = if word.contains('/') {
         word.to_owned()
     } else {
-        crate::mirror::qualify(word, source.split_once('/').map(|(machine, _)| machine))
+        crate::model::qualify_id(word, source.split_once('/').map(|(machine, _)| machine))
     };
     live.into_iter().any(|a| a == address).then_some(address)
 }

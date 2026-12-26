@@ -318,8 +318,7 @@ mod tests {
             ] }
         ] }),
         );
-        let new: Node =
-            serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
+        let new = crate::layout::main_layout();
         for selection in ["files", "changes", "tasks"] {
             let mut shown = old.clone();
             shown.hidden = false;
@@ -414,7 +413,7 @@ mod tests {
                 }
             }
         }
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults/layouts");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../defaults/layouts");
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().and_then(|e| e.to_str()) != Some("json") {

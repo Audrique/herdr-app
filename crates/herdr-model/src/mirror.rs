@@ -1,7 +1,8 @@
 //! Machine-owned layout documents and this screen's private view.
 use crate::{
+    Agent, Model, Recent, Space, Tab,
     layout::{Content, Kind, Node},
-    model::{Agent, Model, Recent, Space, Tab},
+    local_id, qualify_id,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -64,16 +65,6 @@ struct Seen {
     seen: bool,
 }
 
-pub fn qualify(id: &str, machine: Option<&str>) -> String {
-    machine.map_or_else(|| id.to_owned(), |m| format!("{m}/{id}"))
-}
-
-pub fn local<'a>(id: &'a str, machine: Option<&str>) -> &'a str {
-    machine
-        .and_then(|m| id.strip_prefix(m).and_then(|s| s.strip_prefix('/')))
-        .unwrap_or(id)
-}
-
 fn map_node(node: &mut Node, map: &impl Fn(&str) -> String) {
     node.id = map(&node.id);
     match &mut node.kind {
@@ -101,7 +92,7 @@ fn map_node(node: &mut Node, map: &impl Fn(&str) -> String) {
 
 impl Document {
     pub fn capture(model: &Model, machine: Option<&str>) -> Self {
-        let map = |s: &str| local(s, machine).to_owned();
+        let map = |s: &str| local_id(s, machine).to_owned();
         Self {
             spaces: model
                 .spaces
@@ -139,7 +130,7 @@ impl Document {
             .position(|s| s.machine.as_deref() == machine)
             .unwrap_or(model.spaces.len());
         model.spaces.retain(|s| s.machine.as_deref() != machine);
-        let map = |s: &str| qualify(s, machine);
+        let map = |s: &str| qualify_id(s, machine);
         let spaces = self.spaces.iter().map(|s| Space {
             id: map(&s.id),
             name: s.name.clone(),
@@ -437,7 +428,7 @@ mod tests {
         for machine in [None, Some("mac")] {
             let mut m = Model::default();
             read.replace(&mut m, machine);
-            let id = |s: &str| qualify(s, machine);
+            let id = |s: &str| qualify_id(s, machine);
             m.split(&id("p"), Axis::Row, &id("p2"), &id("t3"));
             let written = serde_json::to_value(Document::capture(&m, machine)).unwrap();
             assert_eq!(written["spaces"][0]["color"], "teal", "{machine:?}");

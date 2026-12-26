@@ -1,12 +1,28 @@
-//! The app's shared world, the same for every layout: spaces, each with
-//! tabs (named pieces of work), each tab holding its terminals and
-//! how they're split. Plus which pane has focus and agent attention (done vs
-//! seen) with Herdr's rollup. Pure data; the window drives it.
+//! Workspace state, layout operations and the projection shared through Core.
+//! Windows supply events and apply the resulting state to native surfaces.
+
+#![forbid(unsafe_code)]
+
+pub mod layout;
+pub mod layout_sync;
+pub mod mirror;
 
 use crate::layout::{Axis, Content, Node};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
+
+/// Keep local IDs unchanged. Remote addresses include the machine exactly once at the boundary.
+pub fn qualify_id(id: &str, machine: Option<&str>) -> String {
+    machine.map_or_else(|| id.to_owned(), |m| format!("{m}/{id}"))
+}
+
+/// Strip only the owning machine's prefix. Props and identifiers from other machines are opaque.
+pub fn local_id<'a>(id: &'a str, machine: Option<&str>) -> &'a str {
+    machine
+        .and_then(|m| id.strip_prefix(m).and_then(|s| s.strip_prefix('/')))
+        .unwrap_or(id)
+}
 
 /// A named piece of work in a space: its terminals and how they're split.
 #[derive(Clone, Debug)]
@@ -190,7 +206,7 @@ impl Model {
     }
 
     pub fn fresh_id_on(&mut self, prefix: &str, machine: Option<&str>) -> String {
-        crate::mirror::qualify(&self.fresh_id(prefix), machine)
+        qualify_id(&self.fresh_id(prefix), machine)
     }
 
     /// Machine blocks have one order on every screen; order inside each stays shared.

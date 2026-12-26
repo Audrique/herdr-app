@@ -23,8 +23,8 @@ mod slots;
 mod titlebar;
 
 use crate::layout::{
-    self, Axis, Background as Paint, Content, Divider, Fit, HeaderContent, Kind, Line, Node,
-    PaneFrame, Size as Span,
+    self, Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame,
+    Size as Span,
 };
 use crate::layout_sync;
 use crate::model::{self, Model, Tab};
@@ -3049,8 +3049,8 @@ impl AppWindow {
                 .filter(|s| !s.is_empty());
             orphans.entry(key.to_owned()).or_default().push((
                 addr.clone(),
-                crate::mirror::qualify(space, machine),
-                tab.map(|t| crate::mirror::qualify(t, machine)),
+                crate::model::qualify_id(space, machine),
+                tab.map(|t| crate::model::qualify_id(t, machine)),
             ));
         }
         for (machine, orphans) in orphans {
@@ -3582,14 +3582,14 @@ impl AppWindow {
             TerminalChange::Keep { space, tab, .. } => (
                 true,
                 json!({
-                    "herdr.space":crate::mirror::local(space, machine), "herdr.tab":crate::mirror::local(tab, machine),
+                    "herdr.space":crate::model::local_id(space, machine), "herdr.tab":crate::model::local_id(tab, machine),
                 }),
             ),
             TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
             TerminalChange::Undo { layout, .. } => {
                 let keep = !layout.placement.as_ref().unwrap().park;
                 let labels = if keep {
-                    json!({"herdr.space":crate::mirror::local(&layout.space, machine), "herdr.tab":crate::mirror::local(&layout.tab, machine)})
+                    json!({"herdr.space":crate::model::local_id(&layout.space, machine), "herdr.tab":crate::model::local_id(&layout.tab, machine)})
                 } else {
                     json!({"herdr.space":"","herdr.tab":""})
                 };
@@ -6353,16 +6353,19 @@ impl AppWindow {
         let shipped = self.layout_name == layout::MAIN;
         let mut layout_changed = false;
         for (id, f) in &self.folders {
-            let place = f.hint.place.as_deref().unwrap_or("right");
-            if !f.has_view || (shipped && place != "none") || !self.seen.insert(id.clone()) {
+            let edge = f.hint.dock_edge();
+            if !f.has_view || (shipped && edge.is_some()) || !self.seen.insert(id.clone()) {
                 continue;
             }
+            let Some(edge) = edge else {
+                continue;
+            };
             let shown = self
                 .chrome
                 .walk()
                 .iter()
                 .any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == id));
-            if !shown && place != "none" {
+            if !shown {
                 let mut block = Node::block(
                     self.model.fresh_id("b"),
                     Content::Mod {
@@ -6374,7 +6377,7 @@ impl AppWindow {
                     px: f.hint.size.unwrap_or(320.0),
                 });
                 let wrapper = self.model.fresh_id("r");
-                dock(&mut self.chrome, block, place, wrapper);
+                self.chrome.dock(block, edge, wrapper);
                 layout_changed = true;
             }
         }
@@ -8089,47 +8092,6 @@ fn fill_ids(n: &mut Node, m: &mut Model) {
     n.fill_ids(&mut || m.fresh_id("n"));
 }
 
-/// Puts a block along one side of the chrome.
-fn dock(root: &mut Node, block: Node, place: &str, wrapper_id: String) {
-    let axis = if matches!(place, "top" | "bottom") {
-        Axis::Column
-    } else {
-        Axis::Row
-    };
-    let first = matches!(place, "left" | "top");
-    if root.axis() == Some(axis) {
-        let c = root.children_mut().unwrap();
-        if first {
-            c.insert(0, block)
-        } else {
-            c.push(block)
-        }
-        return;
-    }
-    let mut old = std::mem::replace(root, Node::new("", Kind::Row { children: vec![] }));
-    let toast = old.toast.take();
-    let terminal_menu = old.terminal_menu.take();
-    let link_handlers = std::mem::take(&mut old.link_handlers);
-    let options = old.options.take();
-    let children = if first {
-        vec![block, old]
-    } else {
-        vec![old, block]
-    };
-    let mut wrapper = Node::container(wrapper_id, axis, children);
-    wrapper.options = options;
-    wrapper.toast = toast;
-    wrapper.terminal_menu = terminal_menu;
-    wrapper.link_handlers = link_handlers;
-    wrapper.divider = Some(Divider {
-        width: 1.0,
-        color: "border".into(),
-        hover: None,
-        active: None,
-    });
-    *root = wrapper;
-}
-
 fn sized(slot: Div, n: &Node, axis: Axis, total_weight: f32) -> Div {
     let mut slot = slot;
     let row = axis == Axis::Row;
@@ -8239,8 +8201,8 @@ fn adopt_layouts(
 // Automatic adoption must produce the same document on every screen.
 fn adoption_id(model: &Model, prefix: &str, address: &str) -> String {
     let machine = address.split_once('/').map(|(m, _)| m);
-    let terminal = crate::mirror::local(address, machine);
-    let base = crate::mirror::qualify(&format!("adopt:{prefix}:{terminal}"), machine);
+    let terminal = crate::model::local_id(address, machine);
+    let base = crate::model::qualify_id(&format!("adopt:{prefix}:{terminal}"), machine);
     let occupied = |id: &str| {
         model.space(id).is_some()
             || model.tab(id).is_some()
@@ -8303,8 +8265,8 @@ fn adoptable(record: &Value, space: &str, tab: Option<&str>, machine: Option<&st
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     record["state"] == "live"
-        && label == Some(crate::mirror::local(space, machine))
-        && labeled_tab == tab.map(|t| crate::mirror::local(t, machine))
+        && label == Some(crate::model::local_id(space, machine))
+        && labeled_tab == tab.map(|t| crate::model::local_id(t, machine))
 }
 
 fn program_of(report: &Value, argv: Option<&Value>) -> Value {
@@ -14212,11 +14174,18 @@ export default class Probe extends View { render() { return div().child("probe")
             return;
         }
         let layout = json!({
-            "id": "root", "type": "row", "toast": "chosen", "terminal_menu": "chosen", "children": []
+            "id": "root", "type": "row", "toast": "chosen", "terminal_menu": "chosen", "children": [],
+            "titlebar": "none", "traffic_lights": [12, 24], "window_blur": true, "preview": "work.png",
+            "link_handlers": ["chosen"]
         });
         let (view, cx) = open_window(cx, "chosen", "", layout);
         let check_handlers = |cx: &mut gpui::VisualTestContext| {
             view.update_in(cx, |this, window, cx| {
+                assert_eq!(this.chrome.titlebar, Some(crate::layout::Titlebar::Layout));
+                assert_eq!(this.chrome.traffic_lights, Some([12., 24.]));
+                assert_eq!(this.chrome.preview.as_deref(), Some("work.png"));
+                assert!(this.chrome.window_blur);
+                assert_eq!(this.chrome.link_handlers, ["chosen"]);
                 let id = crate::mods::new_overlay_id();
                 this.open_overlay(id.clone(), json!({
                     "kind": "toast", "notification": { "title": "After docking", "body": "Still chosen" }

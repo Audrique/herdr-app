@@ -1,6 +1,8 @@
 // Windows: a window app, but tests inherit Cargo's console for their child processes.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+use herdr_model::{self as model, layout, layout_sync, mirror};
+
 mod alert;
 mod badge;
 mod bench;
@@ -14,18 +16,14 @@ mod files;
 mod hc;
 mod history;
 mod keys;
-mod layout;
-mod layout_sync;
 mod links;
 #[cfg(any(target_os = "macos", test))]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod macos;
 #[cfg(target_os = "macos")]
 mod macos_check;
-mod mirror;
 mod mirror_sync;
 mod mod_files;
-mod model;
 mod mods;
 mod persist;
 mod place;

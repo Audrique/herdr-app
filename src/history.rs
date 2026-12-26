@@ -159,7 +159,7 @@ impl Layout {
         };
         let expected = |id: &str| {
             if p.park {
-                crate::mirror::local(id, self.machine.as_deref()).to_owned()
+                crate::model::local_id(id, self.machine.as_deref()).to_owned()
             } else {
                 String::new()
             }
