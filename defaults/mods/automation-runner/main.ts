@@ -7,7 +7,9 @@ import { Runner, ready } from "./runner.js";
 
 export default class AutomationRunner extends View {
   init(_props: unknown, cx: AsyncContext) {
-    if (host.checking() || !host.props()?.background) return;
+    if (host.checking() || !host.props()?.background) {
+      return;
+    }
     const store = new Rules(host);
     const runner = new Runner(store);
     cx.spawn(async (cx) => {
@@ -15,8 +17,8 @@ export default class AutomationRunner extends View {
         if (ready(host)) {
           try {
             await runner.check();
-          } catch (e) {
-            runner.report(e);
+          } catch (error) {
+            runner.report(error);
           }
         }
         await cx.sleep(5000);
@@ -25,14 +27,18 @@ export default class AutomationRunner extends View {
     cx.spawn(async () => {
       for (;;) {
         const [action, id, revision, extra] = (await host.nextCommand()).split(":");
-        if (action !== "now" || extra !== undefined || !ready(host)) continue;
+        if (action !== "now" || extra !== undefined || !ready(host)) {
+          continue;
+        }
         try {
           const { rules } = await store.read();
           const rule = rules.find((r) => r.id === id && r.revision === revision && r.trigger.kind !== "pr");
-          if (!rule) throw new Error("Task changed. Reopen it and try again.");
+          if (!rule) {
+            throw new Error("Task changed. Reopen it and try again.");
+          }
           await runner.launch(rule, null, Date.now());
-        } catch (e) {
-          runner.report(e);
+        } catch (error) {
+          runner.report(error);
         }
       }
     });

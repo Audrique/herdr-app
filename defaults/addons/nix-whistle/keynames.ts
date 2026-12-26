@@ -9,8 +9,12 @@ export function keyName(e: KeyEvent) {
   const m = e.modifiers ?? {},
     c = e.key_char;
   const held = [m.control && "ctrl", m.alt && "alt", m.platform && "super"].filter(Boolean);
-  if (!held.length && (c === " " || e.key === "space")) return m.shift ? "shift-space" : "space";
-  if (!held.length && c && c.length === 1 && c.trim()) return c;
+  if (!held.length && (c === " " || e.key === "space")) {
+    return m.shift ? "shift-space" : "space";
+  }
+  if (!held.length && c && c.length === 1 && c.trim()) {
+    return c;
+  }
   const key = held.length && e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const shift = m.shift && (held.length || key.length > 1);
   return [...held, ...(shift ? ["shift"] : []), key].join("-");
@@ -35,24 +39,33 @@ const ORDER = ["ctrl", "alt", "super", "shift"];
 // Shifted punctuation can't be worked out without the keyboard layout: write the character
 // ("ctrl-?", not "ctrl-shift-/").
 export function canonicalKey(written: unknown, platform: string | null) {
-  if (typeof written !== "string" || !written || /\s/.test(written)) return null;
+  if (typeof written !== "string" || !written || /\s/.test(written)) {
+    return null;
+  }
   const parts = keyParts(written);
   let key = parts.pop()!;
   const held = new Set();
   for (const p of parts) {
     const m = p.toLowerCase() === "secondary" ? (platform === "macos" ? "super" : "ctrl") : MODS[p.toLowerCase()];
-    if (!m) return null;
+    if (!m) {
+      return null;
+    }
     held.add(m);
   }
-  if (key.length > 1 && key.includes("-")) return null; // "ctrl-": a modifier with no key
-  if (key.length > 1) key = key.toLowerCase();
-  else if (/[A-Z]/.test(key)) {
+  if (key.length > 1 && key.includes("-")) {
+    return null;
+  } // "ctrl-": a modifier with no key
+  if (key.length > 1) {
+    key = key.toLowerCase();
+  } else if (/[A-Z]/.test(key)) {
     held.add("shift");
     key = key.toLowerCase();
   }
   const chord = held.has("ctrl") || held.has("alt") || held.has("super");
   // Without ctrl/alt/super, shift and a letter is the capital it types.
-  if (!chord && held.has("shift") && /^[a-z]$/.test(key)) return key.toUpperCase();
+  if (!chord && held.has("shift") && /^[a-z]$/.test(key)) {
+    return key.toUpperCase();
+  }
   return [...ORDER.filter((m) => held.has(m)), key].join("-");
 }
 
@@ -99,12 +112,12 @@ export const desktopActions = {
   paste: "terminal.paste",
   image: "terminal.paste_image",
   all: "terminal.select_all",
-  wordLeft: "send:\x1bb",
-  wordRight: "send:\x1bf",
-  deleteWord: "send:\x17",
-  start: "send:\x01",
-  end: "send:\x05",
-  deleteToStart: "send:\x15",
+  wordLeft: "send:\u001bb",
+  wordRight: "send:\u001bf",
+  deleteWord: "send:\u0017",
+  start: "send:\u0001",
+  end: "send:\u0005",
+  deleteToStart: "send:\u0015",
 };
 const guided = new Set(Object.values(desktopActions));
 export const desktopBinding = ({ action, section }: { action: string; section: string }) =>

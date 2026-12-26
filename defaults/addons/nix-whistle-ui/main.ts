@@ -69,22 +69,30 @@ export default class WhistleUi extends View {
       this.keys = new DialogKeys(cx, null);
       this.scroll = ScrollHandle.new();
     }
-    if (this.part) return;
+    if (this.part) {
+      return;
+    }
     // What the core kept from its last call: handed back in the next world.
     this.kept = { last: null, flash: null, box: undefined };
     this.size = null; // the bar's drawn size, once measured
     this.drawnAt = null; // the size the last draw used, as JSON
-    if (herdr.checking?.()) return;
+    if (herdr.checking?.()) {
+      return;
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        for (const e of command(c, this.published(), this.world())) this.carry(e);
+        for (const e of command(c, this.published(), this.world())) {
+          this.carry(e);
+        }
         cx.notify();
       }
     });
     cx.timer.every(TICK_MS, (cx) => {
       const f = this.kept.flash;
-      if ((f && Date.now() >= f.until) || JSON.stringify(this.size) !== this.drawnAt) cx.notify();
+      if ((f && Date.now() >= f.until) || JSON.stringify(this.size) !== this.drawnAt) {
+        cx.notify();
+      }
     });
   }
 
@@ -131,13 +139,19 @@ export default class WhistleUi extends View {
 
   // One effect (ui.js lists the set).
   carry(e: UiEffect) {
-    if ("run" in e) call(() => run(e.run.replace(/^whistle\./, "nix-whistle."), {}));
-    else if ("seen" in e) setShared(SEEN, e.seen);
-    else if ("openOverlay" in e) {
+    if ("run" in e) {
+      call(() => run(e.run.replace(/^whistle\./, "nix-whistle."), {}));
+    } else if ("seen" in e) {
+      setShared(SEEN, e.seen);
+    } else if ("openOverlay" in e) {
       this.closeOverlay(e.openOverlay);
       const id = call(() => openOverlay(e.spec));
-      if (id) setShared(overlayKey(e.openOverlay), id);
-    } else if ("closeOverlay" in e) this.closeOverlay(e.closeOverlay);
+      if (id) {
+        setShared(overlayKey(e.openOverlay), id);
+      }
+    } else if ("closeOverlay" in e) {
+      this.closeOverlay(e.closeOverlay);
+    }
   }
 
   render(_cx: Context) {
@@ -149,9 +163,10 @@ export default class WhistleUi extends View {
         () => {},
       );
     }
-    if (this.part === "hints")
+    if (this.part === "hints") {
       return renderHints(hintsOf(shared("whistle.hints")), Number(props()?.width ?? 480), theme());
-    if (this.part === "settings")
+    }
+    if (this.part === "settings") {
       return renderSettings(
         configOf(shared("whistle.config")),
         theme(),
@@ -159,6 +174,7 @@ export default class WhistleUi extends View {
         this.keys,
         this.scroll,
       );
+    }
     // Measured while drawing, where it is sure to be legal: the window's size, for the hints.
     this.viewport = call(() => globalThis.window?.viewport_size?.()) ?? this.viewport;
     const published = this.published();
@@ -167,11 +183,16 @@ export default class WhistleUi extends View {
     this.kept = { last, flash, box };
     this.drawnAt = JSON.stringify(this.size);
     // Overlays open and close after the drawing, not during it.
-    if (out.effects.length)
+    if (out.effects.length) {
       Promise.resolve().then(() => {
-        for (const e of out.effects) this.carry(e);
+        for (const e of out.effects) {
+          this.carry(e);
+        }
       });
-    if (isCorner(call(() => props()))) return div().id("whistle-ui-corner").size_full();
+    }
+    if (isCorner(call(() => props()))) {
+      return div().id("whistle-ui-corner").size_full();
+    }
     return renderBar(
       { ...out.model.bar!, shortcuts: published.whistle?.shortcuts, shortcutLabel: published.whistle?.shortcutLabel },
       theme(),
@@ -182,7 +203,9 @@ export default class WhistleUi extends View {
       () => call(() => run("nix-whistle.shortcuts", {})),
       canResumeTyping(published)
         ? () => {
-            if (canResumeTyping(this.published())) this.carry({ run: "whistle.mode:type" });
+            if (canResumeTyping(this.published())) {
+              this.carry({ run: "whistle.mode:type" });
+            }
           }
         : undefined,
     );

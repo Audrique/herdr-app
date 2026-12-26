@@ -70,8 +70,11 @@ export const alertsPage = {
               (value, cx) =>
                 this.change(
                   (p) => {
-                    if (value === "in_app") delete p.notifications;
-                    else p.notifications = value;
+                    if (value === "in_app") {
+                      delete p.notifications;
+                    } else {
+                      p.notifications = value;
+                    }
                   },
                   cx,
                   "notifications",

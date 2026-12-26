@@ -40,7 +40,9 @@ export const AFTER_HOLD = "hold";
 // What a request, { after: "terminal" | "hold", at }, asks: AFTER_TERMINAL | AFTER_HOLD | null
 // (not a request).
 export function requestOf(r: KeynavEntry | null) {
-  if (!r || typeof r !== "object" || typeof r.at !== "number") return null;
+  if (!r || typeof r !== "object" || typeof r.at !== "number") {
+    return null;
+  }
   return r.after === AFTER_TERMINAL || r.after === AFTER_HOLD ? r.after : null;
 }
 export const entryKey = (key: string) => `keynav.field:${key}` as const;
@@ -50,12 +52,15 @@ export const requestKey = (key: string) => `keynav.request:${key}` as const;
 // inside arrays too; arrays keep their order), so the driver and the mod spell the same field
 // the same way (keynav.js repeats it).
 const stable = (v: unknown): string => {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (v && typeof v === "object")
+  if (Array.isArray(v)) {
+    return `[${v.map(stable).join(",")}]`;
+  }
+  if (v && typeof v === "object") {
     return `{${Object.keys(v)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
       .join(",")}}`;
+  }
   return JSON.stringify(v ?? null);
 };
 export const fieldKey = (mod: string, props: unknown) => `${mod} ${stable(props ?? {})}`;
@@ -74,7 +79,9 @@ type Snapshot = LayoutNode & { [lookup]?: ReturnType<typeof buildIndex> };
 // and publication. Keep the index only on this input's copy of the root.
 // The host can reuse or edit its layout and shared state between inputs.
 export function forInput(layout: LayoutNode): LayoutNode {
-  if (!layout) return layout;
+  if (!layout) {
+    return layout;
+  }
   const snapshot: Snapshot = { ...layout, [lookup]: buildIndex(layout) };
   return snapshot;
 }
@@ -83,14 +90,20 @@ export function forInput(layout: LayoutNode): LayoutNode {
 export function eachNode(layout: Snapshot, visit: Visit) {
   const cached = layout?.[lookup];
   if (cached) {
-    for (const [node, parent, hidden] of cached.order) visit(node, parent, hidden);
+    for (const [node, parent, hidden] of cached.order) {
+      visit(node, parent, hidden);
+    }
     return;
   }
   const walk = (n: LayoutNode, p: LayoutNode | null, hidden: boolean) => {
-    if (!n) return;
+    if (!n) {
+      return;
+    }
     const h = hidden || Boolean(n.hidden);
     visit(n, p, h);
-    for (const c of n.children ?? []) walk(c, n, h);
+    for (const c of n.children ?? []) {
+      walk(c, n, h);
+    }
   };
   walk(layout, null, false);
 }
@@ -98,13 +111,15 @@ export function eachNode(layout: Snapshot, visit: Visit) {
 function buildIndex(layout: LayoutNode) {
   const nodes = new Map<string, LayoutNode>(),
     parent = new Map<LayoutNode | undefined, LayoutNode | null>(),
-    order: Parameters<Visit>[] = [];
+    order: Array<Parameters<Visit>> = [];
   eachNode(layout, (n, p, hidden) => {
-    if (n.id) nodes.set(n.id, n);
+    if (n.id) {
+      nodes.set(n.id, n);
+    }
     parent.set(n, p);
     order.push([n, p, hidden]);
   });
-  return { nodes, parent, order, lists: new Map<Keynav | null, Field[]>() };
+  return { nodes, parent, order, lists: new Map<Keynav | null, Array<Field>>() };
 }
 
 const index = (layout: Snapshot) => layout?.[lookup] ?? buildIndex(layout);
@@ -116,13 +131,19 @@ const kids = (n: LayoutNode) =>
 function shows(idx: ReturnType<typeof index>, id: string) {
   for (let n: LayoutNode | null | undefined = idx.nodes.get(id); n; n = idx.parent.get(n)) {
     const p = idx.parent.get(n);
-    if (n.hidden || (p?.type === "stack" && stackActive(p) !== n.id)) return false;
+    if (n.hidden || (p?.type === "stack" && stackActive(p) !== n.id)) {
+      return false;
+    }
   }
   return Boolean(idx.nodes.get(id));
 }
 
 function inside(idx: ReturnType<typeof index>, node: LayoutNode | undefined, id: string) {
-  for (let n: LayoutNode | null | undefined = idx.nodes.get(id); n; n = idx.parent.get(n)) if (n === node) return true;
+  for (let n: LayoutNode | null | undefined = idx.nodes.get(id); n; n = idx.parent.get(n)) {
+    if (n === node) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -130,35 +151,41 @@ function inside(idx: ReturnType<typeof index>, node: LayoutNode | undefined, id:
 function list(idx: ReturnType<typeof index>, shared: Keynav | null) {
   // A null shared state means stock fields only, even within the same input.
   const cached = idx.lists.get(shared);
-  if (cached) return cached;
-  const out: Field[] = [];
+  if (cached) {
+    return cached;
+  }
+  const out: Array<Field> = [];
   for (const [id, n] of idx.nodes) {
     const c = n.content;
-    if (!c || !shows(idx, id)) continue;
+    if (!c || !shows(idx, id)) {
+      continue;
+    }
     // A view that declares a field owns navigation; stock commands are the fallback.
     const key = c.mod ? fieldKey(c.mod, c.props) : null;
     const e = key && entryOf(shared, key);
     // Herdr 0.1.20 combines its stock spaces and agents lists in sheet-side.
     const stock = c.mod === "sheet-side" ? c.props?.part : c.mod === "sheet-tabs" ? "tabs" : c.mod;
-    if (c.pane) out.push({ block: id, kind: TERMINAL, label: "Terminal" });
-    else if (
+    if (c.pane) {
+      out.push({ block: id, kind: TERMINAL, label: "Terminal" });
+    } else if (
       // Preserve same-name opt-in for existing personal utilities.
       (c.mod === id || (c.mod && utilityFor(id)?.mod === c.mod)) &&
       c.props?.selectionField === id &&
       idx.parent.get(n)?.id === "panel-body"
-    )
+    ) {
       out.push({ block: id, kind: KEYNAV, label: id, mod: c.mod, key: key!, utility: true });
-    else if (e)
+    } else if (e) {
       out.push({
         block: id,
         kind: KEYNAV,
         label: typeof e.label === "string" ? e.label : c.mod,
         mod: c.mod!,
-        key: key,
+        key,
         keys: e.keys,
       });
-    else if (Object.hasOwn(STOCK_FIELDS, stock ?? ""))
+    } else if (Object.hasOwn(STOCK_FIELDS, stock ?? "")) {
       out.push({ block: id, kind: STOCK, stock: stock!, label: STOCK_FIELDS[stock!].label });
+    }
   }
   idx.lists.set(shared, out);
   return out;
@@ -172,8 +199,9 @@ export function modBlocks(layout: LayoutNode) {
   const idx = index(layout),
     out = [];
   for (const [id, n] of idx.nodes) {
-    if (n.content?.mod && shows(idx, id))
+    if (n.content?.mod && shows(idx, id)) {
       out.push({ block: id, mod: n.content.mod, key: fieldKey(n.content.mod, n.content.props) });
+    }
   }
   return out;
 }
@@ -188,22 +216,27 @@ export function declaredKeys(field: Field, own: Config["own"] | undefined, platf
   const who = `${field.label} (${field.mod})`;
   for (const written of Object.keys(decl)) {
     const k = canonicalKey(written, platform);
-    if (!k) problems.push(`${who} declares ${written}, which isn't a key`);
-    else if (isChord(k))
+    if (!k) {
+      problems.push(`${who} declares ${written}, which isn't a key`);
+    } else if (isChord(k)) {
       problems.push(`${who} declares ${written}, a chord; fields declare only keys without Ctrl, Alt or Super`);
-    else if (own?.[k])
+    } else if (own?.[k]) {
       problems.push(`${who} declares ${written}, ${own[k]}'s own key; it counts once you unbind ${own[k]}`);
-    else keys[k] = written;
+    } else {
+      keys[k] = written;
+    }
   }
   return { keys, problems };
 }
 
 // Of several fields, the one used last (recent: block ids, the last first), else a terminal,
 // else the first.
-function preferred(all: Field[], recent: string[]) {
+function preferred(all: Array<Field>, recent: Array<string>) {
   for (const b of recent ?? []) {
     const f = all.find((x) => x.block === b);
-    if (f) return f;
+    if (f) {
+      return f;
+    }
   }
   return all.find((f) => f.kind === TERMINAL) ?? all[0] ?? null;
 }
@@ -213,22 +246,28 @@ function preferred(all: Field[], recent: string[]) {
 export function fieldAt(
   layout: LayoutNode,
   block: string | null | undefined,
-  recent: string[],
+  recent: Array<string>,
   shared: Keynav | null,
 ): Field | null {
-  if (!block) return null;
+  if (!block) {
+    return null;
+  }
   const idx = index(layout);
   const all = list(idx, shared);
   // Utilities shares the tab strip, but is a separate keyboard target.
   if (block === "utilities" && all.some((f) => f.block === "tabs" && f.stock === "tabs")) {
     const entry = entryOf(shared, block);
-    if (entry) return { block, kind: KEYNAV, label: entry.label, mod: "sheet-tabs", key: block };
+    if (entry) {
+      return { block, kind: KEYNAV, label: entry.label, mod: "sheet-tabs", key: block };
+    }
   }
   // Unlike a normal group, the inspector has a selection of its own.
   // Its visible child only receives motion after Enter or a direct click.
   if (block === "panel") {
     const child = all.find((f) => f.utility && inside(idx, idx.nodes.get(block), f.block));
-    if (child) return { block, kind: PANEL, child: child.block };
+    if (child) {
+      return { block, kind: PANEL, child: child.block };
+    }
   }
   const node = idx.nodes.get(block);
   return (
@@ -243,7 +282,7 @@ export function fieldAt(
 }
 
 // The terminal to fall back on: the one used last, else the first.
-export const terminal = (layout: LayoutNode, recent: string[]) =>
+export const terminal = (layout: LayoutNode, recent: Array<string>) =>
   preferred(
     fields(layout, null).filter((f) => f.kind === TERMINAL),
     recent,
@@ -257,7 +296,7 @@ export function neighbour(
   layout: LayoutNode,
   from: string,
   dir: string,
-  recent: string[],
+  recent: Array<string>,
   shared: Keynav | null,
   nav: Nav = {},
 ) {
@@ -265,17 +304,23 @@ export function neighbour(
   const all = list(idx, shared);
   for (let n: LayoutNode | null | undefined = idx.nodes.get(from); n; n = idx.parent.get(n)) {
     const to = n.id && nav?.[n.id]?.[dir];
-    if (to) return fieldAt(layout, to, recent, shared);
+    if (to) {
+      return fieldAt(layout, to, recent, shared);
+    }
   }
   const axis = dir === "left" || dir === "right" ? "row" : "column";
   const d = dir === "right" || dir === "down" ? 1 : -1;
   for (let n: LayoutNode | null | undefined = idx.nodes.get(from); n; n = idx.parent.get(n)) {
     const p = idx.parent.get(n);
-    if (p?.type !== axis) continue;
+    if (p?.type !== axis) {
+      continue;
+    }
     const row = kids(p);
     for (let i = row.indexOf(n) + d; i >= 0 && i < row.length; i += d) {
       const there = all.filter((f) => inside(idx, row[i], f.block));
-      if (there.length) return preferred(there, recent);
+      if (there.length) {
+        return preferred(there, recent);
+      }
     }
   }
   return null;
@@ -292,8 +337,12 @@ export function reveal(layout: LayoutNode, id: string) {
     out = [];
   for (let n: LayoutNode | null | undefined = idx.nodes.get(id); n; n = idx.parent.get(n)) {
     const p = idx.parent.get(n);
-    if (n.hidden) out.unshift({ show: n.id });
-    if (p?.type === "stack" && stackActive(p) !== n.id) out.unshift({ stack: p.id, child: n.id });
+    if (n.hidden) {
+      out.unshift({ show: n.id });
+    }
+    if (p?.type === "stack" && stackActive(p) !== n.id) {
+      out.unshift({ stack: p.id, child: n.id });
+    }
   }
   return out;
 }
@@ -307,8 +356,9 @@ export function hideTarget(layout: LayoutNode, id: string) {
     let p = idx.parent.get(n);
     p && idx.parent.get(p) && (p.type === "stack" || kids(p).length <= 1);
     p = idx.parent.get(n)
-  )
+  ) {
     n = p;
+  }
   return n?.id ?? null;
 }
 
@@ -321,7 +371,7 @@ export function within(layout: LayoutNode, outer: string, id: string) {
 
 // The terminal to fall back on outside the block `away` (about to go): the one used last, else
 // the first.
-export const terminalOutside = (layout: LayoutNode, away: string, recent: string[]) =>
+export const terminalOutside = (layout: LayoutNode, away: string, recent: Array<string>) =>
   preferred(
     fields(layout, null).filter((f) => f.kind === TERMINAL && !within(layout, away, f.block)),
     recent,

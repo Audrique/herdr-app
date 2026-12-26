@@ -3,18 +3,17 @@
 // Enter confirms (runs the command), Esc cancels.
 
 import type { AsyncContext, Color } from "gpui-kit";
-import type { Click } from "../../frontend.js";
+import type { Click, WhistleState } from "../../frontend.js";
 import { DialogKeys, dialogHints, dialogOutline } from "./dialog-keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./visual-lines.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { run, props, closeOverlay, theme, spaces, panes, machines, terminals, notify } from "herdr";
-import type { WhistleState } from "../../frontend.js";
 
 type Selection = NonNullable<WhistleState["visual"]>;
 type Review = {
-  commands: { name: string; args: Record<string, unknown> }[];
-  rows: { id: string; name: string; machine?: string | null; tabs?: number; panes?: number; terminals: number }[];
+  commands: Array<{ name: string; args: Record<string, unknown> }>;
+  rows: Array<{ id: string; name: string; machine?: string | null; tabs?: number; panes?: number; terminals: number }>;
   total: number;
   closesSession?: boolean;
   closesTab?: boolean;
@@ -22,34 +21,48 @@ type Review = {
 
 // Match kill_tree(include_placed=true). A child selected alongside a parent
 // belongs to that parent's native review scope, never a second kill request.
-function reviewAgents(ids: string[], skipped: string[] = []): Review | undefined {
+function reviewAgents(ids: Array<string>, skipped: Array<string> = []): Review | undefined {
   const live = new Map(
     terminals()
       .filter((t) => t.state === "live")
       .map((t) => [t.address, t]),
   );
-  const children = new Map<string, string[]>();
+  const children = new Map<string, Array<string>>();
   for (const t of live.values()) {
-    if (!t.parent) continue;
-    if (!children.has(t.parent)) children.set(t.parent, []);
+    if (!t.parent) {
+      continue;
+    }
+    if (!children.has(t.parent)) {
+      children.set(t.parent, []);
+    }
     children.get(t.parent)!.push(t.address);
   }
   const selected = new Set(ids);
   const review: Review = { commands: [], rows: [], total: 0 };
   for (const id of ids) {
     const terminal = live.get(id);
-    if (!terminal) return;
+    if (!terminal) {
+      return;
+    }
     const ancestors = new Set<string>();
     let parent = terminal.parent;
     while (parent && live.has(parent)) {
-      if (ancestors.has(parent)) return;
+      if (ancestors.has(parent)) {
+        return;
+      }
       ancestors.add(parent);
       parent = live.get(parent)!.parent;
     }
-    if ([...ancestors].some((a) => selected.has(a))) continue;
+    if ([...ancestors].some((a) => selected.has(a))) {
+      continue;
+    }
     const tree = [id];
-    for (const address of tree) tree.push(...(children.get(address) ?? []));
-    if (tree.some((address) => skipped.includes(address))) return;
+    for (const address of tree) {
+      tree.push(...(children.get(address) ?? []));
+    }
+    if (tree.some((address) => skipped.includes(address))) {
+      return;
+    }
     review.commands.push({
       name: "terminal.kill",
       args: { terminal: id, include_placed: true, confirmed: [id, true, tree.sort()] },
@@ -67,8 +80,12 @@ function reviewAgents(ids: string[], skipped: string[] = []): Review | undefined
 // Match AppWindow::ask_close. Keep native scope checks and Recently Closed.
 function reviewSelection(selection: Selection): Review | undefined {
   const ids = selectedRows(selection);
-  if (!ids.length || new Set(ids).size !== ids.length) return;
-  if (selection.kind === "agent") return reviewAgents(ids, selection.skipped);
+  if (!ids.length || new Set(ids).size !== ids.length) {
+    return;
+  }
+  if (selection.kind === "agent") {
+    return reviewAgents(ids, selection.skipped);
+  }
   const tabRange = selection.kind === "tab";
   const live = new Map(spaces().map((s) => [s.id, s]));
   const ready = new Set(
@@ -81,20 +98,27 @@ function reviewSelection(selection: Selection): Review | undefined {
   const rows: Review["rows"] = [];
   let total = 0;
   if (selection.kind === "pane") {
-    if (!selection.focused) return;
+    if (!selection.focused) {
+      return;
+    }
     const space = live.get(selection.focused);
     const tab = space?.tabs.find((t) => t.id === selection.tab && t.active && !t.settled);
-    if (!space?.active || !ready.has(space.machine) || !tab) return;
+    if (!space?.active || !ready.has(space.machine) || !tab) {
+      return;
+    }
     const members = all.filter((p) => p.tab === tab.id);
     const visible = members.filter((p) => !tab.zoomed || p.zoomed);
     if (
       members.length !== tab.panes ||
       visible.length !== selection.rows.length ||
       visible.some((p, i) => p.pane !== selection.rows[i])
-    )
+    ) {
       return;
+    }
     for (const p of visible) {
-      if (!ids.includes(p.pane)) continue;
+      if (!ids.includes(p.pane)) {
+        continue;
+      }
       const name = p.name ?? p.terminal ?? "mod pane";
       const terminals = p.terminal === null ? 0 : 1;
       const detail = `${space.name} · tab ${tab.name} · ${name}\nPanes: 1 · Terminals to end: ${terminals}`;
@@ -112,13 +136,19 @@ function reviewSelection(selection: Selection): Review | undefined {
   }
   for (const id of ids) {
     const space = live.get(tabRange ? selection.focused! : id);
-    if (!space || !ready.has(space.machine)) return;
+    if (!space || !ready.has(space.machine)) {
+      return;
+    }
     const tab = tabRange ? space.tabs.find((t) => t.id === id && !t.settled) : undefined;
-    if (tabRange && (!tab || !space.active)) return;
+    if (tabRange && (!tab || !space.active)) {
+      return;
+    }
     const scope = tab ? [tab] : space.tabs;
     const tabs = new Set(scope.map((t) => t.id));
     const affected = all.filter((p) => tabs.has(p.tab)).map((p) => [p.tab, p.pane, p.terminal]);
-    if (!tabs.size || affected.length !== scope.reduce((n, t) => n + t.panes, 0)) return;
+    if (!tabs.size || affected.length !== scope.reduce((n, t) => n + t.panes, 0)) {
+      return;
+    }
     const terminals = affected.filter(([, , address]) => address !== null).length;
     const label = tab ? `tab ${tab.name}` : `tabs: ${tabs.size}`;
     const detail = `${space.name} · ${label}\nPanes: ${affected.length} · Terminals to end: ${terminals}`;
@@ -143,7 +173,9 @@ function reviewSelection(selection: Selection): Review | undefined {
     }
     // Unnamed tabs use their one-based position in the native scope.
     const order = space.tabs.filter((t) => ids.includes(t.id)).map((t) => t.id);
-    if (order.some((id, i) => ids[i] !== id)) return;
+    if (order.some((id, i) => ids[i] !== id)) {
+      return;
+    }
     commands.reverse();
   }
   return { commands, rows, total };
@@ -168,21 +200,28 @@ export default class Confirm extends View {
       this.count = selectedRows(selection).length;
       this.noun = selection.kind ?? "session";
       this.review = reviewSelection(selection);
-      if (this.review) this.scroll = ScrollHandle.new();
+      if (this.review) {
+        this.scroll = ScrollHandle.new();
+      }
     }
     this.keys = new DialogKeys(cx, selection && !this.review ? "no" : "yes");
   }
 
   yes() {
-    if (this.submitted) return;
+    if (this.submitted) {
+      return;
+    }
     this.submitted = true;
     const p = props();
     closeOverlay(p.overlay);
     if (this.selection) {
       // Check the whole batch before sending even the first close.
-      if (!this.review || JSON.stringify(this.review) !== JSON.stringify(reviewSelection(this.selection)))
+      if (!this.review || JSON.stringify(this.review) !== JSON.stringify(reviewSelection(this.selection))) {
         return notify({ title: `No ${this.noun}s closed`, body: changed, level: "warning" });
-      for (const { name, args } of this.review.commands) run(name, args);
+      }
+      for (const { name, args } of this.review.commands) {
+        run(name, args);
+      }
       return;
     }
     run(p.command.name, p.command.args ?? {});

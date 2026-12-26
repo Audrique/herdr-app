@@ -12,8 +12,9 @@ const reference = readFileSync(new URL("../docs/keybindings.json", import.meta.u
 const configured = readBindings(null, reference, "linux");
 assert.equal(configured.broken, undefined);
 assert.deepEqual(configured.good.keys, keyDefaults);
-for (const [section, bindings] of Object.entries(keyDefaults))
+for (const [section, bindings] of Object.entries(keyDefaults)) {
   assert.deepEqual(JSON.parse(reference)[section], bindings, section);
+}
 const defaults = read("addons/nix-whistle/mappings.json");
 const agents = entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }));
 const world = {
@@ -130,8 +131,12 @@ assert.equal(desktop.submit, "F6");
 assert.equal(desktop.cancel, "F5");
 assert.deepEqual(desktop.browser.search, ["f7"]);
 const installed = JSON.stringify(shortcutGuide("main", { desktop }));
-for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4", "F7", "Find on this page"]) assert.ok(installed.includes(label));
-for (const hidden of ["private", "F9", "Ctrl+Space"]) assert.ok(!installed.includes(hidden));
+for (const label of ["Ctrl+G", "Ctrl+Shift+Y", "F4", "F7", "Find on this page"]) {
+  assert.ok(installed.includes(label));
+}
+for (const hidden of ["private", "F9", "Ctrl+Space"]) {
+  assert.ok(!installed.includes(hidden));
+}
 const dialogRows = shortcutGuide("main", {
   desktop: desktopKeys(
     [
@@ -163,8 +168,9 @@ for (const ignored of [
   clickGuide({}, { sticky: false }),
   clickGuide({}, { configFiles: { defaults, user: '{"map":{"?":null}}' } }),
   clickGuide({}, { configFiles: { defaults, user: '{"map":{"?":["Split","pane.split"]}}' } }),
-])
+]) {
   assert.ok(!ignored.effects.some((e) => e.overlay || e.run || e.typeKey));
+}
 assert.equal(paneKeys[0].title, "Panes");
 assert.equal(paneKeys[0].here, true);
 assert.ok(paneKeys[0].rows.some((row) => row.shortcut === "G" && /bottom/.test(row.label)));
@@ -269,7 +275,7 @@ const reload = (model, bindings, nativeStrokes) =>
       configFiles: { ...client, bindings, bindingsSource: "keybindings.toml", nativeStrokes },
     },
   );
-const typeWith = (type: string[]) => JSON.stringify({ movement: { type }, actions: { guide: ["Q"] } });
+const typeWith = (type: Array<string>) => JSON.stringify({ movement: { type }, actions: { guide: ["Q"] } });
 const usable = reload(primary, typeWith(["w"]), reserved);
 const caught = reload(usable.model, typeWith(["ctrl-g"]), reserved);
 assert.equal(caught.model.config.own.w, "type");
@@ -597,8 +603,9 @@ for (const child of ["prs", "tasks", "automations", "browser"]) {
     assert.ok(!onRow().some((r) => r.shortcut === "}" || r.shortcut === "{"));
     assert.ok(onRow("thread").some((r) => r.label === "Open the selected thread"));
     assert.ok(onRow("back").some((r) => r.label === "Return to Changes"));
-    for (const row of ["heading", "thread", "back"])
+    for (const row of ["heading", "thread", "back"]) {
       assert.ok(!onRow(row).some((r) => /comment on|Visual Line/i.test(r.label)));
+    }
     const changed = shortcutGuide("prs", { layout, prView, configFiles });
     assert.ok(!changed[0].rows.some((row) => row.shortcut === "]" || row.shortcut === "f"));
     assert.ok(changed[0].rows.some((row) => row.shortcut.startsWith("z /")));
@@ -762,11 +769,15 @@ const rebound = { ...header, configFiles: full.configFiles };
 const reboundRows = shortcutGuide("spaces", rebound)[0].rows;
 assert.ok(reboundRows.some((row) => row.shortcut === "v L x"));
 let reboundRange = step(normal, { key: "v" }, rebound).model;
-for (const key of ["G", "g", "g"]) reboundRange = step(reboundRange, { key }, rebound).model;
+for (const key of ["G", "g", "g"]) {
+  reboundRange = step(reboundRange, { key }, rebound).model;
+}
 assert.deepEqual(selectedRows(reboundRange.visual), ["a"]);
 reboundRange = step(reboundRange, { key: "L" }, rebound).model;
 assert.deepEqual(selectedRows(reboundRange.visual), ["a", "s"]);
-for (const key of ["q", "q"]) reboundRange = step(reboundRange, { key }, rebound).model;
+for (const key of ["q", "q"]) {
+  reboundRange = step(reboundRange, { key }, rebound).model;
+}
 assert.deepEqual(selectedRows(reboundRange.visual), ["a"]);
 const configuredHeader = { ...header, ...managed };
 const customHeader = clickGuide({ field: "spaces" }, configuredHeader);
@@ -817,7 +828,9 @@ assert.ok(sessionHelp.rows.some((row) => row.shortcut === "x"));
 assert.ok(!sessionHelp.rows.some((row) => row.shortcut.endsWith("G x")));
 let group = step(normal, { key: "v" }, header).model;
 assert.deepEqual(selectedRows(group.visual), ["a"]);
-for (const key of ["G", "j"]) group = step(group, { key }, header).model;
+for (const key of ["G", "j"]) {
+  group = step(group, { key }, header).model;
+}
 assert.deepEqual(selectedRows(group.visual), ["a", "s"]);
 const groupClose = step(group, { key: "x" }, header);
 assert.deepEqual(selectedRows(groupClose.effects.find((e) => e.overlay).overlay.props.sessions), ["a", "s"]);

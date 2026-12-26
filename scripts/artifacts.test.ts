@@ -17,15 +17,19 @@ import { briefPath, fromAnswer, instructions, parseBrief } from "../defaults/mod
 import { checkout, detail, list, location, prepare, publish } from "../defaults/mods/automation-runner/repository.mts";
 import type { RunInfo } from "../defaults/types/artifacts.ts";
 
-const roots: string[] = [];
+const roots: Array<string> = [];
 afterEach(() => {
-  for (const path of roots.splice(0)) rmSync(path, { force: true, recursive: true });
+  for (const path of roots.splice(0)) {
+    rmSync(path, { force: true, recursive: true });
+  }
 });
 function fixture(init = true) {
   const dir = mkdtempSync(join(tmpdir(), "herdr briefs "));
   roots.push(dir);
   const root = join(dir, "agent-artifacts");
-  if (init) execFileSync("git", ["init", "-q", root]);
+  if (init) {
+    execFileSync("git", ["init", "-q", root]);
+  }
   return { dir, root };
 }
 
@@ -35,7 +39,7 @@ const run: RunInfo = {
   id: "r2",
   started: Date.parse("2026-12-21T08:00:00.500Z"),
 };
-const first = { ...run, id: "r1", started: run.started - 86400000 };
+const first = { ...run, id: "r1", started: run.started - 86_400_000 };
 const price = "metric: Fare\nvalue: 136\nunit: EUR\ntarget: 150\n";
 const pathOf = (r: RunInfo) => briefPath(r.taskId, r.id, r.started);
 const response = (r: RunInfo, measurement = "") =>
@@ -124,7 +128,7 @@ test("incomplete or impersonated answers cannot select their destination or leak
     text.replace("unit: EUR", "unit: EUR\nvalue: 5"),
     text.replace("value: 136", "value: NaN"),
     text.replace("€136 |", "€136 | extra |"),
-    text.replace("May", "a".repeat(65537)),
+    text.replace("May", "a".repeat(65_537)),
   ]) {
     expect(() => fromAnswer(invalid, run)).toThrow();
   }
@@ -140,9 +144,11 @@ test("the archive includes untracked runs beyond Core history, separates duplica
     id: "old-" + i,
     started: first.started - 1000 * i,
   }));
-  for (const r of old) seed(root, r);
+  for (const r of old) {
+    seed(root, r);
+  }
   seed(root, run);
-  seed(root, { ...run, taskId: "other", id: "other", started: run.started + 86400000 });
+  seed(root, { ...run, taskId: "other", id: "other", started: run.started + 86_400_000 });
   const all = list(root, undefined, 0),
     scoped = list(root, run.taskId, 0);
   expect(all.total).toBe(36);
@@ -210,8 +216,9 @@ test("publication is create-only and an identical late result is harmless", () =
 test("a fresh helper streams output, passes the prior file by reference and saves only a successful marked answer", () => {
   const { root, dir } = fixture();
   const prior = seed(root, first, price);
-  for (const file of ["brief", "repository", "artifacts"])
+  for (const file of ["brief", "repository", "artifacts"]) {
     writeFileSync(join(dir, file + ".mjs"), frontend("mods/automation-runner/" + file + ".mts"));
+  }
   const env = { ...process.env, HERDR_ARTIFACTS_DIR: root, HERDR_PREVIOUS_BRIEF: "untrusted" };
   const prepared = execFileSync(
     process.execPath,

@@ -2,7 +2,7 @@
 export type Host = typeof import("herdr");
 export type Calendar = { start: string; time: string } & (
   | { kind: "days"; every: number }
-  | { kind: "weekly"; days: number[] }
+  | { kind: "weekly"; days: Array<number> }
   | { kind: "once" }
 );
 export interface Branch {
@@ -41,7 +41,7 @@ export interface Rule extends Fields {
   last?: number | null;
   active?: Run | null;
   error?: string | null;
-  history: Entry[];
+  history: Array<Entry>;
 }
 export interface LocalTerminal {
   address: string;

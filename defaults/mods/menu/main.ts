@@ -26,11 +26,13 @@ function place(s: SpaceInfo) {
 async function checkout(folder: string, on: string | null) {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on });
   const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
-  if (top.code !== 0 || common.code !== 0) return null;
+  if (top.code !== 0 || common.code !== 0) {
+    return null;
+  }
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
-function items(p: MenuProps, git: string | null): Item[] {
+function items(p: MenuProps, git: string | null): Array<Item> {
   p = p ?? {};
   const tg = p.target ?? {};
   switch (p.tab) {
@@ -64,7 +66,7 @@ function items(p: MenuProps, git: string | null): Item[] {
           ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]]
           : []),
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
-      ] as Item[];
+      ] as Array<Item>;
     }
     case "tab":
       return [
@@ -83,7 +85,7 @@ function items(p: MenuProps, git: string | null): Item[] {
           : []),
         ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
         ["Close", "space.close", { id: tg.id }],
-      ] as Item[];
+      ] as Array<Item>;
     default:
       return [
         ["New session", "space.new", {}],
@@ -133,7 +135,7 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
     ["pageup", "Page Up"],
     ["pagedown", "Page Down"],
   ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const lowerAscii = (text: string) => text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return (keys ?? "")
     .split(/\p{White_Space}+/u)
@@ -149,7 +151,9 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
         if (mod) {
           held.add(mod);
         } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
+          if (/^[A-Z]$/.test(part)) {
+            held.add("shift");
+          }
           key = lower;
         } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
           key = "-";
@@ -164,7 +168,9 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
       // A modifier-only stroke presses the first held key in GPUI's priority order.
       if (key === undefined) {
         key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
+        if (key === undefined) {
+          return stroke;
+        }
         held.delete(key);
       }
       const first = [...key][0] ?? "";
@@ -199,25 +205,30 @@ export default class Menu extends View {
     const p = props();
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
-    if (folder)
+    if (folder) {
       cx.spawn(async (cx) => {
         this.git = await checkout(folder, space.machine).catch(() => null);
         cx.notify();
       });
+    }
   }
 
   choose(i: number) {
     const it = this.keys.chosen(items(props(), this.git), i);
-    if (!it) return;
+    if (!it) {
+      return;
+    }
     closeOverlay(props()?.overlay);
-    if (it[1] === "worktree")
+    if (it[1] === "worktree") {
       openOverlay({
         mod: "worktree",
         kind: "dialog",
         ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
         props: it[2],
       });
-    else run(it[1], it[2]);
+    } else {
+      run(it[1], it[2]);
+    }
   }
 
   render() {

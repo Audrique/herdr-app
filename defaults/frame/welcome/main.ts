@@ -18,7 +18,7 @@ const panels = () => offered(window()?.platform);
 
 export default class Welcome extends View {
   declare page: number;
-  declare machines: Machine[];
+  declare machines: Array<Machine>;
   declare copied: string | null;
   declare handle: FocusHandle;
 
@@ -37,7 +37,9 @@ export default class Welcome extends View {
     });
     // Machines added meanwhile (the Add a machine dialog) appear.
     cx.timer.every(3000, (cx) => {
-      if (this.page !== 2) return;
+      if (this.page !== 2) {
+        return;
+      }
       cx.spawn(async (cx) => {
         await this.loadMachines();
         cx.notify();
@@ -61,7 +63,9 @@ export default class Welcome extends View {
 
   start() {
     this.done("finished");
-    if (spaces().length === 0) run("space.new");
+    if (spaces().length === 0) {
+      run("space.new");
+    }
   }
 
   para(t: Theme, text: string) {
@@ -274,7 +278,7 @@ export default class Welcome extends View {
                     t,
                     "server",
                     m.name,
-                    m.state === "connected" ? "connected" : (m.state ?? "offline").replace(/_/g, " "),
+                    m.state === "connected" ? "connected" : (m.state ?? "offline").replaceAll("_", " "),
                     m.state === "connected",
                   ),
                 )
@@ -396,12 +400,19 @@ export default class Welcome extends View {
       .bg(t.popover)
       .on_key_down((e, cx) => {
         const k = dialogKey(e);
-        if (k === "escape") return this.done("skipped");
+        if (k === "escape") {
+          return this.done("skipped");
+        }
         if (k === "enter" || k === "right") {
-          if (this.page === PAGES) return k === "enter" ? this.start() : undefined;
+          if (this.page === PAGES) {
+            return k === "enter" ? this.start() : undefined;
+          }
           go(this.page + 1, cx);
-        } else if (k === "left") go(this.page - 1, cx);
-        else return;
+        } else if (k === "left") {
+          go(this.page - 1, cx);
+        } else {
+          return;
+        }
         cx.stop_propagation();
       })
       .child(

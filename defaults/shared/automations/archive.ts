@@ -7,8 +7,12 @@ async function query<T>(host: Host, request: Request): Promise<T> {
   // also use the same Node installation as Browser. Never retry a failed run.
   for (const runtime of ["node", "bun"]) {
     const result = await host.exec(runtime, args).catch(() => null);
-    if (!result) continue;
-    if (result.code !== 0) throw Error(result.stderr.trim().slice(0, 400) || "Could not read the artifact checkout.");
+    if (!result) {
+      continue;
+    }
+    if (result.code !== 0) {
+      throw Error(result.stderr.trim().slice(0, 400) || "Could not read the artifact checkout.");
+    }
     return JSON.parse(result.stdout);
   }
   throw Error("Scheduled Briefs require Node.js or Bun on PATH.");
@@ -21,7 +25,7 @@ export function prepareBrief(host: Host, rule: Rule, run: Run) {
     action: "prepare",
     run: {
       taskId: rule.id,
-      task: rule.name.replace(/\s+/g, " ").trim().slice(0, 160),
+      task: rule.name.replaceAll(/\s+/g, " ").trim().slice(0, 160),
       id: run.id,
       started: run.started,
     },

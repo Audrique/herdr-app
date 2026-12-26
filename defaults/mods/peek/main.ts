@@ -14,7 +14,9 @@ import { agents, terminals, panes, spaces, run, theme, props, closeOverlay } fro
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 // The icon from the app's program table: a one-color glyph or a picture.
 function icon(p: Program | undefined, size: number, color: Color) {
-  if (!p?.icon) return null;
+  if (!p?.icon) {
+    return null;
+  }
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 const WORDS: Record<string, string> = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
@@ -36,9 +38,13 @@ export default class Peek extends View {
     const machine = terminal?.includes("/") ? terminal.split("/")[0] : null;
     const all = spaces();
     const shown = all.find((s) => s.active) ?? all[0];
-    if ((shown?.machine ?? null) === machine) return shown;
+    if ((shown?.machine ?? null) === machine) {
+      return shown;
+    }
     const there = all.filter((s) => (s.machine ?? null) === machine);
-    if (there.length < 2) return there[0];
+    if (there.length < 2) {
+      return there[0];
+    }
     const allPanes = panes();
     const allTerminals = terminals();
     const seen = new Set<string>();
@@ -46,7 +52,9 @@ export default class Peek extends View {
       seen.add(parent);
       const tab = allPanes.find((p) => p.terminal === parent)?.tab;
       const space = there.find((s) => s.tabs.some((c) => c.id === tab));
-      if (space) return space;
+      if (space) {
+        return space;
+      }
       parent = allTerminals.find((t) => t.address === parent)?.parent;
     }
     return there[0];
@@ -120,7 +128,9 @@ export default class Peek extends View {
       .when(home || Boolean(space), (el) =>
         el.child(
           this.button(t, "keep", home ? "↗ go to" : "↗ keep", () => {
-            if (space && !space.active) run("space.select", { id: space.id });
+            if (space && !space.active) {
+              run("space.select", { id: space.id });
+            }
             run(home ? "pane.focus" : "terminal.keep", { terminal });
             closeOverlay(overlay);
           }),

@@ -26,8 +26,8 @@ import { DialogKeys, dialogOutline } from "./dialog-keys.js";
 import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 interface Edges {
-  left: string[];
-  right: string[];
+  left: Array<string>;
+  right: Array<string>;
 }
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -44,7 +44,9 @@ const MENU_ROW_HEIGHT = 31;
 function label(tab: TabInfo, lead: PaneInfo | undefined) {
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : (prog ?? "Terminal");
-  if (!lead?.program?.agent) return base;
+  if (!lead?.program?.agent) {
+    return base;
+  }
   const live = clean(lead.title);
   // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
@@ -61,7 +63,7 @@ function label(tab: TabInfo, lead: PaneInfo | undefined) {
 // Black or white text, whichever reads better on a program's background.
 function inkOn(hex: string) {
   const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16)));
+  const [r, g, b] = [1, 3, 5].map((i) => lin(Number.parseInt(hex.slice(i, i + 2), 16)));
   const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? "#000000" : "#ffffff";
 }
@@ -70,8 +72,8 @@ function mix(background: string, foreground: string, weight: number) {
   return ("#" +
     [1, 3, 5]
       .map((i) => {
-        const base = parseInt(background.slice(i, i + 2), 16);
-        const ink = parseInt(foreground.slice(i, i + 2), 16);
+        const base = Number.parseInt(background.slice(i, i + 2), 16);
+        const ink = Number.parseInt(foreground.slice(i, i + 2), 16);
         return Math.round(base + (ink - base) * weight)
           .toString(16)
           .padStart(2, "0");
@@ -86,18 +88,20 @@ function shownPanel(panel: LayoutNode | null, body: LayoutNode | null) {
 function savedPanels(): Record<string, string | null> {
   try {
     const panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    if (panels && typeof panels === "object" && !Array.isArray(panels)) return panels;
+    if (panels && typeof panels === "object" && !Array.isArray(panels)) {
+      return panels;
+    }
   } catch {}
   return {};
 }
 
 export default class Tabs extends View {
-  declare menu?: { ids: string[]; at: number; keys: DialogKeys; scroll: ScrollHandle; selected?: string };
+  declare menu?: { ids: Array<string>; at: number; keys: DialogKeys; scroll: ScrollHandle; selected?: string };
   declare hover: ReturnType<typeof rowHover>;
   declare pressed: string | null;
   declare scroll: ScrollHandle;
   declare swipe: { acc: number; steps: number; at: number; last: number };
-  declare shown: TabInfo[];
+  declare shown: Array<TabInfo>;
   declare widths: Map<string, number>;
   declare edges: Edges;
   declare measuring?: Task | null;
@@ -106,7 +110,7 @@ export default class Tabs extends View {
   declare iconsVisible: boolean;
   declare space: string;
   declare openUtility?: string | null;
-  declare utilities: string[];
+  declare utilities: Array<string>;
   declare selected?: string;
   declare selectedIndex: number;
   declare rowWidth?: number;
@@ -121,7 +125,9 @@ export default class Tabs extends View {
     if (!checking() && props()?.selectionField === "tabs") {
       this.hover = rowHover("tabs", "nix-whistle.tab-hover");
       cx.spawn(async (cx) => {
-        for (;;) this.navigate(await nextCommand(), cx);
+        for (;;) {
+          this.navigate(await nextCommand(), cx);
+        }
       });
     }
     this.pressed = null;
@@ -135,7 +141,9 @@ export default class Tabs extends View {
   // scroll_to_item runs after layout. A timer can still see the previous
   // offset, and a scroll without a resize won't trigger a size observer.
   measure(cx: Context, attempt = 0) {
-    if (!this.shown.length || this.measuring) return;
+    if (!this.shown.length || this.measuring) {
+      return;
+    }
     this.measuring = cx.timer.after(30 * 2 ** attempt, (cx) => {
       this.measuring = null;
       // Size observers schedule a fresh measurement when the strip gets space.
@@ -163,15 +171,22 @@ export default class Tabs extends View {
   hidden() {
     const off = this.scroll.offset().x,
       view = this.scroll.viewport_size().width;
-    const left: string[] = [],
-      right: string[] = [];
-    if (view <= 0) return { left, right };
+    const left: Array<string> = [],
+      right: Array<string> = [];
+    if (view <= 0) {
+      return { left, right };
+    }
     let x = 0;
     for (const { id } of this.shown) {
       const w = this.widths.get(id);
-      if (w === undefined) return this.edges;
-      if (x < off - 1) left.unshift(id);
-      else if (x + w > off + view + 1) right.push(id);
+      if (w === undefined) {
+        return this.edges;
+      }
+      if (x < off - 1) {
+        left.unshift(id);
+      } else if (x + w > off + view + 1) {
+        right.push(id);
+      }
       x += w;
     }
     return { left, right };
@@ -179,7 +194,9 @@ export default class Tabs extends View {
 
   savePanel(space: string, value: string | null) {
     const panels = savedPanels();
-    if (checking() || panels[space] === value) return;
+    if (checking() || panels[space] === value) {
+      return;
+    }
     localStorage.setItem("panels", JSON.stringify({ ...panels, [space]: value }));
   }
 
@@ -188,7 +205,9 @@ export default class Tabs extends View {
     this.pending = pending;
     // The commands and a reset can both land before the next paint.
     cx.timer.after(1000, (cx) => {
-      if (this.pending !== pending) return;
+      if (this.pending !== pending) {
+        return;
+      }
       this.pending = null;
       cx.notify();
     });
@@ -201,35 +220,51 @@ export default class Tabs extends View {
   }
 
   choosePanel(space: SpaceInfo | undefined, value: string | null, cx: Context) {
-    if (space) this.savePanel(space.id, value);
+    if (space) {
+      this.savePanel(space.id, value);
+    }
     this.showPanel(value, cx);
   }
 
   selectUtility(id: string) {
     this.utility = id;
-    if (props()?.selectionField !== "tabs" || checking()) return;
+    if (props()?.selectionField !== "tabs" || checking()) {
+      return;
+    }
     const selected = this.iconsVisible ? id : null;
-    if (shared("nix-whistle.selected-utility") !== selected) setShared("nix-whistle.selected-utility", selected);
+    if (shared("nix-whistle.selected-utility") !== selected) {
+      setShared("nix-whistle.selected-utility", selected);
+    }
   }
 
   // Both toggle and close must still belong to the session and stack we drew.
   panelContext(owner?: string) {
     const space = spaces().find((s) => s.active);
-    if (owner !== undefined && owner !== encodeURIComponent(space?.id ?? "")) return;
-    if (space && this.space && space.id !== this.space) return;
+    if (owner !== undefined && owner !== encodeURIComponent(space?.id ?? "")) {
+      return;
+    }
+    if (space && this.space && space.id !== this.space) {
+      return;
+    }
     const root = layout(),
       body = findNode(root, "panel-body");
-    if (this.openUtility !== shownPanel(findNode(root, "panel"), body)) return;
+    if (this.openUtility !== shownPanel(findNode(root, "panel"), body)) {
+      return;
+    }
     return { space, body };
   }
 
   activateUtility(id: string, cx: Context, owner?: string) {
     const context = this.panelContext(owner);
-    if (!context) return;
+    if (!context) {
+      return;
+    }
     const { space, body } = context;
     // Recheck the panel stack in case it changed after the last paint.
     const controls = availableUtilities(window()?.platform, body);
-    if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) return;
+    if (!this.utilities.includes(id) || !controls.some((tool) => tool.id === id)) {
+      return;
+    }
     this.selectUtility(id);
     cx.notify();
     const opening = this.openUtility !== id;
@@ -250,31 +285,49 @@ export default class Tabs extends View {
     if (command.startsWith("close-utility:")) {
       const [, id, owner] = command.split(":");
       // Close must work even when its icon has been disabled or hidden.
-      if (!id || id !== this.openUtility || owner === undefined) return;
+      if (!id || id !== this.openUtility || owner === undefined) {
+        return;
+      }
       const context = this.panelContext(owner);
-      if (!context) return;
+      if (!context) {
+        return;
+      }
       this.choosePanel(context.space, null, cx);
-      if (shared("whistle")?.mode === "whistle") run("nix-whistle.field:main");
+      if (shared("whistle")?.mode === "whistle") {
+        run("nix-whistle.field:main");
+      }
       return;
     }
-    if (!this.utilities?.length) return;
+    if (!this.utilities?.length) {
+      return;
+    }
     if (command.startsWith("utility-")) {
       const [id, owner] = command.slice(8).split(":");
       return this.activateUtility(id, cx, owner);
     }
-    if (shared("keynav")?.active !== "utilities") return;
+    if (shared("keynav")?.active !== "utilities") {
+      return;
+    }
     if (command.startsWith("keynav-pick:") || command.startsWith("keynav-close:")) {
       // Motion may arrive before the strip publishes its new selection.
       // Recheck the icon on delivery and never turn a stale close into an open.
       const [action, id, owner] = command.split(":");
-      if (action === "keynav-close" && id !== this.openUtility) return;
-      if (owner !== undefined && this.iconsVisible && id === this.utility) this.activateUtility(id, cx, owner);
+      if (action === "keynav-close" && id !== this.openUtility) {
+        return;
+      }
+      if (owner !== undefined && this.iconsVisible && id === this.utility) {
+        this.activateUtility(id, cx, owner);
+      }
       return;
     }
-    if (command === "keynav-pick") return this.activateUtility(this.utility, cx);
+    if (command === "keynav-pick") {
+      return this.activateUtility(this.utility, cx);
+    }
     const delta = command === "keynav-left" ? -1 : command === "keynav-right" ? 1 : 0;
     const index = this.utilities.indexOf(this.utility);
-    if (delta < 0 && index === 0) return run("nix-whistle.utilities-left");
+    if (delta < 0 && index === 0) {
+      return run("nix-whistle.utilities-left");
+    }
     const next =
       command === "keynav-current"
         ? this.openUtility
@@ -297,19 +350,24 @@ export default class Tabs extends View {
   // most one every 100 ms so each shows.
   wheel(e: ScrollWheelEvent) {
     if (e.delta_lines) {
-      if (e.delta_lines.y) run(e.delta_lines.y > 0 ? "tab.prev" : "tab.next");
+      if (e.delta_lines.y) {
+        run(e.delta_lines.y > 0 ? "tab.prev" : "tab.next");
+      }
       return;
     }
     const s = this.swipe,
       now = Date.now();
     // Phases often arrive only as moves (a macOS touchpad included): a pause
     // or a turn starts a new gesture.
-    if (e.touch_phase === "started" || now - s.at > 250 || e.delta.y * s.acc < 0)
+    if (e.touch_phase === "started" || now - s.at > 250 || e.delta.y * s.acc < 0) {
       Object.assign(s, { acc: 0, steps: 0 });
+    }
     s.at = now;
     s.acc += e.delta.y;
     const need = s.steps ? 60 : 20;
-    if (Math.abs(s.acc) < need || now - s.last < 100) return;
+    if (Math.abs(s.acc) < need || now - s.last < 100) {
+      return;
+    }
     s.acc -= Math.sign(s.acc) * need;
     s.steps++;
     s.last = now;
@@ -322,10 +380,12 @@ export default class Tabs extends View {
     space: SpaceInfo | undefined,
     panel: LayoutNode | null,
     body: LayoutNode | null,
-    enabled: string[],
+    enabled: Array<string>,
     cx: Context,
   ) {
-    if (!space || !panel) return;
+    if (!space || !panel) {
+      return;
+    }
     const now = shownPanel(panel, body);
     const stored = savedPanels()[space.id];
     if (space.id !== this.space) {
@@ -338,7 +398,9 @@ export default class Tabs extends View {
         return;
       }
     }
-    if (this.pending && this.pending.want !== now) return;
+    if (this.pending && this.pending.want !== now) {
+      return;
+    }
     this.pending = null;
     // Preserve an unavailable personal panel choice across upgrades.
     if (now !== null || typeof stored !== "string" || enabled.includes(stored)) {
@@ -360,7 +422,9 @@ export default class Tabs extends View {
     // the nearest remaining row if the selected tab itself disappeared.
     const retained = tabs.findIndex((tab) => tab.id === menu.selected);
     const next = retained >= 0 ? retained : Math.min(menu.at, tabs.length - 1);
-    if (next !== menu.at) menu.scroll.scroll_to_item(next);
+    if (next !== menu.at) {
+      menu.scroll.scroll_to_item(next);
+    }
     menu.at = next;
     menu.selected = tabs[menu.at].id;
     const pick = (tab: TabInfo) => {
@@ -453,7 +517,9 @@ export default class Tabs extends View {
 
   render(cx: Context) {
     const t = theme();
-    if (this.menu) return this.renderMenu(t);
+    if (this.menu) {
+      return this.renderMenu(t);
+    }
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];
     const selection = props()?.selectionField === "tabs" ? shared("whistle")?.visual : undefined;
@@ -470,8 +536,9 @@ export default class Tabs extends View {
     rememberWidth(sidebar);
     // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
     const leftMargin = findNode(root, "sheet-left-margin");
-    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
+    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden)) {
       run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
+    }
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding =
       w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
@@ -483,7 +550,9 @@ export default class Tabs extends View {
     if (selected !== this.selected || active !== this.selectedIndex) {
       this.selected = selected;
       this.selectedIndex = active;
-      if (active >= 0) this.scroll.scroll_to_item(active);
+      if (active >= 0) {
+        this.scroll.scroll_to_item(active);
+      }
     }
     const panel = findNode(root, "panel"),
       body = findNode(root, "panel-body");
@@ -577,14 +646,18 @@ export default class Tabs extends View {
         .on_mouse_down("left", (e, cx) => {
           cx.stop_propagation();
           this.pressed = c.id;
-          if (e.click_count === 2) run("tab.rename", { id: c.id });
+          if (e.click_count === 2) {
+            run("tab.rename", { id: c.id });
+          }
         })
         .on_mouse_up("left", () => {
           const from = this.pressed;
           this.pressed = null;
-          if (from && from !== c.id && shown.some((tab) => tab.id === from))
+          if (from && from !== c.id && shown.some((tab) => tab.id === from)) {
             run("tab.move", { id: from, index: i + 1 });
-          else run("tab.select", { id: c.id });
+          } else {
+            run("tab.select", { id: c.id });
+          }
         })
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
@@ -654,7 +727,11 @@ export default class Tabs extends View {
     };
     this.shown = shown;
     const ids = new Set(shown.map((tab) => tab.id));
-    for (const id of this.widths.keys()) if (!ids.has(id)) this.widths.delete(id);
+    for (const id of this.widths.keys()) {
+      if (!ids.has(id)) {
+        this.widths.delete(id);
+      }
+    }
     if (!shown.length) {
       this.measuring?.cancel();
       this.measuring = null;
@@ -670,7 +747,7 @@ export default class Tabs extends View {
     const hiddenLeft = this.edges.left.filter((id) => ids.has(id)),
       hiddenRight = this.edges.right.filter((id) => ids.has(id));
     // How many tabs are off that side; a click lists them.
-    const more = (side: string, hidden: string[]) =>
+    const more = (side: string, hidden: Array<string>) =>
       div()
         .h(TAB_HEIGHT)
         .self_end()
@@ -783,12 +860,16 @@ export default class Tabs extends View {
       .pl(left)
       .pr(right)
       .on_size_change(({ width }, cx) => {
-        if (width === this.rowWidth) return;
+        if (width === this.rowWidth) {
+          return;
+        }
         this.rowWidth = width;
         cx.notify();
       })
       .on_window_mouse_move((e) => {
-        if (e.pressed_button !== "left") this.pressed = null;
+        if (e.pressed_button !== "left") {
+          this.pressed = null;
+        }
       })
       .on_mouse_up("left", () => {
         this.pressed = null;

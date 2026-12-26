@@ -14,7 +14,9 @@ test.each(sources)("bundled module %s is type-checked and imports installed path
   expect(path).toMatch(/\.m?ts$/);
   const local = path.startsWith("shared/") ? path.slice("shared/".length) : path.split("/").slice(2).join("/");
   for (const { path: specifier } of parser.scanImports(frontend(path))) {
-    if (!specifier.startsWith(".")) continue;
+    if (!specifier.startsWith(".")) {
+      continue;
+    }
     expect(specifier).toMatch(/\.m?js$/);
     expect(posix.join(posix.dirname(local), specifier)).not.toStartWith("../");
   }

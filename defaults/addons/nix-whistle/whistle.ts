@@ -24,7 +24,9 @@ import { shared, setShared } from "herdr";
 // installed, not loaded yet, or standing aside for another copy) or publishes a version this
 // copy can't read.
 export function readState(value: Published["whistle"]) {
-  if (!value || typeof value !== "object" || value.v !== 1) return null;
+  if (!value || typeof value !== "object" || value.v !== 1) {
+    return null;
+  }
   const { mode, enabled, sequence, pane, onTerminal, field, inert, utilityInput } = value;
   return { mode, enabled, sequence, pane, onTerminal, field, inert, ...(utilityInput ? { utilityInput } : {}) };
 }
@@ -38,7 +40,9 @@ const v1 = (value: { v: number } | null): value is { v: number } =>
 // The hints of a shared("whistle.hints") value, { keys, title, items, exit }, or null: none to
 // show (TYPE, no group reached), or a version this copy can't read.
 export function hintsOf(value: Published["hints"]) {
-  if (!v1(value)) return null;
+  if (!v1(value)) {
+    return null;
+  }
   const { keys, title, items, exit } = value;
   return { keys, title, items, exit };
 }
@@ -51,10 +55,16 @@ export const readHints = () => hintsOf(shared("whistle.hints"));
 // filter, every event does. (Whistle's pushes test subscriptions the same way in its own
 // events.js passes(); change both together.)
 export function matches(filter: EventFilter | undefined, event: WhistleEvent) {
-  if (typeof filter === "function") return Boolean(filter(event));
-  if (!filter || typeof filter !== "object") return true;
+  if (typeof filter === "function") {
+    return Boolean(filter(event));
+  }
+  if (!filter || typeof filter !== "object") {
+    return true;
+  }
   const { groups, kinds } = filter;
-  if (!Array.isArray(groups) && !Array.isArray(kinds)) return true;
+  if (!Array.isArray(groups) && !Array.isArray(kinds)) {
+    return true;
+  }
   return (
     (Array.isArray(groups) && Array.isArray(event.groups) && event.groups.some((g) => groups.includes(g))) ||
     (Array.isArray(kinds) && kinds.includes(event.kind))
@@ -68,7 +78,9 @@ export function matches(filter: EventFilter | undefined, event: WhistleEvent) {
 // whistle runs; when they went back (whistle started again), every event in the feed is new and
 // none were missed.
 export function eventsSince(value: Published["events"], last = 0, filter?: EventFilter) {
-  if (!v1(value) || !Array.isArray(value.events) || !value.events.length) return { events: [], last, missed: 0 };
+  if (!v1(value) || !Array.isArray(value.events) || !value.events.length) {
+    return { events: [], last, missed: 0 };
+  }
   const all = value.events,
     newest = all.at(-1)!.seq;
   const again = newest < last;
@@ -86,7 +98,9 @@ export const readEvents = (last = 0, filter?: EventFilter) => eventsSince(shared
 // The config of a shared("whistle.config") value, { problems, mods, conflicts, overrides }, or
 // null: whistle hasn't published, or a version this copy can't read.
 export function configOf(value: Published["config"]) {
-  if (!v1(value)) return null;
+  if (!v1(value)) {
+    return null;
+  }
   const { problems, mods, conflicts, overrides } = value;
   return { problems, mods, conflicts, overrides };
 }
@@ -102,6 +116,8 @@ export function offerMappings(mod: string, map: Record<string, unknown>) {
   const all = shared("whistle.mappings");
   const others = all && typeof all === "object" && !Array.isArray(all) ? all : {};
   const want = { v: 1, map };
-  if (JSON.stringify(others[mod]) === JSON.stringify(want)) return;
+  if (JSON.stringify(others[mod]) === JSON.stringify(want)) {
+    return;
+  }
   setShared("whistle.mappings", { ...others, [mod]: want });
 }

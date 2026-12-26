@@ -6,8 +6,8 @@ import { expect, test } from "bun:test";
 const source = ["shared/projects.ts", "shared/dialog-keys.ts", "shared/project-dialog.ts"]
   .map(frontend)
   .join("\n")
-  .replace(/^import [^;]+;/gm, "")
-  .replace(/^export (default )?/gm, "");
+  .replaceAll(/^import [^;]+;/gm, "")
+  .replaceAll(/^export (default )?/gm, "");
 
 function dialog(
   action: string | { action: string; target: string },
@@ -16,19 +16,19 @@ function dialog(
   failure?: "changed" | "exit" | "timeout",
 ) {
   const project = { name: "Alpha", folder: "~/alpha", worktree, beforeSession };
-  const calls: unknown[] = [];
-  const reads: string[] = [];
+  const calls: Array<unknown> = [];
+  const reads: Array<string> = [];
   const shared: Record<string, unknown> = {
     "nix-whistle.projects": [project],
     "nix-whistle.space-groups": [{ path: null, sessions: ["chat"] }],
     "nix-whistle.folded-projects": ["/home/test/alpha", "@standalone"],
   };
   let stale = false;
-  const tasks: Promise<void>[] = [];
-  const retries: (() => void)[] = [];
-  const prepared: string[] = [];
-  const saved: (typeof project)[] = [];
-  const writes: string[] = [];
+  const tasks: Array<Promise<void>> = [];
+  const retries: Array<() => void> = [];
+  const prepared: Array<string> = [];
+  const saved: Array<typeof project> = [];
+  const writes: Array<string> = [];
   let focused: unknown;
   const root = {
     focus: () => (focused = root),
@@ -91,13 +91,19 @@ function dialog(
     ApprovalRequired: class extends Error {},
     createWorktree: async () => {
       calls.push("checkout");
-      if (failure === "changed") stale = true;
+      if (failure === "changed") {
+        stale = true;
+      }
       return "/tmp/work tree; echo untrusted";
     },
-    exec: async (bin: string, args: string[], options: { cwd: string }) => {
+    exec: async (bin: string, args: Array<string>, options: { cwd: string }) => {
       calls.push([bin, args, options.cwd]);
-      if (failure === "timeout") throw new Error("timed out");
-      if (failure === "exit") return { code: 42, stdout: "", stderr: "missing assets" };
+      if (failure === "timeout") {
+        throw new Error("timed out");
+      }
+      if (failure === "exit") {
+        return { code: 42, stdout: "", stderr: "missing assets" };
+      }
       return { code: 0 };
     },
     run: (command: string, args: unknown) => calls.push([command, args]),
@@ -130,10 +136,14 @@ function dialog(
     normal: () => view.move("name", cx),
     cancel: () => view.escape(cx),
     retry() {
-      for (const fn of retries) fn();
+      for (const fn of retries) {
+        fn();
+      }
     },
-    key(...keys: string[]) {
-      for (const key of keys) view.key(key, cx);
+    key(...keys: Array<string>) {
+      for (const key of keys) {
+        view.key(key, cx);
+      }
     },
     prepared,
     saved,
@@ -151,7 +161,9 @@ for (const [worktree, jump] of [
       await form.ready();
       form.normal();
       form.key("down", "down", "down", jump);
-      if (activate) form.key("enter");
+      if (activate) {
+        form.key("enter");
+      }
       form.key("last", "enter");
       await form.ready();
       const expected = activate ? !worktree : worktree;
@@ -249,7 +261,9 @@ for (const [failure, detail] of [
     expect(form.shared["nix-whistle.folded-projects"]).toEqual(["/home/test/alpha", "@standalone"]);
     expect(form.calls).toHaveLength(failure === "changed" ? 1 : 2);
     expect(form.calls[0]).toBe("checkout");
-    if (failure !== "changed") expect(form.calls[1]).toContain("/bin/sh");
+    if (failure !== "changed") {
+      expect(form.calls[1]).toContain("/bin/sh");
+    }
   });
 }
 
@@ -298,8 +312,9 @@ test("Edit never replays an early submit or edits a missing project", async () =
     form.key("last", "enter");
     await form.ready();
     expect(form.saved).toEqual([]);
-    if (missing) expect(form.error()).toContain("no longer exists");
-    else {
+    if (missing) {
+      expect(form.error()).toContain("no longer exists");
+    } else {
       form.key("enter");
       await form.ready();
       expect(form.saved).toHaveLength(1);
@@ -341,10 +356,18 @@ test("queued Enter never runs setup, creates a branch or submits a changed or ca
   for (const kind of ["setup", "checkout", "changed", "cancelled", "blurred", "missing"]) {
     const form = dialog("New session", kind === "checkout", kind === "setup" ? "make" : undefined);
     form.name.submit();
-    if (kind === "changed") form.name.set_value("other");
-    if (kind === "cancelled") form.cancel();
-    if (kind === "blurred") form.normal();
-    if (kind === "missing") form.invalidate();
+    if (kind === "changed") {
+      form.name.set_value("other");
+    }
+    if (kind === "cancelled") {
+      form.cancel();
+    }
+    if (kind === "blurred") {
+      form.normal();
+    }
+    if (kind === "missing") {
+      form.invalidate();
+    }
     await form.ready();
     await form.ready();
     expect(form.calls, kind).toEqual([]);

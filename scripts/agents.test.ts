@@ -2,12 +2,12 @@ import { frontend } from "./frontend";
 import { test, expect } from "bun:test";
 
 const source = frontend("mods/agents/main.ts")
-  .replace(/^import [^;]+;/gm, "")
+  .replaceAll(/^import [^;]+;/gm, "")
   .replace("export default class Agents", "class Agents");
 
-function harness(pins: string[], globals: Record<string, unknown> = {}) {
+function harness(pins: Array<string>, globals: Record<string, unknown> = {}) {
   const data = new Map([["pins", JSON.stringify(pins)]]);
-  const writes: unknown[] = [];
+  const writes: Array<unknown> = [];
   const storage = {
     getItem: (k: string) => data.get(k) ?? null,
     setItem: (k: string, v: string) => data.set(k, v),
@@ -24,7 +24,7 @@ function harness(pins: string[], globals: Record<string, unknown> = {}) {
     class {},
     storage,
     () => ({}),
-    (...args: unknown[]) => writes.push(args),
+    (...args: Array<unknown>) => writes.push(args),
     ...Object.values(globals),
   );
   const agents = new Agents();
@@ -102,7 +102,7 @@ test("a title that is a folder never replaces the tab's name", () => {
   expect(title({ name: "3", named: false }, { ...claude, title: "~/src/api" })).toBe("3");
   expect(title({ name: "3", named: false }, { ...claude, title: "/tmp" })).toBe("3");
   expect(title({ name: "3", named: false }, { ...claude, title: "\u2733 ~/src/api" })).toBe("3");
-  expect(title({ name: "3", named: false }, { ...claude, title: "C:\\src\\api" })).toBe("3");
+  expect(title({ name: "3", named: false }, { ...claude, title: String.raw`C:\src\api` })).toBe("3");
   expect(title({ name: "3", named: false }, { ...claude, title: "\u2733 Herdr session names" })).toBe(
     "Herdr session names",
   );
@@ -137,17 +137,31 @@ test("tab labels prefer the first agent, then focused terminal, then first termi
 // Lightweight element descriptions: execute conditional builders and retain text,
 // without running input callbacks or pretending to exercise native GPUI layout.
 function element() {
-  const node = { id: "", children: [] as any[] };
+  const node = { id: "", children: [] as Array<any> };
   const el: any = new Proxy(node, {
     get: (_, method) => {
-      if (method === "node") return node;
-      return (...args: any[]) => {
-        if (method === "id") node.id = args[0];
-        if (method === "on_click") (node as any).click = args[0];
-        if (method === "bg") (node as any).bg = args[0];
-        if (method === "child") node.children.push(args[0]?.node ?? args[0]);
-        if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
-        if (method === "when" && args[0]) args[1](el);
+      if (method === "node") {
+        return node;
+      }
+      return (...args: Array<any>) => {
+        if (method === "id") {
+          node.id = args[0];
+        }
+        if (method === "on_click") {
+          (node as any).click = args[0];
+        }
+        if (method === "bg") {
+          (node as any).bg = args[0];
+        }
+        if (method === "child") {
+          node.children.push(args[0]?.node ?? args[0]);
+        }
+        if (method === "children") {
+          node.children.push(...args[0].map((child: any) => child?.node ?? child));
+        }
+        if (method === "when" && args[0]) {
+          args[1](el);
+        }
         return el;
       };
     },
@@ -160,14 +174,14 @@ function textOf(node: any): string {
 
 test("a failed agent check keeps cached launchable agents and shows an error instead of missing agents", async () => {
   const menuSource = frontend("mods/new-menu/main.ts")
-    .replace(/^import [^;]+;/gm, "")
+    .replaceAll(/^import [^;]+;/gm, "")
     .replace("export default class NewMenu", "class NewMenu");
   const cached = [
     { key: "claude", name: "Claude Code", run: ["claude"], installed: true },
     { key: "codex", name: "Codex", run: ["codex"], installed: false },
   ];
   for (const agents of [[], cached]) {
-    const writes: unknown[] = [];
+    const writes: Array<unknown> = [];
     const globals = {
       View: class {},
       spaces: () => [],
@@ -184,7 +198,7 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
       dialogLabel: (name: string) => name.slice(6),
       ScrollHandle: { new: () => ({}) },
       shared: () => ({ "": agents }),
-      setShared: (...args: unknown[]) => writes.push(args),
+      setShared: (...args: Array<unknown>) => writes.push(args),
       knownAgents: async () => {
         throw Error("shell failed");
       },
@@ -216,12 +230,14 @@ test("a failed agent check keeps cached launchable agents and shows an error ins
     expect(text).toContain("Could not check installed agents");
     expect(text).not.toContain("not installed");
     expect(text).not.toContain("Codex");
-    if (agents.length) expect(text).toContain("Claude Code");
+    if (agents.length) {
+      expect(text).toContain("Claude Code");
+    }
     expect(writes).toEqual([]);
   }
 });
 
-for (const sort of ["priority", "grouped"])
+for (const sort of ["priority", "grouped"]) {
   test(`${sort} render reads panes once and refreshes labels on the next render`, () => {
     const list = Array.from({ length: 64 }, (_, i) => ({
       address: `t${i}`,
@@ -236,7 +252,7 @@ for (const sort of ["priority", "grouped"])
     }));
     const snapshot = list.map((a, i) => ({ tab: a.tab, terminal: a.address, program: a.program, title: `Task ${i}` }));
     let reads = 0;
-    const orders: string[][] = [];
+    const orders: Array<Array<string>> = [];
     const { agents } = harness([], {
       agents: () => list,
       terminals: () => list.map((a) => ({ ...a, state: "live" })),
@@ -249,7 +265,7 @@ for (const sort of ["priority", "grouped"])
       layout: () => ({ id: "sidebar", size: { px: 268 } }),
       shared: () => sort,
       theme: () => ({}),
-      setAgentOrder: (order: string[]) => orders.push(order),
+      setAgentOrder: (order: Array<string>) => orders.push(order),
       div: element,
       v_flex: element,
       h_flex: element,
@@ -258,7 +274,9 @@ for (const sort of ["priority", "grouped"])
     });
     const first = textOf(agents.render({}).node);
     expect(reads).toBe(1);
-    for (let i = 0; i < list.length; i++) expect(first).toContain(`Task ${i}`);
+    for (let i = 0; i < list.length; i++) {
+      expect(first).toContain(`Task ${i}`);
+    }
     expect(orders[0]).toHaveLength(list.length);
     snapshot[63].title = "Updated task";
     const second = textOf(agents.render({}).node);
@@ -267,8 +285,9 @@ for (const sort of ["priority", "grouped"])
     expect(second).not.toContain("Task 63");
     expect(orders[1]).toEqual(orders[0]);
   });
+}
 
-for (const sort of ["priority", "grouped"])
+for (const sort of ["priority", "grouped"]) {
   test(`${sort}: pinned and regular captions omit default Pi titles but retain distinguishing text`, () => {
     const program = { name: "Pi", key: "pi", agent: true, icon: "pi.svg" };
     const list = ["π - cleanupthings", "pi - cleanupthings", "cleanupthings", "π - Fix tabs", "Pi"].map((title, i) => ({
@@ -309,17 +328,19 @@ for (const sort of ["priority", "grouped"])
     const text = textOf(agents.render({}).node);
     expect(text).not.toContain("π - cleanupthings");
     expect(text).not.toContain("pi - cleanupthings");
-    for (const caption of ["cleanupthings", "t0", "t1", "Reviewer", "Fix tabs", "Tests"])
+    for (const caption of ["cleanupthings", "t0", "t1", "Reviewer", "Fix tabs", "Tests"]) {
       expect(text).toContain(caption);
+    }
     list.splice(1, 1);
     const solo = textOf(agents.render({}).node);
     expect(solo).not.toContain("t0");
     expect(solo).not.toContain("· Pi");
     expect(solo).not.toContain("· cleanupthings");
   });
+}
 
-for (const sort of ["priority", "grouped"])
-  for (const named of [false, true])
+for (const sort of ["priority", "grouped"]) {
+  for (const named of [false, true]) {
     test(`${sort}: agents sharing a ${named ? "named" : "numbered"} tab keep their own titles`, () => {
       const program = { name: "Claude", key: "claude", agent: true };
       let list = ["Alpha task", "Beta task", "Solo task"].map((title, i) => ({
@@ -359,7 +380,9 @@ for (const sort of ["priority", "grouped"])
       const rows = () => {
         const result = new Map<string, string>();
         const walk = (node: any) => {
-          if (node?.id?.startsWith("ag-t")) result.set(node.id, textOf(node));
+          if (node?.id?.startsWith("ag-t")) {
+            result.set(node.id, textOf(node));
+          }
           (node?.children ?? []).forEach(walk);
         };
         walk(agents.render({}).node);
@@ -375,6 +398,8 @@ for (const sort of ["priority", "grouped"])
       list = list.filter((a) => a.address !== "t1");
       expect(rows().get("ag-t0")).toContain(named ? "Named tab" : "Alpha task");
     });
+  }
+}
 
 // A kept sub-agent: started by t1 (`hc run`), then given a pane (`terminal.keep`).
 function keptRender(
@@ -382,10 +407,10 @@ function keptRender(
   {
     width = 268,
     kept = [{ address: "t3", parent: "t1" }],
-    paneless = [] as { address: string; parent: string }[],
-    pinned = [] as string[],
-    statuses = {} as Record<string, string>,
-    others = [] as string[],
+    paneless = [] as Array<{ address: string; parent: string }>,
+    pinned = [] as Array<string>,
+    statuses = {},
+    others = [] as Array<string>,
   } = {},
 ) {
   const program = { name: "Claude", key: "claude", agent: true };
@@ -411,7 +436,7 @@ function keptRender(
     program,
     labels: {},
   });
-  const orders: string[][] = [];
+  const orders: Array<Array<string>> = [];
   const panes = list.map((a) => ({ tab: a.tab, terminal: a.address, program, title: a.title }));
   const { agents, writes } = harness([], {
     agents: () => list,
@@ -427,33 +452,37 @@ function keptRender(
     layout: () => ({ id: "sidebar", size: { px: width } }),
     shared: () => sort,
     theme: () => ({}),
-    setAgentOrder: (order: string[]) => orders.push(order),
+    setAgentOrder: (order: Array<string>) => orders.push(order),
     div: element,
     v_flex: element,
     h_flex: element,
     svg: element,
     image: element,
   });
-  const ids: string[] = [];
+  const ids: Array<string> = [];
   const clicks = new Map<string, () => void>();
   const texts = new Map<string, string>();
   const walk = (node: any) => {
     if (node?.id) {
       ids.push(node.id);
       texts.set(node.id, textOf(node));
-      if (node.click) clicks.set(node.id, node.click);
+      if (node.click) {
+        clicks.set(node.id, node.click);
+      }
     }
     (node?.children ?? []).forEach(walk);
   };
   walk(agents.render({}).node);
-  return { ids, clicks, writes, texts, panes, order: orders[orders.length - 1] };
+  return { ids, clicks, writes, texts, panes, order: orders.at(-1) };
 }
 
 test("the standalone Agents view also checks a helper's current pane and liveness at click time", () => {
   const paneless = [{ address: "remote/t3", parent: "t1" }];
   const { clicks, writes, panes } = keptRender("priority", { paneless, kept: [] });
   const click = clicks.get("sub-remote/t3");
-  if (!click) throw new Error("Missing helper row");
+  if (!click) {
+    throw new Error("Missing helper row");
+  }
   panes.push({ ...panes[0], terminal: "remote/t3" });
   click();
   panes.pop();
@@ -466,7 +495,7 @@ test("the standalone Agents view also checks a helper's current pane and livenes
   ]);
 });
 
-for (const sort of ["priority", "grouped"])
+for (const sort of ["priority", "grouped"]) {
   test(`${sort}: a kept sub-agent shows once, under its parent, and its row focuses its pane`, () => {
     const { ids, clicks, writes, texts, order } = keptRender(sort);
     expect(texts.get("ag-t1")).toContain("Project");
@@ -480,8 +509,9 @@ for (const sort of ["priority", "grouped"])
     clicks.get("sub-t3")!();
     expect(writes).toContainEqual(["pane.focus", { terminal: "t3" }]);
   });
+}
 
-for (const sort of ["priority", "grouped"])
+for (const sort of ["priority", "grouped"]) {
   test(`${sort}: a kept sub-agent under a pane-less one shows once in the tree`, () => {
     const { ids } = keptRender(sort, {
       paneless: [{ address: "t3", parent: "t1" }],
@@ -491,8 +521,9 @@ for (const sort of ["priority", "grouped"])
     expect(ids).toContain("sub-t4");
     expect(ids).not.toContain("ag-t4");
   });
+}
 
-for (const sort of ["priority", "grouped"])
+for (const sort of ["priority", "grouped"]) {
   test(`${sort}: a kept sub-agent keeps its own row where no tree shows it`, () => {
     expect(keptRender(sort, { width: 44 }).ids).toContain("ag-t3"); // the rail draws no trees
     const pinned = keptRender(sort, { pinned: ["t3"] });
@@ -501,6 +532,7 @@ for (const sort of ["priority", "grouped"])
     expect(pinned.texts.get("ag-t3")).toContain("Task t3");
     expect(keptRender(sort, { kept: [{ address: "t3", parent: "t9" }] }).ids).toContain("ag-t3"); // its parent ended
   });
+}
 
 test("a kept sub-agent's done doesn't pull its working parent above other working agents", () => {
   const { order, texts } = keptRender("priority", { statuses: { t3: "done" }, others: ["t5"] });
@@ -517,7 +549,7 @@ test("a kept sub-agent keeps its own done status; a pane-less one stays idle", (
   expect(kidStatus({ address: "t4", status: "working" }, listed)).toBe("working");
 });
 
-for (const width of [268, 44])
+for (const width of [268, 44]) {
   test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
     const program = { name: "Claude", key: "claude", agent: true };
     const list = ["t1", "t2"].map((address, i) => ({
@@ -550,7 +582,9 @@ for (const width of [268, 44])
     });
     const fills = new Map<string, unknown>();
     const walk = (node: any) => {
-      if (node?.id?.startsWith("ag-t")) fills.set(node.id, node.bg);
+      if (node?.id?.startsWith("ag-t")) {
+        fills.set(node.id, node.bg);
+      }
       (node?.children ?? []).forEach(walk);
     };
     walk(agents.render({}).node);
@@ -559,6 +593,7 @@ for (const width of [268, 44])
       ["ag-t2", "selected"],
     ]);
   });
+}
 
 test("a title that opens with a bracket keeps it; each agent's own prefix still goes", () => {
   const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(
@@ -577,7 +612,7 @@ test("a title that opens with a bracket keeps it; each agent's own prefix still 
   // The reported bug: a Claude Code session renamed "[herdr] config" showed as "herdr] config".
   expect(title({ name: "3", named: false }, { ...claude, title: "[herdr] config" })).toBe("[herdr] config");
   // Titles as each agent writes them (from its source).
-  const titles: [string, string][] = [
+  const titles: Array<[string, string]> = [
     ["[herdr] config", "[herdr] config"], // Claude Code: the session name
     ["⠋ [herdr] config | herdr-app", "[herdr] config | herdr-app"], // Codex working
     ["[ ! ] Action Required | [herdr] config | herdr-app", "Action Required | [herdr] config | herdr-app"], // Codex needs you
@@ -589,7 +624,9 @@ test("a title that opens with a bracket keeps it; each agent's own prefix still 
     ["π - [herdr] config - herdr-app", "π - [herdr] config - herdr-app"], // Pi
     ["⠋ - Thinking - [herdr] config - grok", "Thinking - [herdr] config - grok"], // Grok: the spinner's " - " goes too
   ];
-  for (const [raw, shown] of titles) expect(clean(raw)).toBe(shown);
+  for (const [raw, shown] of titles) {
+    expect(clean(raw)).toBe(shown);
+  }
 });
 
 test("a title's leading emoji stays, a status glyph before it goes", () => {
@@ -601,8 +638,9 @@ test("a title's leading emoji stays, a status glyph before it goes", () => {
   );
   const row = (t: string) =>
     title({ name: "3", named: false }, { program: { name: "claude", key: "claude" }, title: t });
-  for (const e of ["🔴", "🟦", "✅", "❌", "⭐", "🚀", "🧠", "⚪", "🇰🇷", "👍🏽", "👨\u200d💻", "❤️", "⚙️", "#️⃣", "✋🏽"])
+  for (const e of ["🔴", "🟦", "✅", "❌", "⭐", "🚀", "🧠", "⚪", "🇰🇷", "👍🏽", "👨\u200d💻", "❤️", "⚙️", "#️⃣", "✋🏽"]) {
     expect(row(`${e} login`)).toBe(`${e} login`);
+  }
   expect(row("\u2733 🟢 login")).toBe("🟢 login");
   expect(row("[ ! ] 🔴 login")).toBe("🔴 login");
   expect(row("\u25cf [ ! ] 🔴 login")).toBe("🔴 login");

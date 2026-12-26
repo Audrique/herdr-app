@@ -4,17 +4,17 @@ import { stackActive } from "../defaults/addons/nix-whistle/utilities.ts";
 
 async function load(mod: string, file: string, name: string, bindings = {}) {
   const source = frontend(`mods/${mod}/${file}`)
-    .replace(/^import [^;]+;/gm, "")
-    .replace(/^export (default )?/gm, "");
+    .replaceAll(/^import [^;]+;/gm, "")
+    .replaceAll(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), source + "\nreturn " + name)(...Object.values(bindings));
 }
 
 async function harness() {
   const data = new Map<string, string>();
-  const tasks: Promise<void>[] = [];
-  const labels: string[][] = [];
-  const actions: unknown[] = [];
-  const after = new Map<number, ((context: unknown) => void)[]>();
+  const tasks: Array<Promise<void>> = [];
+  const labels: Array<Array<string>> = [];
+  const actions: Array<unknown> = [];
+  const after = new Map<number, Array<(context: unknown) => void>>();
   const delay = Promise.withResolvers<void>();
   const globals = {
     View: class {},
@@ -25,8 +25,8 @@ async function harness() {
       getItem: (key: string) => data.get(key),
       setItem: (key: string, value: string) => data.set(key, value),
     },
-    run: (...args: unknown[]) => actions.push(args),
-    hc: async (args: string[]) => {
+    run: (...args: Array<unknown>) => actions.push(args),
+    hc: async (args: Array<string>) => {
       labels.push(args);
       await delay.promise;
       return { code: 0 };
@@ -61,7 +61,9 @@ async function harness() {
     expire(ms: number) {
       const callbacks = after.get(ms) ?? [];
       after.delete(ms);
-      for (const call of callbacks) call(cx);
+      for (const call of callbacks) {
+        call(cx);
+      }
     },
     async settled() {
       await Promise.all(tasks.splice(0));

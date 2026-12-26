@@ -7,7 +7,7 @@ const index = resolve(root, ".agents/knowledge/README.md");
 const guides = ["AGENTS.md", ...new Bun.Glob(".agents/**/*.md").scanSync({ cwd: root, dot: true })];
 
 function links(file: string) {
-  const targets: string[] = [];
+  const targets: Array<string> = [];
   Bun.markdown.render(readFileSync(file, "utf8"), {
     link(label, { href }) {
       const [path, anchor] = href.split("#");
@@ -29,7 +29,9 @@ function links(file: string) {
 test("repository guidance links resolve locally and the knowledge index is reachable", () => {
   for (const guide of guides) {
     const targets = links(resolve(root, guide));
-    if (guide === "AGENTS.md") expect(targets).toContain(index);
+    if (guide === "AGENTS.md") {
+      expect(targets).toContain(index);
+    }
   }
 });
 
@@ -41,7 +43,9 @@ test("repository skills are indexed and have portable discovery metadata", () =>
     const file = resolve(root, skill);
     expect(indexed).toContain(file);
     const header = readFileSync(file, "utf8").match(/^---\r?\n([\s\S]+?)\r?\n---\r?\n/);
-    if (!header) throw new Error(`Missing frontmatter: ${skill}`);
+    if (!header) {
+      throw new Error(`Missing frontmatter: ${skill}`);
+    }
     const { name, description } = Bun.YAML.parse(header[1]) as { name: string; description: string };
     expect(name, skill).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
     expect(name.length).toBeLessThanOrEqual(64);

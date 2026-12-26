@@ -5,8 +5,8 @@ import { expect, test } from "bun:test";
 const source = ["shared/dialog-keys.ts", "frame/history/main.ts"]
   .map(frontend)
   .join("\n")
-  .replace(/^import [^;]+;/gm, "")
-  .replace(/^export (default )?/gm, "");
+  .replaceAll(/^import [^;]+;/gm, "")
+  .replaceAll(/^export (default )?/gm, "");
 
 const closed = [
   { id: 8, label: "Split", folder: "/work/app", count: 2 },
@@ -19,45 +19,54 @@ const rows = [
 ];
 
 function dialog(props: object, managed = false) {
-  const calls: unknown[] = [];
-  const scrolls: number[] = [];
+  const calls: Array<unknown> = [];
+  const scrolls: Array<number> = [];
   const cx = { focus_handle: () => ({ focus() {} }), notify() {}, stop_propagation() {} };
   type Handler = (event: object, context: typeof cx) => void;
   const actions = new Map<string, Handler>();
   const clicks = new Map<string, Handler>();
-  const text: string[] = [];
+  const text: Array<string> = [];
   function element() {
     let id: string;
     const el: object = new Proxy(
       {},
       {
         get(_, method) {
-          if (method === "id")
+          if (method === "id") {
             return (value: string) => {
               id = value;
               return el;
             };
-          if (method === "when") return (on: boolean, apply: (node: object) => object) => (on ? apply(el) : el);
-          if (method === "child")
+          }
+          if (method === "when") {
+            return (on: boolean, apply: (node: object) => object) => (on ? apply(el) : el);
+          }
+          if (method === "child") {
             return (value: unknown) => {
-              if (typeof value === "string") text.push(value);
+              if (typeof value === "string") {
+                text.push(value);
+              }
               return el;
             };
-          if (method === "on_click")
+          }
+          if (method === "on_click") {
             return (fn: Handler) => {
               clicks.set(id, fn);
               return el;
             };
-          if (method === "on_action")
+          }
+          if (method === "on_action") {
             return (name: string, fn: Handler) => {
               actions.set(name, fn);
               return el;
             };
-          if (method === "on_key_down")
+          }
+          if (method === "on_key_down") {
             return (fn: Handler) => {
               actions.set("key", fn);
               return el;
             };
+          }
           return () => el;
         },
       },
@@ -93,17 +102,21 @@ function dialog(props: object, managed = false) {
     clicks,
     text,
     scrolls,
-    key(...keys: string[]) {
+    key(...keys: Array<string>) {
       for (const key of keys) {
         const handler = actions.get(key.startsWith("dialog.") ? key : "key");
-        if (!handler) throw new Error(`Missing handler for ${key}`);
+        if (!handler) {
+          throw new Error(`Missing handler for ${key}`);
+        }
         handler({ key }, cx);
         render();
       }
     },
     click(id: string) {
       const handler = clicks.get(id);
-      if (!handler) throw new Error(`Missing button ${id}`);
+      if (!handler) {
+        throw new Error(`Missing button ${id}`);
+      }
       handler({}, cx);
       render();
     },

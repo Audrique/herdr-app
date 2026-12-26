@@ -1,7 +1,7 @@
 import type { Filter } from "../../types/whistle.js";
 
 type CommandSpec = { when?: string } & (
-  | { arg: "none" | "plain" | string[] }
+  | { arg: "none" | "plain" | Array<string> }
   | { arg: "json"; valid: (value: unknown) => boolean }
 );
 
@@ -47,7 +47,7 @@ const COMMANDS = {
   "keep-mapping": {
     arg: "json",
     when: ANY_TIME,
-    valid: (v): v is { mod: string; keys: string[] } =>
+    valid: (v): v is { mod: string; keys: Array<string> } =>
       isObject(v) && nonEmpty(v.mod) && Array.isArray(v.keys) && v.keys.length > 0 && v.keys.every(nonEmpty),
   },
   // { "mod": "notes", "groups": ["mode"], "kinds": ["field-selected"] }: groups and kinds
@@ -80,19 +80,29 @@ type Parsed = {
 // whistle command (an unknown name, or an argument that isn't the kind the command takes:
 // missing, extra, a word it doesn't know, JSON that doesn't parse or lacks a field).
 export function parseCommand(c: unknown): Parsed | null {
-  if (typeof c !== "string") return null;
+  if (typeof c !== "string") {
+    return null;
+  }
   const colon = c.indexOf(":");
   const name = colon < 0 ? c : c.slice(0, colon),
     raw = colon < 0 ? null : c.slice(colon + 1);
-  const spec: CommandSpec | null = Object.prototype.hasOwnProperty.call(COMMANDS, name)
-    ? COMMANDS[name as keyof Grammar]
-    : null;
-  if (!spec) return null;
+  const spec: CommandSpec | null = Object.hasOwn(COMMANDS, name) ? COMMANDS[name as keyof Grammar] : null;
+  if (!spec) {
+    return null;
+  }
   const when = spec.when;
-  if (spec.arg === "none") return raw === null ? ({ name, when } as Parsed) : null;
-  if (!raw) return null;
-  if (Array.isArray(spec.arg)) return spec.arg.includes(raw) ? ({ name, arg: raw, when } as Parsed) : null;
-  if (spec.arg === "plain") return { name, arg: raw, when } as Parsed;
+  if (spec.arg === "none") {
+    return raw === null ? ({ name, when } as Parsed) : null;
+  }
+  if (!raw) {
+    return null;
+  }
+  if (Array.isArray(spec.arg)) {
+    return spec.arg.includes(raw) ? ({ name, arg: raw, when } as Parsed) : null;
+  }
+  if (spec.arg === "plain") {
+    return { name, arg: raw, when } as Parsed;
+  }
   let v: unknown;
   try {
     v = JSON.parse(raw);

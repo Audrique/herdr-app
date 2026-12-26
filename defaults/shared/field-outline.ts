@@ -4,7 +4,9 @@ import { div } from "gpui-kit";
 import { layout, setShared, shared, window } from "herdr";
 
 function* visibleBlocks(node: LayoutNode | undefined): Generator<LayoutNode> {
-  if (!node || node.hidden) return;
+  if (!node || node.hidden) {
+    return;
+  }
   if (node.type === "block") {
     yield node;
     return;
@@ -13,11 +15,13 @@ function* visibleBlocks(node: LayoutNode | undefined): Generator<LayoutNode> {
   if (node.type === "stack") {
     yield* visibleBlocks(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden));
   } else {
-    for (const child of children) yield* visibleBlocks(child);
+    for (const child of children) {
+      yield* visibleBlocks(child);
+    }
   }
 }
 
-function paneFrame(blocks: LayoutNode[]) {
+function paneFrame(blocks: Array<LayoutNode>) {
   return blocks.find((b) => b.content?.tab != null && b.content.pane)?.content?.pane;
 }
 
@@ -38,22 +42,34 @@ export function dialogMode(typing: boolean) {
 export function rowHover(field: string, key: string) {
   setShared(key, null);
   const move = (id: string, event: MouseMoveEvent) => {
-    if (event.pressed_button) return;
+    if (event.pressed_button) {
+      return;
+    }
     const state = shared("whistle");
-    if (state?.mode !== "whistle" || state.field !== field || state.resize || state.visual) return;
-    if (shared(key) !== id) setShared(key, id);
+    if (state?.mode !== "whistle" || state.field !== field || state.resize || state.visual) {
+      return;
+    }
+    if (shared(key) !== id) {
+      setShared(key, id);
+    }
   };
   return {
     move,
     track(row: Element, id: string, draggable = false) {
-      if (!draggable) row = row.on_mouse_move((e) => move(id, e));
+      if (!draggable) {
+        row = row.on_mouse_move((e) => move(id, e));
+      }
       return row.on_hover((over) => {
-        if (!over && shared(key) === id) setShared(key, null);
+        if (!over && shared(key) === id) {
+          setShared(key, null);
+        }
       });
     },
     retain(visible: (id: string) => boolean) {
       const id = shared(key);
-      if (id && (!window()?.active || !visible(id as string))) setShared(key, null);
+      if (id && (!window()?.active || !visible(id as string))) {
+        setShared(key, null);
+      }
     },
   };
 }
@@ -62,7 +78,9 @@ export function rowHover(field: string, key: string) {
 // returned decorator can also target a visible stand-in for a folded item.
 export function fieldOutline(field: string | undefined, selected: string | boolean | null | undefined, accent?: Color) {
   const unchanged = (el: Element) => el;
-  if (!field || selected == null) return unchanged;
+  if (!field || selected == null) {
+    return unchanged;
+  }
   const state = shared("whistle");
   if (
     state?.v !== 1 ||
@@ -71,8 +89,9 @@ export function fieldOutline(field: string | undefined, selected: string | boole
     state.inert != null ||
     state.onTerminal !== false ||
     state.field !== field
-  )
+  ) {
     return unchanged;
+  }
 
   const blocks = [...visibleBlocks(layout())];
   const frame = paneFrame(blocks);
@@ -83,8 +102,9 @@ export function fieldOutline(field: string | undefined, selected: string | boole
     !style?.whistle ||
     !style.whistle_anchor ||
     !blocks.some((b) => b.id === style.whistle_anchor && b.content?.mod)
-  )
+  ) {
     return unchanged;
+  }
 
   const color = accent ?? (state.resize === "sidebar" ? (style.resize ?? style.whistle) : style.whistle);
   // Paint inside the resting bounds; a border on the item would change its layout.

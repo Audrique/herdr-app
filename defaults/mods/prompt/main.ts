@@ -14,7 +14,9 @@ export default class Prompt extends View {
   init(_props: unknown, cx: AsyncContext) {
     this.text = props()?.value ?? "";
     this.input = InputState.new({ value: this.text });
-    if (this.text) this.input.set_selected_range({ start: 0, end: this.text.length });
+    if (this.text) {
+      this.input.set_selected_range({ start: 0, end: this.text.length });
+    }
     this.input.on("change", (_e, cx) => {
       this.text = this.input.value();
       cx.notify();

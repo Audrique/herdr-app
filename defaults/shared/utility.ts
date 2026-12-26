@@ -16,14 +16,19 @@ export class Utility {
     move: (key: string, cx: Context) => void,
     onCommand?: (command: string, cx: Context) => void,
   ) {
-    if (checking() || props()?.selectionField !== field) return;
+    if (checking() || props()?.selectionField !== field) {
+      return;
+    }
     this.field = field;
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         // Focus changes locally before Whistle publishes TYPE.
-        if (!command.startsWith("keynav-")) onCommand?.(command, cx);
-        else if (!this.ownsInput && this.inside && !this.typing) move(command.slice(7), cx);
+        if (!command.startsWith("keynav-")) {
+          onCommand?.(command, cx);
+        } else if (!this.ownsInput && this.inside && !this.typing) {
+          move(command.slice(7), cx);
+        }
       }
     });
   }
@@ -52,13 +57,17 @@ export class Utility {
       this.ownsInput = false;
       return;
     }
-    if (this.ownsInput === active) return;
+    if (this.ownsInput === active) {
+      return;
+    }
     this.ownsInput = active;
     run(`nix-whistle.utility-${active ? "input" : "blur"}:${this.field}`);
   }
 
   normal() {
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      return;
+    }
     this.input(false);
     run(`nix-whistle.field:${this.field}`);
   }
@@ -67,13 +76,20 @@ export class Utility {
   // pane.focus clears a temporary terminal.show on that pane.
   restoreFocus(editor?: InputState | TextareaState | EditorState) {
     const { pane, shown } = focused() ?? {};
-    if (!pane) return editor?.blur();
-    if (shown) run("terminal.show", { pane, terminal: shown });
-    else run("pane.focus", { pane });
+    if (!pane) {
+      return editor?.blur();
+    }
+    if (shown) {
+      run("terminal.show", { pane, terminal: shown });
+    } else {
+      run("pane.focus", { pane });
+    }
   }
 
   bindEditor(root: Element, normal: (event: ActionEvent, cx: Context) => void) {
-    if (!this.enabled) return root;
+    if (!this.enabled) {
+      return root;
+    }
     return root
       .key_context("WhistleEditor")
       .on_action("nix-whistle.mode:whistle", normal)
@@ -81,15 +97,21 @@ export class Utility {
   }
 
   select() {
-    if (this.enabled && shared("whistle")?.mode === "whistle" && !this.inside) run(`nix-whistle.field:${this.field}`);
+    if (this.enabled && shared("whistle")?.mode === "whistle" && !this.inside) {
+      run(`nix-whistle.field:${this.field}`);
+    }
   }
 
   back() {
-    if (this.enabled && shared("whistle")?.mode === "whistle") run("nix-whistle.field:panel");
+    if (this.enabled && shared("whistle")?.mode === "whistle") {
+      run("nix-whistle.field:panel");
+    }
   }
 
   close() {
-    if (!this.enabled) return;
+    if (!this.enabled) {
+      return;
+    }
     const space = spaces().find((s) => s.active);
     run(`sheet-tabs.close-utility:${this.field}:${encodeURIComponent(space?.id ?? "")}`);
   }
@@ -99,6 +121,6 @@ export class Utility {
   }
 
   mark(el: Element, selected: boolean, radius = 6) {
-    return selected && this.inside ? fieldOutline(this.field!, true)(el, true, radius) : el;
+    return selected && this.inside ? fieldOutline(this.field, true)(el, true, radius) : el;
   }
 }

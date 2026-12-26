@@ -30,37 +30,50 @@ const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 // A scheduled task can run in any folder. Resolve this once per request from
 // the saved local project list, never from that task or the focused terminal.
 export function location(appHome: string, override = process.env.HERDR_ARTIFACTS_DIR): string {
-  if (override) return override;
+  if (override) {
+    return override;
+  }
   const file = join(appHome, "spaces.json");
   const siblings = new Set<string>();
   if (stat(file)) {
     let spaces: unknown;
     try {
       spaces = JSON.parse(readFileSync(file, "utf8"));
-      if (!Array.isArray(spaces)) throw Error();
+      if (!Array.isArray(spaces)) {
+        throw Error();
+      }
     } catch {
       throw Error("Cannot read spaces.json. Fix it or set HERDR_ARTIFACTS_DIR to the agent-artifacts checkout.");
     }
     for (const space of spaces) {
-      if (typeof space?.folder !== "string" || space.machine) continue;
+      if (typeof space?.folder !== "string" || space.machine) {
+        continue;
+      }
       const path = space.folder.replace(/^~(?=\/)/, () => homedir());
-      if (isAbsolute(path) && basename(resolve(path)) === "herdr-app")
+      if (isAbsolute(path) && basename(resolve(path)) === "herdr-app") {
         siblings.add(join(dirname(resolve(path)), "agent-artifacts"));
+      }
     }
   }
-  if (siblings.size > 1)
+  if (siblings.size > 1) {
     throw Error("Several herdr-app Spaces found. Set HERDR_ARTIFACTS_DIR to your agent-artifacts checkout.");
+  }
   return [...siblings][0] ?? join(homedir(), "agent-artifacts");
 }
 
 export function checkout(requested: string) {
-  if (!isAbsolute(requested) || basename(resolve(requested)) !== "agent-artifacts")
+  if (!isAbsolute(requested) || basename(resolve(requested)) !== "agent-artifacts") {
     throw Error("Set HERDR_ARTIFACTS_DIR to the absolute path of your agent-artifacts checkout.");
+  }
   const root = resolve(requested);
   try {
-    if (!stat(root)?.isDirectory()) throw Error();
+    if (!stat(root)?.isDirectory()) {
+      throw Error();
+    }
     const meta = stat(join(root, ".git"));
-    if (!meta?.isDirectory() && !meta?.isFile()) throw Error();
+    if (!meta?.isDirectory() && !meta?.isFile()) {
+      throw Error();
+    }
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
     const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -69,7 +82,9 @@ export function checkout(requested: string) {
       env,
     }).trimEnd();
     const canonical = realpathSync(root);
-    if (canonical === realpathSync(top)) return canonical;
+    if (canonical === realpathSync(top)) {
+      return canonical;
+    }
   } catch {
     // Don't expose Git output, remotes or credentials in a notification.
   }
@@ -86,39 +101,56 @@ function folder(parent: string, name: string, create = false) {
   if (create && !stat(path)) {
     try {
       mkdirSync(path, { mode: 0o700 });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
     }
   }
   const found = stat(path);
-  if (!found) return;
-  if (!found.isDirectory() || realpathSync(path) !== path) throw Error("Unsafe artifact folder: " + name);
+  if (!found) {
+    return;
+  }
+  if (!found.isDirectory() || realpathSync(path) !== path) {
+    throw Error("Unsafe artifact folder: " + name);
+  }
   return path;
 }
 
 function taskFolder(root: string, taskId: string, create = false) {
-  if (!validId(taskId)) throw Error("Invalid task ID.");
+  if (!validId(taskId)) {
+    throw Error("Invalid task ID.");
+  }
   const scheduled = folder(root, "scheduled", create);
-  if (scheduled) return folder(scheduled, taskId, create);
+  if (scheduled) {
+    return folder(scheduled, taskId, create);
+  }
 }
 
 function paths(root: string, taskId?: string) {
-  if (taskId !== undefined && !validId(taskId)) throw Error("Invalid task ID.");
+  if (taskId !== undefined && !validId(taskId)) {
+    throw Error("Invalid task ID.");
+  }
   const scheduled = folder(root, "scheduled");
-  if (!scheduled) return [];
+  if (!scheduled) {
+    return [];
+  }
   const tasks =
     taskId === undefined
       ? readdirSync(scheduled, { withFileTypes: true })
           .filter((d) => d.isDirectory() && validId(d.name))
           .map((d) => d.name)
       : [taskId];
-  const found: { path: string; name: string }[] = [];
+  const found: Array<{ path: string; name: string }> = [];
   for (const id of tasks) {
     const dir = taskFolder(root, id);
-    if (!dir) continue;
+    if (!dir) {
+      continue;
+    }
     for (const file of readdirSync(dir, { withFileTypes: true })) {
-      if (file.isFile() && namePattern.test(file.name))
+      if (file.isFile() && namePattern.test(file.name)) {
         found.push({ name: file.name, path: "scheduled/" + id + "/" + file.name });
+      }
     }
   }
   return found.sort((a, b) => b.name.localeCompare(a.name) || a.path.localeCompare(b.path));
@@ -126,18 +158,26 @@ function paths(root: string, taskId?: string) {
 
 function readFile(path: string) {
   const info = stat(path);
-  if (!info?.isFile() || info.size > MAX_BYTES) throw Error("Missing or oversized Brief.");
+  if (!info?.isFile() || info.size > MAX_BYTES) {
+    throw Error("Missing or oversized Brief.");
+  }
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!fstatSync(fd).isFile()) throw Error("Invalid Brief file.");
+    if (!fstatSync(fd).isFile()) {
+      throw Error("Invalid Brief file.");
+    }
     const buffer = Buffer.alloc(MAX_BYTES + 1);
     let used = 0;
     while (used < buffer.length) {
       const n = readSync(fd, buffer, used, buffer.length - used, null);
-      if (!n) break;
+      if (!n) {
+        break;
+      }
       used += n;
     }
-    if (used > MAX_BYTES) throw Error("Oversized Brief.");
+    if (used > MAX_BYTES) {
+      throw Error("Oversized Brief.");
+    }
     return new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, used));
   } finally {
     closeSync(fd);
@@ -146,11 +186,17 @@ function readFile(path: string) {
 
 function read(root: string, path: string): Brief {
   const parts = path.split("/");
-  if (parts.length !== 3 || parts[0] !== "scheduled" || !namePattern.test(parts[2])) throw Error("Invalid Brief path.");
+  if (parts.length !== 3 || parts[0] !== "scheduled" || !namePattern.test(parts[2])) {
+    throw Error("Invalid Brief path.");
+  }
   const dir = taskFolder(root, parts[1]);
-  if (!dir) throw Error("Brief no longer available.");
+  if (!dir) {
+    throw Error("Brief no longer available.");
+  }
   const brief = parseBrief(readFile(join(dir, parts[2])));
-  if (brief.path !== path) throw Error("Brief identity does not match its path.");
+  if (brief.path !== path) {
+    throw Error("Brief identity does not match its path.");
+  }
   return brief;
 }
 
@@ -169,7 +215,9 @@ export function list(root: string, taskId: string | undefined, offset: number): 
   const slice = entries.slice(start, start + pageSize);
   const items = slice.flatMap(({ path }) => {
     const report = optional(root, path);
-    if (!report) return [];
+    if (!report) {
+      return [];
+    }
     const { id, task, taskId, time, title, conclusion } = report;
     return [{ path, id, task, taskId, time, title: title.slice(0, 200), conclusion: conclusion.slice(0, 240) }];
   });
@@ -186,8 +234,9 @@ export function detail(root: string, path: string) {
       before.time < report.time &&
       before.metric.label === report.metric.label &&
       before.metric.unit === report.metric.unit
-    )
+    ) {
       report.comparison = Number((report.metric.value - before.metric.value).toFixed(4));
+    }
   }
   return report;
 }
@@ -195,15 +244,20 @@ export function detail(root: string, path: string) {
 export function prepare(root: string, run: RunInfo) {
   const dest = briefPath(run.taskId, run.id, run.started);
   const dir = taskFolder(root, run.taskId, true);
-  if (!dir) throw Error("The Brief destination disappeared.");
+  if (!dir) {
+    throw Error("The Brief destination disappeared.");
+  }
   accessSync(dir, constants.W_OK);
   const entries = paths(root, run.taskId);
-  if (entries.some((f) => namePattern.exec(f.name)?.[2] === run.id) || stat(join(root, dest)))
+  if (entries.some((f) => namePattern.exec(f.name)?.[2] === run.id) || stat(join(root, dest))) {
     throw Error("This run already has a Brief. Check the existing report.");
+  }
   const start = Date.parse(utcStart(run.started));
   for (const entry of entries) {
     const prior = optional(root, entry.path);
-    if (prior && prior.time < start) return { id: prior.id, path: prior.path };
+    if (prior && prior.time < start) {
+      return { id: prior.id, path: prior.path };
+    }
   }
 }
 
@@ -211,18 +265,23 @@ export function prepare(root: string, run: RunInfo) {
 // a late retry, even if it created the destination after our preflight.
 export function publish(root: string, run: RunInfo, source: string) {
   const path = briefPath(run.taskId, run.id, run.started);
-  if (parseBrief(source).path !== path) throw Error("Unexpected Brief identity.");
+  if (parseBrief(source).path !== path) {
+    throw Error("Unexpected Brief identity.");
+  }
   const dir = taskFolder(checkout(root), run.taskId);
-  if (!dir) throw Error("The Brief destination disappeared.");
+  if (!dir) {
+    throw Error("The Brief destination disappeared.");
+  }
   const dest = join(root, path);
   const tmp = join(dir, ".brief-" + randomUUID());
   const fd = openSync(tmp, "wx", 0o600);
   try {
     writeFileSync(fd, source, "utf8");
     linkSync(tmp, dest);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST" || readFile(dest) !== source)
-      throw Error("Could not save this Brief. Check for a conflict or a read-only folder.");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST" || readFile(dest) !== source) {
+      throw Error("Could not save this Brief. Check for a conflict or a read-only folder.", { cause: error });
+    }
   } finally {
     closeSync(fd);
     unlinkSync(tmp);

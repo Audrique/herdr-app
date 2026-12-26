@@ -21,7 +21,9 @@ function stats(item: { additions: number; deletions: number }, t: Theme) {
 
 function summary(line: Element, item: PullRow, t: Theme, grouped = false, bounded = false) {
   const { pr, number, tag, count } = item;
-  if (item.compact) return line.tooltip(pr!.title).child(div().truncate().font_semibold().child(pr!.title));
+  if (item.compact) {
+    return line.tooltip(pr!.title).child(div().truncate().font_semibold().child(pr!.title));
+  }
   const readiness = pr && mergeStatus(pr, item.activity);
   const state = readiness?.label ?? "View";
   const color = readiness ? t[readiness.color] : t.accent;
@@ -54,7 +56,9 @@ function summary(line: Element, item: PullRow, t: Theme, grouped = false, bounde
         .when(!!count, (el) => el.child(caption(`${count} local`, t.accent)))
         .child(caption(tag ?? (pr?.updatedAt ? `Updated ${pr.updatedAt.slice(0, 10)}` : ""), t.muted)),
     );
-  if (!pr) return line.child(caption("Open to load details", t.muted));
+  if (!pr) {
+    return line.child(caption("Open to load details", t.muted));
+  }
   return line
     .child(
       div()
@@ -148,9 +152,13 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
     .text_color(current ? t.canvas : t.accent)
     .child(trunk ? icon("git-branch", t.muted) : String(position));
   line.relative().pl(7).pr(5).py(4);
-  if (item.above) line.child(rail().top(-3).bottom_1_2());
-  if (item.below) line.child(rail().top_1_2().bottom(0));
-  if (trunk)
+  if (item.above) {
+    line.child(rail().top(-3).bottom_1_2());
+  }
+  if (item.below) {
+    line.child(rail().top_1_2().bottom(0));
+  }
+  if (trunk) {
     return line.child(
       h_flex()
         .items_center()
@@ -159,6 +167,7 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
         .child(div().flex_1().min_w(0).font_medium().truncate().child(trunk))
         .child(caption("Base branch", t.muted).flex_none()),
     );
+  }
   const card = summary(
     v_flex().min_w(0).flex_1().px(10).rounded(7),
     {
@@ -170,12 +179,14 @@ function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
     !!item.number,
     bounded,
   ).bg(current ? `${t.accent}10` : t.canvas);
-  if (current || item.proposed) card.border_color(t.accent);
+  if (current || item.proposed) {
+    card.border_color(t.accent);
+  }
   return line.child(h_flex().gap(9).child(node).child(card));
 }
 
 export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false) {
-  if (item.id?.startsWith("method:"))
+  if (item.id?.startsWith("method:")) {
     return line
       .border_1()
       .border_color(t.border)
@@ -190,9 +201,16 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
           .child(icon("chevron-right", t.dim)),
       )
       .child(div().text_size(12).text_color(t.muted).whitespace_normal().child(item.subtitle!));
-  if (item.banner) return banner(line, item, t);
-  if (item.position || item.trunk) return layer(line, item, t, bounded);
-  if (item.pr || item.number) return summary(line, item, t, false, bounded);
+  }
+  if (item.banner) {
+    return banner(line, item, t);
+  }
+  if (item.position || item.trunk) {
+    return layer(line, item, t, bounded);
+  }
+  if (item.pr || item.number) {
+    return summary(line, item, t, false, bounded);
+  }
   if (item.code) {
     const tint = item.code[0] === "-" ? t.ansi1 : item.code[0] === "+" ? t.ansi2 : t.accent;
     return line
@@ -235,11 +253,12 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       )
       .when(!!item.text, (el) => el.child(div().whitespace_normal().child(item.text!)));
   }
-  if (item.text !== undefined)
+  if (item.text !== undefined) {
     return line
       .whitespace_normal()
       .text_color(item.id?.startsWith("body:") ? t.foreground : t.muted)
-      .child(item.text!);
+      .child(item.text);
+  }
   const title = (item.heading ?? item.title)!;
   const color = { Passed: t.ansi2, Failed: t.ansi1, Pending: t.ansi3, Skipped: t.muted }[item.status!];
   const glyph =
@@ -250,7 +269,7 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       : item.file
         ? "file-text"
         : item.status
-          ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status!]
+          ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status]
           : (
               {
                 "Link a pull request": "plus",
@@ -259,9 +278,15 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
               } as Record<string, string | undefined>
             )[item.title!];
   const tag = item.status ?? item.tag;
-  if (item.heading) line.pt(10).pb(3).text_size(13).font_semibold();
-  if (item.status) line.py(4).text_size(12);
-  if (item.file?.patch) line.border_1().border_color(t.border);
+  if (item.heading) {
+    line.pt(10).pb(3).text_size(13).font_semibold();
+  }
+  if (item.status) {
+    line.py(4).text_size(12);
+  }
+  if (item.file?.patch) {
+    line.border_1().border_color(t.border);
+  }
   line.tooltip(item.subtitle ? `${title} · ${item.subtitle}` : title).child(
     h_flex()
       .gap(7)
@@ -279,6 +304,8 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       .when(!!tag, (el) => el.child(caption(tag!, color ?? t.accent).flex_none()))
       .when(!!item.action && !item.file && !item.heading, (el) => el.child(icon("chevron-right", t.dim))),
   );
-  if (item.subtitle) line.child(caption(item.subtitle, t.muted));
+  if (item.subtitle) {
+    line.child(caption(item.subtitle, t.muted));
+  }
   return line;
 }

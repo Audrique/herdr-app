@@ -121,15 +121,8 @@ import {
 } from "./fields.js";
 import { canonicalKey, keyLabel } from "./keynames.js";
 import { availableUtilities } from "./utilities.js";
-import {
-  capabilities,
-  hasSelection,
-  type ListKind,
-  visualBlocks,
-  listStep,
-  spaceDialog,
-  STANDALONE,
-} from "./capabilities.js";
+import { capabilities, hasSelection, visualBlocks, listStep, spaceDialog, STANDALONE } from "./capabilities.js";
+import type { ListKind } from "./capabilities.js";
 import {
   compose,
   readFile,
@@ -152,7 +145,8 @@ import {
 } from "./config.js";
 import { parseCommand, KEPT_INERT } from "./commands.js";
 import { resolve } from "./keymap.js";
-import { actionFor, type ClientKeys, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
+import { actionFor, defaults as defaultKeys, KEYBINDINGS, readBindings } from "./bindings.js";
+import type { ClientKeys } from "./bindings.js";
 import { guide, guideKeys, navigationKeys, spaceHeader, utilityShortcuts, welcomeKeys } from "./guide.js";
 import { blockProps, settings as blockSettings, leftOut } from "./block.js";
 import { inert, announce, runningCopy, COPIES } from "./inert.js";
@@ -200,7 +194,9 @@ const folderOf = (world: World) => world.folder ?? FOLDER;
 // The model with block selected as the field (or the field inside it), if one shows.
 function select(model: Model, world: World, block: string) {
   const f = fieldAt(world.layout, block, model.recent, world.shared);
-  if (!f) return null;
+  if (!f) {
+    return null;
+  }
   return {
     ...model,
     field: f.block,
@@ -250,7 +246,7 @@ function type(model: Model, world: World): Step {
 export const HOLD_MS = 600;
 
 // The effects, then the anchor holds the keyboard for HOLD_MS (modeTick takes it back).
-const held = (model: Model, world: World, effects: Effect[]): Step =>
+const held = (model: Model, world: World, effects: Array<Effect>): Step =>
   world.sticky
     ? { model, effects, handled: true }
     : {
@@ -275,23 +271,30 @@ function selectedPane(world: World) {
   const focus = world.focused;
   const id = focus?.pane;
   const nav = world.paneNavigation;
-  if (!id || (nav && (nav.pane !== id || (nav.visible && !nav.visible.includes(id))))) return;
+  if (!id || (nav && (nav.pane !== id || (nav.visible && !nav.visible.includes(id))))) {
+    return;
+  }
   return world.panes?.find((p) => p.pane === id && p.tab === focus.tab);
 }
 
 const entryPane = (world: World) => world.paneNavigation?.pane ?? selectedPane(world)?.pane;
 
 function requestInput(model: Model, world: World, field: Field | null): Step {
-  if (!world.sticky) return { ...type(model, world), handled: true };
+  if (!world.sticky) {
+    return { ...type(model, world), handled: true };
+  }
   const target = targetKind(field);
   const input = capabilities(target).input;
   const ready = sequenceEnd(model, ENDED_BY.left);
-  if (input === "owner" && field) return toField(ready, world, field, "type");
+  if (input === "owner" && field) {
+    return toField(ready, world, field, "type");
+  }
   // Preserve the main lists' shortcut back to the current terminal. A
   // noneditable inspector is not a request to type behind that inspector.
   const pane = selectedPane(world);
-  if ((target && input !== "terminal") || !pane || (!pane.terminal && !world.focused?.shown))
+  if ((target && input !== "terminal") || !pane || (!pane.terminal && !world.focused?.shown)) {
     return held(ready, world, []);
+  }
   return { ...type({ ...ready, pane: pane.pane }, world), handled: true };
 }
 
@@ -302,7 +305,9 @@ function resizeTarget(model: Model, world: World) {
     const pane = selectedPane(world);
     return pane && !pane.zoomed ? ({ kind, id: pane.pane, tab: pane.tab } as const) : null;
   }
-  if (kind !== "sidebar" || !field || !within(world.layout, "sidebar", field.block)) return null;
+  if (kind !== "sidebar" || !field || !within(world.layout, "sidebar", field.block)) {
+    return null;
+  }
   const sidebar = world.layout?.children?.find((n) => n.id === "sidebar" && !n.hidden);
   const width = sidebar?.size?.px;
   return sidebar && width !== undefined && Number.isFinite(width)
@@ -311,16 +316,22 @@ function resizeTarget(model: Model, world: World) {
 }
 
 function resizeKey(model: Model & { config: Config }, world: World, key: string): Step {
-  if (model.config.own[key] === "type")
+  if (model.config.own[key] === "type") {
     return requestInput(model, world, fieldAt(world.layout, model.field, model.recent, world.shared));
+  }
   const done = { model, effects: [], handled: true };
   const direction = actionFor(model.config.bindings.resize, key);
-  if (!direction) return done;
+  if (!direction) {
+    return done;
+  }
   const target = resizeTarget(model, world);
   const resize = model.resize!;
-  if (target?.kind === "pane")
+  if (target?.kind === "pane") {
     return held(model, world, [{ run: "pane.resize", args: { pane: target.id, direction, px: resize.px } }]);
-  if (target?.kind !== "sidebar" || (direction !== "left" && direction !== "right")) return done;
+  }
+  if (target?.kind !== "sidebar" || (direction !== "left" && direction !== "right")) {
+    return done;
+  }
   const width = target.width + (direction === "left" ? -resize.px : resize.px);
   const px = Math.max(target.min ?? 0, Math.min(target.max ?? Infinity, width));
   return px === target.width ? done : held(model, world, [{ run: "layout.resize", args: { id: target.id, px } }]);
@@ -328,10 +339,12 @@ function resizeKey(model: Model & { config: Config }, world: World, key: string)
 
 // The mods with a block in the shown layout, in layout order (hidden blocks count).
 function modsShown(world: World) {
-  const out: string[] = [];
+  const out: Array<string> = [];
   eachNode(world.layout, (n) => {
     const m = n.content?.mod;
-    if (m && m !== folderOf(world) && !out.includes(m)) out.push(m);
+    if (m && m !== folderOf(world) && !out.includes(m)) {
+      out.push(m);
+    }
   });
   return out;
 }
@@ -339,7 +352,9 @@ function modsShown(world: World) {
 // The default text of a new mapping conflict's event.
 function conflictText(c: Conflict) {
   const seq = c.seq.map(keyLabel).join(" ");
-  if (c.own && c.mods.length === 1) return `${seq}: ${c.mods[0]} wants an own key, see settings`;
+  if (c.own && c.mods.length === 1) {
+    return `${seq}: ${c.mods[0]} wants an own key, see settings`;
+  }
   return `${seq}: ${c.mods.length} mods want it, see settings`;
 }
 const conflictId = (c: Conflict) => JSON.stringify([c.seq, c.mods]);
@@ -366,14 +381,20 @@ function stickyDefaults(
             : binding,
       ]),
     );
-  if (!isGroup(defaults)) return defaults;
+  if (!isGroup(defaults)) {
+    return defaults;
+  }
   // Main has a small navigation vocabulary. Don't inherit unrelated launcher,
   // layout or help shortcuts from the opt-in profile. Layout and user mappings
   // still compose above these defaults, including overrides for punctuation.
   const shipped = map(defaults.map);
   const bindings: Record<string, unknown> = {};
   const bind = (action: keyof ClientKeys["normal"], value: unknown) => {
-    if (value) for (const key of keys.normal[action]) bindings[key] = value;
+    if (value) {
+      for (const key of keys.normal[action]) {
+        bindings[key] = value;
+      }
+    }
   };
   bind("picker", ["Go to tab or space", "mod.open:picker"]);
   bind("focus-tabs", ["Focus Tabs", "whistle.focus:tabs"]);
@@ -387,7 +408,9 @@ function stickyDefaults(
   if (axis) {
     const first = ["First item", "whistle.first"];
     const last = ["Last item", "whistle.last"];
-    for (const key of keys.normal.first) bindings[key] = { name: "Go to", map: { [key]: first } };
+    for (const key of keys.normal.first) {
+      bindings[key] = { name: "Go to", map: { [key]: first } };
+    }
     bind("last", last);
     if (axis === "horizontal") {
       bind("row-start", first);
@@ -400,21 +423,31 @@ function stickyDefaults(
   // Existing menus keep their commands, labels and arguments. Only the
   // strokes move. The managed layout promotes t and w to the T and P menus.
   const groups = { spaces: shipped.S, tabs: shipped.t, panes: shipped.w, agents: shipped.A };
-  for (const section of Object.keys(groups) as (keyof typeof groups)[]) {
+  for (const section of Object.keys(groups) as Array<keyof typeof groups>) {
     const group = groups[section];
-    if (!isGroup(group)) continue;
+    if (!isGroup(group)) {
+      continue;
+    }
     const items: Record<string, unknown> = {};
-    const originals: Record<string, string[]> = defaultKeys[section];
+    const originals: Record<string, Array<string>> = defaultKeys[section];
     for (const [action, aliases] of Object.entries(keys[section])) {
       const item = group.map[originals[action][0]];
-      if (item) for (const key of aliases) items[key] = item;
+      if (item) {
+        for (const key of aliases) {
+          items[key] = item;
+        }
+      }
     }
-    if (Object.keys(items).length) bind(`menu-${section}`, { ...group, map: items });
+    if (Object.keys(items).length) {
+      bind(`menu-${section}`, { ...group, map: items });
+    }
   }
   const available = tools.flatMap(({ id, title }) =>
     keys.utilities[id].map((key) => [key, [title, `sheet-tabs.utility-${id}`]]),
   );
-  if (available.length) bind("menu-utilities", { name: "Utilities", map: Object.fromEntries(available) });
+  if (available.length) {
+    bind("menu-utilities", { name: "Utilities", map: Object.fromEntries(available) });
+  }
   return { ...defaults, keys: keys === defaultKeys ? defaults.keys : keys.movement, map: bindings };
 }
 
@@ -438,10 +471,13 @@ function configured(model: Model, world: World) {
   const axis =
     model.visual?.kind === "pane" ? "horizontal" : motion === "horizontal" || motion === "vertical" ? motion : null;
   let body: LayoutNode | undefined;
-  if (world.sticky)
+  if (world.sticky) {
     eachNode(world.layout, (node) => {
-      if (node.id === "panel-body") body = node;
+      if (node.id === "panel-body") {
+        body = node;
+      }
     });
+  }
   const tools = world.sticky ? availableUtilities(world.platform, body) : [];
   const sig = JSON.stringify([
     tools.map(({ id }) => id),
@@ -460,7 +496,9 @@ function configured(model: Model, world: World) {
     world.keysText ?? null,
     world.sticky,
   ]);
-  if (model.config?.sig === sig) return model;
+  if (model.config?.sig === sig) {
+    return model;
+  }
   const files = model.files ?? {};
   const defaults = readFile(files.defaults, texts.defaults),
     user = readFile(files.user, texts.user);
@@ -472,21 +510,24 @@ function configured(model: Model, world: World) {
     model.config?.bindings.movement.type,
   );
   const fileProblems = [];
-  if (world.sticky && bindings.broken)
+  if (world.sticky && bindings.broken) {
     fileProblems.push({ source: texts.bindingsSource ?? KEYBINDINGS, detail: bindings.broken });
+  }
   const why = (read: ReturnType<typeof readFile>) => (read.missing ? "is missing" : read.broken);
-  if ((defaults.missing || defaults.broken) && defaults.good)
+  if ((defaults.missing || defaults.broken) && defaults.good) {
     fileProblems.push({ source: DEFAULTS, detail: `${why(defaults)}; whistle runs on its last good version` });
-  else if (defaults.missing || defaults.broken)
+  } else if (defaults.missing || defaults.broken) {
     fileProblems.push({
       source: DEFAULTS,
       detail: `${why(defaults)}: a broken install; whistle runs on its built-in safety keys`,
     });
-  if (user.broken)
+  }
+  if (user.broken) {
     fileProblems.push({
       source: USER,
       detail: `${user.broken}; ${user.good ? "whistle runs on its last good version" : "whistle leaves it out until it parses"}`,
     });
+  }
   const userGood = user.missing ? null : user.good;
   const chosen = blockSettings(props, userGood?.json);
   const shipped = defaults.good?.json ?? SAFETY;
@@ -554,21 +595,29 @@ const takesKeyboard = (name: string) => /^(mod\.open|app\.)/.test(name) || /rena
 // A mapping's own command raises command-ran (announce false: a keynav move, which whistle sends
 // for itself).
 function runMapping(model: Model, world: World, e: Run, announce = true): Step {
-  if (e.run.startsWith("whistle.")) return whistleMapping(model, world, e.run.slice(8), e.args?.block);
-  if (announce) model = raised(model, { kind: "command-ran", command: e.run, text: `ran ${e.run}` });
-  const effects: Effect[] = [];
+  if (e.run.startsWith("whistle.")) {
+    return whistleMapping(model, world, e.run.slice(8), e.args?.block);
+  }
+  if (announce) {
+    model = raised(model, { kind: "command-ran", command: e.run, text: `ran ${e.run}` });
+  }
+  const effects: Array<Effect> = [];
   const pane = onTerminal(model, world) && model.pane;
   if (
     /^(pane|terminal)\./.test(e.run) &&
     pane &&
     (!e.args?.pane || e.args.pane === pane) &&
     !(world.sticky && world.focused?.shown && (e.args?.pane || e.run === "terminal.scroll"))
-  )
+  ) {
     effects.push({ run: "pane.focus", args: { pane } });
+  }
   effects.push({ run: e.run, args: e.args });
-  if (e.after === "type")
+  if (e.after === "type") {
     return { model: { ...model, mode: "type", holdUntil: world.now + HOLD_MS }, effects, handled: true };
-  if (takesKeyboard(e.run)) return { model, effects, handled: true };
+  }
+  if (takesKeyboard(e.run)) {
+    return { model, effects, handled: true };
+  }
   return held(model, world, effects);
 }
 
@@ -599,7 +648,9 @@ function cantSelect(world: World, block: string) {
 
 // Why a verb can't run on block now, as the event to raise, or null when it can.
 function cantRun(model: Model, world: World, v: string, block: string) {
-  if (v === "field") return select(model, world, block) ? null : cantSelect(world, block);
+  if (v === "field") {
+    return select(model, world, block) ? null : cantSelect(world, block);
+  }
   return has(world.layout, block)
     ? null
     : { kind: "verb-failed", block, reason: "missing", text: `No ${block} in this layout` };
@@ -608,7 +659,9 @@ function cantRun(model: Model, world: World, v: string, block: string) {
 // whistle.toggle on a block the layout has: hidden if it shows (a field selected in it moves to
 // the terminal outside), else shown, without selecting it.
 function toggled(model: Model, world: World, block: string): Step {
-  if (!showing(world.layout, block)) return { model, effects: revealing(world, block) };
+  if (!showing(world.layout, block)) {
+    return { model, effects: revealing(world, block) };
+  }
   const target = hideTarget(world.layout, block)!;
   let m = model;
   if (model.field && within(world.layout, target, model.field)) {
@@ -620,7 +673,9 @@ function toggled(model: Model, world: World, block: string): Step {
 
 // A whistle.<verb> from a mapping (docs/contracts/commands.md), in WHISTLE.
 function whistleMapping(model: Model, world: World, v: string, target?: string): Step {
-  if (!BLOCK_VERBS.includes(v)) return { ...command(model, world, v), handled: true };
+  if (!BLOCK_VERBS.includes(v)) {
+    return { ...command(model, world, v), handled: true };
+  }
   // The mapping parser requires a target for each block verb.
   const block = target!;
   if (v === "field") {
@@ -628,13 +683,17 @@ function whistleMapping(model: Model, world: World, v: string, target?: string):
     return m ? { model: m, effects: [], handled: true } : raising(model, cantSelect(world, block));
   }
   const why = cantRun(model, world, v, block);
-  if (why) return raising(model, why);
+  if (why) {
+    return raising(model, why);
+  }
   if (v === "toggle") {
     const t = toggled(model, world, block);
     return held(t.model, world, t.effects);
   }
   const m = select(model, world, block);
-  if (m && world.sticky && block === "spaces" && !world.focused?.space) return enterList(m, world, block);
+  if (m && world.sticky && block === "spaces" && !world.focused?.space) {
+    return enterList(m, world, block);
+  }
   return held(m ?? { ...model, waitFor: { block, until: world.now + WAIT_MS } }, world, revealing(world, block));
 }
 
@@ -645,10 +704,16 @@ function whistleMapping(model: Model, world: World, v: string, target?: string):
 function jump(model: Model, world: World, c: string): Step {
   const { verb, block } = verbAndBlock(c) as { verb: string; block: string };
   const v = runsAs(verb);
-  if (model.mode === "whistle") return whistleMapping(sequenceEnd(model, ENDED_BY.left), world, v, block);
+  if (model.mode === "whistle") {
+    return whistleMapping(sequenceEnd(model, ENDED_BY.left), world, v, block);
+  }
   const why = cantRun(model, world, v, block);
-  if (why) return { model: raised(model, why), effects: [] };
-  if (verb === KEEP_MODE) return toggled(model, world, block);
+  if (why) {
+    return { model: raised(model, why), effects: [] };
+  }
+  if (verb === KEEP_MODE) {
+    return toggled(model, world, block);
+  }
   const out = whistleMapping({ ...onTerminalPane(model, world), mode: "whistle" }, world, v, block);
   return held(
     out.model,
@@ -661,8 +726,9 @@ function jump(model: Model, world: World, c: string): Step {
 // missing or broken. Keep its exact bytes as the write precondition.
 function userWrite(model: Model, world: World, change: (draft: UserConfig) => string | void): Step {
   const expected = world.configFiles?.user;
-  if (expected === undefined)
+  if (expected === undefined) {
     return { model: raised(model, { kind: "settings-unread", text: "whistle.json isn't read yet" }), effects: [] };
+  }
   const { good, broken } = readFile(null, expected);
   const draft = good?.json ?? {};
   const detail = broken || change(draft);
@@ -690,11 +756,18 @@ const unknown = (model: Model, world: World, c: string) =>
 
 // whistle.keep-mapping:{ mod, keys } as a write of whistle.json (docs/contracts/commands.md):
 // the mod's mapping at those keys, as the mod wrote it. A mod that maps nothing there fails.
-function keepMod(model: Model, world: World, c: string, { mod, keys: written }: { mod: string; keys: string[] }): Step {
+function keepMod(
+  model: Model,
+  world: World,
+  c: string,
+  { mod, keys: written }: { mod: string; keys: Array<string> },
+): Step {
   const keys = written.map((k) => canonicalKey(k, world.platform ?? null));
-  const value = keys.every(Boolean) ? offered(world, mod, keys as string[]) : undefined;
-  if (value === undefined) return failed(model, world, c, `${mod} maps nothing at ${written.join(" ")}`);
-  return userWrite(model, world, (draft) => keepMapping(draft, keys as string[], value));
+  const value = keys.every(Boolean) ? offered(world, mod, keys as Array<string>) : undefined;
+  if (value === undefined) {
+    return failed(model, world, c, `${mod} maps nothing at ${written.join(" ")}`);
+  }
+  return userWrite(model, world, (draft) => keepMapping(draft, keys as Array<string>, value));
 }
 
 // The model with its key sequence ended and sequence-ended raised, by one of ENDED_BY; unchanged
@@ -706,7 +779,9 @@ const sequenceEnd = (model: Model, by: string) =>
 
 // In WHISTLE, back to TYPE before out (whistle switches off).
 function leaving(model: Model, world: World, out: (model: Model) => Step): Step {
-  if (model.mode !== "whistle") return out(model);
+  if (model.mode !== "whistle") {
+    return out(model);
+  }
   const t = type(model, world);
   const o = out(t.model);
   return { model: o.model, effects: [...t.effects, ...o.effects] };
@@ -721,7 +796,9 @@ const subscribersOf = (world: World) => world.subscribers ?? {};
 
 // The subscriptions changed to next: the write of them, if they changed.
 function subscribed(model: Model, world: World, next: Subscriptions): Step {
-  if (JSON.stringify(next) === JSON.stringify(subscribersOf(world))) return { model, effects: [] };
+  if (JSON.stringify(next) === JSON.stringify(subscribersOf(world))) {
+    return { model, effects: [] };
+  }
   return { model, effects: [{ setShared: SUBSCRIBERS, value: next }] };
 }
 
@@ -747,7 +824,9 @@ function command(model: Model, world: World, c: string): Step {
     model.resize || model.visual
       ? { model: { ...sequenceEnd(model, ENDED_BY.left), resize: null, visual: undefined }, effects: [] }
       : none;
-  if (model.utilityInput && p && ["mode", "switch-mode", "resize", "first", "last"].includes(p.name)) return none;
+  if (model.utilityInput && p && ["mode", "switch-mode", "resize", "first", "last"].includes(p.name)) {
+    return none;
+  }
   switch (p?.name) {
     case "on":
       return setEnabled(model, world, true);
@@ -765,7 +844,9 @@ function command(model: Model, world: World, c: string): Step {
       );
     case "resize": {
       const target = world.sticky && inWhistle && resizeTarget(model, world);
-      if (!target || model.visual) return none;
+      if (!target || model.visual) {
+        return none;
+      }
       const { kind, id, tab } = target;
       return { model: { ...sequenceEnd(model, ENDED_BY.left), resize: { kind, id, tab, px: p.arg } }, effects: [] };
     }
@@ -781,7 +862,9 @@ function command(model: Model, world: World, c: string): Step {
     case "utility-input": {
       // A focused editor takes native input, while the terminal guard keeps
       // its prior mode. Don't run type(): that would focus the PTY.
-      if (!world.sticky || !fieldAt(world.layout, p.arg, model.recent, world.shared)?.utility) return none;
+      if (!world.sticky || !fieldAt(world.layout, p.arg, model.recent, world.shared)?.utility) {
+        return none;
+      }
       const target = select(sequenceEnd(model, ENDED_BY.left), world, p.arg)!;
       return { model: { ...target, resize: null, utilityInput: p.arg }, effects: [] };
     }
@@ -808,9 +891,13 @@ function command(model: Model, world: World, c: string): Step {
 // A move on a stock field: Herdr's command for that way, if it has one, then the anchor holds the
 // keyboard (the command shows another space, tab or agent).
 function stockMove(model: Model, world: World, field: Field & { kind: "stock" }, dir: string): Step {
-  if (dir === "right" && STOCK_FIELDS[field.stock].pick === "terminal") return toTerminal(model, world);
+  if (dir === "right" && STOCK_FIELDS[field.stock].pick === "terminal") {
+    return toTerminal(model, world);
+  }
   const command = STOCK_FIELDS[field.stock][dir];
-  if (!command) return { model, effects: [], handled: true };
+  if (!command) {
+    return { model, effects: [], handled: true };
+  }
   return held(model, world, [{ run: command, args: {} }]);
 }
 
@@ -829,7 +916,9 @@ const headerKey = (group: SpaceGroup) => group.path ?? STANDALONE;
 function visibleSpaces(world: World) {
   const open = new Set(world.spaces?.filter((space) => space.tabs.length).map((space) => space.id));
   const rows = Array.isArray(world.spaceRows) ? world.spaceRows.filter((id) => open.has(id)) : [];
-  if (!world.spaceGroups?.length) return rows;
+  if (!world.spaceGroups?.length) {
+    return rows;
+  }
   const visible = new Set(rows);
   // A motion can arrive after Tab but before the sidebar redraws.
   const folded = new Set(world.foldedProjects);
@@ -839,14 +928,18 @@ function visibleSpaces(world: World) {
     grouped.push(key);
     if (!g.path) {
       // Preserve the sidebar's machine order and don't resurrect machine-folded rows.
-      if (folded.has(key)) return grouped;
+      if (folded.has(key)) {
+        return grouped;
+      }
       if (g.folded && !world.spaces?.some((space) => space.machine)) {
         return [...grouped, ...g.sessions.filter((id) => open.has(id))];
       }
       break;
     }
     const sessions = g.sessions.filter((id) => visible.delete(id) || (g.folded && open.has(id)));
-    if (!folded.has(key)) grouped.push(...sessions);
+    if (!folded.has(key)) {
+      grouped.push(...sessions);
+    }
   }
   return [...grouped, ...visible];
 }
@@ -867,7 +960,9 @@ function rangeRows(world: World, kind: ListKind, project?: string) {
       return openTabs(world);
     case "pane": {
       // Ticks don't have paneNavigation. panes() follows the same split order.
-      if (world.paneNavigation?.visible) return world.paneNavigation.visible;
+      if (world.paneNavigation?.visible) {
+        return world.paneNavigation.visible;
+      }
       const panes = world.panes.filter((p) => p.tab === world.focused?.tab);
       const zoomed = panes.find((p) => p.zoomed);
       return zoomed ? [zoomed.pane] : panes.map((p) => p.pane);
@@ -878,8 +973,9 @@ function rangeRows(world: World, kind: ListKind, project?: string) {
 }
 
 function headerFor(model: Model, field: Field | null, world: World) {
-  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize)
+  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize) {
     return;
+  }
   return spaceHeader(model.config, world, visibleSessions(world, world.project).length);
 }
 
@@ -902,13 +998,15 @@ function openTabs(world: World) {
 
 // Navigation and actions share the same visible rows. An empty field can still
 // offer creation, but never falls back to closing whatever has keyboard focus.
-function listTarget(world: World, block: string): Target & { items: string[]; index: number } {
+function listTarget(world: World, block: string): Target & { items: Array<string>; index: number } {
   const tabs = block === "tabs";
   const items = tabs ? openTabs(world) : visibleSpaces(world);
   const selected = tabs ? world.focused?.tab : (world.project ?? world.focused?.space);
   const index = items.indexOf(selected!);
   const id = items[index];
-  if (tabs) return { kind: "tab", id, items, index };
+  if (tabs) {
+    return { kind: "tab", id, items, index };
+  }
   const group = id ? world.spaceGroups?.find((g) => headerKey(g) === id) : undefined;
   const firstSession = group?.sessions.find((s) => world.spaces?.some((space) => space.id === s && space.tabs.length));
   return { kind: group ? "project" : "session", id, items, index, firstSession };
@@ -916,14 +1014,22 @@ function listTarget(world: World, block: string): Target & { items: string[]; in
 
 function managedTarget(field: Field | null, world: World): Target | null {
   const target = targetKind(field);
-  if (!target || !field) return null;
-  if (field.kind === STOCK) return listTarget(world, field.block);
-  if (target.kind === "agents") return { ...target, id: world.selectedAgent, row: world.selectedAgentRow };
+  if (!target || !field) {
+    return null;
+  }
+  if (field.kind === STOCK) {
+    return listTarget(world, field.block);
+  }
+  if (target.kind === "agents") {
+    return { ...target, id: world.selectedAgent, row: world.selectedAgentRow };
+  }
   if (target.kind === "utilities") {
     const open = fieldAt(world.layout, "panel", [], world.shared)?.child;
     return { ...target, id: world.selectedUtility, open, space: world.focused?.space };
   }
-  if (target.kind === "pane") return { ...target, id: selectedPane(world)?.pane };
+  if (target.kind === "pane") {
+    return { ...target, id: selectedPane(world)?.pane };
+  }
   return target;
 }
 
@@ -931,19 +1037,31 @@ function managedTarget(field: Field | null, world: World): Target | null {
 // in the same field, but never substitute the selection for a vanished row.
 function actionTarget(field: Field | null, world: World): Target | null {
   const cursor = managedTarget(field, world);
-  if (!cursor) return null;
+  if (!cursor) {
+    return null;
+  }
   if (cursor.kind === "pane") {
     const hover = world.paneNavigation?.hover;
-    if (hover && !world.paneNavigation!.visible?.includes(hover)) return { kind: "stale" };
+    if (hover && !world.paneNavigation!.visible?.includes(hover)) {
+      return { kind: "stale" };
+    }
     return { kind: "pane", id: hover ?? cursor.id };
   }
-  if (cursor.kind === "utility" || cursor.kind === "frame") return { ...cursor, space: world.focused?.space };
-  if (!cursor.items) return cursor;
+  if (cursor.kind === "utility" || cursor.kind === "frame") {
+    return { ...cursor, space: world.focused?.space };
+  }
+  if (!cursor.items) {
+    return cursor;
+  }
   const tab = cursor.kind === "tab";
   const hover = tab ? world.tabHover : world.spaceHover;
   const id = hover ?? cursor.id;
-  if (hover && !cursor.items.includes(id!)) return { kind: "stale" };
-  if (tab) return { kind: "tab", id, space: world.focused?.space };
+  if (hover && !cursor.items.includes(id!)) {
+    return { kind: "stale" };
+  }
+  if (tab) {
+    return { kind: "tab", id, space: world.focused?.space };
+  }
   const group = world.spaceGroups?.find((g) => headerKey(g) === id || g.sessions.includes(id!));
   const kind = group && headerKey(group) === id ? "project" : "session";
   // Remote sessions keep their own machine's native New session behavior.
@@ -957,12 +1075,16 @@ function perform(
   field: Field | null,
   action: Recipe | null | undefined | false | "",
 ): Step {
-  if (!action) return held(model, world, []);
+  if (!action) {
+    return held(model, world, []);
+  }
   if (action.range) {
     const { kind, id, project } = action.range;
     const rows = rangeRows(world, kind, project);
     const anchor = project ? 0 : rows.indexOf(id);
-    if (anchor < 0 || !rows.length) return held(model, world, []);
+    if (anchor < 0 || !rows.length) {
+      return held(model, world, []);
+    }
     const visual = {
       kind,
       anchor,
@@ -974,31 +1096,49 @@ function perform(
     };
     return held({ ...model, visual }, world, []);
   }
-  if (action.keynav) return toField(model, world, field!, action.keynav);
-  if (action.terminal) return toTerminal(model, world);
-  if (action.focus === "main") return enterPane(model, world);
-  if (action.focus) return held(select(model, world, action.focus) ?? model, world, []);
+  if (action.keynav) {
+    return toField(model, world, field!, action.keynav);
+  }
+  if (action.terminal) {
+    return toTerminal(model, world);
+  }
+  if (action.focus === "main") {
+    return enterPane(model, world);
+  }
+  if (action.focus) {
+    return held(select(model, world, action.focus) ?? model, world, []);
+  }
   if (action.session) {
     const picked = selectListItem(model, world, "spaces", action.session);
     return { ...picked, model: onTerminalPane(picked.model, world) };
   }
-  if (action.overlay) return held(model, world, [action as { overlay: OverlaySpec }]);
+  if (action.overlay) {
+    return held(model, world, [action as { overlay: OverlaySpec }]);
+  }
   return runMapping(model, world, action as Run);
 }
 
 function selectListItem(model: Model, world: World, block: string, id: string | undefined): Step {
   const target = id && select(model, world, block);
-  if (!target) return held(model, world, []);
-  if (block === "tabs") return held(target, world, [{ run: "tab.select", args: { id } }]);
+  if (!target) {
+    return held(model, world, []);
+  }
+  if (block === "tabs") {
+    return held(target, world, [{ run: "tab.select", args: { id } }]);
+  }
   const header = world.spaceGroups?.some((g) => headerKey(g) === id);
-  const effects: Effect[] = [{ setShared: "nix-whistle.project", value: header ? id : null }];
-  if (!header) effects.push({ run: "space.select", args: { id } });
+  const effects: Array<Effect> = [{ setShared: "nix-whistle.project", value: header ? id : null }];
+  if (!header) {
+    effects.push({ run: "space.select", args: { id } });
+  }
   return held(target, world, effects);
 }
 
 function enterList(model: Model, world: World, block: string): Step {
   const { id, items } = listTarget(world, block);
-  if (!id) return selectListItem(model, world, block, items[0]);
+  if (!id) {
+    return selectListItem(model, world, block, items[0]);
+  }
   return held(select(model, world, block) ?? model, world, []);
 }
 
@@ -1009,27 +1149,46 @@ function enterPane(model: Model, world: World, pane: string | null | undefined =
 }
 
 function targetKind(field: Field | null): Target | null {
-  if (field?.kind === TERMINAL && field.block === "main") return { kind: "pane" };
-  if (field?.kind === PANEL) return { kind: "frame", id: field.child };
+  if (field?.kind === TERMINAL && field.block === "main") {
+    return { kind: "pane" };
+  }
+  if (field?.kind === PANEL) {
+    return { kind: "frame", id: field.child };
+  }
   if (field?.kind === STOCK && field.block === field.stock) {
-    if (field.block === "tabs") return { kind: "tab" };
-    if (field.block === "spaces") return { kind: "session" };
+    if (field.block === "tabs") {
+      return { kind: "tab" };
+    }
+    if (field.block === "spaces") {
+      return { kind: "session" };
+    }
   }
   if (field?.kind === KEYNAV) {
-    if (field.utility) return { kind: "utility", id: field.block };
-    if (field.block === "agents" && field.mod === "sheet-side") return { kind: "agents" };
-    if (field.block === "utilities" && field.mod === "sheet-tabs") return { kind: "utilities" };
+    if (field.utility) {
+      return { kind: "utility", id: field.block };
+    }
+    if (field.block === "agents" && field.mod === "sheet-side") {
+      return { kind: "agents" };
+    }
+    if (field.block === "utilities" && field.mod === "sheet-tabs") {
+      return { kind: "utilities" };
+    }
   }
   return null;
 }
 
 function jumpToEdge(model: Model, world: World, edge: string): Step {
-  if (model.visual) return extendSelection(model, world, edge === "first" ? 0 : model.visual.rows.length - 1);
+  if (model.visual) {
+    return extendSelection(model, world, edge === "first" ? 0 : model.visual.rows.length - 1);
+  }
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
   const target = managedTarget(field, world);
-  if (target?.items && field)
+  if (target?.items && field) {
     return selectListItem(model, world, field.block, target.items.at(edge === "first" ? 0 : -1));
-  if (field?.kind === KEYNAV && capabilities(target).move) return toField(model, world, field, edge);
+  }
+  if (field?.kind === KEYNAV && capabilities(target).move) {
+    return toField(model, world, field, edge);
+  }
   return held(model, world, []);
 }
 
@@ -1038,16 +1197,22 @@ function managedMove(model: Model, world: World, field: Field | null, dir: strin
   const panel = world.paneNavigation?.panel;
   if (cursor?.kind === "pane" && panel?.adjacent && dir === panel.direction) {
     const target = select(model, world, "panel");
-    if (target?.field === "panel") return held(target, world, []);
+    if (target?.field === "panel") {
+      return held(target, world, []);
+    }
   }
   if (field?.kind === PANEL) {
     const stacked = panel?.direction === "down";
     if (dir === "up" && !stacked) {
       const strip = fieldAt(world.layout, "utilities", model.recent, world.shared);
-      if (strip) return toField(select(model, world, strip.block)!, world, strip, "current");
+      if (strip) {
+        return toField(select(model, world, strip.block)!, world, strip, "current");
+      }
     }
     if (dir === "left" || (stacked && dir === "up")) {
-      if ((stacked && dir === "left") || !entryPane(world)) return enterList(model, world, "spaces");
+      if ((stacked && dir === "left") || !entryPane(world)) {
+        return enterList(model, world, "spaces");
+      }
       return enterPane(model, world);
     }
     return held(model, world, []);
@@ -1056,7 +1221,9 @@ function managedMove(model: Model, world: World, field: Field | null, dir: strin
     cursor?.kind === "pane" &&
     world.paneNavigation?.edges?.[dir as keyof NonNullable<World["paneNavigation"]>["edges"]]
   ) {
-    if (dir !== "left") return enterList(model, world, "tabs");
+    if (dir !== "left") {
+      return enterList(model, world, "tabs");
+    }
     // Crossing from a pane follows its session, not a header left behind by
     // browsing. A folded session is represented by its own Space header.
     const active = world.focused?.space;
@@ -1072,14 +1239,19 @@ function managedMove(model: Model, world: World, field: Field | null, dir: strin
   }
   if (cursor?.items) {
     const tabs = cursor.kind === "tab";
-    if (dir === (tabs ? "down" : "right")) return enterPane(model, world);
+    if (dir === (tabs ? "down" : "right")) {
+      return enterPane(model, world);
+    }
     const next = listStep(cursor, dir);
-    if (!next) return null;
+    if (!next) {
+      return null;
+    }
     if (next.exit && (tabs || world.agentRows)) {
       const block = tabs ? "utilities" : "agents";
       const target = fieldAt(world.layout, block, model.recent, world.shared);
-      if (targetKind(target)?.kind === block)
+      if (targetKind(target)?.kind === block) {
         return toField(select(model, world, block)!, world, target!, `enter-from-${field!.block}`);
+      }
     }
     return selectListItem(model, world, field!.block, next.id);
   }
@@ -1089,7 +1261,9 @@ function managedMove(model: Model, world: World, field: Field | null, dir: strin
       ? held(target, world, [])
       : enterPane(model, world, world.paneNavigation?.topRight);
   }
-  if (cursor?.kind === "agents" && dir === "right") return enterPane(model, world);
+  if (cursor?.kind === "agents" && dir === "right") {
+    return enterPane(model, world);
+  }
   return null;
 }
 
@@ -1098,23 +1272,30 @@ function ownKey(model: Model, world: World, action: string): Step {
   const own = ACTIONS[action];
   const done = { model, effects: [], handled: true };
   const field = fieldAt(world.layout, model.field, model.recent, world.shared);
-  if (own.kind === "type") return requestInput(model, world, field);
+  if (own.kind === "type") {
+    return requestInput(model, world, field);
+  }
   if (own.kind === "field") {
     const next = neighbour(world.layout, model.field!, own.dir, model.recent, world.shared, model.config?.nav);
     if (world.sticky && !model.config?.nav?.[model.field!]?.[own.dir]) {
       const panel = world.paneNavigation?.panel;
       if (field?.kind === TERMINAL && panel?.direction === own.dir) {
         const frame = select(model, world, "panel");
-        if (frame?.field === "panel") return held(frame, world, []);
+        if (frame?.field === "panel") {
+          return held(frame, world, []);
+        }
       }
       if (field?.kind === PANEL || field?.utility) {
         const frame = fieldAt(world.layout, "panel", model.recent, world.shared);
-        if (frame?.kind === PANEL) return managedMove(model, world, frame, own.dir)!;
+        if (frame?.kind === PANEL) {
+          return managedMove(model, world, frame, own.dir)!;
+        }
       }
-      if (next?.utility)
+      if (next?.utility) {
         return panel?.direction === "down" && own.dir === "right"
           ? done
           : held(select(model, world, "panel") ?? model, world, []);
+      }
     }
     return { ...done, model: (next && select(model, world, next.block)) || model };
   }
@@ -1127,32 +1308,50 @@ function ownKey(model: Model, world: World, action: string): Step {
   }
   if (world.sticky && own.kind === "move") {
     const motion = managedMove(model, world, field, own.dir);
-    if (motion) return motion;
+    if (motion) {
+      return motion;
+    }
   }
-  if (field?.kind === KEYNAV && (own.kind === "pick" || own.kind === "move"))
+  if (field?.kind === KEYNAV && (own.kind === "pick" || own.kind === "move")) {
     return toField(model, world, field, own.dir ?? "pick");
+  }
   if (own.kind === "pick") {
-    if (!field || field.kind === TERMINAL) return world.sticky ? done : { ...type(model, world), handled: true };
+    if (!field || field.kind === TERMINAL) {
+      return world.sticky ? done : { ...type(model, world), handled: true };
+    }
     return field.kind === STOCK && STOCK_FIELDS[field.stock].pick === "terminal" ? toTerminal(model, world) : done;
   }
-  if (own.kind !== "move") return done; // cancel: nothing pending
+  if (own.kind !== "move") {
+    return done;
+  } // cancel: nothing pending
   // A move acts inside the field; with none selected, the terminal stands in.
   const t = field ? null : terminal(world.layout, model.recent);
-  if (field?.kind === TERMINAL) return paneMove(model, world, own.dir);
-  if (field?.kind === STOCK) return stockMove(model, world, field, own.dir);
-  if (t) return paneMove(select(model, world, t.block)!, world, own.dir);
+  if (field?.kind === TERMINAL) {
+    return paneMove(model, world, own.dir);
+  }
+  if (field?.kind === STOCK) {
+    return stockMove(model, world, field, own.dir);
+  }
+  if (t) {
+    return paneMove(select(model, world, t.block)!, world, own.dir);
+  }
   return { model, effects: [], handled: false };
 }
 
 // The model with its keynav problems (model.fieldProblems) brought in line with the fields
 // that show: the declared keys whistle ignores. Unchanged when they are the same.
 function fieldsChecked(model: Model, world: World) {
-  if (!world.shared && !model.fieldProblems?.length) return model; // no keynav state: nothing to check
+  if (!world.shared && !model.fieldProblems?.length) {
+    return model;
+  } // no keynav state: nothing to check
   const out = [];
   for (const f of fields(world.layout, world.shared)) {
-    if (f.kind !== KEYNAV) continue;
-    for (const detail of declaredKeys(f, model.config?.own, world.platform).problems)
+    if (f.kind !== KEYNAV) {
+      continue;
+    }
+    for (const detail of declaredKeys(f, model.config?.own, world.platform).problems) {
       out.push({ source: "keynav", detail });
+    }
   }
   return JSON.stringify(out) === JSON.stringify(model.fieldProblems ?? []) ? model : { ...model, fieldProblems: out };
 }
@@ -1161,13 +1360,22 @@ function fieldsChecked(model: Model, world: World) {
 // never whatever happens to be focused on the second stroke.
 function menuTarget(prefix: string, field: Field | null, world: World): Target | null {
   const space = world.focused?.space;
-  if (prefix === "menu-utilities") return { kind: "utilities", space };
+  if (prefix === "menu-utilities") {
+    return { kind: "utilities", space };
+  }
   const target = actionTarget(field, world);
-  if (prefix === "menu-spaces" && field?.block !== "spaces")
+  if (prefix === "menu-spaces" && field?.block !== "spaces") {
     return { kind: "workspace", space, project: world.project };
-  if (prefix === "menu-panes" && field?.kind !== TERMINAL) return { kind: "pane", id: selectedPane(world)?.pane };
-  if (prefix === "menu-tabs" && field?.block !== "tabs") return { kind: "tab", id: world.focused?.tab, space };
-  if (prefix === "menu-agents") return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
+  }
+  if (prefix === "menu-panes" && field?.kind !== TERMINAL) {
+    return { kind: "pane", id: selectedPane(world)?.pane };
+  }
+  if (prefix === "menu-tabs" && field?.block !== "tabs") {
+    return { kind: "tab", id: world.focused?.tab, space };
+  }
+  if (prefix === "menu-agents") {
+    return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
+  }
   return target;
 }
 
@@ -1176,42 +1384,63 @@ function menuTarget(prefix: string, field: Field | null, world: World): Target |
 function menuAction(model: Model, world: World, target: Target, binding: Mapping): Step {
   const { run, args } = binding;
   const skip = held(model, world, []);
-  if (target.kind === "stale") return skip;
+  if (target.kind === "stale") {
+    return skip;
+  }
   if (run === "tab.new" || (run === "mod.open" && args?.name === "new-menu")) {
-    if (target.space !== world.focused?.space) return skip;
+    if (target.space !== world.focused?.space) {
+      return skip;
+    }
     return perform(model, world, null, capabilities(target).create);
   }
   if (target.kind === "utilities" && run.startsWith("sheet-tabs.utility-")) {
-    if (target.space !== world.focused?.space) return skip;
+    if (target.space !== world.focused?.space) {
+      return skip;
+    }
     return runMapping(model, world, { ...binding, run: `${run}:${encodeURIComponent(target.space ?? "")}` });
   }
-  if (target.kind === "workspace" && (target.space !== world.focused?.space || target.project !== world.project))
+  if (target.kind === "workspace" && (target.space !== world.focused?.space || target.project !== world.project)) {
     return skip;
+  }
   if (target.kind === "agents" && (run === "sheet-side.close-agent" || run === "sheet-side.rename-agent")) {
-    if (!target.id || target.id !== world.selectedAgent) return skip;
+    if (!target.id || target.id !== world.selectedAgent) {
+      return skip;
+    }
     return perform(model, world, null, capabilities(target)[run === "sheet-side.close-agent" ? "close" : "rename"]);
   }
   if (target.kind === "tab" && ["tab.close", "tab.rename"].includes(run)) {
-    if (!openTabs(world).includes(target.id!)) return skip;
-    if (run === "tab.close") return perform(model, world, null, capabilities(target).close);
+    if (!openTabs(world).includes(target.id!)) {
+      return skip;
+    }
+    if (run === "tab.close") {
+      return perform(model, world, null, capabilities(target).close);
+    }
     return runMapping(model, world, { ...binding, args: { ...args, id: target.id } });
   }
   if (target.kind === "pane" && ["pane.close", "pane.rename", "pane.split", "pane.zoom", "pane.swap"].includes(run)) {
     const visible = world.paneNavigation?.visible;
-    if (!target.id || (visible ? !visible.includes(target.id) : selectedPane(world)?.pane !== target.id)) return skip;
-    if (run === "pane.close") return perform(model, world, null, capabilities(target).close);
+    if (!target.id || (visible ? !visible.includes(target.id) : selectedPane(world)?.pane !== target.id)) {
+      return skip;
+    }
+    if (run === "pane.close") {
+      return perform(model, world, null, capabilities(target).close);
+    }
     return runMapping(model, world, { ...binding, args: { ...args, pane: target.id } });
   }
   if (target.kind === "project" || target.kind === "session") {
     if (run === "space.rename") {
-      if (target.kind !== "session" || !visibleSpaces(world).includes(target.id!)) return skip;
+      if (target.kind !== "session" || !visibleSpaces(world).includes(target.id!)) {
+        return skip;
+      }
       return runMapping(model, world, { ...binding, args: { id: target.id } });
     }
     // Without a command catalog the first argument is still in the string.
     const { verb, block } = verbAndBlock(run);
     const mod = args?.name ?? block;
     if (verb === "mod.open" && ["nix-space-edit", "nix-space-remove"].includes(mod!)) {
-      if (!target.id || !target.path || !visibleSpaces(world).includes(target.id)) return skip;
+      if (!target.id || !target.path || !visibleSpaces(world).includes(target.id)) {
+        return skip;
+      }
       const action = mod === "nix-space-edit" ? "Edit" : "Remove";
       return held(model, world, [spaceDialog(action, { initial: target.path })]);
     }
@@ -1221,7 +1450,9 @@ function menuAction(model: Model, world: World, target: Target, binding: Mapping
 
 function openGuide(model: Model, world: World, field: Field | null) {
   const keys = guideKeys(model, field, world);
-  if (!model.config || !keys.length) return;
+  if (!model.config || !keys.length) {
+    return;
+  }
   const groups = guide(
     { ...model, config: model.config },
     field,
@@ -1257,11 +1488,17 @@ function key(model: Model, world: World, name: string): Step {
   const action = actionFor(actions, name);
   if (action === "guide" && guideKeys(ready, field, world).includes(name)) {
     const show = openGuide(ready, world, field);
-    if (show) return show;
+    if (show) {
+      return show;
+    }
   }
-  if (ready.resize) return resizeKey(ready, world, name);
+  if (ready.resize) {
+    return resizeKey(ready, world, name);
+  }
   // Don't turn the first key after a utility disappears into a pane command.
-  if (world.sticky && ready.field && !field) return held(stillThere(ready, world), world, []);
+  if (world.sticky && ready.field && !field) {
+    return held(stillThere(ready, world), world, []);
+  }
   if (
     world.sticky &&
     !ready.visual &&
@@ -1277,15 +1514,23 @@ function key(model: Model, world: World, name: string): Step {
     const { motion, close } = visualBlocks[kind];
     const normal = { ...sequenceEnd(ready, ENDED_BY.left), visual: undefined };
     const available = !act && !ready.config.disabledActions.includes(name);
-    if (ready.config.own[name] === "cancel" || (available && action === "visual")) return held(normal, world, []);
+    if (ready.config.own[name] === "cancel" || (available && action === "visual")) {
+      return held(normal, world, []);
+    }
     if (available && action === "skip") {
       const skipped = new Set(ready.visual.skipped);
-      if (!skipped.delete(rows[cursor])) skipped.add(rows[cursor]);
+      if (!skipped.delete(rows[cursor])) {
+        skipped.add(rows[cursor]);
+      }
       return held({ ...ready, visual: { ...ready.visual, skipped: [...skipped] } }, world, []);
     }
-    if (act?.own && motion[act.own]) return extendSelection(ready, world, cursor + motion[act.own]);
+    if (act?.own && motion[act.own]) {
+      return extendSelection(ready, world, cursor + motion[act.own]);
+    }
     if (available && action === "close") {
-      if (!hasSelection(ready.visual)) return held(ready, world, []);
+      if (!hasSelection(ready.visual)) {
+        return held(ready, world, []);
+      }
       return held(normal, world, [close(ready.visual)]);
     }
     // Let the regular gg / G mappings reach jumpToEdge. Other Normal
@@ -1294,15 +1539,18 @@ function key(model: Model, world: World, name: string): Step {
       !(sequence && ready.config.bindings.normal.first.includes(sequence[0])) &&
       act?.run?.run !== "whistle.first" &&
       act?.run?.run !== "whistle.last"
-    )
+    ) {
       return held(sequenceEnd(ready, ENDED_BY.left), world, []);
+    }
   }
   // Configured bindings, keynav declarations and group sequences win.
   // An active utility can use a shipped default such as r (no divider
   // inside the panel). Keep personal mappings and explicit unbinds intact.
   if (world.sticky && field?.utility && !ready.sequence && (!act || act.run?.source === DEFAULTS)) {
     const shortcut = capabilities(targetKind(field)).review && actionFor(review, name);
-    if (shortcut && !ready.config.disabledActions.includes(name)) return toField(ready, world, field, shortcut);
+    if (shortcut && !ready.config.disabledActions.includes(name)) {
+      return toField(ready, world, field, shortcut);
+    }
   }
   if (
     !act &&
@@ -1311,12 +1559,16 @@ function key(model: Model, world: World, name: string): Step {
     !ready.config.disabledActions.includes(name)
   ) {
     const target = managedTarget(field, world);
-    if (target?.kind === "agents")
+    if (target?.kind === "agents") {
       return perform(ready, world, field, capabilities(target)[action === "fold" ? "toggleFold" : "expand"]);
+    }
     if (target?.kind === "project" && target.id) {
       const folded = new Set(world.foldedProjects);
-      if (action === "expand" || folded.has(target.id)) folded.delete(target.id);
-      else folded.add(target.id);
+      if (action === "expand" || folded.has(target.id)) {
+        folded.delete(target.id);
+      } else {
+        folded.add(target.id);
+      }
       return held(ready, world, [{ setShared: "nix-whistle.folded-projects", value: [...folded] }]);
     }
   }
@@ -1330,35 +1582,57 @@ function key(model: Model, world: World, name: string): Step {
     !ready.config.disabledActions.includes(name)
   ) {
     const target = action === "visual" ? managedTarget(field, world) : actionTarget(field, world);
-    if (target) return perform(ready, world, field, capabilities(target, world.prView)[action]);
+    if (target) {
+      return perform(ready, world, field, capabilities(target, world.prView)[action]);
+    }
   }
   let m: Model = act?.flash
     ? raised(ready, { kind: "key-unmapped", keys: [...(ready.sequence ?? []), name], text: act.flash })
     : ready;
-  if (ready.sequence?.length && !sequence?.length)
+  if (ready.sequence?.length && !sequence?.length) {
     m = sequenceEnd(m, act?.run ? ENDED_BY.ran : act?.flash ? ENDED_BY.unmapped : ENDED_BY.left);
-  else m = { ...m, sequence };
+  } else {
+    m = { ...m, sequence };
+  }
   if (!ready.sequence?.length && sequence?.length) {
     m = raised(m, sequenceStarted(sequence, groupAt(ready.config.map, sequence)?.name ?? null));
     const menu = actionFor(ready.config.bindings.normal, name);
-    if (world.sticky && menu?.startsWith("menu-")) m = { ...m, menuTarget: menuTarget(menu, field, world) };
+    if (world.sticky && menu?.startsWith("menu-")) {
+      m = { ...m, menuTarget: menuTarget(menu, field, world) };
+    }
   }
-  if (!act) return { model: m, effects: [], handled: false };
-  if (act.declared !== undefined) return toField(m, world, field!, `key-${act.declared}`);
-  if (act.run?.source === DEFAULTS && ready.menuTarget) return menuAction(m, world, ready.menuTarget, act.run);
+  if (!act) {
+    return { model: m, effects: [], handled: false };
+  }
+  if (act.declared !== undefined) {
+    return toField(m, world, field!, `key-${act.declared}`);
+  }
+  if (act.run?.source === DEFAULTS && ready.menuTarget) {
+    return menuAction(m, world, ready.menuTarget, act.run);
+  }
   if (world.sticky && act.run?.source === DEFAULTS && act.run.run === "terminal.scroll") {
-    if (field?.utility) return toField(m, world, field, Number(act.run.args?.pages) < 0 ? "page-up" : "page-down");
-    if (field?.kind !== TERMINAL) return held(m, world, []);
+    if (field?.utility) {
+      return toField(m, world, field, Number(act.run.args?.pages) < 0 ? "page-up" : "page-down");
+    }
+    if (field?.kind !== TERMINAL) {
+      return held(m, world, []);
+    }
   }
-  if (act.run) return runMapping(m, world, act.run);
-  if (act.own) return ownKey(m, world, act.own);
+  if (act.run) {
+    return runMapping(m, world, act.run);
+  }
+  if (act.own) {
+    return ownKey(m, world, act.own);
+  }
   return { model: m, effects: [], handled: true };
 }
 
 // The shell's timer: the anchor losing or taking the keyboard.
 function modeTick(model: Model, world: World): Step {
   const none = { model, effects: [] };
-  if (world.sticky) return none;
+  if (world.sticky) {
+    return none;
+  }
   // After a mapping that ends in TYPE: the keyboard to the pane Herdr focused, not WHISTLE.
   if (model.mode === "type" && world.now < model.holdUntil) {
     const pane = world.anchorFocused && world.focused?.pane;
@@ -1368,16 +1642,20 @@ function modeTick(model: Model, world: World): Step {
     const m = onTerminal(model, world) && world.focused?.pane ? { ...model, pane: world.focused.pane } : model;
     return { model: m, effects: world.anchorFocused ? [] : [{ focusAnchor: true }] };
   }
-  if (model.mode === "whistle" && !world.anchorFocused)
+  if (model.mode === "whistle" && !world.anchorFocused) {
     return { model: { ...model, mode: "type", holdUntil: 0 }, effects: [] };
-  if (model.mode === "type" && world.anchorFocused) return { ...whistle(model, world), effects: [] };
+  }
+  if (model.mode === "type" && world.anchorFocused) {
+    return { ...whistle(model, world), effects: [] };
+  }
   return none;
 }
 
 // A selected field that left (its block gone, or its keynav entry): the terminal instead.
 function stillThere(model: Model, world: World) {
-  if (model.mode !== "whistle" || !model.field || fieldAt(world.layout, model.field, model.recent, world.shared))
+  if (model.mode !== "whistle" || !model.field || fieldAt(world.layout, model.field, model.recent, world.shared)) {
     return model;
+  }
   const t = terminal(world.layout, model.recent);
   return (t && select(model, world, t.block)) ?? { ...model, field: null };
 }
@@ -1387,12 +1665,18 @@ function stillThere(model: Model, world: World) {
 // the keyboard: whistle takes it back). Either way the anchor holds the keyboard for HOLD_MS;
 // modeTick takes it back.
 function requests(model: Model, world: World) {
-  if (model.mode !== "whistle" || !world.shared) return model;
+  if (model.mode !== "whistle" || !world.shared) {
+    return model;
+  }
   const f = fieldAt(world.layout, model.field, model.recent, world.shared);
-  if (f?.kind !== KEYNAV) return model;
+  if (f?.kind !== KEYNAV) {
+    return model;
+  }
   const r = world.shared[requestKey(f.key)];
   const asks = requestOf(r);
-  if (!asks || !(r!.at! > (model.requestAt ?? 0))) return model;
+  if (!asks || !(r!.at! > (model.requestAt ?? 0))) {
+    return model;
+  }
   const m = { ...model, requestAt: r!.at, holdUntil: world.sticky ? 0 : world.now + HOLD_MS };
   return asks === AFTER_TERMINAL && terminal(world.layout, m.recent) ? onTerminalPane(m, world) : m;
 }
@@ -1400,8 +1684,12 @@ function requests(model: Model, world: World) {
 // whistle.focus waiting for the block it showed: selected once it shows, given up at the deadline.
 function waitTick(model: Model, world: World) {
   const w = model.waitFor;
-  if (!w) return model;
-  if (model.mode !== "whistle" || world.now > w.until) return { ...model, waitFor: null };
+  if (!w) {
+    return model;
+  }
+  if (model.mode !== "whistle" || world.now > w.until) {
+    return { ...model, waitFor: null };
+  }
   const m = select(model, world, w.block);
   return m ? { ...m, waitFor: null } : model;
 }
@@ -1422,21 +1710,26 @@ function boundKey(world: World, action: string) {
 
 // A jump key's command ("<verb>:<block>", ADR 0007) as Herdr hands it over.
 function isJump(c: string | undefined): c is `${string}:${string}` {
-  if (typeof c !== "string") return false;
+  if (typeof c !== "string") {
+    return false;
+  }
   const { verb, block } = verbAndBlock(c);
   return block !== null && JUMP_VERBS.includes(verb);
 }
 
 // The commands that go to WHISTLE: inert or switched off, their keys type through.
-const TO_WHISTLE = ["switch-mode", "mode:whistle"];
+const TO_WHISTLE = new Set(["switch-mode", "mode:whistle"]);
 
 // Inert or switched off: no WHISTLE, and the switch key, mode:whistle and jump keys type
 // through into the focused terminal; every key and command goes on.
 function standAside(model: Model, input: Input, world: World): Step {
-  if (model.mode === "whistle") return { ...type(model, world), handled: false };
+  if (model.mode === "whistle") {
+    return { ...type(model, world), handled: false };
+  }
   const m: Model = { ...model, mode: "type", holdUntil: 0 };
-  if (input.command && (TO_WHISTLE.includes(input.command) || isJump(input.command)))
+  if (input.command && (TO_WHISTLE.has(input.command) || isJump(input.command))) {
     return typeThrough(m, world, input.command);
+  }
   return { model: m, effects: [], handled: false };
 }
 
@@ -1459,9 +1752,13 @@ export function step(model: Model, input: Input, source: World): Step {
   // A copy that is left out (an extra whistle block's, or in a layout with no whistle block,
   // block.js leftOut): Herdr hands it every command the running copy gets, so
   // it acts on none of them.
-  if (leftOut(world.layout, folderOf(world), world.props)) return { model, effects: [], handled: false };
+  if (leftOut(world.layout, folderOf(world), world.props)) {
+    return { model, effects: [], handled: false };
+  }
   const why = inert(world);
-  if (why) return inertPublished(told(stepped(model, input, world, why), world, why), world, why);
+  if (why) {
+    return inertPublished(told(stepped(model, input, world, why), world, why), world, why);
+  }
   // A copy that stood aside runs now. Another copy may have published since: what this copy
   // published last is no guide, so it compares with world.state and writes each public key anew.
   const m = model.told
@@ -1479,7 +1776,9 @@ export function step(model: Model, input: Input, source: World): Step {
 function stepped(model: Model, input: Input, world: World, why: Inert | null): Step {
   // A write's outcome counts whether or not whistle is inert now.
   if ("wrote" in input) {
-    if (input.wrote !== USER || input.ok) return { model, effects: [] };
+    if (input.wrote !== USER || input.ok) {
+      return { model, effects: [] };
+    }
     const error = input.error ?? "unknown error";
     return {
       model: raised(model, { kind: "settings-write-failed", error, text: `couldn't write whistle.json: ${error}` }),
@@ -1501,10 +1800,11 @@ function stepped(model: Model, input: Input, world: World, why: Inert | null): S
   }
   // Inert, the copy that would run keeps the commands KEPT_INERT (the subscriptions, events.md
   // rule 6); a copy standing aside for another copy leaves them to it.
-  if (why && input.command && parseCommand(input.command)?.when === KEPT_INERT)
+  if (why && input.command && parseCommand(input.command)?.when === KEPT_INERT) {
     return runningCopy(world) === folderOf(world)
       ? command(model, world, input.command)
       : { model, effects: [], handled: false };
+  }
   const out = why ? standAside(model, input, world) : active(model, input, world);
   return input.tick ? copiesTick(out, world) : out;
 }
@@ -1514,9 +1814,13 @@ function stepped(model: Model, input: Input, world: World, why: Inert | null): S
 // that reason (world.state.inert): an earlier copy posted it (Herdr makes a new copy whenever
 // the layout changes), or a twin block's copy did.
 function told(out: Step, world: World, why: Inert): Step {
-  if (out.model.told === why.problem) return out;
+  if (out.model.told === why.problem) {
+    return out;
+  }
   const model = { ...out.model, told: why.problem };
-  if (world.state?.inert?.problem === why.problem) return { ...out, model };
+  if (world.state?.inert?.problem === why.problem) {
+    return { ...out, model };
+  }
   return {
     ...out,
     model,
@@ -1602,7 +1906,9 @@ function writePublic(out: Step, values: Record<string, unknown>): Step {
   let publicSent = sent;
   for (const [name, value] of Object.entries(values)) {
     const sig = JSON.stringify(value);
-    if (sig === sent[name]) continue;
+    if (sig === sent[name]) {
+      continue;
+    }
     publicSent = { ...publicSent, [name]: sig };
     effects.push({ setShared: PUBLIC[name], value });
   }
@@ -1629,7 +1935,9 @@ function publish(out: Step, world: World, after: number, was: WhistleState | nul
 // pushes nothing. As for the notification (told), whistle-inert isn't raised again when the
 // whistle state already says that reason: an earlier copy, or a twin block's, raised it.
 function inertPublished(out: Step, world: World, why: Inert): Step {
-  if (runningCopy(world) !== folderOf(world)) return out;
+  if (runningCopy(world) !== folderOf(world)) {
+    return out;
+  }
   const said = out.model.inertRaised === why.problem || world.state?.inert?.problem === why.problem;
   const model = said
     ? { ...out.model, inertRaised: why.problem }
@@ -1644,7 +1952,9 @@ function inertPublished(out: Step, world: World, why: Inert): Step {
 // The whistle state value written, if it isn't what was last.
 function published(out: Step, value: WhistleState): Step {
   const sig = JSON.stringify(value);
-  if (out.model.published === sig) return out;
+  if (out.model.published === sig) {
+    return out;
+  }
   return { ...out, model: { ...out.model, published: sig }, effects: [...out.effects, { setShared: STATE, value }] };
 }
 
@@ -1665,7 +1975,9 @@ function publishKeynav(out: Step, world: World): Step {
       : null;
   const want = f?.kind === KEYNAV ? f.key : null;
   const known = m.keynavActive !== undefined ? m.keynavActive : (world.shared?.keynav?.active ?? null);
-  if (m.keynavActive === want && known === want) return out;
+  if (m.keynavActive === want && known === want) {
+    return out;
+  }
   const effects =
     known === want ? out.effects : [...out.effects, { setShared: "keynav", value: { v: KEYNAV_V, active: want } }];
   return { ...out, model: { ...m, keynavActive: want }, effects };
@@ -1677,15 +1989,18 @@ function running(model: Model, input: Input, world: World): Step {
   // A second stroke from the old menu must never reach a new action.
   if (model.sequence && model.files.bindings !== previous) {
     model = sequenceEnd(model, ENDED_BY.left);
-    if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+    if ("key" in input || input.command?.startsWith("key-")) {
+      return held(model, world, []);
+    }
   }
   if (
     model.utilityInput &&
     (!world.sticky ||
       input.terminalSelected ||
       !fieldAt(world.layout, model.utilityInput, model.recent, world.shared)?.utility)
-  )
+  ) {
     model = { ...model, utilityInput: null };
+  }
   if (world.sticky && model.mode === "whistle") {
     if (model.visual) {
       const { rows, kind, project, focused, tab, anchor } = model.visual;
@@ -1703,14 +2018,20 @@ function running(model: Model, input: Input, world: World): Step {
         current.some((id, i) => id !== rows[i])
       ) {
         model = { ...sequenceEnd(model, ENDED_BY.left), visual: undefined };
-        if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+        if ("key" in input || input.command?.startsWith("key-")) {
+          return held(model, world, []);
+        }
       }
     }
-    if (input.terminalSelected) model = onTerminalPane(sequenceEnd(model, ENDED_BY.left), world);
+    if (input.terminalSelected) {
+      model = onTerminalPane(sequenceEnd(model, ENDED_BY.left), world);
+    }
     // Native model selection, not the keyboard owner. Read it on each key so
     // two rapid moves (or a click then i) do not start from a stale pane.
     const pane = world.focused?.pane ?? null;
-    if (onTerminal(model, world) && pane !== model.pane) model = { ...model, pane };
+    if (onTerminal(model, world) && pane !== model.pane) {
+      model = { ...model, pane };
+    }
     if (model.resize) {
       const target = resizeTarget(model, world);
       const { kind, id, tab } = model.resize;
@@ -1718,7 +2039,9 @@ function running(model: Model, input: Input, world: World): Step {
         model = { ...model, resize: null };
         // Never reinterpret the stroke that discovered a lost target as
         // a Normal close, split or movement against its replacement.
-        if ("key" in input || input.command?.startsWith("key-")) return held(model, world, []);
+        if ("key" in input || input.command?.startsWith("key-")) {
+          return held(model, world, []);
+        }
       }
     }
   }
@@ -1726,17 +2049,32 @@ function running(model: Model, input: Input, world: World): Step {
   const c = input.command;
   const named = typeof c === "string" && !c.startsWith("key-") && !isJump(c);
   // A command whistle doesn't know fails, whether whistle is on or off.
-  if (named && !parseCommand(c)) return unknown(model, world, c);
+  if (named && !parseCommand(c)) {
+    return unknown(model, world, c);
+  }
   // Commands that work switched off too (commands.js `when`).
-  if (named && parseCommand(c)?.when) return command(model, world, c);
-  if (model.config!.enabled === false) return standAside(model, input, world);
+  if (named && parseCommand(c)?.when) {
+    return command(model, world, c);
+  }
+  if (model.config!.enabled === false) {
+    return standAside(model, input, world);
+  }
   const pressed = (name: string | null | undefined) =>
     !model.utilityInput && model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false };
-  if (named) return command(model, world, c);
-  if (isJump(input.command)) return jump(model, world, input.command);
-  if (typeof input.command === "string" && input.command.startsWith("key-"))
+  if (named) {
+    return command(model, world, c);
+  }
+  if (isJump(input.command)) {
+    return jump(model, world, input.command);
+  }
+  if (typeof input.command === "string" && input.command.startsWith("key-")) {
     return pressed(canonicalKey(input.command.slice(4), world.platform));
-  if ("key" in input) return pressed(input.key);
-  if (input.tick) return tick(model, world);
+  }
+  if ("key" in input) {
+    return pressed(input.key);
+  }
+  if (input.tick) {
+    return tick(model, world);
+  }
   return none;
 }

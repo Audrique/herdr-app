@@ -5,21 +5,27 @@ import { expect, test } from "bun:test";
 // Exercise the shipped view and its event handlers without a window or a core.
 // Size callbacks use physical pixels, while element dimensions use zoomed units.
 class Element {
-  nodes: Element[] = [];
-  calls: Record<string, any[]> = {};
+  nodes: Array<Element> = [];
+  calls: Record<string, Array<any>> = {};
   constructor() {
     const proxy: Element = new Proxy(this, {
       get: (target, key: string) =>
         key in target
           ? (target as any)[key]
-          : (...args: any[]) => {
-              if (key === "child") target.nodes.push(args[0]);
-              else if (key === "children") target.nodes.push(...args[0]);
-              else if (key === "when") {
-                if (args[0]) args[1](proxy);
+          : (...args: Array<any>) => {
+              if (key === "child") {
+                target.nodes.push(args[0]);
+              } else if (key === "children") {
+                target.nodes.push(...args[0]);
+              } else if (key === "when") {
+                if (args[0]) {
+                  args[1](proxy);
+                }
               } else if (key === "on_key_down") {
                 target.calls[key] = [(event: object, cx: unknown) => args[0]({ modifiers: {}, ...event }, cx)];
-              } else target.calls[key] = args;
+              } else {
+                target.calls[key] = args;
+              }
               return proxy;
             },
     });
@@ -28,11 +34,11 @@ class Element {
 }
 const source = frontend("mods/picker/main.ts");
 const element = () => new Element();
-const commands: unknown[][] = [];
-let testSpaces: any[] = [];
+const commands: Array<Array<unknown>> = [];
+let testSpaces: Array<any> = [];
 let closed = 0;
 let managed = false;
-let aliases: Record<string, string[]> | undefined;
+let aliases: Record<string, Array<string>> | undefined;
 const values: Record<string, any> = {
   keyName,
   keyLabel,
@@ -70,18 +76,20 @@ const values: Record<string, any> = {
     closed++;
   },
   openOverlay() {},
-  run(...args: unknown[]) {
+  run(...args: Array<unknown>) {
     commands.push(args);
   },
   hc() {},
 };
 // Use the shipped navigation logic, including selection at list boundaries.
 const dialog = frontend("shared/dialog-keys.ts")
-  .replace(/^import [^;]+;/gm, "")
-  .replace(/^export /gm, "");
+  .replaceAll(/^import [^;]+;/gm, "")
+  .replaceAll(/^export /gm, "");
 const Picker = new Function(
   ...Object.keys(values),
-  dialog + "\n" + source.replace(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
+  dialog +
+    "\n" +
+    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Picker", "return class Picker"),
 )(...Object.values(values));
 const cx = {
   notify() {},
@@ -90,7 +98,7 @@ const cx = {
   focus_handle: () => ({ focus() {} }),
   spawn() {},
 };
-function picker(machines = 12, whistle = false, overrides?: Record<string, string[]>) {
+function picker(machines = 12, whistle = false, overrides?: Record<string, Array<string>>) {
   aliases = overrides;
   managed = whistle;
   testSpaces = [];
@@ -101,10 +109,14 @@ function picker(machines = 12, whistle = false, overrides?: Record<string, strin
   return view;
 }
 function find(root: Element, id: string): Element {
-  if (root?.calls?.id?.[0] === id) return root;
+  if (root?.calls?.id?.[0] === id) {
+    return root;
+  }
   for (const child of root?.nodes ?? []) {
     const found = find(child, id);
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
   return undefined as any;
 }
@@ -142,7 +154,9 @@ test("picker: Type keeps text and native submit; only physical arrows wrap in No
   const view = picker(1, true);
   commands.length = 0;
   const key = (key: string, extra = {}) => find(view.render(), "picker").calls.on_key_down[0]({ key, ...extra }, cx);
-  for (const k of ["j", "g", "g", "$", "enter"]) key(k);
+  for (const k of ["j", "g", "g", "$", "enter"]) {
+    key(k);
+  }
   expect(view.at).toBe(0);
   expect(commands).toEqual([]);
   key("up");
@@ -167,14 +181,20 @@ test("picker: status changes cannot redirect activation or close to the replacem
     commands.length = 0;
     const space = (id: string, status = "working") => ({ id, status, name: id, tabs: [{ id, name: id }] });
     testSpaces = [space("one"), space("two")];
-    if (action !== "submit") view.keys.move("filter", cx);
+    if (action !== "submit") {
+      view.keys.move("filter", cx);
+    }
     view.render();
     testSpaces = [space("one"), space("two", "blocked")];
     const key = find(view.render(), "picker").calls.on_key_down[0];
     expect(view.at).toBe(1);
-    if (action === "submit") view.input.handlers.submit({}, cx);
-    else if (action === "enter") key({ key: "enter" }, cx);
-    else key({ key: "d", modifiers: { control: true } }, cx);
+    if (action === "submit") {
+      view.input.handlers.submit({}, cx);
+    } else if (action === "enter") {
+      key({ key: "enter" }, cx);
+    } else {
+      key({ key: "d", modifiers: { control: true } }, cx);
+    }
     expect(commands).toEqual([[action === "close" ? "tab.close" : "tab.select", { id: "one" }]]);
   }
 });
@@ -296,7 +316,9 @@ test("an unmatched search never launches a tab or session; clearing restores cre
   view.input.handlers.change({}, cx);
   view.input.handlers.submit({}, cx);
   view.keys.typing = false;
-  for (const key of ["down", "up", "enter"]) find(view.render(), "picker").calls.on_key_down[0]({ key }, cx);
+  for (const key of ["down", "up", "enter"]) {
+    find(view.render(), "picker").calls.on_key_down[0]({ key }, cx);
+  }
   expect(commands).toEqual([]);
   expect(closed).toBe(0);
   expect(find(view.render(), "pk-empty")).toBeDefined();
@@ -372,7 +394,9 @@ test("editing a query reveals quiet matches again; clearing restores the origina
       view.input.handlers.change({}, cx);
       return find(view.render(), "pk-quiet-tab");
     };
-    if (expanded) toggle();
+    if (expanded) {
+      toggle();
+    }
     expect(filter("qu")).toBeDefined();
     toggle();
     expect(find(view.render(), "pk-quiet-tab")).toBeUndefined();
@@ -400,10 +424,14 @@ test("picker heads use the complete emoji without a color marker and keep the sp
   ];
   const tree = view.render();
   const head = (text: string, root: Element = tree): Element | undefined => {
-    if (root?.nodes?.includes(text as any)) return root;
+    if (root?.nodes?.includes(text as any)) {
+      return root;
+    }
     for (const child of root?.nodes ?? []) {
       const found = head(text, child);
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
   };
   const gear = head("⚙️ ops")!;

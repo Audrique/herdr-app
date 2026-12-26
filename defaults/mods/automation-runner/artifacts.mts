@@ -29,15 +29,19 @@ function query(request: Request) {
   }
 }
 
-async function runAgent({ root, run, previous }: Plan, [program, ...args]: string[]) {
+async function runAgent({ root, run, previous }: Plan, [program, ...args]: Array<string>) {
   // Do not feed a report to the shell or replay it as instructions. Only the
   // same task's verified previous file is available by reference.
   const env = { ...process.env };
   delete env.HERDR_PREVIOUS_BRIEF;
-  if (checkout(root) !== root) throw Error("The agent-artifacts checkout changed. Run again.");
+  if (checkout(root) !== root) {
+    throw Error("The agent-artifacts checkout changed. Run again.");
+  }
   if (previous) {
     const prior = detail(root, previous.path);
-    if (prior.id !== previous.id || prior.taskId !== run.taskId) throw Error("Previous Brief changed. Run again.");
+    if (prior.id !== previous.id || prior.taskId !== run.taskId) {
+      throw Error("Previous Brief changed. Run again.");
+    }
     env.HERDR_PREVIOUS_BRIEF = join(root, prior.path);
   }
   const child = spawn(program, args, { shell: false, stdio: ["inherit", "pipe", "inherit"], env });
@@ -62,9 +66,13 @@ async function runAgent({ root, run, previous }: Plan, [program, ...args]: strin
 
 const [mode, payload, ...args] = process.argv.slice(2);
 try {
-  if (mode === "run") await runAgent(JSON.parse(payload), args);
-  else if (mode === "query") process.stdout.write(JSON.stringify(query(JSON.parse(payload))));
-  else throw Error("Unknown artifact operation.");
+  if (mode === "run") {
+    await runAgent(JSON.parse(payload), args);
+  } else if (mode === "query") {
+    process.stdout.write(JSON.stringify(query(JSON.parse(payload))));
+  } else {
+    throw Error("Unknown artifact operation.");
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Could not access scheduled Briefs.");
   process.exitCode = 78;

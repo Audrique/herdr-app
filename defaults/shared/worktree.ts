@@ -2,7 +2,7 @@ import { exec } from "herdr";
 
 interface Approval {
   state: string;
-  commands: { name?: string; phase: string; approved: boolean; template: unknown }[];
+  commands: Array<{ name?: string; phase: string; approved: boolean; template: unknown }>;
 }
 interface Worktree {
   path?: string;
@@ -15,7 +15,9 @@ export async function localBranches(cwd: string) {
   const { code, stdout, stderr } = await exec("git", ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"], {
     cwd,
   });
-  if (code !== 0) throw new Error(stderr.trim() || "Cannot list local branches");
+  if (code !== 0) {
+    throw new Error(stderr.trim() || "Cannot list local branches");
+  }
   return stdout.split("\n");
 }
 
@@ -31,8 +33,8 @@ export class ApprovalRequired extends Error {
 }
 
 function worktrunk(cwd: string, branch?: string, base?: string) {
-  return async <T = string>(...args: string[]): Promise<T> => {
-    const { code, stdout, stderr } = await exec("wt", args, { cwd, timeout: 600000 });
+  return async <T = string>(...args: Array<string>): Promise<T> => {
+    const { code, stdout, stderr } = await exec("wt", args, { cwd, timeout: 600_000 });
     let value: string | Worktree = stdout.trim();
     if (args.includes("--format") && value) {
       try {
@@ -65,8 +67,9 @@ export async function prepareWorktree(cwd: string, review?: ApprovalRequired | n
     await wt("config", "approvals", "add", "--yes");
     approvals = await list();
   }
-  if (!["approved", "no_commands"].includes(approvals?.state))
+  if (!["approved", "no_commands"].includes(approvals?.state)) {
     throw new Error(`Cannot verify Worktrunk approvals in ${cwd}`);
+  }
 }
 
 export async function createWorktree(
@@ -78,7 +81,7 @@ export async function createWorktree(
   await prepareWorktree(cwd, review);
   const wt = worktrunk(cwd, branch, base);
   // switch waits for pre-* hooks only. Never hand off a checkout with setup still running.
-  const hooks = await wt<{ type: string }[]>("hook", "show", "--format", "json");
+  const hooks = await wt<Array<{ type: string }>>("hook", "show", "--format", "json");
   if (!Array.isArray(hooks) || hooks.some((h) => ["post-start", "post-switch"].includes(h.type))) {
     throw new Error(
       "Cannot verify background hooks. Use pre-start for blocking setup or create the worktree manually.",
@@ -87,7 +90,9 @@ export async function createWorktree(
   base ??= await wt<string>("config", "state", "default-branch", "get");
   for (const ref of [branch, base]) {
     const check = await exec("git", ["check-ref-format", "--branch", ref], { cwd });
-    if (ref === "@" || check.code !== 0 || check.stdout.trim() !== ref) throw new Error(`Invalid branch name: ${ref}`);
+    if (ref === "@" || check.code !== 0 || check.stdout.trim() !== ref) {
+      throw new Error(`Invalid branch name: ${ref}`);
+    }
   }
   if ((await exec("git", ["show-ref", "--verify", "--quiet", `refs/heads/${base}`], { cwd })).code !== 0) {
     throw new Error(`No local base branch ${base}. Set base in spaces.json.`);
@@ -100,7 +105,8 @@ export async function createWorktree(
     throw new Error(`Unexpected wt result for ${branch} from ${base}. Check ${detail}.`);
   }
   const head = await exec("git", ["symbolic-ref", "HEAD"], { cwd: path });
-  if (head.code !== 0 || head.stdout.trim() !== `refs/heads/${branch}`)
+  if (head.code !== 0 || head.stdout.trim() !== `refs/heads/${branch}`) {
     throw new Error(`Check branch ${branch} at ${detail}`);
+  }
   return path;
 }

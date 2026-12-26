@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { frontend } from "./frontend";
 
 const source = frontend("mods/prs/delivery.ts")
-  .replace(/^import [^;]+;/gm, "")
-  .replace(/^export /gm, "");
+  .replaceAll(/^import [^;]+;/gm, "")
+  .replaceAll(/^export /gm, "");
 function agent(terminal: string, right: number, top = 0) {
   return {
     terminal,
@@ -19,7 +19,7 @@ function agent(terminal: string, right: number, top = 0) {
 }
 
 function fixture() {
-  const calls: unknown[] = [];
+  const calls: Array<unknown> = [];
   const space = { active: true, machine: null as string | null, id: "local" };
   const focus = { space: space.id, tab: "tab", shown: null as string | null };
   const left = agent("t2", 150);
@@ -43,7 +43,7 @@ function fixture() {
     () => panes,
     () => [space],
   );
-  const run = async (...args: unknown[]) => {
+  const run = async (...args: Array<unknown>) => {
     calls.push(args);
     return { code: 0 };
   };
@@ -89,7 +89,7 @@ test("one literal prompt goes to Core with a live idle guard and no shell interp
   const task = "Address the notes\n$(echo hello)\n@file";
   right.status = "done";
   await sendNotes(recipient(), task, run);
-  expect(calls).toEqual([["hc", ["send", "--if", "idle", "t1b", task], { timeout: 90000 }]]);
+  expect(calls).toEqual([["hc", ["send", "--if", "idle", "t1b", task], { timeout: 90_000 }]]);
   await expect(sendNotes(recipient(), task, async () => ({ code: 1, stderr: "agent busy" }))).rejects.toThrow(
     "agent busy",
   );

@@ -28,23 +28,27 @@ interface Block {
 }
 
 export const DIRS = ["left", "down", "up", "right"];
-const KNOWN = ["mappings", "keys", "mods", "enabled", "nav"];
+const KNOWN = new Set(["mappings", "keys", "mods", "enabled", "nav"]);
 
 // Every block id in the layout.
 function ids(layout: LayoutNode) {
   const out = new Set<string>();
   eachNode(layout, (n) => {
-    if (n.id) out.add(n.id);
+    if (n.id) {
+      out.add(n.id);
+    }
   });
   return out;
 }
 
 // This copy's blocks in the layout: [{ id, props }], in layout order.
 export function blocks(layout: LayoutNode, folder = FOLDER) {
-  const out: Block[] = [];
+  const out: Array<Block> = [];
   eachNode(layout, (n) => {
     const c = n.content;
-    if (c?.mod === folder) out.push({ id: n.id, props: isObject(c.props) ? c.props : {} });
+    if (c?.mod === folder) {
+      out.push({ id: n.id, props: isObject(c.props) ? c.props : {} });
+    }
   });
   return out;
 }
@@ -67,10 +71,15 @@ function readNav(nav: unknown, known: Set<string>, problem: (problem: string) =>
     }
     for (const [dir, to] of Object.entries(moves)) {
       const at = `nav › ${from} › ${dir}`;
-      if (!DIRS.includes(dir)) problem(`${at}: unknown direction (${DIRS.join(", ")})`);
-      else if (typeof to !== "string") problem(`${at}: should be a block id`);
-      else if (!known.has(to)) problem(`${at}: no block ${to} in this layout`);
-      else (out[from] ??= {})[dir] = to;
+      if (!DIRS.includes(dir)) {
+        problem(`${at}: unknown direction (${DIRS.join(", ")})`);
+      } else if (typeof to !== "string") {
+        problem(`${at}: should be a block id`);
+      } else if (!known.has(to)) {
+        problem(`${at}: no block ${to} in this layout`);
+      } else {
+        (out[from] ??= {})[dir] = to;
+      }
     }
   }
   return out;
@@ -82,13 +91,15 @@ function readNav(nav: unknown, known: Set<string>, problem: (problem: string) =>
 // twins nothing runs: no copy can tell whether it is the first.
 export function roles(layout: LayoutNode, folder = FOLDER) {
   const all = blocks(layout, folder);
-  const byKey = new Map<string, Block[]>();
+  const byKey = new Map<string, Array<Block>>();
   for (const b of all) {
     const k = fieldKey(folder, b.props);
     byKey.set(k, [...(byKey.get(k) ?? []), b]);
   }
   const group = [...byKey.values()].find((g) => g.length > 1);
-  if (group) return { runs: undefined, extra: [], twins: group.map((b) => b.id) };
+  if (group) {
+    return { runs: undefined, extra: [], twins: group.map((b) => b.id) };
+  }
   return { runs: all[0], extra: all.slice(1), twins: null };
 }
 
@@ -96,45 +107,64 @@ export function roles(layout: LayoutNode, folder = FOLDER) {
 // block, or this copy's props aren't those of the block that runs (an extra block's copy).
 // Unknown props or layout: it isn't.
 export function leftOut(layout: LayoutNode, folder: string, props: Record<string, unknown> | undefined) {
-  if (!layout) return false;
+  if (!layout) {
+    return false;
+  }
   const all = blocks(layout, folder);
-  if (!all.length) return true;
+  if (!all.length) {
+    return true;
+  }
   const { runs } = roles(layout, folder);
-  if (!runs || props === undefined) return false;
+  if (!runs || props === undefined) {
+    return false;
+  }
   return fieldKey(folder, runs.props) !== fieldKey(folder, isObject(props) ? props : {});
 }
 
 // The props of the block that runs, checked: { props, problems: [detail] }. Extra blocks are
 // listed; their props count for nothing.
 export function blockProps(layout: LayoutNode, folder = FOLDER) {
-  const problems: string[] = [];
+  const problems: Array<string> = [];
   const problem = (d: string) => {
-    if (!problems.includes(d)) problems.push(d);
+    if (!problems.includes(d)) {
+      problems.push(d);
+    }
   };
   const known = ids(layout);
   const props: BlockProps = {};
   const { runs, extra } = roles(layout, folder);
   for (const [k, v] of Object.entries(runs?.props ?? {})) {
-    if (!KNOWN.includes(k)) {
+    if (!KNOWN.has(k)) {
       problem(`${k}: not a whistle block prop`);
       continue;
     }
-    if (v === undefined) continue;
-    if (k === "enabled" && typeof v !== "boolean") problem("enabled should be true or false");
-    else if (k === "nav") props.nav = readNav(v, known, problem);
-    else props[k] = v;
+    if (v === undefined) {
+      continue;
+    }
+    if (k === "enabled" && typeof v !== "boolean") {
+      problem("enabled should be true or false");
+    } else if (k === "nav") {
+      props.nav = readNav(v, known, problem);
+    } else {
+      props[k] = v;
+    }
   }
-  for (const b of extra) problem(`${b.id}: a second whistle block, left out; ${runs!.id} runs whistle`);
+  for (const b of extra) {
+    problem(`${b.id}: a second whistle block, left out; ${runs!.id} runs whistle`);
+  }
   return { props, problems };
 }
 
-const names = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? ""));
+const names = (all: Array<string>) =>
+  all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
 
 // Why whistle can't run in this layout, as inert.js gives it ({ problem, fix }), or null:
 // whistle blocks with the same props.
 export function twinsProblem(layout: LayoutNode, folder = FOLDER) {
   const { twins } = layout ? roles(layout, folder) : { twins: null };
-  if (!twins) return null;
+  if (!twins) {
+    return null;
+  }
   return {
     problem: `Whistle blocks ${names(twins)} have the same props, so whistle can't tell which one runs`,
     fix: "Keep one.",
@@ -147,8 +177,11 @@ export function settings(props: BlockProps, user: UserConfig | undefined) {
   const problems = [];
   let enabled = props.enabled ?? true;
   if (user?.enabled !== undefined) {
-    if (typeof user.enabled === "boolean") enabled = user.enabled;
-    else problems.push("enabled should be true or false");
+    if (typeof user.enabled === "boolean") {
+      enabled = user.enabled;
+    } else {
+      problems.push("enabled should be true or false");
+    }
   }
   return { settings: { enabled, nav: props.nav ?? {} }, problems };
 }

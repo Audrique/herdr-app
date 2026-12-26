@@ -51,18 +51,19 @@ test("addresses default to HTTPS for DNS names, HTTP and an explicit port for lo
     "example.test/u rl",
     "https://@example.test",
     "user:pass@example.test",
-    "https://example.test\\@other.test",
+    String.raw`https://example.test\@other.test`,
     "data:text/html,test",
     "ftp://example.test",
     "file:///x",
     "javascript:alert(1)",
     "http://user@localhost:80",
     "localhost:80@other",
-    "localhost:80\\@other",
+    String.raw`localhost:80\@other`,
     "localhost:80/a\nb",
     `localhost:80/${"a".repeat(4096)}`,
-  ])
+  ]) {
     expect(panel.address(value)).toBeUndefined();
+  }
 });
 
 test("only web origins share a session key; loopback is pinned by scheme, host and port", () => {
@@ -102,14 +103,14 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     focus: "",
     back: 0,
     typing: false,
-    browser: undefined as Record<string, string[]> | undefined,
+    browser: undefined as Record<string, Array<string>> | undefined,
   };
   const focused = { pane: "p", shown: null as string | null };
-  const handoffs: unknown[] = [];
-  const native: unknown[][] = [];
+  const handoffs: Array<unknown> = [];
+  const native: Array<Array<unknown>> = [];
   const listeners = new Map<string, (event: object, cx: unknown) => void>();
-  const calls: unknown[][] = [];
-  const writes: [string, string][] = [];
+  const calls: Array<Array<unknown>> = [];
+  const writes: Array<[string, string]> = [];
   const state = { live: chrome, seq: 0, frame: 1, size, url: "http://localhost:3000/" };
   let value = "localhost:3000",
     wake: () => void,
@@ -130,7 +131,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
         wake = resolve;
       }),
   };
-  const images: string[] = [];
+  const images: Array<string> = [];
   const el: object = new Proxy(
     {},
     {
@@ -185,10 +186,18 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
     },
     focused: () => focused,
     run: (command: string, args: object) => {
-      if (command === "browser.open") native.push([command, args]);
-      if (command === "nix-whistle.utility-input:browser") host.typing = true;
-      if (command === "nix-whistle.utility-blur:browser") host.typing = false;
-      if (command === "nix-whistle.field:panel") host.back++;
+      if (command === "browser.open") {
+        native.push([command, args]);
+      }
+      if (command === "nix-whistle.utility-input:browser") {
+        host.typing = true;
+      }
+      if (command === "nix-whistle.utility-blur:browser") {
+        host.typing = false;
+      }
+      if (command === "nix-whistle.field:panel") {
+        host.back++;
+      }
       if (command === "pane.focus" || command === "terminal.show") {
         host.focus = "pane";
         handoffs.push([command, args]);
@@ -208,7 +217,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
             utilityInput: host.typing ? "browser" : null,
           },
     appHome: () => "/synthetic",
-    exec: (...args: unknown[]) => {
+    exec: (...args: Array<unknown>) => {
       calls.push(args);
       return new Promise((resolve) => {
         exit = resolve;
@@ -226,7 +235,7 @@ function harness(chrome = false, platform = "linux", storage = new Map<string, s
   const source = ["shared/utility.ts", "addons/nix-browser/main.ts"]
     .map(frontend)
     .join("\n")
-    .replace(/^import [^;]+;/gm, "")
+    .replaceAll(/^import [^;]+;/gm, "")
     .replace("export class Utility", "class Utility")
     .replace("export default class", "return class");
   const Browser = new Function(...Object.keys(globals), source)(...Object.values(globals));
@@ -447,7 +456,7 @@ test("ordinary Go uses the live session for web navigation but never for local p
   h.state.url = "https://site.test/inbox";
   h.move("pick");
   await Bun.sleep(0);
-  expect((h.calls[0][1] as string[]).at(-1)).toBe("web");
+  expect((h.calls[0][1] as Array<string>).at(-1)).toBe("web");
   expect(h.view.session.live).toBe(true);
   expect(JSON.stringify(h.calls)).not.toContain("inbox");
   expect(h.writes[0][1]).toContain("https://site.test/inbox");
@@ -463,7 +472,7 @@ test("ordinary Go uses the live session for web navigation but never for local p
   expect(h.writes.at(-1)?.[0]).toEndWith("/stop");
   h.view.input.set_value("localhost:3000");
   h.view.open(h.cx);
-  expect((h.calls[1][1] as string[]).at(-1)).toBe("local");
+  expect((h.calls[1][1] as Array<string>).at(-1)).toBe("local");
   await h.view.close();
 });
 
@@ -587,7 +596,9 @@ function helper(preload = "", profile?: string, mode = "web") {
   const box = join(home, `.nix-browser-${id}`);
   mkdirSync(join(home, "mods", "unrelated"), { recursive: true });
   const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`] : [];
-  if (profile) writeFileSync(join(home, "settings.json"), JSON.stringify({ browser_use_chrome: true }));
+  if (profile) {
+    writeFileSync(join(home, "settings.json"), JSON.stringify({ browser_use_chrome: true }));
+  }
   const child = Bun.spawn(["node", ...args, join(dir, "preview.mjs"), home, id, mode], {
     env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, CHROME_USER_DATA_DIR: profile },
     cwd: home,
@@ -600,32 +611,42 @@ function helper(preload = "", profile?: string, mode = "web") {
   async function wait(
     ok: (s: { live: boolean; frame: number; url: string; size: typeof size; error: string }) => boolean,
   ) {
-    const deadline = Date.now() + 45000;
+    const deadline = Date.now() + 45_000;
     while (Date.now() < deadline) {
-      if (child.exitCode != null) throw new Error(`Helper exited with code ${child.exitCode}`);
+      if (child.exitCode != null) {
+        throw new Error(`Helper exited with code ${child.exitCode}`);
+      }
       if (existsSync(join(box, "state"))) {
         const s = JSON.parse(readFileSync(join(box, "state"), "utf8"));
-        if (s.seq === seq && ok(s)) return s;
+        if (s.seq === seq && ok(s)) {
+          return s;
+        }
         // Match the visible panel. Renew only an acknowledged batch, so
         // a slow startup cannot overwrite pending keystrokes or clicks.
-        if (seq && s.seq === seq && Date.now() >= renew) send();
+        if (seq && s.seq === seq && Date.now() >= renew) {
+          send();
+        }
       }
       await Bun.sleep(25);
     }
     throw new Error(`Timed out at batch ${seq}: ${readFileSync(join(box, "state"), "utf8")}`);
   }
-  function send(...events: unknown[]) {
+  function send(...events: Array<unknown>) {
     renew = Date.now() + 1000;
     writeFileSync(join(box, "input"), `${JSON.stringify({ seq: ++seq, size, events })}\n`);
   }
   async function close(code = 0) {
     try {
-      if (!code && child.exitCode == null) writeFileSync(join(box, "stop"), "1");
+      if (!code && child.exitCode == null) {
+        writeFileSync(join(box, "stop"), "1");
+      }
       expect(await child.exited).toBe(code);
       expect(readdirSync(home).sort()).toEqual(profile ? ["mods", "settings.json"] : ["mods"]);
       expect(readdirSync(join(home, "mods"))).toEqual(["unrelated"]);
     } finally {
-      if (child.exitCode == null) child.kill();
+      if (child.exitCode == null) {
+        child.kill();
+      }
       await child.exited;
       rmSync(home, { recursive: true, force: true });
     }
@@ -637,7 +658,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
   "live Chrome skips local previews, rejects unsafe URLs and never retries a denial",
   async () => {
     const profile = mkdtempSync(join(tmpdir(), "chrome-endpoint-"));
-    const requests: string[] = [];
+    const requests: Array<string> = [];
     const denied = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -672,7 +693,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(profile, { recursive: true, force: true });
     }
   },
-  45000,
+  45_000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -714,8 +735,12 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       tls: { key: Bun.file(join(home, "key")), cert: Bun.file(join(home, "cert")) },
       fetch(req) {
         const path = new URL(req.url).pathname;
-        if (path === "/ready") seeded = true;
-        if (path === "/leave") return Response.redirect("https://outside.test/", 302);
+        if (path === "/ready") {
+          seeded = true;
+        }
+        if (path === "/leave") {
+          return Response.redirect("https://outside.test/", 302);
+        }
         return new Response(
           path === "/seed"
             ? `<script>localStorage.marker='shared';fetch('/ready')</script>`
@@ -743,8 +768,10 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       { env, cwd: home, stdout: "ignore", stderr: "ignore" },
     );
     try {
-      const deadline = Date.now() + 45000;
-      while (Date.now() < deadline && !seeded) await Bun.sleep(25);
+      const deadline = Date.now() + 45_000;
+      while (Date.now() < deadline && !seeded) {
+        await Bun.sleep(25);
+      }
       expect(seeded).toBe(true);
       const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
       const preload = `globalThis.WebSocket = class extends WebSocket { constructor(url) {
@@ -760,7 +787,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         expect(statSync(ram).mode & 0o777).toBe(0o700);
         h.send({ action: "open", data: "https://site.test/page" });
         const first = await h.wait((s) => s.frame > 0 && s.url.endsWith("#shared"));
-        expect(readFileSync(join(ram, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xffd8);
+        expect(readFileSync(join(ram, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xff_d8);
         h.send(
           ...["mousePressed", "mouseReleased"].map((type) => ({
             action: "mouse",
@@ -779,7 +806,9 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
         (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json())
           .filter((t: { type: string }) => t.type === "page")
           .map((t: { url: string }) => t.url);
-      for (let i = 0; i < 80 && (await pages()).length > 1; i++) await Bun.sleep(25);
+      for (let i = 0; i < 80 && (await pages()).length > 1; i++) {
+        await Bun.sleep(25);
+      }
       expect(await pages()).toEqual(["https://site.test/seed"]);
     } finally {
       chrome.kill();
@@ -788,7 +817,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       rmSync(home, { recursive: true, force: true, maxRetries: 3 });
     }
   },
-  120000,
+  120_000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -809,14 +838,17 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       port: 0,
       fetch(req) {
         const path = new URL(req.url).pathname;
-        if (path === "/next") loads++;
-        if (path === "/animate")
+        if (path === "/next") {
+          loads++;
+        }
+        if (path === "/animate") {
           return new Response(
             "<style>body{animation:fade 1s infinite alternate}@keyframes fade{to{background:#123}}</style>",
             {
               headers: { "Content-Type": "text/html" },
             },
           );
+        }
         return new Response(
           `<body style="height:2000px"><input style="width:180px;height:60px" oninput="location.hash=this.value">
       <img src="${other.url}"><img src="http://localhost:${other.port}/"><script>onscroll=()=>location.hash='scrolled'</script>`,
@@ -831,7 +863,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       send({ action: "open", data: url });
       const first = await wait((s) => s.frame > 0 && s.url === url);
       expect(first.size).toEqual(size);
-      expect(readFileSync(join(box, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xffd8);
+      expect(readFileSync(join(box, `${first.frame}.jpg`)).readUInt16BE()).toBe(0xff_d8);
       send(
         ...["mousePressed", "mouseReleased"].map((type) => ({
           action: "mouse",
@@ -862,8 +894,9 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       send({ action: "open", data: `${url}animate` });
       const animated = await wait((s) => s.frame >= resized.frame + 8 && s.url.endsWith("/animate"));
       expect(existsSync(join(box, `${resized.frame}.jpg`))).toBe(false);
-      for (const n of [animated.frame - 1, animated.frame])
-        expect(readFileSync(join(box, `${n}.jpg`)).readUInt16BE()).toBe(0xffd8);
+      for (const n of [animated.frame - 1, animated.frame]) {
+        expect(readFileSync(join(box, `${n}.jpg`)).readUInt16BE()).toBe(0xff_d8);
+      }
       expect(readdirSync(box).filter((name) => name.endsWith(".jpg")).length).toBeLessThanOrEqual(6);
     } finally {
       server.stop(true);
@@ -871,26 +904,31 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await close();
     }
   },
-  120000,
+  120_000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
   "web helper follows links, assets, redirects and history without reaching private destinations",
   async () => {
-    const requests: string[] = [];
+    const requests: Array<string> = [];
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const path = `${req.headers.get("host")}${new URL(req.url).pathname}`;
         requests.push(path);
-        if (path === "start.test/") return Response.redirect("http://site.test/entry", 302);
-        if (path === "site.test/blocked") return Response.redirect(server.url.href, 302);
-        if (path === "assets.test/app.js")
+        if (path === "start.test/") {
+          return Response.redirect("http://site.test/entry", 302);
+        }
+        if (path === "site.test/blocked") {
+          return Response.redirect(server.url.href, 302);
+        }
+        if (path === "assets.test/app.js") {
           return new Response(`onload = () => location.replace('#ready')`, {
             headers: { "Content-Type": "text/javascript" },
           });
-        if (path === "site.test/entry")
+        }
+        if (path === "site.test/entry") {
           return new Response(
             `<a href="http://next.test/page" style="display:block;height:80px">Next</a>
           <img src="${server.url}private"><img src="http://mixed.test/private">
@@ -898,6 +936,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
           <script src="http://assets.test/app.js"></script>`,
             { headers: { "Content-Type": "text/html" } },
           );
+        }
         return new Response("synthetic");
       },
     });
@@ -950,7 +989,7 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
       await close();
     }
   },
-  120000,
+  120_000,
 );
 
 test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
@@ -960,5 +999,5 @@ test.if(process.env.HERDR_BROWSER_SMOKE === "1")(
     await idle.wait(() => true);
     await idle.close(4);
   },
-  20000,
+  20_000,
 );

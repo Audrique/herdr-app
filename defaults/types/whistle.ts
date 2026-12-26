@@ -20,7 +20,7 @@ export type Effect =
   | { overlay: host.OverlaySpec };
 export interface Step {
   model: Model;
-  effects: Effect[];
+  effects: Array<Effect>;
   handled?: boolean;
 }
 export interface Input {
@@ -66,23 +66,23 @@ export interface Config {
   enabled: boolean;
   sig: string;
   map: Bindings;
-  keys: Record<string, string[]>;
+  keys: Record<string, Array<string>>;
   own: Record<string, string>;
   nav: Nav;
-  disabledActions: string[];
+  disabledActions: Array<string>;
 }
 export interface Problem {
   source: string;
   detail: string;
 }
 export interface Conflict {
-  seq: string[];
-  mods: string[];
+  seq: Array<string>;
+  mods: Array<string>;
   own?: string;
 }
 export interface Override {
-  seq: string[];
-  over: string[];
+  seq: Array<string>;
+  over: Array<string>;
   source: string;
 }
 export interface Notice {
@@ -92,11 +92,11 @@ export interface Notice {
 }
 export interface WhistleEvent extends Notice {
   seq: number;
-  groups: string[];
+  groups: Array<string>;
 }
 export interface Filter {
-  groups?: string[];
-  kinds?: string[];
+  groups?: Array<string>;
+  kinds?: Array<string>;
 }
 export type Subscriptions = Record<string, Filter>;
 export interface Inert {
@@ -130,7 +130,7 @@ export type Field = {
 );
 export interface SpaceGroup {
   path: string | null;
-  sessions: string[];
+  sessions: Array<string>;
   folded?: boolean;
 }
 export interface Target {
@@ -144,7 +144,7 @@ export interface Target {
   hover?: string | null;
   path?: string | null;
   open?: string;
-  items?: string[];
+  items?: Array<string>;
   index?: number;
 }
 
@@ -154,25 +154,25 @@ export interface Model {
   visual?: WhistleState["visual"];
   field: string | null;
   utilityInput?: string | null;
-  recent: string[];
+  recent: Array<string>;
   pane: string | null;
   holdUntil: number;
   told: string | null;
   files: { defaults: ConfigFile | null; user: ConfigFile | null; bindings: ClientFile | null };
   config: Config | null;
-  problems: Problem[];
-  conflicts: Conflict[];
-  overrides: Override[];
-  mods: { name: string; on: boolean }[];
-  sequence: string[] | null;
+  problems: Array<Problem>;
+  conflicts: Array<Conflict>;
+  overrides: Array<Override>;
+  mods: Array<{ name: string; on: boolean }>;
+  sequence: Array<string> | null;
   menuTarget?: Target | null;
   waitFor: { block: string; until: number } | null;
   published: string | null;
   publicSent: Record<string, string | null>;
-  events: WhistleEvent[];
+  events: Array<WhistleEvent>;
   eventSeq: number;
   keynavActive?: string | null;
-  fieldProblems?: Problem[];
+  fieldProblems?: Array<Problem>;
   requestAt?: number;
   inertRaised?: string | null;
 }
@@ -180,13 +180,13 @@ export type Commands = ReturnType<typeof host.commands> | null;
 export interface ShortcutGroup {
   title: string;
   here?: boolean;
-  rows: { shortcut: string; label: string }[];
+  rows: Array<{ shortcut: string; label: string }>;
 }
 export interface World {
   prView?: Shared["nix-whistle.pr-view"] | null;
   layout: LayoutNode;
   focused: ReturnType<typeof host.focused>;
-  panes: host.PaneInfo[];
+  panes: Array<host.PaneInfo>;
   shared: Keynav;
   now: number;
   anchorFocused: boolean;
@@ -203,7 +203,7 @@ export interface World {
     bindings?: string | null;
     bindingsSource?: string;
     bindingsProblem?: string;
-    nativeStrokes?: string[];
+    nativeStrokes?: Array<string>;
   };
   commands: Commands;
   modMappings: Record<string, { v: number; map: Record<string, unknown> }>;
@@ -213,16 +213,16 @@ export interface World {
   inputMode: ReturnType<typeof host.whistleInputMode>;
   sticky: boolean;
   paneNavigation?: ReturnType<typeof host.whistlePaneNavigation>;
-  spaces?: host.SpaceInfo[];
-  spaceRows?: string[] | null;
+  spaces?: Array<host.SpaceInfo>;
+  spaceRows?: Array<string> | null;
   agentRows?: boolean | null;
-  visibleAgents?: string[] | null;
+  visibleAgents?: Array<string> | null;
   selectedAgent?: string | null;
   selectedAgentRow?: string | null;
   selectedUtility?: string | null;
-  spaceGroups?: SpaceGroup[] | null;
+  spaceGroups?: Array<SpaceGroup> | null;
   project?: string | null;
-  foldedProjects?: string[];
+  foldedProjects?: Array<string>;
   spaceHover?: string | null;
   tabHover?: string | null;
 }
@@ -235,7 +235,7 @@ export interface Published {
   whistle: WhistleState | null;
   hints: (Hints & { v: number }) | null;
   config: (PublicConfig & { v: number }) | null;
-  events: { v: number; events: WhistleEvent[] } | null;
+  events: { v: number; events: Array<WhistleEvent> } | null;
 }
 export interface Flash {
   text: string;

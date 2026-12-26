@@ -5,5 +5,7 @@ for (const project of ["tsconfig.json", "tsconfig.browser.json"]) {
     [process.execPath, "node_modules/typescript/bin/tsc", "--project", project, ...Bun.argv.slice(2)],
     { stdio: ["inherit", "inherit", "inherit"] },
   );
-  if (!result.success) process.exit(result.exitCode || 1);
+  if (!result.success) {
+    process.exit(result.exitCode || 1);
+  }
 }

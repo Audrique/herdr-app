@@ -7,9 +7,11 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 
 function contrastingInk(color: Color | undefined) {
-  if (!/^#[\da-f]{6}$/i.test(color!)) return null;
+  if (!/^#[\da-f]{6}$/i.test(color!)) {
+    return null;
+  }
   const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(color!.slice(i, i + 2), 16) / 255;
+    const c = Number.parseInt(color!.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -43,8 +45,10 @@ export function renderBar(
         .text_color(ink ?? t.blocked)
         .child(vm.marker)
     : div();
-  if (vm.problem) return row.px(10).child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child(vm.problem));
-  if (!vm.badge)
+  if (vm.problem) {
+    return row.px(10).child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child(vm.problem));
+  }
+  if (!vm.badge) {
     return row
       .pl(10)
       .child(
@@ -56,6 +60,7 @@ export function renderBar(
           .child(vm.label ?? ""),
       )
       .child(marker);
+  }
   const badge = h_flex().id("whistle-ui-mode").h_full().px(10).flex_none().items_center().font_bold();
   const badgeStyle = ink
     ? badge.text_color(ink)

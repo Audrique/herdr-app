@@ -33,7 +33,7 @@ interface OpenResponse {
   data: {
     repository: {
       pullRequests: {
-        nodes: OpenCard[];
+        nodes: Array<OpenCard>;
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
       };
     };
@@ -43,8 +43,9 @@ interface OpenResponse {
 // Explicit null means GitHub verified that a PR isn't in a stack. Keep
 // undefined distinct so older or incomplete replies still get a REST read.
 function card({ stackEntry, ...pr }: OpenCard): Detail {
-  if (stackEntry === null) pr.stack = null;
-  else if (stackEntry) {
+  if (stackEntry === null) {
+    pr.stack = null;
+  } else if (stackEntry) {
     const { position, stack } = stackEntry;
     if (
       Number.isSafeInteger(position) &&
@@ -55,8 +56,9 @@ function card({ stackEntry, ...pr }: OpenCard): Detail {
       stack.size >= position &&
       typeof stack.baseRefName === "string" &&
       stack.baseRefName
-    )
+    ) {
       pr.stack = { number: stack.number, size: stack.size, position, base: { ref: stack.baseRefName } };
+    }
   }
   return pr;
 }
@@ -88,7 +90,9 @@ export function origin(url: string) {
     /^(?:https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([a-z0-9-]+\/[a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(
       url.trim(),
     );
-  if (!match || /\/\.{1,2}$/.test(match[1])) throw new Error("Expected a github.com origin (SSH or HTTPS).");
+  if (!match || /\/\.{1,2}$/.test(match[1])) {
+    throw new Error("Expected a github.com origin (SSH or HTTPS).");
+  }
   return match[1];
 }
 
@@ -114,12 +118,12 @@ interface PullSnapshot extends Omit<Activity, "reviews" | "statusCheckRollup"> {
   id: string;
   reviews?: { totalCount: number; nodes: Activity["reviews"] };
   commits?: {
-    nodes: {
+    nodes: Array<{
       commit: {
         oid: string;
-        statusCheckRollup?: { state: string; contexts: { totalCount: number; nodes: Check[] } } | null;
+        statusCheckRollup?: { state: string; contexts: { totalCount: number; nodes: Array<Check> } } | null;
       };
-    }[];
+    }>;
   };
 }
 
@@ -127,8 +131,9 @@ export function linkNumber(value: string, repo: string) {
   const input = value.trim();
   const match = /^(?:#?([1-9]\d*)|https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/([1-9]\d*))$/i.exec(input);
   const number = Number(match?.[1] ?? match?.[2]);
-  if (!Number.isSafeInteger(number) || (match![2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase()))
+  if (!Number.isSafeInteger(number) || (match![2] && input.toLowerCase() !== urlFor(repo, number).toLowerCase())) {
     throw new Error(`Enter a PR number or a pull request URL for ${repo}.`);
+  }
   return number;
 }
 
@@ -139,14 +144,17 @@ function check<P extends { number: number; url: string }>(pr: P, repo: string, n
     pr?.number !== number ||
     typeof pr.url !== "string" ||
     pr.url.toLowerCase() !== urlFor(repo, number).toLowerCase()
-  )
+  ) {
     throw new Error("GitHub returned a different PR. Check origin.");
+  }
   return pr;
 }
 
 export async function discover(exec: typeof import("herdr").exec, cwd: string) {
   const remote = await exec("git", ["remote", "get-url", "origin"], { cwd });
-  if (remote.code) throw new Error("Open a Git checkout with a GitHub origin.");
+  if (remote.code) {
+    throw new Error("Open a Git checkout with a GitHub origin.");
+  }
   return origin(remote.stdout);
 }
 
@@ -159,15 +167,17 @@ export async function discoverCheckout(exec: typeof import("herdr").exec, cwd: s
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
 export function github(exec: typeof import("herdr").exec, repo: string) {
-  async function gh<T>(args: string[]): Promise<T> {
+  async function gh<T>(args: Array<string>): Promise<T> {
     const result = await exec("gh", args);
-    if (result.code !== 0) throw new Error(result.stderr.trim().slice(0, 300) || "GitHub request failed.");
+    if (result.code !== 0) {
+      throw new Error(result.stderr.trim().slice(0, 300) || "GitHub request failed.");
+    }
     return JSON.parse(result.stdout);
   }
-  const api = <T>(path: string, ...args: string[]) =>
+  const api = <T>(path: string, ...args: Array<string>) =>
     gh<T>(["api", "--hostname", "github.com", path ? `repos/${repo}/${path}` : `repos/${repo}`, ...args]);
   // Use one REST version for stack membership, creation and merge checks.
-  const pullApi = <T>(path: string, ...args: string[]) =>
+  const pullApi = <T>(path: string, ...args: Array<string>) =>
     api<T>(path, "-H", "X-GitHub-Api-Version: 2026-03-10", ...args);
   async function policy() {
     const data = await pullApi<MergePolicy>("");
@@ -177,8 +187,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       data.full_name?.toLowerCase() !== repo.toLowerCase() ||
       !data.default_branch ||
       typeof data.archived !== "boolean"
-    )
+    ) {
       throw new Error("Cannot verify repository settings. Check the GitHub origin and refresh.");
+    }
     return data;
   }
   async function queue(branch: string) {
@@ -203,8 +214,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       `branch=${branch}`,
     ]);
     const repository = result.data.repository;
-    if (repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase() || repository.mergeQueue === undefined)
+    if (repository?.nameWithOwner?.toLowerCase() !== repo.toLowerCase() || repository.mergeQueue === undefined) {
       throw new Error("Cannot verify merge queue.");
+    }
     return repository.mergeQueue !== null;
   }
   async function openPulls() {
@@ -225,7 +237,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
         "-f",
         `name=${name}`,
       ];
-      if (cursor) args.push("-f", `cursor=${cursor}`);
+      if (cursor) {
+        args.push("-f", `cursor=${cursor}`);
+      }
       let response: OpenResponse;
       try {
         response = await gh<OpenResponse>(args);
@@ -236,23 +250,32 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
           cursor ||
           query !== openQuery ||
           !/Field 'stackEntry' doesn't exist on type 'PullRequest'/i.test(String(error))
-        )
+        ) {
           throw error;
+        }
         query = openQuery.replace(membership, "");
         continue;
       }
       const { nodes, pageInfo } = response.data.repository.pullRequests;
       for (const pr of nodes) {
-        if (pr.state === "OPEN") pulls.set(pr.number, check(card(pr), repo, pr.number));
+        if (pr.state === "OPEN") {
+          pulls.set(pr.number, check(card(pr), repo, pr.number));
+        }
       }
-      if (!pageInfo.hasNextPage) return [...pulls.values()];
-      if (!pageInfo.endCursor || pageInfo.endCursor === cursor) throw new Error("Missing GitHub page cursor.");
+      if (!pageInfo.hasNextPage) {
+        return [...pulls.values()];
+      }
+      if (!pageInfo.endCursor || pageInfo.endCursor === cursor) {
+        throw new Error("Missing GitHub page cursor.");
+      }
       cursor = pageInfo.endCursor;
     }
   }
   // REST also supplies native stack membership and merged state.
   async function pull(number: number) {
-    if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid PR number.");
+    if (!Number.isSafeInteger(number) || number < 1) {
+      throw new Error("Invalid PR number.");
+    }
     const data = await pullApi<PullResponse>(`pulls/${number}`);
     const pr = check({ number: data?.number, url: data?.html_url }, repo, number);
     const mergeable: Detail["mergeable"] =
@@ -282,7 +305,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
   // for both sides in one snapshot, including the node ID used by reviews.
   // Keep the write preflight independent of optional check permissions.
   async function verify(pr: Detail, activity = false) {
-    if (!Number.isSafeInteger(pr.number) || pr.number < 1) throw new Error("Invalid PR number.");
+    if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
+      throw new Error("Invalid PR number.");
+    }
     const [owner, name] = repo.split("/");
     const query = `query HerdrPull($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
@@ -307,8 +332,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       `number=${pr.number}`,
     ]);
     const live = check(result.data.repository.pullRequest, repo, pr.number);
-    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid)
+    if (!pr.headRefOid || !pr.baseRefOid || live.headRefOid !== pr.headRefOid || live.baseRefOid !== pr.baseRefOid) {
       throw new Error("The diff changed. Refresh and review it again.");
+    }
     return live;
   }
   return {
@@ -323,7 +349,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       // review tools usable if this optional request fails.
       const { commits, reviews, ...live } = await verify(pr, true);
       const head = commits?.nodes[0]?.commit;
-      if (head && head.oid !== live.headRefOid) throw new Error("The diff changed. Refresh to see checks.");
+      if (head && head.oid !== live.headRefOid) {
+        throw new Error("The diff changed. Refresh to see checks.");
+      }
       const rollup = head?.statusCheckRollup;
       return {
         ...live,
@@ -335,24 +363,30 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
       };
     },
     async files(pr: Detail, page: number) {
-      const files = await api<FileChange[]>(`pulls/${pr.number}/files?per_page=100&page=${page}`);
+      const files = await api<Array<FileChange>>(`pulls/${pr.number}/files?per_page=100&page=${page}`);
       // A file response doesn't identify its revision. Bracket it with the
       // selected PR snapshot and a fresh read before attaching line numbers.
       await verify(pr);
       return files;
     },
     async conversation(pr: Detail) {
-      const general = await api<Comment[]>(`issues/${pr.number}/comments?per_page=100`);
-      const inline = await api<Comment[]>(`pulls/${pr.number}/comments?per_page=100`);
+      const general = await api<Array<Comment>>(`issues/${pr.number}/comments?per_page=100`);
+      const inline = await api<Array<Comment>>(`pulls/${pr.number}/comments?per_page=100`);
       return threads(general, inline);
     },
     async post(pr: Detail, draft: Draft) {
       const { anchor, body } = draft;
-      if (!body.trim()) throw new Error("Empty comment.");
-      if (anchor) validateAnchor(anchor, pr);
+      if (!body.trim()) {
+        throw new Error("Empty comment.");
+      }
+      if (anchor) {
+        validateAnchor(anchor, pr);
+      }
       await verify(pr);
       const args = ["--method", "POST", "-f", `body=${body}`];
-      if (!anchor) return api(`issues/${pr.number}/comments`, ...args);
+      if (!anchor) {
+        return api(`issues/${pr.number}/comments`, ...args);
+      }
       return api(
         `pulls/${pr.number}/comments`,
         ...args,
@@ -369,11 +403,13 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
           : ["-F", `start_line=${anchor.startLine}`, "-f", `start_side=${anchor.side}`]),
       );
     },
-    async postReview(pr: Detail, drafts: Draft[], recheck: () => void) {
-      if (!drafts.length || drafts.some((draft) => !draft.body.trim())) throw new Error("Empty review comment.");
-      const general: string[] = [],
-        threads: string[] = [],
-        fields: string[] = [];
+    async postReview(pr: Detail, drafts: Array<Draft>, recheck: () => void) {
+      if (!drafts.length || drafts.some((draft) => !draft.body.trim())) {
+        throw new Error("Empty review comment.");
+      }
+      const general: Array<string> = [],
+        threads: Array<string> = [],
+        fields: Array<string> = [];
       const variables = ["$pr: ID!", "$head: GitObjectID!"];
       for (const { body, anchor } of drafts) {
         if (!anchor) {
@@ -403,10 +439,12 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
         }) { pullRequestReview { id state } }
       }`;
       const { id } = await verify(pr);
-      if (!id) throw new Error("Missing GitHub PR identifier.");
+      if (!id) {
+        throw new Error("Missing GitHub PR identifier.");
+      }
       recheck();
       const result = await gh<{
-        errors?: unknown[];
+        errors?: Array<unknown>;
         data?: { addPullRequestReview?: { pullRequestReview?: { id: string; state: string } } };
       }>([
         "api",
@@ -422,8 +460,9 @@ export function github(exec: typeof import("herdr").exec, repo: string) {
         ...fields,
       ]);
       const published = result.data?.addPullRequestReview?.pullRequestReview;
-      if (result.errors?.length || !published?.id || published.state !== "COMMENTED")
+      if (result.errors?.length || !published?.id || published.state !== "COMMENTED") {
         throw new Error("Could not confirm the published review.");
+      }
     },
   };
 }
@@ -433,7 +472,9 @@ export function matches(anchor: Anchor, pr: Detail) {
 }
 
 function validateAnchor(anchor: Anchor, pr: Detail) {
-  if (!matches(anchor, pr)) throw new Error("Draft belongs to an older diff.");
+  if (!matches(anchor, pr)) {
+    throw new Error("Draft belongs to an older diff.");
+  }
   const { path, line, side, startLine } = anchor;
   if (
     !path ||
@@ -441,8 +482,9 @@ function validateAnchor(anchor: Anchor, pr: Detail) {
     line < 1 ||
     (side !== "LEFT" && side !== "RIGHT") ||
     (startLine !== undefined && (!Number.isSafeInteger(startLine) || startLine < 1 || startLine >= line))
-  )
+  ) {
     throw new Error("Invalid comment range.");
+  }
 }
 
 // REST patches start with a hunk, not file headers. Context uses the new
@@ -455,7 +497,9 @@ export function patchRows(pr: Detail, file: FileChange) {
       left = Number(hunk[1]);
       right = Number(hunk[2]);
     }
-    if (left === undefined || !/^[ +-]/.test(text)) return { text };
+    if (left === undefined || !/^[ +-]/.test(text)) {
+      return { text };
+    }
     const removed = text[0] === "-";
     const anchor: Anchor = {
       path: file.filename,
@@ -472,11 +516,13 @@ export function patchRows(pr: Detail, file: FileChange) {
 
 // Replies retain the root's location. Orphans on a truncated page are
 // readable but never borrow the coordinates of another thread.
-export function threads(general: Comment[], inline: Comment[]) {
-  const groups = new Map<number, Comment[]>();
+export function threads(general: Array<Comment>, inline: Array<Comment>) {
+  const groups = new Map<number, Array<Comment>>();
   for (const comment of inline) {
     const id = comment.in_reply_to_id ?? comment.id;
-    if (!groups.has(id)) groups.set(id, []);
+    if (!groups.has(id)) {
+      groups.set(id, []);
+    }
     groups.get(id)!.push(comment);
   }
   return [...general.map((c) => [c]), ...groups.values()].sort((a, b) =>
@@ -484,7 +530,7 @@ export function threads(general: Comment[], inline: Comment[]) {
   );
 }
 
-export function lineThreads(groups: Comment[][], anchor: Anchor) {
+export function lineThreads(groups: Array<Array<Comment>>, anchor: Anchor) {
   return groups.filter(
     ([c]) =>
       !c.in_reply_to_id &&
@@ -497,10 +543,15 @@ export function lineThreads(groups: Comment[][], anchor: Anchor) {
 
 export function checkStatus(check: Check) {
   const state = check.conclusion || check.state || check.status;
-  if (state === "SUCCESS") return "Passed";
-  if (["SKIPPED", "NEUTRAL"].includes(state!)) return "Skipped";
-  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state!))
+  if (state === "SUCCESS") {
+    return "Passed";
+  }
+  if (["SKIPPED", "NEUTRAL"].includes(state!)) {
+    return "Skipped";
+  }
+  if (["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "CANCELLED", "STARTUP_FAILURE", "STALE"].includes(state!)) {
     return "Failed";
+  }
   return "Pending";
 }
 
@@ -513,35 +564,54 @@ export function mergeStatus(pr: Detail, activity?: Activity | null) {
     color: "muted" | "ansi1" | "ansi2" | "ansi3" | "ansi5",
     methods: "all" | "queue" | "none" = "none",
   ) => ({ label, reason, color, methods });
-  if (pr.state === "MERGED") return status("Merged", "Already merged", "ansi5");
-  if (pr.state === "CLOSED") return status("Closed", "Closed without merging", "ansi1");
+  if (pr.state === "MERGED") {
+    return status("Merged", "Already merged", "ansi5");
+  }
+  if (pr.state === "CLOSED") {
+    return status("Closed", "Closed without merging", "ansi1");
+  }
   const state = pr.mergeStateStatus;
-  if (pr.isDraft || state === "DRAFT") return status("Draft", "Mark this PR ready for review on GitHub.", "muted");
-  if (pr.mergeable === "CONFLICTING" || state === "DIRTY")
+  if (pr.isDraft || state === "DRAFT") {
+    return status("Draft", "Mark this PR ready for review on GitHub.", "muted");
+  }
+  if (pr.mergeable === "CONFLICTING" || state === "DIRTY") {
     return status("Conflicts", "Resolve merge conflicts and refresh.", "ansi1");
-  if (pr.mergeable !== "MERGEABLE")
+  }
+  if (pr.mergeable !== "MERGEABLE") {
     return status("Checking", "GitHub has not confirmed mergeability. Refresh to check again.", "muted");
-  if (state === "BEHIND")
+  }
+  if (state === "BEHIND") {
     return status("Behind", "Update the branch or use the merge queue if available.", "ansi3", "queue");
-  if (state === "BLOCKED")
+  }
+  if (state === "BLOCKED") {
     return status(
       "Blocked",
       "Branch rules block direct merging. Check reviews, checks and queue requirements.",
       "ansi3",
       "queue",
     );
-  if (activity?.reviewDecision === "CHANGES_REQUESTED")
+  }
+  if (activity?.reviewDecision === "CHANGES_REQUESTED") {
     return status("Changes requested", "A reviewer requested changes.", "ansi3", "all");
-  if (activity?.reviewDecision === "REVIEW_REQUIRED")
+  }
+  if (activity?.reviewDecision === "REVIEW_REQUIRED") {
     return status("Review required", "GitHub requires a review.", "ansi3", "queue");
+  }
   const checks = activity?.statusCheckRollup?.map(checkStatus);
-  if (checks?.includes("Failed") || activity?.checkState === "ERROR" || activity?.checkState === "FAILURE")
+  if (checks?.includes("Failed") || activity?.checkState === "ERROR" || activity?.checkState === "FAILURE") {
     return status("Checks failed", "Review failed checks before merging.", "ansi1", "all");
-  if (checks?.includes("Pending") || activity?.checkState === "PENDING" || activity?.checkState === "EXPECTED")
+  }
+  if (checks?.includes("Pending") || activity?.checkState === "PENDING" || activity?.checkState === "EXPECTED") {
     return status("Checks pending", "Some checks are still running.", "ansi3", "all");
-  if (state === "UNSTABLE") return status("Check status", "Some checks are pending or failing.", "ansi3", "all");
-  if (state === "HAS_HOOKS") return status("Hooks", "Server hooks can still prevent merging.", "ansi3", "all");
-  if (state === "CLEAN")
+  }
+  if (state === "UNSTABLE") {
+    return status("Check status", "Some checks are pending or failing.", "ansi3", "all");
+  }
+  if (state === "HAS_HOOKS") {
+    return status("Hooks", "Server hooks can still prevent merging.", "ansi3", "all");
+  }
+  if (state === "CLEAN") {
     return status("Mergeable", "No conflicts or reported blockers. GitHub enforces permissions.", "ansi2", "all");
+  }
   return status("No conflicts", "GitHub has not confirmed all merge requirements.", "muted", "all");
 }

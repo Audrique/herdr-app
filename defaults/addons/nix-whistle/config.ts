@@ -34,7 +34,7 @@ interface Layer {
   keys?: unknown;
   map?: unknown;
   mods?: unknown;
-  offers?: { name: string; entry: { v: number; map: Record<string, unknown> } }[];
+  offers?: Array<{ name: string; entry: { v: number; map: Record<string, unknown> } }>;
 }
 interface Options {
   commands?: Commands;
@@ -45,11 +45,11 @@ interface LayerContext {
   platform: string | null;
   source: string;
   problem(detail: string): void;
-  wrote?(seq: string[], next: Entry | null, previous: Mapping | Group): void;
+  wrote?(seq: Array<string>, next: Entry | null, previous: Mapping | Group): void;
 }
 interface OffersContext extends Pick<LayerContext, "commands" | "platform"> {
   own: Config["own"];
-  conflicts: Conflict[];
+  conflicts: Array<Conflict>;
   problem(mod: string, detail: string): void;
 }
 // Group children are still unchecked while reading a layer. Only the merged
@@ -114,16 +114,24 @@ export const isObject = (v: unknown): v is Record<string, unknown> =>
 // One file's text against its last good version (good: { text, json } | null):
 // { good, missing } | { good, broken: why } | { good }. Until the first read, keep the previous version.
 export function readFile(good: ConfigFile | null, text: string | null | undefined) {
-  if (text === undefined) return { good };
-  if (text === null) return { good, missing: true };
-  if (good?.text === text) return { good };
+  if (text === undefined) {
+    return { good };
+  }
+  if (text === null) {
+    return { good, missing: true };
+  }
+  if (good?.text === text) {
+    return { good };
+  }
   let json: unknown;
   try {
     json = JSON.parse(text);
   } catch {
     return { good, broken: "doesn't parse" };
   }
-  if (!isObject(json)) return { good, broken: "isn't a JSON object" };
+  if (!isObject(json)) {
+    return { good, broken: "isn't a JSON object" };
+  }
   return { good: { text, json } };
 }
 
@@ -142,7 +150,9 @@ export function verbAndBlock(written: string) {
 // outside Herdr's namespaces counts.
 function command(written: string, args: Args | null, commands: Commands) {
   const { verb: name, block: arg } = verbAndBlock(written);
-  if (!commands) return { run: written, args: args ?? {} };
+  if (!commands) {
+    return { run: written, args: args ?? {} };
+  }
   const known = commands.find((c) => c.name === name);
   if (!known) {
     const ns = name.split(".")[0];
@@ -150,7 +160,9 @@ function command(written: string, args: Args | null, commands: Commands) {
     return herdrs || !name.includes(".") ? null : { run: written, args: args ?? {} };
   }
   const first = known.args?.[0]?.name;
-  if (arg !== null && !args && first) return { run: name, args: { [first]: arg } };
+  if (arg !== null && !args && first) {
+    return { run: name, args: { [first]: arg } };
+  }
   return { run: written, args: args ?? {} };
 }
 
@@ -172,7 +184,9 @@ function whistleCommand(written: string, args: Args | null) {
   const v = name.slice("whistle.".length);
   if (JUMP_VERBS.includes(v)) {
     const block = arg ?? args?.block;
-    if (typeof block !== "string" || !block) return `${name} needs a block: ${name}:<block>`;
+    if (typeof block !== "string" || !block) {
+      return `${name} needs a block: ${name}:<block>`;
+    }
     return { run: `whistle.${runsAs(v)}`, args: { block } };
   }
   return parseCommand(written.slice("whistle.".length))
@@ -192,14 +206,22 @@ export function keysProblems(text: string | null | undefined, folder: string) {
   } catch {
     return [];
   }
-  if (!isObject(all)) return [];
+  if (!isObject(all)) {
+    return [];
+  }
   const out = [];
   for (const [section, keys] of Object.entries(all)) {
-    if (!isObject(keys)) continue;
+    if (!isObject(keys)) {
+      continue;
+    }
     for (const [key, action] of Object.entries(keys)) {
-      if (typeof action !== "string" || !action.startsWith(`${folder}.`)) continue;
+      if (typeof action !== "string" || !action.startsWith(`${folder}.`)) {
+        continue;
+      }
       const c = action.slice(folder.length + 1);
-      if (c.startsWith("key-") || parseCommand(c)) continue;
+      if (c.startsWith("key-") || parseCommand(c)) {
+        continue;
+      }
       const why = JUMP_VERBS.includes(c)
         ? `${action} needs a block: ${action}:<block>`
         : `unknown whistle command ${action}`;
@@ -211,16 +233,23 @@ export function keysProblems(text: string | null | undefined, folder: string) {
 
 // One mapping as written: { label, run, args, after } | a reason it's bad.
 function mapping(v: unknown, commands: Commands): Omit<Mapping, "source"> | string {
-  if (!Array.isArray(v) || typeof v[0] !== "string" || typeof v[1] !== "string")
+  if (!Array.isArray(v) || typeof v[0] !== "string" || typeof v[1] !== "string") {
     return "should be [label, command] or a group { name, map }";
-  if (v[2] != null && !isObject(v[2])) return "its args should be an object";
-  if (v[3] != null && v[3] !== "type") return 'its 4th item can only be "type"';
+  }
+  if (v[2] != null && !isObject(v[2])) {
+    return "its args should be an object";
+  }
+  if (v[3] != null && v[3] !== "type") {
+    return 'its 4th item can only be "type"';
+  }
   if (v[1].startsWith("whistle.")) {
     const w = whistleCommand(v[1], v[2]);
     return typeof w === "string" ? w : { label: v[0], ...w, after: v[3] ?? null };
   }
   const c = command(v[1], v[2], commands);
-  if (!c) return `unknown command ${v[1]}`;
+  if (!c) {
+    return `unknown command ${v[1]}`;
+  }
   return { label: v[0], ...c, after: v[3] ?? null };
 }
 
@@ -228,11 +257,13 @@ export const isGroup = <T>(v: T): v is T & WrittenGroup => isObject(v) && isObje
 
 // The group a key sequence reaches in a map, or null when it doesn't reach one (no sequence: the
 // map itself, as { map }).
-export function groupAt(map: Bindings | undefined, seq: string[] | null) {
+export function groupAt(map: Bindings | undefined, seq: Array<string> | null) {
   let group: Group | null = { map: map ?? {} };
   for (const k of seq ?? []) {
     group = isGroup(group.map[k]) ? group.map[k] : null;
-    if (!group) return null;
+    if (!group) {
+      return null;
+    }
   }
   return group;
 }
@@ -240,11 +271,14 @@ export function groupAt(map: Bindings | undefined, seq: string[] | null) {
 // One entry of a map as written: null | a group (checked, as written) | a mapping
 // ({ label, run, args, after }) | a reason it's bad ({ bad }).
 function entryOf(v: unknown, commands: Commands): Entry | InvalidEntry | null {
-  if (v === null) return null;
-  if (isObject(v))
+  if (v === null) {
+    return null;
+  }
+  if (isObject(v)) {
     return !isObject(v.map) || (v.name != null && typeof v.name !== "string")
       ? { bad: "a group should be { name, map }" }
       : (v as WrittenGroup);
+  }
   const m = mapping(v, commands);
   return typeof m === "string" ? { bad: m } : m;
 }
@@ -252,7 +286,7 @@ function entryOf(v: unknown, commands: Commands): Entry | InvalidEntry | null {
 // A layer's map over the merged one below: key by key, groups merged, null taking a key away.
 // Each mapping keeps its source (ctx.source); ctx.wrote(seq, v, was) hears of every key the
 // layer writes, for the mods' conflicts and overrides.
-function mergeMap(base: Bindings, over: Record<string, unknown>, ctx: LayerContext, path: string[]) {
+function mergeMap(base: Bindings, over: Record<string, unknown>, ctx: LayerContext, path: Array<string>) {
   const out = { ...base };
   for (const [written, raw] of Object.entries(over)) {
     const at = [...path, written].join(" › ");
@@ -288,12 +322,12 @@ function mergeMap(base: Bindings, over: Record<string, unknown>, ctx: LayerConte
 // Add-only: a mod can't take a key away.
 function mergeOffers(
   base: Bindings,
-  offers: { name: string; map: Record<string, unknown> }[],
+  offers: Array<{ name: string; map: Record<string, unknown> }>,
   ctx: OffersContext,
-  path: string[],
+  path: Array<string>,
 ) {
   const out = { ...base };
-  const byKey = new Map<string, { name: string; written: string; v: WrittenGroup | Mapping }[]>();
+  const byKey = new Map<string, Array<{ name: string; written: string; v: WrittenGroup | Mapping }>>();
   for (const { name, map } of offers) {
     for (const [written, raw] of Object.entries(map)) {
       const problem = (d: string) => ctx.problem(name, `map › ${[...path, written].join(" › ")}: ${d}`);
@@ -311,7 +345,9 @@ function mergeOffers(
         problem(v.bad);
         continue;
       }
-      if (!byKey.has(k)) byKey.set(k, []);
+      if (!byKey.has(k)) {
+        byKey.set(k, []);
+      }
       byKey.get(k)!.push({ name, written, v: isGroup(v) ? v : { ...v, source: name } });
     }
   }
@@ -320,10 +356,13 @@ function mergeOffers(
       mods = list.map((x) => x.name);
     const own = path.length ? null : ctx.own[k];
     const groups = list.every((x) => isGroup(x.v));
-    if (own) ctx.conflicts.push({ seq, mods, own });
-    else if (list.length > 1 && !groups) ctx.conflicts.push({ seq, mods });
-    else if (!groups) out[k] = list[0].v as Mapping;
-    else {
+    if (own) {
+      ctx.conflicts.push({ seq, mods, own });
+    } else if (list.length > 1 && !groups) {
+      ctx.conflicts.push({ seq, mods });
+    } else if (!groups) {
+      out[k] = list[0].v as Mapping;
+    } else {
       const below = isGroup(out[k]) ? out[k] : { name: list[0].written, map: {} };
       const name = list.find((x) => x.v.name != null)?.v.name ?? below.name;
       out[k] = {
@@ -342,34 +381,42 @@ function mergeOffers(
 
 // The mods with a mapping somewhere in a group (of those in `mods`), in the order they come.
 function modsIn(group: Group, mods: Set<string>) {
-  const out: string[] = [];
+  const out: Array<string> = [];
   const walk = (map: Bindings) => {
     for (const v of Object.values(map)) {
-      if (isGroup(v)) walk(v.map);
-      else if (mods.has(v.source) && !out.includes(v.source)) out.push(v.source);
+      if (isGroup(v)) {
+        walk(v.map);
+      } else if (mods.has(v.source) && !out.includes(v.source)) {
+        out.push(v.source);
+      }
     }
   };
   walk(group.map);
   return out;
 }
 
-const startsWith = (seq: string[], prefix: string[]) =>
+const startsWith = (seq: Array<string>, prefix: Array<string>) =>
   prefix.length <= seq.length && prefix.every((k, i) => seq[i] === k);
-const same = (a: string[], b: string[]) => a.length === b.length && startsWith(a, b);
+const same = (a: Array<string>, b: Array<string>) => a.length === b.length && startsWith(a, b);
 
 // Which mods are switched off: the layers' "mods" sections (mod -> false: off, true: on), each
 // over the one before.
-function switches(layers: Layer[], problem: (i: number, source: string, detail: string) => void) {
+function switches(layers: Array<Layer>, problem: (i: number, source: string, detail: string) => void) {
   const on: Record<string, boolean> = {};
   layers.forEach((layer, i) => {
-    if (layer.source === MODS || layer.mods == null) return;
+    if (layer.source === MODS || layer.mods == null) {
+      return;
+    }
     if (!isObject(layer.mods)) {
       problem(i, layer.source, "mods should be an object");
       return;
     }
     for (const [name, v] of Object.entries(layer.mods)) {
-      if (typeof v === "boolean") on[name] = v;
-      else problem(i, layer.source, `mods › ${name}: should be true or false`);
+      if (typeof v === "boolean") {
+        on[name] = v;
+      } else {
+        problem(i, layer.source, `mods › ${name}: should be true or false`);
+      }
     }
   });
   return on;
@@ -377,9 +424,15 @@ function switches(layers: Layer[], problem: (i: number, source: string, detail: 
 
 // What's wrong with a mod's entry in whistle.mappings ({ v: 1, map }), if anything.
 function badEntry(entry: unknown) {
-  if (!isObject(entry)) return "its entry should be { v: 1, map }";
-  if (entry.v !== 1) return `its entry is v ${JSON.stringify(entry.v ?? null)}; whistle reads v 1`;
-  if (!isObject(entry.map)) return "its entry's map should be an object";
+  if (!isObject(entry)) {
+    return "its entry should be { v: 1, map }";
+  }
+  if (entry.v !== 1) {
+    return `its entry is v ${JSON.stringify(entry.v ?? null)}; whistle reads v 1`;
+  }
+  if (!isObject(entry.map)) {
+    return "its entry's map should be an object";
+  }
   return null;
 }
 
@@ -402,8 +455,11 @@ function mergeKeys(base: Config["keys"], over: Record<string, unknown>, ctx: Lay
     out[action] = [];
     for (const written of v) {
       const k = canonicalKey(written, ctx.platform);
-      if (k) out[action].push(k);
-      else ctx.problem(`keys › ${action}: ${JSON.stringify(written)} isn't a key name`);
+      if (k) {
+        out[action].push(k);
+      } else {
+        ctx.problem(`keys › ${action}: ${JSON.stringify(written)} isn't a key name`);
+      }
     }
   }
   return out;
@@ -417,9 +473,9 @@ function mergeKeys(base: Config["keys"], over: Record<string, unknown>, ctx: Lay
 //     over a conflict [{ seq, source, over: mods }],
 //   unbound: explicitly removed top-level keys, off: the mods switched off (names) }.
 // ctx: { commands: Herdr's command list | null, platform }.
-export function compose(layers: Layer[], { commands = null, platform = null }: Options = {}) {
+export function compose(layers: Array<Layer>, { commands = null, platform = null }: Options = {}) {
   // Problems are listed layer by layer, each layer's map before its keys and mods.
-  const found: (Problem & { i: number; part: number })[] = [];
+  const found: Array<Problem & { i: number; part: number }> = [];
   const note = (i: number, part: number) => (source: string, detail: string) => found.push({ i, part, source, detail });
   const at = (i: number, part: number, source: string): LayerContext => ({
     commands,
@@ -430,24 +486,35 @@ export function compose(layers: Layer[], { commands = null, platform = null }: O
   // Own keys first: the mods' keys are checked against them, whichever layer sets them.
   let keys: Config["keys"] = {};
   layers.forEach((layer, i) => {
-    if (layer.source === MODS || layer.keys == null) return;
-    if (isObject(layer.keys)) keys = mergeKeys(keys, layer.keys, at(i, 1, layer.source));
-    else at(i, 1, layer.source).problem("keys should be an object");
+    if (layer.source === MODS || layer.keys == null) {
+      return;
+    }
+    if (isObject(layer.keys)) {
+      keys = mergeKeys(keys, layer.keys, at(i, 1, layer.source));
+    } else {
+      at(i, 1, layer.source).problem("keys should be an object");
+    }
   });
   const own: Config["own"] = {};
-  for (const [action, ks] of Object.entries(keys)) for (const k of ks) own[k] ??= action;
+  for (const [action, ks] of Object.entries(keys)) {
+    for (const k of ks) {
+      own[k] ??= action;
+    }
+  }
   const on = switches(layers, (i, source, detail) => note(i, 2)(source, detail));
 
   let map: Bindings = {};
-  const conflicts: Conflict[] = [],
-    overrides: Override[] = [],
+  const conflicts: Array<Conflict> = [],
+    overrides: Array<Override> = [],
     unbound = new Set<string>(),
     mods = new Set<string>();
   layers.forEach((layer, i) => {
     if (layer.source === MODS) {
       const offers = [];
       for (const { name, entry } of layer.offers ?? []) {
-        if (on[name] === false) continue;
+        if (on[name] === false) {
+          continue;
+        }
         const why = badEntry(entry);
         if (why) {
           note(i, 0)(name, why);
@@ -459,7 +526,9 @@ export function compose(layers: Layer[], { commands = null, platform = null }: O
       map = mergeOffers(map, offers, { commands, platform, own, conflicts, problem: note(i, 0) }, []);
       return;
     }
-    if (layer.map == null) return;
+    if (layer.map == null) {
+      return;
+    }
     const ctx = at(i, 0, layer.source);
     if (!isObject(layer.map)) {
       ctx.problem("map should be an object");
@@ -471,11 +540,18 @@ export function compose(layers: Layer[], { commands = null, platform = null }: O
     ctx.wrote = (seq, v, was) => {
       // Fallback actions must honor the same aliases and layer order as mappings.
       if (seq.length === 1) {
-        if (v === null) unbound.add(seq[0]);
-        else unbound.delete(seq[0]);
+        if (v === null) {
+          unbound.add(seq[0]);
+        } else {
+          unbound.delete(seq[0]);
+        }
       }
-      const covers = (s: string[]) => same(s, seq) || (!isGroup(v) && startsWith(s, seq));
-      for (const o of overrides) if (covers(o.seq)) o.source = layer.source;
+      const covers = (s: Array<string>) => same(s, seq) || (!isGroup(v) && startsWith(s, seq));
+      for (const o of overrides) {
+        if (covers(o.seq)) {
+          o.source = layer.source;
+        }
+      }
       for (const c of conflicts.filter((x) => covers(x.seq))) {
         overrides.push({ seq: c.seq, source: layer.source, over: c.mods });
         conflicts.splice(conflicts.indexOf(c), 1);
@@ -489,7 +565,9 @@ export function compose(layers: Layer[], { commands = null, platform = null }: O
           : isGroup(v)
             ? []
             : modsIn(was, mods);
-      if (over.length) overrides.push({ seq, source: layer.source, over });
+      if (over.length) {
+        overrides.push({ seq, source: layer.source, over });
+      }
     };
     map = mergeMap(map, layer.map, ctx, []);
   });
@@ -500,17 +578,23 @@ export function compose(layers: Layer[], { commands = null, platform = null }: O
 
 // Edit the fresh whistle.json draft owned by userWrite, or say why we can't.
 export function switchMod(json: UserConfig, name: string, on: boolean) {
-  if (json.mods != null && !isObject(json.mods)) return "whistle.json's mods isn't an object: fix it first";
+  if (json.mods != null && !isObject(json.mods)) {
+    return "whistle.json's mods isn't an object: fix it first";
+  }
   json.mods = { ...json.mods, [name]: on };
 }
 
 // Add missing groups without a name so the layer below keeps its title.
-export function keepMapping(json: UserConfig, seq: string[], value: unknown) {
-  if (json.map != null && !isObject(json.map)) return "whistle.json's map isn't an object: fix it first";
+export function keepMapping(json: UserConfig, seq: Array<string>, value: unknown) {
+  if (json.map != null && !isObject(json.map)) {
+    return "whistle.json's map isn't an object: fix it first";
+  }
   json.map ??= {};
   let map = json.map;
   for (const k of seq.slice(0, -1)) {
-    if (!isGroup(map[k])) map[k] = { map: {} };
+    if (!isGroup(map[k])) {
+      map[k] = { map: {} };
+    }
     map = (map[k] as Group).map;
   }
   map[seq.at(-1)!] = value;

@@ -11,7 +11,7 @@ import { keyLabel } from "./keynames.js";
 export const EVENTS_KEPT = 32;
 
 // Each kind's groups. A kind is unique across groups; an event may be in several.
-export const GROUPS: Record<string, string[]> = {
+export const GROUPS: Record<string, Array<string>> = {
   "mode-switched": ["mode"],
   "whistle-enabled": ["whistle"],
   "whistle-disabled": ["whistle"],
@@ -41,11 +41,11 @@ export function raised(model: Model, event: Notice) {
   return { ...model, eventSeq: seq, events: [...(model.events ?? []), e].slice(-EVENTS_KEPT) };
 }
 
-const keysText = (keys: string[]) => keys.map(keyLabel).join(" ");
+const keysText = (keys: Array<string>) => keys.map(keyLabel).join(" ");
 
 // A key sequence that started: keys so far, mappingGroup the name of the mapping group they
 // reached (not an event group: those are `groups`).
-export const sequenceStarted = (keys: string[], mappingGroup: string | null | undefined) => ({
+export const sequenceStarted = (keys: Array<string>, mappingGroup: string | null | undefined) => ({
   kind: "sequence-started",
   keys: [...keys],
   mappingGroup,
@@ -57,7 +57,7 @@ export const sequenceStarted = (keys: string[], mappingGroup: string | null | un
 export const ENDED_BY = Object.freeze({ ran: "ran", unmapped: "unmapped", left: "left" });
 
 // A key sequence that ended, by one of ENDED_BY.
-export const sequenceEnded = (keys: string[], by: string) => ({
+export const sequenceEnded = (keys: Array<string>, by: string) => ({
   kind: "sequence-ended",
   keys: [...keys],
   by,
@@ -68,18 +68,23 @@ export const sequenceEnded = (keys: string[], by: string) => ({
 // before, null: none yet, so nothing changed): the mode switched, WHISTLE switched on or off,
 // another field selected.
 export function changes(before: WhistleState | null, after: WhistleState) {
-  if (!before || typeof before !== "object") return [];
+  if (!before || typeof before !== "object") {
+    return [];
+  }
   const out = [];
-  if (before.enabled !== after.enabled)
+  if (before.enabled !== after.enabled) {
     out.push(
       after.enabled
         ? { kind: "whistle-enabled", text: "Whistle on" }
         : { kind: "whistle-disabled", text: "Whistle off" },
     );
-  if (before.mode !== after.mode)
+  }
+  if (before.mode !== after.mode) {
     out.push({ kind: "mode-switched", from: before.mode, to: after.mode, text: after.mode.toUpperCase() });
-  if (after.field && after.field !== before.field)
+  }
+  if (after.field && after.field !== before.field) {
     out.push({ kind: "field-selected", block: after.field, text: `${after.field} selected` });
+  }
   return out;
 }
 
@@ -94,7 +99,9 @@ export const filterOf = (v: Filter) => ({
 // filter forms a subscription can hold; change both together (contract.test.js checks they agree).
 export function passes(filter: Filter | null, event: WhistleEvent) {
   const { groups, kinds } = filter ?? {};
-  if (!groups && !kinds) return true;
+  if (!groups && !kinds) {
+    return true;
+  }
   return Boolean(groups?.some((g) => event.groups.includes(g)) || kinds?.includes(event.kind));
 }
 
@@ -103,7 +110,9 @@ export function passes(filter: Filter | null, event: WhistleEvent) {
 // dropped with an error toast.
 export function pushes(model: Model, after: number, subscribers: Subscriptions, world: World) {
   const fresh = (model.events ?? []).filter((e) => e.seq > after);
-  if (!fresh.length) return [];
+  if (!fresh.length) {
+    return [];
+  }
   const shown = new Set(modBlocks(world.layout).map((b) => b.mod));
   return Object.entries(subscribers ?? {})
     .filter(([mod]) => shown.has(mod))

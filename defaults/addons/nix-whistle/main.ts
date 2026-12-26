@@ -67,7 +67,7 @@ export default class Whistle extends View {
   declare model: Model;
   declare configFiles: World["configFiles"];
   declare commands: Commands;
-  declare failed: Input[];
+  declare failed: Array<Input>;
   declare keysText?: string | null;
   declare desktop: World["desktop"];
   declare sticky: boolean;
@@ -78,7 +78,9 @@ export default class Whistle extends View {
     this.configFiles = {};
     this.commands = call(() => herdr.commands()); // Herdr's commands, to check mappings against
     this.failed = []; // commands that failed when run, fed back after the effects
-    if (herdr.checking?.()) return;
+    if (herdr.checking?.()) {
+      return;
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         await this.readConfig();
@@ -95,7 +97,9 @@ export default class Whistle extends View {
     cx.timer.every(TICK_MS, (cx) => {
       const before = this.model;
       this.feed({ tick: true });
-      if (this.model !== before) cx.notify();
+      if (this.model !== before) {
+        cx.notify();
+      }
     });
   }
 
@@ -115,7 +119,9 @@ export default class Whistle extends View {
     const keys = call(() => herdr.keys());
     const platform = call(() => herdr.window()!.platform);
     this.keysText = rawKeys;
-    if (keys) this.desktop = desktopKeys(keys, platform);
+    if (keys) {
+      this.desktop = desktopKeys(keys, platform);
+    }
     this.configFiles = {
       defaults,
       user,
@@ -132,7 +138,11 @@ export default class Whistle extends View {
     const out: Keynav = { keynav: shared("keynav") ?? null };
     out[entryKey("utilities")] = shared(entryKey("utilities"));
     for (const b of modBlocks(tree)) {
-      for (const k of [entryKey(b.key), requestKey(b.key)]) if (!(k in out)) out[k] = shared(k) ?? null;
+      for (const k of [entryKey(b.key), requestKey(b.key)]) {
+        if (!(k in out)) {
+          out[k] = shared(k) ?? null;
+        }
+      }
     }
     return out;
   }
@@ -190,19 +200,30 @@ export default class Whistle extends View {
   // refused goes back to the core, which raises an event for it.
   feed(input: Input) {
     const world = this.world(input);
-    if ((this.sticky && !world.sticky) || (world.inputMode === "type" && this.model.mode === "whistle"))
+    if ((this.sticky && !world.sticky) || (world.inputMode === "type" && this.model.mode === "whistle")) {
       this.model = start();
+    }
     this.sticky = world.sticky;
     const out = step(this.model, input, world);
     // A stationary pointer must not override subsequent navigation, even at a list boundary.
     if ("key" in input || input.command || input.terminalSelected) {
-      if (world.spaceHover) setShared("nix-whistle.space-hover", null);
-      if (world.tabHover) setShared("nix-whistle.tab-hover", null);
+      if (world.spaceHover) {
+        setShared("nix-whistle.space-hover", null);
+      }
+      if (world.tabHover) {
+        setShared("nix-whistle.tab-hover", null);
+      }
     }
     this.model = out.model;
-    if (world.sticky && this.model.mode !== world.inputMode) herdr.whistleInputMode(this.model.mode === "whistle");
-    for (const e of out.effects) this.carry(e);
-    for (const f of this.failed.splice(0)) this.feed(f);
+    if (world.sticky && this.model.mode !== world.inputMode) {
+      herdr.whistleInputMode(this.model.mode === "whistle");
+    }
+    for (const e of out.effects) {
+      this.carry(e);
+    }
+    for (const f of this.failed.splice(0)) {
+      this.feed(f);
+    }
     return out;
   }
 
@@ -214,11 +235,13 @@ export default class Whistle extends View {
       // raises command-failed for { ran, ok: false }.
       try {
         run(e.run, e.args ?? {});
-      } catch (err) {
-        this.failed.push({ ran: e.run, ok: false, error: String((err as Error)?.message ?? err) });
+      } catch (error) {
+        this.failed.push({ ran: e.run, ok: false, error: String((error as Error)?.message ?? error) });
       }
     } else if ("focusAnchor" in e) {
-      if (!this.sticky) this.handle.focus();
+      if (!this.sticky) {
+        this.handle.focus();
+      }
     } else if ("setShared" in e) {
       // Native pane frames paint the same range as the headers. The cursor
       // stays visible even when Space excludes it from the close selection.
@@ -228,9 +251,12 @@ export default class Whistle extends View {
         const paneOutlines = Object.fromEntries(selectedRows(visual).map((id) => [id, VISUAL_SECONDARY]));
         paneOutlines[visual.rows[visual.cursor]] = VISUAL_ACCENT;
         setShared(STATE, { ...state, paneOutlines });
-      } else setShared(e.setShared, e.value);
-    } else if ("overlay" in e) herdr.openOverlay(e.overlay);
-    else if ("write" in e && e.write === USER) {
+      } else {
+        setShared(e.setShared, e.value);
+      }
+    } else if ("overlay" in e) {
+      herdr.openOverlay(e.overlay);
+    } else if ("write" in e && e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok: boolean, error: string | null) =>
         this.readConfig()
@@ -238,24 +264,32 @@ export default class Whistle extends View {
           .then(() => this.feed({ wrote: USER, ok, error }));
       writeTextFile(home(USER), e.text, e.expected).then(
         () => after(true, null),
-        (err) => after(false, String((err as Error)?.message ?? err)),
+        (error) => after(false, String((error as Error)?.message ?? error)),
       );
-    } else if ("typeKey" in e) exec("hc", ["keys", e.terminal, hcKey(e.typeKey)]).catch(() => {});
+    } else if ("typeKey" in e) {
+      exec("hc", ["keys", e.terminal, hcKey(e.typeKey)]).catch(() => {});
+    }
     // Through the namespace and guarded: notify() is in every Herdr from 0.1.10 to 0.1.16 (checked), but
     // a Herdr without it, or one that throws, must leave an inert whistle quiet, not broken.
-    else if ("notify" in e) call(() => herdr.notify?.(e.notify));
+    else if ("notify" in e) {
+      call(() => herdr.notify?.(e.notify));
+    }
   }
 
   render(_cx: Context) {
     const onKey = (e: KeyEvent, cx: Context) => {
-      if (this.model.mode !== "whistle") return;
+      if (this.model.mode !== "whistle") {
+        return;
+      }
       const name = keyName(e);
       // Caps Lock can turn Shift+letter into the lowercase character. A
       // modified press must not leave Whistle via a plain TYPE alias.
       const exitLetter = this.sticky && this.model.config?.own[name] === "type" && /^[a-z]$/.test(name);
       const modified = e.modifiers.shift || e.modifiers.function;
       const out = this.feed({ key: exitLetter && modified ? name.toUpperCase() : name });
-      if (out.handled) cx.stop_propagation();
+      if (out.handled) {
+        cx.stop_propagation();
+      }
       cx.notify();
     };
     const feed = (input: Input) => (_e: unknown, cx: Context) => {

@@ -7,8 +7,10 @@ export function validId(id: string) {
 
 export const utcStart = (ms: number) => new Date(ms).toISOString().slice(0, 19) + "Z";
 export function briefPath(taskId: string, id: string, started: number) {
-  if (!validId(taskId) || !validId(id)) throw Error("Invalid task or run ID.");
-  return "scheduled/" + taskId + "/" + utcStart(started).replace(/[-:]/g, "") + "--" + id + ".md";
+  if (!validId(taskId) || !validId(id)) {
+    throw Error("Invalid task or run ID.");
+  }
+  return "scheduled/" + taskId + "/" + utcStart(started).replaceAll(/[-:]/g, "") + "--" + id + ".md";
 }
 
 export const MAX_BYTES = 64 * 1024;
@@ -28,9 +30,13 @@ const sections = ["Conclusion", "What changed", "Evidence", "Next check"];
 
 function evidence(raw: string): Evidence {
   const lines = raw.split("\n");
-  if (!lines[0]?.startsWith("|")) return raw;
+  if (!lines[0]?.startsWith("|")) {
+    return raw;
+  }
   const rows = lines.map((line) => {
-    if (!line.startsWith("|") || !line.endsWith("|")) throw Error("Close each evidence row with a pipe.");
+    if (!line.startsWith("|") || !line.endsWith("|")) {
+      throw Error("Close each evidence row with a pipe.");
+    }
     return line
       .slice(1, -1)
       .split("|")
@@ -54,23 +60,30 @@ function evidence(raw: string): Evidence {
 
 // A narrow Markdown convention. No HTML execution, YAML tags, remote embeds or link fetching.
 export function parseBrief(source: string): Brief {
-  if (Buffer.byteLength(source) > MAX_BYTES) throw Error("Reports must fit in 64 KiB.");
+  if (Buffer.byteLength(source) > MAX_BYTES) {
+    throw Error("Reports must fit in 64 KiB.");
+  }
   for (const char of source) {
     const code = char.charCodeAt(0);
-    if ((code < 32 && !"\t\n\r".includes(char)) || code === 127) throw Error("Unexpected control character.");
+    if ((code < 32 && !"\t\n\r".includes(char)) || code === 127) {
+      throw Error("Unexpected control character.");
+    }
   }
   const clean = source
     .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .trim();
   const lines = clean.split("\n");
-  if (lines.shift() !== "---" || !lines.includes("---"))
+  if (lines.shift() !== "---" || !lines.includes("---")) {
     throw Error("Expected a scheduled/v1 header between two --- lines.");
+  }
   const fields = new Map<string, string>();
   for (const line of lines.splice(0, lines.indexOf("---"))) {
     const at = line.indexOf(":");
     const k = line.slice(0, at);
-    if (at < 1 || !keys.has(k) || fields.has(k)) throw Error("Unknown or repeated header field: " + k.slice(0, 40));
+    if (at < 1 || !keys.has(k) || fields.has(k)) {
+      throw Error("Unknown or repeated header field: " + k.slice(0, 40));
+    }
     let value = line.slice(at + 1).trim();
     if (value.startsWith('"')) {
       try {
@@ -84,36 +97,47 @@ export function parseBrief(source: string): Brief {
       !value.trim() ||
       Array.from(value).some((char) => char.charCodeAt(0) < 32) ||
       value.length > 160
-    )
+    ) {
       throw Error("Invalid " + k + ".");
+    }
     fields.set(k, value);
   }
   lines.shift();
   const need = (name: string) => {
     const v = fields.get(name);
-    if (!v) throw Error("Missing " + name + ".");
+    if (!v) {
+      throw Error("Missing " + name + ".");
+    }
     return v;
   };
-  if (need("schema") !== "scheduled/v1") throw Error("This reader expects scheduled/v1.");
+  if (need("schema") !== "scheduled/v1") {
+    throw Error("This reader expects scheduled/v1.");
+  }
   const id = need("run_id"),
     taskId = need("task_id"),
     previous = fields.get("previous_run_id");
   for (const part of [id, taskId, previous]) {
-    if (part !== undefined && !validId(part)) throw Error("Use short, lowercase IDs without path separators.");
+    if (part !== undefined && !validId(part)) {
+      throw Error("Use short, lowercase IDs without path separators.");
+    }
   }
-  if (id === previous) throw Error("A run cannot be its own predecessor.");
+  if (id === previous) {
+    throw Error("A run cannot be its own predecessor.");
+  }
   const utc = need("started_at");
   const time = Date.parse(utc);
   if (
     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(utc) ||
     !Number.isFinite(time) ||
     new Date(time).toISOString().replace(".000Z", "Z") !== utc
-  )
+  ) {
     throw Error("Use a real UTC time such as 2026-12-21T08:00:00Z.");
+  }
   const numberOf = (k: string) => {
     const str = need(k);
-    if (!/^-?(0|[1-9]\d*)(\.\d{1,4})?$/.test(str) || Math.abs(Number(str)) > 1e12)
+    if (!/^-?(0|[1-9]\d*)(\.\d{1,4})?$/.test(str) || Math.abs(Number(str)) > 1e12) {
       throw Error("Expected a finite decimal for " + k + ".");
+    }
     return Number(str);
   };
   const metric = ["metric", "value", "unit", "target"].some((k) => fields.has(k))
@@ -126,17 +150,22 @@ export function parseBrief(source: string): Brief {
     : undefined;
   const blocks = lines.join("\n").trim().split(/^## /m);
   const [heading, ...sub] = (blocks.shift() ?? "").split("\n");
-  if (!heading?.startsWith("# ") || !heading.slice(2).trim()) throw Error("Give the report a Markdown title.");
+  if (!heading?.startsWith("# ") || !heading.slice(2).trim()) {
+    throw Error("Give the report a Markdown title.");
+  }
   const body = new Map<string, string>();
   for (const block of blocks) {
     const [label, ...text] = block.split("\n");
-    if (!label || label !== sections[body.size])
+    if (!label || label !== sections[body.size]) {
       throw Error("Use the four section headings from the template once each.");
+    }
     body.set(label, text.join("\n").trim());
   }
   const section = (name: string) => {
     const val = body.get(name);
-    if (!val) throw Error("Missing text under " + name + ".");
+    if (!val) {
+      throw Error("Missing text under " + name + ".");
+    }
     return val;
   };
   return {
@@ -187,16 +216,21 @@ export function instructions(id: string, previous: boolean) {
 }
 
 export function fromAnswer(output: string, run: RunInfo, previous?: string) {
-  const lines = output.replace(/\r\n?/g, "\n").split("\n");
+  const lines = output.replaceAll(/\r\n?/g, "\n").split("\n");
   const start = lines.lastIndexOf(begin(run.id));
   const finish = lines.lastIndexOf(end(run.id));
-  if (start < 0 || finish <= start) throw Error("No complete Brief in the final answer.");
+  if (start < 0 || finish <= start) {
+    throw Error("No complete Brief in the final answer.");
+  }
   const answer = lines.slice(start + 1, finish);
   const title = answer.findIndex((line) => line.startsWith("# "));
-  if (title < 0 || answer[title].trim() === "# [Title]") throw Error("Missing Brief title.");
+  if (title < 0 || answer[title].trim() === "# [Title]") {
+    throw Error("Missing Brief title.");
+  }
   const measurements = answer.slice(0, title).filter((line) => line.trim());
-  if (measurements.some((line) => !/^(metric|value|unit|target):/.test(line)))
+  if (measurements.some((line) => !/^(metric|value|unit|target):/.test(line))) {
     throw Error("Unexpected Brief metadata.");
+  }
   // The host supplies identity. A model cannot choose the destination or
   // attribute a report to a different run by emitting extra header fields.
   const source = [

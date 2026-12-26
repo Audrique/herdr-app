@@ -16,7 +16,9 @@ export interface Recipient {
 // left of a wider pane above it. Use the actual visible canvas instead.
 export function recipient(): Recipient | null {
   const focus = focused();
-  if (!focus || focus.shown || !spaces().some((s) => s.active && !s.machine && s.id === focus.space)) return null;
+  if (!focus || focus.shown || !spaces().some((s) => s.active && !s.machine && s.id === focus.space)) {
+    return null;
+  }
   const candidates = panes().filter(
     (p): p is PaneInfo & { viewport: NonNullable<PaneInfo["viewport"]>; terminal: string; status: Status } =>
       p.tab === focus.tab &&
@@ -32,7 +34,9 @@ export function recipient(): Recipient | null {
     (a, b) =>
       b.viewport.right - a.viewport.right || Number(b.focused) - Number(a.focused) || a.viewport.top - b.viewport.top,
   );
-  if (!target) return null;
+  if (!target) {
+    return null;
+  }
   return {
     address: target.terminal,
     pane: target.pane,
@@ -56,13 +60,16 @@ export async function sendNotes(target: Recipient, message: string, run: typeof 
     current.app !== target.app ||
     current.cwd !== target.cwd ||
     current.name !== target.name
-  )
+  ) {
     throw new Error("The agent beside this review changed. Choose the destination again.");
+  }
   // Desktop labels an unseen idle turn "done". Core checks the live status
   // at delivery, including a change after the confirmation click.
-  if (current.status !== "idle" && current.status !== "done")
+  if (current.status !== "idle" && current.status !== "done") {
     throw new Error("Wait for the selected agent to be idle. Your drafts are still here.");
-  const result = await run("hc", ["send", "--if", "idle", target.address, message], { timeout: 90000 });
-  if (result.code !== 0)
+  }
+  const result = await run("hc", ["send", "--if", "idle", target.address, message], { timeout: 90_000 });
+  if (result.code !== 0) {
     throw new Error(result.stderr.trim().slice(0, 300) || "Delivery failed. Check the agent before retrying.");
+  }
 }

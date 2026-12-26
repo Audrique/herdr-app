@@ -37,19 +37,25 @@ const headerKey = (group: { path: string | null }) => group.path ?? STANDALONE;
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
-export function place(s: SpaceInfo, ps: PaneInfo[]) {
+export function place(s: SpaceInfo, ps: Array<PaneInfo>) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
 
-function spaceLocations(sp: SpaceInfo[], ps: PaneInfo[]) {
+function spaceLocations(sp: Array<SpaceInfo>, ps: Array<PaneInfo>) {
   const spaceByTab = new Map<string, string>();
   const cwdBySpace = new Map<string, string>();
-  for (const s of sp) for (const tab of s.tabs ?? []) spaceByTab.set(tab.id, s.id);
+  for (const s of sp) {
+    for (const tab of s.tabs ?? []) {
+      spaceByTab.set(tab.id, s.id);
+    }
+  }
   // Pane order decides the first live folder, even for a space with multiple tabs.
   for (const pane of ps) {
     const id = spaceByTab.get(pane.tab);
-    if (id && pane.cwd && !cwdBySpace.has(id)) cwdBySpace.set(id, pane.cwd);
+    if (id && pane.cwd && !cwdBySpace.has(id)) {
+      cwdBySpace.set(id, pane.cwd);
+    }
   }
   const locations = sp.map((s) => {
     const machine = s.machine ?? null;
@@ -64,13 +70,15 @@ const base = (path: string) => path.replace(/\/+$/, "").split("/").pop()!;
 // A repo's name from its git folder: the folder holding .git, a bare repo's own
 // name, or the folder holding a hidden bare repo (<project>/.bare).
 const repoName = (common: string) => {
-  if (common.endsWith("/.git")) return base(common.slice(0, -5));
+  if (common.endsWith("/.git")) {
+    return base(common.slice(0, -5));
+  }
   const own = base(common);
   return own === ".bare" ? base(common.slice(0, -own.length - 1)) : own.replace(/\.git$/, "");
 };
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
-const FALLBACK = 60000;
+const FALLBACK = 60_000;
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
@@ -80,7 +88,9 @@ const AT_ONCE = 6;
 async function both(a: Promise<ExecResult>, b: Promise<ExecResult>) {
   const done = await Promise.allSettled([a, b]);
   const failed = done.find((d) => d.status === "rejected");
-  if (failed) throw failed.reason;
+  if (failed) {
+    throw failed.reason;
+  }
   return done.map((d) => (d as PromiseFulfilledResult<ExecResult>).value);
 }
 
@@ -119,7 +129,7 @@ export class SpaceList {
   declare pressed: string | null;
   declare over: string | null;
   declare activeAt: number;
-  declare machines: Machine[];
+  declare machines: Array<Machine>;
   declare machinesLoaded: boolean;
   declare reconnecting: Record<string, Repair>;
   declare folded: Set<string | null>;
@@ -151,9 +161,12 @@ export class SpaceList {
     this.machinesLoaded = false;
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
-      if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting))
+      if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) {
         this.reconnecting = {};
-      for (const state of Object.values(this.reconnecting)) state.busy = false;
+      }
+      for (const state of Object.values(this.reconnecting)) {
+        state.busy = false;
+      }
     } catch {
       this.reconnecting = {};
     }
@@ -162,87 +175,124 @@ export class SpaceList {
     } catch {
       this.folded = new Set();
     }
-    if (checking()) return;
+    if (checking()) {
+      return;
+    }
     this.managed = persist && props()?.selectionField === "spaces";
-    if (this.managed) this.hover = rowHover("spaces", "nix-whistle.space-hover");
+    if (this.managed) {
+      this.hover = rowHover("spaces", "nix-whistle.space-hover");
+    }
     loadProjects(cx);
     this.refreshMachines(cx);
-    cx.timer.every(15000, (cx) => {
-      if (window()?.visible) this.refreshMachines(cx);
+    cx.timer.every(15_000, (cx) => {
+      if (window()?.visible) {
+        this.refreshMachines(cx);
+      }
     });
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => {
-      if (window()?.visible) this.checkNew(cx);
+      if (window()?.visible) {
+        this.checkNew(cx);
+      }
     });
   }
 
   save(key: string, value: unknown) {
-    if (this.persist) localStorage.setItem(key, JSON.stringify(value));
+    if (this.persist) {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
   }
 
   checkNew(cx: Context) {
     const now = Date.now();
     const sp = spaces(),
       ms = machines();
-    for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
+    for (const s of sp) {
+      if (!this.shown.has(s.id)) {
+        this.born[s.id] ??= now;
+      }
+    }
     const due = this.due(now, sp, panes(), ms);
-    if (due.size) this.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) cx.notify();
+    if (due.size) {
+      this.refreshGit(due, cx);
+    }
+    if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) {
+      cx.notify();
+    }
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
   // command or an agent's turn just ended (a checkout, a commit, edits), those on
   // a machine that is back, and repos in view whose fallback is due.
-  due(now: number, sp: SpaceInfo[], ps: PaneInfo[], ms: ReturnType<typeof machines>) {
+  due(now: number, sp: Array<SpaceInfo>, ps: Array<PaneInfo>, ms: ReturnType<typeof machines>) {
     // Moved there: what it knew of that place may be old.
     const { spaceByTab, locations } = spaceLocations(sp, ps);
     const at = Object.fromEntries(sp.map((s, i) => [s.id, locations[i].key]));
     const placeByKey = new Map<string, string | null>();
-    for (const loc of locations) if (loc.cwd) placeByKey.set(loc.key, loc.machine);
+    for (const loc of locations) {
+      if (loc.cwd) {
+        placeByKey.set(loc.key, loc.machine);
+      }
+    }
     const keys = new Set(placeByKey.keys());
-    for (const k of Object.keys(this.git))
+    for (const k of Object.keys(this.git)) {
       if (!keys.has(k)) {
         delete this.git[k];
         delete this.checked[k];
         this.unsure.delete(k);
       }
+    }
     const repos = new Set(
       Object.values(this.git)
         .filter((g) => !!g)
         .map((g) => g.repo),
     );
-    for (const [repo, pending] of this.watching)
+    for (const [repo, pending] of this.watching) {
       if (!repos.has(JSON.stringify([null, repo]))) {
         this.watching.delete(repo);
         pending.cancel();
       }
+    }
     const due = new Set([...keys].filter((k) => !(k in this.git)));
-    for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
+    for (const [id, k] of Object.entries(at)) {
+      if (this.at[id] && this.at[id] !== k && keys.has(k)) {
+        due.add(k);
+      }
+    }
     this.at = at;
     const busy: Record<string, boolean> = {};
     for (const p of ps) {
       const space = spaceByTab.get(p.tab);
-      if (!p.terminal || !space) continue;
+      if (!p.terminal || !space) {
+        continue;
+      }
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[space], keys).forEach((k) => due.add(k));
+      if (this.busy[p.pane] && !busy[p.pane]) {
+        this.sameRepo(at[space], keys).forEach((k) => due.add(k));
+      }
     }
     this.busy = busy;
     const returned = new Set<string | null>();
     for (const m of ms) {
       const ready = m.layout === "ready";
-      if (ready && this.ready[m.name!] === false) returned.add(m.name);
+      if (ready && this.ready[m.name!] === false) {
+        returned.add(m.name);
+      }
       this.ready[m.name!] = ready;
     }
     const active = window()?.active;
     for (const [key, machine] of placeByKey) {
-      if (returned.has(machine)) due.add(key);
+      if (returned.has(machine)) {
+        due.add(key);
+      }
       if (
         active &&
         (this.git[key] || this.unsure.has(key)) &&
         !this.folded.has(machine) &&
         now - (this.checked[key] ?? 0) > FALLBACK
-      )
+      ) {
         due.add(key);
+      }
     }
     return due;
   }
@@ -263,12 +313,18 @@ export class SpaceList {
           // Another version may have re-paired the machine while this store was inactive.
           let repaired = false;
           for (const machine of known) {
-            if (machine.state !== "connected" || !Object.hasOwn(this.reconnecting, machine.name)) continue;
-            if (this.reconnecting[machine.name].busy) continue;
+            if (machine.state !== "connected" || !Object.hasOwn(this.reconnecting, machine.name)) {
+              continue;
+            }
+            if (this.reconnecting[machine.name].busy) {
+              continue;
+            }
             delete this.reconnecting[machine.name];
             repaired = true;
           }
-          if (repaired) this.save("machines.reconnecting", this.reconnecting);
+          if (repaired) {
+            this.save("machines.reconnecting", this.reconnecting);
+          }
         }
       } catch {}
       cx.notify();
@@ -281,7 +337,9 @@ export class SpaceList {
 
   reconnect(machine: Machine, cx: Context) {
     const name = machine.name;
-    if (this.reconnecting[name]?.busy) return;
+    if (this.reconnecting[name]?.busy) {
+      return;
+    }
     const state = (this.reconnecting[name] ??= { machine, removed: false });
     state.busy = true;
     state.error = null;
@@ -289,7 +347,7 @@ export class SpaceList {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const ask = async (args: string[]) => {
+        const ask = async (args: Array<string>) => {
           const r = await hc([...args, "--json"]);
           if (r.code !== 0) {
             let error: string | undefined;
@@ -305,17 +363,24 @@ export class SpaceList {
           this.save("machines.reconnecting", this.reconnecting);
         }
         const args = ["machine", "add"];
-        if (machine.via) args.push("--via", machine.target);
-        else args.push(machine.target);
+        if (machine.via) {
+          args.push("--via", machine.target);
+        } else {
+          args.push(machine.target);
+        }
         args.push("--name", name);
-        if (machine.session) args.push("--session", machine.session);
-        if (machine.temporary) args.push("--temp");
+        if (machine.session) {
+          args.push("--session", machine.session);
+        }
+        if (machine.temporary) {
+          args.push("--temp");
+        }
         await ask(args);
         this.folded.delete(name);
         this.save("machines.folded", [...this.folded]);
         delete this.reconnecting[name];
-      } catch (e) {
-        state.error = String((e as Error).message ?? e);
+      } catch (error) {
+        state.error = String((error as Error).message ?? error);
         state.busy = false;
       }
       this.save("machines.reconnecting", this.reconnecting);
@@ -326,8 +391,12 @@ export class SpaceList {
 
   // One look at a time, each place once however often it was asked for meanwhile.
   refreshGit(keys: Iterable<string>, cx: Context) {
-    for (const k of keys) this.pending.add(k);
-    if (this.refreshing) return;
+    for (const k of keys) {
+      this.pending.add(k);
+    }
+    if (this.refreshing) {
+      return;
+    }
     this.refreshing = true;
     cx.spawn(async (cx) => {
       while (this.pending.size) {
@@ -336,7 +405,9 @@ export class SpaceList {
         let next = 0;
         await Promise.all(
           Array.from({ length: Math.min(AT_ONCE, keys.length) }, async () => {
-            while (next < keys.length) await this.check(keys[next++], cx);
+            while (next < keys.length) {
+              await this.check(keys[next++], cx);
+            }
           }),
         );
       }
@@ -362,7 +433,9 @@ export class SpaceList {
         if (!/not a git repository/i.test(r.code !== 0 ? r.stderr : common.stderr)) {
           this.unsure.add(key);
           this.git[key] ??= null;
-        } else this.git[key] = null;
+        } else {
+          this.git[key] = null;
+        }
         return;
       }
       // The repo's own .git folder names it; a worktree's top differs from it.
@@ -383,7 +456,9 @@ export class SpaceList {
         linked: repo !== `${top}/.git`,
       };
       this.git[key] = info;
-      if (!on) this.watch(repo, cx);
+      if (!on) {
+        this.watch(repo, cx);
+      }
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
@@ -392,7 +467,9 @@ export class SpaceList {
   }
 
   watch(repo: string, cx: Context) {
-    if (this.watching.has(repo)) return;
+    if (this.watching.has(repo)) {
+      return;
+    }
     const pending = watchFolder(repo);
     this.watching.set(repo, pending);
     cx.spawn(async (cx) => {
@@ -400,16 +477,22 @@ export class SpaceList {
       try {
         for (;;) {
           await current;
-          if (this.watching.get(repo) !== current) return;
+          if (this.watching.get(repo) !== current) {
+            return;
+          }
           const mine = JSON.stringify([null, repo]);
           const keys = Object.keys(this.git).filter((k) => this.git[k]?.repo === mine);
-          if (!keys.length) break;
+          if (!keys.length) {
+            break;
+          }
           this.refreshGit(keys, cx);
           current = watchFolder(repo);
           this.watching.set(repo, current);
         }
       } catch {}
-      if (this.watching.get(repo) === current) this.watching.delete(repo);
+      if (this.watching.get(repo) === current) {
+        this.watching.delete(repo);
+      }
     });
   }
 
@@ -426,7 +509,7 @@ export class SpaceList {
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
-  ordered(sp: SpaceInfo[], ms: ReturnType<typeof machines>) {
+  ordered(sp: Array<SpaceInfo>, ms: ReturnType<typeof machines>) {
     const { locations } = spaceLocations(sp, panes());
     const now = Date.now();
     const list = sp.map((w, i) => {
@@ -435,7 +518,9 @@ export class SpaceList {
       // would leave Enter targeting the header's first session instead.
       if (!this.shown.has(w.id)) {
         const reveal = (w.active && w.project) || key in this.git || now - (this.born[w.id] ??= now) > 1500;
-        if (reveal) this.shown.add(w.id);
+        if (reveal) {
+          this.shown.add(w.id);
+        }
       }
       return { w, i, g: this.git[key] ?? null };
     });
@@ -444,20 +529,30 @@ export class SpaceList {
     );
     const nested = (r: Session): r is Session & { g: Checkout & { linked: true } } =>
       !!r.g?.linked && mains.has(r.g.repo);
-    const worktrees = new Map<string, Row[]>();
+    const worktrees = new Map<string, Array<Row>>();
     for (const r of list) {
-      if (!nested(r)) continue;
-      if (!worktrees.has(r.g.repo)) worktrees.set(r.g.repo, []);
+      if (!nested(r)) {
+        continue;
+      }
+      if (!worktrees.has(r.g.repo)) {
+        worktrees.set(r.g.repo, []);
+      }
       worktrees.get(r.g.repo)!.push({ ...r, tree: true });
     }
-    const out: Row[] = [];
+    const out: Array<Row> = [];
     const placed = new Set<string>(); // repos whose worktrees are listed (under the first of its spaces)
     for (const r of list) {
-      if (nested(r)) continue;
+      if (nested(r)) {
+        continue;
+      }
       out.push({ ...r, tree: false });
-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
+      if (!r.g || r.g.linked || placed.has(r.g.repo)) {
+        continue;
+      }
       placed.add(r.g.repo);
-      for (const k of worktrees.get(r.g.repo) ?? []) out.push(k);
+      for (const k of worktrees.get(r.g.repo) ?? []) {
+        out.push(k);
+      }
     }
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
@@ -471,7 +566,9 @@ export class SpaceList {
       this.ordering = { key, at: Date.now(), machines: [] };
       for (let i = 0; i < out.length; i++) {
         const from = order.indexOf(out[i].w.id);
-        if (from === i) continue;
+        if (from === i) {
+          continue;
+        }
         run("space.move", { id: out[i].w.id, index: i + 1 });
         moved.add(out[i].w.machine ?? null);
         order.splice(i, 0, order.splice(from, 1)[0]);
@@ -482,7 +579,13 @@ export class SpaceList {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t: Theme, collapsed: boolean, sp: SpaceInfo[], ms: ReturnType<typeof machines>, visibleSpaces: string[]) {
+  grouped(
+    t: Theme,
+    collapsed: boolean,
+    sp: Array<SpaceInfo>,
+    ms: ReturnType<typeof machines>,
+    visibleSpaces: Array<string>,
+  ) {
     const groups = groupSessions(shared("nix-whistle.projects") ?? [], this.ordered(sp, ms));
     const active = sp.find((s) => s.active);
     const selectedProject = shared("nix-whistle.project");
@@ -492,8 +595,12 @@ export class SpaceList {
     // visible, and don't steal a header the user has since selected elsewhere.
     if (active && group) {
       const key = headerKey(group);
-      if (this.activeRow?.id !== active.id && project === key) project = null;
-      if (!project && group.folded) project = key;
+      if (this.activeRow?.id !== active.id && project === key) {
+        project = null;
+      }
+      if (!project && group.folded) {
+        project = key;
+      }
       this.activeRow = { id: active.id, key };
     } else if (!active && !project) {
       // Don't preselect Standalone while the initial saved Space list is loading.
@@ -501,26 +608,34 @@ export class SpaceList {
       project = previous ? headerKey(previous) : groups[0].path;
       this.activeRow = null;
     }
-    if (this.managed && project !== (selectedProject ?? null)) setShared("nix-whistle.project", project);
+    if (this.managed && project !== (selectedProject ?? null)) {
+      setShared("nix-whistle.project", project);
+    }
     const selection = this.managed ? shared("whistle")?.visual : undefined;
     const visual =
       (!selection?.kind || selection.kind === "session") && (selection?.project ?? null) === (project ?? null)
         ? selection
         : undefined;
     // Keep the header as the logical target so cancelling restores it.
-    if (visual) project = null;
+    if (visual) {
+      project = null;
+    }
     const selectedRowsById = visual && new Set(selectedRows(visual));
     const cursor = visual?.rows[visual.cursor] ?? active?.id;
     const mark = fieldOutline(props()?.selectionField, project ?? cursor, visual && VISUAL_ACCENT);
     const outline = (el: Element, id: string | boolean | null, radius: number) => {
       const marked = typeof id === "string" && selectedRowsById?.has(id);
-      if (marked) el.bg(VISUAL_BACKGROUND);
+      if (marked) {
+        el.bg(VISUAL_BACKGROUND);
+      }
       return mark(el, id, radius, marked ? VISUAL_SECONDARY : undefined);
     };
     const fromIndex = this.pressed === null ? -1 : sp.findIndex((s) => s.id === this.pressed);
     const draw = (r: Row, branch?: string | null) => {
       visibleSpaces.push(r.w.id);
-      if (collapsed) return this.compact(r, t, outline);
+      if (collapsed) {
+        return this.compact(r, t, outline);
+      }
       return outline(this.row(r, t, fromIndex, sp, branch, selectedRowsById?.has(r.w.id)), r.w.id, 7);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -530,12 +645,18 @@ export class SpaceList {
     for (const group of groups) {
       const key = headerKey(group);
       const selected = key === project;
-      if (selected) this.activeAt = items.length;
+      if (selected) {
+        this.activeAt = items.length;
+      }
       const header = projectHeader(group, t, collapsed, selected);
       items.push(outline(this.hover ? this.hover.track(header, key) : header, key, 6));
-      if (!group.path || group.folded) continue;
+      if (!group.path || group.folded) {
+        continue;
+      }
       for (const row of group.sessions) {
-        if (!project && row.w.id === cursor) this.activeAt = items.length;
+        if (!project && row.w.id === cursor) {
+          this.activeAt = items.length;
+        }
         items.push(draw(row, row === group.sessions.at(-1) ? "last" : "child"));
       }
     }
@@ -551,7 +672,9 @@ export class SpaceList {
     }
     // Only the standalone section has machine headers, loading rows and repair controls.
     const standalone = groups.at(-1)!;
-    if (standalone.folded) return items;
+    if (standalone.folded) {
+      return items;
+    }
     const rows = standalone.sessions;
     let before = items.length;
     const remote = [
@@ -581,9 +704,13 @@ export class SpaceList {
         .text_color(t.dim)
         .child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
-      if (loading(null) && !rows.length) return [...items, loadingRow(null)];
+      if (loading(null) && !rows.length) {
+        return [...items, loadingRow(null)];
+      }
       const index = rows.findIndex((r) => r.w.id === cursor);
-      if (!project && index >= 0) this.activeAt = before + index;
+      if (!project && index >= 0) {
+        this.activeAt = before + index;
+      }
       return [...items, ...rows.map((row) => draw(row))];
     }
     const machineNames = [null, ...remote];
@@ -627,7 +754,7 @@ export class SpaceList {
                 login
                   ? `${m} needs a login: run ${login}. Click for Copy.`
                   : m
-                    ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}`
+                    ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replaceAll("_", " ")}`
                     : "This computer",
               ),
           )
@@ -681,7 +808,7 @@ export class SpaceList {
                 el.child(
                   div()
                     .flex_none()
-                    .child((machine?.state ?? "asleep").replace(/_/g, " ")),
+                    .child((machine?.state ?? "asleep").replaceAll("_", " ")),
                 ),
               )
               .when(rebuilt, (el) =>
@@ -834,14 +961,16 @@ export class SpaceList {
           ...(folded ? [] : mine.length ? mine.map((row) => draw(row)) : [loading(m) ? loadingRow(m) : cell(empty)]),
         ];
         const first = folded ? -1 : mine.findIndex((r) => r.w.id === cursor);
-        if (!project && first >= 0) this.activeAt = before + 1 + guidance.length + first;
+        if (!project && first >= 0) {
+          this.activeAt = before + 1 + guidance.length + first;
+        }
         before += items.length;
         return items;
       }),
     );
   }
 
-  row({ w, i, g }: Row, t: Theme, fromIndex: number, sp: SpaceInfo[], branch?: string | null, selected = false) {
+  row({ w, i, g }: Row, t: Theme, fromIndex: number, sp: Array<SpaceInfo>, branch?: string | null, selected = false) {
     const on = w.active;
     // The guide starts under the Space chevron and ends at its last session.
     const guideBottom = branch === "last" ? 15 : 0;
@@ -874,7 +1003,9 @@ export class SpaceList {
         this.over = w.id;
       })
       .on_mouse_move((e, cx) => {
-        if (this.pressed === null) return this.hover?.move(w.id, e);
+        if (this.pressed === null) {
+          return this.hover?.move(w.id, e);
+        }
         const source = sp.find((s) => s.id === this.pressed);
         const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
         if (this.over !== over) {
@@ -889,8 +1020,12 @@ export class SpaceList {
         this.over = null;
         if (from !== null && over === w.id && from !== w.id) {
           const index = spaces().findIndex((s) => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) this.selectSession(w.id);
+          if (index !== -1) {
+            run("space.move", { id: from, index: index + 1 });
+          }
+        } else if (from === w.id) {
+          this.selectSession(w.id);
+        }
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
@@ -956,9 +1091,9 @@ export class SpaceList {
     run("space.select", { id });
   }
 
-  rows(t: Theme, collapsed: boolean, sp: SpaceInfo[]) {
+  rows(t: Theme, collapsed: boolean, sp: Array<SpaceInfo>) {
     const ms = machines();
-    const visibleSpaces: string[] = [];
+    const visibleSpaces: Array<string> = [];
     const rows = this.grouped(t, collapsed, sp, ms, visibleSpaces);
     if (this.managed) {
       this.hover!.retain(

@@ -4,9 +4,9 @@ import { start, step } from "../defaults/addons/nix-whistle/step.ts";
 
 // Exercise the exact local modules embedded in each project dialog. Don't run
 // real helpers (in particular, never approve hooks in a developer checkout).
-async function load(file: string, names: string[], host: Record<string, unknown>) {
+async function load(file: string, names: Array<string>, host: Record<string, unknown>) {
   const source = frontend(`shared/${file}.ts`);
-  const body = source.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "");
+  const body = source.replaceAll(/^import [^;]+;/gm, "").replaceAll(/^export /gm, "");
   return new Function(...Object.keys(host), `${body}\nreturn {${names.join(",")}};`)(...Object.values(host));
 }
 
@@ -91,7 +91,7 @@ test("Standalone + opens a named session independently of the fold in both sideb
   const state = new Map<string, unknown>([["nix-whistle.folded-projects", ["/app"]]]);
   type Click = (event: unknown, cx: unknown) => void;
   const clicks = new Map<string, Click>();
-  const overlays: unknown[] = [];
+  const overlays: Array<unknown> = [];
   // Only collect handlers on the real header and button. Let styles chain as in GPUI.
   const node = () => {
     let id = "";
@@ -99,8 +99,12 @@ test("Standalone + opens a named session independently of the fold in both sideb
       {},
       {
         get: (_target, method, el) => (value: unknown, apply: (el: unknown) => unknown) => {
-          if (method === "id") id = String(value);
-          if (method === "on_click") clicks.set(id, value as Click);
+          if (method === "id") {
+            id = String(value);
+          }
+          if (method === "on_click") {
+            clicks.set(id, value as Click);
+          }
           return method === "when" && value ? apply(el) : el;
         },
       },
@@ -189,8 +193,9 @@ test("Standalone navigation accepts creation and folds but never edits or select
     const overlay = press("n", extra).find((effect) => effect.overlay)?.overlay;
     expect(overlay).toMatchObject({ mod: "nix-space-session", props: { action: "New session", target: key } });
   }
-  for (const action of ["e", "r", "x"])
+  for (const action of ["e", "r", "x"]) {
     expect(press(action).filter((effect) => effect.run || effect.overlay)).toEqual([]);
+  }
   expect(press("tab")).toContainEqual({ setShared: "nix-whistle.folded-projects", value: ["/app", key] });
   const folded = { foldedProjects: ["/app", key] };
   expect(press("shift-tab", folded)).toContainEqual({ setShared: "nix-whistle.folded-projects", value: ["/app"] });
@@ -224,7 +229,7 @@ test("beforeSession is an explicit script, not a coerced value or a shared sideb
     expect(() => projects.validate([{ ...space, beforeSession }])).toThrow("beforeSession");
   }
   let disk = "";
-  const published: unknown[] = [];
+  const published: Array<unknown> = [];
   const { saveProjects } = await load("projects", ["saveProjects"], {
     appHome: () => "/app",
     home: () => "/home/test",
@@ -239,21 +244,24 @@ test("beforeSession is an explicit script, not a coerced value or a shared sideb
 });
 
 test("stale Worktrunk reviews never approve a different hook set, and background setup blocks switch", async () => {
-  const calls: string[] = [];
+  const calls: Array<string> = [];
   let approved = false;
   const commands = ["just setup"];
   const { createWorktree, ApprovalRequired } = await load("worktree", ["createWorktree", "ApprovalRequired"], {
-    exec: async (bin: string, args: string[]) => {
+    exec: async (bin: string, args: Array<string>) => {
       const command = [bin, ...args].join(" ");
       calls.push(command);
-      if (command === "wt config approvals add --yes") approved = true;
+      if (command === "wt config approvals add --yes") {
+        approved = true;
+      }
       const result = command.startsWith("wt hook show")
         ? [{ type: "post-start" }]
         : { state: approved ? "approved" : "approval_required", commands };
       return { code: 0, stdout: JSON.stringify(result) };
     },
   });
-  const run = (review: string[]) => createWorktree("/project", "next", "main", { cwd: "/project", commands: review });
+  const run = (review: Array<string>) =>
+    createWorktree("/project", "next", "main", { cwd: "/project", commands: review });
   await expect(run(["old setup"])).rejects.toBeInstanceOf(ApprovalRequired);
   expect(approved).toBe(false);
   await expect(run(commands)).rejects.toThrow("background hooks");

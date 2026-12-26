@@ -15,14 +15,16 @@ type Node = { id: string; type: string; hidden?: boolean; active?: string };
 type Block = Node & { content: { mod: string; props: { selectionField: string } } };
 type Effect = { run?: string; typeKey?: string; setShared?: string };
 function find<T extends Node = Node>(tree: object, id: string) {
-  const matches: T[] = [];
+  const matches: Array<T> = [];
   eachNode(tree, (node: T) => {
-    if (node.id === id) matches.push(node);
+    if (node.id === id) {
+      matches.push(node);
+    }
   });
   expect(matches, `unique layout id: ${id}`).toHaveLength(1);
   return matches[0];
 }
-const body = find<Node & { children: Block[] }>(layout, "panel-body");
+const body = find<Node & { children: Array<Block> }>(layout, "panel-body");
 const ids = body.children.map((child) => child.id);
 
 function world(platform = "linux") {
@@ -42,26 +44,26 @@ function world(platform = "linux") {
 }
 const normal = (field: string) => ({ ...start(), mode: "whistle", field, pane: "p" });
 // Ignore publication and diagnostics; don't silently drop a second command or a typed-through key.
-const actions = (out: { effects: Effect[] }) =>
+const actions = (out: { effects: Array<Effect> }) =>
   out.effects.filter((e) => e.run || e.typeKey).map((e) => e.run ?? e.typeKey);
 
 function utility(host: object) {
   return new Function(
     ...Object.keys(host),
     frontend("shared/utility.ts")
-      .replace(/^import [^;]+;/gm, "")
+      .replaceAll(/^import [^;]+;/gm, "")
       .replace("export class", "return class"),
   )(...Object.values(host));
 }
 
 test("returning the keyboard from a utility preserves the terminal shown in the pane", () => {
-  const calls: unknown[] = [];
+  const calls: Array<unknown> = [];
   let current: { pane: string; shown?: string } | null = { pane: "p", shown: "machine/helper" };
   const Utility = utility({
     checking: () => false,
     props: () => ({ selectionField: "prs" }),
     focused: () => current,
-    run: (...args: unknown[]) => calls.push(args),
+    run: (...args: Array<unknown>) => calls.push(args),
   });
   const nav = new Utility("prs", { spawn() {} });
   const editor = { blur: () => calls.push("blur") };
@@ -78,8 +80,8 @@ test("returning the keyboard from a utility preserves the terminal shown in the 
 });
 
 test("the utility owner stops queued moves on focus and closes only its own session", async () => {
-  const commands: string[] = [];
-  const moves: string[] = [];
+  const commands: Array<string> = [];
+  const moves: Array<string> = [];
   let enabled = true;
   let pending = Promise.withResolvers<string>();
   const globals = {
@@ -163,7 +165,9 @@ test("obsolete panel preferences cannot bring back retired utilities or hide ava
   for (const panels of [[], ["files", "changes"]]) {
     const old = { ...w, panels };
     const prefix = step(configured.model, { key: "U" }, old);
-    for (const key of ["f", "c"]) expect(actions(step(prefix.model, { key }, old))).toEqual([]);
+    for (const key of ["f", "c"]) {
+      expect(actions(step(prefix.model, { key }, old))).toEqual([]);
+    }
     for (const { key, id } of utilities) {
       expect(actions(step(prefix.model, { key }, old))).toEqual([`sheet-tabs.utility-${id}:s`]);
     }
@@ -246,7 +250,9 @@ for (const { id, content } of body.children) {
     panel.hidden = false;
     expect(fieldAt(w.layout, "panel", [], w.shared)).toMatchObject({ kind: "panel", child: id });
     expect(fieldAt(w.layout, id, [], w.shared)).toMatchObject({ mod, key: fieldKey(mod, props), utility: true });
-    for (const other of ids.filter((x) => x !== id)) expect(fieldAt(w.layout, other, [], w.shared)).toBeNull();
+    for (const other of ids.filter((x) => x !== id)) {
+      expect(fieldAt(w.layout, other, [], w.shared)).toBeNull();
+    }
     find<Block>(w.layout, id).content.props.selectionField = "not-this-copy";
     expect(fieldAt(w.layout, "panel", [], w.shared)).toBeNull();
   });
@@ -430,13 +436,14 @@ Bun.plugin({
   name: "whistle-bar-imports",
   setup(build) {
     build.onResolve({ filter: /^\.\/(utilities|visual-lines)\.js$/ }, ({ importer, path }) => {
-      if (importer === barSource)
+      if (importer === barSource) {
         return {
           path: join(
             defaults,
             path === "./utilities.js" ? "addons/nix-whistle/utilities.ts" : "shared/visual-lines.ts",
           ),
         };
+      }
     });
   },
 });

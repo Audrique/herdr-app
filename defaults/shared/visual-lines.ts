@@ -7,14 +7,14 @@ export const VISUAL_BACKGROUND = "#494d64";
 export type VisualKind = "session" | "agent" | "tab" | "pane" | "pull";
 export interface VisualSelection<K extends VisualKind = VisualKind> {
   kind: K;
-  rows: string[];
+  rows: Array<string>;
   anchor: number;
   cursor: number;
   // Starting at a Space header limits motion to its visible sessions.
   project?: string;
   focused?: string;
   tab?: string;
-  skipped?: string[];
+  skipped?: Array<string>;
 }
 
 // Both endpoints are included. Keep the anchor as the cursor crosses it.
@@ -27,7 +27,9 @@ export function visualLines(anchor: number, cursor: number) {
 export function selectedRows({ rows, anchor, cursor, skipped }: VisualSelection) {
   const { from, to } = visualLines(anchor, cursor);
   const selected = rows.slice(from, to + 1);
-  if (!skipped?.length) return selected;
+  if (!skipped?.length) {
+    return selected;
+  }
   const omit = new Set(skipped);
   return selected.filter((id) => !omit.has(id));
 }

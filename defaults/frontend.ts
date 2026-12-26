@@ -16,7 +16,7 @@ export interface LayoutNode {
       label: string;
       description?: string;
       default: boolean | string;
-      choices: { value: string; label: string }[];
+      choices: Array<{ value: string; label: string }>;
     }
   >;
   name?: string;
@@ -25,10 +25,10 @@ export interface LayoutNode {
   min?: number;
   max?: number;
   hidden?: boolean;
-  traffic_lights?: number[];
+  traffic_lights?: Array<number>;
   font_size?: number;
   background?: Color | { image: string; fit: string };
-  children?: LayoutNode[];
+  children?: Array<LayoutNode>;
   size?: { px?: number; weight?: number };
   content?: {
     mod?: string;
@@ -61,7 +61,7 @@ export interface WhistleState {
   visual?: import("./shared/visual-lines.js").VisualSelection<"session" | "agent" | "tab" | "pane">;
   paneOutlines?: Record<string, Color>;
   inert?: { problem: string; fix: string } | null;
-  sequence?: { keys: string[]; group: string | null } | null;
+  sequence?: { keys: Array<string>; group: string | null } | null;
   pane?: string | null;
   onTerminal: boolean;
 }
@@ -79,7 +79,7 @@ export interface Shared {
   "whistle.subscribers": import("./types/whistle.js").Subscriptions;
   "whistle.copies": Record<string, string>;
   "whistle.mappings": import("./types/whistle.js").World["modMappings"];
-  "nix-whistle.spaces": string[];
+  "nix-whistle.spaces": Array<string>;
   "prs.session-colors": Record<string, "ansi2" | "muted" | "ansi1" | "ansi5">;
   "nix-whistle.pr-view": {
     page: string;
@@ -90,15 +90,15 @@ export interface Shared {
     row?: "back" | "heading" | "thread" | "tabs" | "file";
   };
   keynav: { v: number; active: string | null };
-  "nix-whistle.projects": Project[];
+  "nix-whistle.projects": Array<Project>;
   "nix-whistle.project": string;
-  "nix-whistle.space-groups": { path: string | null; sessions: string[] }[];
-  "nix-whistle.folded-projects": string[];
+  "nix-whistle.space-groups": Array<{ path: string | null; sessions: Array<string> }>;
+  "nix-whistle.folded-projects": Array<string>;
   "nix-whistle.selected-agent": string;
   "nix-whistle.selected-agent-row": string;
   "nix-whistle.selected-utility": string;
   "nix-whistle.agent-rows": boolean;
-  "nix-whistle.visible-agents": string[];
+  "nix-whistle.visible-agents": Array<string>;
   "nix-whistle.space-hover": string;
   "nix-whistle.tab-hover": string;
   "agents.sort": string;
@@ -145,7 +145,7 @@ declare module "herdr" {
   function theme(): Theme;
   function settings(): Preferences;
   function layout(): LayoutNode;
-  function terminals(): Terminal[];
+  function terminals(): Array<Terminal>;
   function shared<K extends keyof Shared>(key: K): Shared[K] | null;
 }
 

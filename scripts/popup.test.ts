@@ -6,15 +6,15 @@ import { expect, test } from "bun:test";
 function sessions() {
   return {
     selection: { rows: ["local", "cloud/one", "other"], anchor: 1, cursor: 0 } as {
-      rows: string[];
+      rows: Array<string>;
       anchor: number;
       cursor: number;
       kind?: string;
       focused?: string;
       tab?: string;
-      skipped?: string[];
+      skipped?: Array<string>;
     },
-    terminals: [] as { address: string; parent?: string; state: string }[],
+    terminals: [] as Array<{ address: string; parent?: string; state: string }>,
     spaces: [
       { id: "local", name: "One", tabs: [{ id: "a", panes: 2 }], machine: null },
       { id: "cloud/one", name: "Two", tabs: [{ id: "b", panes: 1 }], machine: "cloud" },
@@ -38,15 +38,17 @@ function popup(
   managed = true,
   tab = "tab",
   batch?: ReturnType<typeof sessions>,
-  dialog: Record<string, string[]> = dialogDefaults,
+  dialog: Record<string, Array<string>> = dialogDefaults,
 ) {
-  const calls: unknown[] = [];
+  const calls: Array<unknown> = [];
   const space = { id: "s", active: true, machine: null as string | null };
   type Handler = (event: object, context: typeof cx) => void;
   const actions = new Map<string, Handler>();
   function action(name: string, event = {}) {
     const fn = actions.get(name);
-    if (!fn) throw new Error(`Not bound: ${name}`);
+    if (!fn) {
+      throw new Error(`Not bound: ${name}`);
+    }
     fn(event, cx);
   }
   let focus = "";
@@ -78,22 +80,39 @@ function popup(
     },
     value: () => "edited",
   };
-  type Node = { items: (Node | string)[]; name?: string; height?: number };
+  type Node = { items: Array<Node | string>; name?: string; height?: number };
   const element = () =>
-    new Proxy({ items: [] } as Node, {
-      get: (node, method, el) => {
-        if (method === "items" || method === "name" || method === "height") return node[method];
-        return (value: unknown, fn: Handler) => {
-          if (method === "id") node.name = String(value);
-          if (method === "h") node.height = Number(value);
-          if (method === "child") node.items.push(value as Node | string);
-          if (method === "on_action") actions.set(String(value), fn);
-          if (method === "on_key_down") actions.set("key", value as Handler);
-          if (method === "when" && value) fn(el, cx);
-          return el;
-        };
+    new Proxy(
+      { items: [] },
+      {
+        get: (node, method, el) => {
+          if (method === "items" || method === "name" || method === "height") {
+            return node[method];
+          }
+          return (value: unknown, fn: Handler) => {
+            if (method === "id") {
+              node.name = String(value);
+            }
+            if (method === "h") {
+              node.height = Number(value);
+            }
+            if (method === "child") {
+              node.items.push(value as Node | string);
+            }
+            if (method === "on_action") {
+              actions.set(String(value), fn);
+            }
+            if (method === "on_key_down") {
+              actions.set("key", value as Handler);
+            }
+            if (method === "when" && value) {
+              fn(el, cx);
+            }
+            return el;
+          };
+        },
       },
-    });
+    );
   const host = {
     keyName,
     keyLabel,
@@ -136,16 +155,16 @@ function popup(
     closeOverlay: (id: string) => calls.push(["close", id]),
     run: (id: string, args: object) => calls.push([id, args]),
   };
-  const read = (path: string) => frontend(`${path}.ts`).replace(/^import [^;]+;/gm, "");
+  const read = (path: string) => frontend(`${path}.ts`).replaceAll(/^import [^;]+;/gm, "");
   const source =
-    read("shared/visual-lines").replace(/^export /gm, "") +
+    read("shared/visual-lines").replaceAll(/^export /gm, "") +
     "\n" +
-    read("addons/nix-whistle-ui/bar").replace(/^export /gm, "") +
+    read("addons/nix-whistle-ui/bar").replaceAll(/^export /gm, "") +
     "\n" +
-    read("shared/dialog-keys").replace(/^export /gm, "") +
+    read("shared/dialog-keys").replaceAll(/^export /gm, "") +
     "\n" +
     (name === "sheet-side"
-      ? `${read("mods/sheet-side/menus").replace(/^export /gm, "")}\nreturn SidebarMenu;`
+      ? `${read("mods/sheet-side/menus").replaceAll(/^export /gm, "")}\nreturn SidebarMenu;`
       : read(`mods/${name}/main`).replace("export default class", "return class"));
   const View = new Function(...Object.keys(host), source)(...Object.values(host));
   const view = name === "sheet-side" ? new View({ menu: tab, space: "s" }, cx) : new View();
@@ -178,7 +197,9 @@ function popup(
 test("prompt: layout actions and Tab leave native editing; only plain i on Name can resume", () => {
   const p = popup("prompt");
   expect(p.focus()).toBe("input");
-  for (const key of ["h", "j", "g", "g", "0", "$", "i", "enter"]) expect(p.key(key)).toBe(false);
+  for (const key of ["h", "j", "g", "g", "0", "$", "i", "enter"]) {
+    expect(p.key(key)).toBe(false);
+  }
   expect(p.calls).toEqual([]);
   p.action("nix-whistle.mode:whistle");
   p.retry();
@@ -192,8 +213,9 @@ test("prompt: layout actions and Tab leave native editing; only plain i on Name 
   expect(p.view.keys.field).toBe("pm-cancel");
   expect(p.focus()).toBe("root");
   p.action("dialog.previous");
-  for (const extra of [{ is_held: true }, { modifiers: { shift: true } }, { modifiers: { control: true } }])
+  for (const extra of [{ is_held: true }, { modifiers: { shift: true } }, { modifiers: { control: true } }]) {
     p.key("i", extra);
+  }
   expect(p.focus()).toBe("root");
   p.key("i");
   expect(p.focus()).toBe("input");
@@ -209,7 +231,9 @@ test("prompt: layout actions and Tab leave native editing; only plain i on Name 
 });
 
 test("ordinary popups leave overlay.close to the synchronous host action", () => {
-  for (const name of ["prompt", "confirm", "menu"] as const) expect(popup(name).hasAction("overlay.close")).toBe(false);
+  for (const name of ["prompt", "confirm", "menu"] as const) {
+    expect(popup(name).hasAction("overlay.close")).toBe(false);
+  }
 });
 
 test("prompt: native submit owns Enter; Escape and Cancel never submit", () => {
@@ -223,7 +247,9 @@ test("prompt: native submit owns Enter; Escape and Cancel never submit", () => {
   ]);
   for (const cancel of ["escape", "enter"]) {
     const d = popup("prompt");
-    if (cancel === "enter") d.action("dialog.next");
+    if (cancel === "enter") {
+      d.action("dialog.next");
+    }
     d.key(cancel);
     expect(d.calls).toEqual([["close", "prompt"]]);
   }
@@ -248,7 +274,9 @@ test("popup capabilities: hidden and temporarily read-only inputs cannot take fo
 
 test("confirm: horizontal edges clamp, vertical motion and repeat cannot confirm", () => {
   const d = popup("confirm");
-  for (const key of ["h", "h", "j", "k", "i"]) d.key(key);
+  for (const key of ["h", "h", "j", "k", "i"]) {
+    d.key(key);
+  }
   d.key("enter", { is_held: true });
   expect(d.calls).toEqual([]);
   d.key("enter");
@@ -439,11 +467,13 @@ test("reviewing a long selection never moves the action or changes the close tar
   const rows = batch.spaces.map((s) => s.id);
   Object.assign(batch.selection, { rows, anchor: 0, cursor: rows.length - 1, skipped: ["item-3"] });
   const d = popup("confirm", true, "tab", batch);
-  const seen: number[] = [];
+  const seen: Array<number> = [];
   d.view.scroll.scroll_to_item = (index: number) => seen.push(index);
   expect(d.view.review.total).toBe(11);
   expect(d.view.review.rows.map((item: { id: string }) => item.id)).toEqual(rows.filter((id) => id !== "item-3"));
-  for (const key of ["k", "down", "j", "pagedown", "pagedown", "up", "pageup"]) expect(d.key(key)).toBe(true);
+  for (const key of ["k", "down", "j", "pagedown", "pagedown", "up", "pageup"]) {
+    expect(d.key(key)).toBe(true);
+  }
   expect(seen).toEqual([0, 1, 2, 7, 10, 9, 4]);
   expect(d.view.keys.field).toBe("yes");
   d.key("h");
@@ -477,15 +507,25 @@ test("cancel, missing sessions and changes to any reviewed target leave the enti
   for (const change of ["replaced", "added", "removed", "offline", "renamed", "moved"]) {
     const batch = sessions();
     const d = popup("confirm", true, "tab", batch);
-    if (change === "replaced") batch.panes[2].terminal = "cloud/new";
+    if (change === "replaced") {
+      batch.panes[2].terminal = "cloud/new";
+    }
     if (change === "added") {
       batch.spaces[1].tabs[0].panes++;
       batch.panes.push({ tab: "b", pane: "new", terminal: "cloud/new" });
     }
-    if (change === "removed") batch.spaces.pop();
-    if (change === "offline") batch.machines[1].layout = "unavailable";
-    if (change === "renamed") batch.spaces[0].name = "Changed";
-    if (change === "moved") batch.spaces[1].machine = null;
+    if (change === "removed") {
+      batch.spaces.pop();
+    }
+    if (change === "offline") {
+      batch.machines[1].layout = "unavailable";
+    }
+    if (change === "renamed") {
+      batch.spaces[0].name = "Changed";
+    }
+    if (change === "moved") {
+      batch.spaces[1].machine = null;
+    }
     d.key("enter");
     expect(d.calls).toEqual([
       ["close", "confirm"],
@@ -537,7 +577,9 @@ test("context menu: discovering a worktree never replaces the selected Close act
     const d = popup("menu", true, "space");
     d.key("j");
     d.view.git = "linked";
-    if (repaint) d.view.render();
+    if (repaint) {
+      d.view.render();
+    }
     d.key("enter");
     expect(d.calls).toEqual([
       ["close", "menu"],
@@ -551,7 +593,9 @@ test("the main sidebar keeps Close selected when worktree actions arrive", () =>
     const d = popup("sheet-side", true, "space");
     d.key("j");
     d.view.git = "linked";
-    if (repaint) d.view.render({});
+    if (repaint) {
+      d.view.render({});
+    }
     d.key("enter");
     expect(d.calls).toEqual([
       ["close", "sheet-side"],
@@ -594,7 +638,9 @@ test("New never launches a cached agent or a substitute shell after discovery re
     d.view.render();
     d.key("j");
     d.view.agents[0] = { ...d.view.agents[0], installed: false };
-    if (repaint) d.view.render();
+    if (repaint) {
+      d.view.render();
+    }
     d.key("enter");
     expect(d.calls).toEqual([]);
     d.view.render();
@@ -615,20 +661,27 @@ test("New won't run a changed launch command or carry a machine's choices into a
     d.view.render();
     d.key("j");
     d.view.agents = [{ ...pi, run: ["pi", "--new"] }];
-    if (repaint) d.view.render();
+    if (repaint) {
+      d.view.render();
+    }
     d.key("enter");
     expect(d.calls).toEqual([]);
     d.space.id = "other";
     d.space.machine = "remote";
-    if (repaint) d.view.render();
-    else d.key("1");
+    if (repaint) {
+      d.view.render();
+    } else {
+      d.key("1");
+    }
     expect(d.calls).toEqual([["close", "new-menu"]]);
   }
 });
 
 test("context menu: repeats read the live index, arrows clamp, and Normal jumps are local", () => {
   const d = popup("menu");
-  for (const key of ["down", "down", "down"]) expect(d.key(key)).toBe(true);
+  for (const key of ["down", "down", "down"]) {
+    expect(d.key(key)).toBe(true);
+  }
   expect(d.view.at).toBe(2);
   d.key("g");
   d.key("g", { is_held: true });
@@ -667,7 +720,9 @@ test("popup mode stays in the last full bar while native focus enters and leaves
 test("client dialog strokes apply only to the focused popup and never consume plain typed text", () => {
   const keys = { down: ["d"], edit: ["q"], pick: ["f8"], cancel: ["f5"], "agent-1": ["b"] };
   const p = popup("prompt", true, "tab", undefined, keys);
-  for (const key of ["d", "q", "j", "enter"]) expect(p.key(key)).toBe(false);
+  for (const key of ["d", "q", "j", "enter"]) {
+    expect(p.key(key)).toBe(false);
+  }
   p.action("nix-whistle.mode:whistle");
   p.key("i");
   expect(p.focus()).toBe("root");

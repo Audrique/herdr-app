@@ -20,7 +20,7 @@ interface PopupList {
   wrapArrows?: boolean;
 }
 type Popup<Field extends string | null> = (
-  | { rows?: string[][]; list?: never; activate?: (field: Field, cx: Context) => void }
+  | { rows?: Array<Array<string>>; list?: never; activate?: (field: Field, cx: Context) => void }
   | { list: PopupList; rows?: never; activate?: (at: number, cx: Context) => void }
 ) & {
   cancel?: (cx: Context) => void;
@@ -56,14 +56,16 @@ function aliases() {
 }
 
 export function dialogLabel(action: string, keys = aliases()) {
-  if (!keys) return fallback[action] ?? (action.startsWith("agent-") ? action.slice(6) : "");
+  if (!keys) {
+    return fallback[action] ?? (action.startsWith("agent-") ? action.slice(6) : "");
+  }
   const key = keys[action]?.[0];
   return key ? keyLabel(key) : "";
 }
 
-export function dialogHints(...items: Hint[]) {
+export function dialogHints(...items: Array<Hint>) {
   const bindings = aliases();
-  const groups: Record<string, string[]> = {
+  const groups: Record<string, Array<string>> = {
     move: ["left", "down", "up", "right"],
     horizontal: ["left", "right"],
     vertical: ["down", "up"],
@@ -81,7 +83,9 @@ export function dialogHints(...items: Hint[]) {
 }
 
 export function dialogShortcut(e: KeyEvent, action: string, original: string) {
-  if (e.modifiers?.function) return false;
+  if (e.modifiers?.function) {
+    return false;
+  }
   const keys = aliases();
   return (keys ? (keys[action] ?? []) : [original]).includes(keyName(e));
 }
@@ -90,13 +94,15 @@ interface DialogOptions {
   fill?: boolean;
   height?: number;
   editable?: boolean;
-  label?: string | Hint[];
+  label?: string | Array<Hint>;
 }
 
 // Keep the mode outside the body so padding and scrolling never move the bar.
 // Fixed dialogs share their height with it. Menus grow to fit their rows.
 export function withDialogBar(body: Element, { fill, height, editable, label }: DialogOptions = {}, typing = false) {
-  if (!managed()) return height ? body.h(height) : body;
+  if (!managed()) {
+    return height ? body.h(height) : body;
+  }
   const mode = dialogMode(typing);
   const hint = Array.isArray(label)
     ? dialogHints(...label)
@@ -107,8 +113,11 @@ export function withDialogBar(body: Element, { fill, height, editable, label }: 
           ? dialogHints(["edit", "Edit"], ["move", "Move"], ["pick", "Select"])
           : dialogHints(["move", "Move"], ["pick", "Select"])));
   const root = v_flex().w_full().min_h(0);
-  if (height) root.h(height);
-  else if (fill) root.h_full();
+  if (height) {
+    root.h(height);
+  } else if (fill) {
+    root.h_full();
+  }
   return root.child(fill || height ? body.flex_1().min_h(0) : body).child(
     div()
       .h(mode.height)
@@ -118,7 +127,9 @@ export function withDialogBar(body: Element, { fill, height, editable, label }: 
 }
 
 export function dialogBorder(el: Element, typing: boolean, selected = true) {
-  if (!selected || !managed()) return el;
+  if (!selected || !managed()) {
+    return el;
+  }
   const { width, color } = dialogMode(typing);
   return el.border(width).border_color(color ?? theme().accent);
 }
@@ -126,7 +137,9 @@ export function dialogBorder(el: Element, typing: boolean, selected = true) {
 // Paint inside the row without changing its size or overriding the absolute
 // positioning used by the picker for scrolled results.
 export function dialogOutline(el: Element, typing = false) {
-  if (!managed()) return el;
+  if (!managed()) {
+    return el;
+  }
   return el.child(dialogBorder(div().absolute().inset_0().rounded(6), typing));
 }
 
@@ -149,28 +162,55 @@ export function dialogKey(
   const { key, key_char, modifiers: m = {}, is_held } = event;
   const keys = aliases();
   if (keys) {
-    if (m.function || !key || (typing && (key.length === 1 || key === "space") && !m.control && !m.alt && !m.platform))
+    if (
+      m.function ||
+      !key ||
+      (typing && (key.length === 1 || key === "space") && !m.control && !m.alt && !m.platform)
+    ) {
       return;
+    }
     const stroke = keyName({
       ...event,
       key_char: key_char || (m.shift && key.length === 1 ? key.toUpperCase() : undefined),
     } as KeyEvent);
     const action = Object.keys(keys).find((name) => keys[name].includes(stroke));
-    if (!action || (is_held && ["pick", "edit", "filter"].includes(action))) return;
-    if (typing && ["edit", "filter", "first", "last", "row-start", "row-end", "left", "right"].includes(action)) return;
+    if (!action || (is_held && ["pick", "edit", "filter"].includes(action))) {
+      return;
+    }
+    if (typing && ["edit", "filter", "first", "last", "row-start", "row-end", "left", "right"].includes(action)) {
+      return;
+    }
     return commands[action] ?? action;
   }
-  if (m.control || m.alt || m.platform || m.function) return;
-  if (key === "tab") return m.shift ? "previous" : "next";
-  if (is_held && (key === "enter" || key === "i")) return;
-  if (key.length !== 1) return m.shift ? undefined : key;
-  if (typing || !managed()) return;
+  if (m.control || m.alt || m.platform || m.function) {
+    return;
+  }
+  if (key === "tab") {
+    return m.shift ? "previous" : "next";
+  }
+  if (is_held && (key === "enter" || key === "i")) {
+    return;
+  }
+  if (key.length !== 1) {
+    return m.shift ? undefined : key;
+  }
+  if (typing || !managed()) {
+    return;
+  }
   // GPUI reports shifted punctuation in key_char, not necessarily in key.
   const char = key_char || (m.shift ? key.toUpperCase() : key);
-  if (char === "G") return "last";
-  if (char === "0" || char === "^") return "row-start";
-  if (char === "$") return "row-end";
-  if (!m.shift) return directions[key] ?? key;
+  if (char === "G") {
+    return "last";
+  }
+  if (char === "0" || char === "^") {
+    return "row-start";
+  }
+  if (char === "$") {
+    return "row-end";
+  }
+  if (!m.shift) {
+    return directions[key] ?? key;
+  }
 }
 
 export function listMotion(key: string | undefined) {
@@ -178,46 +218,66 @@ export function listMotion(key: string | undefined) {
 }
 
 export function listIndex(at: number, key: string | undefined, count: number) {
-  if (key === "first" || key === "row-start") return 0;
-  if (key === "last" || key === "row-end") return Math.max(0, count - 1);
+  if (key === "first" || key === "row-start") {
+    return 0;
+  }
+  if (key === "last" || key === "row-end") {
+    return Math.max(0, count - 1);
+  }
   const delta = key === "up" ? -1 : key === "down" ? 1 : 0;
   return Math.max(0, Math.min(count - 1, at + delta));
 }
 
 // A two-button footer is one row. Vertical entry lands on its primary (right)
 // button. Only explicit Tab traversal cycles through the entire form.
-export function neighbor(rows: string[][], field: string, key: string) {
+export function neighbor(rows: Array<Array<string>>, field: string, key: string) {
   const y = rows.findIndex((row) => row.includes(field));
-  if (y < 0) return field;
+  if (y < 0) {
+    return field;
+  }
   const row = rows[y];
-  if (key === "first") return rows[0][0];
-  if (key === "last") return rows.at(-1)!.at(-1)!;
-  if (key === "row-start") return row[0];
-  if (key === "row-end") return row.at(-1)!;
+  if (key === "first") {
+    return rows[0][0];
+  }
+  if (key === "last") {
+    return rows.at(-1)!.at(-1)!;
+  }
+  if (key === "row-start") {
+    return row[0];
+  }
+  if (key === "row-end") {
+    return row.at(-1)!;
+  }
   if (key === "next" || key === "previous") {
     const fields = rows.flat();
     const step = key === "next" ? 1 : -1;
     return fields[(fields.indexOf(field) + step + fields.length) % fields.length];
   }
-  if (key === "left" || key === "right") return row[row.indexOf(field) + (key === "left" ? -1 : 1)] ?? field;
-  if (key === "up" || key === "down") return rows[y + (key === "down" ? 1 : -1)]?.at(-1) ?? field;
+  if (key === "left" || key === "right") {
+    return row[row.indexOf(field) + (key === "left" ? -1 : 1)] ?? field;
+  }
+  if (key === "up" || key === "down") {
+    return rows[y + (key === "down" ? 1 : -1)]?.at(-1) ?? field;
+  }
   return field;
 }
 
 // Utilities need the same selection guarantees as popups, without taking
 // native focus. Keep one cursor per independently changing list.
 export class ListSelection<T> {
-  declare listIds?: unknown[] | null;
+  declare listIds?: Array<unknown> | null;
   declare identify: (item: T) => unknown;
 
   // Remember the *rendered* IDs, not just an index. A list can reorder
   // between paints (agent status, asynchronous menu items). Losing the row
   // leaves no selection until the user moves or explicitly resets the list.
-  reconcile(items: T[], at: number, identify: (item: T) => unknown) {
+  reconcile(items: Array<T>, at: number, identify: (item: T) => unknown) {
     const previous = this.listIds?.[at];
     this.identify = identify;
     this.listIds = items.map((item) => identify(item));
-    if (previous !== undefined) return this.listIds.indexOf(previous);
+    if (previous !== undefined) {
+      return this.listIds.indexOf(previous);
+    }
     return Math.min(at, Math.max(0, items.length - 1));
   }
 
@@ -225,8 +285,10 @@ export class ListSelection<T> {
     this.listIds = null;
   }
 
-  chosen(items: T[], at: number) {
-    if (!this.listIds) return items[at];
+  chosen(items: Array<T>, at: number) {
+    if (!this.listIds) {
+      return items[at];
+    }
     const id = this.listIds[at];
     return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
   }
@@ -275,20 +337,26 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   }
 
   controlKey(key: string, cx: Context, parent: string) {
-    if (this.typing) return false;
+    if (this.typing) {
+      return false;
+    }
     const ids = [...this.controls.keys()];
     const at = ids.indexOf(this.field!);
     if (key === "enter" && this.field !== parent) {
       this.controls.get(this.field!)?.(undefined, cx);
     } else if (this.field === parent) {
-      if (!["right", "next", "previous", "enter"].includes(key)) return false;
+      if (!["right", "next", "previous", "enter"].includes(key)) {
+        return false;
+      }
       this.move((key === "previous" ? ids.at(-1) : ids[0]) ?? "content", cx);
     } else if (key === "left" || (key === "previous" && at <= 0) || (key === "next" && at === ids.length - 1)) {
       this.move(parent, cx);
     } else if (listMotion(key) || key === "next" || key === "previous" || key === "right") {
       const motion = key === "next" || key === "right" ? "down" : key === "previous" ? "up" : key;
       this.move(ids[listIndex(at, motion, ids.length)] ?? "content", cx);
-    } else return false;
+    } else {
+      return false;
+    }
     cx.stop_propagation();
     return true;
   }
@@ -298,7 +366,9 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   autofocus(cx: Context, delay = 600) {
     const field = this.field;
     cx.timer.after(delay, () => {
-      if (this.typing && this.field === field && this.handle.is_focused()) this.inputs[field!].focus();
+      if (this.typing && this.field === field && this.handle.is_focused()) {
+        this.inputs[field!].focus();
+      }
     });
   }
 
@@ -330,7 +400,9 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         let key = dialogKey(e, this.typing);
         if (key === "g") {
           cx.stop_propagation();
-          if (e.is_held) return;
+          if (e.is_held) {
+            return;
+          }
           const stroke = e.keystroke ?? e.key;
           if (this.pendingG !== stroke) {
             this.pendingG = stroke;
@@ -342,7 +414,9 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         if (key === "i" && this.inputs[this.field!] && editable()) {
           this.inputs[this.field!].focus();
           cx.stop_propagation();
-        } else onKey(key, cx, e);
+        } else {
+          onKey(key, cx, e);
+        }
       });
   }
 
@@ -355,12 +429,17 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
     const visible = () => !rows || rows.some((row) => row.includes(this.field!));
     const canEdit = () => visible() && (!editable || editable(this.field));
     const onKey = (key: string | undefined, cx: Context, event?: KeyEvent) => {
-      if (key === "escape" && cancel) cancel(cx);
-      else if (key === "enter" && !this.typing) {
+      if (key === "escape" && cancel) {
+        cancel(cx);
+      } else if (key === "enter" && !this.typing) {
         if (list) {
           const at = list.index();
-          if (at >= 0 && at < list.count) activate?.(at, cx);
-        } else if (visible()) activate?.(this.field, cx);
+          if (at >= 0 && at < list.count) {
+            activate?.(at, cx);
+          }
+        } else if (visible()) {
+          activate?.(this.field, cx);
+        }
       } else if (list && (listMotion(key) || (list.page && (key === "pageup" || key === "pagedown")))) {
         const at = list.index();
         // Wrapping is an explicit exception for physical arrows, never j/k.
@@ -384,8 +463,12 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         scroll(key, cx);
       } else if (rows && !this.typing && key) {
         const next = neighbor(rows, this.field!, key);
-        if (next !== this.field) this.move(next, cx);
-      } else if (!event || !shortcut?.(event, cx)) return;
+        if (next !== this.field) {
+          this.move(next, cx);
+        }
+      } else if (!event || !shortcut?.(event, cx)) {
+        return;
+      }
       cx.stop_propagation();
     };
     // Let the host handle overlay.close synchronously. Deferring it through

@@ -9,7 +9,9 @@ const root = resolve(import.meta.dir, "..");
 
 function project(configPath: string) {
   const config = ts.readConfigFile(resolve(root, configPath), ts.sys.readFile);
-  if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
+  if (config.error) {
+    throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
+  }
   return ts.parseJsonConfigFileContent(config.config, ts.sys, root);
 }
 const views = project("tsconfig.json");
@@ -21,11 +23,14 @@ const compiled = new Map<string, { source: string; code: string }>();
 export function frontend(path: string) {
   const fileName = resolve(root, "defaults", path);
   const { options: compilerOptions, fileNames } = fileName.endsWith(".mts") ? helpers : views;
-  if (!fileNames.includes(fileName.replaceAll("\\", "/")))
+  if (!fileNames.includes(fileName.replaceAll("\\", "/"))) {
     throw new Error(`${path} is missing from its frontend project`);
+  }
   const source = readFileSync(fileName, "utf8");
   const previous = compiled.get(fileName);
-  if (previous?.source === source) return previous.code;
+  if (previous?.source === source) {
+    return previous.code;
+  }
   const code = ts.transpileModule(source, { fileName, compilerOptions }).outputText;
   compiled.set(fileName, { source, code });
   return code;

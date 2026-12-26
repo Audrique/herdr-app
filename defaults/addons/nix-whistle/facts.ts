@@ -19,7 +19,7 @@ export function problems(model: Model) {
   return [...(model.problems ?? []).filter((p) => !mod(p)), ...(model.fieldProblems ?? [])];
 }
 
-const seqLabel = (seq: string[]) => seq.map(keyLabel).join(" ");
+const seqLabel = (seq: Array<string>) => seq.map(keyLabel).join(" ");
 
 // The hint items in WHISTLE (the public whistle.hints, without its v), else null. While a key
 // sequence has reached a group, its keys:
@@ -29,10 +29,16 @@ const seqLabel = (seq: string[]) => seq.map(keyLabel).join(" ");
 // count: { keys: "", title: the field's label, items: [{ key, label: the field's, group: false }],
 // exit: null }.
 export function hints(model: Model, world: World) {
-  if (model.mode !== "whistle") return null;
-  if (!model.sequence?.length) return declaredHints(model, world);
+  if (model.mode !== "whistle") {
+    return null;
+  }
+  if (!model.sequence?.length) {
+    return declaredHints(model, world);
+  }
   const group = groupAt(model.config?.map, model.sequence);
-  if (!group) return null;
+  if (!group) {
+    return null;
+  }
   const items = Object.entries(group.map).map(([key, v]) =>
     isGroup(v)
       ? { key: keyLabel(key), label: v.name ?? key, group: true }
@@ -49,7 +55,9 @@ export function hints(model: Model, world: World) {
 
 function declaredHints(model: Model, world: World) {
   const field = world?.shared ? fieldAt(world.layout, model.field, model.recent, world.shared) : null;
-  if (field?.kind !== KEYNAV) return null;
+  if (field?.kind !== KEYNAV) {
+    return null;
+  }
   const declared = declaredKeys(field, model.config?.own, world.platform ?? null).keys;
   const items = Object.entries(declared).map(([key, written]) => {
     const label = field.keys![written];
@@ -58,17 +66,19 @@ function declaredHints(model: Model, world: World) {
   return items.length ? { keys: "", title: field.label, items, exit: null } : null;
 }
 
-const names = (mods: string[]) =>
+const names = (mods: Array<string>) =>
   mods.length > 1 ? `${mods.slice(0, -1).join(", ")} and ${mods.at(-1)}` : (mods[0] ?? "");
 // Who wrote an override, as its text names it.
 const WHO: Record<string, string> = { [USER]: "you", [LAYOUT]: "the layout" };
 
 // What a mod offers at a key sequence, as it wrote it (its keys in any spelling), or undefined.
-export function offered(world: World, mod: string, seq: string[]) {
+export function offered(world: World, mod: string, seq: Array<string>) {
   let map: Record<string, unknown> | undefined = world.modMappings?.[mod]?.map;
   let v: unknown;
   for (const k of seq) {
-    if (!map || typeof map !== "object") return undefined;
+    if (!map || typeof map !== "object") {
+      return undefined;
+    }
     const written: string | undefined = Object.keys(map).find((w) => canonicalKey(w, world.platform ?? null) === k);
     v = written === undefined ? undefined : map[written];
     map = (v as { map?: Record<string, unknown> })?.map;

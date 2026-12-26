@@ -23,31 +23,47 @@ export async function mergeOptions(client: Client, target: Detail): Promise<Merg
 }
 
 export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
-  if (policy.archived || policy.permissions?.push === false) return [];
-  const methods: (keyof typeof mergeMethods)[] = [];
-  if (!queue && !queueOnly) {
-    if (policy.allow_merge_commit !== false) methods.push("merge");
-    if (policy.allow_squash_merge !== false) methods.push("squash");
-    if (policy.allow_rebase_merge !== false) methods.push("rebase");
+  if (policy.archived || policy.permissions?.push === false) {
+    return [];
   }
-  if (queue) methods.push("queue");
+  const methods: Array<keyof typeof mergeMethods> = [];
+  if (!queue && !queueOnly) {
+    if (policy.allow_merge_commit !== false) {
+      methods.push("merge");
+    }
+    if (policy.allow_squash_merge !== false) {
+      methods.push("squash");
+    }
+    if (policy.allow_rebase_merge !== false) {
+      methods.push("rebase");
+    }
+  }
+  if (queue) {
+    methods.push("queue");
+  }
   return methods;
 }
 
 export type PullAction =
-  | { kind: "merge"; layers: Detail[]; method: keyof typeof mergeMethods; options: MergeOptions }
-  | { kind: "append"; stack: number; layers: Detail[] }
-  | { kind: "create"; layers: Detail[] };
+  | { kind: "merge"; layers: Array<Detail>; method: keyof typeof mergeMethods; options: MergeOptions }
+  | { kind: "append"; stack: number; layers: Array<Detail> }
+  | { kind: "create"; layers: Array<Detail> };
 
 // GitHub also merges every open lower layer of a native stack. Require the
 // complete prefix in this session so none can be included without review.
 // A suggested stack has no such behavior. Its PRs target individual branches.
 export function mergeLayers(pr: Detail, stack?: Stack) {
   const native = pr.stack;
-  if (!native || native.position === 1) return [pr];
-  if (!stack || stack.number !== native.number) return [];
+  if (!native || native.position === 1) {
+    return [pr];
+  }
+  if (!stack || stack.number !== native.number) {
+    return [];
+  }
   const lower = stack.layers.filter((layer) => layer.position < native.position).reverse();
-  if (lower.length !== native.position - 1) return [];
+  if (lower.length !== native.position - 1) {
+    return [];
+  }
   return [...lower.map((layer) => layer.pr), pr];
 }
 
@@ -69,15 +85,23 @@ async function mergeAsync(
   // Never resend the PUT, even if polling times out.
   if (result.status === "pending") {
     const uuid = result.details.uuid;
-    if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) throw new Error("Missing GitHub merge request ID.");
+    if (!uuid || !/^[a-f0-9-]{36}$/i.test(uuid)) {
+      throw new Error("Missing GitHub merge request ID.");
+    }
     for (let attempt = 0; attempt < 5 && result.status === "pending"; attempt++) {
       await sleep(1000);
       result = await client.pullApi<MergeResult>(`${path}/${uuid}`);
     }
   }
-  if (result.status === "merged") return `Merged through #${pr.number}.`;
-  if (result.status === "enqueued") return `#${pr.number} is in the merge queue.`;
-  if (result.status === "pending") return `Merge pending for #${pr.number}. Check GitHub for the result.`;
+  if (result.status === "merged") {
+    return `Merged through #${pr.number}.`;
+  }
+  if (result.status === "enqueued") {
+    return `#${pr.number} is in the merge queue.`;
+  }
+  if (result.status === "pending") {
+    return `Merge pending for #${pr.number}. Check GitHub for the result.`;
+  }
   throw new Error(result.details.message || "GitHub could not merge this pull request.");
 }
 
@@ -88,8 +112,9 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
     policy.default_branch !== current.policy.default_branch ||
     !methodsFor(options).includes(method) ||
     !methodsFor(current).includes(method)
-  )
+  ) {
     throw new Error("GitHub merge settings changed. Review the available methods again.");
+  }
 }
 
 function checkPull(pr: Detail, live: Detail) {
@@ -108,16 +133,20 @@ function checkPull(pr: Detail, live: Detail) {
     live.stack?.base.ref !== pr.stack?.base.ref ||
     live.state !== pr.state ||
     live.isDraft !== pr.isDraft
-  )
+  ) {
     throw new Error(`#${pr.number} changed. Refresh and review it again.`);
+  }
 }
 
 export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
   const { layers } = action;
   const target = layers.at(-1);
-  if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1)))
+  if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1))) {
     throw new Error("Review all lower layers before merging.");
-  if (action.kind === "merge") checkPolicy(action.options, await mergeOptions(client, target), action.method);
+  }
+  if (action.kind === "merge") {
+    checkPolicy(action.options, await mergeOptions(client, target), action.method);
+  }
   // Check the current tip last when appending, or the target last when
   // merging. Never use an Overview or list cache for this preflight.
   const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;
@@ -126,10 +155,12 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
     checkPull(pr, live);
     if (action.kind === "merge" && live.state === "OPEN") {
       const status = mergeStatus(live);
-      if (status.methods === "none" || (status.methods === "queue" && action.method !== "queue"))
+      if (status.methods === "none" || (status.methods === "queue" && action.method !== "queue")) {
         throw new Error(`#${pr.number} · ${status.label}. ${status.reason}`);
-      if (live.mergeStateStatus !== pr.mergeStateStatus || live.mergeable !== pr.mergeable)
+      }
+      if (live.mergeStateStatus !== pr.mergeStateStatus || live.mergeable !== pr.mergeable) {
         throw new Error(`#${pr.number} merge status changed. Refresh and review it again.`);
+      }
     }
   }
   if (action.kind !== "merge") {
@@ -149,48 +180,57 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
           pr.headRepository?.nameWithOwner?.toLowerCase() !== client.repo.toLowerCase() ||
           (i > 0 && (pr.baseRefName !== layers[i - 1].headRefName || pr.baseRefOid !== layers[i - 1].headRefOid)),
       )
-    )
+    ) {
       throw new Error("Review the open PRs and their branch order again.");
+    }
     if (
       append &&
       (!Number.isSafeInteger(action.stack) ||
         action.stack < 1 ||
         tip.stack?.number !== action.stack ||
         tip.stack.position !== tip.stack.size)
-    )
+    ) {
       throw new Error("The current stack tip changed. Refresh and review it again.");
-    const stack = await client.pullApi<{ number: number; pull_requests?: { number: number }[] }>(
+    }
+    const stack = await client.pullApi<{ number: number; pull_requests?: Array<{ number: number }> }>(
       append ? `stacks/${action.stack}/add` : "stacks",
       "--method",
       "POST",
       ...additions.flatMap((pr) => ["-F", `pull_requests[]=${pr.number}`]),
     );
-    if (!Number.isSafeInteger(stack.number) || stack.number < 1) throw new Error("Missing GitHub stack number.");
+    if (!Number.isSafeInteger(stack.number) || stack.number < 1) {
+      throw new Error("Missing GitHub stack number.");
+    }
     if (append) {
       const offset = tip.stack!.position - 1;
       if (
         stack.number !== action.stack ||
         stack.pull_requests?.length !== offset + layers.length ||
         layers.some((layer, i) => stack.pull_requests?.[offset + i]?.number !== layer.number)
-      )
+      ) {
         throw new Error("GitHub did not confirm the expected stack order.");
+      }
       return `Added ${additions.length} PR${additions.length === 1 ? "" : "s"} to GitHub stack #${stack.number}.`;
     }
     if (
       stack.pull_requests &&
       (stack.pull_requests.length !== layers.length ||
         layers.some((layer, i) => stack.pull_requests?.[i]?.number !== layer.number))
-    )
+    ) {
       throw new Error("GitHub did not confirm the expected stack order.");
+    }
     return `Created GitHub stack #${stack.number}.`;
   }
   const pr = target;
   if (
     pr.state !== "OPEN" ||
     layers.some((layer) => layer.state !== "MERGED" && (layer.state !== "OPEN" || layer.isDraft))
-  )
+  ) {
     throw new Error("Every unmerged layer must be open and ready for review.");
-  if (pr.stack || action.method === "queue") return mergeAsync(client, pr, action.method, sleep);
+  }
+  if (pr.stack || action.method === "queue") {
+    return mergeAsync(client, pr, action.method, sleep);
+  }
   await mergeDirect(client, pr, action.method);
   return `Merged #${pr.number} into ${pr.baseRefName}.`;
 }
@@ -205,50 +245,64 @@ async function mergeDirect(client: Client, pr: Detail, method: keyof typeof merg
     "-f",
     `merge_method=${method}`,
   );
-  if (result.merged !== true) throw new Error(result.message || "GitHub could not merge this pull request.");
+  if (result.merged !== true) {
+    throw new Error(result.message || "GitHub could not merge this pull request.");
+  }
   return result.sha;
 }
 
 export type BatchMethod = Exclude<keyof typeof mergeMethods, "queue"> | "close";
 export interface BatchPlan {
-  pulls: Detail[];
-  methods: BatchMethod[];
+  pulls: Array<Detail>;
+  methods: Array<BatchMethod>;
   options?: MergeOptions;
 }
 
 function checkIndependent(pr: Detail, merge: boolean) {
-  if (pr.state !== "OPEN" || pr.stack)
+  if (pr.state !== "OPEN" || pr.stack) {
     throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Overview.`);
-  if (!merge) return;
+  }
+  if (!merge) {
+    return;
+  }
   const status = mergeStatus(pr);
-  if (status.methods !== "all" || pr.mergeStateStatus !== "CLEAN")
+  if (status.methods !== "all" || pr.mergeStateStatus !== "CLEAN") {
     throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Overview.`);
+  }
 }
 
 // Read the complete batch before offering a confirmation. GitHub stacks can
 // merge unselected lower layers; queues don't establish a new base SHA.
-export async function planBatch(client: Client, selected: Detail[], merge: boolean): Promise<BatchPlan> {
-  if (!selected.length || new Set(selected.map((pr) => pr.number)).size !== selected.length)
+export async function planBatch(client: Client, selected: Array<Detail>, merge: boolean): Promise<BatchPlan> {
+  if (!selected.length || new Set(selected.map((pr) => pr.number)).size !== selected.length) {
     throw new Error("Select distinct pull requests.");
+  }
   const pulls = [];
   const bases = new Map<string, string>();
   for (const pr of selected) {
     const live = await client.pull(pr.number);
     checkPull(pr, live);
     checkIndependent(live, merge);
-    if (bases.has(live.baseRefName) && bases.get(live.baseRefName) !== live.baseRefOid)
+    if (bases.has(live.baseRefName) && bases.get(live.baseRefName) !== live.baseRefOid) {
       throw new Error("Base changed. Refresh and review the selection again.");
+    }
     bases.set(live.baseRefName, live.baseRefOid);
     pulls.push(live);
   }
-  if (!merge) return { pulls, methods: ["close"] };
+  if (!merge) {
+    return { pulls, methods: ["close"] };
+  }
   const policy = await client.policy();
   for (const branch of bases.keys()) {
-    if ((await client.queue(branch)) !== false) throw new Error(`Review the merge queue for ${branch} in Overview.`);
+    if ((await client.queue(branch)) !== false) {
+      throw new Error(`Review the merge queue for ${branch} in Overview.`);
+    }
   }
   const options = { policy, queue: false };
   const methods = methodsFor(options).filter((method) => method !== "queue");
-  if (!methods.length) throw new Error("No direct merge method is available.");
+  if (!methods.length) {
+    throw new Error("No direct merge method is available.");
+  }
   return { pulls, options, methods };
 }
 
@@ -259,7 +313,9 @@ export async function publishBatch(
   progress: (index: number) => void,
   sleep: (ms: number) => Promise<void>,
 ) {
-  if (!plan.methods.includes(method)) throw new Error("Review the available actions again.");
+  if (!plan.methods.includes(method)) {
+    throw new Error("Review the available actions again.");
+  }
   const advanced = new Map<string, string | undefined>();
   for (const [index, pr] of plan.pulls.entries()) {
     progress(index);
@@ -274,17 +330,22 @@ export async function publishBatch(
         "-f",
         "state=closed",
       );
-      if (result.number !== pr.number || result.state !== "closed" || result.merged !== false)
+      if (result.number !== pr.number || result.state !== "closed" || result.merged !== false) {
         throw new Error(`GitHub did not confirm closing #${pr.number}.`);
+      }
       continue;
     }
     const current = await mergeOptions(client, pr);
-    if (!plan.options || current.queue !== false) throw new Error("Cannot verify direct merge availability.");
+    if (!plan.options || current.queue !== false) {
+      throw new Error("Cannot verify direct merge availability.");
+    }
     checkPolicy(plan.options, current, method);
     // Only advance a reviewed base to the exact SHA returned by our own PUT.
     const branch = pr.baseRefName;
     const expected = advanced.has(branch) ? advanced.get(branch) : pr.baseRefOid;
-    if (!expected) throw new Error(`Missing merge SHA for ${branch}. Refresh and review again.`);
+    if (!expected) {
+      throw new Error(`Missing merge SHA for ${branch}. Refresh and review again.`);
+    }
     let live = await client.pull(pr.number);
     for (
       let retry = 0;

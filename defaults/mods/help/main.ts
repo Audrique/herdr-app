@@ -18,7 +18,7 @@ import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_virtual_l
 import { appHome, keys, props, closeOverlay, theme, window } from "herdr";
 import { desktopBinding, keyLabel, keyName } from "./keynames.js";
 
-const GROUPS: [string, RegExp][] = [
+const GROUPS: Array<[string, RegExp]> = [
   ["spaces", /^space\./],
   ["tabs", /^tab\./],
   ["panes", /^pane\./],
@@ -47,7 +47,7 @@ function formatShortcut(keys: string | undefined, mac: boolean) {
     ["pageup", "Page Up"],
     ["pagedown", "Page Down"],
   ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const lowerAscii = (text: string) => text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return (keys ?? "")
     .split(/\p{White_Space}+/u)
@@ -63,7 +63,9 @@ function formatShortcut(keys: string | undefined, mac: boolean) {
         if (mod) {
           held.add(mod);
         } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
+          if (/^[A-Z]$/.test(part)) {
+            held.add("shift");
+          }
           key = lower;
         } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
           key = "-";
@@ -78,7 +80,9 @@ function formatShortcut(keys: string | undefined, mac: boolean) {
       // A modifier-only stroke presses the first held key in GPUI's priority order.
       if (key === undefined) {
         key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
+        if (key === undefined) {
+          return stroke;
+        }
         held.delete(key);
       }
       const first = [...key][0] ?? "";
@@ -94,12 +98,20 @@ function formatShortcut(keys: string | undefined, mac: boolean) {
 }
 
 function label(action: string) {
-  if (action.startsWith("send:")) return "type " + JSON.stringify(action.slice(5));
-  if (action === "app.undo") return "Undo the latest available action";
-  if (action === "app.history") return "Show action history";
-  if (action === "nix-whistle.mode:whistle") return "Enter Whistle or leave Resize";
+  if (action.startsWith("send:")) {
+    return "type " + JSON.stringify(action.slice(5));
+  }
+  if (action === "app.undo") {
+    return "Undo the latest available action";
+  }
+  if (action === "app.history") {
+    return "Show action history";
+  }
+  if (action === "nix-whistle.mode:whistle") {
+    return "Enter Whistle or leave Resize";
+  }
   const [name, arg] = action.split(":");
-  const words = name.replace(/[._]/g, " ");
+  const words = name.replaceAll(/[._]/g, " ");
   return arg ? `${words} ${arg}` : words;
 }
 
@@ -140,8 +152,8 @@ function shortcutLine(k: Line["item"], t: Theme, guide: boolean, selected: boole
 }
 
 export default class Help extends View {
-  declare guide?: ShortcutGroup[];
-  declare guideKeys: string[];
+  declare guide?: Array<ShortcutGroup>;
+  declare guideKeys: Array<string>;
   declare filter: string;
   declare input: InputState;
   declare at: number;
@@ -166,8 +178,9 @@ export default class Help extends View {
     this.at = 0;
     this.scroll = VirtualListScrollHandle.new();
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
-    if (this.guide) this.keys.move("filter", cx);
-    else {
+    if (this.guide) {
+      this.keys.move("filter", cx);
+    } else {
       this.input.focus();
       this.keys.autofocus(cx);
     }
@@ -179,11 +192,13 @@ export default class Help extends View {
     const file = props()?.clientFile === "keybindings.json" ? "keybindings.json" : "keybindings.toml";
     const mac = window()?.platform === "macos";
     const bindings = keys();
-    const widgets = new Map<string, Map<string, string[]>>();
+    const widgets = new Map<string, Map<string, Array<string>>>();
     for (const binding of bindings) {
-      if (!binding.section.startsWith("widgets.")) continue;
+      if (!binding.section.startsWith("widgets.")) {
+        continue;
+      }
       const name = binding.section.slice("widgets.".length).replaceAll("-", " ");
-      const group = widgets.get(name) ?? new Map<string, string[]>();
+      const group = widgets.get(name) ?? new Map<string, Array<string>>();
       const keys = group.get(binding.action) ?? [];
       keys.push(binding.keys);
       group.set(binding.action, keys);
@@ -233,7 +248,9 @@ export default class Help extends View {
     this.at = Math.max(0, Math.min(this.at, choices.length - 1));
     const body = this.keys
       .bind(v_flex().id("help"), (key, cx, event) => {
-        if (this.keys.typing) return;
+        if (this.keys.typing) {
+          return;
+        }
         if (this.guide && event && !event.is_held && this.guideKeys.includes(keyName(event))) {
           closeOverlay(props().overlay);
           cx.stop_propagation();
@@ -245,7 +262,9 @@ export default class Help extends View {
           return;
         }
         const jump = key === "pageup" ? -1 : key === "pagedown" ? 1 : 0;
-        if (!jump && !listMotion(key)) return;
+        if (!jump && !listMotion(key)) {
+          return;
+        }
         const previous = this.at;
         this.at = listIndex(
           this.at + jump * Math.max(1, Math.floor(this.scroll.viewport_size().height / 34)),
@@ -253,10 +272,11 @@ export default class Help extends View {
           choices.length,
         );
         const line = choices[this.at];
-        if (line !== undefined)
+        if (line !== undefined) {
           this.scroll.scroll_to_item(
             this.at <= previous && typeof lines[line - 1]?.item === "string" ? line - 1 : line,
           );
+        }
         cx.notify();
       })
       .size_full()

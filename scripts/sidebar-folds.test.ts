@@ -27,15 +27,25 @@ function press(field: string, key: string, world: Record<string, unknown>) {
 
 // Execute builders, retaining the icons and real click handlers.
 function element(icon?: string) {
-  const node = { icon, children: [] as any[], click: undefined as any, pl: 0 };
+  const node = { icon, children: [] as Array<any>, click: undefined as any, pl: 0 };
   const el: any = new Proxy(node, {
     get(_, key) {
-      if (key === "node") return node;
-      return (...args: any[]) => {
-        if (key === "child") node.children.push(args[0]?.node ?? args[0]);
-        if (key === "pl") node.pl = args[0];
-        if (key === "when" && args[0]) args[1](el);
-        if (key === "on_click") node.click = args[0];
+      if (key === "node") {
+        return node;
+      }
+      return (...args: Array<any>) => {
+        if (key === "child") {
+          node.children.push(args[0]?.node ?? args[0]);
+        }
+        if (key === "pl") {
+          node.pl = args[0];
+        }
+        if (key === "when" && args[0]) {
+          args[1](el);
+        }
+        if (key === "on_click") {
+          node.click = args[0];
+        }
         return el;
       };
     },
@@ -44,7 +54,7 @@ function element(icon?: string) {
 }
 
 function load(source: string, names: string, host: Record<string, unknown>) {
-  const body = source.replace(/^import [^;]+;/gm, "").replace(/^export /gm, "");
+  const body = source.replaceAll(/^import [^;]+;/gm, "").replaceAll(/^export /gm, "");
   return new Function("div", "h_flex", "svg", ...Object.keys(host), `${body}\nreturn {${names}};`)(
     element,
     element,
@@ -171,7 +181,7 @@ test("agent captions keep names and tasks, adding addresses only for matching se
 function agentList() {
   const host = store();
   const storage = new Map<string, string>();
-  const run: unknown[] = [];
+  const run: Array<unknown> = [];
   const helper = { address: "kid", parent: "parent", state: "live", status: "working" };
   const panes = [{ terminal: "parent" }, { terminal: "other" }];
   const { AgentList } = load(agents, "AgentList", {
@@ -189,7 +199,7 @@ function agentList() {
     focused: () => ({ agent: "parent" }),
     setAgentOrder() {},
     fieldOutline: () => (row: unknown) => row,
-    run: (...args: unknown[]) => run.push(args),
+    run: (...args: Array<unknown>) => run.push(args),
   });
   const cx = { timer: { every() {} }, notify() {}, stop_propagation() {} };
   const list = new AgentList(cx, true, { part: "agents", selectionField: "agents" });

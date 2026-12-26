@@ -61,7 +61,9 @@ export const stackActive = (stack: LayoutNode) =>
 
 export function availableUtilities(platform: string | null | undefined, body: LayoutNode | null | undefined) {
   const supported = offered(platform);
-  if (!body || body.hidden) return [];
+  if (!body || body.hidden) {
+    return [];
+  }
   return (body.children ?? []).flatMap(({ id, content, hidden }) =>
     supported.filter((tool) => !hidden && tool.id === id && tool.mod === content?.mod),
   );

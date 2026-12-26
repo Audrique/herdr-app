@@ -6,49 +6,59 @@ import { join } from "node:path";
 const source = ["shared/projects.ts", "shared/visual-lines.ts", "mods/sheet-side/spaces.ts", "mods/sheet-side/main.ts"]
   .map((file) => frontend(file))
   .join("\n")
-  .replace(/^import [^;]+;/gm, "")
+  .replaceAll(/^import [^;]+;/gm, "")
   .replace("export default class SheetSide", "class SheetSide")
-  .replace(/^export /gm, "");
+  .replaceAll(/^export /gm, "");
 
 type Space = { id: string; name: string; folder: string; project?: string; machine?: string | null; active?: boolean };
 function harness(
-  replies: unknown[] = [],
+  replies: Array<unknown> = [],
   storage = new Map<string, string>(),
-  snapshot: Space[] = [],
-  execGit?: (...args: any[]) => Promise<unknown>,
-  watch?: (repo: string) => Promise<string[]>,
+  snapshot: Array<Space> = [],
+  execGit?: (...args: Array<any>) => Promise<unknown>,
+  watch?: (repo: string) => Promise<Array<string>>,
 ) {
-  const calls: string[][] = [];
-  const tasks: Promise<unknown>[] = [];
+  const calls: Array<Array<string>> = [];
+  const tasks: Array<Promise<unknown>> = [];
   const availability = [{ name: null as string | null, layout: "ready" }];
-  const moves: { id: string; index: number }[] = [];
-  const handlers: Record<string, (...args: any[]) => void> = {};
+  const moves: Array<{ id: string; index: number }> = [];
+  const handlers: Record<string, (...args: Array<any>) => void> = {};
   const env = { layout: null as unknown, visual: null as unknown };
   // The list's scroll position: the requests the view makes are what the sidebar would scroll by.
   const ScrollHandle = {
     new: () => ({
-      calls: [] as number[],
+      calls: [] as Array<number>,
       scroll_to_item(index: number) {
         this.calls.push(index);
       },
     }),
   };
   const theme = () => new Proxy({}, { get: () => "#000000" });
-  const tracked: unknown[] = [];
-  const labels: string[] = [];
-  const fills: string[] = [];
-  const outlines: [string, string][] = [];
+  const tracked: Array<unknown> = [];
+  const labels: Array<string> = [];
+  const fills: Array<string> = [];
+  const outlines: Array<[string, string]> = [];
   const element: any = new Proxy(
     {},
     {
       get:
         (_, method) =>
-        (...args: any[]) => {
-          if (String(method).startsWith("on_")) handlers[String(method)] = args.at(-1);
-          if (method === "track_scroll") tracked.push(args[0]);
-          if (method === "bg") fills.push(args[0]);
-          if (method === "when" && args[0]) args[1](element);
-          if (method === "child" && typeof args[0] === "string") labels.push(args[0]);
+        (...args: Array<any>) => {
+          if (String(method).startsWith("on_")) {
+            handlers[String(method)] = args.at(-1);
+          }
+          if (method === "track_scroll") {
+            tracked.push(args[0]);
+          }
+          if (method === "bg") {
+            fills.push(args[0]);
+          }
+          if (method === "when" && args[0]) {
+            args[1](element);
+          }
+          if (method === "child" && typeof args[0] === "string") {
+            labels.push(args[0]);
+          }
           return element;
         },
     },
@@ -80,10 +90,12 @@ function harness(
     `${source}; return { SpaceList, SheetSide };`,
   )(
     class {},
-    async (args: string[]) => {
+    async (args: Array<string>) => {
       calls.push(args);
       const reply = replies.shift();
-      if (reply instanceof Error) throw reply;
+      if (reply instanceof Error) {
+        throw reply;
+      }
       return reply ?? { code: 0, stdout: "{}", stderr: "" };
     },
     {
@@ -115,7 +127,9 @@ function harness(
     (_field: string, cursor: string, accent: string) =>
       (el: unknown, id: string, _radius: number, secondary?: string) => {
         const color = id === cursor ? accent : secondary;
-        if (color) outlines.push([id, color]);
+        if (color) {
+          outlines.push([id, color]);
+        }
         return el;
       },
     () => ({}),
@@ -158,7 +172,7 @@ function harness(
 test("git grouping reads refs for normal, detached, unborn and bare worktrees", async () => {
   // Git answers with real paths, and the temp folder is behind a link on macOS (/var -> /private/var).
   const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-spaces-")));
-  const git = (cwd: string, ...args: string[]) => {
+  const git = (cwd: string, ...args: Array<string>) => {
     const result = Bun.spawnSync(["git", ...args], {
       cwd,
       env: {
@@ -171,10 +185,12 @@ test("git grouping reads refs for normal, detached, unborn and bare worktrees", 
         GIT_COMMITTER_EMAIL: "test@example.com",
       },
     });
-    if (result.exitCode) throw new Error(result.stderr.toString());
+    if (result.exitCode) {
+      throw new Error(result.stderr.toString());
+    }
     return result.stdout.toString().trim();
   };
-  const execGit = async (_command: string, args: string[], { cwd }: { cwd: string }) => {
+  const execGit = async (_command: string, args: Array<string>, { cwd }: { cwd: string }) => {
     const result = Bun.spawnSync(["git", ...args], { cwd });
     return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
   };
@@ -250,17 +266,24 @@ test.each([
     { id: "main", name: "main", folder: "/repo" },
     { id: "tree", name: "tree", folder: "/tree" },
   ];
-  const h = harness([], new Map(), snapshot, async (_command: string, args: string[], { cwd }: { cwd: string }) => {
-    if (cwd === "/repo" && args.includes(failedRead) && failure) return { code: 128, stdout: "", stderr: failure };
-    const stdout = args.includes("--show-toplevel")
-      ? cwd + "\n"
-      : args.includes("--git-common-dir")
-        ? "/repo/.git\n"
-        : args[0] === "symbolic-ref"
-          ? "refs/heads/main\n"
-          : "0 0\n";
-    return { code: 0, stdout, stderr: "" };
-  });
+  const h = harness(
+    [],
+    new Map(),
+    snapshot,
+    async (_command: string, args: Array<string>, { cwd }: { cwd: string }) => {
+      if (cwd === "/repo" && args.includes(failedRead) && failure) {
+        return { code: 128, stdout: "", stderr: failure };
+      }
+      const stdout = args.includes("--show-toplevel")
+        ? cwd + "\n"
+        : args.includes("--git-common-dir")
+          ? "/repo/.git\n"
+          : args[0] === "symbolic-ref"
+            ? "refs/heads/main\n"
+            : "0 0\n";
+      return { code: 0, stdout, stderr: "" };
+    },
+  );
   h.view.watch = () => {};
   const main = JSON.stringify([null, "/repo"]);
   const tree = JSON.stringify([null, "/tree"]);
@@ -281,7 +304,7 @@ test.each([
   ]);
   expect(h.view.git[main]).toBe(cached);
   expect(h.view.unsure.has(main)).toBe(true);
-  expect(h.view.due(Date.now() + 60001, snapshot, [], h.availability).has(main)).toBe(true);
+  expect(h.view.due(Date.now() + 60_001, snapshot, [], h.availability).has(main)).toBe(true);
 
   failure = null;
   await h.view.check(main, h.cx);
@@ -327,12 +350,12 @@ test("closing spaces forgets old git state but keeps a shown worktree", () => {
 });
 
 test("closing 75 quiet repos cancels each watch, preserving a shown worktree and reopened watch", async () => {
-  const pending = new Set<Promise<string[]>>();
+  const pending = new Set<Promise<Array<string>>>();
   let cancelled = 0;
   const h = harness([], new Map(), [], undefined, () => {
-    let settle!: (paths: string[]) => void;
+    let settle!: (paths: Array<string>) => void;
     const promise = Object.assign(
-      new Promise<string[]>((resolve) => {
+      new Promise<Array<string>>((resolve) => {
         settle = resolve;
       }),
       {
@@ -460,7 +483,7 @@ test("unexpected transport failures clear the busy state", async () => {
   expect(view.reconnecting.cloud.error).toBe("offline");
 });
 
-function orderedHarness(ids: string[]) {
+function orderedHarness(ids: Array<string>) {
   const h = harness(
     [],
     new Map(),
@@ -525,7 +548,11 @@ test("unshown spaces are preserved and orphan worktrees stay in model order", ()
 
 test("machines and duplicate main-checkout spaces keep their own order", () => {
   const h = orderedHarness(["a", "main", "main2", "remote-a", "remote-main"]);
-  for (const s of h.snapshot) if (s.id.startsWith("remote-")) s.machine = "cloud";
+  for (const s of h.snapshot) {
+    if (s.id.startsWith("remote-")) {
+      s.machine = "cloud";
+    }
+  }
   h.git("main", "local-repo", false);
   h.git("main2", "local-repo", false);
   h.git("a", "local-repo", true);
@@ -587,7 +614,7 @@ test("a machine becoming ready retries a previously rejected batch", () => {
 });
 
 test("a lost write retries after settling even without an intermediate ordered render", () => {
-  const now = spyOn(Date, "now").mockReturnValue(10000);
+  const now = spyOn(Date, "now").mockReturnValue(10_000);
   try {
     const h = orderedHarness(["topic", "main"]);
     h.git("main", "repo", false);
@@ -596,10 +623,10 @@ test("a lost write retries after settling even without an intermediate ordered r
     h.flush();
     // A mirror conflict restores the original same-ID order before rendering.
     h.snapshot.reverse();
-    now.mockReturnValue(10999);
+    now.mockReturnValue(10_999);
     h.rows();
     expect(h.moves).toEqual([]);
-    now.mockReturnValue(11000);
+    now.mockReturnValue(11_000);
     let notified = false;
     h.view.due = () => new Set();
     h.view.checkNew({
@@ -614,7 +641,7 @@ test("a lost write retries after settling even without an intermediate ordered r
     expect(h.moves).toHaveLength(1);
     h.flush();
     h.rows();
-    now.mockReturnValue(12000);
+    now.mockReturnValue(12_000);
     h.rows();
     expect(h.moves).toEqual([]);
     expect(h.view.ordering).toBeNull();
@@ -624,7 +651,7 @@ test("a lost write retries after settling even without an intermediate ordered r
 });
 
 test("settled retries wait for the affected machine to be ready", () => {
-  const now = spyOn(Date, "now").mockReturnValue(10000);
+  const now = spyOn(Date, "now").mockReturnValue(10_000);
   try {
     const h = orderedHarness(["topic", "main"]);
     h.git("main", "repo", false);
@@ -632,7 +659,7 @@ test("settled retries wait for the affected machine to be ready", () => {
     h.availability[0].layout = "unavailable";
     h.rows();
     h.moves.splice(0);
-    now.mockReturnValue(12000);
+    now.mockReturnValue(12_000);
     expect(h.view.orderingDue(Date.now(), h.availability)).toBe(false);
     h.rows();
     expect(h.moves).toEqual([]);
@@ -675,7 +702,7 @@ test("git checks run a few spaces at a time, not every space at once", async () 
 });
 
 // The list scrolls by its direct children, so the active space's place counts machine headers too.
-function scrollHarness(spaces: Space[]) {
+function scrollHarness(spaces: Array<Space>) {
   const h = harness([], new Map(), spaces);
   Object.assign(h.view, {
     git: {},
@@ -692,14 +719,14 @@ function scrollHarness(spaces: Space[]) {
 }
 const withHandle = (h: ReturnType<typeof harness>) => {
   h.sidebar.scroll = {
-    calls: [] as number[],
+    calls: [] as Array<number>,
     scroll_to_item(i: number) {
       this.calls.push(i);
     },
   };
   return h;
 };
-const spaceList = (ids: string[], active: string, remote: string[] = []): Space[] =>
+const spaceList = (ids: Array<string>, active: string, remote: Array<string> = []): Array<Space> =>
   ids.map((id) => ({
     id,
     name: id,
@@ -831,7 +858,9 @@ test("space avatars keep complete emoji sequences", () => {
     ["plain", "P"],
     ["", "?"],
   ];
-  for (const [name, avatar] of cases) expect(spaceAvatar(name)).toBe(avatar);
+  for (const [name, avatar] of cases) {
+    expect(spaceAvatar(name)).toBe(avatar);
+  }
 });
 
 test("session rows keep names and Git counts without an extra marker", () => {

@@ -100,17 +100,20 @@ export function renderSettings(
     .bg(t.chrome)
     .text_color(t.foreground)
     .child(top);
-  if (!vm)
+  if (!vm) {
     return keys.frame(
       root.child(div().text_size(12.5).text_color(t.dim).child("Whistle isn't running, so there is nothing to show.")),
       { fill: true, label: [["cancel", "Close"]] },
     );
+  }
   const { problems = [], conflicts = [], overrides = [], mods = [] } = vm;
   const rows = [heading(t, `PROBLEMS · ${problems.length}`)];
-  if (!problems.length) rows.push(line(t, "wu-p-none", "None: whistle runs on all of its config."));
+  if (!problems.length) {
+    rows.push(line(t, "wu-p-none", "None: whistle runs on all of its config."));
+  }
   problems.forEach((p, i) => rows.push(line(t, `wu-p-${i}`, `${p.source}: ${p.detail}`, t.blocked)));
   const actions = new Map<string, { action: () => void; row: number; el: Element }>();
-  const controls: string[][] = [];
+  const controls: Array<Array<string>> = [];
   const selectable = (el: Element, id: string, action: () => void) => {
     actions.set(id, { action, row: rows.length, el });
     return el;
@@ -139,7 +142,9 @@ export function renderSettings(
     overrides.forEach((o, i) => rows.push(line(t, `wu-o-${i}`, o.text)));
   }
   rows.push(heading(t, `MODS' MAPPINGS · ${mods.length}`));
-  if (!mods.length) rows.push(line(t, "wu-m-none", "No mod in this layout offers mappings."));
+  if (!mods.length) {
+    rows.push(line(t, "wu-m-none", "No mod in this layout offers mappings."));
+  }
   mods.forEach((m, i) => {
     const action = () => run(mappingsCommand(m.name, !m.on));
     controls.push([m.name]);
@@ -150,12 +155,19 @@ export function renderSettings(
     );
     (m.problems ?? []).forEach((p, j) => rows.push(line(t, `wu-m-${i}-p-${j}`, p, t.blocked).pl(24)));
   });
-  if (!actions.has(keys.field!)) keys.field = actions.keys().next().value!;
-  if (actions.size) dialogOutline(actions.get(keys.field!)!.el);
-  else dialogOutline(root);
+  if (!actions.has(keys.field!)) {
+    keys.field = actions.keys().next().value!;
+  }
+  if (actions.size) {
+    dialogOutline(actions.get(keys.field!)!.el);
+  } else {
+    dialogOutline(root);
+  }
   const body = keys
     .bind(root, (key, cx) => {
-      if (key === "enter") return actions.get(keys.field!)?.action();
+      if (key === "enter") {
+        return actions.get(keys.field!)?.action();
+      }
       const next = neighbor(
         controls.filter((row) => row.length),
         keys.field!,

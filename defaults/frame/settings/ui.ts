@@ -59,17 +59,17 @@ export const ui = {
     return div().px(2).pt(8).text_size(12).line_height("17px").text_color(t.muted).child(text);
   },
 
-  rows(t: Theme, rows: Element[]) {
+  rows(t: Theme, rows: Array<Element>) {
     return v_flex()
       .w_full()
       .children(rows.map((row, i) => (i ? row.border_t(1).border_color(t.subtleBorder) : row)));
   },
 
-  card(t: Theme, rows: Element[]) {
+  card(t: Theme, rows: Array<Element>) {
     return this.rows(t, rows).rounded(8).border_1().border_color(t.subtleBorder).bg(t.card);
   },
 
-  group(t: Theme, title: string, rows: Element[], caption?: string | null, hint?: string | number) {
+  group(t: Theme, title: string, rows: Array<Element>, caption?: string | null, hint?: string | number) {
     return v_flex()
       .w_full()
       .child(this.heading(t, title, hint))
@@ -209,7 +209,7 @@ export const ui = {
   segmented<T extends string | null>(
     t: Theme,
     id: string,
-    options: [T, string][],
+    options: Array<[T, string]>,
     current: T,
     select: (value: T, cx: Context) => void,
   ) {

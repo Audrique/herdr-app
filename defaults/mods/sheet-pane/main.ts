@@ -7,18 +7,22 @@ import { panes, props, run, theme, home, shared } from "herdr";
 import { selectedRows, VISUAL_BACKGROUND } from "./visual-lines.js";
 
 function icon(p: Program, size: number, color: Color) {
-  if (!p?.icon) return null;
+  if (!p?.icon) {
+    return null;
+  }
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
 function folder(cwd: string | null) {
-  if (!cwd) return "";
+  if (!cwd) {
+    return "";
+  }
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
 function programInk(theme: Theme, background: string): Theme {
-  const rgb = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+  const rgb = [1, 3, 5].map((i) => Number.parseInt(background.slice(i, i + 2), 16));
   const linear = (channel: number) => {
     const srgb = channel / 255;
     return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
@@ -75,7 +79,9 @@ export default class Pane extends View {
     const pane = props()?.pane;
     const all = panes();
     const p = all.find((p) => p.pane === pane);
-    if (!p) return div();
+    if (!p) {
+      return div();
+    }
     const base = theme();
     const selection = shared("whistle")?.visual;
     const visual = selection?.kind === "pane" && selection.tab === p.tab ? selection : undefined;

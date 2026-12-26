@@ -8,7 +8,9 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(request, server) {
-    if (new URL(request.url).pathname === "/devtools/browser" && server.upgrade(request)) return;
+    if (new URL(request.url).pathname === "/devtools/browser" && server.upgrade(request)) {
+      return;
+    }
     return new Response(null, { status: 403 });
   },
   websocket: {
@@ -31,9 +33,11 @@ const server = Bun.serve({
         writeFileSync("unexpected-command", method);
         socket.close();
       } else if (unavailableOnce.delete(method)) {
-        const error = { code: -32000, message: "Not attached to an active page" };
+        const error = { code: -32_000, message: "Not attached to an active page" };
         socket.send(JSON.stringify({ id, error }));
-        if (method === "Page.captureScreenshot") event("Page.loadEventFired", {});
+        if (method === "Page.captureScreenshot") {
+          event("Page.loadEventFired", {});
+        }
       } else if (method === "Page.getNavigationHistory") {
         reply({
           currentIndex: 1,
@@ -43,14 +47,18 @@ const server = Bun.serve({
           ],
         });
       } else if (method === "Page.navigateToHistoryEntry") {
-        if (params.entryId === 1) writeFileSync("went-back", "1", { flag: "wx" });
+        if (params.entryId === 1) {
+          writeFileSync("went-back", "1", { flag: "wx" });
+        }
         reply();
       } else {
         reply(method === "Page.captureScreenshot" ? { data } : {});
         if (method === "Page.navigate" && params.url === "https://site.test") {
           event("Page.frameNavigated", { frame: { id: "main", url: "https://site.test/inbox" } });
         }
-        if (method === "Input.dispatchKeyEvent" && params.text === "j") writeFileSync("tab-input", "1");
+        if (method === "Input.dispatchKeyEvent" && params.text === "j") {
+          writeFileSync("tab-input", "1");
+        }
       }
     },
   },

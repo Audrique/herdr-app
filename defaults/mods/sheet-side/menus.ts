@@ -41,7 +41,7 @@ export function formatShortcut(keys: string | undefined, mac: boolean) {
     ["pageup", "Page Up"],
     ["pagedown", "Page Down"],
   ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const lowerAscii = (text: string) => text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return (keys ?? "")
     .split(/\p{White_Space}+/u)
@@ -57,7 +57,9 @@ export function formatShortcut(keys: string | undefined, mac: boolean) {
         if (mod) {
           held.add(mod);
         } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
+          if (/^[A-Z]$/.test(part)) {
+            held.add("shift");
+          }
           key = lower;
         } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
           key = "-";
@@ -72,7 +74,9 @@ export function formatShortcut(keys: string | undefined, mac: boolean) {
       // A modifier-only stroke presses the first held key in GPUI's priority order.
       if (key === undefined) {
         key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
+        if (key === undefined) {
+          return stroke;
+        }
         held.delete(key);
       }
       const first = [...key][0] ?? "";
@@ -98,7 +102,7 @@ export class SidebarMenu {
   declare at: number;
   declare keys: DialogKeys<string, MenuItem>;
   declare scroll: ScrollHandle;
-  declare coreMachines?: { name: string }[];
+  declare coreMachines?: Array<{ name: string }>;
   declare git?: string;
 
   constructor(options: Options, cx: Context) {
@@ -119,7 +123,9 @@ export class SidebarMenu {
     }
     const space = spaces().find((s) => s.id === options.space);
     const cwd = space && place(space, panes());
-    if (!cwd) return;
+    if (!cwd) {
+      return;
+    }
     cx.spawn(async (cx) => {
       try {
         const on = space.machine;
@@ -135,13 +141,15 @@ export class SidebarMenu {
     });
   }
 
-  machines(): MenuItem[] {
+  machines(): Array<MenuItem> {
     const close = () => closeOverlay(props().overlay);
     const active = spaces().find((s) => s.active)?.machine ?? null;
     const next = machinesFromSpaces();
     const names = new Set([...machines(), ...(this.coreMachines ?? [])].map((m) => m.name).filter(Boolean));
     for (const remote of [...names].sort()) {
-      if (!next.has(remote)) next.set(remote, null);
+      if (!next.has(remote)) {
+        next.set(remote, null);
+      }
     }
     return [
       ...[...next].map(([name, space]) => ({
@@ -151,8 +159,11 @@ export class SidebarMenu {
         checked: name === active,
         action: () => {
           close();
-          if (space) run("space.select", { id: space.id });
-          else run("space.new", { machine: name ?? "" });
+          if (space) {
+            run("space.select", { id: space.id });
+          } else {
+            run("space.new", { machine: name ?? "" });
+          }
         },
       })),
       ...(herdEnabled()
@@ -201,7 +212,7 @@ export class SidebarMenu {
     ];
   }
 
-  spaceItems(): MenuItem[] {
+  spaceItems(): Array<MenuItem> {
     const { space: id } = this.options;
     const command = (label: string, icon: string, name: string) => ({
       id: name,
@@ -242,19 +253,25 @@ export class SidebarMenu {
     const items = () => (this.options.menu === "space" ? this.spaceItems() : this.machines());
     const menu = items();
     const at = this.keys.reconcile(menu, this.at, (item) => item.id);
-    if (at >= 0 && at !== this.at) this.scroll?.scroll_to_item(at);
+    if (at >= 0 && at !== this.at) {
+      this.scroll?.scroll_to_item(at);
+    }
     this.at = at;
     const choose = (i: number) => this.keys.chosen(items(), i)?.action();
     const cancel = () => closeOverlay(props().overlay);
     const root = v_flex().id("sheet-side-menu").on_action("overlay.close", cancel);
     const body = this.keys
       .bind(root, (key, cx) => {
-        if (key === "escape") cancel();
-        else if (listMotion(key)) {
+        if (key === "escape") {
+          cancel();
+        } else if (listMotion(key)) {
           this.at = listIndex(this.at, key, menu.length);
           this.scroll?.scroll_to_item(this.at);
-        } else if (key === "enter") choose(this.at);
-        else return;
+        } else if (key === "enter") {
+          choose(this.at);
+        } else {
+          return;
+        }
         cx.stop_propagation();
         cx.notify();
       })
@@ -294,7 +311,9 @@ export class SidebarMenu {
                   el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint!)),
                 )
                 .when(!!item.checked, (el) => el.child(icon("check", 14)));
-              if (item.separated) return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
+              if (item.separated) {
+                return [v_flex().flex_none().child(div().mx(7).my(4).h(1).bg(t.border)).child(row)];
+              }
               return [row];
             }),
           ),
@@ -307,7 +326,9 @@ function machinesFromSpaces() {
   const result = new Map<string | null, SpaceInfo | null>([[null, null]]);
   for (const space of spaces()) {
     const name = space.machine ?? null;
-    if (!result.get(name) || space.active) result.set(name, space);
+    if (!result.get(name) || space.active) {
+      result.set(name, space);
+    }
   }
   return result;
 }

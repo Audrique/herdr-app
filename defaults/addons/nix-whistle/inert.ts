@@ -20,7 +20,7 @@ import { twinsProblem } from "./block.js";
 export const COPIES = "whistle.copies";
 
 // "mods/whistle/" -> "whistle".
-export const folderOf = (home: string) => String(home).replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop()!;
+export const folderOf = (home: string) => String(home).replaceAll("\\", "/").replace(/\/+$/, "").split("/").pop()!;
 
 const parts = (v: string | null | undefined) =>
   /^(\d+)\.(\d+)\.(\d+)/
@@ -32,8 +32,14 @@ const parts = (v: string | null | undefined) =>
 export function older(a: string | null | undefined, b: string) {
   const x = parts(a),
     y = parts(b)!;
-  if (!x) return true;
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  if (!x) {
+    return true;
+  }
+  for (let i = 0; i < 3; i++) {
+    if (x[i] !== y[i]) {
+      return x[i] < y[i];
+    }
+  }
   return false;
 }
 
@@ -41,7 +47,9 @@ export function older(a: string | null | undefined, b: string) {
 function modsIn(layout: LayoutNode) {
   const out = new Set<string>();
   eachNode(layout, (n) => {
-    if (n.content?.mod) out.add(n.content.mod);
+    if (n.content?.mod) {
+      out.add(n.content.mod);
+    }
   });
   return out;
 }
@@ -63,12 +71,13 @@ export function inert(world: World) {
     return { reason: "herdr", problem: `Whistle needs Herdr ≥ ${MIN_HERDR}${is}`, fix: "Update Herdr." };
   }
   const runs = runningCopy(world);
-  if (runs !== world.folder)
+  if (runs !== world.folder) {
     return {
       reason: "copy",
       problem: `Another whistle runs, from mods/${runs}/`,
       fix: "Delete the copies you don't want.",
     };
+  }
   const twins = twinsProblem(world.layout, world.folder);
   return twins ? { reason: "twins", ...twins } : null;
 }

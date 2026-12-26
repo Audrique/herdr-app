@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const [released, candidate] = process.argv.slice(2).map(path => resolve(path));
+const [released, candidate] = process.argv.slice(2).map((path) => resolve(path));
 assert(released && candidate, "Pass the 0.1.18 release binary and the candidate binary.");
 assert(process.platform === "linux", "This test needs the Linux sandbox.");
 const name = "default-upgrade-" + process.pid;
@@ -13,16 +13,17 @@ const offlineSession = name + "-offline";
 const env = { ...process.env, HERDR_APP_SANDBOX: name, HERDR_APP_HOME: home };
 let binary = released;
 
-function sandbox(...args: string[]) {
+function sandbox(...args: Array<string>) {
   const out = Bun.spawnSync(["scripts/sandbox", ...args], {
-    env: { ...env, HERDR_APP_BIN: binary }, stderr: "inherit",
+    env: { ...env, HERDR_APP_BIN: binary },
+    stderr: "inherit",
     stdout: args[0] === "restart" || args[0] === "down" ? "inherit" : "pipe",
   });
   const stdout = out.stdout?.toString() ?? "";
   assert.equal(out.exitCode, 0, args.join(" ") + (stdout ? "\n" + stdout : ""));
   return stdout;
 }
-function offlineHc(...args: string[]) {
+function offlineHc(...args: Array<string>) {
   const out = Bun.spawnSync(["hc", ...args], {
     env: { ...env, HC_SESSION: offlineSession, XDG_STATE_HOME: resolve(home, "../state") },
     stderr: "inherit",
@@ -43,15 +44,21 @@ async function sidebarStorePath(key: string) {
   const dir = "data/sheet-side";
   for (const name of await readdir(home + "/" + dir)) {
     const path = dir + "/" + name;
-    if (name.endsWith(".json") && key in await read(path)) return path;
+    if (name.endsWith(".json") && key in (await read(path))) {
+      return path;
+    }
   }
   throw new Error("No sidebar store contains " + key);
 }
 async function until(check: () => Promise<void>) {
   for (let i = 0; ; i++) {
-    try { await check(); return; }
-    catch (error) {
-      if (i === 79) throw error;
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (i === 79) {
+        throw error;
+      }
       await Bun.sleep(125);
     }
   }
@@ -77,16 +84,23 @@ function assertPinned(address: string) {
 }
 async function stop() {
   run("window.close");
-  await until(async () => assert.notEqual(Bun.spawnSync([binary, "status"], {
-    env, stdout: "ignore", stderr: "ignore",
-  }).exitCode, 0));
+  await until(async () =>
+    assert.notEqual(
+      Bun.spawnSync([binary, "status"], {
+        env,
+        stdout: "ignore",
+        stderr: "ignore",
+      }).exitCode,
+      0,
+    ),
+  );
 }
 
 try {
   await mkdir(home, { recursive: true });
   await write("shared.json", { "frame.welcomed": "skipped" });
   start(released);
-  const argv = ["sh", "-c", "printf '\\033]7501;state=working:app=codex\\033\\\\'; exec sleep 10000"];
+  const argv = ["sh", "-c", String.raw`printf '\033]7501;state=working:app=codex\033\\'; exec sleep 10000`];
   const first = run("space.new", { name: "Files", argv });
   await until(async () => assert.equal(shown().space, first.space));
   run("layout.show", { id: "panel" });
@@ -118,7 +132,9 @@ try {
   const repair = {
     offline: {
       machine: { name: "offline", target: "ssh-wrapper", via: true, session: "dev", state: "unreachable" },
-      removed: true, busy: false, error: "Couldn't connect.",
+      removed: true,
+      busy: false,
+      error: "Couldn't connect.",
     },
   };
   const oldSpaces = { "machines.folded": "[null]", "machines.reconnecting": JSON.stringify(repair) };
@@ -196,10 +212,12 @@ try {
     });
     assert.equal(await file("layouts/main-edited.json").exists(), false);
   }
-  await until(async () => assert.deepEqual(await read(spacesStorePath), {
-    "machines.folded": "[null]",
-    "machines.reconnecting": "{}",
-  }));
+  await until(async () =>
+    assert.deepEqual(await read(spacesStorePath), {
+      "machines.folded": "[null]",
+      "machines.reconnecting": "{}",
+    }),
+  );
   assert.deepEqual(await store("spaces"), oldSpaces);
   console.log("The live Spaces list cleared the saved repair after reconnect and kept the imported machine fold.");
   run("layout.reset", { name: "main" });
@@ -212,11 +230,13 @@ try {
   assert.deepEqual(await panelChoices(), { ...newTabs, [first.space]: null });
   assert.deepEqual(await store("tabs"), oldTabs);
   assertPinned(first.terminal);
-  console.log("Layout clicks, shared colors and core pins survived the update. The old and new mods kept separate stores.");
+  console.log(
+    "Layout clicks, shared colors and core pins survived the update. The old and new mods kept separate stores.",
+  );
 
   // Real edits are still rescued when crossing the version boundary either way.
   await stop();
-  const editedCandidate = { ...await read("layouts/main.json"), padding: 31 };
+  const editedCandidate = { ...(await read("layouts/main.json")), padding: 31 };
   await write("layouts/main.json", editedCandidate);
   start(released);
   await until(async () => {
@@ -225,7 +245,7 @@ try {
     assert.equal((await read("layouts/main.json")).preview, undefined);
   });
   await stop();
-  const editedRelease = { ...await read("layouts/main.json"), padding: 37 };
+  const editedRelease = { ...(await read("layouts/main.json")), padding: 37 };
   await write("layouts/main.json", editedRelease);
   start(candidate);
   await until(async () => {
@@ -245,13 +265,17 @@ try {
     const editedOptions = (await read("layouts/main-edited-3.json")).options;
     assert.deepEqual(Object.keys(editedOptions), Object.keys(reordered.options));
   });
-  console.log("Stock layouts upgraded and downgraded without rescue copies. Actual edits, including option order, were rescued.");
+  console.log(
+    "Stock layouts upgraded and downgraded without rescue copies. Actual edits, including option order, were rescued.",
+  );
 
   // A selected personal layout can mount a mod as soon as saved options apply.
   await stop();
   await mkdir(home + "/mods/startup-probe", { recursive: true });
   await write("mods/startup-probe/mod.json", { place: "none" });
-  await Bun.write(file("mods/startup-probe/main.js"), `
+  await Bun.write(
+    file("mods/startup-probe/main.js"),
+    `
     import { View } from "gpui-kit";
     import { keys, knownAgents, layoutOptions, machines, settings, shared, setShared, theme } from "herdr";
     export default class StartupProbe extends View {
@@ -271,9 +295,12 @@ try {
       }
       render() { return null; }
     }
-  `);
+  `,
+  );
   await write("layouts/personal.json", {
-    id: "root", type: "block", content: { mod: "startup-probe" },
+    id: "root",
+    type: "block",
+    content: { mod: "startup-probe" },
     options: { compact: { kind: "switch", label: "Compact", default: false, set: { on: { root: { padding: 6 } } } } },
   });
   await write("programs.json", { programs: { "startup-agent": { name: "Startup agent", run: ["sh", "--version"] } } });
@@ -283,18 +310,26 @@ try {
   prefs.zoom = 1.25;
   prefs.colors = { ...prefs.colors, accent: "#5b3cc4" };
   await write("settings.json", prefs);
-  await write("shared.json", { ...await read("shared.json"), layout: "personal", "startup.seed": "saved" });
+  await write("shared.json", { ...(await read("shared.json")), layout: "personal", "startup.seed": "saved" });
 
   start(candidate);
   await until(async () => {
     assert.equal(JSON.parse(sandbox("status")).layout, "personal");
     assert.deepEqual((await read("shared.json"))["startup.probe"], {
-      compact: true, key: "app.settings", local: true, zoom: 1.25, accent: "#5b3cc4", shared: "saved",
+      compact: true,
+      key: "app.settings",
+      local: true,
+      zoom: 1.25,
+      accent: "#5b3cc4",
+      shared: "saved",
       run: ["sh", "--version"],
     });
   });
   console.log("The personal layout's mod saw the user's configuration and program table at init.");
 } finally {
-  try { sandbox("down"); }
-  finally { offlineHc("server", "stop"); }
+  try {
+    sandbox("down");
+  } finally {
+    offlineHc("server", "stop");
+  }
 }

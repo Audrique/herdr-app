@@ -42,7 +42,7 @@ export default class History extends View {
       rows = [],
       closed = [],
       overlay,
-    } = (props() ?? {}) as { rows?: Action[]; closed?: Closed[]; overlay: string };
+    } = (props() ?? {}) as { rows?: Array<Action>; closed?: Array<Closed>; overlay: string };
     const page = this.keys.field;
     const showingClosed = page === "closed";
     const items = showingClosed ? closed : rows;
@@ -73,19 +73,25 @@ export default class History extends View {
       } else if (key === "left" && showingClosed && !this.choice) {
         this.switchTo("actions", cx);
       } else if (key === "enter") {
-        if (!selected) closeOverlay(overlay);
-        else if (showingClosed) options[this.choice].click();
-        else undo(selected.id);
+        if (!selected) {
+          closeOverlay(overlay);
+        } else if (showingClosed) {
+          options[this.choice].click();
+        } else {
+          undo(selected.id);
+        }
       } else if (selected && listMotion(key)) {
         this.at[page] = listIndex(this.at[page], key, available.length);
         this.choice = 0;
-        this.scroll[page].scroll_to_item((items as (Action | Closed)[]).indexOf(available[this.at[page]]));
+        this.scroll[page].scroll_to_item((items as Array<Action | Closed>).indexOf(available[this.at[page]]));
         cx.notify();
       } else if (options.length && (key === "left" || key === "right")) {
         this.choice = Math.max(0, Math.min(options.length - 1, this.choice + (key === "left" ? -1 : 1)));
         this.scroll.closed.scroll_to_item(this.at.closed);
         cx.notify();
-      } else return;
+      } else {
+        return;
+      }
       cx.stop_propagation();
     };
     const switchTab = (_e: unknown, cx: Context) => onKey("next", cx);

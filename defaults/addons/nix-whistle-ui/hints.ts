@@ -15,7 +15,9 @@ const labelOf = (i: HintItem) => (i.group ? `+${i.label}` : i.label);
 
 // vm: { keys, title, items: [{ key, label, group }], exit } | null; width: the window's; t: theme().
 export function renderHints(vm: ReturnType<typeof import("./read.js").hintsOf>, width: number, t: Theme) {
-  if (!vm || !Array.isArray(vm.items)) return div().size_full();
+  if (!vm || !Array.isArray(vm.items)) {
+    return div().size_full();
+  }
   const { columns } = hintsColumns(vm.items, width);
   // One box: the border all round, the title row inside it on the box's background.
   const top = h_flex()

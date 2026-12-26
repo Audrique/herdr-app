@@ -20,12 +20,15 @@ export const requestKey = (key: string) => `keynav.request:${key}`;
 // Props as text with object keys sorted at every depth (objects inside arrays too; arrays keep
 // their order), so the driver and the mod spell the same field the same way.
 const stable = (v: unknown): string => {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (v && typeof v === "object")
+  if (Array.isArray(v)) {
+    return `[${v.map(stable).join(",")}]`;
+  }
+  if (v && typeof v === "object") {
     return `{${Object.keys(v)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
       .join(",")}}`;
+  }
   return JSON.stringify(v ?? null);
 };
 // A field's key: the mod's folder and the block's props.
@@ -40,7 +43,9 @@ export const entry = (label: string, keys = {}) => ({ v: V, label, keys });
 export function announce(mod: string, props: unknown, label: string, keys = {}) {
   const key = fieldKey(mod, props);
   const want = entry(label, keys);
-  if (JSON.stringify(shared(entryKey(key))) !== JSON.stringify(want)) setShared(entryKey(key), want);
+  if (JSON.stringify(shared(entryKey(key))) !== JSON.stringify(want)) {
+    setShared(entryKey(key), want);
+  }
   return key;
 }
 
@@ -48,9 +53,9 @@ export function announce(mod: string, props: unknown, label: string, keys = {}) 
 export const isActive = (key: string) => shared("keynav")?.active === key;
 
 // The move a command asks for: "up", "down", "left", "right", "pick"; null for any other.
-const MOVES = ["up", "down", "left", "right", "pick"];
+const MOVES = new Set(["up", "down", "left", "right", "pick"]);
 export const move = (c: unknown) =>
-  typeof c === "string" && c.startsWith("keynav-") && MOVES.includes(c.slice(7)) ? c.slice(7) : null;
+  typeof c === "string" && c.startsWith("keynav-") && MOVES.has(c.slice(7)) ? c.slice(7) : null;
 
 // The declared key a command brings, as the field wrote it ("d"); null for any other.
 export const declared = (c: unknown) =>

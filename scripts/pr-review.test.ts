@@ -20,8 +20,8 @@ const draft = { id: "local", body: '@file\n$() {owner} "😀', anchor: rangeAnch
 const general = { id: "intro", body: "Look at this" };
 const second = { id: "second", body: "Another", anchor: rangeAnchor(rows, 4, 6) };
 function service(live = pr, published = { id: "R", state: "COMMENTED" }) {
-  const calls: string[][] = [];
-  const api = github(async (cmd: string, args: string[]) => {
+  const calls: Array<Array<string>> = [];
+  const api = github(async (cmd: string, args: Array<string>) => {
     calls.push([cmd, ...args]);
     const result = args[5]?.startsWith("query=query HerdrPull(")
       ? { data: { repository: { pullRequest: { id: "PR_7", ...live } } } }
@@ -76,8 +76,9 @@ test("one COMMENT review submits general and inline notes with raw variables in 
     "note0=" + draft.body,
     "note1=Another",
     "body=Look at this\n\nGeneral too",
-  ])
+  ]) {
     expect(args).toContain(arg);
+  }
 });
 
 test("single range posting uses explicit REST start coordinates", async () => {
@@ -118,7 +119,9 @@ test("batch checkout and cleanup protect newly edited drafts, including changed 
   const data = new Map<string, string>();
   const db = { getItem: (key: string) => data.get(key), setItem: (key: string, value: string) => data.set(key, value) };
   const review = new Review(db, "space", "acme/app");
-  for (const d of [draft, general, second]) review.save(7, d);
+  for (const d of [draft, general, second]) {
+    review.save(7, d);
+  }
   const snapshot = review.drafts(7);
   review.checkNotes(7, snapshot);
   const edited = { ...draft, anchor: second.anchor };

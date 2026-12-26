@@ -31,7 +31,9 @@ class Entries<T> {
 
   get(key: string) {
     const item = this.items.get(key);
-    if (!item) return;
+    if (!item) {
+      return;
+    }
     const age = Date.now() - item.at;
     if (age < 0 || age >= this.lifetime) {
       this.remove(key);
@@ -47,17 +49,25 @@ class Entries<T> {
     // Bound both the number of entries and their serialized character
     // count. A single oversized diff can still be viewed normally.
     const size = JSON.stringify(value).length;
-    if (size > this.budget) return;
-    while (this.items.size >= 24 || this.size + size > this.budget) this.remove(this.items.keys().next().value!);
+    if (size > this.budget) {
+      return;
+    }
+    while (this.items.size >= 24 || this.size + size > this.budget) {
+      this.remove(this.items.keys().next().value!);
+    }
     this.size += size;
     this.items.set(key, { value, at: Date.now(), size });
   }
 
   async read(key: string, current: Current, load: () => Promise<T>) {
     const value = this.get(key);
-    if (value !== undefined) return value;
+    if (value !== undefined) {
+      return value;
+    }
     const result = await load();
-    if (current()) this.put(key, result);
+    if (current()) {
+      this.put(key, result);
+    }
     return result;
   }
 }
@@ -70,8 +80,8 @@ const snapshot = (pr: Detail) => JSON.stringify([...revision(pr), pr.updatedAt, 
 export class ReviewCache {
   private details = new Entries<Snapshot>(20_000, 512_000);
   private checks = new Entries<Activity>(20_000, 512_000);
-  private threads = new Entries<Comment[][]>(20_000, 1_000_000);
-  private patches = new Entries<FileChange[]>(300_000, 3_000_000);
+  private threads = new Entries<Array<Array<Comment>>>(20_000, 1_000_000);
+  private patches = new Entries<Array<FileChange>>(300_000, 3_000_000);
 
   // User refreshes also bypass revision caches. Keep previously verified
   // patches across routine list polls, indexed by both sides of the diff.
@@ -107,18 +117,22 @@ export const POLL_INTERVAL = 30_000;
 // The scope includes the active terminal, cwd, discovered origin and branch,
 // current session links, reports and work status. Recheck all of them first.
 export class ListCache {
-  private last?: { key: string; at: number; length: number; pulls: Detail[] };
+  private last?: { key: string; at: number; length: number; pulls: Array<Detail> };
   private verified = new WeakMap<Detail, number>();
 
-  save(key: string, pulls: Detail[], at: number) {
-    const length = pulls.length <= 1_000 ? JSON.stringify(pulls).length : Infinity;
+  save(key: string, pulls: Array<Detail>, at: number) {
+    const length = pulls.length <= 1000 ? JSON.stringify(pulls).length : Infinity;
     this.last = length <= 2_000_000 ? { key, at, length, pulls } : undefined;
   }
 
   resume(key: string) {
-    if (!this.last || this.last.key !== key) return;
+    if (!this.last || this.last.key !== key) {
+      return;
+    }
     const age = Date.now() - this.last.at;
-    if (age < 0 || age >= 120_000) return;
+    if (age < 0 || age >= 120_000) {
+      return;
+    }
     return { pulls: this.last.pulls, expires: this.last.at + POLL_INTERVAL };
   }
 
@@ -127,14 +141,20 @@ export class ListCache {
   }
 
   mark(pr: Detail) {
-    if (!this.verified.has(pr)) this.verified.set(pr, Date.now());
+    if (!this.verified.has(pr)) {
+      this.verified.set(pr, Date.now());
+    }
     // An Overview can discover a new revision or stack between list polls.
     // Keep the newer card without extending the list's deadline.
     if (this.last) {
       const index = this.last.pulls.findIndex((row) => row.number === pr.number);
-      if (index < 0) return this.clear();
+      if (index < 0) {
+        return this.clear();
+      }
       this.last.length += JSON.stringify(pr).length - JSON.stringify(this.last.pulls[index]).length;
-      if (this.last.length > 2_000_000) return this.clear();
+      if (this.last.length > 2_000_000) {
+        return this.clear();
+      }
       this.last.pulls[index] = pr;
     }
   }
@@ -144,10 +164,16 @@ export class ListCache {
   // change stacks without a new revision.
   reusable(previous: Detail, card: Detail | undefined) {
     const at = this.verified.get(previous);
-    if (at === undefined) return false;
+    if (at === undefined) {
+      return false;
+    }
     const age = Date.now() - at;
-    if (age < 0) return false;
-    if (!card) return previous.state !== "OPEN" && age < 300_000;
+    if (age < 0) {
+      return false;
+    }
+    if (!card) {
+      return previous.state !== "OPEN" && age < 300_000;
+    }
     return (
       age < 90_000 &&
       !!card.updatedAt &&

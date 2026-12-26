@@ -26,20 +26,24 @@ import {
 
 interface Child {
   t: Terminal;
-  lines: string[];
+  lines: Array<string>;
 }
 interface Group {
   id: string;
   label: string;
   status?: Status | null;
-  members: AgentInfo[];
+  members: Array<AgentInfo>;
 }
 
 function find(node: LayoutNode, id: string): LayoutNode | null {
-  if (node?.id === id) return node;
+  if (node?.id === id) {
+    return node;
+  }
   for (const child of node?.children ?? []) {
     const found = find(child, id);
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
   return null;
 }
@@ -50,7 +54,9 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
+  if (!narrow()) {
+    setShared("sidebar.width", width);
+  }
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
   run("layout.resize", {
@@ -71,14 +77,17 @@ const clean = (s: string | null | undefined) =>
     )
     .trim();
 
-function leadPanes(all: PaneInfo[]) {
+function leadPanes(all: Array<PaneInfo>) {
   const leads = new Map<string, PaneInfo>();
   for (const p of all) {
-    if (!p.terminal) continue;
+    if (!p.terminal) {
+      continue;
+    }
     const current = leads.get(p.tab);
     // First agent, else first focused terminal, else first terminal in the tab.
-    if (!current || (!current.program?.agent && (p.program?.agent || (!current.focused && p.focused))))
+    if (!current || (!current.program?.agent && (p.program?.agent || (!current.focused && p.focused)))) {
       leads.set(p.tab, p);
+    }
   }
   return leads;
 }
@@ -87,11 +96,15 @@ function leadPanes(all: PaneInfo[]) {
 function caption(text: string, a: AgentInfo) {
   const session = a.space_name?.trim().toLowerCase();
   const harness = [a.program?.name, a.program?.key, a.app].map((s) => s?.toLowerCase());
-  if (harness.includes("pi")) harness.push("π");
+  if (harness.includes("pi")) {
+    harness.push("π");
+  }
   const parts = text.trim().split(" - ");
   if (harness.includes(parts[0].toLowerCase())) {
     parts.shift();
-    if (parts.at(-1)?.toLowerCase() === session) parts.pop();
+    if (parts.at(-1)?.toLowerCase() === session) {
+      parts.pop();
+    }
   }
   const label = parts.join(" - ");
   return label.toLowerCase() === session ? "" : label;
@@ -121,7 +134,9 @@ const RANK: Record<string, number> = { blocked: 4, done: 3, working: 2, idle: 1 
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
 const kidStatus = (k: Terminal, listed: Map<string, Status>) => {
-  if (listed.has(k.address)) return listed.get(k.address)!;
+  if (listed.has(k.address)) {
+    return listed.get(k.address)!;
+  }
   const s = k.status;
   return s === "error" ? "blocked" : s === "done" ? "idle" : s;
 };
@@ -134,16 +149,22 @@ const SECTION: Record<number, string> = { 4: "Needs you", 3: "Done", 2: "Working
 const SECTION_STATUS: Record<number, Status> = { 4: "blocked", 3: "done", 2: "working" };
 
 function duration(ms: number) {
-  const m = Math.floor(ms / 60000);
-  if (m < 1) return "<1m";
-  if (m < 60) return `${m}m`;
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) {
+    return "<1m";
+  }
+  if (m < 60) {
+    return `${m}m`;
+  }
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p: Program | undefined, size: number, color: Color) {
-  if (!p?.icon) return null;
+  if (!p?.icon) {
+    return null;
+  }
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
@@ -151,7 +172,7 @@ export default class Agents extends View {
   declare keys: DialogKeys;
   declare folded: Set<string>;
   declare changed: Record<string, { s: string; at: number }>;
-  declare pendingPins: string[];
+  declare pendingPins: Array<string>;
   declare migratingPins: Set<string>;
   declare listed: Map<string, Status>;
   declare hovered: string | null;
@@ -168,54 +189,76 @@ export default class Agents extends View {
     } catch {
       this.changed = {};
     }
-    if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) {
+      this.changed = {};
+    }
     try {
       this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]");
     } catch {
       this.pendingPins = [];
     }
-    if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
-    if (!this.pendingPins.length) localStorage.removeItem("pins");
+    if (!Array.isArray(this.pendingPins)) {
+      this.pendingPins = [];
+    }
+    if (!this.pendingPins.length) {
+      localStorage.removeItem("pins");
+    }
     this.migratingPins = new Set();
-    cx.timer.every(30000, (cx) => cx.notify());
+    cx.timer.every(30_000, (cx) => cx.notify());
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
   // finished agent turns done into idle, and looking isn't the agent doing anything.
-  track(list: AgentInfo[], now: number) {
+  track(list: Array<AgentInfo>, now: number) {
     let dirty = false;
     for (const a of list) {
       const s = a.status === "done" ? "idle" : a.status;
-      if (this.changed[a.address]?.s === s) continue;
+      if (this.changed[a.address]?.s === s) {
+        continue;
+      }
       this.changed[a.address] = { s, at: now };
       dirty = true;
     }
-    if (!dirty) return;
+    if (!dirty) {
+      return;
+    }
     // Gone and old: the list alone is empty right after a start.
     const listed = new Set(list.map((a) => a.address));
-    for (const [k, c] of Object.entries(this.changed))
-      if (!listed.has(k) && now - c.at > 30 * 86400000) delete this.changed[k];
+    for (const [k, c] of Object.entries(this.changed)) {
+      if (!listed.has(k) && now - c.at > 30 * 86_400_000) {
+        delete this.changed[k];
+      }
+    }
     localStorage.setItem("changed", JSON.stringify(this.changed));
   }
 
   // Keep offline pins until their terminal returns, and keep each pending until
   // core echoes the label so a failed write doesn't erase the old pin.
-  migratePins(all: Terminal[]) {
+  migratePins(all: Array<Terminal>) {
     const listed = new Map(all.filter((t) => t.state === "live").map((t) => [t.address, t]));
     const pending = this.pendingPins.filter((address) => {
       const terminal = listed.get(address);
-      if (!terminal) return true;
-      if (terminal.labels?.["herdr.pinned"]) return false;
+      if (!terminal) {
+        return true;
+      }
+      if (terminal.labels?.["herdr.pinned"]) {
+        return false;
+      }
       if (!this.migratingPins.has(address)) {
         this.migratingPins.add(address);
         run("terminal.pin", { terminal: address, pinned: true });
       }
       return true;
     });
-    if (pending.length === this.pendingPins.length) return;
+    if (pending.length === this.pendingPins.length) {
+      return;
+    }
     this.pendingPins = pending;
-    if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
-    else localStorage.removeItem("pins");
+    if (pending.length) {
+      localStorage.setItem("pins", JSON.stringify(pending));
+    } else {
+      localStorage.removeItem("pins");
+    }
   }
 
   since(a: AgentInfo) {
@@ -287,13 +330,15 @@ export default class Agents extends View {
 
   openHelper(terminal: string) {
     // A docked helper need not have an agent status. Recheck at click time.
-    if (!terminals().some((t) => t.address === terminal && t.state === "live")) return;
+    if (!terminals().some((t) => t.address === terminal && t.state === "live")) {
+      return;
+    }
     const docked = panes().some((p) => p.terminal === terminal);
     run(docked ? "pane.focus" : "terminal.peek", { terminal });
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
-  tree(all: Terminal[], addr: string, lead: string[] = []): Child[] {
+  tree(all: Array<Terminal>, addr: string, lead: Array<string> = []): Array<Child> {
     const kids = all.filter((k) => k.parent === addr && k.state === "live");
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
@@ -346,9 +391,10 @@ export default class Agents extends View {
   // compact: a ! for blocked where a header already says "Needs you".
   status(t: Theme, a: Pick<AgentInfo, "status">, compact = false) {
     const color = t[a.status] ?? t.dim;
-    if (a.status === "working")
+    if (a.status === "working") {
       return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact)
+    }
+    if (a.status === "blocked" && compact) {
       return div()
         .size(14)
         .flex_none()
@@ -361,7 +407,8 @@ export default class Agents extends View {
         .items_center()
         .justify_center()
         .child("!");
-    if (a.status === "blocked")
+    }
+    if (a.status === "blocked") {
       return div()
         .flex_none()
         .px(6)
@@ -374,8 +421,9 @@ export default class Agents extends View {
         .flex()
         .items_center()
         .child("Needs you");
+    }
     // Idle: a ring; done: a dot.
-    if (a.status === "idle")
+    if (a.status === "idle") {
       return div()
         .size(7)
         .mx(3)
@@ -383,6 +431,7 @@ export default class Agents extends View {
         .rounded(4)
         .border(1.5)
         .border_color(t.idle ?? t.dim);
+    }
     return div()
       .size(7)
       .mx(3)
@@ -393,7 +442,9 @@ export default class Agents extends View {
 
   render(cx: Context) {
     const t = theme();
-    if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.sortMenu) {
+      return this.sortMenu(t);
+    }
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
@@ -408,7 +459,9 @@ export default class Agents extends View {
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map<string, number>();
-    for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
+    for (const a of list) {
+      tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
+    }
     const byPriority = sort.id === "priority";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k: Terminal) => {
@@ -419,8 +472,9 @@ export default class Agents extends View {
       list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]),
     );
     const rankOf = (a: AgentInfo) => urgency.get(a.address)!;
-    if (byPriority)
+    if (byPriority) {
       list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
+    }
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     list = [...pinned, ...rest];
@@ -429,12 +483,14 @@ export default class Agents extends View {
     const withKids = (a: AgentInfo, i: number) => {
       const subs = collapsed ? [] : this.tree(all, a.address);
       const r = row(a, i, subs);
-      if (this.folded.has(a.address)) return [r];
+      if (this.folded.has(a.address)) {
+        return [r];
+      }
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
-    const fold = (a: AgentInfo, subs: Child[]) => {
+    const fold = (a: AgentInfo, subs: Array<Child>) => {
       const sts = subs.map((s) => kidStatus(s.t, this.listed));
       const top = sts.reduce<Status | null>((m, s) => ((RANK[s] ?? 0) > (m ? (RANK[m] ?? 0) : 0) ? s : m), null);
       const open = !this.folded.has(a.address);
@@ -486,10 +542,12 @@ export default class Agents extends View {
       labels.set(a.address, { detail, key });
     }
     for (const [address, entry] of labels) {
-      if (seen.get(entry.key)! > 1) entry.detail = entry.detail ? `${entry.detail} · ${address}` : address;
+      if (seen.get(entry.key)! > 1) {
+        entry.detail = entry.detail ? `${entry.detail} · ${address}` : address;
+      }
     }
 
-    const row = (a: AgentInfo, i: number, subs: Child[] = []) => {
+    const row = (a: AgentInfo, i: number, subs: Array<Child> = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = labels.get(a.address)!.detail;
       // An agent on another machine (`vps/t7`) says which.
@@ -562,8 +620,11 @@ export default class Agents extends View {
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_hover((on, cx) => {
-          if (on) this.hovered = a.address;
-          else if (this.hovered === a.address) this.hovered = null;
+          if (on) {
+            this.hovered = a.address;
+          } else if (this.hovered === a.address) {
+            this.hovered = null;
+          }
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
@@ -616,18 +677,22 @@ export default class Agents extends View {
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
-    const groups: Group[] = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
+    const groups: Array<Group> = pinned.length
+      ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }]
+      : [];
     for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
-      if (groups.at(-1)?.id === id) groups.at(-1)!.members.push(a);
-      else
+      if (groups.at(-1)?.id === id) {
+        groups.at(-1)!.members.push(a);
+      } else {
         groups.push({
           id,
           label: byPriority ? SECTION[r] : a.space_name || "",
           status: byPriority ? SECTION_STATUS[r] : null,
           members: [a],
         });
+      }
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.

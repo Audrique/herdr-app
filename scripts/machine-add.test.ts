@@ -7,11 +7,11 @@ import { join } from "node:path";
 const source = frontend("mods/machine-add/main.ts").replace("export function surfaces", "function surfaces");
 
 function setup(result: any) {
-  const calls: string[][] = [];
-  const overlays: unknown[] = [];
-  const machines: any[] = [];
-  const probes: unknown[] = [];
-  const timers: ((cx: any) => void)[] = [];
+  const calls: Array<Array<string>> = [];
+  const overlays: Array<unknown> = [];
+  const machines: Array<any> = [];
+  const probes: Array<unknown> = [];
+  const timers: Array<(cx: any) => void> = [];
   let task: Promise<void>;
   const values = {
     DialogKeys: class {
@@ -32,15 +32,17 @@ function setup(result: any) {
     theme() {},
     props: () => ({ tab: "ssh" }),
     closeOverlay() {},
-    openOverlay: (...args: unknown[]) => overlays.push(args),
-    exec: async (_cmd: string, _args: string[], options: any) => {
+    openOverlay: (...args: Array<unknown>) => overlays.push(args),
+    exec: async (_cmd: string, _args: Array<string>, options: any) => {
       probes.push(options.on);
       return { stdout: "Darwin\n/remote/herdr-core\n" };
     },
-    hc: async (args: string[]) => {
+    hc: async (args: Array<string>) => {
       calls.push(args);
       if (args[1] === "add") {
-        if (result.code === 0) machines.push({ target: args[2], name: args[2] });
+        if (result.code === 0) {
+          machines.push({ target: args[2], name: args[2] });
+        }
         return result;
       }
       return { code: 0, stdout: JSON.stringify({ machines }) };
@@ -48,7 +50,7 @@ function setup(result: any) {
   };
   const MachineAdd = new Function(
     ...Object.keys(values),
-    source.replace(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
+    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
   )(...Object.values(values));
   const view = new MachineAdd();
   const cx = {
@@ -107,7 +109,7 @@ for (const message of ["Enter password", "Enter passphrase", "new host key", "Pe
 
 for (const [target, quoted] of [
   ["ssh://user@[::1]:2222", "'ssh://user@[::1]:2222'"],
-  ["host';echo $HOME", "'host'\\'';echo $HOME'"],
+  ["host';echo $HOME", String.raw`'host'\'';echo $HOME'`],
 ]) {
   test(`instructions quote ${target} as one shell argument`, async () => {
     const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind: "host_key" } }) });
@@ -186,12 +188,14 @@ async function hostsUnder(prefix: string) {
       openOverlay() {},
       home: () => home,
       readTextFile: (file: string) => readFile(file, "utf8"),
-      exec: async (program: string, args: string[]) => {
+      exec: async (program: string, args: Array<string>) => {
         const p = Bun.spawnSync([program, ...args]);
         return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
       },
     };
-    const body = source.replace(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "class MachineAdd");
+    const body = source
+      .replaceAll(/^import [^;]+;/gm, "")
+      .replace("export default class MachineAdd", "class MachineAdd");
     const parseConfig = new Function(...Object.keys(values), `${body}; return parseConfig;`)(...Object.values(values));
     return (await parseConfig(config)).map((h: any) => [h.alias, h.hostname]);
   } finally {
@@ -218,17 +222,17 @@ test("a wildcard Include is listed under a home with a space", async () => {
 const herdSource = frontend("mods/machine-add/herd.ts");
 
 function herdSetup(
-  respond: (args: string[], options: { on?: string }) => unknown,
+  respond: (args: Array<string>, options: { on?: string }) => unknown,
   status = { joined: true, admin: true },
 ) {
-  const calls: string[][] = [];
-  const closed: string[] = [];
-  const returned: unknown[][] = [];
+  const calls: Array<Array<string>> = [];
+  const closed: Array<string> = [];
+  const returned: Array<Array<unknown>> = [];
   const saved = new Map();
-  const tasks: Promise<void>[] = [];
-  const timers: ((cx: any) => void)[] = [];
+  const tasks: Array<Promise<void>> = [];
+  const timers: Array<(cx: any) => void> = [];
   const buttons = new Map<string, () => void>();
-  const polygons: number[][][] = [];
+  const polygons: Array<Array<Array<number>>> = [];
   let visible = true;
   const cx = {
     notify() {},
@@ -250,18 +254,24 @@ function herdSetup(
       {},
       {
         get: (_, method) => {
-          if (method === "map") return (transform: (el: unknown) => unknown) => transform(el);
-          if (method === "id")
+          if (method === "map") {
+            return (transform: (el: unknown) => unknown) => transform(el);
+          }
+          if (method === "id") {
             return (value: string) => {
               id = value;
               return el;
             };
-          if (method === "on_click")
+          }
+          if (method === "on_click") {
             return (click: any) => {
               buttons.set(id, () => click(null, cx));
               return el;
             };
-          if (method === "when") return (show: boolean, build: any) => (show ? build(el) : el);
+          }
+          if (method === "when") {
+            return (show: boolean, build: any) => (show ? build(el) : el);
+          }
           return () => el;
         },
       },
@@ -275,7 +285,7 @@ function herdSetup(
     v_flex: element,
     svg: element,
     PathBuilder: {
-      fill: () => ({ add_polygon: (points: number[][]) => polygons.push(points), build: () => polygons }),
+      fill: () => ({ add_polygon: (points: Array<Array<number>>) => polygons.push(points), build: () => polygons }),
     },
     Input: { new: element },
     InputState: {
@@ -292,7 +302,7 @@ function herdSetup(
     },
     setShared: (key: string, value: unknown) => saved.set(key, value),
     window: () => ({ visible }),
-    exec: async (_program: string, [_, ...args]: string[], options: { on?: string }) => {
+    exec: async (_program: string, [_, ...args]: Array<string>, options: { on?: string }) => {
       calls.push(args);
       const data = await (args.join(" ") === "network status"
         ? status
@@ -304,14 +314,14 @@ function herdSetup(
   };
   const HerdAdd = new Function(
     ...Object.keys(values),
-    herdSource.replace(/^import [^;]+;/gm, "").replace("export class HerdAdd", "return class HerdAdd"),
+    herdSource.replaceAll(/^import [^;]+;/gm, "").replace("export class HerdAdd", "return class HerdAdd"),
   )(...Object.values(values));
   const MachineAdd = new Function(
     "View",
     "props",
     "closeOverlay",
     "run",
-    source.replace(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
+    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class MachineAdd", "return class MachineAdd"),
   )(
     values.View,
     () => ({ overlay: "add" }),
@@ -325,7 +335,9 @@ function herdSetup(
   };
   view.herd = new HerdAdd(view, {}, cx);
   async function settled() {
-    while (tasks.length) await Promise.all(tasks.splice(0));
+    while (tasks.length) {
+      await Promise.all(tasks.splice(0));
+    }
   }
   return {
     view,
@@ -374,7 +386,9 @@ test("dismissing waits for the temporary SSH add and removes it without joining"
   const adding = Promise.withResolvers<{ name: string }>();
   const started = Promise.withResolvers<void>();
   const screen = herdSetup((args) => {
-    if (args.length === 1) return fullInvite;
+    if (args.length === 1) {
+      return fullInvite;
+    }
     if (args[1] === "add") {
       started.resolve();
       return adding.promise;
@@ -399,7 +413,9 @@ test("dismissing waits for the temporary SSH add and removes it without joining"
 
 test("failed SSH joining removes the temporary route and retains a copyable fallback", async () => {
   const screen = herdSetup((args, options) => {
-    if (args.length === 1) return fullInvite;
+    if (args.length === 1) {
+      return fullInvite;
+    }
     if (args[0] === "join") {
       expect(options.on).toBe("herd-setup-full");
       return { error: { message: "unreachable" } };
@@ -478,7 +494,9 @@ test("failed login cancellation clears the pending approval and permits another 
   const waiting = Promise.withResolvers<void>();
   const screen = herdSetup(
     (args) => {
-      if (args[2] === "start") return { url: "http://127.0.0.1/approve", user_code: "TEST" };
+      if (args[2] === "start") {
+        return { url: "http://127.0.0.1/approve", user_code: "TEST" };
+      }
       if (args[2] === "wait") {
         waiting.resolve();
         return wait.promise;
@@ -503,7 +521,9 @@ test("Escape from the Settings hand-off cancels the invite and returns to Your h
   const cancelled = Promise.withResolvers<{ cancelled: number }>();
   const started = Promise.withResolvers<void>();
   const screen = herdSetup((args) => {
-    if (args.length === 1) return fullInvite;
+    if (args.length === 1) {
+      return fullInvite;
+    }
     started.resolve();
     return cancelled.promise;
   });

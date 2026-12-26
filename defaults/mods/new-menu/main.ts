@@ -43,7 +43,7 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
     ["pageup", "Page Up"],
     ["pagedown", "Page Down"],
   ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const lowerAscii = (text: string) => text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return (keys ?? "")
     .split(/\p{White_Space}+/u)
@@ -59,7 +59,9 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
         if (mod) {
           held.add(mod);
         } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
+          if (/^[A-Z]$/.test(part)) {
+            held.add("shift");
+          }
           key = lower;
         } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
           key = "-";
@@ -74,7 +76,9 @@ function formatShortcut(keys: string | null | undefined, mac: boolean) {
       // A modifier-only stroke presses the first held key in GPUI's priority order.
       if (key === undefined) {
         key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
+        if (key === undefined) {
+          return stroke;
+        }
         held.delete(key);
       }
       const first = [...key][0] ?? "";
@@ -97,7 +101,7 @@ function shortcut(name: string) {
 export default class NewMenu extends View {
   declare space?: string;
   declare machine?: string | null;
-  declare agents: Agent[];
+  declare agents: Array<Agent>;
   declare keys: DialogKeys<string | null>;
   declare scroll: ScrollHandle;
   declare failed: boolean;
@@ -124,7 +128,9 @@ export default class NewMenu extends View {
   // Discovery belongs to the machine and session that opened the popup.
   checkOwner() {
     const space = spaces().find((s) => s.active);
-    if (space?.id === this.space && space?.machine === this.machine) return true;
+    if (space?.id === this.space && space?.machine === this.machine) {
+      return true;
+    }
     closeOverlay(props().overlay);
     return false;
   }
@@ -132,12 +138,18 @@ export default class NewMenu extends View {
     const t = theme();
     const field = agent ? agentId(agent) : id;
     const choose = () => {
-      if (!enabled || !this.checkOwner()) return;
-      if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) return;
+      if (!enabled || !this.checkOwner()) {
+        return;
+      }
+      if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) {
+        return;
+      }
       closeOverlay(props().overlay);
       action();
     };
-    if (enabled) this.actions.set(field, choose);
+    if (enabled) {
+      this.actions.set(field, choose);
+    }
     return h_flex()
       .id(id)
       .h(31)
@@ -155,7 +167,9 @@ export default class NewMenu extends View {
       .child(div().text_size(11).text_color(t.dim).child(hint));
   }
   render() {
-    if (!this.checkOwner()) return div();
+    if (!this.checkOwner()) {
+      return div();
+    }
     const t = theme();
     const space = this.space;
     const startAgent = (agent: Agent) => run("tab.new", { space, argv: agent.run });
@@ -172,7 +186,9 @@ export default class NewMenu extends View {
           },
           index: () => [...actions.keys()].indexOf(this.keys.field!),
           select: (at: number, cx: Context) => {
-            if (at > 0 && at <= installed.length) this.scroll.scroll_to_item(at - 1);
+            if (at > 0 && at <= installed.length) {
+              this.scroll.scroll_to_item(at - 1);
+            }
             this.keys.move([...actions.keys()][at], cx);
           },
         },
@@ -180,9 +196,13 @@ export default class NewMenu extends View {
         cancel: () => closeOverlay(props().overlay),
         shortcut: (e) => {
           const at = installed.findIndex((_agent, i) => i < 9 && dialogShortcut(e, "agent-" + (i + 1), String(i + 1)));
-          if (at < 0) return false;
+          if (at < 0) {
+            return false;
+          }
           const agent = installed[at];
-          if (agent && !e.is_held) actions.get(agentId(agent))?.();
+          if (agent && !e.is_held) {
+            actions.get(agentId(agent))?.();
+          }
           return true;
         },
       })
@@ -279,7 +299,9 @@ export default class NewMenu extends View {
       );
     // A cached agent can disappear or get a new launch command. Leave the
     // cursor empty until the user moves again, as in the other dynamic lists.
-    if (!actions.has(this.keys.field!)) this.keys.field = null;
+    if (!actions.has(this.keys.field!)) {
+      this.keys.field = null;
+    }
     return this.keys.frame(root, {
       label: [
         ["vertical", "Move"],

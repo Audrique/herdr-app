@@ -20,17 +20,26 @@ import { keyLabel } from "./keynames.js";
 
 export function resolve(
   config: Config,
-  sequence: string[] | null,
+  sequence: Array<string> | null,
   name: string,
   declared: Record<string, string> | null = null,
 ) {
   const own = config.own[name] ?? null;
-  if (sequence && own === "cancel") return { sequence: null, act: { show: true } };
-  if (!sequence && declared?.[name] !== undefined) return { sequence: null, act: { declared: declared[name] } };
+  if (sequence && own === "cancel") {
+    return { sequence: null, act: { show: true } };
+  }
+  if (!sequence && declared?.[name] !== undefined) {
+    return { sequence: null, act: { declared: declared[name] } };
+  }
   const v = (groupAt(config.map, sequence)?.map ?? {})[name];
-  if (isGroup(v)) return { sequence: [...(sequence ?? []), name], act: { show: true } };
-  if (v) return { sequence: null, act: { run: v } };
-  if (sequence)
+  if (isGroup(v)) {
+    return { sequence: [...(sequence ?? []), name], act: { show: true } };
+  }
+  if (v) {
+    return { sequence: null, act: { run: v } };
+  }
+  if (sequence) {
     return { sequence: null, act: { flash: `${[...sequence, name].map(keyLabel).join(" ")} is not mapped` } };
+  }
   return { sequence: null, act: own ? { own } : null };
 }

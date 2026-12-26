@@ -17,17 +17,27 @@ const showSidebar = () => {
 };
 
 export function rememberWidth(sidebar: LayoutNode | null) {
-  if (!sidebar || (!sidebar.hidden && expanded(sidebar.size?.px))) return;
-  if (expanded(shared(widthKey))) return;
+  if (!sidebar || (!sidebar.hidden && expanded(sidebar.size?.px))) {
+    return;
+  }
+  if (expanded(shared(widthKey))) {
+    return;
+  }
   const inherited = [sidebar.size?.px, shared("sidebar.width")].find(expanded);
-  if (inherited !== undefined) setShared(widthKey, inherited);
+  if (inherited !== undefined) {
+    setShared(widthKey, inherited);
+  }
 }
 
 export function findNode(node: LayoutNode, id: string): LayoutNode | null {
-  if (node?.id === id) return node;
+  if (node?.id === id) {
+    return node;
+  }
   for (const child of node?.children ?? []) {
     const found = findNode(child, id);
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
   return null;
 }
@@ -35,13 +45,17 @@ export function findNode(node: LayoutNode, id: string): LayoutNode | null {
 export function toggleSidebar() {
   const root = layout();
   const sidebar = findNode(root, SIDEBAR.id);
-  if (!sidebar) return;
+  if (!sidebar) {
+    return;
+  }
   const width = sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
   if (sidebar.hidden || !expanded(width)) {
     rememberWidth(sidebar);
     const remembered = shared(widthKey);
     resizeSidebar(expanded(width) ? width : expanded(remembered) ? remembered : DEFAULT_SIDEBAR_WIDTH);
-    if (sidebar.hidden) showSidebar();
+    if (sidebar.hidden) {
+      showSidebar();
+    }
     return;
   }
   setShared(widthKey, width);

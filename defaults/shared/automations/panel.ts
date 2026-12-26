@@ -27,9 +27,9 @@ interface Frame {
 interface Form extends Frame {
   kind: "form";
   rule?: Rule;
-  trigger?: Trigger & Partial<{ days: number[]; start: string; time: string; every: number; space: string }>;
+  trigger?: Trigger & Partial<{ days: Array<number>; start: string; time: string; every: number; space: string }>;
   mode: Trigger["kind"];
-  days: number[];
+  days: Array<number>;
   agent: Agent;
 }
 interface Archive extends Frame {
@@ -92,11 +92,16 @@ const page = <K extends Page["kind"], P extends Page | undefined = undefined>(
 ): Frame & { kind: K; parent: P } => ({ kind, title, parent: parent as P, at: 0, selection: new ListSelection<Row>() });
 
 function visible(node: LayoutNode | undefined, id: string): boolean {
-  if (!node || node.hidden) return false;
-  if (node.type === "block") return node.id === id && node.content?.mod === id;
+  if (!node || node.hidden) {
+    return false;
+  }
+  if (node.type === "block") {
+    return node.id === id && node.content?.mod === id;
+  }
   const children = node.children ?? [];
-  if (node.type === "stack")
+  if (node.type === "stack") {
     return visible(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden), id);
+  }
   return children.some((c) => visible(c, id));
 }
 
@@ -105,11 +110,17 @@ function visible(node: LayoutNode | undefined, id: string): boolean {
 function localCheckout() {
   const space = host.spaces().find((s) => s.active);
   const focus = host.focused();
-  if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) return;
+  if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) {
+    return;
+  }
   const pane = host.panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
-  if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) return;
+  if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) {
+    return;
+  }
   const cwd = pane.cwd || space.folder;
-  if (!cwd) return;
+  if (!cwd) {
+    return;
+  }
   return {
     space: space.id,
     cwd,
@@ -118,11 +129,18 @@ function localCheckout() {
 }
 
 function status(r: Rule) {
-  if (r.active) return "Running";
-  if (!r.enabled) return "Paused";
-  if (r.error) return "Check rule";
-  if (r.trigger.kind === "pr")
+  if (r.active) {
+    return "Running";
+  }
+  if (!r.enabled) {
+    return "Paused";
+  }
+  if (r.error) {
+    return "Check rule";
+  }
+  if (r.trigger.kind === "pr") {
     return host.spaces().some((s) => !s.machine && s.id === (r.trigger as Branch).space) ? "Watching" : "No session";
+  }
   const { next, due } = schedule(r.trigger, r.since, r.last, Date.now());
   return due !== null ? "Due" : next === null ? "Complete" : "Enabled";
 }
@@ -133,7 +151,7 @@ export class Panel extends View {
   declare nav: Utility;
   declare store: Rules;
   declare scroll: ScrollHandle;
-  declare rules: Rule[];
+  declare rules: Array<Rule>;
   declare inputs: Record<string, InputState | TextareaState>;
   declare page: Page;
   declare typing?: string | null;
@@ -158,27 +176,37 @@ export class Panel extends View {
       this.inputs[key] = editor;
       editor.on("focus", (_e, cx) => {
         const at = this.page.selection.listIds?.indexOf(key);
-        if (this.page.kind !== "form" || !(at! >= 0) || !this.shown()) return;
+        if (this.page.kind !== "form" || !(at! >= 0) || !this.shown()) {
+          return;
+        }
         this.page.at = at!;
         this.typing = key;
         this.nav.input(true);
         cx.notify();
       });
       editor.on("blur", (_e, cx) => {
-        if (this.typing !== key) return;
+        if (this.typing !== key) {
+          return;
+        }
         this.typing = null;
         this.nav.input(false);
         cx.notify();
       });
-      if (!multiline) (editor as InputState).on("submit", (_e, cx) => this.normal(cx));
+      if (!multiline) {
+        (editor as InputState).on("submit", (_e, cx) => this.normal(cx));
+      }
     }
-    if (host.checking()) return;
+    if (host.checking()) {
+      return;
+    }
     this.refresh(cx);
     cx.timer.every(500, (cx) => this.refresh(cx));
   }
 
   home(): Page {
-    if (this.id === "artifacts") return { ...page("archive", "Artifacts"), dirty: false };
+    if (this.id === "artifacts") {
+      return { ...page("archive", "Artifacts"), dirty: false };
+    }
     return page("list", this.tasks ? "Scheduled Tasks" : "Automations");
   }
 
@@ -198,30 +226,37 @@ export class Panel extends View {
         this.page.kind === "result" ||
         this.page.kind === "brief" ||
         (this.page.kind === "archive" && (this.page.parent || this.page.data || this.page.error || this.page.loading))
-      )
+      ) {
         this.page = this.home();
+      }
       return;
     }
     if (this.page.kind === "archive") {
       const p = this.page;
-      if (p.dirty && !p.busy && !p.loading) this.reload(p, cx, p.data?.offset ?? 0);
+      if (p.dirty && !p.busy && !p.loading) {
+        this.reload(p, cx, p.data?.offset ?? 0);
+      }
       return;
     }
-    if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) return;
+    if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) {
+      return;
+    }
     const p = this.page;
     this.reading = true;
     cx.spawn(async (cx) => {
       try {
         const { rules, raw } = await this.store.read();
-        if (p !== this.page || !this.shown()) return;
+        if (p !== this.page || !this.shown()) {
+          return;
+        }
         if (raw !== this.raw || this.readError) {
           this.rules = rules;
           this.raw = raw;
           this.readError = null;
           cx.notify();
         }
-      } catch (e) {
-        this.readError = String(e);
+      } catch (error) {
+        this.readError = String(error);
         cx.notify();
       } finally {
         this.reading = false;
@@ -250,7 +285,9 @@ export class Panel extends View {
   }
 
   reload(p: Archive, cx: Context, offset: number) {
-    if (p !== this.page || p.loading || p.busy || !this.shown()) return;
+    if (p !== this.page || p.loading || p.busy || !this.shown()) {
+      return;
+    }
     this.stopWatch();
     p.loading = true;
     p.dirty = false;
@@ -258,7 +295,9 @@ export class Panel extends View {
     cx.spawn(async (cx) => {
       try {
         const data = await listBriefs(host, p.taskId, offset);
-        if (p !== this.page || !this.shown()) return;
+        if (p !== this.page || !this.shown()) {
+          return;
+        }
         if (!p.data || p.data.offset !== data.offset || !p.data.items.length) {
           p.at = 0;
           p.selection.resetList();
@@ -268,19 +307,23 @@ export class Panel extends View {
         // Watch only the visible archive. A manual refresh is always available
         // if the platform cannot watch this checkout.
         cx.spawn(async () => {
-          if (p !== this.page || !this.shown()) return;
+          if (p !== this.page || !this.shown()) {
+            return;
+          }
           try {
             const watch = host.watchFolder(data.root);
             this.watch = watch;
             const paths = await watch;
-            if (watch === this.watch && this.page === p && paths.length) p.dirty = true;
+            if (watch === this.watch && this.page === p && paths.length) {
+              p.dirty = true;
+            }
           } catch {
             /* Watch limits must not hide a readable archive. */
           }
         });
-      } catch (e) {
+      } catch (error) {
         if (p === this.page) {
-          p.error = String(e);
+          p.error = String(error);
           p.data = undefined;
           p.selection.resetList();
           p.at = 0;
@@ -292,15 +335,19 @@ export class Panel extends View {
     });
   }
 
-  archiveRows(p: Archive): Row[] {
+  archiveRows(p: Archive): Array<Row> {
     const data = p.data;
     if (!data) {
-      if (p.loading || p.dirty) return [];
-      if (p.error) return [row("retry", "Try again", (cx) => this.reload(p, cx, 0))];
+      if (p.loading || p.dirty) {
+        return [];
+      }
+      if (p.error) {
+        return [row("retry", "Try again", (cx) => this.reload(p, cx, 0))];
+      }
       // Selecting or restoring a utility alone must not start a helper.
       return [row("load", "Load Briefs", (cx) => this.reload(p, cx, 0), "All scheduled tasks in agent-artifacts")];
     }
-    const rows: Row[] = data.items.map((item) => ({
+    const rows: Array<Row> = data.items.map((item) => ({
       id: item.path,
       draw: (t) => summaryLine(t, item),
       action: (cx) =>
@@ -310,12 +357,18 @@ export class Panel extends View {
         })),
     }));
     const next = data.offset + data.items.length + data.skipped;
-    if (next < data.total) rows.push(row("older", "Older Briefs", (cx) => this.reload(p, cx, next)));
-    if (data.offset > 0)
+    if (next < data.total) {
+      rows.push(row("older", "Older Briefs", (cx) => this.reload(p, cx, next)));
+    }
+    if (data.offset > 0) {
       rows.push(row("newer", "Newer Briefs", (cx) => this.reload(p, cx, Math.max(0, data.offset - data.pageSize))));
-    if (!data.total) rows.push({ id: "empty", text: "No Briefs yet. Completed scheduled tasks will appear here." });
-    if (data.skipped)
+    }
+    if (!data.total) {
+      rows.push({ id: "empty", text: "No Briefs yet. Completed scheduled tasks will appear here." });
+    }
+    if (data.skipped) {
       rows.push({ id: "skipped", text: "Skipped " + data.skipped + " invalid or unreadable report(s) on this page." });
+    }
     rows.push(row("refresh", "Refresh", (cx) => this.reload(p, cx, 0)));
     return rows;
   }
@@ -329,15 +382,24 @@ export class Panel extends View {
   }
 
   back(cx: Context) {
-    if (this.page.busy) return;
-    if (this.typing) this.normal(cx);
-    if (this.page.parent) this.show(this.page.parent, cx);
-    else this.nav.back();
+    if (this.page.busy) {
+      return;
+    }
+    if (this.typing) {
+      this.normal(cx);
+    }
+    if (this.page.parent) {
+      this.show(this.page.parent, cx);
+    } else {
+      this.nav.back();
+    }
   }
 
   request(cx: Context, work: Work) {
     const p = this.page;
-    if (p.busy) return;
+    if (p.busy) {
+      return;
+    }
     p.busy = true;
     p.error = null;
     cx.notify();
@@ -345,9 +407,13 @@ export class Panel extends View {
       const current = () => this.page === p && this.shown();
       try {
         const next = await work(current, cx);
-        if (current() && next) this.show(next, cx);
-      } catch (e) {
-        if (current()) p.error = String(e);
+        if (current() && next) {
+          this.show(next, cx);
+        }
+      } catch (error) {
+        if (current()) {
+          p.error = String(error);
+        }
       } finally {
         p.busy = false;
         cx.notify();
@@ -375,7 +441,9 @@ export class Panel extends View {
       every: String(p.trigger?.every ?? 1),
       time: p.trigger?.time ?? "09:00",
     };
-    for (const [key, input] of Object.entries(this.inputs)) input.set_value(source[key as Field] ?? "");
+    for (const [key, input] of Object.entries(this.inputs)) {
+      input.set_value(source[key as Field] ?? "");
+    }
     this.show(p, cx);
   }
 
@@ -389,14 +457,18 @@ export class Panel extends View {
     const { space, cwd, key } = checkout;
     this.request(cx, async (current, cx) => {
       const checkSession = () => {
-        if (!current() || localCheckout()?.key !== key) throw new Error("Session changed. Select the checkout again.");
+        if (!current() || localCheckout()?.key !== key) {
+          throw new Error("Session changed. Select the checkout again.");
+        }
       };
       const exec = (...args: Parameters<typeof host.exec>) => {
         checkSession();
         return host.exec(...args);
       };
       const { repo, branch } = await discoverCheckout(exec, cwd);
-      if (!branch) throw new Error("Check out a branch before creating this rule.");
+      if (!branch) {
+        throw new Error("Check out a branch before creating this rule.");
+      }
       checkSession();
       this.edit(cx, undefined, { kind: "pr", repo, branch, space });
       this.inputs.cwd.set_value(cwd);
@@ -427,22 +499,23 @@ export class Panel extends View {
       trigger,
     };
     this.request(cx, async () => {
-      if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine))
+      if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine)) {
         throw new Error("The original session closed. Start a new rule in the right session.");
+      }
       const saved = (await this.store.save(p.rule, fields, Date.now()))!;
       this.rules = [...this.rules.filter((r) => r.id !== saved.id), saved];
       return { ...page("detail", saved.name, this.home()), id: saved.id };
     });
   }
 
-  form(p: Form): Row[] {
+  form(p: Form): Array<Row> {
     const choice = <K extends "agent" | "mode">(key: K, title: string, values: Record<string, string>) => ({
       id: key,
       title,
       note: values[p[key]],
       tag: "‹   ›",
       cycle: (step: number) => {
-        const keys = Object.keys(values) as Form[K][];
+        const keys = Object.keys(values) as Array<Form[K]>;
         p[key] = keys[Math.max(0, Math.min(keys.length - 1, keys.indexOf(p[key]) + step))];
       },
       action: (cx: Context) =>
@@ -490,7 +563,9 @@ export class Panel extends View {
             row("folder", "Choose folder…", (cx) =>
               this.request(cx, async (current) => {
                 const folder = await host.pickFolder();
-                if (folder && current()) this.inputs.cwd.set_value(folder);
+                if (folder && current()) {
+                  this.inputs.cwd.set_value(folder);
+                }
               }),
             ),
           ]),
@@ -505,19 +580,26 @@ export class Panel extends View {
 
   output(cx: Context, run: Run & { address?: string }) {
     this.request(cx, async (current) => {
-      if (!/^t[0-9a-z]+$/.test(run.address!) || !/^[a-z0-9-]+$/.test(run.id)) throw new Error("Invalid run.");
+      if (!/^t[0-9a-z]+$/.test(run.address!) || !/^[a-z0-9-]+$/.test(run.id)) {
+        throw new Error("Invalid run.");
+      }
       const info = await host.hc(["get", "--json", run.address!]);
-      if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id)
+      if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id) {
         throw new Error("This run is no longer available in Core.");
-      if (!current()) return;
+      }
+      if (!current()) {
+        return;
+      }
       const result = await host.hc(["read", "--json", "--lines", "320", run.address!]);
-      if (result.code !== 0) throw new Error("Core could not read this run.");
+      if (result.code !== 0) {
+        throw new Error("Core could not read this run.");
+      }
       const text = JSON.parse(result.stdout).text ?? "";
-      return { ...page("result", "Run output", this.page), text: text.slice(-16000) || "No output." };
+      return { ...page("result", "Run output", this.page), text: text.slice(-16_000) || "No output." };
     });
   }
 
-  rows(p: Page): Row[] {
+  rows(p: Page): Array<Row> {
     switch (p.kind) {
       case "archive":
         return this.archiveRows(p);
@@ -598,7 +680,9 @@ export class Panel extends View {
           .map((title, i) => ({ id: String(i), text: title || " " }));
       case "detail": {
         const r = this.rules.find((r) => r.id === p.id);
-        if (!r) return [row("missing", "Rule removed", (cx) => this.back(cx))];
+        if (!r) {
+          return [row("missing", "Rule removed", (cx) => this.back(cx))];
+        }
         const event = r.trigger.kind === "pr";
         const active = r.active;
         const live = active && host.terminals().find((t) => t.state === "live" && localRun(t, active.id));
@@ -682,30 +766,50 @@ export class Panel extends View {
   }
 
   pick(p: Page, cx: Context, clicked?: string, key?: string) {
-    if (p !== this.page || p.busy || !this.shown() || !p.selection.listIds) return;
+    if (p !== this.page || p.busy || !this.shown() || !p.selection.listIds) {
+      return;
+    }
     const rows = this.rows(p);
     const item = clicked === undefined ? p.selection.chosen(rows, p.at) : rows.find((r) => r.id === clicked);
-    if (!item) return;
+    if (!item) {
+      return;
+    }
     p.at = p.selection.listIds.indexOf(item.id);
-    if (this.typing && !item.input) this.normal(cx);
+    if (this.typing && !item.input) {
+      this.normal(cx);
+    }
     this.nav.select();
-    if (item.input) this.inputs[item.id].focus();
-    else if (key === "left" || key === "right") item.cycle?.(key === "left" ? -1 : 1);
-    else if (key !== "type") item.action?.(cx);
+    if (item.input) {
+      this.inputs[item.id].focus();
+    } else if (key === "left" || key === "right") {
+      item.cycle?.(key === "left" ? -1 : 1);
+    } else if (key !== "type") {
+      item.action?.(cx);
+    }
     cx.notify();
   }
 
   move(key: string, cx: Context) {
     const p = this.page;
-    if (this.typing || p.busy || !this.shown()) return;
-    if (key === "cancel" || (key === "left" && (p.kind === "archive" || p.kind === "brief"))) return this.back(cx);
-    if (key === "right" && p.kind === "archive") return this.pick(p, cx);
+    if (this.typing || p.busy || !this.shown()) {
+      return;
+    }
+    if (key === "cancel" || (key === "left" && (p.kind === "archive" || p.kind === "brief"))) {
+      return this.back(cx);
+    }
+    if (key === "right" && p.kind === "archive") {
+      return this.pick(p, cx);
+    }
     if (["pick", "type", "left", "right"].includes(key)) {
-      if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) return;
+      if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) {
+        return;
+      }
       return this.pick(p, cx, undefined, key);
     }
     const count = p.selection.listIds?.length;
-    if (!count) return;
+    if (!count) {
+      return;
+    }
     const delta = key === "page-up" ? -6 : key === "page-down" ? 6 : 0;
     p.at = listIndex(p.at + delta, key, count);
     this.reveal = true;
@@ -724,11 +828,12 @@ export class Panel extends View {
       .when(selected, (el) => el.bg(t.selected));
     if (item.draw) {
       line.whitespace_normal().child(item.draw(t));
-      if (item.action)
+      if (item.action) {
         line
           .cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.pick(p, cx, item.id));
+      }
     } else if (item.input) {
       const input = this.inputs[item.id];
       const multi = item.id === "prompt" || item.id === "command";
@@ -750,11 +855,12 @@ export class Panel extends View {
         .child(item.text);
     } else {
       const primary = ["new", "new-pr", "save"].includes(item.id);
-      if (item.action)
+      if (item.action) {
         line
           .cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.pick(p, cx, item.id));
+      }
       line
         .tooltip(item.note || item.title!)
         .child(
@@ -784,7 +890,9 @@ export class Panel extends View {
     const title = p.kind === "detail" ? (this.rules.find((r) => r.id === p.id)?.name ?? p.title) : p.title;
     const before = p.at;
     p.at = p.selection.reconcile(rows, p.at, (r) => r.id);
-    if (p.at >= 0 && (this.reveal || before !== p.at)) this.scroll.scroll_to_item(p.at);
+    if (p.at >= 0 && (this.reveal || before !== p.at)) {
+      this.scroll.scroll_to_item(p.at);
+    }
     this.reveal = false;
     const button = (id: string, label: string, action: Action) =>
       div()
@@ -795,7 +903,9 @@ export class Panel extends View {
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
-          if (this.page === p && this.shown()) action(cx);
+          if (this.page === p && this.shown()) {
+            action(cx);
+          }
         })
         .child(label);
     const root = v_flex()
@@ -849,7 +959,7 @@ export class Panel extends View {
       );
     }
     const error = (p.kind === "archive" || p.kind === "brief" ? null : this.readError) || p.error;
-    if (error || p.busy)
+    if (error || p.busy) {
       root.child(
         div()
           .px(12)
@@ -858,7 +968,8 @@ export class Panel extends View {
           .whitespace_normal()
           .child(error || "Working…"),
       );
-    if (p.kind === "list" && !error)
+    }
+    if (p.kind === "list" && !error) {
       root.child(
         div()
           .px(14)
@@ -868,6 +979,7 @@ export class Panel extends View {
           .text_color(t.dim)
           .child(this.tasks ? "Schedules · local time" : "All rules · scheduled and event-driven"),
       );
+    }
     root.child(
       div()
         .flex_1()
@@ -886,7 +998,7 @@ export class Panel extends View {
         )
         .child(Scrollbar.vertical("rules-list").absolute().inset_0()),
     );
-    if (p.kind === "form" || p.kind === "list")
+    if (p.kind === "form" || p.kind === "list") {
       root.child(
         div()
           .px(14)
@@ -903,6 +1015,7 @@ export class Panel extends View {
               : "Runs while Desktop is open in the main layout. Closing this panel keeps rules enabled.",
           ),
       );
+    }
     return this.nav.frame(root);
   }
 }

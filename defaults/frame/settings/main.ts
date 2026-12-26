@@ -11,7 +11,7 @@ import { store } from "./store.js";
 import { herdEnabled, herdPage } from "./pages/herd.js";
 import { alertsPage } from "./pages/alerts.js";
 
-const sections = (): { id: Section; title: string; icon: string }[] => [
+const sections = (): Array<{ id: Section; title: string; icon: string }> => [
   { id: "alerts", title: "Alerts", icon: "bell" },
   { id: "machines", title: herdEnabled() ? "Your herd" : "Machines", icon: "server" },
 ];
@@ -36,8 +36,11 @@ export default class Settings extends (View as SettingsView) {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "focus") this.focus(cx);
-        else if (command.startsWith("section:")) this.selectSection(command.slice(8), cx);
+        if (command === "focus") {
+          this.focus(cx);
+        } else if (command.startsWith("section:")) {
+          this.selectSection(command.slice(8), cx);
+        }
       }
     });
   }
@@ -62,11 +65,15 @@ export default class Settings extends (View as SettingsView) {
     this.stack.length = 0;
     this.cancelHerdEdit();
     if (previous !== section) {
-      if (previous === "machines") this.leaveHerd();
+      if (previous === "machines") {
+        this.leaveHerd();
+      }
       this.section = section;
       this.rootScroll?.release();
       this.rootScroll = ScrollHandle.new();
-      if (section === "machines") this.enterHerd(cx);
+      if (section === "machines") {
+        this.enterHerd(cx);
+      }
     }
     this.focus(cx);
   }
@@ -86,10 +93,14 @@ export default class Settings extends (View as SettingsView) {
   }
 
   dismiss(cx: Context) {
-    if (this.picking) this.picking = null;
-    else if (!this.cancelHerdEdit()) {
-      if (this.stack.length) this.popPage(cx);
-      else this.closeWindow();
+    if (this.picking) {
+      this.picking = null;
+    } else if (!this.cancelHerdEdit()) {
+      if (this.stack.length) {
+        this.popPage(cx);
+      } else {
+        this.closeWindow();
+      }
       return;
     }
     this.keys.move("section", cx);
@@ -101,14 +112,24 @@ export default class Settings extends (View as SettingsView) {
       cx.stop_propagation();
       return;
     }
-    if (this.picking === "wsl") return this.wslKey(key, cx);
-    if (this.machineEdit) return this.machineKey(key, cx);
-    if (this.keys.controlKey(key, cx, "section")) return;
-    if (!listMotion(key)) return;
+    if (this.picking === "wsl") {
+      return this.wslKey(key, cx);
+    }
+    if (this.machineEdit) {
+      return this.machineKey(key, cx);
+    }
+    if (this.keys.controlKey(key, cx, "section")) {
+      return;
+    }
+    if (!listMotion(key)) {
+      return;
+    }
     const options = sections();
     const at = options.findIndex((option) => option.id === this.section);
     const next = options[listIndex(at, key, options.length)].id;
-    if (next !== this.section) this.selectSection(next, cx);
+    if (next !== this.section) {
+      this.selectSection(next, cx);
+    }
   }
 
   closeWindow() {
@@ -273,7 +294,9 @@ export default class Settings extends (View as SettingsView) {
     const colors = theme();
     const t: Theme = { ...colors, ...surfaces };
     const active = Boolean(window()?.active && this.handle.is_focused());
-    if (active && !this.active) this.reload(cx);
+    if (active && !this.active) {
+      this.reload(cx);
+    }
     this.active = active;
     const { width, height } = globalThis.window.viewport_size();
     const zoom = settings().zoom;
@@ -328,7 +351,9 @@ export default class Settings extends (View as SettingsView) {
               .min_h(0)
               .id("st-page")
               .on_mouse_down("left", (_e, cx) => {
-                if (!this.picking && !this.keys.typing && !this.handle.is_focused()) this.focus(cx);
+                if (!this.picking && !this.keys.typing && !this.handle.is_focused()) {
+                  this.focus(cx);
+                }
                 cx.stop_propagation();
               })
               .child(

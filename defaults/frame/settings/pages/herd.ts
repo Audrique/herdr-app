@@ -8,13 +8,15 @@ import { MONO } from "../ui.js";
 import { dialogBorder, dialogOutline, neighbor, listIndex, listMotion } from "../dialog-keys.js";
 import { hc, exec, run, machines, settings, shared, openOverlay, window } from "herdr";
 
-async function herdCommand(args: string[]): Promise<HerdStatus> {
+async function herdCommand(args: Array<string>): Promise<HerdStatus> {
   const r = await hc(["--json", ...args]);
   let value: HerdStatus | undefined;
   try {
     value = JSON.parse(r.stdout || r.stderr);
   } catch {}
-  if (r.code === 0 && value) return value;
+  if (r.code === 0 && value) {
+    return value;
+  }
   throw Object.assign(
     new Error(value?.error?.message ?? (r.stderr || r.stdout || "Herdr core didn't answer.").trim()),
     { kind: value?.error?.kind },
@@ -26,16 +28,20 @@ function accessLabel(member: Member) {
 }
 
 function herdAddAction(status: HerdStatus | null | undefined) {
-  if (!status || status.error || status.equivocated || ["removed", "equivocated"].includes(status.sync_state))
+  if (!status || status.error || status.equivocated || ["removed", "equivocated"].includes(status.sync_state)) {
     return null;
-  if (status.joined === false) return "setup";
+  }
+  if (status.joined === false) {
+    return "setup";
+  }
   if (
     status.joined &&
     status.admin &&
     status.sync_state === "connected" &&
     !["cut", "expired"].includes(status.relay_state)
-  )
+  ) {
     return "invite";
+  }
   return null;
 }
 
@@ -49,12 +55,16 @@ export const herdPage = {
     this.wslDistros = [];
     this.renameInput = InputState.new();
     this.renameInput.on("change", (_e, cx) => {
-      if (this.machineEdit?.action === "rename") this.machineEdit.name = this.renameInput.value();
+      if (this.machineEdit?.action === "rename") {
+        this.machineEdit.name = this.renameInput.value();
+      }
       cx.notify();
     });
     this.renameInput.on("submit", (_e, cx) => {
       const edit = this.machineEdit;
-      if (edit?.action === "rename") this.machineAction(edit.machine, "rename", cx, edit.name);
+      if (edit?.action === "rename") {
+        this.machineAction(edit.machine, "rename", cx, edit.name);
+      }
     });
   },
 
@@ -64,8 +74,9 @@ export const herdPage = {
       cx.notify();
     });
     this.machinePoll = cx.timer.every(3000, (cx) => {
-      if (this.section !== "machines" || !window()?.visible || this.herdBusy || Object.keys(this.machineBusy).length)
+      if (this.section !== "machines" || !window()?.visible || this.herdBusy || Object.keys(this.machineBusy).length) {
         return;
+      }
       cx.spawn(async (cx) => {
         await this.loadMachines();
         cx.notify();
@@ -82,7 +93,9 @@ export const herdPage = {
   },
 
   cancelHerdEdit() {
-    if (!this.machineEdit && !this.herdConfirm) return false;
+    if (!this.machineEdit && !this.herdConfirm) {
+      return false;
+    }
     this.machineEdit = null;
     this.herdConfirm = null;
     return true;
@@ -127,13 +140,17 @@ export const herdPage = {
       : Promise.resolve(null);
     try {
       const r = await hc(["machine", "ls", "--json"]);
-      if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
+      if (r.code !== 0) {
+        throw new Error(r.stderr || r.stdout || "Couldn't read machines.");
+      }
       const list = JSON.parse(r.stdout).machines;
-      if (!Array.isArray(list)) throw new Error("Couldn't read machines.");
+      if (!Array.isArray(list)) {
+        throw new Error("Couldn't read machines.");
+      }
       this.machineList = list;
       this.machineError = null;
-    } catch (e) {
-      this.machineError = String(e);
+    } catch (error) {
+      this.machineError = String(error);
     } finally {
       this.herd = await herd;
     }
@@ -147,29 +164,34 @@ export const herdPage = {
   async loadWsl() {
     try {
       const w = await exec("wsl.exe", ["--list", "--quiet"]);
-      if (w.code !== 0) throw new Error(w.stderr || w.stdout || `wsl.exe exited with ${w.code}`);
+      if (w.code !== 0) {
+        throw new Error(w.stderr || w.stdout || `wsl.exe exited with ${w.code}`);
+      }
       this.wslListError = null;
       this.wslDistros = w.stdout
         .split(/\r?\n/)
-        .map((s) => s.replace(/\0/g, "").trim())
+        .map((s) => s.replaceAll("\0", "").trim())
         .filter(
           (s, i, all) =>
             s &&
             !["docker-desktop", "docker-desktop-data"].includes(s.toLowerCase()) &&
             all.findIndex((d) => d.toLowerCase() === s.toLowerCase()) === i,
         );
-    } catch (e) {
-      this.wslListError = `Couldn't list WSL distros: ${String(e)}`;
+    } catch (error) {
+      this.wslListError = `Couldn't list WSL distros: ${String(error)}`;
     }
   },
 
   machineKey(key: string, cx: Context) {
     const edit = this.machineEdit!;
-    if (!key || this.keys.typing || this.machineBusy[edit.machine]) return;
+    if (!key || this.keys.typing || this.machineBusy[edit.machine]) {
+      return;
+    }
     const field = this.keys.field;
     if (key === "enter") {
-      if (field === "cancel") this.cancelMachineEdit(cx);
-      else if (field === "save" || (field === "name" && edit.action === "rename")) {
+      if (field === "cancel") {
+        this.cancelMachineEdit(cx);
+      } else if (field === "save" || (field === "name" && edit.action === "rename")) {
         this.machineAction(edit.machine, edit.action, cx, edit.name);
       }
       return;
@@ -184,28 +206,35 @@ export const herdPage = {
   },
 
   machineAction(machine: string, action: string, cx: Context, name?: string) {
-    if (this.machineBusy[machine]) return;
-    if (action === "rename" && (!name?.trim() || name.trim() === machine)) return;
+    if (this.machineBusy[machine]) {
+      return;
+    }
+    if (action === "rename" && (!name?.trim() || name.trim() === machine)) {
+      return;
+    }
     this.machineBusy[machine] = action;
     delete this.machineResults[machine];
     this.cancelMachineEdit(cx);
     cx.spawn(async (cx) => {
       try {
         const args = ["machine", action, machine];
-        if (action === "rename") args.push(name!.trim());
+        if (action === "rename") {
+          args.push(name!.trim());
+        }
         const r = await hc(args);
         let payload = null;
         try {
           payload = JSON.parse(r.stdout || r.stderr);
         } catch {}
-        if (r.code !== 0)
+        if (r.code !== 0) {
           throw new Error(payload?.error?.message || (r.stderr || r.stdout || "It didn't work.").trim());
+        }
         this.machineNotice =
           action === "rename"
             ? `Renamed ${machine} to ${name!.trim()}.`
             : `Removed ${machine}. Its terminals keep running there.`;
-      } catch (e) {
-        this.machineResults[machine] = { message: String(e), ok: false };
+      } catch (error) {
+        this.machineResults[machine] = { message: String(error), ok: false };
       } finally {
         await this.refreshMachines();
         delete this.machineBusy[machine];
@@ -217,7 +246,7 @@ export const herdPage = {
   machineRow(t: Theme, m: Machine) {
     const busy = this.machineBusy[m.name];
     const edit = this.machineEdit?.machine === m.name ? this.machineEdit : null;
-    const state = String(m.state ?? "unknown").replace(/[_-]/g, " ");
+    const state = String(m.state ?? "unknown").replaceAll(/[_-]/g, " ");
     const color = ["connected", "online"].includes(m.state)
       ? t.ansi2
       : ["connecting", "reconnecting"].includes(m.state)
@@ -227,21 +256,22 @@ export const herdPage = {
     const members = herdEnabled() ? (this.herd?.members ?? []) : [];
     const shadow = m.shadows_network && members.find((member) => member.name === m.shadows_network);
     const controls = h_flex().max_w_full().flex_wrap().gap(6).items_center();
-    if (busy)
+    if (busy) {
       controls.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)).child(
         div()
           .text_size(12)
           .text_color(t.muted)
           .child(busy === "rename" ? "Renaming…" : "Removing…"),
       );
-    else {
+    } else {
       if (shadow) {
-        if (!this.herdBusy)
+        if (!this.herdBusy) {
           controls.child(
             this.button(t, `st-switch-${m.name}`, "Switch to herd", (_e, cx) => {
               this.herdAction(["machine", "rm", "--ssh", m.name], cx, "ssh:" + m.name);
             }),
           );
+        }
       } else if (herdEnabled() && this.herd?.admin && !members.some((member) => member.name === m.name)) {
         controls.child(
           this.button(t, `st-add-herd-${m.name}`, "Add to herd", () =>
@@ -257,7 +287,9 @@ export const herdPage = {
         ["rename", "Rename"],
         ["rm", "Remove"],
       ]) {
-        if (action === "rm" && (shadow || edit?.action === "rm")) continue;
+        if (action === "rm" && (shadow || edit?.action === "rm")) {
+          continue;
+        }
         controls.child(
           this.button(
             t,
@@ -269,12 +301,14 @@ export const herdPage = {
                 this.renameInput.set_value(m.name);
                 this.renameInput.set_selected_range({
                   start: 0,
-                  end: encodeURIComponent(m.name).replace(/%[0-9A-F]{2}/g, "_").length,
+                  end: encodeURIComponent(m.name).replaceAll(/%[0-9A-F]{2}/g, "_").length,
                 });
                 this.keys.field = "name";
                 this.renameInput.focus();
                 cx.notify();
-              } else this.keys.move("cancel", cx);
+              } else {
+                this.keys.move("cancel", cx);
+              }
             },
             action === "rm" ? "danger" : "secondary",
           ),
@@ -352,7 +386,7 @@ export const herdPage = {
     if (edit && !busy) {
       const cancelEdit = (_e: unknown, cx: Context) => this.cancelMachineEdit(cx);
       const field = this.keys.field;
-      if (edit.action === "rm")
+      if (edit.action === "rm") {
         row.child(
           this.confirmStrip(
             t,
@@ -363,7 +397,7 @@ export const herdPage = {
             field,
           ),
         );
-      else
+      } else {
         row.child(
           v_flex()
             .gap(6)
@@ -404,16 +438,20 @@ export const herdPage = {
                 ),
             ),
         );
+      }
     }
-    if (result)
+    if (result) {
       row.child(
         div()
           .text_size(12.5)
           .text_color(result.ok ? t.ansi2 : t.danger)
           .child(result.message),
       );
+    }
     const error = this.herdErrors?.["ssh:" + m.name];
-    if (error) row.child(this.notice(t, error));
+    if (error) {
+      row.child(this.notice(t, error));
+    }
     return row;
   },
 
@@ -428,8 +466,11 @@ export const herdPage = {
     // Saved at once: the next start applies it, and Setup installs hc or offers a retry there.
     this.change(
       (p) => {
-        if (value === null) delete p.wsl;
-        else p.wsl = value;
+        if (value === null) {
+          delete p.wsl;
+        } else {
+          p.wsl = value;
+        }
       },
       cx,
       "wsl",
@@ -459,7 +500,9 @@ export const herdPage = {
       this.keys.control("st-wsl-button", (_e, cx) => {
         this.picking = open ? null : "wsl";
         this.wslAt = this.wslChoices().findIndex(([value]) => value === (this.person.wsl ?? null));
-        if (open) this.handle.focus();
+        if (open) {
+          this.handle.focus();
+        }
         cx.notify();
       }),
     );
@@ -469,8 +512,10 @@ export const herdPage = {
   wslChoices() {
     const now = this.person.wsl ?? null;
     const distros = [...this.wslDistros];
-    if (now && !distros.includes(now)) distros.unshift(now);
-    const choices: [string | null, string][] = [
+    if (now && !distros.includes(now)) {
+      distros.unshift(now);
+    }
+    const choices: Array<[string | null, string]> = [
       [null, "Windows"],
       ...distros.map((d): [string, string] => [d, `${d} (WSL)`]),
     ];
@@ -479,11 +524,14 @@ export const herdPage = {
 
   wslKey(key: string, cx: Context) {
     const choices = this.wslChoices();
-    if (key === "enter" && choices[this.wslAt]) this.selectWsl(choices[this.wslAt][0], cx);
-    else if (listMotion(key)) {
+    if (key === "enter" && choices[this.wslAt]) {
+      this.selectWsl(choices[this.wslAt][0], cx);
+    } else if (listMotion(key)) {
       this.wslAt = listIndex(this.wslAt, key, choices.length);
       cx.notify();
-    } else return;
+    } else {
+      return;
+    }
     cx.stop_propagation();
   },
 
@@ -537,9 +585,13 @@ export const herdPage = {
   },
 
   machineHeaderAction(t: Theme) {
-    if (!herdEnabled()) return this.primaryButton(t, "st-m-add", "+ Add a machine", () => this.openMachineAdd("ssh"));
+    if (!herdEnabled()) {
+      return this.primaryButton(t, "st-m-add", "+ Add a machine", () => this.openMachineAdd("ssh"));
+    }
     const action = herdAddAction(this.herd);
-    if (action === "setup") return this.primaryButton(t, "st-herd-setup", "Set up", () => this.openMachineAdd());
+    if (action === "setup") {
+      return this.primaryButton(t, "st-herd-setup", "Set up", () => this.openMachineAdd());
+    }
     return this.primaryButton(t, "st-herd-invite", "+ Add a machine", () =>
       this.openMachineAdd(action === "invite" ? undefined : "ssh"),
     );
@@ -652,8 +704,10 @@ export const herdPage = {
       );
   },
 
-  herdAction(args: string[], cx: Context, key: string) {
-    if (this.herdBusy) return;
+  herdAction(args: Array<string>, cx: Context, key: string) {
+    if (this.herdBusy) {
+      return;
+    }
     const errors = (this.herdErrors ??= {});
     delete errors[key];
     this.herdBusy = true;
@@ -662,7 +716,9 @@ export const herdPage = {
       try {
         await herdCommand(args);
         await this.refreshMachines();
-        if (args[1] === "rm" && !args.includes("--ssh") && this.stack?.at(-1)?.key === args[2]) this.popPage(cx);
+        if (args[1] === "rm" && !args.includes("--ssh") && this.stack?.at(-1)?.key === args[2]) {
+          this.popPage(cx);
+        }
       } catch (error) {
         errors[key] = (error as Error).message;
       } finally {
@@ -672,7 +728,7 @@ export const herdPage = {
     });
   },
 
-  memberRow(t: Theme, member: Member, machines: Machine[], device = false) {
+  memberRow(t: Theme, member: Member, machines: Array<Machine>, device = false) {
     const machine = machines.find((m) => m.key === member.key || m.shadows_network === member.name);
     const online = ["connected", "online"].includes(machine?.state ?? "") || Boolean(device && member.core_id);
     const limited = member.outbound !== "everyone" || Boolean(member.expires_at);
@@ -750,7 +806,7 @@ export const herdPage = {
     const adminKey = "admin:" + member.key;
     const scopeKey = "scope:" + member.key;
     const expiryKey = "expiry:" + member.key;
-    const access = (key: string, args: string[], cx: Context) =>
+    const access = (key: string, args: Array<string>, cx: Context) =>
       this.herdAction(["machine", "access", member.key, ...args], cx, key);
     const error = (key: string) => this.herdErrors?.[key];
     const admin = this.toggle(
@@ -775,13 +831,14 @@ export const herdPage = {
         admin,
       ),
     ];
-    if (error(adminKey))
+    if (error(adminKey)) {
       accessRows.push(
         div()
           .px(16)
           .py(8)
           .child(this.notice(t, error(adminKey)!)),
       );
+    }
     if (machines.length) {
       const editable = this.herd!.admin && !member.admin;
       accessRows.push(
@@ -855,7 +912,7 @@ export const herdPage = {
       );
     }
     if (member.expires_at) {
-      const days = Math.max(0, Math.ceil((member.expires_at - Date.now() / 1000) / 86400));
+      const days = Math.max(0, Math.ceil((member.expires_at - Date.now() / 1000) / 86_400));
       const expiry = this.herd!.admin
         ? h_flex()
             .gap(6)
@@ -867,7 +924,7 @@ export const herdPage = {
                 "Extend +7d",
                 canChange
                   ? (_e, cx) => {
-                      const seconds = Math.max(0, Math.ceil(member.expires_at! - Date.now() / 1000)) + 604800;
+                      const seconds = Math.max(0, Math.ceil(member.expires_at! - Date.now() / 1000)) + 604_800;
                       access(expiryKey, ["--extend", seconds + "s"], cx);
                     }
                   : undefined,
@@ -885,13 +942,14 @@ export const herdPage = {
       accessRows.push(
         this.row(t, days ? "Access ends in " + days + (days === 1 ? " day" : " days") : "Access expired", "", expiry),
       );
-      if (error(expiryKey))
+      if (error(expiryKey)) {
         accessRows.push(
           div()
             .px(16)
             .py(8)
             .child(this.notice(t, error(expiryKey)!)),
         );
+      }
     }
     return v_flex()
       .gap(20)
@@ -927,7 +985,7 @@ export const herdPage = {
       );
   },
 
-  herdDanger(t: Theme, title: string, about: string, args: string[]) {
+  herdDanger(t: Theme, title: string, about: string, args: Array<string>) {
     const key = "danger:" + args.join(":");
     const confirming = this.herdConfirm === key;
     const error = this.herdErrors?.[key];
@@ -941,7 +999,9 @@ export const herdPage = {
             cx.notify();
           },
           (_e, cx) => {
-            if (this.herdConfirm !== key) return;
+            if (this.herdConfirm !== key) {
+              return;
+            }
             this.herdConfirm = null;
             this.herdAction(args, cx, key);
           },

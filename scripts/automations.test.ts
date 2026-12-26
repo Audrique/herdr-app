@@ -8,8 +8,8 @@ import * as rules from "../defaults/shared/automations/rules.ts";
 // sources without running a shell, Core, Git, gh or any agent.
 function load(file: string, bindings: object, names: string) {
   const code = frontend(file)
-    .replace(/^import [^;]+;/gm, "")
-    .replace(/^export (default )?/gm, "");
+    .replaceAll(/^import [^;]+;/gm, "")
+    .replaceAll(/^export (default )?/gm, "");
   return new Function(...Object.keys(bindings), code + "\nreturn {" + names + "};")(...Object.values(bindings));
 }
 const { Runner, ready } = load(
@@ -18,7 +18,7 @@ const { Runner, ready } = load(
   "Runner, ready",
 );
 const { Rules, schedule, validate, command } = rules;
-const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86400000;
+const day = (date: string) => Date.parse(date + "T00:00:00Z") / 86_400_000;
 const time = (date: string, hour = "09:00") => Date.parse(date + "T" + hour + ":00");
 const daily = { kind: "days", start: "2026-01-05", every: 1, time: "09:00" };
 const pr = { kind: "pr", space: "s1", repo: "Example/Repo", branch: "topic/fix+test" };
@@ -68,7 +68,7 @@ test("intervals stay anchored across leap day, long gaps, future starts and cloc
 test("weekly schedules honor the start, selected days and the resume boundary", () => {
   const weekly = { ...daily, kind: "weekly", days: [2, 4] };
   expect(schedule(weekly, before, null, due)).toEqual({ due: null, next: time("2026-01-06") });
-  expect(schedule(weekly, before, null, later - 3 * 3600000)).toEqual({
+  expect(schedule(weekly, before, null, later - 3 * 3_600_000)).toEqual({
     due: day("2026-01-06"),
     next: time("2026-01-08"),
   });
@@ -120,10 +120,18 @@ test("bad calendar, checkout and agent fields fail before writing", () => {
     { ...pr, branch: [] },
     { ...pr, repo: "a/.." },
     { ...pr, repo: "a/b?other" },
-  ])
+  ]) {
     expect(() => validate({ ...fields, trigger })).toThrow();
-  for (const invalid of [{ agent: "unknown" }, { agent: ["pi"] }, { cwd: "relative" }, { prompt: " " }, { stop: "\0" }])
+  }
+  for (const invalid of [
+    { agent: "unknown" },
+    { agent: ["pi"] },
+    { cwd: "relative" },
+    { prompt: " " },
+    { stop: "\0" },
+  ]) {
     expect(() => validate({ ...fields, ...invalid })).toThrow();
+  }
 });
 
 test("presets pass model, effort, canonical URL and stop instructions as literal arguments", () => {
@@ -182,8 +190,9 @@ test("custom argv substitutes once without a shell and requires placeholders for
     ["{prompt}"],
     ["run", "{prompt}"],
     ["run", "{prompt}", "{model}"],
-  ])
+  ]) {
     expect(() => validate({ ...options, command: JSON.stringify(argv) })).toThrow();
+  }
   expect(() => validate({ ...options, command: "program {prompt}" })).toThrow("JSON");
 });
 
@@ -198,15 +207,15 @@ function fixture() {
     remote: false,
     branch: pr.branch,
     repo: pr.repo,
-    pulls: [] as object[],
-    live: [] as object[],
-    found: [] as object[],
+    pulls: [] as Array<object>,
+    live: [] as Array<object>,
+    found: [] as Array<object>,
     info: {} as object,
     writes: 0,
-    helpers: [] as string[][],
+    helpers: [] as Array<Array<string>>,
     checkoutError: "",
-    core: [] as string[][],
-    notices: [] as object[],
+    core: [] as Array<Array<string>>,
+    notices: [] as Array<object>,
   };
   const host = {
     appHome: () => "/fixture/app",
@@ -224,24 +233,34 @@ function fixture() {
     },
     writeTextFile: async (path: string, text: string, expected: string | null) => {
       expect(path).toBe(file);
-      if (expected !== data.raw) throw new Error("stale snapshot");
+      if (expected !== data.raw) {
+        throw new Error("stale snapshot");
+      }
       data.writes++;
       data.raw = text;
     },
-    hc: async (args: string[]) => {
+    hc: async (args: Array<string>) => {
       data.core.push(args);
-      if (args[0] === "run") return result({ text: "private task output" });
-      if (args[0] === "ls") return result({ terminals: data.found });
-      if (args[0] === "get") return result(data.info);
+      if (args[0] === "run") {
+        return result({ text: "private task output" });
+      }
+      if (args[0] === "ls") {
+        return result({ terminals: data.found });
+      }
+      if (args[0] === "get") {
+        return result(data.info);
+      }
       throw new Error("unexpected Core request");
     },
-    exec: async (program: string, args: string[], options?: { cwd: string }) => {
+    exec: async (program: string, args: Array<string>, options?: { cwd: string }) => {
       data.helpers.push([program, ...args]);
       if (program === "node") {
         expect(args.slice(0, 2)).toEqual(["/fixture/app/mods/automation-runner/artifacts.mjs", "query"]);
         const request = JSON.parse(args[2]);
         expect(request.action).toBe("prepare");
-        if (data.checkoutError) return { code: 78, stdout: "", stderr: data.checkoutError };
+        if (data.checkoutError) {
+          return { code: 78, stdout: "", stderr: data.checkoutError };
+        }
         return result({
           prefix: ["/bin/node", args[0], "run", request.run.id],
           instructions: "Brief for " + request.run.id,
@@ -250,7 +269,9 @@ function fixture() {
       if (program === "git") {
         expect(options).toEqual({ cwd: fields.cwd });
         const origin = args.join(" ") === "remote get-url origin";
-        if (!origin) expect(args).toEqual(["branch", "--show-current"]);
+        if (!origin) {
+          expect(args).toEqual(["branch", "--show-current"]);
+        }
         return { code: 0, stdout: origin ? "git@github.com:" + data.repo + ".git\n" : data.branch + "\n", stderr: "" };
       }
       expect(program).toBe("gh");
@@ -323,16 +344,16 @@ test("a missing archive releases the slot, waits one minute and retries only the
     error: "Error: Missing agent-artifacts",
   });
   expect(data.core).toEqual([]);
-  await runner.tick(await read(), due + 59999);
+  await runner.tick(await read(), due + 59_999);
   expect(data.helpers).toHaveLength(1);
   data.checkoutError = "";
-  await runner.tick(await read(), due + 60000);
+  await runner.tick(await read(), due + 60_000);
   expect(data.helpers).toHaveLength(2);
   expect(data.core).toHaveLength(1);
   const saved = await read();
   expect(saved).toMatchObject({ error: null, last: day(daily.start), active: { reason: "Scheduled" } });
   const { run } = JSON.parse(data.helpers[1][3]);
-  expect(run).toEqual({ taskId: rule.id, task: fields.name, id: saved.active.id, started: due + 60000 });
+  expect(run).toEqual({ taskId: rule.id, task: fields.name, id: saved.active.id, started: due + 60_000 });
   expect(data.core[0].at(-1)).toBe(fields.prompt + "\n\nBrief for " + run.id);
 });
 
@@ -404,7 +425,9 @@ test("a live labelled terminal skips one missed slot, including on restart, with
   await runner.tick(await store.save(null, fields, before), due);
   const { active } = await read();
   data.live = [{ address: "t1", state: "live", name: "auto-" + active.id, labels: { "herdr.automation": active.id } }];
-  for (let i = 0; i < 2; i++) await new Runner(new Rules(host)).tick(await read(), later);
+  for (let i = 0; i < 2; i++) {
+    await new Runner(new Rules(host)).tick(await read(), later);
+  }
   const skipped = await read();
   expect(skipped.last).toBe(day("2026-01-08"));
   expect(skipped.history).toHaveLength(1);
@@ -443,13 +466,15 @@ test("a timeout retains the claim until the missing-terminal grace period expire
   const hc = host.hc;
   host.hc = async (args) => {
     const response = await hc(args);
-    if (args[0] === "run") throw new Error("timeout");
+    if (args[0] === "run") {
+      throw new Error("timeout");
+    }
     return response;
   };
   await expect(runner.tick(await store.save(null, fields, before), due)).rejects.toThrow("confirm");
-  await runner.tick(await read(), due + 30000);
+  await runner.tick(await read(), due + 30_000);
   expect((await read()).active).toBeTruthy();
-  await runner.tick(await read(), due + 61000);
+  await runner.tick(await read(), due + 61_000);
   expect((await read()).history[0].status).toBe("Run unavailable");
   expect(data.core.filter(([cmd]) => cmd === "run")).toHaveLength(1);
 });
@@ -458,7 +483,9 @@ test("failed launches keep only the latest ten run records and never copy comman
   const { store, runner, host, read, data } = fixture();
   host.hc = async () => ({ code: 1, stdout: "private output", stderr: "private diagnostic" });
   const rule = await store.save(null, fields, before);
-  for (let i = 0; i < 12; i++) await runner.launch(rule, null, due + i);
+  for (let i = 0; i < 12; i++) {
+    await runner.launch(rule, null, due + i);
+  }
   const { history, active } = await read();
   expect(active).toBeNull();
   expect(history).toHaveLength(10);
@@ -510,9 +537,9 @@ test("only new matching open PRs with a canonical URL trigger, once each, in num
   );
   expect(JSON.stringify(data.core)).not.toContain("never use PR prose");
   await runner.finish(first, "Finished", "t1");
-  await runner.tick(await read(), due + 59000);
+  await runner.tick(await read(), due + 59_000);
   expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
-  await runner.tick(await read(), due + 60000);
+  await runner.tick(await read(), due + 60_000);
   expect((await read()).last).toBe(43);
   await runner.finish(await read(), "Finished", "t2");
   await new Runner(store).tick(await read(), later);
@@ -556,7 +583,9 @@ test("session, layout, origin or branch changes during GitHub prevent dispatch a
     const exec = host.exec;
     host.exec = async (...args) => {
       const response = await exec(...args);
-      if (args[0] === "gh") Object.assign(data, change);
+      if (args[0] === "gh") {
+        Object.assign(data, change);
+      }
       return response;
     };
     await runner.tick(await store.save(null, watch, before), due);
@@ -566,7 +595,7 @@ test("session, layout, origin or branch changes during GitHub prevent dispatch a
     expect(blocked.last).toBeNull();
     host.exec = exec;
     Object.assign(data, { layout: "main", session: pr.space, branch: pr.branch, repo: pr.repo });
-    await runner.tick(blocked, due + 60000);
+    await runner.tick(blocked, due + 60_000);
     expect(data.core).toHaveLength(1);
     expect((await read()).last).toBe(42);
   }
@@ -588,8 +617,8 @@ test("a slow GitHub request does not stall other clocks or queue another copy, a
   const scheduled = await read(1);
   expect(scheduled.last).toBe(day(daily.start));
   await runner.finish(scheduled, "Finished", "t3");
-  await runner.check(() => due + 61000);
-  await store.toggle(event, due + 62000);
+  await runner.check(() => due + 61_000);
+  await store.toggle(event, due + 62_000);
   pending.resolve(result([pull(42)]));
   await new Promise((resolve) => setImmediate(resolve));
   expect(data.helpers.filter(([cmd]) => cmd === "gh")).toHaveLength(1);
@@ -607,8 +636,11 @@ test("a pause or layout switch while persisting a claim cancels before Core laun
     host.writeTextFile = async (...args) => {
       await write(...args);
       host.writeTextFile = write;
-      if (pause) await new Rules(host).toggle(rule, due + 1);
-      else data.layout = "away";
+      if (pause) {
+        await new Rules(host).toggle(rule, due + 1);
+      } else {
+        data.layout = "away";
+      }
     };
     await runner.tick(rule, due);
     expect(data.core).toEqual([]);
@@ -688,7 +720,7 @@ test("Pi receives a message, never a flag or file reference, and Codex never wai
 test("a missing terminal during launch grace does not prove a schedule overlap", async () => {
   const { store, runner, host, read, data } = fixture();
   const rule = await store.save(null, fields, before);
-  await runner.launch(rule, null, due - 20000);
+  await runner.launch(rule, null, due - 20_000);
   const { active } = await read();
   const reopened = new Runner(new Rules(host));
   await reopened.tick(await read(), due);
@@ -742,13 +774,13 @@ test("Brief comparisons show absolute differences, including percentage points f
 });
 
 test("the archive is idle on selection, watches only while shown and follows the selected path across refreshes", async () => {
-  const calls: object[] = [];
+  const calls: Array<object> = [];
   let items = [{ path: "old.md" }];
   const watches: Array<{ cancel: () => void; change: () => void }> = [];
   let cancelled = 0;
   const view = panel({
     appHome: () => "/fixture/app",
-    exec: async (program: string, args: string[]) => {
+    exec: async (program: string, args: Array<string>) => {
       expect(program).toBe("node");
       calls.push(JSON.parse(args[2]));
       return result({
@@ -762,7 +794,7 @@ test("the archive is idle on selection, watches only while shown and follows the
     },
     watchFolder: (directory: string) => {
       expect(directory).toBe("/fixture/agent-artifacts");
-      const { promise, resolve } = Promise.withResolvers<string[]>();
+      const { promise, resolve } = Promise.withResolvers<Array<string>>();
       const watch = Object.assign(promise, {
         cancel: () => {
           cancelled++;
@@ -832,9 +864,9 @@ test("PR rules have no archive and scheduled history opens by immutable task ID 
 });
 
 test("output reads the verified Core address even if the terminal name changed", async () => {
-  const calls: string[][] = [];
+  const calls: Array<Array<string>> = [];
   const view = panel({
-    hc: async (args: string[]) => {
+    hc: async (args: Array<string>) => {
       calls.push(args);
       return result({ name: "renamed", labels: { "herdr.automation": "run" }, text: "fixture" });
     },
@@ -879,8 +911,9 @@ test("a concurrent panel write cannot strand a cancelled PR claim", async () => 
   const write = host.writeTextFile;
   host.writeTextFile = async (...args) => {
     const next = JSON.parse(args[1]).rules[0];
-    if (next.active) data.branch = "elsewhere";
-    else {
+    if (next.active) {
+      data.branch = "elsewhere";
+    } else {
       host.writeTextFile = write;
       await new Rules(host).toggle(other, due);
     }
@@ -890,7 +923,7 @@ test("a concurrent panel write cannot strand a cancelled PR claim", async () => 
   expect(await read()).toMatchObject({ last: null, active: null });
   expect((await read(1)).enabled).toBe(false);
   data.branch = pr.branch;
-  await runner.tick(await read(), due + 60000);
+  await runner.tick(await read(), due + 60_000);
   expect(data.core).toHaveLength(1);
 });
 
@@ -945,7 +978,7 @@ test("PR discovery and save use the pane's exact folder even when another agent 
     spaces: () => [{ id: pr.space, active: true }],
     focused: () => ({ ...pane, space: pr.space, cwd: "/different" }),
     panes: () => [pane],
-    exec: (program: string, args: string[], options: { cwd: string }) => {
+    exec: (program: string, args: Array<string>, options: { cwd: string }) => {
       expect(options.cwd).toBe(cwd);
       return host.exec(program, args, { cwd: fields.cwd });
     },
@@ -1046,7 +1079,7 @@ test("a remote pane cannot supply a local PR checkout or schedule folder", () =>
 
 test("a reused local address with another run label never supplies output", async () => {
   const view = panel({
-    hc: async (args: string[]) => {
+    hc: async (args: Array<string>) => {
       expect(args).toEqual(["get", "--json", "t7"]);
       return result({ name: "auto-run", labels: { "herdr.automation": "different" } });
     },

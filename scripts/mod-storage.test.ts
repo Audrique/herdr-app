@@ -5,9 +5,9 @@ async function harness(mod: string, values: Record<string, string>) {
   const source = frontend(
     mod === "spaces" ? "mods/sheet-side/spaces.ts" : mod === "tabs" ? "mods/sheet-tabs/main.ts" : "mods/agents/main.ts",
   )
-    .replace(/^import [^;]+;/gm, "")
+    .replaceAll(/^import [^;]+;/gm, "")
     .replace(/export default class (\w+)/, "class $1")
-    .replace(/^export /gm, "");
+    .replaceAll(/^export /gm, "");
   const name = { agents: "Agents", spaces: "SpaceList", tabs: "Tabs" }[mod]!;
   const data = new Map(Object.entries(values));
   const globals = {
@@ -23,7 +23,9 @@ async function harness(mod: string, values: Record<string, string>) {
     },
   };
   const Mod = new Function(...Object.keys(globals), `${source}; return ${name};`)(...Object.values(globals));
-  if (mod === "spaces") return { view: new Mod({}, true), data };
+  if (mod === "spaces") {
+    return { view: new Mod({}, true), data };
+  }
   const view = new Mod();
   view.refreshMachines = () => {};
   view.init({}, { timer: { every() {} } });

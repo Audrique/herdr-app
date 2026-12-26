@@ -9,7 +9,7 @@ const disk: {
   readFail?: string;
   race?: string;
   beforeWrite?: () => Promise<void>;
-  toasts: any[];
+  toasts: Array<any>;
 } = { raw: null, writes: 0, toasts: [] };
 
 function resetDisk(raw: string | null, { fail, readFail, race }: Pick<typeof disk, "fail" | "readFail" | "race"> = {}) {
@@ -39,7 +39,7 @@ const element: any = new Proxy(
   },
 );
 type Rendered = {
-  items: (Rendered | string)[];
+  items: Array<Rendered | string>;
   id?: string;
   click?: (event: unknown, cx: unknown) => void;
   key?: (event: unknown, cx: unknown) => void;
@@ -50,39 +50,49 @@ function recordElement() {
   const proxy: any = new Proxy(node, {
     get(target, method) {
       if (method in target || method === "id" || method === "click") {
-        if (method === "id" && !target.id)
+        if (method === "id" && !target.id) {
           return (id: string) => {
             target.id = id;
             return proxy;
           };
+        }
         return Reflect.get(target, method);
       }
-      if (method === "child")
+      if (method === "child") {
         return (item: Rendered | string) => {
           node.items.push(item);
           return proxy;
         };
-      if (method === "children")
-        return (items: Rendered[]) => {
+      }
+      if (method === "children") {
+        return (items: Array<Rendered>) => {
           node.items.push(...items);
           return proxy;
         };
-      if (method === "map") return (transform: (el: Rendered) => Rendered) => transform(proxy);
-      if (method === "when")
+      }
+      if (method === "map") {
+        return (transform: (el: Rendered) => Rendered) => transform(proxy);
+      }
+      if (method === "when") {
         return (yes: boolean, build: (el: Rendered) => void) => {
-          if (yes) build(proxy);
+          if (yes) {
+            build(proxy);
+          }
           return proxy;
         };
-      if (method === "on_key_down")
+      }
+      if (method === "on_key_down") {
         return (action: Rendered["key"]) => {
           node.key = action;
           return proxy;
         };
-      if (method === "on_click")
+      }
+      if (method === "on_click") {
         return (action: Rendered["click"]) => {
           node.click = action;
           return proxy;
         };
+      }
       return () => proxy;
     },
   });
@@ -91,7 +101,11 @@ function recordElement() {
 
 function* renderedItems(node: Rendered | string): Iterable<Rendered | string> {
   yield node;
-  if (typeof node !== "string") for (const child of node.items) yield* renderedItems(child);
+  if (typeof node !== "string") {
+    for (const child of node.items) {
+      yield* renderedItems(child);
+    }
+  }
 }
 
 function control(tree: Rendered | string, id: string) {
@@ -100,14 +114,14 @@ function control(tree: Rendered | string, id: string) {
 
 let record = false;
 let whistle = false;
-const sounds: string[] = [];
+const sounds: Array<string> = [];
 let platform = "linux";
-let herdEnabled = true;
-const overlayChanges: unknown[][] = [];
+const herdEnabled = true;
+const overlayChanges: Array<Array<unknown>> = [];
 let wslList: { code: number; stdout: string; stderr: string } | Error;
-const commands: string[] = [];
+const commands: Array<string> = [];
 const makeElement = () => (record ? recordElement() : element);
-let herdHc: ((args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
+let herdHc: ((args: Array<string>) => Promise<{ code: number; stdout: string; stderr: string }>) | undefined;
 mock.module("gpui-kit", () => ({
   View: class {},
   div: makeElement,
@@ -136,16 +150,24 @@ mock.module("herdr", () => ({
   openOverlay: (spec: unknown) => overlayChanges.push(["open", spec]),
   nextCommand: () => new Promise(() => {}),
   window: () => ({ platform }),
-  hc: async (args: string[]) => (herdHc ? herdHc(args) : { code: 0, stdout: '{"machines":[]}', stderr: "" }),
+  hc: async (args: Array<string>) => (herdHc ? herdHc(args) : { code: 0, stdout: '{"machines":[]}', stderr: "" }),
   exec: async () => {
-    if (wslList instanceof Error) throw wslList;
+    if (wslList instanceof Error) {
+      throw wslList;
+    }
     return wslList;
   },
   run: (cmd: string) => commands.push(cmd),
   shared: (key: string) => {
-    if (key === "herd.enabled") return herdEnabled;
-    if (key === "whistle") return { sticky: whistle, enabled: true };
-    if (key === "layout" && whistle) return "main";
+    if (key === "herd.enabled") {
+      return herdEnabled;
+    }
+    if (key === "whistle") {
+      return { sticky: whistle, enabled: true };
+    }
+    if (key === "layout" && whistle) {
+      return "main";
+    }
     return null;
   },
   home: () => "/home",
@@ -155,18 +177,26 @@ mock.module("herdr", () => ({
     disk.toasts.push(n);
   },
   readTextFile: async () => {
-    if (disk.readFail) throw new Error(disk.readFail);
+    if (disk.readFail) {
+      throw new Error(disk.readFail);
+    }
     return disk.raw;
   },
   writeTextFile: async (_path: string, text: string, expected: string | null) => {
     disk.writes++;
-    if (disk.beforeWrite) await disk.beforeWrite();
-    if (disk.fail) throw new Error(disk.fail);
+    if (disk.beforeWrite) {
+      await disk.beforeWrite();
+    }
+    if (disk.fail) {
+      throw new Error(disk.fail);
+    }
     if (disk.race !== undefined) {
       disk.raw = disk.race;
       disk.race = undefined;
     }
-    if (expected !== disk.raw) throw new Error("changed since read");
+    if (expected !== disk.raw) {
+      throw new Error("changed since read");
+    }
     disk.raw = text;
   },
 }));
@@ -186,10 +216,14 @@ Bun.plugin({
       }
     });
     build.onResolve({ filter: /^\.\/keynames\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle/keynames.ts") };
+      if (importer === defaults("shared/dialog-keys.ts")) {
+        return { path: defaults("addons/nix-whistle/keynames.ts") };
+      }
     });
     build.onResolve({ filter: /^\.\/bar\.js$/ }, ({ importer }) => {
-      if (importer === defaults("shared/dialog-keys.ts")) return { path: defaults("addons/nix-whistle-ui/bar.ts") };
+      if (importer === defaults("shared/dialog-keys.ts")) {
+        return { path: defaults("addons/nix-whistle-ui/bar.ts") };
+      }
     });
   },
 });
@@ -204,7 +238,7 @@ function contrastRatio(a: string, b: string) {
   const luminance = (hex: string) =>
     [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
       const offset = 1 + i * 2;
-      const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
       return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
     }, 0);
   const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
@@ -247,8 +281,12 @@ test("links to retired settings pages open Alerts and expose only Alerts and mac
       view.selectSection(old, cx);
       expect(view.section).toBe("alerts");
       const labels = [...renderedItems(view.render(cx))].filter((item) => typeof item === "string");
-      for (const label of ["Alerts", "Your herd"]) expect(labels).toContain(label);
-      for (const label of ["Look", "Updates", "Privacy", "Keyboard", "Layout"]) expect(labels).not.toContain(label);
+      for (const label of ["Alerts", "Your herd"]) {
+        expect(labels).toContain(label);
+      }
+      for (const label of ["Look", "Updates", "Privacy", "Keyboard", "Layout"]) {
+        expect(labels).not.toContain(label);
+      }
     }
     expect(disk.writes).toBe(0);
   } finally {
@@ -480,8 +518,8 @@ test("limited and last-admin devices cannot change the admin toggle", () => {
 
     phone.outbound = "everyone";
     phone.expires_at = 0;
-    const calls: string[][] = [];
-    view.herdAction = (args: string[]) => calls.push(args);
+    const calls: Array<Array<string>> = [];
+    view.herdAction = (args: Array<string>) => calls.push(args);
     control(view.deviceDetail(t, phone), "st-device-admin")?.click?.(null, null);
     expect(calls).toEqual([["machine", "access", "phone", "--admin", "on"]]);
 
@@ -498,7 +536,7 @@ test("Your herd keeps SSH add available when it cannot offer setup or invites", 
   const view = new Settings();
   view.person = {};
   view.machineList = [];
-  const tabs: string[] = [];
+  const tabs: Array<string> = [];
   view.openMachineAdd = (tab: string) => tabs.push(tab);
   const t = { working: "#aa0", border: "#333", background: "#111" };
   record = true;
@@ -518,7 +556,7 @@ test("Your herd keeps SSH add available when it cannot offer setup or invites", 
       expect(control(tree, "st-m-add-ssh")).toBeUndefined();
       const headerBtn = view.machineHeaderAction(t);
       expect(headerBtn).toBeDefined();
-      headerBtn!.click!(null, {});
+      headerBtn.click!(null, {});
     }
     expect(tabs).toEqual(Array(7).fill("ssh"));
 
@@ -547,7 +585,7 @@ test("legacy SSH remove stays compatible and switching requires a confirmed herd
       task = run(cx);
     },
   };
-  const calls: string[][] = [];
+  const calls: Array<Array<string>> = [];
   herdHc = async (args) => {
     calls.push(args);
     return { code: 0, stdout: "{}", stderr: "" };
@@ -598,9 +636,9 @@ test("Escape dismisses the picker, confirm strip, and device page before closing
 test("leaving the herd requires a separate confirmation control", () => {
   const view = new Settings();
   const cx = { notify() {} };
-  const actions: string[][] = [];
+  const actions: Array<Array<string>> = [];
   const args = ["network", "leave"];
-  view.herdAction = (args: string[]) => actions.push(args);
+  view.herdAction = (args: Array<string>) => actions.push(args);
   const render = () => view.herdDanger({ blocked: "#f00" }, "Leave this herd", "Requires a new invite.", args);
   record = true;
   try {

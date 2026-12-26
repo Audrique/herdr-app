@@ -6,11 +6,16 @@ export type PointerEvent = MouseButtonEvent | MouseMoveEvent | ScrollWheelEvent;
 // Match layout.visible_blocks: hiding any ancestor or selecting another stack
 // child must retire this preview, even if its View is still alive.
 export function shown(node: LayoutNode | undefined): boolean {
-  if (!node || node.hidden) return false;
-  if (node.type === "block") return node.id === "browser" && node.content?.mod === "nix-browser";
+  if (!node || node.hidden) {
+    return false;
+  }
+  if (node.type === "block") {
+    return node.id === "browser" && node.content?.mod === "nix-browser";
+  }
   const children = node.children ?? [];
-  if (node.type === "stack")
+  if (node.type === "stack") {
     return shown(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden));
+  }
   return children.some(shown);
 }
 
@@ -21,13 +26,19 @@ const local = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
 
 export function address(value: string) {
   const text = value.trim();
-  if (text.length > 4096 || /[\s\\\p{Cc}]/u.test(text)) return;
+  if (text.length > 4096 || /[\s\\\p{Cc}]/u.test(text)) {
+    return;
+  }
   const match = /^(https?:\/\/)?([a-z0-9.-]+|\[::1\])(?::([1-9]\d{0,4}))?([/?#].*)?$/i.exec(text);
-  if (!match) return;
+  if (!match) {
+    return;
+  }
   const [, scheme, name, port, path = ""] = match;
   const host = name.toLowerCase();
   if (local.test(host)) {
-    if (!port || Number(port) > 65535) return;
+    if (!port || Number(port) > 65_535) {
+      return;
+    }
     return `${scheme?.toLowerCase() ?? "http://"}${host}:${port}${path}`;
   }
   if (
@@ -36,8 +47,9 @@ export function address(value: string) {
     /\.(localhost|local|internal|home\.arpa)$/.test(host) ||
     !host.split(".").every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
     (port && port !== "80" && port !== "443")
-  )
+  ) {
     return;
+  }
   return `${scheme?.toLowerCase() ?? "https://"}${host}${port ? `:${port}` : ""}${path}`;
 }
 
@@ -79,7 +91,9 @@ export function keyEvent(e: KeyEvent, up: boolean) {
   const m = e.modifiers;
   const char = e.key_char || (e.key.length === 1 ? (m.shift ? e.key.toUpperCase() : e.key) : "");
   const [key, vk] = keys[e.key] ?? [char, /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase().charCodeAt(0) : 0];
-  if (!key) return;
+  if (!key) {
+    return;
+  }
   const text =
     up || m.control || m.alt || m.platform ? "" : key === "Enter" ? "\r" : key === " " ? " " : keys[e.key] ? "" : char;
   const code = /^[a-z]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.key === "space" ? "Space" : key;
@@ -96,10 +110,14 @@ export function keyEvent(e: KeyEvent, up: boolean) {
 
 // GPUI image() uses Contain; a resize can briefly letterbox the old image.
 export function pointer(type: string, e: PointerEvent, size: Size | undefined) {
-  if (!e.bounds || !e.local_position || !size) return;
+  if (!e.bounds || !e.local_position || !size) {
+    return;
+  }
   const { width, height } = e.bounds;
   const scale = Math.min(width / size.width, height / size.height);
-  if (!(scale > 0)) return;
+  if (!(scale > 0)) {
+    return;
+  }
   const axis = (pos: number, span: number, pixels: number) =>
     Math.min(pixels - 1, Math.max(0, Math.floor((pos - span / 2) / scale + pixels / 2)));
   const p = {
@@ -108,8 +126,9 @@ export function pointer(type: string, e: PointerEvent, size: Size | undefined) {
     y: axis(e.local_position.y, height, size.height),
     modifiers: modifiers(e.modifiers),
   };
-  if (type === "mouseWheel")
+  if (type === "mouseWheel") {
     return { ...p, deltaX: -(e as ScrollWheelEvent).delta.x / scale, deltaY: -(e as ScrollWheelEvent).delta.y / scale };
+  }
   const left = type !== "mouseMoved" || (e as MouseMoveEvent).pressed_button === "left";
   return {
     ...p,

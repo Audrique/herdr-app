@@ -5,13 +5,17 @@ import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 // Exercise the shipped tab bars without a window or a core.
 type Handler = (event: unknown) => void;
 class Element {
-  nodes: Element[] = [];
-  calls: Record<string, unknown[]> = {};
+  nodes: Array<Element> = [];
+  calls: Record<string, Array<unknown>> = {};
   findById(id: string): Element | undefined {
-    if (this.calls.id?.[0] === id) return this;
+    if (this.calls.id?.[0] === id) {
+      return this;
+    }
     for (const child of this.nodes) {
       const found = child?.findById?.(id);
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
   }
   constructor() {
@@ -19,12 +23,18 @@ class Element {
       get: (target, key: string) =>
         key in target
           ? Reflect.get(target, key)
-          : (...args: unknown[]) => {
-              if (key === "child") target.nodes.push(args[0] as Element);
-              else if (key === "children") target.nodes.push(...(args[0] as Element[]));
-              else if (key === "when") {
-                if (args[0]) (args[1] as (el: Element) => void)(proxy);
-              } else target.calls[key] = args;
+          : (...args: Array<unknown>) => {
+              if (key === "child") {
+                target.nodes.push(args[0] as Element);
+              } else if (key === "children") {
+                target.nodes.push(...(args[0] as Array<Element>));
+              } else if (key === "when") {
+                if (args[0]) {
+                  (args[1] as (el: Element) => void)(proxy);
+                }
+              } else {
+                target.calls[key] = args;
+              }
               return proxy;
             },
     });
@@ -34,10 +44,10 @@ class Element {
 const { availableUtilities, stackActive } = await import("../defaults/addons/nix-whistle/utilities.ts");
 const source = frontend("mods/sheet-tabs/main.ts");
 const dialog = frontend("shared/dialog-keys.ts")
-  .replace(/^import [^;]+;/gm, "")
-  .replace(/^export /gm, "");
+  .replaceAll(/^import [^;]+;/gm, "")
+  .replaceAll(/^export /gm, "");
 const element = () => new Element();
-const commands: string[] = [];
+const commands: Array<string> = [];
 const store: Record<string, string> = {};
 const values: Record<string, unknown> = {
   keyName,
@@ -94,45 +104,63 @@ afterAll(() => setSystemTime());
 
 test("a short touchpad swipe switches one tab", () => {
   const send = wheel();
-  for (let i = 0; i < 12; i++) send(-6);
+  for (let i = 0; i < 12; i++) {
+    send(-6);
+  }
   expect(commands).toEqual(["tab.next"]);
 });
 
 test("a nudge below the threshold switches nothing", () => {
   const send = wheel();
-  for (let i = 0; i < 3; i++) send(-5);
+  for (let i = 0; i < 3; i++) {
+    send(-5);
+  }
   expect(commands).toEqual([]);
 });
 
 test("each notch of a smooth-scrolling mouse switches one tab", () => {
   const send = wheel();
   // macOS smooths one notch into about 28 events of 1 px.
-  for (let i = 0; i < 28; i++) send(-1, "moved", undefined, 10);
+  for (let i = 0; i < 28; i++) {
+    send(-1, "moved", undefined, 10);
+  }
   send(-1, "moved", undefined, 700);
-  for (let i = 0; i < 27; i++) send(-1, "moved", undefined, 10);
+  for (let i = 0; i < 27; i++) {
+    send(-1, "moved", undefined, 10);
+  }
   expect(commands).toEqual(["tab.next", "tab.next"]);
 });
 
 test("a long swipe keeps switching, a tab per 60 px", () => {
   const send = wheel();
   // 20 px for the first tab, then 60 px each: 400 px is seven tabs.
-  for (let i = 0; i < 40; i++) send(10, "moved", undefined, 40);
+  for (let i = 0; i < 40; i++) {
+    send(10, "moved", undefined, 40);
+  }
   expect(commands).toEqual(Array(7).fill("tab.prev"));
 });
 
 test("a fast flick shows each tab it passes for at least 100 ms", () => {
   const send = wheel();
   // 1200 px within 240 ms: enough for twenty tabs, time for three.
-  for (let i = 0; i < 30; i++) send(-40);
+  for (let i = 0; i < 30; i++) {
+    send(-40);
+  }
   expect(commands).toEqual(["tab.next", "tab.next", "tab.next"]);
 });
 
 test("a pause or a turn starts a new gesture", () => {
   const send = wheel();
-  for (let i = 0; i < 12; i++) send(-6);
+  for (let i = 0; i < 12; i++) {
+    send(-6);
+  }
   send(-30, "moved", undefined, 400);
-  for (let i = 0; i < 4; i++) send(-5);
-  for (let i = 0; i < 12; i++) send(6, "moved", undefined, 20);
+  for (let i = 0; i < 4; i++) {
+    send(-5);
+  }
+  for (let i = 0; i < 12; i++) {
+    send(6, "moved", undefined, 20);
+  }
   expect(commands).toEqual(["tab.next", "tab.next", "tab.prev"]);
 });
 
@@ -146,14 +174,14 @@ test("each wheel notch switches one tab", () => {
 
 const label = new Function(
   "View",
-  `${source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "class Tabs")}; return label;`,
+  `${source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "class Tabs")}; return label;`,
 )(class {});
 
 const claude = { program: { name: "Claude Code", key: "claude", agent: true }, title: "my-task" };
 
 test("opening an agent from the + menu leaves the tab label free to follow the shell and the next agent", async () => {
   const menuSource = frontend("mods/new-menu/main.ts");
-  const launches: { name?: string; space: string; argv: string[] }[] = [];
+  const launches: Array<{ name?: string; space: string; argv: Array<string> }> = [];
   const globals = {
     ...values,
     v_flex: element,
@@ -170,7 +198,7 @@ test("opening an agent from the + menu leaves the tab label free to follow the s
     ...Object.keys(globals),
     dialog +
       "\n" +
-      menuSource.replace(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
+      menuSource.replaceAll(/^import [^;]+;/gm, "").replace("export default class NewMenu", "return class NewMenu"),
   )(...Object.values(globals));
   const menu = new Menu();
   const cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, spawn() {} };
@@ -242,10 +270,10 @@ test("a delayed utility close cannot cross sessions, toggle a replacement or req
   };
   const Tabs = new Function(
     ...Object.keys(globals),
-    source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+    source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
   )(...Object.values(globals));
   const tabs = new Tabs();
-  const changes: unknown[] = [];
+  const changes: Array<unknown> = [];
   tabs.choosePanel = (_owner: object, id: unknown) => changes.push(id);
   tabs.utilities = [];
   tabs.space = space.id;
@@ -286,7 +314,7 @@ test("utility motion publishes before paint and activation rechecks the icon, se
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: true } : null),
     run: (command: string) => commands.push(command),
   });
-  const changes: string[] = [];
+  const changes: Array<string> = [];
   sheet.view.choosePanel = (_owner: object, id: string) => changes.push(id);
   const send = (command: string) => sheet.view.navigate(command, sheet.cx);
   sheet.render();
@@ -344,13 +372,13 @@ test("overflow releases the keyboard when its last candidate disappears", () => 
   expect(sheet.picked).toEqual([]);
 });
 
-function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
+function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
   let ids = tabIds;
   const viewport = { width: 0, x: 0 };
-  const scrolledTo: number[] = [];
-  const picked: string[] = [];
-  const closed: string[] = [];
-  const overlays: string[][] = [];
+  const scrolledTo: Array<number> = [];
+  const picked: Array<string> = [];
+  const closed: Array<string> = [];
+  const overlays: Array<Array<string>> = [];
   const scroll = {
     scroll_to_item: (index: number) => scrolledTo.push(index),
     offset: () => ({ x: viewport.x }),
@@ -368,7 +396,7 @@ function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
     fieldOutline: () => (el: Element) => el,
     closeOverlay: (id: string) => closed.push(id),
     run: (_command: string, { id }: { id: string }) => picked.push(id),
-    openOverlay: ({ props }: { props: { hidden: string[] } }) => overlays.push(props.hidden),
+    openOverlay: ({ props }: { props: { hidden: Array<string> } }) => overlays.push(props.hidden),
     ScrollHandle: { new: () => scroll },
     PathBuilder: { fill: () => path },
     Background: { linear_gradient() {} },
@@ -381,7 +409,7 @@ function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
   };
   const SheetTabs = new Function(
     ...Object.keys(globals),
-    dialog + "\n" + source.replace(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
+    dialog + "\n" + source.replaceAll(/^import [^;]+;/gm, "").replace("export default class Tabs", "return class Tabs"),
   )(...Object.values(globals));
   const view = new SheetTabs();
   const pending = new Set<() => void>();
@@ -409,7 +437,9 @@ function sheetTabs(tabIds: string[], hidden?: string[], extra = {}) {
       return view.render(cx);
     },
     measureOnce: () => {
-      for (const fire of [...pending]) fire();
+      for (const fire of [...pending]) {
+        fire();
+      }
     },
     pending,
     cx,
@@ -434,7 +464,7 @@ test("a queued strip close cannot follow the previous icon or reopen a hidden pa
     shared: (key: string) => (key === "keynav" ? { active: "utilities" } : null),
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : panel),
   });
-  const changes: (string | null)[] = [];
+  const changes: Array<string | null> = [];
   Object.assign(sheet.view, {
     utility: "prs",
     openUtility: "prs",
@@ -475,8 +505,9 @@ test("closing and moving tabs keeps overflow counts and popup targets tied to ea
     ["b", 70],
     ["c", 25],
     ["d", 35],
-  ] as const)
+  ] as const) {
     size(root, `tab-slot-${id}`, width);
+  }
   Object.assign(sheet.viewport, { x: 120, width: 100 });
   sheet.measureOnce();
   clickMore(sheet.render(), "left", 2);
@@ -532,7 +563,9 @@ test("overflow follows the selected tab when its scroll lands after the first me
   tabs[2].active = false;
   sheet.render();
   const requests = sheet.scrolledTo.length;
-  for (let i = 0; i < 10; i++) sheet.measureOnce();
+  for (let i = 0; i < 10; i++) {
+    sheet.measureOnce();
+  }
   expect(sheet.pending.size).toBe(0);
   expect(sheet.scrolledTo).toHaveLength(requests);
   expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
@@ -579,7 +612,9 @@ test("a long overflow menu scrolls to the keyboard selection in both directions"
   expect(list?.calls.track_scroll).toEqual([sheet.scroll]);
   expect(list?.nodes.map((row) => row.calls.id[0])).toEqual(ids.map((id) => `hidden-tab-${id}`));
   const press = root.calls.on_key_down[0] as (event: { key: string }, cx: unknown) => void;
-  for (const key of ["up", "down", "down", "up", "up", "enter"]) press({ key }, sheet.cx);
+  for (const key of ["up", "down", "down", "up", "up", "enter"]) {
+    press({ key }, sheet.cx);
+  }
   expect(sheet.scrolledTo).toEqual([11, 0, 1, 0, 11]);
   expect(sheet.picked).toEqual(["tab-11"]);
 });

@@ -9,14 +9,18 @@ import { canonicalKey, desktopActions, desktopBinding, keyLabel } from "./keynam
 // Only publish labels for a fixed set of actions. A personal keys.json
 // can contain arbitrary commands, arguments and text sent to the terminal.
 export function desktopKeys(keys: World["keys"], platform: World["platform"]) {
-  const dialog: Record<string, string[]> = {};
-  const browser: Record<string, string[]> = {};
+  const dialog: Record<string, Array<string>> = {};
+  const browser: Record<string, Array<string>> = {};
   for (const binding of keys ?? []) {
     const { section, action } = binding;
-    if ((section !== "dialog" && section !== "browser") || !action.startsWith(section + ".")) continue;
+    if ((section !== "dialog" && section !== "browser") || !action.startsWith(section + ".")) {
+      continue;
+    }
     const key = canonicalKey(binding.keys, platform);
     const group = section === "dialog" ? dialog : browser;
-    if (key) (group[action.slice(section.length + 1)] ??= []).push(key);
+    if (key) {
+      (group[action.slice(section.length + 1)] ??= []).push(key);
+    }
   }
   const visible = (keys ?? []).filter(desktopBinding);
   const bindings = (action: string) =>
@@ -67,7 +71,9 @@ export function welcomeKeys(config: Config, world: World) {
 
 export function guideKeys(model: Model, field: Field | null, world: World) {
   const config = model.config;
-  if (!world.sticky || !config || model.sequence || model.utilityInput) return [];
+  if (!world.sticky || !config || model.sequence || model.utilityInput) {
+    return [];
+  }
   const { available } = shortcuts(config, field, world);
   return config.bindings.actions.guide.filter((key) => available(key));
 }
@@ -80,7 +86,7 @@ function lastKey(config: Config) {
   return key ? keyLabel(key) : "";
 }
 
-function resizeKeys(config: Config, ...directions: (keyof Config["bindings"]["resize"])[]) {
+function resizeKeys(config: Config, ...directions: Array<keyof Config["bindings"]["resize"]>) {
   return directions.flatMap((direction) => config.bindings.resize[direction]).map(keyLabel);
 }
 
@@ -106,11 +112,11 @@ export function spaceHeader(config: Config, world: World, count: number) {
 
 function shortcuts(config: Config, field: Field | null, world: World) {
   const declared = field?.kind === KEYNAV ? declaredKeys(field, config.own, world.platform).keys : {};
-  const labels = (keys: string[]) =>
+  const labels = (keys: Array<string>) =>
     keys.map((k) => (k === "space" ? "Space" : k === "backspace" ? "Backspace" : keyLabel(k))).join(" / ");
   const bound = (action: string) =>
     (config.keys[action] ?? []).filter((k) => config.own[k] === action && !config.map[k]);
-  const own = (...actions: string[]) => labels(actions.flatMap(bound));
+  const own = (...actions: Array<string>) => labels(actions.flatMap(bound));
   // Match the router's precedence. Only PRs can repurpose a default
   // mapping (f for files, r for review). Personal bindings and explicit nulls win.
   const available = (key: string, review = false) => {
@@ -124,7 +130,7 @@ function shortcuts(config: Config, field: Field | null, world: World) {
   };
   const { actions, review } = config.bindings;
   const active = (name: keyof typeof actions) => actions[name].filter((k) => available(k));
-  const action = (...names: (keyof typeof actions)[]) => labels(names.flatMap(active));
+  const action = (...names: Array<keyof typeof actions>) => labels(names.flatMap(active));
   const primary = (name: keyof typeof actions) => labels(active(name).slice(0, 1));
   const reviewKeys = (name: keyof typeof review) => review[name].filter((k) => available(k, true));
   const pr = (name: keyof typeof review) => labels(reviewKeys(name));
@@ -138,12 +144,20 @@ export function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own"
   const hints: Record<string, string> = {};
   for (const prefix of config.bindings.normal["menu-utilities"]) {
     const group = config.map[prefix];
-    if (!isGroup(group)) continue;
+    if (!isGroup(group)) {
+      continue;
+    }
     for (const [id, keys] of Object.entries(config.bindings.utilities)) {
       for (const key of keys) {
         const binding = group.map[key];
-        if (binding && !isGroup(binding) && binding.run === `sheet-tabs.utility-${id}` && config.own[key] !== "cancel")
+        if (
+          binding &&
+          !isGroup(binding) &&
+          binding.run === `sheet-tabs.utility-${id}` &&
+          config.own[key] !== "cancel"
+        ) {
           hints[id] ??= `${keyLabel(prefix)} ${keyLabel(key)}`;
+        }
       }
     }
   }
@@ -155,7 +169,7 @@ export function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own"
 // Only key labels leave the router, never command names or arguments.
 export function navigationKeys(config: Config, field: Field, world: World) {
   const { primary: button, primaryPr: pr, bound } = shortcuts(config, field, world);
-  const resize = (...directions: (keyof Config["bindings"]["resize"])[]) =>
+  const resize = (...directions: Array<keyof Config["bindings"]["resize"]>) =>
     directions
       .map((direction) => resizeKeys(config, direction)[0])
       .filter(Boolean)
@@ -217,12 +231,14 @@ export function guide(
   header?: ReturnType<typeof spaceHeader>,
 ) {
   const { config } = model;
-  const groups: ShortcutGroup[] = [];
+  const groups: Array<ShortcutGroup> = [];
   const group = (title: string, here = false) => {
     const rows: ShortcutGroup["rows"] = [];
     groups.push({ title, rows, here });
     return (shortcut: string, label: string) => {
-      if (shortcut) rows.push({ shortcut, label });
+      if (shortcut) {
+        rows.push({ shortcut, label });
+      }
     };
   };
   const { declared, own, action, pr } = shortcuts(config, field, world);
@@ -234,7 +250,7 @@ export function guide(
   const inPR = field?.block === "prs";
   const selecting = !!model.visual;
   const resizing = !!model.resize;
-  const here = (...kinds: Target["kind"][]) => !selecting && !resizing && !!target && kinds.includes(target.kind);
+  const here = (...kinds: Array<Target["kind"]>) => !selecting && !resizing && !!target && kinds.includes(target.kind);
 
   const movement = group("Movement and modes");
   movement(action("guide"), "Show or hide this guide");
@@ -267,40 +283,49 @@ export function guide(
       reload: "Reload or stop loading",
       leave: "Return the keyboard to Whistle",
       close: "Close the browser profile window",
-    }))
+    })) {
       browser((d.browser?.[action] ?? []).map(keyLabel).join(" / "), label);
+    }
   }
   for (const [name, { label, kind }] of Object.entries(ACTIONS)) {
-    if (kind === "field" || kind === "move") movement(own(name), label);
+    if (kind === "field" || kind === "move") {
+      movement(own(name), label);
+    }
   }
   movement(cancel, "Cancel a sequence or go back inside a utility");
   const focus = group("Jump to a view");
   const edges = group("List navigation");
-  const last: string[] = [];
+  const last: Array<string> = [];
   const kind = model.visual?.kind ?? "session";
   const sessions = group(`${visualBlocks[kind].label} · Visual Line`, selecting);
   sessions(own(...Object.keys(visualBlocks[kind].motion)), "Extend or shrink the selection");
   // The shipped defaults for g and G differ between a terminal and a list.
   // Read the same composed maps that are used for routing in both places.
-  const navigation = (map: Bindings, prefix: string[] = []) => {
+  const navigation = (map: Bindings, prefix: Array<string> = []) => {
     for (const [k, item] of Object.entries(map)) {
       const path = [...prefix, keyLabel(k)];
-      if (isGroup(item)) navigation(item.map, path);
-      else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
+      if (isGroup(item)) {
+        navigation(item.map, path);
+      } else if (item.source === DEFAULTS && (item.run === "whistle.first" || item.run === "whistle.last")) {
         const horizontal =
           !prefix.length &&
           (list.bindings.normal["row-start"].includes(k) || list.bindings.normal["row-end"].includes(k));
-        if (!horizontal && item.run === "whistle.last") last.push(path.join(" "));
+        if (!horizontal && item.run === "whistle.last") {
+          last.push(path.join(" "));
+        }
         edges(path.join(" "), item.label + (horizontal ? " in a horizontal row" : " in a list"));
-        if (!horizontal || kind === "tab" || kind === "pane")
+        if (!horizontal || kind === "tab" || kind === "pane") {
           sessions(path.join(" "), `Extend to the ${item.run === "whistle.first" ? "first" : "last"} ${kind}`);
+        }
       }
     }
   };
   navigation(list.map);
   const activateLast = last.length && pick ? `${last.join(" / ")} ${pick}` : "";
   sessions(action("skip"), `Skip or restore the current ${kind}`);
-  if (!model.visual || hasSelection(model.visual)) sessions(action("close"), `Review and close selected ${kind}s`);
+  if (!model.visual || hasSelection(model.visual)) {
+    sessions(action("close"), `Review and close selected ${kind}s`);
+  }
   sessions(action("visual"), "Leave Visual Line");
   sessions(cancel, "Cancel without closing anything");
 
@@ -315,9 +340,11 @@ export function guide(
   diff(horizontal, "Pan left / right");
   diff(vertical, view?.lines ? "Extend selection within this hunk" : "Move between lines and threads");
   const selected = inPR && view?.page === "diff" ? view.row : undefined;
-  if (selected === "back") diff(pick, "Return to Changes");
-  else if (selected === "thread") diff([pick, own("type")].filter(Boolean).join(" / "), "Open the selected thread");
-  else if (selected !== "heading") {
+  if (selected === "back") {
+    diff(pick, "Return to Changes");
+  } else if (selected === "thread") {
+    diff([pick, own("type")].filter(Boolean).join(" / "), "Open the selected thread");
+  } else if (selected !== "heading") {
     diff(action("visual"), view?.lines ? "Cancel Visual Line" : "Start Visual Line");
     diff(
       [pick, own("type"), pr("comment")].filter(Boolean).join(" / "),
@@ -330,8 +357,9 @@ export function guide(
   const files = group("Pull requests · File browser", inPR && view?.page === "browse");
   files(vertical, "Choose a changed file");
   files(own("type"), "Filter by current or previous path");
-  if (!inPR || view?.page !== "browse" || view.action === "batches")
+  if (!inPR || view?.page !== "browse" || view.action === "batches") {
     files(horizontal, "Previous / next batch on PRs with over 100 files");
+  }
   files(pick, "Open selected file");
   files(cancel, "Keep reading the current file");
   files(pr("browse-files"), "Close the file browser");
@@ -361,12 +389,15 @@ export function guide(
     batch(vertical, "Inspect selected PRs and actions");
     batch(pick, view?.action === "result" ? "Refresh pull requests" : "Activate the selected action");
     batch(parent, view?.action === "result" ? "Refresh pull requests" : "Go back without submitting");
-  } else batch(action("guide"), "Close this guide to see progress");
+  } else {
+    batch(action("guide"), "Close this guide to see progress");
+  }
 
   const overview = group("Pull requests · Overview", screen === "detail");
   overview(pr("browse-files"), "Jump to Changes");
-  if (screen !== "detail" || view?.action === "merge")
+  if (screen !== "detail" || view?.action === "merge") {
     overview(pr("merge-options"), "Review merge options when available");
+  }
   overview(vertical, "Move between actions, checks and reviews");
   overview(horizontal, "Select Overview or Changes");
   overview(pick, "Activate the selected tab or action");
@@ -387,8 +418,10 @@ export function guide(
   const stack = group("Pull requests · Stack", screen === "stack");
   stack(vertical, "Move between layers");
   stack(pick, "Open a layer or review the selected action");
-  if (screen !== "stack" || view?.action === "merge") stack(pr("merge-options"), "Review merging the entire stack");
-  if (screen !== "stack" || view?.action === "extend" || view?.action === "create")
+  if (screen !== "stack" || view?.action === "merge") {
+    stack(pr("merge-options"), "Review merging the entire stack");
+  }
+  if (screen !== "stack" || view?.action === "extend" || view?.action === "create") {
     stack(
       activateLast,
       screen !== "stack"
@@ -397,6 +430,7 @@ export function guide(
           ? "Review additions to this stack"
           : "Review creating a GitHub stack",
     );
+  }
   stack(parent, "Return without changing the stack");
 
   const merge = group("Pull requests · Merge options", screen === "merge");
@@ -416,7 +450,9 @@ export function guide(
   compose(own("type"), "Enter a link or edit a comment");
   compose(vertical, "Move through comments and actions");
   compose(pick, "Choose an action");
-  if (screen !== "link") compose(pr("review"), "Review local comments");
+  if (screen !== "link") {
+    compose(pr("review"), "Review local comments");
+  }
   compose(parent, "Return to the previous view");
 
   const drafts = group("Pull requests · Review and handoff", ["review", "agents"].includes(screen ?? ""));
@@ -432,17 +468,26 @@ export function guide(
         ? "Expanded Space"
         : "Empty Space";
   const headers = group(`Spaces · ${title}`, here("project"));
-  if (header?.batch)
+  if (header?.batch) {
     headers(
       header.batch,
       header.count === 1 ? "Review closing this session" : `Review closing all ${header.count} visible sessions`,
     );
-  if (!header || header.select) headers(action("visual"), "Select sessions within this expanded Space");
+  }
+  if (!header || header.select) {
+    headers(action("visual"), "Select sessions within this expanded Space");
+  }
   headers(action("fold"), header?.folded ? "Expand this Space" : header ? "Fold this Space" : "Toggle a Space");
-  if (!header || header.folded) headers(action("expand"), "Expand a Space");
-  if (!header || target?.firstSession) headers(pick, "Focus the first session");
+  if (!header || header.folded) {
+    headers(action("expand"), "Expand a Space");
+  }
+  if (!header || target?.firstSession) {
+    headers(pick, "Focus the first session");
+  }
   headers(action("create"), "New session");
-  if (!header || target?.id !== STANDALONE) headers(action("edit"), "Edit saved Space");
+  if (!header || target?.id !== STANDALONE) {
+    headers(action("edit"), "Edit saved Space");
+  }
 
   const spaces = group("Spaces · Session rows", here("session"));
   spaces(action("visual"), "Select sessions across visible Spaces");
@@ -506,12 +551,16 @@ export function guide(
   show("cancel", "Esc", "Close a dialog or go back");
   show("filter", "/", "Filter this guide");
   show("close-tab", "Ctrl+D", "Close the selected tab in the picker");
-  for (let n = 1; n <= 9; n++) show("agent-" + n, String(n), "New menu · launch installed agent " + n);
+  for (let n = 1; n <= 9; n++) {
+    show("agent-" + n, String(n), "New menu · launch installed agent " + n);
+  }
 
   const custom = group("Personal, layout and mod mappings");
-  const mapped = (map: Bindings, prefix: string[], add: ReturnType<typeof group>) => {
+  const mapped = (map: Bindings, prefix: Array<string>, add: ReturnType<typeof group>) => {
     for (const [key, binding] of Object.entries(map)) {
-      if (!prefix.length && declared[key]) continue;
+      if (!prefix.length && declared[key]) {
+        continue;
+      }
       const path = [...prefix, keyLabel(key)];
       if (isGroup(binding)) {
         const name = binding.name ?? path.join(" ");
@@ -519,27 +568,39 @@ export function guide(
         continue;
       }
       const shortcut = path.join(" ");
-      if (binding.source === DEFAULTS && ["whistle.first", "whistle.last"].includes(binding.run)) continue;
-      if (prefix.length) add(shortcut, binding.label);
-      else if (binding.source !== DEFAULTS) custom(shortcut, binding.label);
-      else if (binding.run === "terminal.scroll" && binding.args?.pages)
+      if (binding.source === DEFAULTS && ["whistle.first", "whistle.last"].includes(binding.run)) {
+        continue;
+      }
+      if (prefix.length) {
+        add(shortcut, binding.label);
+      } else if (binding.source !== DEFAULTS) {
+        custom(shortcut, binding.label);
+      } else if (binding.run === "terminal.scroll" && binding.args?.pages) {
         movement(
           shortcut,
           Number(binding.args.pages) < 0 ? "Page up in a terminal or utility" : "Page down in a terminal or utility",
         );
-      else if (binding.run.startsWith("whistle.resize")) resize(shortcut, "Enter Resize on a pane or sidebar");
-      else if (binding.run === "terminal.search") pane(shortcut, binding.label);
-      else if (binding.run === "terminal.scroll") continue;
-      else focus(shortcut, binding.label);
+      } else if (binding.run.startsWith("whistle.resize")) {
+        resize(shortcut, "Enter Resize on a pane or sidebar");
+      } else if (binding.run === "terminal.search") {
+        pane(shortcut, binding.label);
+      } else if (binding.run === "terminal.scroll") {
+        continue;
+      } else {
+        focus(shortcut, binding.label);
+      }
     }
   };
   for (const key of [...terminal.bindings.normal.first, ...terminal.bindings.normal.last]) {
     const binding = terminal.map[key];
-    if (binding && !isGroup(binding) && binding.run === "terminal.scroll" && binding.source === DEFAULTS)
+    if (binding && !isGroup(binding) && binding.run === "terminal.scroll" && binding.source === DEFAULTS) {
       pane(keyLabel(key), binding.label);
+    }
   }
   mapped(config.map, [], focus);
   const local = group(field?.label ?? "Current view", true);
-  for (const [key, written] of Object.entries(declared)) local(keyLabel(key), field?.keys?.[written] ?? written);
+  for (const [key, written] of Object.entries(declared)) {
+    local(keyLabel(key), field?.keys?.[written] ?? written);
+  }
   return groups.filter((g) => g.rows.length).sort((a, b) => Number(b.here) - Number(a.here));
 }

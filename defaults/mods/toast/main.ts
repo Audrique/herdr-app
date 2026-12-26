@@ -34,7 +34,9 @@ export default class Toast extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => {
-        if (p.action?.name) run(p.action.name, p.action.args ?? {});
+        if (p.action?.name) {
+          run(p.action.name, p.action.args ?? {});
+        }
         closeOverlay(p.overlay);
       })
       .child(

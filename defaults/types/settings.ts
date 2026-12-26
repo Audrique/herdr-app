@@ -54,15 +54,15 @@ interface HerdDetails {
   equivocated?: boolean;
   sync_state: string;
   relay_state: string;
-  members: Member[];
-  relays?: string[];
+  members: Array<Member>;
+  relays?: Array<string>;
   mode?: string;
   own_name?: string;
 }
 
 export interface SettingsState {
   person: PersonalSettings;
-  stack: Pick<Member, "key" | "name">[];
+  stack: Array<Pick<Member, "key" | "name">>;
   section: Section | null;
   picking: "wsl" | null;
   active?: boolean;
@@ -71,7 +71,7 @@ export interface SettingsState {
   readError?: string | null;
   broken?: boolean;
   pendingSave?: Promise<SaveError | null> | null;
-  machineList: Machine[] | null;
+  machineList: Array<Machine> | null;
   machineBusy: Record<string, string>;
   machineResults: Record<string, { message: string; ok: boolean }>;
   machineError?: string | null;
@@ -80,7 +80,7 @@ export interface SettingsState {
   machinePoll?: Task | null;
   machineEdit?: { machine: string; name: string; action: string } | null;
   wslAt: number;
-  wslDistros: string[];
+  wslDistros: Array<string>;
   wslListError?: string | null;
   renameInput: InputState;
   copyReset?: Task | null;

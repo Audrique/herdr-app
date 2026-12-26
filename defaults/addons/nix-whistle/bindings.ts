@@ -69,41 +69,53 @@ export const defaults = {
   },
 };
 
-export type ClientKeys = { [S in keyof typeof defaults]: Record<keyof (typeof defaults)[S], string[]> };
+export type ClientKeys = { [S in keyof typeof defaults]: Record<keyof (typeof defaults)[S], Array<string>> };
 export interface ClientFile {
   text: string;
   keys: ClientKeys;
 }
 
-export function actionFor<T extends Record<string, string[]>>(keys: T, key: string) {
-  return (Object.keys(keys) as (keyof T)[]).find((action) => keys[action].includes(key));
+export function actionFor<T extends Record<string, Array<string>>>(keys: T, key: string) {
+  return (Object.keys(keys) as Array<keyof T>).find((action) => keys[action].includes(key));
 }
 
 function parse(text: string, platform: string | null): ClientFile {
   const json: unknown = JSON.parse(text);
-  if (!isObject(json)) throw new Error("expected an object");
+  if (!isObject(json)) {
+    throw new Error("expected an object");
+  }
   for (const section of Object.keys(json)) {
     // Desktop validates these sections and keeps its last installed keys.
-    if (["desktop", "terminal", "dialog", "widgets", "browser"].includes(section)) continue;
-    if (!Object.hasOwn(defaults, section)) throw new Error(`unknown section ${section}`);
+    if (["desktop", "terminal", "dialog", "widgets", "browser"].includes(section)) {
+      continue;
+    }
+    if (!Object.hasOwn(defaults, section)) {
+      throw new Error(`unknown section ${section}`);
+    }
   }
   const keys = { ...defaults };
   // Top-level strokes share a scope. Menu second strokes and Resize
   // are independent. In PRs the Resize key is available for review.
   const main = new Map<string, string>();
-  for (const section of Object.keys(defaults) as (keyof ClientKeys)[]) {
+  for (const section of Object.keys(defaults) as Array<keyof ClientKeys>) {
     const used = ["movement", "normal", "review", "actions"].includes(section) ? main : new Map<string, string>();
     const overrides = Object.hasOwn(json, section) ? json[section] : {};
-    if (!isObject(overrides)) throw new Error(`${section} must be an object`);
+    if (!isObject(overrides)) {
+      throw new Error(`${section} must be an object`);
+    }
     const group = defaults[section];
     for (const action of Object.keys(overrides)) {
-      if (!Object.hasOwn(group, action)) throw new Error(`unknown action ${section}.${action}`);
+      if (!Object.hasOwn(group, action)) {
+        throw new Error(`unknown action ${section}.${action}`);
+      }
     }
-    const resolved: Record<string, string[]> = {};
+    const resolved: Record<string, Array<string>> = {};
     for (const [action, initial] of Object.entries(group)) {
       const path = `${section}.${action}`;
       const value = Object.hasOwn(overrides, action) ? overrides[action] : initial;
-      if (!Array.isArray(value)) throw new Error(`${path} expects a list of keys`);
+      if (!Array.isArray(value)) {
+        throw new Error(`${path} expects a list of keys`);
+      }
       resolved[action] = value.map((written) => {
         const key = canonicalKey(written, platform);
         const name = key && keyParts(key).at(-1);
@@ -114,23 +126,29 @@ function parse(text: string, platform: string | null): ClientFile {
             !/^(?:space|tab|escape|enter|backspace|delete|insert|home|end|pageup|pagedown|up|down|left|right|f[1-9]|f1\d|f2[0-4])$/.test(
               name,
             ))
-        )
+        ) {
           throw new Error(`${path} contains an invalid key`);
+        }
         const other = used.get(key);
-        if (other && !(section === "review" && other === "normal.resize"))
+        if (other && !(section === "review" && other === "normal.resize")) {
           throw new Error(`${key} is assigned to both ${other} and ${path}`);
+        }
         used.set(key, path);
         return key;
       });
     }
     Object.assign(keys, { [section]: resolved });
   }
-  if (!keys.movement.type.length) throw new Error("movement.type needs a key to resume typing");
+  if (!keys.movement.type.length) {
+    throw new Error("movement.type needs a key to resume typing");
+  }
   for (const section of ["spaces", "tabs", "panes", "agents", "utilities", "resize"] as const) {
     const reserved = section === "resize" ? [...keys.movement.type, ...keys.actions.guide] : keys.movement.cancel;
     for (const [action, aliases] of Object.entries(keys[section])) {
       const conflict = aliases.find((key) => reserved.includes(key));
-      if (conflict) throw new Error(`${conflict} would hide ${section}.${action}`);
+      if (conflict) {
+        throw new Error(`${conflict} would hide ${section}.${action}`);
+      }
     }
   }
   return { text, keys };
@@ -140,8 +158,12 @@ function parse(text: string, platform: string | null): ClientFile {
 // Keep only first strokes here. Never copy a personal command into a diagnostic.
 export function nativeStrokes(keys: NonNullable<World["keys"]>, platform: string | null) {
   return keys.flatMap(({ section, keys, action }) => {
-    if (!["global", "layout:main", "mod:nix-whistle", "terminal"].includes(section)) return [];
-    if (["terminal", "nix-whistle.mode:type", "nix-whistle.switch-mode"].includes(action)) return [];
+    if (!["global", "layout:main", "mod:nix-whistle", "terminal"].includes(section)) {
+      return [];
+    }
+    if (["terminal", "nix-whistle.mode:type", "nix-whistle.switch-mode"].includes(action)) {
+      return [];
+    }
     const key = canonicalKey(keys.trim().split(/\s+/)[0], platform);
     return key ? [key] : [];
   });
@@ -150,10 +172,18 @@ export function nativeStrokes(keys: NonNullable<World["keys"]>, platform: string
 // The converse can happen too. Desktop installed a new entry shortcut
 // but a malformed Whistle section kept the old, now shadowed TYPE key.
 // Reuse the full parser so a temporary exit cannot steal another action.
-function recoverTyping(keys: ClientKeys, text: string, platform: string | null, taken: string[], previous?: string[]) {
+function recoverTyping(
+  keys: ClientKeys,
+  text: string,
+  platform: string | null,
+  taken: Array<string>,
+  previous?: Array<string>,
+) {
   const available = (key: string) => !taken.includes(key);
   const remaining = keys.movement.type.filter(available);
-  if (remaining.length) return { ...keys, movement: { ...keys.movement, type: remaining } };
+  if (remaining.length) {
+    return { ...keys, movement: { ...keys.movement, type: remaining } };
+  }
   let requested: unknown;
   try {
     requested = JSON.parse(text)?.movement?.type;
@@ -162,12 +192,16 @@ function recoverTyping(keys: ClientKeys, text: string, platform: string | null, 
   }
   // A second incomplete save should not change an already working exit.
   for (const type of [previous, requested, defaults.movement.type]) {
-    if (!Array.isArray(type)) continue;
+    if (!Array.isArray(type)) {
+      continue;
+    }
     try {
       const proposed = { ...keys, movement: { ...keys.movement, type } };
       const recovered = parse(JSON.stringify(proposed), platform).keys;
       const free = recovered.movement.type.filter(available);
-      if (free.length) return { ...recovered, movement: { ...recovered.movement, type: free } };
+      if (free.length) {
+        return { ...recovered, movement: { ...recovered.movement, type: free } };
+      }
     } catch {
       // The requested aliases are invalid or clash with retained keys.
     }
@@ -179,21 +213,30 @@ export function readBindings(
   text: string | null | undefined,
   platform: string | null,
   { nativeStrokes: taken = [], bindingsProblem: problem }: World["configFiles"] = {},
-  previous?: string[],
+  previous?: Array<string>,
 ) {
-  if (text === null) return { good: null };
+  if (text === null) {
+    return { good: null };
+  }
   try {
-    if (problem) throw new Error(problem);
-    if (text === undefined) return { good };
+    if (problem) {
+      throw new Error(problem);
+    }
+    if (text === undefined) {
+      return { good };
+    }
     const next = good?.text === text ? good : parse(text, platform);
-    if (next.keys.movement.type.some((key) => taken.includes(key)))
+    if (next.keys.movement.type.some((key) => taken.includes(key))) {
       throw new Error("An active Desktop shortcut would block movement.type");
+    }
     return { good: next };
   } catch (error) {
     const reason = error instanceof SyntaxError ? "invalid JSON" : (error as Error).message;
     let broken = `${reason}. Using ${good ? "the last good version" : "the defaults"}.`;
     const keys = good?.keys ?? defaults;
-    if (!keys.movement.type.some((key) => taken.includes(key))) return { good, broken };
+    if (!keys.movement.type.some((key) => taken.includes(key))) {
+      return { good, broken };
+    }
     const recovery = recoverTyping(keys, text ?? "{}", platform, taken, previous);
     if (recovery) {
       broken += ` Use ${recovery.movement.type.map(keyLabel).join(" / ")} for TYPE until you repair the file.`;

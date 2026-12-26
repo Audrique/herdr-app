@@ -141,8 +141,10 @@ export function capabilities(target: Target | null, prView?: World["prView"]) {
 export function listStep(target: Target, direction: string) {
   const axis = capabilities(target).move;
   const [before, after] = axis === "horizontal" ? ["left", "right"] : ["up", "down"];
-  if (direction !== before && direction !== after) return;
-  const { items, index } = target as Target & { items: string[]; index: number };
+  if (direction !== before && direction !== after) {
+    return;
+  }
+  const { items, index } = target as Target & { items: Array<string>; index: number };
   const forward = direction === after;
   const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + (forward ? 1 : -1)];
   return { id, exit: forward && index >= 0 && !id };
