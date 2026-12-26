@@ -1628,26 +1628,27 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         );
         std::fs::write(staged.path().join("main.js"), source).unwrap();
         let context = cx.add_empty_window();
-        let view = context.update(|window, cx| {
-            let root = runtime.try_load(staged.path(), window, cx).unwrap();
-            root.read(cx).content().clone()
-        });
-        struct AnimationRoot(gpui::AnyView);
+        let application =
+            context.update(|window, cx| runtime.try_load(staged.path(), window, cx).unwrap());
+        struct AnimationRoot(gpui::Entity<herdr_shell::ShellRoot>);
         impl gpui::Render for AnimationRoot {
             fn render(
                 &mut self,
                 _: &mut gpui::Window,
-                _: &mut gpui::Context<Self>,
+                cx: &mut gpui::Context<Self>,
             ) -> impl gpui::IntoElement {
                 self.0
+                    .read(cx)
+                    .content()
                     .clone()
                     .cached(gpui::StyleRefinement::default().size_full())
             }
         }
         // Load while inactive, then tick frames explicitly so the executor can park.
         context.deactivate_window();
-        let root = context
-            .update(|window, cx| window.replace_root(cx, |_, _| AnimationRoot(view.clone())));
+        let root = context.update(|window, cx| {
+            window.replace_root(cx, |_, _| AnimationRoot(application.clone()))
+        });
         context.run_until_parked();
         // A cached subtree must keep its pending load across an unrelated parent draw.
         context.update(|_, cx| root.update(cx, |_, cx| cx.notify()));
@@ -1692,7 +1693,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         });
         context.run_until_parked();
         context.update(|window, cx| {
-            window.replace_root(cx, |_, _| AnimationRoot(view.clone()));
+            window.replace_root(cx, |_, _| AnimationRoot(application.clone()));
         });
         draw(context);
         assert!(context.update(|window, _| window.is_window_active()));
