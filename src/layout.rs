@@ -811,11 +811,31 @@ impl Node {
 
     /// Every node, depth first (self included).
     pub fn walk(&self) -> Vec<&Node> {
-        let mut out = vec![self];
-        for c in self.children() {
-            out.extend(c.walk());
+        let mut nodes = Vec::new();
+        self.visit(false, &mut |node| nodes.push(node));
+        nodes
+    }
+
+    fn visit<'a>(&'a self, visible_only: bool, f: &mut impl FnMut(&'a Node)) {
+        if visible_only && self.hidden {
+            return;
         }
-        out
+        f(self);
+        if visible_only && matches!(self.kind, Kind::Stack { .. }) {
+            if let Some(active) = self.active_child() {
+                active.visit(true, f);
+            }
+        } else {
+            for child in self.children() {
+                child.visit(visible_only, f);
+            }
+        }
+    }
+
+    pub fn visible_nodes(&self) -> Vec<&Node> {
+        let mut nodes = Vec::new();
+        self.visit(true, &mut |node| nodes.push(node));
+        nodes
     }
 
     pub fn find(&self, id: &str) -> Option<&Node> {
@@ -875,21 +895,13 @@ impl Node {
 
     /// Visible blocks (hidden nodes and inactive stack children skipped).
     pub fn visible_blocks(&self) -> Vec<&Node> {
-        if self.hidden {
-            return vec![];
-        }
-        match &self.kind {
-            Kind::Block { .. } => vec![self],
-            Kind::Stack {
-                children, active, ..
-            } => match active_child(children, active.as_deref()) {
-                Some(c) => c.visible_blocks(),
-                None => vec![],
-            },
-            Kind::Row { children } | Kind::Column { children } => {
-                children.iter().flat_map(|c| c.visible_blocks()).collect()
+        let mut blocks = Vec::new();
+        self.visit(true, &mut |node| {
+            if matches!(node.kind, Kind::Block { .. }) {
+                blocks.push(node);
             }
-        }
+        });
+        blocks
     }
 
     /// Follow the top-right corner through visible splits, even before first paint.
@@ -1557,6 +1569,14 @@ mod tests {
         );
         n.find_mut("b").unwrap().hidden = true;
         assert_eq!(n.active_child().map(|c| c.id.as_str()), Some("a"));
+        let ids = |nodes: Vec<&Node>| nodes.into_iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(n.walk()), ["s", "a", "b"]);
+        assert_eq!(ids(n.visible_nodes()), ["s", "a"]);
+        assert_eq!(ids(n.visible_blocks()), ["a"]);
+        n.hidden = true;
+        assert!(n.visible_nodes().is_empty());
+        assert!(n.visible_blocks().is_empty());
+        assert_eq!(ids(n.walk()), ["s", "a", "b"]);
     }
 
     #[test]

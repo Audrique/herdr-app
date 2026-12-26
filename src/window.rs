@@ -19,6 +19,7 @@ mod floats;
 mod movable;
 mod pane_drag;
 mod pane_size;
+mod slots;
 mod titlebar;
 
 use crate::layout::{
@@ -1448,162 +1449,6 @@ impl AppWindow {
 
     // ---- making the screen match the model ---------------------------------
 
-    /// Visible slots: terminal blocks (id → address) and mod slots (key → instance).
-    fn visible(&self) -> (Vec<(String, String)>, Vec<(String, Instance)>) {
-        let mut terms = Vec::new();
-        let mut mods = Vec::new();
-        let visit = |n: &Node,
-                     terms: &mut Vec<(String, String)>,
-                     mods: &mut Vec<(String, Instance)>| match n.content() {
-            Some(Content::Terminal { terminal }) => terms.push((n.id.clone(), terminal.clone())),
-            Some(Content::Mod { name, props }) => mods.push((
-                n.id.clone(),
-                Instance {
-                    name: name.clone(),
-                    props: props.clone(),
-                },
-            )),
-            _ => {}
-        };
-        let stacks = |root: &Node, mods: &mut Vec<(String, Instance)>| {
-            for n in visible_nodes(root) {
-                if let Kind::Stack {
-                    header: Some(h), ..
-                } = &n.kind
-                    && let HeaderContent::Mod { name, props } = &h.content
-                {
-                    mods.push((
-                        format!("{}#header", n.id),
-                        Instance {
-                            name: name.clone(),
-                            props: props.clone(),
-                        },
-                    ));
-                }
-            }
-        };
-        for n in self.shown_chrome().visible_blocks() {
-            visit(n, &mut terms, &mut mods);
-            // An agent block with an agent outside every tab gets its own view.
-            if matches!(n.content(), Some(Content::Agent { .. }))
-                && let Some(addr) = self.shown_agent()
-                && self.model.pane_of(&addr).is_none()
-            {
-                terms.push((n.id.clone(), addr));
-            }
-        }
-        stacks(self.shown_chrome(), &mut mods);
-        for n in visible_nodes(self.shown_chrome()) {
-            for f in n.floating.iter().filter(|f| !f.hidden) {
-                match &f.content {
-                    Content::Mod { name, props } => mods.push(float_mod(&f.id, name, props)),
-                    Content::Terminal { terminal } => {
-                        terms.push((floats::slot(&f.id), terminal.clone()))
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if self.shows_tab()
-            && let Some(c) = self.model.active_tab()
-        {
-            let header = self
-                .pane_frame()
-                .and_then(|f| f.style.header.as_ref())
-                .and_then(|h| match &h.content {
-                    HeaderContent::Mod { name, props } => Some((name.clone(), props.clone())),
-                    HeaderContent::Builtin(_) => None,
-                });
-            for n in c.shown().visible_blocks() {
-                if let Some((name, props)) = &header
-                    && n.is_pane()
-                {
-                    mods.push(pane_header_mod(n, name, props));
-                }
-                visit(n, &mut terms, &mut mods);
-                if let Some(a) = self.swapped.get(&n.id) {
-                    terms.push((format!("{}{SWAP}", n.id), a.clone()));
-                }
-            }
-        }
-        for o in &self.overlays {
-            if let Some(c) = self.copies.get(&o.slot) {
-                mods.push((o.slot.clone(), c.inst.clone()));
-            }
-            if let Some(l) = &o.layout {
-                for n in l.visible_blocks() {
-                    visit(n, &mut terms, &mut mods);
-                }
-            }
-        }
-        (terms, mods)
-    }
-
-    /// Mod slots whose copy may stay alive: every one in the layout (hidden
-    /// nodes, inactive stack children, hidden floats), every pane mod of every
-    /// tab (zoomed or not shown), and the overlays.
-    fn owned_mods(&self) -> HashMap<String, Instance> {
-        let mut out = HashMap::new();
-        let inst = |name: &String, props: &Value| Instance {
-            name: name.clone(),
-            props: props.clone(),
-        };
-        for n in self.chrome.walk() {
-            if let Some(Content::Mod { name, props }) = n.content() {
-                out.insert(n.id.clone(), inst(name, props));
-            }
-            if let Kind::Stack {
-                header: Some(h), ..
-            } = &n.kind
-                && let HeaderContent::Mod { name, props } = &h.content
-            {
-                out.insert(format!("{}#header", n.id), inst(name, props));
-            }
-            for f in &n.floating {
-                if let Content::Mod { name, props } = &f.content {
-                    let (slot, i) = float_mod(&f.id, name, props);
-                    out.insert(slot, i);
-                }
-            }
-        }
-        // The layout's pane header, shown or not (`pane_frame` says what's drawn now).
-        let header = self
-            .chrome
-            .walk()
-            .into_iter()
-            .find_map(|node| node.tab_frame()?.header.as_ref())
-            .and_then(|h| match &h.content {
-                HeaderContent::Mod { name, props } => Some((name.clone(), props.clone())),
-                HeaderContent::Builtin(_) => None,
-            });
-        for c in self.model.tabs() {
-            for n in c.root.walk() {
-                if let Some(Content::Mod { name, props }) = n.content() {
-                    out.insert(n.id.clone(), inst(name, props));
-                }
-                if let Some((name, props)) = &header
-                    && n.is_pane()
-                {
-                    let (slot, i) = pane_header_mod(n, name, props);
-                    out.insert(slot, i);
-                }
-            }
-        }
-        for o in &self.overlays {
-            if let Some(c) = self.copies.get(&o.slot) {
-                out.insert(o.slot.clone(), c.inst.clone());
-            }
-            if let Some(l) = &o.layout {
-                for n in l.visible_blocks() {
-                    if let Some(Content::Mod { name, props }) = n.content() {
-                        out.insert(n.id.clone(), inst(name, props));
-                    }
-                }
-            }
-        }
-        out
-    }
-
     /// Another layout: its mods start fresh. Pane mods (they belong to their
     /// tab) and overlays stay.
     fn drop_layout_copies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1702,25 +1547,6 @@ impl AppWindow {
             .pane_of(addr)
             .and_then(|p| self.terms.get(&p))
             .or_else(|| self.terms.get(block).filter(|t| t.address == addr))
-    }
-
-    /// What's on screen now, for done-vs-seen.
-    fn visible_addresses(&self) -> Vec<String> {
-        let (terms, _) = self.visible();
-        // A swapped-in terminal is drawn instead of its pane's own.
-        let covered: HashSet<&str> = terms
-            .iter()
-            .filter_map(|(slot, _)| slot.strip_suffix(SWAP))
-            .collect();
-        let mut out: Vec<String> = terms
-            .iter()
-            .filter(|(slot, _)| !covered.contains(slot.as_str()))
-            .map(|(_, a)| a.clone())
-            .collect();
-        if self.shows_agent() {
-            out.extend(self.shown_agent());
-        }
-        out
     }
 
     /// Makes `addr` the shown agent; a pane showing it also becomes the focused pane.
@@ -1846,23 +1672,10 @@ impl AppWindow {
         let (model, live) = (&self.model, &self.live);
         self.swapped
             .retain(|p, a| model.address_of(p).is_some() && live.contains_key(a));
-        let (mut terms, mods_visible) = self.visible();
-        let covered: HashSet<&str> = terms
-            .iter()
-            .filter_map(|(slot, _)| slot.strip_suffix(SWAP))
-            .collect();
-        let mut displayed: HashSet<String> = terms
-            .iter()
-            .filter(|(slot, _)| !covered.contains(slot.as_str()))
-            .map(|(slot, _)| slot.clone())
-            .collect();
-        // Agent blocks reuse their agent's pane view even when its tab isn't shown.
-        if self.shows_agent()
-            && let Some(addr) = self.shown_agent()
-            && let Some(pane) = self.model.pane_of(&addr)
-        {
-            displayed.insert(pane);
-        }
+        let slots::Terminals {
+            mut terms,
+            displayed,
+        } = self.visible_terminals();
         for (id, t) in &self.terms {
             if !displayed.contains(id) {
                 t.view.update(cx, |v, _| v.blur());
@@ -1870,16 +1683,16 @@ impl AppWindow {
         }
         // Every tab's terminals stay attached (only visible ones are drawn): tab
         // switches are instant and kitty images survive, which a repaint can't bring back.
+        let mut want_terms = displayed.clone();
         for c in self.model.tabs() {
             for n in c.root.terminals() {
                 if let Some(a) = n.terminal()
-                    && !terms.iter().any(|(id, _)| *id == n.id)
+                    && want_terms.insert(n.id.clone())
                 {
                     terms.push((n.id.clone(), a.to_owned()));
                 }
             }
         }
-        let want_terms: HashSet<String> = terms.iter().map(|(id, _)| id.clone()).collect();
         for (id, address) in terms {
             if self.terms.get(&id).is_some_and(|t| t.address == address) {
                 continue;
@@ -1981,10 +1794,7 @@ impl AppWindow {
             }
         }
 
-        // A mod copy lives while its slot is in the layout, hidden or not (an
-        // inactive stack child, a hidden column, a pane in another tab), so it
-        // keeps its place; only shown slots start a copy. Gone or changed: dropped.
-        let owned = self.owned_mods();
+        let owned = self.mod_slots(slots::Copies::Retained);
         let gone: Vec<_> = self
             .copies
             .iter()
@@ -1994,8 +1804,7 @@ impl AppWindow {
         for slot in gone {
             self.remove_copy(&slot, window, cx);
         }
-        let want: HashMap<String, Instance> = mods_visible.into_iter().collect();
-        for (slot, inst) in want {
+        for (slot, inst) in self.mod_slots(slots::Copies::Shown) {
             if !self.copies.contains_key(&slot) {
                 let copy = self.load(inst, window, cx);
                 if slot.starts_with("float:")
@@ -5989,14 +5798,14 @@ impl AppWindow {
 
     /// Which copies are on screen, for `<mod>.<command>` (`mods::send_command`).
     fn publish_shown_copies(&self) {
-        let (_, shown) = self.visible();
+        let shown = self.mod_slots(slots::Copies::Shown);
         let owner = if self.layout_name == "main" && cfg!(target_os = "linux") {
             shown
-                .iter()
-                .find(|(slot, inst)| slot == "whistle-anchor" && inst.name == "nix-whistle")
-                .and_then(|(slot, inst)| {
+                .get("whistle-anchor")
+                .filter(|inst| inst.name == "nix-whistle")
+                .and_then(|inst| {
                     self.copies
-                        .get(slot)
+                        .get("whistle-anchor")
                         .filter(|c| c.inst == *inst && c.root.is_some())
                 })
                 .map(|c| c.id)
@@ -8275,63 +8084,6 @@ fn terminal_menu_spec(name: &str, defaults: &Value, tab: &str, target: Value) ->
 
 fn num_in(v: &Value, k: &str) -> f32 {
     v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32
-}
-
-/// A floating mod's slot and copy (it's told its float id). `visible` and
-/// `owned_mods` must build the same, or a kept copy is dropped.
-fn float_mod(id: &str, name: &str, props: &Value) -> (String, Instance) {
-    let mut props = if props.is_object() {
-        props.clone()
-    } else {
-        json!({})
-    };
-    props["float"] = json!(id);
-    (
-        floats::slot(id),
-        Instance {
-            name: name.to_owned(),
-            props,
-        },
-    )
-}
-
-/// A pane header's slot and copy, told which pane it sits on (a mod pane has no terminal).
-fn pane_header_mod(n: &Node, name: &str, props: &Value) -> (String, Instance) {
-    let mut props = if props.is_object() {
-        props.clone()
-    } else {
-        json!({})
-    };
-    props["pane"] = json!(n.id);
-    props["terminal"] = json!(n.terminal());
-    (
-        format!("{}#frame", n.id),
-        Instance {
-            name: name.to_owned(),
-            props,
-        },
-    )
-}
-
-/// Every node shown on screen (hidden ones and inactive stack children skipped).
-fn visible_nodes(n: &Node) -> Vec<&Node> {
-    if n.hidden {
-        return vec![];
-    }
-    let mut out = vec![n];
-    match &n.kind {
-        Kind::Stack { .. } => {
-            if let Some(c) = n.active_child() {
-                out.extend(visible_nodes(c));
-            }
-        }
-        _ => {
-            for c in n.children() {
-                out.extend(visible_nodes(c));
-            }
-        }
-    }
-    out
 }
 
 fn fill_ids(n: &mut Node, m: &mut Model) {
@@ -13313,6 +13065,31 @@ export default class Probe extends View {
                 "{slot}: {focused}"
             );
         }
+        view.update_in(cx, |this, window, cx| {
+            let shown = |app: &super::AppWindow| {
+                app.visible_addresses()
+                    .into_iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            this.live.insert("t4".into(), json!({"address":"t4"}));
+            this.swapped.insert("pa".into(), "t4".into());
+            this.sync(window, cx);
+            assert!(
+                this.terms.contains_key("pa"),
+                "swapping retains the original view"
+            );
+            assert_eq!(shown(this), ["t2", "t3", "t4"].map(String::from).into());
+
+            // The agent block can still display the covered pane's original terminal.
+            this.agent = Some("t1".into());
+            this.sync(window, cx);
+            assert!(this.agent_view("agent", "t1").is_some());
+            assert!(
+                !this.terms.contains_key("agent"),
+                "the block reuses the original pane"
+            );
+            assert_eq!(shown(this), ["t1", "t2", "t4"].map(String::from).into());
+        });
     }
 
     #[test]
