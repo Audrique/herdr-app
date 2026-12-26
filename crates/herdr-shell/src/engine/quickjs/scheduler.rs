@@ -1,52 +1,10 @@
-//! Promises, timers and task ownership on GPUI's foreground executor
-//! (design doc §12).
+//! GPUI borrows are valid for one host call. A resumed task enters a fresh
+//! scope on the foreground thread and drains promise reactions before leaving.
+//! Render continuations run after the snapshot is complete.
 //!
-//! Script code is asynchronous in the ordinary JavaScript way: `async` functions
-//! and native promises. What this module supplies is the half a bare QuickJS
-//! runtime does not have — a clock, an owner for pending work, and somebody to
-//! pump the job queue.
-//!
-//! # Which `cx` may be held across an `await`
-//!
-//! GPUI hands the host `&mut Window` and `&mut App` as borrows that live exactly
-//! as long as one call, and offers `AsyncApp` for the code that has to outlive
-//! one. The two script flavours mirror that. A call-scoped `cx` is a generation
-//! token for one call ([`crate::scope`]); an `await` returns to the host, the
-//! frame goes away, and the token is stale when the continuation runs — a clear
-//! [`crate::scope::StaleContext`] error rather than undefined behaviour.
-//!
-//! ```js
-//! cx.spawn(async (cx) => {
-//!   const data = await load();
-//!   cx.notify();              // the async cx: it names no frame to go stale
-//! });
-//! ```
-//!
-//! Every resumption this module drives opens a *fresh* [`ScopePhase::Task`]
-//! scope, which is what the async flavour resolves against.
-//!
-//! # The job queue
-//!
-//! QuickJS keeps promise reactions in a job queue that only runs when the host
-//! asks it to. Nothing — no `.then`, no continuation after an `await` — happens
-//! until somebody calls [`drain_jobs`]. **The engine must call it after every
-//! script entry point** (click, change, timer, load); see that function's
-//! documentation for the exact placement, which is inside the entry point's
-//! scope and outside `Context::with`.
-//!
-//! Building a render snapshot is the one entry point that does *not* drain
-//! inline. A continuation is arbitrary application code with no bound on how
-//! long it runs, and a render is the last place that belongs; see
-//! [`drain_after_render`].
-//!
-//! # Ownership and cancellation
-//!
-//! Every task retains the application policy active at creation. Tasks may also
-//! belong to a view through `opts.owner` or [`scope::current_view`]; that weak
-//! owner prevents callbacks from writing into a view that has gone away. The
-//! policy is the stable application identity used by load, reload, and unload,
-//! including for module-top-level work created before a view exists. Explicit
-//! `cancel()` stops work on demand. A cancelled promise is simply never settled.
+//! Tasks keep the policy and application generation from registration, even
+//! before a view exists. A view owner is weak. Cancellation releases the JS
+//! handles without resolving or rejecting a promise in a retired application.
 
 use std::{
     cell::{Cell, RefCell},
@@ -340,79 +298,34 @@ pub fn drain_after_render(
         .detach();
 }
 
-/// Releases every pending task and the script functions they hold.
-///
-/// The engine should call this from `ShellRuntime::drop`, next to
-/// `callbacks.clear()` and for the same reason: a `Persistent` released after
-/// its runtime aborts the process.
-// Unused until `ShellRuntime::drop` calls it; see the module header's wiring
-// notes, which is the one change outside this file the scheduler needs.
-#[allow(dead_code)]
-pub fn shutdown(runtime: &ShellRuntime) {
-    let runtime = runtime as *const ShellRuntime;
-    TASKS.with_borrow_mut(|tasks| {
-        let owned: Vec<_> = tasks
-            .values()
-            .filter(|task| task.runtime.as_ptr() == runtime)
-            .cloned()
-            .collect();
-        for task in &owned {
-            task.cancelled.set(true);
-            task.cancel_work();
-            task.callback.replace(None);
-            task.rejection.replace(None);
-            task.policy.replace(None);
-        }
-        tasks.retain(|_, task| task.runtime.as_ptr() != runtime);
-    });
+/// Persistent handles must be released before their QuickJS runtime drops.
+pub(super) fn shutdown(runtime: &ShellRuntime) {
+    cancel_where(|task| std::ptr::eq(task.runtime.as_ptr(), runtime));
 }
 
-/// Cancels every pending task created under one application policy.
-///
-/// Plugin unload uses this before dropping its view so owner-less timers and
-/// host operations cannot retain or exercise the unloaded plugin's authority.
+/// Unloading a plugin also revokes owner-less timers and host calls.
 pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
-    TASKS.with_borrow_mut(|tasks| {
-        let owned: Vec<_> = tasks
-            .values()
-            .filter(|task| {
-                task.policy
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|candidate| Rc::ptr_eq(candidate, policy))
-            })
-            .cloned()
-            .collect();
-        tasks.retain(|_, task| !owned.iter().any(|owned| owned.id == task.id));
-        for task in &owned {
-            task.cancelled.set(true);
-            task.cancel_work();
-            task.callback.replace(None);
-            task.rejection.replace(None);
-            task.policy.replace(None);
-        }
+    cancel_where(|task| {
+        task.policy
+            .borrow()
+            .as_ref()
+            .is_some_and(|candidate| Rc::ptr_eq(candidate, policy))
     });
 }
 
 /// Cancels work owned by exactly one evaluated application incarnation.
 pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneration>) {
     generation.retire();
-    // A pending sleep or awaited task of this generation will never settle
-    // now. Naming them before the drop turns a silent starvation into a log
-    // line; the application re-registers its background work from init().
     let mut stranded = std::collections::BTreeMap::<&'static str, usize>::new();
-    TASKS.with_borrow(|tasks| {
-        for task in tasks.values() {
-            if task
-                .application
-                .as_ref()
-                .is_some_and(|candidate| Rc::ptr_eq(candidate, generation))
-                && !task.done.get()
-                && task.callback.borrow().is_some()
-            {
-                *stranded.entry(task.api).or_default() += 1;
-            }
+    cancel_where(|task| {
+        let owned = task
+            .application
+            .as_ref()
+            .is_some_and(|candidate| Rc::ptr_eq(candidate, generation));
+        if owned && task.callback.borrow().is_some() {
+            *stranded.entry(task.api).or_default() += 1;
         }
+        owned
     });
     if !stranded.is_empty() {
         let summary = stranded
@@ -424,11 +337,6 @@ pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneratio
             "a reload stranded script tasks that will never settle ({summary}); re-register background work from init()"
         );
     }
-    cancel_where(|task| {
-        task.application
-            .as_ref()
-            .is_some_and(|candidate| Rc::ptr_eq(candidate, generation))
-    });
 }
 
 /// Cancels tasks owned by exactly one retained script view.
@@ -474,21 +382,18 @@ pub(super) fn rollback_runtime_tasks(checkpoint: TaskCheckpoint) {
 }
 
 fn cancel_where(mut predicate: impl FnMut(&TaskState) -> bool) {
-    TASKS.with_borrow_mut(|tasks| {
-        let cancelled: Vec<_> = tasks
-            .values()
-            .filter(|task| predicate(task))
-            .cloned()
-            .collect();
-        tasks.retain(|_, task| !cancelled.iter().any(|cancelled| cancelled.id == task.id));
-        for task in &cancelled {
-            task.cancelled.set(true);
-            task.cancel_work();
-            task.callback.replace(None);
-            task.rejection.replace(None);
-            task.policy.replace(None);
-        }
+    let removed = TASKS.with_borrow_mut(|tasks| {
+        tasks
+            .extract_if(|_, task| predicate(task))
+            .map(|(_, task)| task)
+            .collect::<Vec<_>>()
     });
+    // User hooks can cancel related work. Release the entire group and the
+    // registry borrow before invoking any of them.
+    let hooks: Vec<_> = removed.iter().filter_map(|task| task.release()).collect();
+    for hook in hooks {
+        hook();
+    }
 }
 
 #[cfg(test)]
@@ -756,7 +661,7 @@ fn adopt<'js>(promise: &Promise<'js>, task: &Rc<TaskState>) -> JsResult<()> {
         This(promise.clone()),
         Func::from(move || finish(&settled)),
         Func::from(move |failure: ScriptFailure| {
-            if !failed.cancelled.get() {
+            if !is_done(failed.id) {
                 tracing::error!("unhandled rejection in gpui.spawn: {}", failure.0);
             }
             finish(&failed);
@@ -812,11 +717,7 @@ impl<T> ActorCompletion<T> {
 /// The executors and window handle a deferred call needs, taken from the scope
 /// that is running now. Held rather than re-derived, so work that outlives the
 /// call — a queue that drives itself — does not need a `Ctx` it cannot have.
-pub(super) fn host_for(ctx: &Ctx<'_>, api: &str) -> JsResult<Host> {
-    host(ctx, api)
-}
-
-fn host(ctx: &Ctx<'_>, api: &str) -> JsResult<Host> {
+pub(super) fn host(ctx: &Ctx<'_>, api: &str) -> JsResult<Host> {
     let Some(generation) = scope::current_generation() else {
         return Err(outside_host_call(ctx, api));
     };
@@ -892,6 +793,8 @@ thread_local! {
     static NEXT_TASK_ID: Cell<TaskId> = const { Cell::new(1) };
 }
 
+type CancelHook = Box<dyn FnOnce()>;
+
 struct TaskState {
     id: TaskId,
     /// The JavaScript spelling of whatever created this task, for diagnostics.
@@ -899,20 +802,11 @@ struct TaskState {
     /// `None` means the task was created with `owner: null` and outlives every
     /// view deliberately.
     owner: Option<WeakEntity<ScriptView>>,
-    /// The authority the task was created under.
-    ///
-    /// Captured here rather than derived from the owner when the task resumes,
-    /// because an owner-less task has nothing to derive it from and would fall
-    /// back to the default policy — which for a plugin means running its timer
-    /// with the *host application's* permissions. A plugin's module top level
-    /// and its `init` both create tasks before its view exists, so this is the
-    /// ordinary case rather than an edge one.
+    /// Never fall back to host permissions for a plugin task created before init.
     policy: RefCell<Option<Rc<Policy>>>,
     /// The evaluated application incarnation that created this work.
     application: Option<Rc<ApplicationGeneration>>,
     runtime: std::rc::Weak<ShellRuntime>,
-    cancelled: Cell<bool>,
-    done: Cell<bool>,
     /// The script function to resume with: a timer handler, or a promise's
     /// `resolve`. Held here rather than in the future so [`shutdown`] can
     /// release it while the QuickJS runtime is still alive.
@@ -920,7 +814,7 @@ struct TaskState {
     /// A promise's `reject`, for work that can fail. Held for the same reason
     /// and released at the same time.
     rejection: RefCell<Option<Persistent<Function<'static>>>>,
-    cancellation: RefCell<Option<Rc<dyn Fn()>>>,
+    cancellation: RefCell<Option<CancelHook>>,
 }
 
 /// Whether a task may run now, and the owner its scope belongs to.
@@ -948,8 +842,6 @@ impl TaskState {
             application: scope::current_application_generation(),
             runtime: scope::current_runtime()
                 .map_or_else(std::rc::Weak::new, |runtime| Rc::downgrade(&runtime)),
-            cancelled: Cell::new(false),
-            done: Cell::new(false),
             rejection: RefCell::new(None),
             cancellation: RefCell::new(None),
             callback: RefCell::new(callback),
@@ -966,9 +858,7 @@ impl TaskState {
     }
 
     fn readiness(&self) -> Readiness {
-        if self.cancelled.get()
-            || self.done.get()
-            || self.policy.borrow().is_none()
+        if self.policy.borrow().is_none()
             || self
                 .application
                 .as_ref()
@@ -1005,11 +895,6 @@ impl TaskState {
         self
     }
 
-    fn with_cancellation(self, cancel: impl Fn() + 'static) -> Self {
-        self.cancellation.replace(Some(Rc::new(cancel)));
-        self
-    }
-
     #[cfg(test)]
     fn with_application(mut self, generation: Rc<ApplicationGeneration>) -> Self {
         self.application = Some(generation);
@@ -1022,10 +907,11 @@ impl TaskState {
         self
     }
 
-    fn cancel_work(&self) {
-        if let Some(cancel) = self.cancellation.borrow_mut().take() {
-            cancel();
-        }
+    fn release(&self) -> Option<CancelHook> {
+        self.policy.take();
+        self.callback.take();
+        self.rejection.take();
+        self.cancellation.take()
     }
 
     fn take_rejection(&self) -> Option<Persistent<Function<'static>>> {
@@ -1068,140 +954,85 @@ pub(super) fn deferred<'js>(
     resolve: Function<'js>,
     reject: Function<'js>,
 ) -> JsResult<crate::storage::Settle> {
-    let host = host(ctx, api)?;
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject)),
-    )?;
-    Ok(Box::new(move |outcome| {
+    let pending = PendingPromise::register(ctx, api, resolve, reject)?;
+    Ok(Box::new(move |outcome| pending.settle(outcome)))
+}
+
+struct PendingPromise {
+    host: Host,
+    task: Rc<TaskState>,
+}
+
+impl PendingPromise {
+    fn new<'js>(ctx: &Ctx<'js>, api: &'static str) -> JsResult<(Promise<'js>, Self)> {
+        let (promise, resolve, reject) = ctx.promise()?;
+        Ok((promise, Self::register(ctx, api, resolve, reject)?))
+    }
+
+    fn register<'js>(
+        ctx: &Ctx<'js>,
+        api: &'static str,
+        resolve: Function<'js>,
+        reject: Function<'js>,
+    ) -> JsResult<Self> {
+        let host = host(ctx, api)?;
+        let task = register(
+            ctx,
+            TaskState::new(
+                api,
+                scope::current_view().map(|view| view.downgrade()),
+                Some(Persistent::save(ctx, resolve)),
+            )
+            .with_rejection(Persistent::save(ctx, reject)),
+        )?;
+        Ok(Self { host, task })
+    }
+
+    fn settle<T: for<'a> IntoJs<'a>>(self, outcome: Result<T, String>) {
+        let Self { task, host } = self;
         if let Readiness::Ready(owner) = task.readiness() {
             let resolve = task.take_callback();
             let reject = task.take_rejection();
-            let policy = task.policy();
             resume(
                 &host,
-                &policy,
+                &task.policy(),
                 task.application.clone(),
                 owner,
-                move |ctx, _| match outcome {
-                    Ok(()) => match resolve {
-                        Some(resolve) => resolve.restore(ctx)?.call::<_, ()>(()),
-                        None => Ok(()),
-                    },
-                    Err(message) => match reject {
-                        Some(reject) => {
-                            let error = Exception::from_message(ctx.clone(), &message)?;
-                            reject.restore(ctx)?.call::<_, ()>((error,))
-                        }
-                        None => Ok(()),
-                    },
-                },
+                move |ctx, _| settle_awaited(ctx, resolve, reject, outcome),
             );
         }
         finish(&task);
-    }))
-}
-
-/// Creates a promise settled by an actor thread without moving any QuickJS or
-/// foreground-executor state off the main thread.
-pub(super) fn actor_deferred<'js>(
-    ctx: &Ctx<'js>,
-    api: &'static str,
-) -> JsResult<(Promise<'js>, ActorCompletion)> {
-    let host = host(ctx, api)?;
-    let (promise, resolve, reject) = ctx.promise()?;
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject)),
-    )?;
-    let (completion, receiver) = async_channel::bounded(1);
-    let running = task.clone();
-    let foreground = host.foreground.scheduler_executor();
-    host.foreground
-        .clone()
-        .spawn(async move {
-            let outcome = loop {
-                match receiver.try_recv() {
-                    Ok(outcome) => break outcome,
-                    Err(async_channel::TryRecvError::Closed) => {
-                        break Err("actor stopped before completing the operation".to_owned());
-                    }
-                    Err(async_channel::TryRecvError::Empty) => {
-                        foreground.timer(Duration::from_millis(10)).await;
-                    }
-                }
-            };
-            settle_actor_task(&running, &host, outcome);
-        })
-        .detach();
-    Ok((promise, ActorCompletion(completion)))
-}
-
-fn settle_actor_task(task: &Rc<TaskState>, host: &Host, outcome: std::result::Result<(), String>) {
-    if let Readiness::Ready(owner) = task.readiness() {
-        let resolve = task.take_callback();
-        let reject = task.take_rejection();
-        resume(
-            host,
-            &task.policy(),
-            task.application.clone(),
-            owner,
-            move |ctx, _| match outcome {
-                Ok(()) => match resolve {
-                    Some(resolve) => resolve.restore(ctx)?.call::<_, ()>(()),
-                    None => Ok(()),
-                },
-                Err(message) => match reject {
-                    Some(reject) => {
-                        let error = Exception::from_message(ctx.clone(), &message)?;
-                        reject.restore(ctx)?.call::<_, ()>((error,))
-                    }
-                    None => Ok(()),
-                },
-            },
-        );
     }
-    finish(task);
+
+    fn run_blocking<T: for<'a> IntoJs<'a> + Send + 'static>(
+        self,
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) {
+        self.host
+            .foreground
+            .clone()
+            .spawn(async move {
+                let outcome = self.host.background.spawn(async move { work() }).await;
+                self.settle(outcome);
+            })
+            .detach();
+    }
 }
 
-/// Creates a promise whose Send value is supplied by a socket or other actor.
-///
-/// The actor sends exactly one outcome. Its foreground receiver checks the
-/// channel on a short timer, never occupying a shared background worker, so a
-/// pending read cannot prevent a write or close command from being submitted to
-/// the actor.
-pub(super) fn actor_blocking<'js, T>(
+/// Keep actor receivers off the background worker pool so a read cannot starve a write.
+pub(super) fn actor_promise<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
 ) -> JsResult<(Promise<'js>, ActorCompletion<T>)>
 where
     T: for<'a> IntoJs<'a> + Send + 'static,
 {
-    let host = host(ctx, api)?;
-    let (promise, resolve, reject) = ctx.promise()?;
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject)),
-    )?;
+    let (promise, pending) = PendingPromise::new(ctx, api)?;
     let (completion, receiver) = async_channel::bounded(1);
-    let running = task.clone();
-    let foreground = host.foreground.scheduler_executor();
-    host.foreground
+    let foreground = pending.host.foreground.scheduler_executor();
+    pending
+        .host
+        .foreground
         .clone()
         .spawn(async move {
             let outcome = loop {
@@ -1211,46 +1042,22 @@ where
                         break Err("actor stopped before completing the operation".to_owned());
                     }
                     Err(async_channel::TryRecvError::Empty) => {
+                        if !matches!(pending.task.readiness(), Readiness::Ready(_)) {
+                            finish(&pending.task);
+                            return;
+                        }
                         foreground.timer(Duration::from_millis(10)).await;
                     }
                 }
             };
-            if let Readiness::Ready(owner) = running.readiness() {
-                let resolve = running.take_callback();
-                let reject = running.take_rejection();
-                resume(
-                    &host,
-                    &running.policy(),
-                    running.application.clone(),
-                    owner,
-                    move |ctx, _| match outcome {
-                        Ok(value) => match resolve {
-                            Some(resolve) => resolve.restore(ctx)?.call::<_, ()>((value,)),
-                            None => Ok(()),
-                        },
-                        Err(message) => match reject {
-                            Some(reject) => {
-                                let error = Exception::from_message(ctx.clone(), &message)?;
-                                reject.restore(ctx)?.call::<_, ()>((error,))
-                            }
-                            None => Ok(()),
-                        },
-                    },
-                );
-            }
-            finish(&running);
+            pending.settle(outcome);
         })
         .detach();
     Ok((promise, ActorCompletion(completion)))
 }
 
-/// A promise driven by a future on the background executor.
-///
-/// [`blocking`] is this with a synchronous closure in front; this one takes the
-/// future directly, which is what an asynchronous HostModule function hands
-/// over. Ownership, cancellation and scope restoration are identical — a call
-/// whose view has gone away leaves its promise pending rather than inventing an
-/// error for code that was asked to stop.
+/// Cancelling an await must drop the future itself. Otherwise a retired
+/// receiver can steal a message from its replacement after reload.
 pub(super) fn awaiting<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1259,37 +1066,24 @@ pub(super) fn awaiting<'js, T>(
 where
     T: for<'a> IntoJs<'a> + Send + 'static,
 {
-    let host = host(ctx, api)?;
-    let (promise, resolve, reject) = ctx.promise()?;
-
-    // Cancelling drops the work itself, not only its answer: a cancelled
-    // receive left running would still take the next message from a channel
-    // the replacement build reads too, and nobody would get it.
+    let (promise, pending) = PendingPromise::new(ctx, api)?;
     let (cancel, cancelled) = async_channel::bounded::<()>(1);
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject))
-        .with_cancellation(move || {
-            let _ = cancel.try_send(());
-        }),
-    )?;
+    pending.task.cancellation.replace(Some(Box::new(move || {
+        let _ = cancel.try_send(());
+    })));
+    let work = smol::future::or(
+        async move {
+            let _ = cancelled.recv().await;
+            None
+        },
+        async move { Some(work.await) },
+    );
 
     if SYNCHRONOUS_CLOSE.with_borrow(|pending| pending.is_some()) {
         let (sender, receiver) = std::sync::mpsc::channel();
+        let task = pending.task;
         std::thread::spawn(move || {
-            let outcome = smol::block_on(smol::future::or(
-                async move {
-                    let _ = cancelled.recv().await;
-                    None
-                },
-                async move { Some(work.await) },
-            ));
-            let _ = sender.send(outcome);
+            let _ = sender.send(smol::block_on(work));
         });
         SYNCHRONOUS_CLOSE.with_borrow_mut(|pending| {
             pending
@@ -1320,37 +1114,15 @@ where
         return Ok(promise);
     }
 
-    let running = task.clone();
-    host.foreground
+    pending
+        .host
+        .foreground
         .clone()
         .spawn(async move {
-            let outcome = host
-                .background
-                .spawn(smol::future::or(
-                    async move {
-                        let _ = cancelled.recv().await;
-                        None
-                    },
-                    async move { Some(work.await) },
-                ))
-                .await;
-            let Some(outcome) = outcome else {
-                finish(&running);
-                return;
-            };
-
-            if let Readiness::Ready(owner) = running.readiness() {
-                let resolve = running.take_callback();
-                let reject = running.take_rejection();
-                resume(
-                    &host,
-                    &running.policy(),
-                    running.application.clone(),
-                    owner,
-                    move |ctx, _| settle_awaited(ctx, resolve, reject, outcome),
-                );
+            match pending.host.background.spawn(work).await {
+                Some(outcome) => pending.settle(outcome),
+                None => finish(&pending.task),
             }
-            finish(&running);
         })
         .detach();
 
@@ -1411,19 +1183,7 @@ fn settle_awaited<'js, T: IntoJs<'js>>(
     }
 }
 
-/// A promise settled by work that must not run on this thread.
-///
-/// The filesystem surface is what this exists for. A capability check is cheap
-/// and stays here, on the calling thread, so a denial is still a thrown error at
-/// the call site rather than a rejected promise nobody awaited. The syscall
-/// behind it is not cheap and has no bound: a network volume, a cold disk or a
-/// large file blocks for as long as it likes, and blocking here blocks the frame
-/// *and* the VM — the interrupt budget cannot even see it, because the time is
-/// spent in the kernel rather than in script.
-///
-/// So `work` runs on the background executor and the promise settles back on the
-/// main thread, in a scope of its own like any other resumption. A cancelled
-/// task leaves its promise pending for ever, which is what cancellation means.
+/// Check capabilities synchronously before dispatching blocking host I/O.
 pub(super) fn blocking<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
@@ -1432,52 +1192,8 @@ pub(super) fn blocking<'js, T>(
 where
     T: for<'a> IntoJs<'a> + Send + 'static,
 {
-    let host = host(ctx, api)?;
-    let (promise, resolve, reject) = ctx.promise()?;
-
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject)),
-    )?;
-
-    let running = task.clone();
-    host.foreground
-        .clone()
-        .spawn(async move {
-            let outcome = host.background.spawn(async move { work() }).await;
-
-            if let Readiness::Ready(owner) = running.readiness() {
-                let resolve = running.take_callback();
-                let reject = running.take_rejection();
-                resume(
-                    &host,
-                    &running.policy(),
-                    running.application.clone(),
-                    owner,
-                    move |ctx, _| match outcome {
-                        Ok(value) => match resolve {
-                            Some(resolve) => resolve.restore(ctx)?.call::<_, ()>((value,)),
-                            None => Ok(()),
-                        },
-                        Err(message) => match reject {
-                            Some(reject) => {
-                                let error = Exception::from_message(ctx.clone(), &message)?;
-                                reject.restore(ctx)?.call::<_, ()>((error,))
-                            }
-                            None => Ok(()),
-                        },
-                    },
-                );
-            }
-            finish(&running);
-        })
-        .detach();
-
+    let (promise, pending) = PendingPromise::new(ctx, api)?;
+    pending.run_blocking(work);
     Ok(promise)
 }
 
@@ -1485,40 +1201,26 @@ where
 pub(super) fn blocking_cancellable<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
-    cancel: impl Fn() + 'static,
+    interrupt: impl FnOnce() + 'static,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> JsResult<Promise<'js>>
 where
     T: for<'a> IntoJs<'a> + Send + 'static,
 {
-    let host = host(ctx, api)?;
-    let (promise, resolve, reject) = ctx.promise()?;
-    let task = register(
-        ctx,
-        TaskState::new(
-            api,
-            scope::current_view().map(|view| view.downgrade()),
-            Some(Persistent::save(ctx, resolve)),
-        )
-        .with_rejection(Persistent::save(ctx, reject))
-        .with_cancellation(cancel),
-    )?;
-
-    let running = task.clone();
-    let watching = task.clone();
-    let monitor_background = host.background.clone();
-    host.foreground
-        .clone()
+    let (promise, pending) = PendingPromise::new(ctx, api)?;
+    pending.task.cancellation.replace(Some(Box::new(interrupt)));
+    let watching = pending.task.clone();
+    let background = pending.host.background.clone();
+    pending
+        .host
+        .foreground
         .spawn(async move {
             loop {
-                monitor_background.timer(Duration::from_millis(25)).await;
+                background.timer(Duration::from_millis(25)).await;
                 match watching.readiness() {
                     Readiness::Ready(_) => {}
                     Readiness::OwnerGone => {
-                        watching.cancelled.set(true);
-                        watching.cancel_work();
-                        watching.callback.replace(None);
-                        watching.rejection.replace(None);
+                        cancel(watching.id);
                         break;
                     }
                     Readiness::Cancelled => break,
@@ -1526,37 +1228,7 @@ where
             }
         })
         .detach();
-    host.foreground
-        .clone()
-        .spawn(async move {
-            let outcome = host.background.spawn(async move { work() }).await;
-            if let Readiness::Ready(owner) = running.readiness() {
-                let resolve = running.take_callback();
-                let reject = running.take_rejection();
-                resume(
-                    &host,
-                    &running.policy(),
-                    running.application.clone(),
-                    owner,
-                    move |ctx, _| match outcome {
-                        Ok(value) => match resolve {
-                            Some(resolve) => resolve.restore(ctx)?.call::<_, ()>((value,)),
-                            None => Ok(()),
-                        },
-                        Err(message) => match reject {
-                            Some(reject) => {
-                                let error = Exception::from_message(ctx.clone(), &message)?;
-                                reject.restore(ctx)?.call::<_, ()>((error,))
-                            }
-                            None => Ok(()),
-                        },
-                    },
-                );
-            }
-            finish(&running);
-        })
-        .detach();
-
+    pending.run_blocking(work);
     Ok(promise)
 }
 
@@ -1624,16 +1296,9 @@ fn register_unchecked(task: TaskState) -> Rc<TaskState> {
     task
 }
 
-/// Marks a task finished and drops it from the registry.
-///
-/// Reaping here rather than sweeping later keeps a long-lived application from
-/// accumulating one entry per elapsed timer.
-fn finish(task: &Rc<TaskState>) {
-    task.done.set(true);
-    task.callback.replace(None);
-    task.cancellation.replace(None);
-    task.policy.replace(None);
+fn finish(task: &TaskState) {
     TASKS.with_borrow_mut(|tasks| tasks.remove(&task.id));
+    task.release();
 }
 
 /// `handle.cancel()`.
@@ -1648,18 +1313,15 @@ fn cancel(id: TaskId) {
         return;
     };
     tracing::trace!("cancelled {} (task {id})", task.api);
-    task.cancelled.set(true);
-    task.done.set(true);
-    task.cancel_work();
-    task.callback.replace(None);
-    task.rejection.replace(None);
-    task.policy.replace(None);
+    if let Some(hook) = task.release() {
+        hook();
+    }
 }
 
 /// `handle.is_done()`. A task the registry has forgotten has run or been
 /// cancelled; either way there is nothing more to wait for.
 fn is_done(id: TaskId) -> bool {
-    TASKS.with_borrow(|tasks| tasks.get(&id).is_none_or(|task| task.done.get()))
+    TASKS.with_borrow(|tasks| !tasks.contains_key(&id))
 }
 
 // ---------------------------------------------------------------------------
@@ -2007,6 +1669,36 @@ mod tests {
             TASKS.with_borrow(|tasks| !tasks.contains_key(&task.id)),
             "cancelling reaps the registry entry"
         );
+    }
+
+    #[test]
+    fn cancellation_hooks_can_cancel_related_tasks() {
+        let other = register_unchecked(TaskState::new("other", None, None));
+        let other_id = other.id;
+        let owner = register_unchecked(TaskState::new("owner", None, None));
+        owner
+            .cancellation
+            .replace(Some(Box::new(move || cancel(other_id))));
+        cancel_where(|task| task.id == owner.id);
+        assert!(is_done(owner.id));
+        assert!(is_done(other_id));
+        assert!(matches!(other.readiness(), Readiness::Cancelled));
+    }
+
+    #[test]
+    fn finishing_without_resuming_drops_both_promise_handles() {
+        let (_runtime, context) = context();
+        context.with(|ctx| {
+            let (_, resolve, reject) = ctx.promise().unwrap();
+            let task = register_unchecked(
+                TaskState::new("test", None, Some(Persistent::save(&ctx, resolve)))
+                    .with_rejection(Persistent::save(&ctx, reject)),
+            );
+            finish(&task);
+            // A cancellation monitor can still own the task after the registry releases it.
+            assert!(task.take_callback().is_none());
+            assert!(task.take_rejection().is_none());
+        });
     }
 
     #[test]

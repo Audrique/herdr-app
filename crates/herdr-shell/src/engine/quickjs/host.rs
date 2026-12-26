@@ -605,7 +605,7 @@ fn drive_store(host: &scheduler::Host, policy: &Rc<Policy>) {
 
 /// Kicks the queue from inside a host call.
 fn schedule_persist(ctx: &Ctx<'_>) {
-    let Ok(host) = scheduler::host_for(ctx, "localStorage") else {
+    let Ok(host) = scheduler::host(ctx, "localStorage") else {
         return;
     };
     drive_store(&host, &scope::policy());

@@ -482,8 +482,7 @@ impl<'js> IntoJs<'js> for Socket {
                 move |ctx: Ctx<'js>, value: Value<'js>| -> Result<Promise<'js>> {
                     let message = outgoing_message(&ctx, value)?;
                     let commands = writer.clone();
-                    let (promise, reply) =
-                        scheduler::actor_deferred(&ctx, "WebSocket.write(data)")?;
+                    let (promise, reply) = scheduler::actor_promise(&ctx, "WebSocket.write(data)")?;
                     enqueue(&commands, Command::Write(message, reply));
                     Ok(promise)
                 },
@@ -504,7 +503,7 @@ impl<'js> IntoJs<'js> for Socket {
                     ));
                 }
                 let commands = reader.clone();
-                let (promise, reply) = match scheduler::actor_blocking(&ctx, "WebSocket.read()") {
+                let (promise, reply) = match scheduler::actor_promise(&ctx, "WebSocket.read()") {
                     Ok(deferred) => deferred,
                     Err(error) => {
                         read_outstanding.store(false, Ordering::Release);
@@ -524,7 +523,7 @@ impl<'js> IntoJs<'js> for Socket {
             "close",
             Func::from(move |ctx: Ctx<'js>| -> Result<Promise<'js>> {
                 let commands = closer.clone();
-                let (promise, reply) = scheduler::actor_deferred(&ctx, "WebSocket.close()")?;
+                let (promise, reply) = scheduler::actor_promise(&ctx, "WebSocket.close()")?;
                 enqueue(&commands, Command::Close(reply));
                 Ok(promise)
             }),
