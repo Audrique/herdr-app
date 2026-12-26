@@ -11,12 +11,12 @@
 //! Coverage split (kept explicit):
 //! - Static coverage (every non-style `NativeElement` method, interface method,
 //!   value export, default export, object type alias, and `View` method) is
-//!   enforced by the TypeScript compiler in `scripts/api-lock.test.ts`.
+//!   enforced by the TypeScript compiler in `scripts/api/compatibility.test.ts`.
 //! - Runtime execution here verifies zero JS/render/shell-WARN diagnostics,
 //!   exact event payloads in the rendered `events:...` line, bounded completion
 //!   of the async `herdr` chain and timers, and execution of every exported
-//!   function in `defaults/herdr.d.ts` (against deterministic in-memory stubs;
-//!   real `src/mods.rs` handlers are tested separately).
+//!   function in `api/herdr.d.ts` (against deterministic in-memory stubs;
+//!   real `src/mods/mod.rs` handlers are tested separately).
 
 use gpui::{
     Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
@@ -130,11 +130,11 @@ struct StubState {
 }
 
 /// Deterministic in-memory stub for the `herdr` host module, validated against
-/// `defaults/herdr.d.ts` via `HostModule::declarations`. This exercises the
+/// `api/herdr.d.ts` via `HostModule::declarations`. This exercises the
 /// JS -> host binding path without spawning real processes or touching disk;
-/// production `src/mods.rs` handlers are tested separately by unit tests.
+/// production `src/mods/mod.rs` handlers are tested separately by unit tests.
 fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
-    let declarations = include_str!("../defaults/herdr.d.ts");
+    let declarations = include_str!("../api/herdr.d.ts");
     let program = json!({
         "key": "pi",
         "name": "Pi",
@@ -419,28 +419,6 @@ fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
     module
 }
 
-struct ScratchDir(PathBuf);
-
-impl ScratchDir {
-    fn new(tag: &str) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-kitchen-sink-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for ScratchDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn parse_events(tree: &str) -> BTreeSet<String> {
     for line in tree.lines() {
         if let Some((_, rest)) = line.split_once("\"events:") {
@@ -456,7 +434,7 @@ fn parse_events(tree: &str) -> BTreeSet<String> {
 }
 
 fn declared_herdr_functions() -> BTreeSet<String> {
-    let dts = include_str!("../defaults/herdr.d.ts");
+    let dts = include_str!("../api/herdr.d.ts");
     let mut names = BTreeSet::new();
     for line in dts.lines() {
         let trimmed = line.trim();
@@ -471,7 +449,7 @@ fn declared_herdr_functions() -> BTreeSet<String> {
     }
     assert!(
         !names.is_empty(),
-        "failed to parse exported functions from defaults/herdr.d.ts"
+        "failed to parse exported functions from api/herdr.d.ts"
     );
     names
 }
@@ -486,7 +464,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
 
     let stub_state = Rc::new(RefCell::new(StubState::default()));
-    let scratch = ScratchDir::new("main");
+    let scratch = tempfile::tempdir().unwrap();
     let policy = Policy::new()
         .with_application("kitchen-sink")
         .with_capabilities(
@@ -495,15 +473,15 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
                 .clipboard_read(true)
                 .clipboard_write(true),
         )
-        .with_shared_storage_path(scratch.0.join("store.json"))
+        .with_shared_storage_path(scratch.path().join("store.json"))
         .with_host_module(build_herdr_stub(stub_state.clone()))
-        .expect("herdr stub matches defaults/herdr.d.ts");
+        .expect("herdr stub matches api/herdr.d.ts");
     herdr_shell::policy::set_default(policy);
 
     let fixture_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kitchen-sink");
     // Stage into a scratch directory so ShellRuntime::try_load does not write
     // gpui-kit.d.ts / jsconfig.json into the checked-in fixture folder.
-    let fixture_dir = scratch.0.join("mod");
+    let fixture_dir = scratch.path().join("mod");
     std::fs::create_dir_all(&fixture_dir).unwrap();
     for entry in std::fs::read_dir(&fixture_src).unwrap() {
         let entry = entry.unwrap();
@@ -712,12 +690,11 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         );
     }
 
-    // 6. Close the mod and confirm async close(cx) completes cleanly with zero warnings/errors.
-    context.update(|window, cx| {
+    let closing = context.update(|window, cx| {
         let deadline = Instant::now() + Duration::from_millis(500);
-        runtime.close(&root, deadline, window, cx).detach();
+        runtime.close(&root, deadline, window, cx)
     });
-    context.executor().advance_clock(Duration::from_millis(5));
+    context.foreground_executor().block_test(closing);
     context.run_until_parked();
     assert_eq!(
         stub_state.borrow().shared.get("ks-closed"),
@@ -725,7 +702,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         "expected async close(cx) to run to completion"
     );
 
-    // Confirm every single exported function in defaults/herdr.d.ts was executed.
+    // Confirm every single exported function in api/herdr.d.ts was executed.
     let expected_herdr_fns = declared_herdr_functions();
     let called = stub_state.borrow().called.clone();
     let missing: Vec<_> = expected_herdr_fns.difference(&called).cloned().collect();
@@ -759,9 +736,9 @@ fn close_js_error_is_captured_by_harness(cx: &mut TestAppContext) {
         .expect("herdr stub valid");
     herdr_shell::policy::set_default(policy);
 
-    let scratch = ScratchDir::new("close-err");
+    let scratch = tempfile::tempdir().unwrap();
     std::fs::write(
-        scratch.0.join("main.js"),
+        scratch.path().join("main.js"),
         r#"
 import { View, div } from "gpui-kit";
 import { setShared } from "herdr";
@@ -780,17 +757,18 @@ export default class BrokenClose extends View {
     let window = cx
         .update(|cx| {
             cx.open_window(WindowOptions::default(), |window, cx| {
-                runtime.try_load(&scratch.0, window, cx).expect("load")
+                runtime.try_load(scratch.path(), window, cx).expect("load")
             })
         })
         .expect("open window");
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let root: Entity<ShellRoot> = window.root(&mut context).unwrap();
 
-    context.update(|window, cx| {
+    let closing = context.update(|window, cx| {
         let deadline = Instant::now() + Duration::from_millis(500);
-        runtime.close(&root, deadline, window, cx).detach();
+        runtime.close(&root, deadline, window, cx)
     });
+    context.foreground_executor().block_test(closing);
     context.run_until_parked();
 
     assert_eq!(

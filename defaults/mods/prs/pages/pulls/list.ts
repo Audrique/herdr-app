@@ -1,0 +1,108 @@
+import type { PullRow, Stack } from "../../../../types/pulls.js";
+import { sessionStacks, trackedBy } from "../../review/drafts.js";
+import type { RowActions } from "../controls.js";
+import { refreshControl, row } from "../controls.js";
+import type { PageOf } from "../navigation.js";
+import { rowId } from "../navigation.js";
+import { editHint, prose } from "../text.js";
+import { stackBanner } from "./stack.js";
+
+export function listRows(panel: RowActions): Array<PullRow> {
+  const linked = panel.session.review.rows(panel.session.pulls);
+  // Don't select a temporary repository heading that would scroll the
+  // session group offscreen when branch matches arrive.
+  if (!linked.length && !panel.session.pulls.length && panel.page?.refreshing && !panel.page.note) {
+    return [];
+  }
+  const stacks = sessionStacks(
+    linked.flatMap(({ pr }) => (pr ? [pr] : [])),
+    panel.session.review.repo,
+  );
+  const cards = new Map(
+    linked.map(({ number, pr, reason, count }) => [
+      number,
+      {
+        ...row(pr?.title ?? `#${number}`, (cx) => panel.open(number, cx), null, reason, `pr:${number}`),
+        pr,
+        count,
+        number,
+      },
+    ]),
+  );
+  const rows: Array<PullRow> = [];
+  const section = (id: "session" | "repository", heading: string, count: number) => {
+    rows.push({
+      id,
+      heading,
+      tag: String(count),
+      collapsed: panel.session.folded.has(id),
+      action: (cx) => {
+        const page = panel.page;
+        if (page?.kind !== "list") {
+          return;
+        }
+        if (!panel.session.folded.delete(id)) {
+          panel.session.folded.add(id);
+        }
+        // Another key can arrive before paint. Only an explicit fold changes
+        // this snapshot early. Background updates still resolve by painted ID.
+        page.at = page.selection.reconcile(listRows(panel), page.at, rowId);
+        cx.notify();
+      },
+    });
+  };
+  if (linked.length) {
+    section("session", "This session", linked.length);
+  }
+  if (!panel.session.folded.has("session")) {
+    const shown = new Set<Stack>();
+    for (const [number, card] of cards) {
+      const stack = stacks.get(number);
+      if (!stack) {
+        rows.push(card);
+      } else if (!shown.has(stack)) {
+        shown.add(stack);
+        rows.push(stackBanner(panel, stack));
+        for (const layer of stack.layers) {
+          rows.push({
+            ...cards.get(layer.pr.number),
+            ...layer,
+            proposed: !!stack.proposed && !layer.pr.stack,
+          });
+        }
+      }
+    }
+  }
+  const others = panel.session.pulls.filter((pr) => pr.state === "OPEN" && !cards.has(pr.number));
+  section("repository", linked.length ? "Other open PRs" : "Open PRs", others.length);
+  if (!panel.session.folded.has("repository")) {
+    const saved = panel.session.review.read();
+    for (const pr of others) {
+      rows.push({
+        ...row(pr.title, (cx) => panel.open(pr.number, cx), null, null, `pr:${pr.number}`),
+        number: pr.number,
+        pr,
+        count: saved[pr.number]?.drafts?.length,
+      });
+    }
+    if (!others.length && !panel.page?.refreshing && !panel.page?.note) {
+      rows.push(prose(linked.length ? "No other open pull requests." : "No open pull requests."));
+    }
+  }
+  return [...rows, row("Link a pull request", (cx) => panel.linkForm(cx)), refreshControl(panel)];
+}
+
+export function linkRows(panel: RowActions, page: PageOf<"link">): Array<PullRow> {
+  const saved = Object.entries(panel.session.review.read()).flatMap(([number, item]) => {
+    if (trackedBy(item) || !item.drafts?.length) {
+      return [];
+    }
+    return [row(`Relink #${number}`, (cx) => panel.link(page, cx, number), null, `${item.drafts.length} local`)];
+  });
+
+  return [
+    row("Link to this session", (cx) => panel.link(page, cx), editHint("Enter a number or URL")),
+    ...(saved.length ? [{ heading: "Unlinked drafts" }] : []),
+    ...saved,
+  ];
+}

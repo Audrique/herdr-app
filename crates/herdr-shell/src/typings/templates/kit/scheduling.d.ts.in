@@ -1,0 +1,16 @@
+
+  /** A running task. Cancelling one leaves its promise pending for ever. */
+  export interface Task {
+    cancel(): void;
+    is_done(): boolean;
+  }
+
+  export interface Timer {
+    /** Calls `handler(cx)` once, after `ms`. */
+    after(ms: number, handler: (cx: AsyncContext) => void, opts?: import("gpui-shell").TaskOptions): Task;
+    /**
+     * Calls `handler(cx)` every `ms`. The interval is measured from the end of
+     * one call, so a slow handler delays the next tick instead of stacking.
+     */
+    every(ms: number, handler: (cx: AsyncContext) => void, opts?: import("gpui-shell").TaskOptions): Task;
+  }

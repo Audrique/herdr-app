@@ -1,9 +1,8 @@
 //! Real GPU readback, not a mocked image. Linux CI uses Vulkan software rendering.
 use gpui::{prelude::*, *};
 
-#[path = "../src/sprites.rs"]
-#[allow(unused_imports)]
-mod sprites;
+#[path = "../src/terminal/graphics/mod.rs"]
+mod graphics;
 
 struct Scene;
 impl Render for Scene {
@@ -58,7 +57,7 @@ impl Render for Scene {
                     |_, _, window, _| {
                         for (x, width) in [(110., 9.), (119., 9.5)] {
                             for row in 0..2 {
-                                sprites::paint(
+                                graphics::paint(
                                     "⡇",
                                     Bounds::new(
                                         point(px(x), px(4. + row as f32 * 24.)),
@@ -77,7 +76,7 @@ impl Render for Scene {
 }
 
 fn check(window: &mut Window, cx: &mut App) {
-    assert!(sprites::is_sprite("⡇"));
+    assert!(graphics::is_sprite("⡇"));
     let _ = window.draw(cx);
     let image = window.render_to_image().expect("real GPU screenshot");
     let scale = window.scale_factor();
@@ -206,7 +205,12 @@ fn check_capture_settles_pending_updates<C: AppContext>(
             cx.notify();
         })
         .unwrap();
-    assert_solid_color(window, cx, [0, 255, 0, 255], "cx.notify without manual draw");
+    assert_solid_color(
+        window,
+        cx,
+        [0, 255, 0, 255],
+        "cx.notify without manual draw",
+    );
 
     model.update(cx, |color, cx| {
         *color = 0x0000ff;
@@ -225,7 +229,12 @@ fn check_capture_settles_pending_updates<C: AppContext>(
             });
         })
         .unwrap();
-    assert_solid_color(window, cx, [0x80, 0x40, 0xc0, 255], "pending on_next_frame callback");
+    assert_solid_color(
+        window,
+        cx,
+        [0x80, 0x40, 0xc0, 255],
+        "pending on_next_frame callback",
+    );
 
     window
         .update(cx, |view, _, cx| {
@@ -233,7 +242,12 @@ fn check_capture_settles_pending_updates<C: AppContext>(
             cx.notify();
         })
         .unwrap();
-    assert_solid_color(window, cx, [255, 255, 0, 255], "mid-render on_next_frame cascade");
+    assert_solid_color(
+        window,
+        cx,
+        [255, 255, 0, 255],
+        "mid-render on_next_frame cascade",
+    );
 
     window
         .update(cx, |view, _, cx| {
@@ -241,7 +255,12 @@ fn check_capture_settles_pending_updates<C: AppContext>(
             cx.notify();
         })
         .unwrap();
-    assert_solid_color(window, cx, [0, 255, 255, 255], "mid-render cx.defer cascade");
+    assert_solid_color(
+        window,
+        cx,
+        [0, 255, 255, 255],
+        "mid-render cx.defer cascade",
+    );
 }
 
 #[cfg(not(windows))]
@@ -256,7 +275,10 @@ fn headless() {
     let capture_window = cx
         .open_window(size(px(64.), px(48.)), |window, cx| {
             let err = window.render_to_image().unwrap_err().to_string();
-            assert!(err.contains("no window frame has been rendered yet"), "{err}");
+            assert!(
+                err.contains("no window frame has been rendered yet"),
+                "{err}"
+            );
             let model = cx.new(|_| 0xff0000);
             model_slot = Some(model.clone());
             cx.new(|cx| CaptureScene::new(cx, &model))
@@ -371,7 +393,10 @@ fn native() {
                 },
                 |window, cx| {
                     let err = window.render_to_image().unwrap_err().to_string();
-                    assert!(err.contains("no window frame has been rendered yet"), "{err}");
+                    assert!(
+                        err.contains("no window frame has been rendered yet"),
+                        "{err}"
+                    );
                     let model = cx.new(|_| 0xff0000);
                     model_slot = Some(model.clone());
                     cx.new(|cx| CaptureScene::new(cx, &model))

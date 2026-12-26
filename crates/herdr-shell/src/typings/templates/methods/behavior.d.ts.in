@@ -1,0 +1,213 @@
+    /**
+     * The label a hover shows over this element, once the pointer has rested
+     * on it for half a second.
+     *
+     * It takes a string, not an element, and that is a real limit rather than
+     * a shorthand: the window's tooltip layer rebuilds its content on every
+     * frame the label is up, so a function here would be the one piece of a
+     * description re-entered once a frame. What is drawn is the shell's own
+     * label, in the theme's surface, border, radius and spacing.
+     *
+     * Wired on a plain `div`, `h_flex` or `v_flex`, and on a `Button` — which
+     * is the case it exists for, an icon-only control with no text of its own.
+     * Anything else needs a wrapper around it to carry the hover.
+     *
+     * Where the label goes is base's to decide: it is placed against this
+     * element and flipped and clamped to stay inside the window. There is no
+     * `align` and no `offset`, because base's tooltip has neither, and the
+     * side it prefers is not chooseable from a script yet.
+     *
+     * A tooltip is not a substitute for `accessibility_label`. A screen reader
+     * announces the label; the tooltip is for the pointer.
+     */
+    tooltip<Self extends Element>(this: Self, text: string): Self;
+    /** Blocks activation and reports the disabled state. Draw it yourself. */
+    disabled<Self extends Element>(this: Self, value: boolean): Self;
+    /** Reports the selected state of a `Button`. */
+    selected<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * This item's one-based position and its collection's total size, so a
+     * screen reader can announce "tab 2 of 5" or "option 2 of 5". Announced,
+     * never drawn: a tab list or radio group that omits it looks identical and
+     * says nothing about where the reader is in the set.
+     */
+    set_position<Self extends Element>(this: Self, position: number, size: number): Self;
+    /** The controlled value of a `Checkbox`, `Switch` or `Radio`. */
+    checked<Self extends Element>(this: Self, value: boolean): Self;
+    /** The controlled state of a `Toggle`: a button that stays down. */
+    pressed<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * The announced progress percentage of a `Progress`, clamped to `0..=100`.
+     *
+     * It moves nothing on screen: size the `ProgressIndicator` from the same
+     * number to draw the bar.
+     */
+    value<Self extends Element>(this: Self, percent: number): Self;
+    /**
+     * Withdraws a `Progress` value from the accessibility tree — "still
+     * working, no idea how far". It does not animate anything; a barber-pole
+     * or a sliding indicator is yours to draw, and `transition` on the
+     * indicator is how it moves.
+     */
+    indeterminate<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * What a screen reader announces. An icon-only control has no text of its
+     * own and announces nothing without it.
+     */
+    accessibility_label<Self extends Element>(this: Self, description: string): Self;
+    /**
+     * What this element announces itself as.
+     *
+     * Only where the element has one to give: a plain `div`, `h_flex` or
+     * `v_flex` — which is how a script builds the listbox, toolbar or dialog
+     * base has no component for — and a `Button` or `Checkbox`, whose role is
+     * an explicit override (a button that opens a menu, a checkbox that is a
+     * menu item). Every other component announces a role of its own, and a
+     * `role` there is reported and dropped rather than silently overwritten.
+     */
+    role<Self extends Element>(this: Self, name: Role): Self;
+    /**
+     * The selected state of an option in a list the script built itself.
+     *
+     * Plain elements only. `Tab` and `Radio` announce their own selection from
+     * `selected(...)` and `checked(...)`.
+     */
+    aria_selected<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * Announces this element as the focused one while an ancestor actually
+     * holds the keyboard — the highlighted option of a combobox whose input
+     * keeps focus. It needs a `role` to produce a node at all, and GPUI
+     * ignores the claim unless a focused ancestor is present, so it is safe to
+     * set unconditionally on the highlighted child.
+     *
+     * Plain elements only.
+     */
+    aria_active_descendant<Self extends Element>(this: Self): Self;
+    /**
+     * Tracks a `FocusHandle` the script owns, so `handle.is_focused()` answers
+     * for this element and `handle.focus()` moves the keyboard onto it.
+     *
+     * Honoured by plain elements and by `Button`, `Checkbox`, `Radio`,
+     * `Toggle`, `Popup`, `Select` and `Combobox`. `Link`, `Switch` and the rest
+     * build their own focus handle and have no builder to replace it; a handle
+     * given to one of them is reported and dropped. A `DatePicker` takes its
+     * handle in `DatePicker.new(id, handle)` instead.
+     *
+     * On a `Select` or a `Combobox` this is the *trigger's* handle — what holds
+     * the keyboard while the list is shut. Put the same handle on the element
+     * you drew as the trigger, or nothing focusable is on screen and Escape and
+     * Enter reach nothing.
+     */
+    track_focus<Self extends Element>(this: Self, handle: FocusHandle): Self;
+    /**
+     * Gives a plain overflow scroll area the position held by a `ScrollHandle`,
+     * or gives a virtual list the scroll position held by a
+     * `VirtualListScrollHandle`, so the script can drive it with
+     * `scroll_to_item` and `scroll_to_bottom`.
+     *
+     * Optional. Without one the list keeps a position of its own, filed under
+     * the id it was built with — which is the same place a `Scrollbar` named
+     * after that id looks, so the bar works either way.
+     *
+     * A measured `list` accepts a `ScrollHandle` for keyboard navigation.
+     * It shares the position kept under its id with a named `Scrollbar`.
+     * Its extent grows as items are measured. Read geometry after layout,
+     * since it returns zero inside lazy item renderers. `uniform_list`
+     * ignores handles. Pair it with a named `Scrollbar` instead.
+     */
+    track_scroll<Self extends Element>(this: Self, handle: import("gpui-base").VirtualListScrollHandle | import("gpui-base").ScrollHandle): Self;
+    /**
+     * Which item a virtual list measures to infer its size across the axis it
+     * scrolls: a vertical list takes its width from this item, a horizontal
+     * one its height. Defaults to the first.
+     *
+     * The name is base's own builder, kept verbatim.
+     */
+    with_item_to_measure_index<Self extends Element>(this: Self, index: number): Self;
+    /**
+     * The handle a `Select` or `Combobox` moves the keyboard to when it opens,
+     * and away from when Escape closes it.
+     *
+     * Put the same handle on the element you drew as the list, and the list can
+     * then style itself from `handle.is_focused()`. It does **not** give you
+     * arrow-key navigation — see `Select` for what is and is not there.
+     */
+    content_focus_handle<Self extends Element>(this: Self, handle: FocusHandle): Self;
+    /**
+     * Where this element sits in the window's Tab order. A whole number;
+     * setting it also makes the element a tab stop.
+     *
+     * Honoured by plain elements and by every bound control except `Tab`,
+     * `Tabs` and the table, group and progress parts, which base leaves out of
+     * keyboard focus entirely.
+     */
+    tab_index<Self extends Element>(this: Self, index: number): Self;
+    /**
+     * Whether Tab can land on this element. `false` keeps its place in the
+     * order without making it reachable, which is what a container that
+     * forwards focus to its first child wants.
+     */
+    tab_stop<Self extends Element>(this: Self, value: boolean): Self;
+    /** Sets the absolute HTTP(S) target opened by a `Link`. */
+    href<Self extends Element>(this: Self, url: string): Self;
+    /**
+     * A stable name for this element, used as its identity.
+     *
+     * Without one, an element is identified by where it sits in the tree the
+     * render built — which shifts the moment a conditional child appears above
+     * it, taking the pressed state, the focus and anything else keyed by
+     * identity with it. Name anything whose identity has to survive that.
+     *
+     * Any component whose factory takes an id is already identified by that id
+     * and ignores this.
+     */
+    id<Self extends Element>(this: Self, name: string): Self;
+    /** Owns wheel and touch scrolling on both axes for overflowing children. */
+    overflow_scroll<Self extends Element>(this: Self): Self;
+    /** Owns horizontal wheel and touch scrolling for overflowing children. */
+    overflow_x_scroll<Self extends Element>(this: Self): Self;
+    /** Owns vertical wheel and touch scrolling for overflowing children. */
+    overflow_y_scroll<Self extends Element>(this: Self): Self;
+    /** Scrolls both axes and paints base-layer scrollbars. */
+    overflow_scrollbar<Self extends Element>(this: Self): Self;
+    /** Scrolls horizontally and paints a base-layer scrollbar. */
+    overflow_x_scrollbar<Self extends Element>(this: Self): Self;
+    /** Scrolls vertically and paints a base-layer scrollbar. */
+    overflow_y_scrollbar<Self extends Element>(this: Self): Self;
+    /**
+     * A `Scrollbar`'s visibility policy. Omitted, it follows the theme, which
+     * is what every bar painted by `overflow_*_scrollbar` does.
+     */
+    mode<Self extends Element>(this: Self, value: import("gpui-base").ScrollbarMode): Self;
+    /**
+     * The content size a `Scrollbar` measures its thumb against, in pixels,
+     * for when the script knows it and the scroll area does not — a list that
+     * paints a window of rows rather than all of them.
+     */
+    scroll_size<Self extends Element>(this: Self, width: number, height: number): Self;
+    /**
+     * Makes a `Scrollbar` take its viewport from its own box rather than from
+     * the scroll area it drives. The way to run a bar down the rows of a table
+     * without it reaching up over the fixed header.
+     */
+    viewport_from_layout<Self extends Element>(this: Self): Self;
+    /**
+     * How far a `resizable_panel()` may be dragged, in pixels.
+     *
+     * Two arguments rather than a range, which JavaScript cannot write. The
+     * minimum is required — a panel always has one, and base's own is 100 —
+     * while the maximum is optional and defaults to unbounded. Omit the call
+     * entirely to keep both of base's defaults.
+     */
+    size_range<Self extends Element>(this: Self, min: number, max?: number): Self;
+    /**
+     * `handler(sizes, cx)` on an `h_resizable()` or `v_resizable()`, once a drag
+     * of one of its handles has ended. `sizes` is the pixel size of every panel,
+     * in the order they were added.
+     *
+     * Nothing has to be done with it. The sizes live in the window, keyed by the
+     * group's id, so dragging works and survives repaints whether or not this is
+     * wired: it is for persisting a layout or showing a width, not for making
+     * the group resize.
+     */
+    on_resize<Self extends Element>(this: Self, handler: (sizes: number[], cx: Context) => void): Self;

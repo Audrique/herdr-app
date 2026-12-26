@@ -1,9 +1,44 @@
+import { visibleMod } from "../desktop/visibility.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
-import type { Theme, LayoutNode } from "../../frontend.js";
-import type { Branch, Trigger, Agent, Run, Rule, Calendar } from "../../types/automations.js";
+import type { Theme } from "../../frontend.js";
+import type { Branch, Agent, Run, Rule, Calendar } from "../../types/automations.js";
 import type { ArchivePage, Brief } from "../../types/artifacts.js";
 
-type Field = keyof typeof fields;
+import type { Draft, Field } from "./rule-form.js";
+import { fields, draft, readForm } from "./rule-form.js";
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
+import type { FolderWatch } from "herdr";
+import {
+  appHome,
+  checking,
+  exec,
+  focused,
+  hc,
+  home,
+  layout,
+  panes,
+  pickFolder,
+  readTextFile,
+  run,
+  spaces,
+  terminals,
+  theme,
+  watchFolder,
+  window,
+  writeTextFile,
+} from "herdr";
+import { runInfo, commandData } from "./run-info.js";
+import { isObject } from "../json.js";
+import { Utility } from "../desktop/utility.js";
+import { dialogShortcut } from "../input/dialog-keys.js";
+import { listIndex, ListSelection } from "../input/selection.js";
+import { Rules, localRun } from "./rules.js";
+import { describe, stamp, schedule, weekdays } from "./calendar.js";
+import { discoverCheckout } from "../projects/checkout.js";
+import { listBriefs, readBrief } from "./archive.js";
+import { briefRows, summaryLine } from "./brief-view.js";
+
 type Action = (cx: Context) => void;
 interface Row {
   id: string;
@@ -24,13 +59,8 @@ interface Frame {
   at: number;
   selection: ListSelection<Row>;
 }
-interface Form extends Frame {
+interface Form extends Frame, Draft {
   kind: "form";
-  rule?: Rule;
-  trigger?: Trigger & Partial<{ days: number[]; start: string; time: string; every: number; space: string }>;
-  mode: Trigger["kind"];
-  days: number[];
-  agent: Agent;
 }
 interface Archive extends Frame {
   kind: "archive";
@@ -44,7 +74,7 @@ type Page = Frame &
     | { kind: "list" }
     | Form
     | { kind: "days"; parent: Form }
-    | { kind: "options"; parent: Form; key: "agent" | "mode"; values: Record<string, string> }
+    | { kind: "options"; choices: Array<Row> }
     | { kind: "detail"; id: string }
     | Archive
     | { kind: "brief"; report: Brief }
@@ -53,30 +83,17 @@ type Page = Frame &
   );
 type Work = (current: () => boolean | undefined, cx: AsyncContext) => Promise<Page | void>;
 
-import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState, Textarea, TextareaState, ScrollHandle, Scrollbar } from "gpui-base";
-import * as host from "herdr";
-import { Utility } from "./utility.js";
-import { dialogShortcut, listIndex, ListSelection } from "./dialog-keys.js";
-import { Rules, describe, date, localRun, stamp, schedule, weekdays } from "./rules.js";
-import { discoverCheckout } from "./github.js";
-import { listBriefs, readBrief } from "./archive.js";
-import { briefRows, summaryLine } from "./brief-view.js";
-
-const agents = { codex: "Codex", pi: "Pi", claude: "Claude Code", custom: "Custom command" };
-const schedules = { days: "Every N days", weekly: "Days of the week", once: "Once" };
-const fields = {
-  name: ["Name", "e.g. Compare computer prices"],
-  prompt: ["Instructions", "What should the agent do?"],
-  every: ["Repeat every (days)", "1"],
-  start: ["Start date", "YYYY-MM-DD"],
-  time: ["Local time", "HH:MM"],
-  cwd: ["Working folder", "Absolute local path"],
-  command: ["Command and arguments", '["agent", "--print", "{prompt}"]'],
-  model: ["Model", "Agent default"],
-  effort: ["Reasoning effort", "Agent default"],
-  stop: ["Stop when", "Optional instruction for the agent"],
-};
+const agents = new Map<Agent, string>([
+  ["codex", "Codex"],
+  ["pi", "Pi"],
+  ["claude", "Claude Code"],
+  ["custom", "Custom command"],
+]);
+const schedules = new Map<Calendar["kind"], string>([
+  ["days", "Every N days"],
+  ["weekly", "Days of the week"],
+  ["once", "Once"],
+]);
 const row = (id: string, title: string, action: Action | null, note?: string | null, tag?: string) => ({
   id,
   title,
@@ -85,31 +102,40 @@ const row = (id: string, title: string, action: Action | null, note?: string | n
   tag,
 });
 const field = (id: Field) => ({ id, title: fields[id][0], input: true });
-const page = <K extends Page["kind"], P extends Page | undefined = undefined>(
-  kind: K,
-  title: string,
-  parent?: P,
-): Frame & { kind: K; parent: P } => ({ kind, title, parent: parent as P, at: 0, selection: new ListSelection<Row>() });
+const page = <K extends Page["kind"]>(kind: K, title: string, parent?: Page) => ({
+  kind,
+  title,
+  parent,
+  at: 0,
+  selection: new ListSelection<Row>(),
+});
 
-function visible(node: LayoutNode | undefined, id: string): boolean {
-  if (!node || node.hidden) return false;
-  if (node.type === "block") return node.id === id && node.content?.mod === id;
-  const children = node.children ?? [];
-  if (node.type === "stack")
-    return visible(children.find((c) => !c.hidden && c.id === node.active) ?? children.find((c) => !c.hidden), id);
-  return children.some((c) => visible(c, id));
+function editor(key: string, placeholder: string, submit: Action) {
+  if (key === "prompt" || key === "command") {
+    const state = TextareaState.new({ placeholder, rows: 3 });
+    return { state, draw: () => Textarea.new(state).h(78) };
+  }
+  const state = InputState.new({ placeholder });
+  state.on("submit", (_e, cx) => submit(cx));
+  return { state, draw: () => Input.new(state).h(32) };
 }
 
 // A focused layout block can report the active space but another
 // terminal's cwd. Bind discovery to the session's own terminal pane.
 function localCheckout() {
-  const space = host.spaces().find((s) => s.active);
-  const focus = host.focused();
-  if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) return;
-  const pane = host.panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
-  if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) return;
+  const space = spaces().find((s) => s.active);
+  const focus = focused();
+  if (!space || space.machine || !focus?.pane || focus.shown || focus.space !== space.id) {
+    return;
+  }
+  const pane = panes().find((p) => p.pane === focus.pane && p.tab === focus.tab);
+  if (!pane?.terminal || pane.terminal.includes("/") || pane.terminal !== focus.terminal) {
+    return;
+  }
   const cwd = pane.cwd || space.folder;
-  if (!cwd) return;
+  if (!cwd) {
+    return;
+  }
   return {
     space: space.id,
     cwd,
@@ -118,12 +144,20 @@ function localCheckout() {
 }
 
 function status(r: Rule) {
-  if (r.active) return "Running";
-  if (!r.enabled) return "Paused";
-  if (r.error) return "Check rule";
-  if (r.trigger.kind === "pr")
-    return host.spaces().some((s) => !s.machine && s.id === (r.trigger as Branch).space) ? "Watching" : "No session";
-  const { next, due } = schedule(r.trigger, r.since, r.last, Date.now());
+  if (r.active) {
+    return "Running";
+  }
+  if (!r.enabled) {
+    return "Paused";
+  }
+  if (r.error) {
+    return "Check rule";
+  }
+  const { trigger } = r;
+  if (trigger.kind === "pr") {
+    return spaces().some((s) => !s.machine && s.id === trigger.space) ? "Watching" : "No session";
+  }
+  const { next, due } = schedule(trigger, r.since, r.last, Date.now());
   return due !== null ? "Due" : next === null ? "Complete" : "Enabled";
 }
 
@@ -133,57 +167,63 @@ export class Panel extends View {
   declare nav: Utility;
   declare store: Rules;
   declare scroll: ScrollHandle;
-  declare rules: Rule[];
-  declare inputs: Record<string, InputState | TextareaState>;
+  declare rules: Array<Rule>;
+  declare inputs: Record<string, ReturnType<typeof editor>>;
   declare page: Page;
   declare typing?: string | null;
   declare reading?: boolean;
   declare raw?: string | null;
   declare readError?: string | null;
   declare reveal?: boolean;
-  declare watch?: host.FolderWatch;
+  declare watch?: FolderWatch;
 
   setup(id: string, cx: AsyncContext) {
     this.id = id;
     this.tasks = id === "tasks";
     this.nav = new Utility(id, cx, (key, cx) => this.move(key, cx));
-    this.store = new Rules(host);
+    this.store = new Rules({ appHome, readTextFile, writeTextFile });
     this.scroll = ScrollHandle.new();
     this.rules = [];
     this.inputs = {};
     this.page = this.home();
     for (const [key, [, placeholder]] of Object.entries(id === "artifacts" ? {} : fields)) {
-      const multiline = key === "prompt" || key === "command";
-      const editor = multiline ? TextareaState.new({ placeholder, rows: 3 }) : InputState.new({ placeholder });
-      this.inputs[key] = editor;
-      editor.on("focus", (_e, cx) => {
-        const at = this.page.selection.listIds?.indexOf(key);
-        if (this.page.kind !== "form" || !(at! >= 0) || !this.shown()) return;
-        this.page.at = at!;
+      const input = editor(key, placeholder, (cx) => this.normal(cx));
+      this.inputs[key] = input;
+      input.state.on("focus", (_e, cx) => {
+        const at = this.page.selection.listIds?.indexOf(key) ?? -1;
+        if (this.page.kind !== "form" || at < 0 || !this.shown()) {
+          return;
+        }
+        this.page.at = at;
         this.typing = key;
         this.nav.input(true);
         cx.notify();
       });
-      editor.on("blur", (_e, cx) => {
-        if (this.typing !== key) return;
+      input.state.on("blur", (_e, cx) => {
+        if (this.typing !== key) {
+          return;
+        }
         this.typing = null;
         this.nav.input(false);
         cx.notify();
       });
-      if (!multiline) (editor as InputState).on("submit", (_e, cx) => this.normal(cx));
     }
-    if (host.checking()) return;
+    if (checking()) {
+      return;
+    }
     this.refresh(cx);
     cx.timer.every(500, (cx) => this.refresh(cx));
   }
 
   home(): Page {
-    if (this.id === "artifacts") return { ...page("archive", "Artifacts"), dirty: false };
+    if (this.id === "artifacts") {
+      return { ...page("archive", "Artifacts"), dirty: false };
+    }
     return page("list", this.tasks ? "Scheduled Tasks" : "Automations");
   }
 
   shown() {
-    return !host.checking() && host.window()?.visible && visible(host.layout(), this.id);
+    return !checking() && window()?.visible && visibleMod(layout(), this.id);
   }
 
   refresh(cx: Context) {
@@ -198,30 +238,37 @@ export class Panel extends View {
         this.page.kind === "result" ||
         this.page.kind === "brief" ||
         (this.page.kind === "archive" && (this.page.parent || this.page.data || this.page.error || this.page.loading))
-      )
+      ) {
         this.page = this.home();
+      }
       return;
     }
     if (this.page.kind === "archive") {
       const p = this.page;
-      if (p.dirty && !p.busy && !p.loading) this.reload(p, cx, p.data?.offset ?? 0);
+      if (p.dirty && !p.busy && !p.loading) {
+        this.reload(p, cx, p.data?.offset ?? 0);
+      }
       return;
     }
-    if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) return;
+    if (this.reading || this.page.busy || !["list", "detail"].includes(this.page.kind)) {
+      return;
+    }
     const p = this.page;
     this.reading = true;
     cx.spawn(async (cx) => {
       try {
         const { rules, raw } = await this.store.read();
-        if (p !== this.page || !this.shown()) return;
+        if (p !== this.page || !this.shown()) {
+          return;
+        }
         if (raw !== this.raw || this.readError) {
           this.rules = rules;
           this.raw = raw;
           this.readError = null;
           cx.notify();
         }
-      } catch (e) {
-        this.readError = String(e);
+      } catch (error) {
+        this.readError = String(error);
         cx.notify();
       } finally {
         this.reading = false;
@@ -250,15 +297,19 @@ export class Panel extends View {
   }
 
   reload(p: Archive, cx: Context, offset: number) {
-    if (p !== this.page || p.loading || p.busy || !this.shown()) return;
+    if (p !== this.page || p.loading || p.busy || !this.shown()) {
+      return;
+    }
     this.stopWatch();
     p.loading = true;
     p.dirty = false;
     p.error = null;
     cx.spawn(async (cx) => {
       try {
-        const data = await listBriefs(host, p.taskId, offset);
-        if (p !== this.page || !this.shown()) return;
+        const data = await listBriefs({ appHome, exec }, p.taskId, offset);
+        if (p !== this.page || !this.shown()) {
+          return;
+        }
         if (!p.data || p.data.offset !== data.offset || !p.data.items.length) {
           p.at = 0;
           p.selection.resetList();
@@ -268,19 +319,23 @@ export class Panel extends View {
         // Watch only the visible archive. A manual refresh is always available
         // if the platform cannot watch this checkout.
         cx.spawn(async () => {
-          if (p !== this.page || !this.shown()) return;
+          if (p !== this.page || !this.shown()) {
+            return;
+          }
           try {
-            const watch = host.watchFolder(data.root);
+            const watch = watchFolder(data.root);
             this.watch = watch;
             const paths = await watch;
-            if (watch === this.watch && this.page === p && paths.length) p.dirty = true;
+            if (watch === this.watch && this.page === p && paths.length) {
+              p.dirty = true;
+            }
           } catch {
             /* Watch limits must not hide a readable archive. */
           }
         });
-      } catch (e) {
+      } catch (error) {
         if (p === this.page) {
-          p.error = String(e);
+          p.error = String(error);
           p.data = undefined;
           p.selection.resetList();
           p.at = 0;
@@ -292,52 +347,71 @@ export class Panel extends View {
     });
   }
 
-  archiveRows(p: Archive): Row[] {
+  archiveRows(p: Archive): Array<Row> {
     const data = p.data;
     if (!data) {
-      if (p.loading || p.dirty) return [];
-      if (p.error) return [row("retry", "Try again", (cx) => this.reload(p, cx, 0))];
+      if (p.loading || p.dirty) {
+        return [];
+      }
+      if (p.error) {
+        return [row("retry", "Try again", (cx) => this.reload(p, cx, 0))];
+      }
       // Selecting or restoring a utility alone must not start a helper.
       return [row("load", "Load Briefs", (cx) => this.reload(p, cx, 0), "All scheduled tasks in agent-artifacts")];
     }
-    const rows: Row[] = data.items.map((item) => ({
+    const rows: Array<Row> = data.items.map((item) => ({
       id: item.path,
       draw: (t) => summaryLine(t, item),
       action: (cx) =>
         this.request(cx, async () => ({
           ...page("brief", "Brief", p),
-          report: await readBrief(host, item.path),
+          report: await readBrief({ appHome, exec }, item.path),
         })),
     }));
     const next = data.offset + data.items.length + data.skipped;
-    if (next < data.total) rows.push(row("older", "Older Briefs", (cx) => this.reload(p, cx, next)));
-    if (data.offset > 0)
+    if (next < data.total) {
+      rows.push(row("older", "Older Briefs", (cx) => this.reload(p, cx, next)));
+    }
+    if (data.offset > 0) {
       rows.push(row("newer", "Newer Briefs", (cx) => this.reload(p, cx, Math.max(0, data.offset - data.pageSize))));
-    if (!data.total) rows.push({ id: "empty", text: "No Briefs yet. Completed scheduled tasks will appear here." });
-    if (data.skipped)
+    }
+    if (!data.total) {
+      rows.push({ id: "empty", text: "No Briefs yet. Completed scheduled tasks will appear here." });
+    }
+    if (data.skipped) {
       rows.push({ id: "skipped", text: "Skipped " + data.skipped + " invalid or unreadable report(s) on this page." });
+    }
     rows.push(row("refresh", "Refresh", (cx) => this.reload(p, cx, 0)));
     return rows;
   }
 
   normal(cx: Context) {
-    const editor = this.inputs[this.typing!];
+    const input = this.typing ? this.inputs[this.typing].state : undefined;
     this.typing = null;
     this.nav.normal();
-    this.nav.restoreFocus(editor);
+    this.nav.restoreFocus(input);
     cx.notify();
   }
 
   back(cx: Context) {
-    if (this.page.busy) return;
-    if (this.typing) this.normal(cx);
-    if (this.page.parent) this.show(this.page.parent, cx);
-    else this.nav.back();
+    if (this.page.busy) {
+      return;
+    }
+    if (this.typing) {
+      this.normal(cx);
+    }
+    if (this.page.parent) {
+      this.show(this.page.parent, cx);
+    } else {
+      this.nav.back();
+    }
   }
 
   request(cx: Context, work: Work) {
     const p = this.page;
-    if (p.busy) return;
+    if (p.busy) {
+      return;
+    }
     p.busy = true;
     p.error = null;
     cx.notify();
@@ -345,9 +419,13 @@ export class Panel extends View {
       const current = () => this.page === p && this.shown();
       try {
         const next = await work(current, cx);
-        if (current() && next) this.show(next, cx);
-      } catch (e) {
-        if (current()) p.error = String(e);
+        if (current() && next) {
+          this.show(next, cx);
+        }
+      } catch (error) {
+        if (current()) {
+          p.error = String(error);
+        }
       } finally {
         p.busy = false;
         cx.notify();
@@ -356,26 +434,14 @@ export class Panel extends View {
   }
 
   edit(cx: Context, rule?: Rule, trigger?: Branch) {
-    const space = host.spaces().find((s) => s.active);
+    const space = spaces().find((s) => s.active);
     const cwd = space && !space.machine ? localCheckout()?.cwd || space.folder : "";
-    const p = page(
-      "form",
-      rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task",
-      this.page,
-    ) as Form;
-    p.rule = rule;
-    p.trigger = rule?.trigger ?? trigger;
-    p.mode = p.trigger?.kind ?? "days";
-    p.days = [...(p.trigger?.days ?? [1, 2, 3, 4, 5])];
-    p.agent = rule?.agent ?? "codex";
-    const source = {
-      cwd: cwd || host.home(),
-      ...rule,
-      start: p.trigger?.start ?? date(Date.now()),
-      every: String(p.trigger?.every ?? 1),
-      time: p.trigger?.time ?? "09:00",
-    };
-    for (const [key, input] of Object.entries(this.inputs)) input.set_value(source[key as Field] ?? "");
+    const { form, initial } = draft(cwd || home(), rule, trigger);
+    const title = rule ? "Edit rule" : trigger ? "New PR automation" : "New scheduled task";
+    const p: Form = { ...page("form", title, this.page), ...form };
+    for (const [key, value] of Object.entries(initial)) {
+      this.inputs[key].state.set_value(value);
+    }
     this.show(p, cx);
   }
 
@@ -389,66 +455,71 @@ export class Panel extends View {
     const { space, cwd, key } = checkout;
     this.request(cx, async (current, cx) => {
       const checkSession = () => {
-        if (!current() || localCheckout()?.key !== key) throw new Error("Session changed. Select the checkout again.");
+        if (!current() || localCheckout()?.key !== key) {
+          throw new Error("Session changed. Select the checkout again.");
+        }
       };
-      const exec = (...args: Parameters<typeof host.exec>) => {
+      const checkedExec = (...args: Parameters<typeof exec>) => {
         checkSession();
-        return host.exec(...args);
+        return exec(...args);
       };
-      const { repo, branch } = await discoverCheckout(exec, cwd);
-      if (!branch) throw new Error("Check out a branch before creating this rule.");
+      const { repo, branch } = await discoverCheckout(checkedExec, cwd);
+      if (!branch) {
+        throw new Error("Check out a branch before creating this rule.");
+      }
       checkSession();
       this.edit(cx, undefined, { kind: "pr", repo, branch, space });
-      this.inputs.cwd.set_value(cwd);
+      this.inputs.cwd.state.set_value(cwd);
     });
   }
 
   save(cx: Context, p: Form) {
-    const value = (k: Field) => this.inputs[k].value().trim();
-    const trigger = (
-      p.mode === "pr"
-        ? p.trigger
-        : {
-            kind: p.mode,
-            start: value("start"),
-            time: value("time"),
-            ...(p.mode === "weekly" ? { days: p.days } : p.mode === "days" ? { every: Number(value("every")) } : {}),
-          }
-    ) as Trigger;
-    const fields = {
-      name: value("name"),
-      prompt: value("prompt"),
-      cwd: this.inputs.cwd.value(),
-      agent: p.agent,
-      model: value("model"),
-      effort: value("effort"),
-      stop: value("stop"),
-      command: p.agent === "custom" ? value("command") : "",
-      trigger,
-    };
+    const fields = readForm(p, (key) => this.inputs[key].state.value());
+    const { trigger } = fields;
     this.request(cx, async () => {
-      if (trigger.kind === "pr" && !p.rule && !host.spaces().some((s) => s.id === trigger.space && !s.machine))
+      if (trigger.kind === "pr" && !p.rule && !spaces().some((s) => s.id === trigger.space && !s.machine)) {
         throw new Error("The original session closed. Start a new rule in the right session.");
-      const saved = (await this.store.save(p.rule, fields, Date.now()))!;
+      }
+      const saved = await this.store.save(p.rule, fields, Date.now());
       this.rules = [...this.rules.filter((r) => r.id !== saved.id), saved];
       return { ...page("detail", saved.name, this.home()), id: saved.id };
     });
   }
 
-  form(p: Form): Row[] {
-    const choice = <K extends "agent" | "mode">(key: K, title: string, values: Record<string, string>) => ({
-      id: key,
-      title,
-      note: values[p[key]],
-      tag: "‹   ›",
-      cycle: (step: number) => {
-        const keys = Object.keys(values) as Form[K][];
-        p[key] = keys[Math.max(0, Math.min(keys.length - 1, keys.indexOf(p[key]) + step))];
-      },
-      action: (cx: Context) =>
-        this.show({ ...page("options", title, p), key, values, at: Object.keys(values).indexOf(p[key]) }, cx),
-    });
-    const event = p.mode === "pr";
+  form(p: Form): Array<Row> {
+    const choice = <T extends string>(
+      key: string,
+      title: string,
+      values: ReadonlyMap<T, string>,
+      current: T,
+      apply: (value: T) => void,
+    ) => {
+      const keys = [...values.keys()];
+      const at = keys.indexOf(current);
+      return {
+        id: key,
+        title,
+        note: values.get(current),
+        tag: "‹   ›",
+        cycle: (step: number) => apply(keys[Math.max(0, Math.min(keys.length - 1, at + step))]),
+        action: (cx: Context) => {
+          const choices = Array.from(values, ([id, label]) =>
+            row(
+              id,
+              label,
+              (cx) => {
+                apply(id);
+                this.back(cx);
+              },
+              null,
+              current === id ? "✓" : "",
+            ),
+          );
+          this.show({ ...page("options", title, p), at, choices }, cx);
+        },
+      };
+    };
+    const event = p.branch;
     return [
       field("name"),
       field("prompt"),
@@ -456,13 +527,15 @@ export class Panel extends View {
         ? [
             row(
               "watch",
-              "PR opened · " + (host.spaces().find((s) => s.id === p.trigger!.space)?.name || "Session closed"),
+              "PR opened · " + (spaces().find((s) => s.id === event.space)?.name || "Session closed"),
               null,
-              describe(p.trigger!),
+              describe(event),
             ),
           ]
         : [
-            choice("mode", "Schedule", schedules),
+            choice("mode", "Schedule", schedules, p.mode, (mode) => {
+              p.mode = mode;
+            }),
             ...(p.mode === "days"
               ? [field("every")]
               : p.mode === "weekly"
@@ -470,7 +543,7 @@ export class Panel extends View {
                     row(
                       "days",
                       "Weekdays",
-                      (cx) => this.show(page("days", "Choose weekdays", p), cx),
+                      (cx) => this.show({ ...page("days", "Choose weekdays"), parent: p }, cx),
                       p.days.map((i) => weekdays[i]).join(", ") || "None",
                     ),
                   ]
@@ -478,19 +551,23 @@ export class Panel extends View {
             field("start"),
             field("time"),
           ]),
-      choice("agent", "Agent", agents),
+      choice("agent", "Agent", agents, p.agent, (agent) => {
+        p.agent = agent;
+      }),
       ...(p.agent === "custom" ? [field("command")] : []),
       field("model"),
       field("effort"),
       field("stop"),
       ...(event
-        ? [row("path", "Working folder", null, this.inputs.cwd.value())]
+        ? [row("path", "Working folder", null, this.inputs.cwd.state.value())]
         : [
             field("cwd"),
             row("folder", "Choose folder…", (cx) =>
               this.request(cx, async (current) => {
-                const folder = await host.pickFolder();
-                if (folder && current()) this.inputs.cwd.set_value(folder);
+                const folder = await pickFolder();
+                if (folder && current()) {
+                  this.inputs.cwd.state.set_value(folder);
+                }
               }),
             ),
           ]),
@@ -503,21 +580,33 @@ export class Panel extends View {
     ];
   }
 
-  output(cx: Context, run: Run & { address?: string }) {
+  output(cx: Context, run: Pick<Run, "id"> & { address?: string }) {
+    const { address } = run;
     this.request(cx, async (current) => {
-      if (!/^t[0-9a-z]+$/.test(run.address!) || !/^[a-z0-9-]+$/.test(run.id)) throw new Error("Invalid run.");
-      const info = await host.hc(["get", "--json", run.address!]);
-      if (info.code !== 0 || JSON.parse(info.stdout).labels?.["herdr.automation"] !== run.id)
+      if (!address || !/^t[0-9a-z]+$/.test(address) || !/^[a-z0-9-]+$/.test(run.id)) {
+        throw new Error("Invalid run.");
+      }
+      const info = await hc(["get", "--json", address]);
+      if (!runInfo(info, run.id)) {
         throw new Error("This run is no longer available in Core.");
-      if (!current()) return;
-      const result = await host.hc(["read", "--json", "--lines", "320", run.address!]);
-      if (result.code !== 0) throw new Error("Core could not read this run.");
-      const text = JSON.parse(result.stdout).text ?? "";
-      return { ...page("result", "Run output", this.page), text: text.slice(-16000) || "No output." };
+      }
+      if (!current()) {
+        return;
+      }
+      const result = await hc(["read", "--json", "--lines", "320", address]);
+      if (result.code !== 0) {
+        throw new Error("Core could not read this run.");
+      }
+      const data = commandData(result);
+      if (!isObject(data) || typeof data.text !== "string") {
+        throw new Error("Invalid output from Core.");
+      }
+      const { text } = data;
+      return { ...page("result", "Run output", this.page), text: text.slice(-16_000) || "No output." };
     });
   }
 
-  rows(p: Page): Row[] {
+  rows(p: Page): Array<Row> {
     switch (p.kind) {
       case "archive":
         return this.archiveRows(p);
@@ -552,7 +641,7 @@ export class Panel extends View {
               () => {
                 p.parent.days = p.parent.days.includes(i)
                   ? p.parent.days.filter((d) => d !== i)
-                  : [...p.parent.days, i].sort();
+                  : [...p.parent.days, i].sort((a, b) => a - b);
               },
               null,
               p.parent.days.includes(i) ? "✓" : "",
@@ -561,18 +650,7 @@ export class Panel extends View {
           row("done", "Done", (cx) => this.back(cx)),
         ];
       case "options":
-        return Object.entries(p.values).map(([key, title]) =>
-          row(
-            key,
-            title,
-            (cx) => {
-              (p.parent as Record<"agent" | "mode", string>)[p.key] = key;
-              this.back(cx);
-            },
-            null,
-            p.parent[p.key] === key ? "✓" : "",
-          ),
-        );
+        return p.choices;
       case "delete":
         return [
           row("cancel", "Keep rule", (cx) => this.back(cx)),
@@ -598,11 +676,14 @@ export class Panel extends View {
           .map((title, i) => ({ id: String(i), text: title || " " }));
       case "detail": {
         const r = this.rules.find((r) => r.id === p.id);
-        if (!r) return [row("missing", "Rule removed", (cx) => this.back(cx))];
-        const event = r.trigger.kind === "pr";
+        if (!r) {
+          return [row("missing", "Rule removed", (cx) => this.back(cx))];
+        }
+        const { trigger } = r;
+        const event = trigger.kind === "pr";
         const active = r.active;
-        const live = active && host.terminals().find((t) => t.state === "live" && localRun(t, active.id));
-        const next = event ? null : schedule(r.trigger as Calendar, r.since, r.last, Date.now()).next;
+        const live = active && terminals().find((t) => t.state === "live" && localRun(t, active.id));
+        const next = event ? null : schedule(trigger, r.since, r.last, Date.now()).next;
         const upcoming = event
           ? "PR opened · " + describe(r.trigger)
           : r.enabled && next !== null
@@ -616,7 +697,7 @@ export class Panel extends View {
                   "run",
                   "Run now",
                   () => {
-                    host.run("automation-runner.now:" + r.id + ":" + r.revision);
+                    run("automation-runner.now:" + r.id + ":" + r.revision);
                   },
                   "Leaves the schedule unchanged",
                 ),
@@ -624,7 +705,7 @@ export class Panel extends View {
             : []),
           row(r.enabled ? "pause" : "resume", r.enabled ? "Pause" : "Resume", (cx) =>
             this.request(cx, async () => {
-              const updated = (await this.store.toggle(r, Date.now()))!;
+              const updated = await this.store.toggle(r, Date.now());
               this.rules = this.rules.map((item) => (item.id === r.id ? updated : item));
               return { ...page("detail", r.name, p.parent), id: r.id };
             }),
@@ -652,7 +733,7 @@ export class Panel extends View {
             ? [row("delete", "Delete…", (cx) => this.show({ ...page("delete", "Delete rule?", p), rule: r }, cx))]
             : []),
           ...(r.error ? [{ id: "error", text: r.error }] : []),
-          { id: "summary", text: [agents[r.agent], r.model, r.effort].filter(Boolean).join(" · ") + "\n" + r.cwd },
+          { id: "summary", text: [agents.get(r.agent), r.model, r.effort].filter(Boolean).join(" · ") + "\n" + r.cwd },
           { id: "instructions", text: r.prompt + (r.stop ? "\nStop when: " + r.stop : "") },
           { id: "history", text: "Recent runs" },
           ...(active
@@ -682,30 +763,50 @@ export class Panel extends View {
   }
 
   pick(p: Page, cx: Context, clicked?: string, key?: string) {
-    if (p !== this.page || p.busy || !this.shown() || !p.selection.listIds) return;
+    if (p !== this.page || p.busy || !this.shown() || !p.selection.listIds) {
+      return;
+    }
     const rows = this.rows(p);
     const item = clicked === undefined ? p.selection.chosen(rows, p.at) : rows.find((r) => r.id === clicked);
-    if (!item) return;
+    if (!item) {
+      return;
+    }
     p.at = p.selection.listIds.indexOf(item.id);
-    if (this.typing && !item.input) this.normal(cx);
+    if (this.typing && !item.input) {
+      this.normal(cx);
+    }
     this.nav.select();
-    if (item.input) this.inputs[item.id].focus();
-    else if (key === "left" || key === "right") item.cycle?.(key === "left" ? -1 : 1);
-    else if (key !== "type") item.action?.(cx);
+    if (item.input) {
+      this.inputs[item.id].state.focus();
+    } else if (key === "left" || key === "right") {
+      item.cycle?.(key === "left" ? -1 : 1);
+    } else if (key !== "type") {
+      item.action?.(cx);
+    }
     cx.notify();
   }
 
   move(key: string, cx: Context) {
     const p = this.page;
-    if (this.typing || p.busy || !this.shown()) return;
-    if (key === "cancel" || (key === "left" && (p.kind === "archive" || p.kind === "brief"))) return this.back(cx);
-    if (key === "right" && p.kind === "archive") return this.pick(p, cx);
+    if (this.typing || p.busy || !this.shown()) {
+      return;
+    }
+    if (key === "cancel" || (key === "left" && (p.kind === "archive" || p.kind === "brief"))) {
+      return this.back(cx);
+    }
+    if (key === "right" && p.kind === "archive") {
+      return this.pick(p, cx);
+    }
     if (["pick", "type", "left", "right"].includes(key)) {
-      if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) return;
+      if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) {
+        return;
+      }
       return this.pick(p, cx, undefined, key);
     }
     const count = p.selection.listIds?.length;
-    if (!count) return;
+    if (!count) {
+      return;
+    }
     const delta = key === "page-up" ? -6 : key === "page-down" ? 6 : 0;
     p.at = listIndex(p.at + delta, key, count);
     this.reveal = true;
@@ -713,6 +814,8 @@ export class Panel extends View {
   }
 
   line(item: Row, p: Page, index: number, t: Theme) {
+    const { title = item.id, tag = "" } = item;
+    const note = item.note ?? "";
     const selected = !this.typing && this.nav.inside && p.at === index;
     const line = v_flex()
       .id("auto-" + item.id)
@@ -724,17 +827,16 @@ export class Panel extends View {
       .when(selected, (el) => el.bg(t.selected));
     if (item.draw) {
       line.whitespace_normal().child(item.draw(t));
-      if (item.action)
+      if (item.action) {
         line
           .cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.pick(p, cx, item.id));
+      }
     } else if (item.input) {
-      const input = this.inputs[item.id];
-      const multi = item.id === "prompt" || item.id === "command";
-      line.child(div().text_size(11).text_color(t.muted).child(item.title!)).child(
-        (multi ? Textarea.new(input as TextareaState) : Input.new(input as InputState))
-          .h(multi ? 78 : 32)
+      line.child(div().text_size(11).text_color(t.muted).child(title)).child(
+        this.inputs[item.id]
+          .draw()
           .p(6)
           .rounded(5)
           .border_1()
@@ -750,13 +852,14 @@ export class Panel extends View {
         .child(item.text);
     } else {
       const primary = ["new", "new-pr", "save"].includes(item.id);
-      if (item.action)
+      if (item.action) {
         line
           .cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.pick(p, cx, item.id));
+      }
       line
-        .tooltip(item.note || item.title!)
+        .tooltip(note || title)
         .child(
           h_flex()
             .items_center()
@@ -768,23 +871,25 @@ export class Panel extends View {
                 .truncate()
                 .font_medium()
                 .text_color(primary ? t.accent : item.id === "remove" ? t.ansi1 : t.foreground)
-                .child((item.id.startsWith("new") ? "＋  " : "") + item.title),
+                .child((item.id.startsWith("new") ? "＋  " : "") + title),
             )
-            .when(!!item.tag, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(item.tag!))),
+            .when(!!tag, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child(tag))),
         )
-        .when(!!item.note, (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(item.note!)));
+        .when(!!note, (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(note)));
     }
     return this.nav.mark(line, selected);
   }
 
   render() {
-    const t = host.theme(),
+    const t = theme(),
       p = this.page;
     const rows = this.rows(p);
     const title = p.kind === "detail" ? (this.rules.find((r) => r.id === p.id)?.name ?? p.title) : p.title;
     const before = p.at;
     p.at = p.selection.reconcile(rows, p.at, (r) => r.id);
-    if (p.at >= 0 && (this.reveal || before !== p.at)) this.scroll.scroll_to_item(p.at);
+    if (p.at >= 0 && (this.reveal || before !== p.at)) {
+      this.scroll.scroll_to_item(p.at);
+    }
     this.reveal = false;
     const button = (id: string, label: string, action: Action) =>
       div()
@@ -795,7 +900,9 @@ export class Panel extends View {
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
-          if (this.page === p && this.shown()) action(cx);
+          if (this.page === p && this.shown()) {
+            action(cx);
+          }
         })
         .child(label);
     const root = v_flex()
@@ -849,7 +956,7 @@ export class Panel extends View {
       );
     }
     const error = (p.kind === "archive" || p.kind === "brief" ? null : this.readError) || p.error;
-    if (error || p.busy)
+    if (error || p.busy) {
       root.child(
         div()
           .px(12)
@@ -858,7 +965,8 @@ export class Panel extends View {
           .whitespace_normal()
           .child(error || "Working…"),
       );
-    if (p.kind === "list" && !error)
+    }
+    if (p.kind === "list" && !error) {
       root.child(
         div()
           .px(14)
@@ -868,6 +976,7 @@ export class Panel extends View {
           .text_color(t.dim)
           .child(this.tasks ? "Schedules · local time" : "All rules · scheduled and event-driven"),
       );
+    }
     root.child(
       div()
         .flex_1()
@@ -886,7 +995,7 @@ export class Panel extends View {
         )
         .child(Scrollbar.vertical("rules-list").absolute().inset_0()),
     );
-    if (p.kind === "form" || p.kind === "list")
+    if (p.kind === "form" || p.kind === "list") {
       root.child(
         div()
           .px(14)
@@ -903,6 +1012,7 @@ export class Panel extends View {
               : "Runs while Desktop is open in the main layout. Closing this panel keeps rules enabled.",
           ),
       );
+    }
     return this.nav.frame(root);
   }
 }

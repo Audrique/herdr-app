@@ -8,7 +8,10 @@ use herdr_shell::{
 
 #[test]
 fn evolving_registry_enums_are_non_exhaustive() {
-    let source = include_str!("../src/component_registry.rs");
+    let source = concat!(
+        include_str!("../src/components/registry/descriptors/arguments.rs"),
+        include_str!("../src/components/registry/errors.rs"),
+    );
     for declaration in [
         "pub enum ComponentArgument",
         "pub enum ArgumentSchema",
@@ -55,7 +58,7 @@ fn registry_assigns_stable_ids_and_preserves_registration_order() {
 
     let button = registry.register(descriptor("Button", "Button")).unwrap();
     let badge = registry.register(descriptor("Badge", "Badge")).unwrap();
-    let frozen = registry.freeze().unwrap();
+    let frozen = registry.freeze();
 
     assert_eq!(button.as_u32(), 0);
     assert_eq!(badge.as_u32(), 1);
@@ -94,7 +97,7 @@ fn registry_rejects_duplicate_component_and_export_names() {
 /// ```compile_fail
 /// # use herdr_shell::{COMPONENT_REGISTRY_API_VERSION, ComponentRegistry};
 /// let mut registry = ComponentRegistry::new(COMPONENT_REGISTRY_API_VERSION, herdr_shell::DEFAULT_COMPONENT_MODULE).unwrap();
-/// let _frozen = registry.freeze().unwrap();
+/// let _frozen = registry.freeze();
 /// registry.register(todo!());
 /// ```
 const _FREEZE_IS_FINAL: () = ();

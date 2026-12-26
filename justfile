@@ -8,7 +8,7 @@ setup:
     git submodule update --init --depth 1 -- vendor/ghostty
     bun install --frozen-lockfile
 
-# Check all shipped views against the pinned GPUI and Herdr declarations.
+# Check views, Node helpers, Bun tools and tests without emitting JavaScript.
 typecheck:
     bun run typecheck
 
@@ -27,41 +27,46 @@ test-hooks:
     bash scripts/repo-hooks/test.sh
 
 notes-clip scene version="":
-    bun scripts/notes-media.ts clip "{{scene}}" "{{version}}"
+    bun scripts/notes/media.ts clip "{{scene}}" "{{version}}"
 
 notes-upload version:
-    bun scripts/notes-media.ts upload "{{version}}"
+    bun scripts/notes/media.ts upload "{{version}}"
 
 notes-check version:
-    bun scripts/notes-media.ts check "{{version}}"
+    bun scripts/notes/media.ts check "{{version}}"
 
-# Format changed Rust and JS/TS files (set FORMAT_BASE to include commits).
+# Apply Rust and Biome formatting to the owned source tree.
 [linux]
 format:
-    bash scripts/format --write
+    bash scripts/quality/format --write
 
 [linux]
 format-check:
-    bash scripts/format --check
+    bash scripts/quality/format --check
 
 [linux]
-lint-js:
-    biome lint --reporter=summary defaults scripts tests
+[private]
+_ready:
+    @test -x node_modules/.bin/oxlint && test -f vendor/ghostty/build.zig || { echo "Run just setup first to install the locked tools and Ghostty source." >&2; exit 1; }
 
+# Check formatting, typed frontend code, dependencies and all native targets.
 [linux]
-lint: lint-js
-    # The inherited permission-denied fixture uses from_mode(0).
-    cargo clippy --locked --workspace --all-targets --no-deps -- -W clippy::non_octal_unix_permissions
+lint: _ready format-check
+    bun run lint
+    biome lint --error-on-warnings --reporter=summary tests/fixtures
+    cargo machete --skip-target-dir ./Cargo.toml crates
+    cargo clippy --locked --profile test --workspace --all-targets --no-deps -- -D warnings
 
+# Linux CI and local verification share this path. Tests build the docs binary.
 [linux]
-check: format-check lint test-hooks test docs-check
+check: lint test-hooks test _docs
 
 [macos]
 [windows]
 check: test
 
 notices:
-    bun scripts/notices.ts
+    bun scripts/release/notices.ts
 
 # Before a release: tests, docs, the next version's notes and clips, then what
 # changed since the last release, to review by hand.
@@ -80,7 +85,7 @@ pre-release: test docs-check
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
     last=$(git describe --tags --abbrev=0 --match 'v*')
     if grep -q "^## \[$version\]" CHANGELOG.md; then
-      bun scripts/notes-media.ts check "$version"
+      bun scripts/notes/media.ts check "$version"
     else
       echo "note: CHANGELOG.md has no [$version] entry yet: write the release notes before tagging."
     fi
@@ -99,42 +104,41 @@ build:
 # Open a disposable desktop window and Core, never your installed instance.
 [linux]
 dev: build
-    scripts/dev
+    scripts/desktop/dev
 
 # Exercise a real window on a private headless display (requires external hc).
 [linux]
 smoke: build
-    scripts/smoke
+    scripts/desktop/smoke
 
 # Rebuild and run isolated Desktop regressions (e.g. just test-ui --first-session).
 [linux]
 [positional-arguments]
 test-ui *args: build
-    scripts/test-desktop-ui "$@"
+    scripts/desktop-ui/test "$@"
 
-# Vendored gpui-base unit tests (Linux only; CI runs this on Linux alongside herdr-shell).
+# Test gpui-base in its own locked workspace.
 [linux]
+[positional-arguments]
 test-base *args:
-    bash scripts/test-base {{args}}
+    bash scripts/ci/test-base "$@"
 
+# Test the installed modules, native app, shell, GPUI and packaging.
 [linux]
-test:
-    bun install --frozen-lockfile
-    bun run typecheck
+test: _ready
     bun run test:scripts
-    cargo test --locked -p herdr-app -p herdr-shell -- --test-threads 4
-    bash scripts/test-base -- --test-threads 4
+    cargo test --locked --workspace -- --test-threads 4
+    bash scripts/ci/test-base -- --test-threads 4
+    python3 -B -m unittest discover -s scripts/release -p test_distribution.py
 
 [macos]
 [windows]
-test:
-    bun install --frozen-lockfile
-    bun run typecheck
+test: typecheck
     bun run test:scripts
-    cargo test --locked -p herdr-app -p herdr-shell
+    cargo test --locked --workspace
 
 docs-generate: build
-    bun scripts/docs.ts generate
+    bun scripts/docs/commands.ts generate
 
 api-update:
     cargo test --locked -p herdr-app --test api_lock update_api_baseline -- --ignored --nocapture
@@ -142,18 +146,21 @@ api-update:
 api-bless:
     cargo test --locked -p herdr-app --test api_lock bless_api_baseline -- --ignored --nocapture
 
-docs-check: build
-    bun test scripts/docs.test.ts
-    bun scripts/docs.ts check
+[private]
+_docs:
+    bun scripts/docs/commands.ts check
+
+docs-check: build _docs
+    bun test scripts/docs/commands.test.ts
 
 [linux]
 install:
-    bash scripts/install-linux
+    bash scripts/install/linux
 
 [macos]
 install:
-    bash scripts/install-macos
+    bash scripts/install/macos
 
 [windows]
 install:
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install/windows.ps1

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ghostty-sys", "crates/herdr-shell"]
+members = ["crates/ghostty-sys", "crates/herdr-model", "crates/herdr-shell", "crates/herdr-storage"]
 exclude = ["crates/herdr-shell/rquickjs-compat", "vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
@@ -8,6 +8,14 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lints]
+workspace = true
+
 [package]
 name = "herdr-app"
 version = "0.1.21"
@@ -15,10 +23,15 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[build-dependencies]
+serde_json = "1"
+
 [dependencies]
 ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["render-to-image"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+herdr-model = { path = "crates/herdr-model" }
+herdr-storage = { path = "crates/herdr-storage" }
 herdr-shell = { path = "crates/herdr-shell" }
 gpui-base = { path = "vendor/gpui-kit/crates/base" }
 anyhow = "1"
@@ -45,6 +58,7 @@ harness = false
 
 [dev-dependencies]
 sha2 = "0.10"
+tempfile = "3"
 url = "2"
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
@@ -132,3 +146,10 @@ opt-level = 2
 # Workspace members are excluded from `"*"`; keep the mod runtime optimized in dev/sandbox builds.
 [profile.dev.package.herdr-shell]
 opt-level = 2
+
+# Keep the interactive build responsive. Tests and lint use the quicker, unoptimized build.
+[profile.test.package."*"]
+opt-level = 0
+
+[profile.test.package.herdr-shell]
+opt-level = 0

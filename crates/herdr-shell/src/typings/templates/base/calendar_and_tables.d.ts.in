@@ -1,0 +1,143 @@
+  /**
+   * A calendar's month, and the date chosen in it. Retained: create it in
+   * `init`, never in `render`.
+   *
+   * `month_days()` is why this exists — which dates fall in which week, where
+   * the neighbouring months' days go, and how many weeks this month needs.
+   * You draw the cells: a button per day, styled how you like.
+   *
+   * Base's `Calendar` element is deliberately not bound. It walks the same
+   * grid calling a renderer once per cell — up to forty-two crossings into
+   * JavaScript per frame, from inside GPUI's layout pass, for cells that carry
+   * no behavior. Reading the grid here and drawing it yourself is the same
+   * work without them.
+   *
+   * ```js
+   * const grid = this.calendar.month_days()[0];
+   * v_flex().children(grid.map((week) =>
+   *   h_flex().children(week.map((day) =>
+   *     Button.new(day)
+   *       .selected(day === this.calendar.value())
+   *       .on_click((_, cx) => { this.calendar.set_value(day); cx.notify(); })
+   *       .child(String(Number(day.slice(8)))),
+   *   )),
+   * ));
+   * ```
+   *
+   * Dates are `"YYYY-MM-DD"` — sortable as text, and readable by `new Date(s)`
+   * when you need a weekday name or a localized month label.
+   */
+  export const CalendarState: { new(): CalendarStateHandle };
+  /** A selected date: one day, a `[start, end]` range, or nothing. */
+  export type CalendarDate = string | [string | null, string | null] | null;
+  export interface CalendarStateHandle {
+    /**
+     * The grid, as months of weeks of days. One month unless base was asked
+     * for more; each week is always seven days, and the first and last carry
+     * the neighbouring months' days so the rows line up under their weekday
+     * headings.
+     */
+    month_days(): string[][][];
+    /** The year the grid is for. */
+    year(): number;
+    /** Its month, 1–12. */
+    month(): number;
+    /** Today, as the state read it when it was created. */
+    today(): string;
+    /** What is selected. */
+    value(): CalendarDate;
+    /** Selects a day, a range, or nothing. */
+    set_value(next: CalendarDate): void;
+    /** Moves the grid forward one month. Illegal from `render`. */
+    next_month(): void;
+    /** And back one. Illegal from `render`. */
+    prev_month(): void;
+    /**
+     * `"change"` is the only event, and reports a date being selected. As
+     * everywhere else, registering twice means the second handler.
+     */
+    on(event: "change", handler: (date: CalendarDate, cx: Context) => void): boolean;
+    release(): boolean;
+  }
+  /**
+   * Which page numbers to draw, and where the gaps fall.
+   *
+   * Keeps the first page, the last page and a window around the current one,
+   * collapsing each broken run into an ellipsis. `visible_pages` defaults to
+   * seven and is clamped to a minimum of five; a total of one page or fewer
+   * answers an empty list, because a control for a single page is not one.
+   *
+   * An ellipsis names the pages it stands for, inclusive on both ends, so it
+   * can be a "jump to" control rather than inert text.
+   *
+   * Legal from `render` — it reads nothing and is where the buttons are built.
+   */
+  export function pagination_items(
+    current_page: number,
+    total_pages: number,
+    visible_pages?: number,
+  ): PaginationEntry[];
+  /** One entry of the page layout: a page, or a gap standing for a range. */
+  export type PaginationEntry =
+    | { page: number; ellipsis?: undefined }
+    | { ellipsis: [first: number, last: number]; page?: undefined };
+  /**
+   * One option in a radio group. No styling: draw the dot yourself.
+   *
+   * Controlled: `checked(...)` in, `on_change(...)` out — but only ever `true`,
+   * because a radio cannot deselect itself. The group lives in the script's own
+   * state, and so does clearing it.
+   */
+  export const Radio: ComponentType;
+  /**
+   * A button that stays down. Controlled: `pressed(...)` in, `on_change(...)`
+   * out, carrying the value the script would otherwise have to flip itself.
+   *
+   * No styling — an unstyled toggle is an invisible hit target with a button
+   * role — so the pressed look is the script's, usually through
+   * `.when(pressed, el => …)`.
+   */
+  export const Toggle: ComponentType;
+
+  /**
+   * A set of radios, announced as one group. It holds no selection — each
+   * radio is told whether it is checked and reports the change back, so the
+   * script keeps the chosen value in its own state.
+   *
+   * `axis` only changes what is announced; the group has no layout until the
+   * script gives it one.
+   */
+  export const RadioGroup: ComponentType;
+  /**
+   * A set of toggles, announced as a toolbar. Like `RadioGroup` it holds no
+   * state of its own, and its `axis` is announced rather than drawn.
+   */
+  export const ToggleGroup: ComponentType;
+
+  /**
+   * A semantic table root, composed the way HTML composes one: no data source
+   * and no delegate, just the groups, rows and cells the script nests itself.
+   * No styling — draw the grid, the padding and the header weight yourself.
+   *
+   * `row_count` and `column_count` describe the whole table, including rows the
+   * script chose not to render. Give the root an `accessibility_label`; the
+   * visual `TableCaption` below is not associated with it by assistive
+   * technology.
+   */
+  export const Table: ComponentType;
+  /** The header row group of a `Table`. */
+  export const TableHeader: ComponentType;
+  /** The body row group of a `Table`. */
+  export const TableBody: ComponentType;
+  /** One row. `TableRow.new(id, row_index)`, one-based. */
+  export const TableRow: { new: (id: string | number, row_index: number) => NativeElement };
+  /** One column header. `TableHead.new(id, column_index)`, one-based. */
+  export const TableHead: { new: (id: string | number, column_index: number) => NativeElement };
+  /** One data cell. `TableCell.new(id, column_index)`, one-based. */
+  export const TableCell: { new: (id: string | number, column_index: number) => NativeElement };
+  /**
+   * The visual slot a caption belongs in. It is an identified container and
+   * nothing more: it carries no caption role, so assistive technology does not
+   * tie it to the table. Name the `Table` root with `accessibility_label(...)`.
+   */
+  export const TableCaption: ComponentType;

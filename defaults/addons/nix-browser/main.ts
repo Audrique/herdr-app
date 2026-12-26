@@ -1,8 +1,7 @@
 import type { Context, AsyncContext, Element, KeyEvent, Size, FocusHandle } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { PointerEvent } from "./panel.js";
-// biome-ignore lint/style/useNodejsImportProtocol: QuickJS provides fs/promises.
-import { writeFile } from "fs/promises";
+import type { BrowserInput, PreviewState } from "../../types/browser.js";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { View, div, image } from "gpui-kit";
 import {
@@ -18,27 +17,18 @@ import {
   window,
   writeTextFile,
 } from "herdr";
-import { address, keyEvent, pointer, sessionKey, shown, viewport } from "./panel.js";
-import { dialogOutline } from "./dialog-keys.js";
-import { keyLabel, keyName } from "./keynames.js";
-import { Utility } from "./utility.js";
+import { address, keyEvent, pointer, readPreviewState, sessionKey, shown, viewport } from "./panel.js";
+import { dialogOutline } from "./shared/input/dialog-keys.js";
+import { keyLabel, keyName } from "./shared/whistle/keys.js";
+import { Utility } from "./shared/desktop/utility.js";
 
 type Action = ((cx: Context) => void) | null | undefined | false | "" | 0;
-type EventData = string | Size | NonNullable<ReturnType<typeof keyEvent>> | NonNullable<ReturnType<typeof pointer>>;
-interface PreviewState {
-  live: boolean;
-  seq: number;
-  url: string;
-  frame: number;
-  size: Size;
-  error: string;
-}
 interface Session extends Partial<PreviewState> {
   id: string;
   dir: string;
   owner: string;
   origin: string;
-  events: { action: string; data?: EventData }[];
+  events: Array<BrowserInput>;
   seq: number;
   previous?: number;
   renew?: number;
@@ -50,22 +40,33 @@ const chromeDenied =
   "Chrome unavailable. Enable chrome://inspect/#remote-debugging and approve the connection in Chrome.";
 const chromeAddress = "Your Chrome session requires an HTTPS website. Local previews use a temporary profile.";
 
-// A live mailbox is a link to private tmpfs. Never create missing files:
-// after teardown even a late write must not land under the app home.
-function send(s: Session, file: string, text: string) {
-  const path = `${s.dir}/${file}`;
-  return s.live ? writeTextFile(path, text, "") : writeFile(path, text);
+// Both helpers create empty slots. A late write must never recreate a
+// mailbox after teardown or land under app home instead of private tmpfs.
+async function send(s: Session, file: "stop" | "input", text: string) {
+  await writeTextFile(`${s.dir}/${file}`, text, "");
+}
+
+const isMotion = (event?: BrowserInput) =>
+  event?.action === "mouse" && "type" in event.data && event.data.type === "mouseMoved";
+
+function isHistoryAction(action: string) {
+  return action === "back" || action === "forward" || action === "reload";
 }
 
 const nativeOnly = (platform = window()?.platform) => platform === "macos" || platform === "windows";
 
 function context(native = false) {
-  if (checking()) return;
-  const host = window();
-  if (!host?.visible || (host.platform !== "linux" && !(native && nativeOnly(host.platform))) || !shown(layout()))
+  if (checking()) {
     return;
+  }
+  const host = window();
+  if (!host?.visible || (host.platform !== "linux" && !(native && nativeOnly(host.platform))) || !shown(layout())) {
+    return;
+  }
   const space = spaces().find((s) => s.active);
-  if (space && !space.machine) return `${shared("layout")}:${space.id}`;
+  if (space && !space.machine) {
+    return `${shared("layout")}:${space.id}`;
+  }
 }
 
 // Older hosts and layouts without managed Whistle have no shortcut
@@ -78,7 +79,7 @@ const previewDefaults = {
   back: ["alt-left"],
   forward: ["alt-right"],
 };
-const previewKeys = (): Record<string, string[]> => shared("whistle")?.desktop?.browser ?? previewDefaults;
+const previewKeys = (): Record<string, Array<string>> => shared("whistle")?.desktop?.browser ?? previewDefaults;
 
 function previewAction(event: KeyEvent) {
   const keys = previewKeys();
@@ -116,7 +117,11 @@ function button(id: string, label: string, title: string, action: Action, t: The
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => (action as (cx: Context) => void)(cx)),
+        .on_click((_e, cx) => {
+          if (action) {
+            action(cx);
+          }
+        }),
     )
     .child(label);
 }
@@ -167,8 +172,12 @@ export default class Browser extends View {
           this.nav.input(false);
         } else if (this.native && (command === "native-focus" || command === "native-blur")) {
           this.nav.input(command === "native-focus");
-          if (command === "native-focus") localStorage.setItem("launchMode", "persistent");
-        } else return;
+          if (command === "native-focus") {
+            localStorage.setItem("launchMode", "persistent");
+          }
+        } else {
+          return;
+        }
         cx.notify();
       },
     );
@@ -176,50 +185,78 @@ export default class Browser extends View {
 
   persistent() {
     // The address and all subsequent interaction belong to the native view.
-    if (context(true) && !this.session) run("browser.open");
+    if (context(true) && !this.session) {
+      run("browser.open");
+    }
   }
 
   navigate(key: string, cx: Context) {
-    if (key === "cancel") return this.nav.back();
+    if (key === "cancel") {
+      return this.nav.back();
+    }
     if (this.native || nativeOnly()) {
-      if (key === "pick" || key === "type") this.persistent();
+      if (key === "pick" || key === "type") {
+        this.persistent();
+      }
       return;
     }
     const owner = context();
     // The old session can outlive its visible frame until the next poll.
-    if (!owner || (this.session && this.session.owner !== owner)) return;
+    if (!owner || (this.session && this.session.owner !== owner)) {
+      return;
+    }
     if (key === "page-up" || key === "page-down") {
-      if (!this.session?.frame || !this.session.size) return;
+      if (!this.session?.frame || !this.session.size) {
+        return;
+      }
       const { width, height } = this.session.size;
-      return this.queue("mouse", {
-        type: "mouseWheel",
-        x: Math.floor(width / 2),
-        y: Math.floor(height / 2),
-        deltaX: 0,
-        deltaY: height * (key === "page-up" ? -0.5 : 0.5),
-        modifiers: 0,
+      return this.queue({
+        action: "mouse",
+        data: {
+          type: "mouseWheel",
+          x: Math.floor(width / 2),
+          y: Math.floor(height / 2),
+          deltaX: 0,
+          deltaY: height * (key === "page-up" ? -0.5 : 0.5),
+          modifiers: 0,
+        },
       });
     }
     const toolbar = ["address", "go"];
-    if (this.session?.url) toolbar.unshift("back", "forward");
-    if (this.session?.frame) toolbar.splice(toolbar.indexOf("address"), 0, "reload");
-    if (this.session) toolbar.push("stop");
+    if (this.session?.url) {
+      toolbar.unshift("back", "forward");
+    }
+    if (this.session?.frame) {
+      toolbar.splice(toolbar.indexOf("address"), 0, "reload");
+    }
+    if (this.session) {
+      toolbar.push("stop");
+    }
     const index = toolbar.indexOf(this.selected);
-    if (key === "first" || (key === "up" && (this.selected === "page" || this.selected === "persistent")))
+    if (key === "first" || (key === "up" && (this.selected === "page" || this.selected === "persistent"))) {
       this.selected = "address";
-    else if (!this.session && ((key === "down" && this.selected === "address") || key === "last"))
+    } else if (!this.session && ((key === "down" && this.selected === "address") || key === "last")) {
       this.selected = "persistent";
-    else if ((key === "down" || key === "last") && this.session?.frame) this.selected = "page";
-    else if (index >= 0 && (key === "left" || key === "right"))
+    } else if ((key === "down" || key === "last") && this.session?.frame) {
+      this.selected = "page";
+    } else if (index >= 0 && (key === "left" || key === "right")) {
       this.selected = toolbar[index + (key === "left" ? -1 : 1)] ?? this.selected;
-    else if (key === "pick" || key === "type") {
-      if (this.selected === "persistent") this.persistent();
-      else if (this.selected === "page" && this.session?.frame) this.focusPage();
-      else if (this.selected === "address") this.edit();
-      else if (key === "type") return;
-      else if (this.selected === "go") this.open(cx);
-      else if (this.selected === "stop") this.stop(cx);
-      else if (index >= 0) this.queue(this.selected);
+    } else if (key === "pick" || key === "type") {
+      if (this.selected === "persistent") {
+        this.persistent();
+      } else if (this.selected === "page" && this.session?.frame) {
+        this.focusPage();
+      } else if (this.selected === "address") {
+        this.edit();
+      } else if (key === "type") {
+        return;
+      } else if (this.selected === "go") {
+        this.open(cx);
+      } else if (this.selected === "stop") {
+        this.stop(cx);
+      } else if (index >= 0 && isHistoryAction(this.selected)) {
+        this.queue({ action: this.selected });
+      }
     }
     cx.notify();
   }
@@ -237,11 +274,15 @@ export default class Browser extends View {
   }
 
   syncInput() {
-    if (this.native) return;
+    if (this.native) {
+      return;
+    }
     // A queued pane.focus or terminal.show may still report the old focus.
     // Re-entering TYPE here would consume the next Whistle key, including Escape.
     const active = this.editing || this.page.is_focused();
-    if (active && this.returningFocus) return;
+    if (active && this.returningFocus) {
+      return;
+    }
     this.returningFocus = false;
     this.nav.input(active);
   }
@@ -254,9 +295,13 @@ export default class Browser extends View {
   }
 
   open(cx: Context) {
-    if (this.native) return;
+    if (this.native) {
+      return;
+    }
     const owner = context();
-    if (!owner || !this.size || (this.session && this.session.owner !== owner)) return;
+    if (!owner || !this.size || (this.session && this.session.owner !== owner)) {
+      return;
+    }
     const url = address(this.input.value());
     if (!url) {
       this.warning = "Enter a web address or localhost with a port. No credentials.";
@@ -268,11 +313,13 @@ export default class Browser extends View {
     const origin = sessionKey(url);
     if (this.session?.owner === owner && this.session.origin === origin) {
       this.focusPage();
-      this.queue("open", url);
+      this.queue({ action: "open", data: url });
       cx.notify();
       return;
     }
-    if (this.session) this.close();
+    if (this.session) {
+      this.close();
+    }
     this.focusPage();
     // A nonce names one exclusive mailbox, never a PID or a shared profile.
     const id = Array.from({ length: 24 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
@@ -288,8 +335,12 @@ export default class Browser extends View {
     this.input.set_value(url);
     cx.notify();
     cx.spawn(async (cx) => {
-      if (this.session !== s) return;
-      if (context() !== owner) return this.stop(cx);
+      if (this.session !== s) {
+        return;
+      }
+      if (context() !== owner) {
+        return this.stop(cx);
+      }
       let message = dependencies;
       try {
         // Pass only PATH and Chrome's Linux data root. No URL, profile
@@ -305,42 +356,66 @@ export default class Browser extends View {
             id,
             origin === "web" ? "web" : "local",
           ],
-          { cwd: "/", timeout: 600000 },
+          { cwd: "/", timeout: 600_000 },
         );
-        if (result.code === 4) message = "Preview expired. Start a fresh session.";
-        else if (result.code === 6) message = "Check Herdr settings.json and /dev/shm (tmpfs required for Chrome).";
-        else if (result.code === 7) message = chromeAddress;
-        else if (![2, 126, 127].includes(result.code)) message = s.live || result.code === 5 ? chromeDenied : failed;
+        if (result.code === 4) {
+          message = "Preview expired. Start a fresh session.";
+        } else if (result.code === 6) {
+          message = "Check Herdr settings.json and /dev/shm (tmpfs required for Chrome).";
+        } else if (result.code === 7) {
+          message = chromeAddress;
+        } else if (![2, 126, 127].includes(result.code)) {
+          message = s.live || result.code === 5 ? chromeDenied : failed;
+        }
       } catch {
         /* Missing runtime. Never echo helper diagnostics into the UI. */
       }
-      if (this.session === s) this.stop(cx, message);
+      if (this.session === s) {
+        this.stop(cx, message);
+      }
     });
     cx.spawn(async (cx) => {
       try {
         while (this.session === s) {
-          if (context() !== owner) return this.stop(cx);
+          if (context() !== owner) {
+            return this.stop(cx);
+          }
           // FocusHandle has no blur event. Reconcile modal restoration and
           // clicks away from the page without reclaiming keyboard focus.
           this.syncInput();
           const text = await readTextFile(`${s.dir}/state`);
-          if (this.session !== s) return;
+          if (this.session !== s) {
+            return;
+          }
           if (text && context() === owner) {
-            const state: PreviewState = JSON.parse(text);
-            s.live = state.live === true;
-            if (state.seq === s.seq && (s.events.length || Date.now() >= s.renew!)) {
+            const state = readPreviewState(text);
+            s.live = state.live;
+            if (state.seq === s.seq && (s.events.length || Date.now() >= (s.renew ?? 0))) {
               const batch = { seq: ++s.seq, events: s.events.splice(0), size: this.size };
               s.renew = Date.now() + 1000;
               await send(s, "input", `${JSON.stringify(batch)}\n`);
             }
-            if (this.session !== s) return;
+            if (this.session !== s) {
+              return;
+            }
             if (state.url !== s.url || state.frame !== s.frame || state.error !== s.error) {
-              if (state.url && state.url !== s.url && !this.editing) this.input.set_value(state.url);
+              if (state.url && state.url !== s.url && !this.editing) {
+                this.input.set_value(state.url);
+              }
               const first = !s.frame && state.frame;
-              if (state.frame !== s.frame) s.previous = s.frame;
+              if (state.frame !== s.frame) {
+                s.previous = s.frame;
+              }
               s.frame = state.frame;
-              if (s.live && first && (state.size.width !== this.size!.width || state.size.height !== this.size!.height))
-                this.queue("resize", this.size);
+              if (
+                s.live &&
+                first &&
+                state.size &&
+                this.size &&
+                (state.size.width !== this.size.width || state.size.height !== this.size.height)
+              ) {
+                this.queue({ action: "resize", data: this.size });
+              }
               s.size = state.size;
               s.url = state.url;
               s.error = state.error;
@@ -350,21 +425,21 @@ export default class Browser extends View {
           await cx.sleep(55);
         }
       } catch {
-        if (this.session === s) this.stop(cx, s.live ? chromeDenied : failed);
+        if (this.session === s) {
+          this.stop(cx, s.live ? chromeDenied : failed);
+        }
       }
     });
   }
 
-  async close() {
+  close() {
     const s = this.session;
     this.session = null;
     this.pressed = false;
     if (s) {
-      try {
-        await send(s, "stop", "1");
-      } catch {
-        /* Not up yet or already gone. Lease is the fallback. */
-      }
+      send(s, "stop", "1").catch(() => {
+        /* Not up yet or already gone. Lease expiry is the fallback. */
+      });
     }
   }
 
@@ -373,53 +448,79 @@ export default class Browser extends View {
     const live = this.session?.live;
     this.close();
     this.selected = "address";
-    if (this.page.is_focused()) this.leave(cx);
+    if (this.page.is_focused()) {
+      this.leave(cx);
+    }
     this.warning = message;
-    if (!message || live) this.input.set_value("");
+    if (!message || live) {
+      this.input.set_value("");
+    }
     cx.notify();
   }
 
-  queue(action: string, data?: EventData) {
+  queue(event: BrowserInput) {
     const s = this.session;
-    if (!s || s.owner !== context() || (s.live && !s.frame)) return;
+    if (!s || s.owner !== context() || (s.live && !s.frame)) {
+      return;
+    }
     const tail = s.events.at(-1);
-    if (
-      (action === "resize" && tail?.action === action) ||
-      ((data as { type?: string })?.type === "mouseMoved" &&
-        (tail?.data as { type?: string })?.type === (data as { type: string }).type)
-    )
+    if ((event.action === "resize" && tail?.action === "resize") || (isMotion(event) && isMotion(tail))) {
       s.events.pop();
-    if (s.events.length < 128) s.events.push({ action, data });
+    }
+    if (s.events.length < 128) {
+      s.events.push(event);
+    }
   }
 
   mouse(type: string, e: PointerEvent, cx: Context) {
-    if (!this.session?.frame || this.session.owner !== context()) return;
+    if (!this.session?.frame || this.session.owner !== context()) {
+      return;
+    }
     const data = pointer(type, e, this.session?.size);
-    if (!data) return;
+    if (!data) {
+      return;
+    }
     if (type === "mousePressed") {
-      if (this.session.url) this.input.set_value(this.session.url);
+      if (this.session.url) {
+        this.input.set_value(this.session.url);
+      }
       this.warning = null;
       this.focusPage();
       this.pressed = true;
     }
     if (type === "mouseReleased") {
-      if (!this.pressed) return;
+      if (!this.pressed) {
+        return;
+      }
       this.pressed = false;
-    } else if (type !== "mouseMoved") cx.stop_propagation();
-    this.queue("mouse", data);
+    } else if (type !== "mouseMoved") {
+      cx.stop_propagation();
+    }
+    this.queue({ action: "mouse", data });
   }
 
   key(e: KeyEvent, cx: Context, up: boolean) {
     cx.stop_propagation();
     const action = previewAction(e);
     if (action) {
-      if (up || e.is_held) return;
-      if (action === "leave" || action === "cancel") return this.leave(cx);
-      if (action === "address") return this.edit();
-      return this.queue(action);
+      if (up || e.is_held) {
+        return;
+      }
+      if (action === "leave" || action === "cancel") {
+        return this.leave(cx);
+      }
+      if (action === "address") {
+        return this.edit();
+      }
+      if (isHistoryAction(action)) {
+        this.queue({ action });
+      }
+      return;
     }
     const data = keyEvent(e, up);
-    if (data) this.queue("key", data);
+    if (data) {
+      this.queue({ action: "key", data });
+    }
   }
 
   render() {
@@ -440,9 +541,9 @@ export default class Browser extends View {
       .gap(2)
       .border_b(1)
       .border_color(t.border)
-      .child(control("back", "←", "Back", s?.url && (() => this.queue("back"))))
-      .child(control("forward", "→", "Forward", s?.url && (() => this.queue("forward"))))
-      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue("reload"))))
+      .child(control("back", "←", "Back", s?.url && (() => this.queue({ action: "back" }))))
+      .child(control("forward", "→", "Forward", s?.url && (() => this.queue({ action: "forward" }))))
+      .child(control("reload", "↻", "Reload", s?.frame && (() => this.queue({ action: "reload" }))))
       .child(
         mark(
           div()
@@ -514,8 +615,9 @@ export default class Browser extends View {
           ),
         ),
       );
-    if (nativeOnly())
+    if (nativeOnly()) {
       return this.nav.frame(v_flex().size_full().text_size(12).text_color(t.foreground).child(persistent));
+    }
     const page = div()
       .id("browser-page")
       .relative()
@@ -524,9 +626,13 @@ export default class Browser extends View {
       .overflow_hidden()
       .track_focus(this.page)
       .on_size_change((size) => {
-        if (size.width <= 0 || size.height <= 0) return;
+        if (size.width <= 0 || size.height <= 0) {
+          return;
+        }
         this.size = viewport(size);
-        if (this.session) this.queue("resize", this.size);
+        if (this.session) {
+          this.queue({ action: "resize", data: this.size });
+        }
       })
       .on_key_down((e, cx) => this.key(e, cx, false))
       .on_key_up((e, cx) => this.key(e, cx, true))
@@ -537,9 +643,11 @@ export default class Browser extends View {
           .on_mouse_move((e, cx) => this.mouse("mouseMoved", e, cx))
           .on_scroll_wheel((e, cx) => this.mouse("mouseWheel", e, cx))
           .children(
-            [s!.previous, s!.frame]
-              .filter(Boolean)
-              .map((n) => image(`.nix-browser-${s!.id}/${n}.jpg`).absolute().inset_0().size_full()),
+            s
+              ? [s.previous, s.frame].flatMap((n) =>
+                  n ? [image(`.nix-browser-${s.id}/${n}.jpg`).absolute().inset_0().size_full()] : [],
+                )
+              : [],
           ),
       )
       .when(!s?.frame, (el) =>
@@ -595,7 +703,15 @@ export default class Browser extends View {
         }
       })
       .child(controls)
-      .when(!!notice, (el) => el.child(div().px(10).py(6).text_color(t.ansi3).child(notice!)))
+      .when(!!notice, (el) =>
+        el.child(
+          div()
+            .px(10)
+            .py(6)
+            .text_color(t.ansi3)
+            .child(notice ?? ""),
+        ),
+      )
       .when(!s, (el) => el.child(persistent))
       .child(
         mark(
@@ -612,7 +728,7 @@ export default class Browser extends View {
             .text_size(11)
             .text_color(t.muted)
             .child(
-              s!.live
+              s?.live
                 ? "Live Chrome · real profile · × disconnect · 9 min max"
                 : this.nav.typing
                   ? previewHints()

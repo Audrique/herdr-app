@@ -1,0 +1,309 @@
+import { isObject, isArray } from "../shared/json.js";
+import type { JsonObject, Json } from "../shared/json.js";
+import type { Activity, Check, Comment, Detail, FileChange, GitHubStack, MergePolicy } from "../../../types/pulls.js";
+import { urlFor } from "../shared/projects/checkout.js";
+
+type Field = Json | undefined;
+
+export function object(value: Field) {
+  if (!isObject(value)) {
+    throw new Error("Invalid GitHub response.");
+  }
+  return value;
+}
+
+function array(value: Field) {
+  if (!isArray(value)) {
+    throw new Error("Missing GitHub results.");
+  }
+  return value;
+}
+
+const text = (value: Field) => (typeof value === "string" ? value : undefined);
+function flag(value: Field) {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new Error("Cannot verify repository settings.");
+  }
+  return value;
+}
+const positive = (value: Field): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const count = (value: Field) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0);
+const field = (value: Field, key: string) => (isObject(value) ? text(value[key]) : undefined);
+function required(value: Field, name: string) {
+  if (typeof value !== "string" || !value) {
+    throw new Error(`Missing GitHub ${name}.`);
+  }
+  return value;
+}
+
+function identity(repo: string, number: Field, url: Field, expected?: number) {
+  if (
+    !positive(number) ||
+    (expected !== undefined && number !== expected) ||
+    typeof url !== "string" ||
+    url.toLowerCase() !== urlFor(repo, number).toLowerCase()
+  ) {
+    throw new Error("GitHub returned a different PR. Check origin.");
+  }
+  return { number, url };
+}
+
+export function repository(response: Json) {
+  const { data, errors } = object(response);
+  if (errors && (!isArray(errors) || errors.length)) {
+    throw new Error("GitHub could not complete the query.");
+  }
+  return object(object(data).repository);
+}
+
+function author(value: Field) {
+  const login = field(value, "login");
+  return login ? { login } : undefined;
+}
+
+function stack(value: Field, number?: number): GitHubStack | null | undefined {
+  // Null is confirmed absence. An incomplete list entry still needs a REST
+  // read. Never treat a malformed detail response as an independent PR.
+  if (value === null || value === undefined) {
+    return value;
+  }
+  const position = isObject(value) ? value.position : undefined;
+  const item = number === undefined && isObject(value) ? value.stack : value;
+  if (isObject(item) && positive(position) && positive(item.number) && positive(item.size) && item.size >= position) {
+    const ref = number === undefined ? text(item.baseRefName) : field(item.base, "ref");
+    if (ref) {
+      return { number: item.number, size: item.size, position, base: { ref } };
+    }
+  }
+  if (number !== undefined) {
+    throw new Error(`#${number} stack membership changed or is incomplete. Refresh and review it again.`);
+  }
+  return;
+}
+
+function mergeFields(pr: JsonObject) {
+  const mergeable: Detail["mergeable"] =
+    pr.mergeable === "MERGEABLE" || pr.mergeable === "CONFLICTING" || pr.mergeable === "UNKNOWN"
+      ? pr.mergeable
+      : undefined;
+  return { mergeable, mergeStateStatus: text(pr.mergeStateStatus) };
+}
+
+function card(pr: JsonObject, repo: string): Detail {
+  if (typeof pr.isDraft !== "boolean") {
+    throw new Error("Cannot verify draft status.");
+  }
+  return {
+    ...identity(repo, pr.number, pr.url),
+    title: required(pr.title, "PR title"),
+    author: author(pr.author),
+    isDraft: pr.isDraft,
+    state: "OPEN",
+    ...mergeFields(pr),
+    headRepository: { nameWithOwner: field(pr.headRepository, "nameWithOwner") },
+    headRefName: required(pr.headRefName, "head branch"),
+    headRefOid: required(pr.headRefOid, "head revision"),
+    baseRefName: required(pr.baseRefName, "base branch"),
+    baseRefOid: required(pr.baseRefOid, "base revision"),
+    changedFiles: count(pr.changedFiles),
+    additions: count(pr.additions),
+    deletions: count(pr.deletions),
+    updatedAt: text(pr.updatedAt),
+    stack: stack(pr.stackEntry),
+  };
+}
+
+export function openPage(response: Json, repo: string) {
+  const { nodes, pageInfo } = object(repository(response).pullRequests);
+  const info = object(pageInfo);
+  if (typeof info.hasNextPage !== "boolean" || (info.hasNextPage && !text(info.endCursor))) {
+    throw new Error("Missing GitHub page cursor.");
+  }
+  const pulls = array(nodes).flatMap((node) => {
+    const pr = object(node);
+    return pr.state === "OPEN" ? [card(pr, repo)] : [];
+  });
+  return { pulls, next: info.hasNextPage ? text(info.endCursor) : undefined };
+}
+
+export function detail(data: JsonObject, repo: string, number: number): Detail {
+  const pr = identity(repo, data.number, data.html_url, number);
+  if (typeof data.draft !== "boolean") {
+    throw new Error(`Cannot verify draft status for #${number}.`);
+  }
+  const head = object(data.head);
+  const base = object(data.base);
+  return {
+    ...pr,
+    title: required(data.title, "PR title"),
+    body: text(data.body),
+    author: author(data.user),
+    isDraft: data.draft,
+    state: data.merged === true ? "MERGED" : required(data.state, "PR state").toUpperCase(),
+    mergeable: data.mergeable === true ? "MERGEABLE" : data.mergeable === false ? "CONFLICTING" : "UNKNOWN",
+    mergeStateStatus: text(data.mergeable_state)?.toUpperCase(),
+    headRepository: { nameWithOwner: field(head.repo, "full_name") },
+    headRefName: required(head.ref, "head branch"),
+    headRefOid: required(head.sha, "head revision"),
+    baseRefName: required(base.ref, "base branch"),
+    baseRefOid: required(base.sha, "base revision"),
+    changedFiles: count(data.changed_files),
+    additions: count(data.additions),
+    deletions: count(data.deletions),
+    updatedAt: text(data.updated_at),
+    stack: stack(data.stack, number),
+  };
+}
+
+export function policyOf(data: JsonObject, repo: string): MergePolicy {
+  const { id, full_name, default_branch, archived, permissions } = data;
+  if (
+    (permissions !== undefined && !isObject(permissions)) ||
+    !positive(id) ||
+    typeof full_name !== "string" ||
+    full_name.toLowerCase() !== repo.toLowerCase() ||
+    typeof default_branch !== "string" ||
+    !default_branch ||
+    typeof archived !== "boolean"
+  ) {
+    throw new Error("Cannot verify repository settings. Check the GitHub origin and refresh.");
+  }
+  return {
+    id,
+    full_name,
+    default_branch,
+    archived,
+    permissions: isObject(permissions) ? { push: flag(permissions.push) } : undefined,
+    allow_merge_commit: flag(data.allow_merge_commit),
+    allow_squash_merge: flag(data.allow_squash_merge),
+    allow_rebase_merge: flag(data.allow_rebase_merge),
+  };
+}
+
+function check(value: Json): Check {
+  const node = object(value);
+  return {
+    name: text(node.name),
+    context: text(node.context),
+    state: text(node.state),
+    status: text(node.status),
+    conclusion: text(node.conclusion),
+  };
+}
+
+export function snapshot(response: Json, repo: string, pr: Detail) {
+  const node = object(repository(response).pullRequest);
+  const id = identity(repo, node.number, node.url, pr.number);
+  if (!pr.headRefOid || !pr.baseRefOid || node.headRefOid !== pr.headRefOid || node.baseRefOid !== pr.baseRefOid) {
+    throw new Error("The diff changed. Refresh and review it again.");
+  }
+  return { ...id, headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, id: text(node.id), node };
+}
+
+export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Activity {
+  const reviews = isObject(node.reviews) ? node.reviews : undefined;
+  const head = isObject(node.commits) ? array(node.commits.nodes)[0] : undefined;
+  const commit = head ? object(object(head).commit) : undefined;
+  if (commit && commit.oid !== live.headRefOid) {
+    throw new Error("The diff changed. Refresh to see checks.");
+  }
+  const rollup = isObject(commit?.statusCheckRollup) ? commit.statusCheckRollup : undefined;
+  const contexts = rollup ? object(rollup.contexts) : undefined;
+  return {
+    ...live,
+    ...mergeFields(node),
+    reviewDecision: text(node.reviewDecision),
+    reviews: reviews
+      ? array(reviews.nodes).map((value) => {
+          const row = object(value);
+          return { author: author(row.author), state: required(row.state, "review state"), body: text(row.body) };
+        })
+      : [],
+    reviewCount: reviews ? count(reviews.totalCount) : undefined,
+    statusCheckRollup: contexts ? array(contexts.nodes).map(check) : [],
+    checkCount: contexts ? count(contexts.totalCount) : undefined,
+    checkState: text(rollup?.state),
+  };
+}
+
+export function filesOf(data: Json): Array<FileChange> {
+  return array(data).map((item) => {
+    const file = object(item);
+    return {
+      filename: required(file.filename, "file name"),
+      previous_filename: text(file.previous_filename),
+      patch: text(file.patch),
+      status: text(file.status) ?? "modified",
+      additions: count(file.additions),
+      deletions: count(file.deletions),
+    };
+  });
+}
+export function commentsOf(data: Json): Array<Comment> {
+  return array(data).map((item) => {
+    const row = object(item);
+    if (!positive(row.id)) {
+      throw new Error("Missing GitHub comment ID.");
+    }
+    return {
+      id: row.id,
+      in_reply_to_id: positive(row.in_reply_to_id) ? row.in_reply_to_id : undefined,
+      commit_id: text(row.commit_id),
+      side: text(row.side),
+      user: author(row.user),
+      created_at: required(row.created_at, "comment date"),
+      path: text(row.path),
+      line: positive(row.line) ? row.line : undefined,
+      body: text(row.body) ?? "",
+    };
+  });
+}
+
+export function checkedQueue(data: Json, repo: string) {
+  const values = repository(data);
+  if (
+    text(values.nameWithOwner)?.toLowerCase() !== repo.toLowerCase() ||
+    (values.mergeQueue !== null && !field(values.mergeQueue, "id"))
+  ) {
+    throw new Error("Cannot verify merge queue.");
+  }
+  return values.mergeQueue !== null;
+}
+
+export function confirmComment(response: Json) {
+  if (!isObject(response) || !positive(response.id)) {
+    throw new Error("Cannot verify that GitHub published the comment.");
+  }
+}
+
+export function confirmReview(data: Json) {
+  const result = object(data);
+  const review = isObject(result.data) ? result.data.addPullRequestReview : undefined;
+  const published = isObject(review) ? review.pullRequestReview : undefined;
+  if (
+    (result.errors && (!isArray(result.errors) || result.errors.length)) ||
+    !isObject(published) ||
+    !text(published.id) ||
+    published.state !== "COMMENTED"
+  ) {
+    throw new Error("Could not confirm the published review.");
+  }
+}
+
+export function mergeReport(result: JsonObject) {
+  return {
+    status: text(result.status),
+    uuid: field(result.details, "uuid"),
+    message: field(result.details, "message"),
+  };
+}
+
+export function stackOrder(result: JsonObject) {
+  if (!positive(result.number)) {
+    throw new Error("Missing GitHub stack number.");
+  }
+  const members =
+    result.pull_requests === undefined ? undefined : array(result.pull_requests).map((value) => object(value).number);
+  return { number: result.number, members };
+}

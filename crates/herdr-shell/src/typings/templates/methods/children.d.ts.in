@@ -1,0 +1,114 @@
+    /**
+     * Passes this element to `transform` and returns exactly what it returns.
+     *
+     * This mirrors GPUI's `FluentBuilder.map`: it is useful for keeping an
+     * imperative or conditional transformation inside a fluent expression.
+     */
+    map<Self extends Element, T>(this: Self, transform: (element: Self) => T): T;
+    /**
+     * Adds one child. The child is consumed; using it again throws.
+     *
+     * A **string is an element**, exactly as `&str`, `String` and
+     * `SharedString` implement `IntoElement` in GPUI: `.child("hello")` is how
+     * text is written, and the style comes from the element holding it.
+     *
+     * An `Entity` from `cx.new(...)` is a child too, the way an `Entity<V>` is
+     * renderable in GPUI — that is how a retained nested view is mounted. One
+     * entity may appear once per parent snapshot; a second mount in the same
+     * description is refused before any of it is published.
+     */
+    child<Self extends Element>(this: Self, child: Element | Entity | string | number | boolean): Self;
+    /** Adds several children, in order. */
+    children<Self extends Element>(this: Self, children: Iterable<Element | Entity | string | number | boolean>): Self;
+    /**
+     * Fills the `content` slot of a `Collapsible`, a `Popover`, a `HoverCard`
+     * or a `Popup`.
+     *
+     * A slot is not a child: the element is consumed here and rendered by the
+     * component itself — for a `Collapsible`, only while it is `open`; for the
+     * two anchored surfaces, in a layer above the rest of the window. Adding it
+     * as a child as well throws.
+     *
+     * It takes an element, not a function returning one, and that is on purpose
+     * even though `window.open_dialog` takes a function. A dialog is a view of
+     * its own, opened from an event and outliving the render that opened it. A
+     * popover's content is part of *this* render: it is described beside its
+     * trigger and rebuilt with it, which is exactly what makes `cx.notify()`
+     * reach inside an open surface. A function would make it a separate view,
+     * invalidated separately — pick an item in an open menu, watch a count
+     * outside the menu change and the same count inside it stay put.
+     *
+     * A `HoverCard` wraps what it is given in an element of its own, so that
+     * moving the pointer onto the card keeps it open. Styles written here land
+     * on the inner element; the region the pointer has to reach is the wrapper
+     * around it.
+     */
+    content<Self extends Element>(this: Self, element: Element): Self;
+    /**
+     * Fills an `Avatar`'s `image` slot, which takes an `AvatarImage`.
+     *
+     * Consumed exactly as `content` is — a slot element is not also drawn as a
+     * child. Base renders this one when it is there and the `fallback` when it
+     * is not, so filling both is how a picture gets something to fall back to.
+     */
+    image<Self extends Element>(this: Self, element: Element): Self;
+    /** Fills an `Avatar`'s `fallback` slot, which takes an `AvatarFallback`. */
+    fallback<Self extends Element>(this: Self, element: Element): Self;
+    /** Fills an `AccordionItem`'s `header` slot, which takes an `AccordionHeader`. */
+    header<Self extends Element>(this: Self, element: Element): Self;
+    /** Fills a component's named `footer` slot. */
+    footer<Self extends Element>(this: Self, element: Element): Self;
+    /** Fills an `AccordionItem`'s `panel` slot, which takes an `AccordionPanel`. */
+    panel<Self extends Element>(this: Self, element: Element): Self;
+    /**
+     * Fills the `trigger` slot of a `Popover` or a `HoverCard`: the element
+     * that is on screen while the surface is closed, and that opens it.
+     *
+     * Consumed exactly as `content` is. A surface with no trigger draws
+     * nothing at all. A `Popup` takes its trigger in `Popup.new(id, trigger)`
+     * instead, because its trigger's bounds are what the content is anchored
+     * to.
+     */
+    trigger<Self extends Element>(this: Self, element: Element): Self;
+    /**
+     * Fills the editor slot of a `NumberInput`.
+     *
+     * Left empty, the frame draws the bare editor for the state it was built
+     * from, which is what a number input almost always wants. Fill it to put
+     * something else there — but not `Input.new(state)`: that is the *framed*
+     * editor, and a frame inside this frame draws two borders. Adornments
+     * beside the editor are ordinary `child(...)` calls on the number input.
+     */
+    input<Self extends Element>(this: Self, element: Element): Self;
+    /**
+     * Supplies the look of a `NumberInput`'s decrement button.
+     *
+     * Not optional in practice. The step button is built by the base layer and
+     * is completely unstyled — no size, no content — so a number input that
+     * leaves this empty has a decrement control that cannot be seen and cannot
+     * be pressed.
+     *
+     * It behaves unlike every other slot: the element is not rendered, it is
+     * *replayed*. Its styles, its state styles, its accessibility label and its
+     * children are moved onto the button the base layer built, because that
+     * button is what receives the press. Give it an `h_flex()` or a `div()`. A
+     * `Button.new(id)` works too, but its id is dropped — the step button is
+     * already identified. A `text(...)` or an `svg(...)` on its own has no
+     * children to move and loses what it draws, so wrap it.
+     *
+     * `disabled(...)` and `on_click(...)` written here are overwritten: the
+     * number input owns whether stepping is allowed and what a press does.
+     */
+    decrement_button<Self extends Element>(this: Self, element: Element): Self;
+    /** The increment button, replayed exactly as `decrement_button` is. */
+    increment_button<Self extends Element>(this: Self, element: Element): Self;
+    /**
+     * Stacks both of a `NumberInput`'s step buttons to the right of the text,
+     * rather than putting one on each side of it.
+     */
+    controls_right<Self extends Element>(this: Self): Self;
+    /**
+     * Applies `branch` only when `condition` is truthy, keeping the chain in
+     * one piece. `branch` must return the element.
+     */
+    when<Self extends Element>(this: Self, condition: unknown, branch: (el: Self) => Self): Self;

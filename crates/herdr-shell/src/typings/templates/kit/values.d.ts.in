@@ -1,0 +1,32 @@
+  /**
+   * A length. A bare number is pixels; a string carries its unit.
+   *
+   * `"auto"` is only accepted where the Rust signature takes `Length` — the
+   * padding, gap, border and radius families take the narrower types below.
+   */
+  export type Length = number | import("gpui-shell").LengthString | "auto";
+
+  /** A length that must resolve to a size: pixels, rems or a percentage. */
+  export type DefiniteLength = number | import("gpui-shell").LengthString;
+
+  /** A length with no percentage and no `"auto"`: pixels or rems. */
+  export type AbsoluteLength = number | `${number}px` | `${number}rem`;
+
+  /** A layout axis, mirroring `gpui::Axis`. */
+  export type Axis = "horizontal" | "vertical";
+
+  /**
+   * What a HostModule function takes and answers.
+   *
+   * Named after the Rust type it mirrors, `HostValue`, rather than after the
+   * shape it happens to have: `Json` would sit one capital letter away from the
+   * built-in `JSON` object and mean something entirely different — a value,
+   * not a parser.
+   */
+  export type HostValue =
+    | null
+    | boolean
+    | number
+    | string
+    | HostValue[]
+    | { [key: string]: HostValue };

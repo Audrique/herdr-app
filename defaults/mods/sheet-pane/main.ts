@@ -1,48 +1,32 @@
-import type { Color } from "gpui-kit";
+import { programIcon } from "./shared/appearance/program-icon.js";
+import { programColors } from "./shared/appearance/program-colors.js";
+import { textOption } from "./shared/desktop/host-options.js";
 import type { Theme } from "../../frontend.js";
-import type { Program } from "herdr";
-import { View, div, svg, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home, shared } from "herdr";
-import { selectedRows, VISUAL_BACKGROUND } from "./visual-lines.js";
-
-function icon(p: Program, size: number, color: Color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
+import { panes, run, theme, home, shared } from "herdr";
+import { selectedRows, VISUAL_BACKGROUND } from "./shared/input/visual-lines.js";
 
 function folder(cwd: string | null) {
-  if (!cwd) return "";
+  if (!cwd) {
+    return "";
+  }
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
 function programInk(theme: Theme, background: string): Theme {
-  const rgb = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
-  const linear = (channel: number) => {
-    const srgb = channel / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  };
-  const light = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
-  const black = (light + 0.05) / 0.05;
-  const white = 1.05 / (light + 0.05);
-  const ink = black >= white ? 0 : 255;
-  const mix = (weight: number): Color =>
-    ("#" +
-      rgb
-        .map((channel) =>
-          Math.round(channel + (ink - channel) * weight)
-            .toString(16)
-            .padStart(2, "0"),
-        )
-        .join("")) as Color;
-  const foreground = mix(1);
+  const colors = programColors(background);
+  if (!colors) {
+    return theme;
+  }
+  const { foreground, dim, hover } = colors;
   return {
     ...theme,
     foreground,
     muted: foreground,
-    dim: mix(0.78),
-    hover: mix(0.12),
+    dim,
+    hover,
     accent: foreground,
     working: foreground,
     blocked: foreground,
@@ -57,7 +41,7 @@ export default class Pane extends View {
     this.hovered = false;
   }
 
-  button(t: Theme, id: string, icon: string, command: string, args: Record<string, unknown>) {
+  button(t: Theme, id: string, icon: string, command: string, args: { pane?: string; direction?: "right" | "down" }) {
     return div()
       .id(id)
       .p(3)
@@ -72,21 +56,23 @@ export default class Pane extends View {
   }
 
   render() {
-    const pane = props()?.pane;
+    const pane = textOption("pane");
     const all = panes();
     const p = all.find((p) => p.pane === pane);
-    if (!p) return div();
+    if (!p) {
+      return div();
+    }
     const base = theme();
     const selection = shared("whistle")?.visual;
     const visual = selection?.kind === "pane" && selection.tab === p.tab ? selection : undefined;
-    const marked = visual && selectedRows(visual).includes(pane);
+    const marked = visual && selectedRows(visual).includes(p.pane);
     const background = marked ? VISUAL_BACKGROUND : p.program_background;
     const t = background ? programInk(base, background) : base;
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
     const name =
       p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
-    const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
+    const pic = programIcon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
     return h_flex()
       .id(`pane-head-${pane}`)
@@ -102,13 +88,15 @@ export default class Pane extends View {
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane }))
-      .when(Boolean(pic), (el) =>
-        el.child(
-          div()
-            .flex_none()
-            .opacity(p.focused || background ? 1 : 0.6)
-            .child(pic!),
-        ),
+      .children(
+        pic
+          ? [
+              div()
+                .flex_none()
+                .opacity(p.focused || background ? 1 : 0.6)
+                .child(pic),
+            ]
+          : [],
       )
       .child(
         div()

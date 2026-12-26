@@ -1,3 +1,5 @@
+use crate::tests::window::BlankWindow;
+
 use std::ops::Deref;
 
 use gpui::{IntoElement as _, TestAppContext, VisualTestContext};
@@ -39,7 +41,7 @@ fn llrt_pure_modules_execute_inside_the_shell_runtime(cx: &mut TestAppContext) {
     let view_type = runtime
         .load_source("standard-runtime.js", PURE_MODULES)
         .expect("load LLRT imports");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
@@ -122,7 +124,7 @@ export default class Probe extends View {
     let view_type = runtime
         .load_source("host-standard.js", source)
         .expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
@@ -183,7 +185,7 @@ export default class Probe extends View {
     let view_type = runtime
         .load_source("host-task-limit.js", source)
         .expect("load");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
@@ -204,16 +206,4 @@ export default class Probe extends View {
         rendered.contains("limited:") && rendered.contains("outstanding host task limit"),
         "synchronous calls must be stopped by a per-runtime hard limit: {rendered}"
     );
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }

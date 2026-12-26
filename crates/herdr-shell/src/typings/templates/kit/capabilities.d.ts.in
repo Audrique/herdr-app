@@ -1,0 +1,44 @@
+
+  /** Key-value storage that survives a restart. Persisted on every write. */
+  /**
+   * The Web Storage API, as a browser implements it.
+   *
+   * Two instances exist and differ only in how long they last, which is the
+   * same split Deno and Node arrived at when they needed persistent key-value
+   * storage without a browser: `window.localStorage` is a file and survives a
+   * restart, `window.sessionStorage` is memory and is gone when the process
+   * exits.
+   *
+   * **Values are strings.** `setItem` converts whatever it is handed, exactly
+   * as the browser does, so an object is stored as `"[object Object]"` unless
+   * you `JSON.stringify` it — and reading it back is `JSON.parse`. That is not
+   * an omission; it is the API this mirrors.
+   *
+   * Storage is per application. The host places the file, because an
+   * application that could name its own storage location could name another
+   * application's.
+   */
+  export interface Storage {
+    /** How many keys are set. */
+    readonly length: number;
+    /** The key at `index` in a consistent order, or `null` past the end. */
+    key(index: number): string | null;
+    /** The value, or `null` when the key is unset. */
+    getItem(key: string): string | null;
+    /** Sets it, converting `value` to a string. */
+    setItem(key: string, value: string): void;
+    /** Removes it. Removing a key that is not set does nothing. */
+    removeItem(key: string): void;
+    /** Removes every key. */
+    clear(): void;
+    /**
+     * Resolves once the pending write has reached disk.
+     *
+     * The one addition to the Web Storage surface, and only on
+     * `localStorage`. A browser's `setItem` is durable by the time it returns;
+     * this one hands the write to a background thread, so a script that must
+     * know the bytes landed — before asking the host to exit, say — has
+     * something to await. Ordinary code does not need it.
+     */
+    flush(): Promise<void>;
+  }

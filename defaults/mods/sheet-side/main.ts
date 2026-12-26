@@ -1,3 +1,5 @@
+import { coreData, herdStatus, coreIssue, unsupported } from "./shared/desktop/machines.js";
+import { blockOptions, textOption } from "./shared/desktop/host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click, LayoutNode } from "../../frontend.js";
 import { View, div } from "gpui-kit";
@@ -9,7 +11,6 @@ import {
   layout,
   nextCommand,
   openOverlay,
-  props,
   run,
   setShared,
   shared,
@@ -17,12 +18,25 @@ import {
   theme,
   window,
 } from "herdr";
-import { AgentList, groupedBySpace } from "./agents.js";
-import { renderBar } from "./bar.js";
-import { VISUAL_ACCENT } from "./visual-lines.js";
-import { SidebarMenu, icon } from "./menus.js";
-import { SpaceList } from "./spaces.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { AgentList, groupedBySpace } from "./agents/list.js";
+import { renderBar } from "./shared/whistle/bar.js";
+import { VISUAL_ACCENT } from "./shared/input/visual-lines.js";
+import { SidebarMenu } from "./menus.js";
+import { icon } from "./shared/input/popup-menu.js";
+import { SpaceList } from "./spaces/list.js";
+import {
+  SIDEBAR,
+  DEFAULT_SIDEBAR_WIDTH,
+  expanded,
+  findNode,
+  rememberWidth,
+  toggleSidebar,
+} from "./shared/desktop/sidebar.js";
+
+const openMachines = () =>
+  openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
+
+const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
 
 export default class SheetSide extends View {
   declare menu?: SidebarMenu;
@@ -41,12 +55,12 @@ export default class SheetSide extends View {
   declare narrowAgents?: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const options = props();
-    if (options?.menu) {
-      this.menu = new SidebarMenu(options, cx);
+    const options = blockOptions();
+    if (options.menu === "sort" || options.menu === "machines" || options.menu === "space") {
+      this.menu = new SidebarMenu({ menu: options.menu, space: textOption("space") ?? "" }, cx);
       return;
     }
-    this.part = options?.part ?? "spaces";
+    this.part = textOption("part") ?? "spaces";
     const persist = !checking();
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
@@ -54,40 +68,37 @@ export default class SheetSide extends View {
     } else if (this.part === "agents") {
       this.agents = new AgentList(cx, persist, options);
       this.agentScroll = ScrollHandle.new();
-      if (persist && options?.selectionField)
+      if (persist && options.selectionField) {
         cx.spawn(async (cx) => {
-          for (;;) this.agents.navigate(await nextCommand(), cx);
+          for (;;) {
+            this.agents.navigate(await nextCommand(), cx);
+          }
         });
+      }
       if (shared("herd.enabled") && persist && !shared("herd.discoveryDismissed")) {
         const refresh = (cx: Context) => {
-          if (!window()?.visible || this.loadingHerd || this.herdUnsupported || shared("herd.discoveryDismissed"))
+          if (!window()?.visible || this.loadingHerd || this.herdUnsupported || shared("herd.discoveryDismissed")) {
             return;
+          }
           this.loadingHerd = true;
           cx.spawn(async (cx) => {
             try {
               const result = await hc(["--json", "network", "status"]);
-              let status = null;
-              try {
-                status = JSON.parse(result.stdout || result.stderr);
-              } catch {}
-              if (result.code !== 0) {
-                const kind = status?.error?.kind;
-                if (!status || ["usage", "unknown_method", "method_not_found"].includes(kind)) {
-                  this.herdUnsupported = true;
-                }
-                return;
-              }
+              const status = herdStatus(coreData(result));
               this.unpaired = status.joined === false && status.sync_state !== "removed";
-              if (status.joined) setShared("herd.discoveryDismissed", true);
+              if (status.joined) {
+                setShared("herd.discoveryDismissed", true);
+              }
               cx.notify();
-            } catch {
+            } catch (error) {
+              this.herdUnsupported = unsupported(coreIssue(error).kind);
             } finally {
               this.loadingHerd = false;
             }
           });
         };
         refresh(cx);
-        cx.timer.every(60000, refresh);
+        cx.timer.every(60_000, refresh);
       }
     }
   }
@@ -157,16 +168,15 @@ export default class SheetSide extends View {
   footer(t: Theme, narrow: boolean) {
     const machine = spaces().find((s) => s.active)?.machine ?? null;
     const label = machine ?? "This computer";
-    const openMachines = () =>
-      openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
     const settings = this.button(t, "sheet-settings", "settings", "Settings", () => run("app.settings"));
-    if (narrow)
+    if (narrow) {
       return h_flex()
         .size_full()
         .items_center()
         .justify_center()
         .child(this.button(t, "sheet-machines", machine ? "server" : "monitor", label, openMachines).w(22))
         .child(settings.w(22));
+    }
 
     // A hairline like the one over Agents: a long list ends here instead of running into the footer.
     return h_flex()
@@ -198,11 +208,15 @@ export default class SheetSide extends View {
   }
 
   revealSpace() {
-    if (this.spaces.activeAt >= 0) this.scroll.scroll_to_item(this.spaces.activeAt);
+    if (this.spaces.activeAt >= 0) {
+      this.scroll.scroll_to_item(this.spaces.activeAt);
+    }
   }
 
   cancelSpaceDrag(cx: Context) {
-    if (this.spaces.pressed === null) return;
+    if (this.spaces.pressed === null) {
+      return;
+    }
     this.spaces.pressed = this.spaces.over = null;
     cx.notify();
   }
@@ -222,7 +236,9 @@ export default class SheetSide extends View {
       .min_h(0)
       .text_size(13)
       .on_window_mouse_move((e, cx) => {
-        if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
+        if (e.pressed_button !== "left") {
+          this.cancelSpaceDrag(cx);
+        }
       })
       .child(
         this.heading(t, narrow ? "" : "Spaces")
@@ -245,7 +261,9 @@ export default class SheetSide extends View {
           .mode("hover")
           .track_scroll(this.scroll)
           .on_size_change((_size, cx) => {
-            if (this.spaces.activeAt < 0) return;
+            if (this.spaces.activeAt < 0) {
+              return;
+            }
             this.revealSpace();
             cx.notify();
           })
@@ -315,7 +333,9 @@ export default class SheetSide extends View {
     if (selectedAt !== this.revealedAgent || narrow !== this.narrowAgents) {
       this.revealedAgent = selectedAt;
       this.narrowAgents = narrow;
-      if (selectedAt >= 0) this.agentScroll.scroll_to_item(selectedAt);
+      if (selectedAt >= 0) {
+        this.agentScroll.scroll_to_item(selectedAt);
+      }
     }
     const grouped = groupedBySpace();
     const sort = this.button(
@@ -323,7 +343,7 @@ export default class SheetSide extends View {
       "sheet-agent-sort",
       grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by space" : "Priority"}`,
-      () => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }),
+      () => openOverlay({ mod: "sheet-side", kind: "popup", width: 200, height: 140, props: { menu: "sort" } }),
     );
     return v_flex()
       .size_full()
@@ -351,7 +371,9 @@ export default class SheetSide extends View {
           .mode("hover")
           .track_scroll(this.agentScroll)
           .on_size_change(() => {
-            if (this.agents.selectedAt >= 0) this.agentScroll.scroll_to_item(this.agents.selectedAt);
+            if (this.agents.selectedAt >= 0) {
+              this.agentScroll.scroll_to_item(this.agents.selectedAt);
+            }
           })
           .children(rows),
       )
@@ -388,26 +410,33 @@ export default class SheetSide extends View {
       state.mode !== "whistle" ||
       state.onTerminal ||
       state.field !== this.part ||
-      props()?.selectionField !== this.part
-    )
+      textOption("selectionField") !== this.part
+    ) {
       return list;
+    }
     const bar = findNode(root, "whistle-bar");
-    if (bar?.hidden || bar?.content?.mod !== "nix-whistle-ui") return list;
+    if (bar?.hidden || bar?.content?.mod !== "nix-whistle-ui") {
+      return list;
+    }
     const style = findNode(root, "main")?.content?.pane?.selection_outline;
     const { visual, resize, navigation: k } = state;
     const badge = resize ? "RESIZE" : visual ? "VISUAL LINE" : "WHISTLE";
     const color = resize ? (style?.resize ?? style?.whistle) : visual ? VISUAL_ACCENT : style?.whistle;
-    const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
-    let actions: string[];
-    if (resize) actions = [hint(k?.resizeSidebar, "resize"), hint(state.desktop?.entry, "done")];
-    else if (visual) {
+    let actions: Array<string>;
+    if (resize) {
+      actions = [hint(k?.resizeSidebar, "resize"), hint(state.desktop?.entry, "done")];
+    } else if (visual) {
       const skipped = visual.skipped?.includes(visual.rows[visual.cursor]);
       actions = [hint(k?.skip, skipped ? "restore" : "skip"), hint(k?.cancel, "exit")];
-    } else if (state.sequence) actions = [state.sequence.group ?? "", hint(k?.cancel, "cancel")];
-    else if (state.spaceHint) actions = [hint(k?.create, "new session")];
-    else if (this.part === "agents" && !shared("nix-whistle.selected-agent"))
+    } else if (state.sequence) {
+      actions = [state.sequence.group ?? "", hint(k?.cancel, "cancel")];
+    } else if (state.spaceHint) {
+      actions = [hint(k?.create, "new session")];
+    } else if (this.part === "agents" && !shared("nix-whistle.selected-agent")) {
       actions = [k?.pick ? hint(state.welcome?.fold, "toggle") : hint(k?.create, "new agent")];
-    else actions = [hint(k?.visual, "select"), hint(k?.close, "close")];
+    } else {
+      actions = [hint(k?.visual, "select"), hint(k?.close, "close")];
+    }
     const label = actions.filter(Boolean).join(" · ");
     return list.child(
       div()
@@ -421,12 +450,16 @@ export default class SheetSide extends View {
 
   render() {
     const t = theme();
-    if (this.menu) return this.menu.render(t);
+    if (this.menu) {
+      return this.menu.render(t);
+    }
     const root = layout();
     const node = findNode(root, SIDEBAR.id);
     const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
     const narrow = !expanded(width);
-    if (this.part === "top") rememberWidth(node);
+    if (this.part === "top") {
+      rememberWidth(node);
+    }
     switch (this.part) {
       case "top":
         return this.top(t, narrow, window()?.platform === "macos");

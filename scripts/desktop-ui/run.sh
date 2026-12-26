@@ -1,35 +1,35 @@
 #!/usr/bin/env bash
-# Internal driver. scripts/test-desktop-ui starts one clean process per case.
+# Internal driver. scripts/desktop-ui/test starts one clean process per case.
 set -eEuo pipefail
-source scripts/isolated.sh
-source scripts/desktop-ui/outline.sh
-source scripts/desktop-ui/overlay-feedback.sh
-source scripts/desktop-ui/dialogs.sh
-source scripts/desktop-ui/keyboard.sh
-source scripts/desktop-ui/utilities.sh
-source scripts/desktop-ui/prs.sh
-source scripts/desktop-ui/automations.sh
-source scripts/desktop-ui/artifacts.sh
-source scripts/desktop-ui/browser.sh
-source scripts/desktop-ui/native-browser.sh
-source scripts/desktop-ui/close.sh
-source scripts/desktop-ui/reopen.sh
-source scripts/desktop-ui/spaces.sh
-source scripts/desktop-ui/space-forms.sh
-source scripts/desktop-ui/session-setup.sh
-source scripts/desktop-ui/input-safety.sh
-source scripts/desktop-ui/popup-fixes.sh
-source scripts/desktop-ui/upgrade.sh
+source scripts/desktop/isolated.sh
+source scripts/desktop-ui/input/outline.sh
+source scripts/desktop-ui/input/overlays.sh
+source scripts/desktop-ui/input/dialogs.sh
+source scripts/desktop-ui/input/keyboard.sh
+source scripts/desktop-ui/utilities/focus.sh
+source scripts/desktop-ui/utilities/prs.sh
+source scripts/desktop-ui/utilities/automations.sh
+source scripts/desktop-ui/utilities/artifacts.sh
+source scripts/desktop-ui/browser/preview.sh
+source scripts/desktop-ui/browser/native.sh
+source scripts/desktop-ui/workspaces/close.sh
+source scripts/desktop-ui/workspaces/reopen.sh
+source scripts/desktop-ui/workspaces/spaces.sh
+source scripts/desktop-ui/workspaces/space-forms.sh
+source scripts/desktop-ui/workspaces/session-setup.sh
+source scripts/desktop-ui/input/safety.sh
+source scripts/desktop-ui/input/popups.sh
+source scripts/desktop-ui/workspaces/upgrade.sh
 
 [[ ! -v HOME && ! -v DISPLAY && ! -v WAYLAND_DISPLAY && ! -v WAYLAND_SOCKET && ! -v XAUTHORITY && ! -v DBUS_SESSION_BUS_ADDRESS ]] ||
-  fail 'Run scripts/test-desktop-ui, not the internal driver.'
+  fail 'Run scripts/desktop-ui/test, not the internal driver.'
 suite=$1
 helpers=$PWD/scripts/desktop-ui
 require Xvfb xauth python3 magick git
 python3 -c 'from Xlib.ext import xtest'
 umask 077
 isolate
-bin=$PWD/$bin
+bin=$(realpath -- "$bin")
 export SHELL=$BASH TMPDIR=$root HERDR_NOTES_MEDIA_DIR=$root/no-notes-media PYTHONDONTWRITEBYTECODE=1
 # A terminal's interactive shell can reset PATH (e.g. /etc/bashrc on NixOS).
 python=$(command -v python3)
@@ -109,7 +109,7 @@ shot() {
   jq -e '.errors == []' "$evidence/$1.status.json" >/dev/null
   jq '.whistle' "$HERDR_APP_HOME/shared.json" >"$evidence/$1.whistle.json"
 }
-check_pixels() { python3 "$helpers/$1.py" "$evidence" "$root/outline-colors.json"; }
+check_pixels() { python3 "$helpers/pixels/$1.py" "$evidence" "$root/outline-colors.json"; }
 
 # Keep a single XTest connection to preserve pointer hover and focus.
 # Wait for the server to process each batch, never
@@ -158,7 +158,7 @@ split_fixture() {
   await test -f "$HOME/right.input"
 }
 
-# Pin the logical client area before the server maps the window (src/place.rs).
+# Pin the logical client area before the server maps the window (src/window/placement.rs).
 printf '%s\n' '{"state":"windowed","bounds":[0,0,1280,800]}' >"$HERDR_APP_HOME/window.json"
 if [[ $suite != first-session ]]; then
   printf '%s\n' '{"frame.welcomed":"skipped"}' >"$HERDR_APP_HOME/shared.json"

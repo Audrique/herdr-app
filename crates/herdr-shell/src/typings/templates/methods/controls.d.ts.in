@@ -1,0 +1,183 @@
+    /**
+     * The orientation a `RadioGroup` or `ToggleGroup` announces.
+     *
+     * Semantic only: it does **not** lay the group out. A group is a plain
+     * block until the script says `.flex().flex_row()` or `.flex_col()`, so set
+     * both — the axis for what a screen reader says, the layout for what is
+     * drawn. Omitted, each container keeps its own default: `RadioGroup` is
+     * vertical, `ToggleGroup` horizontal.
+     */
+    axis<Self extends Element>(this: Self, value: Axis): Self;
+    /**
+     * A `Table`'s total number of rows, including rows outside the range the
+     * script rendered, so a screen reader can announce "row 5 of 200". A table
+     * that draws every row it has does not need it.
+     */
+    row_count<Self extends Element>(this: Self, count: number): Self;
+    /** A `Table`'s total number of columns, including unrendered ones. */
+    column_count<Self extends Element>(this: Self, count: number): Self;
+    /**
+     * Whether a `Collapsible` renders the element in its `content` slot — its
+     * ordinary children are rendered either way — or whether a `Popover`,
+     * `Select`, `Combobox` or `DatePicker` is showing.
+     *
+     * Setting it at all makes a `Popover` controlled: the script holds the open
+     * state, is told about every change through `on_open_change`, and decides
+     * what to do about it. Leaving it off leaves the popover to open and close
+     * itself from `default_open`. The three combobox roots have no uncontrolled
+     * mode at all: they start shut and stay shut until the script says
+     * otherwise.
+     *
+     * A `Popup` has no open state to set. It shows whatever is in its `content`
+     * slot, so `.when(open, el => el.content(...))` is how one is opened.
+     */
+    open<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * Whether a `Popover` starts open. Read once, when the surface is first
+     * described; a controlled popover ignores it from then on.
+     */
+    default_open<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * Whether pressing outside an open `Popover` closes it. Default `true`.
+     */
+    overlay_closable<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * Which corner of a `Popover` or `HoverCard` is pinned to its trigger, or
+     * where an `fps_monitor()` is pinned inside its relative parent. Omitted,
+     * each keeps its own default: `Popover` is `top_left`, `HoverCard` is
+     * `top_center`, and `fps_monitor()` is `top_right`.
+     *
+     * The surface is clamped into the window either way, so an anchor near an
+     * edge is a preference rather than a promise.
+     */
+    anchor<Self extends Element>(this: Self, value: Anchor): Self;
+    /** Frame budget, in milliseconds, used by an fps_monitor's FRAME grading. */
+    frame_budget<Self extends Element>(this: Self, milliseconds: number): Self;
+    /** Which pointer button opens a `Popover`. Default `left`. */
+    mouse_button<Self extends Element>(this: Self, value: MouseButton): Self;
+    /**
+     * How long, in milliseconds, the pointer must rest on a `HoverCard`'s
+     * trigger before the card appears. Default 600.
+     */
+    open_delay<Self extends Element>(this: Self, ms: number): Self;
+    /**
+     * How long, in milliseconds, a `HoverCard` waits after the pointer leaves
+     * both the trigger and the card before closing. Default 300; it is what
+     * lets the pointer cross the gap between the two.
+     */
+    close_delay<Self extends Element>(this: Self, ms: number): Self;
+    /** Animates later target changes entirely in native GPUI code. */
+    transition<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy: number | import("gpui-shell").TransitionPolicy): Self;
+    /** Springs later target changes entirely in native GPUI code. */
+    spring<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy?: import("gpui-shell").SpringPolicy): Self;
+    /**
+     * Shows each string in turn as this element's text, `ms` apart, forever: a
+     * spinner. Runs natively (render never runs for it) and only while drawn;
+     * every view shares one clock. `ms` at least 16.
+     */
+    frames<Self extends Element>(this: Self, list: string[], ms: number): Self;
+    /**
+     * Swings a property between `from` and `to` and back every `period` ms,
+     * forever (a pulse). Runs natively at about 30 fps, only while drawn.
+     */
+    loop<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy: import("gpui-shell").LoopPolicy): Self;
+    /**
+     * Turns an `svg` once every `ms`, forever (a spinner: draw an arc).
+     * Runs natively at about 30 fps, only while drawn. `ms` at least 100.
+     */
+    spin<Self extends Element>(this: Self, ms: number): Self;
+
+    /**
+     * Which thumb of a range slider a `SliderThumb` is: the one at the start
+     * of the range, or the one at its end. Default `false`, the end — which
+     * is the only thumb a single-value slider has.
+     */
+    start<Self extends Element>(this: Self, value: boolean): Self;
+    /**
+     * How the filled part of a `SliderIndicator` looks. `declare` receives a
+     * detached element that collects the styles, exactly as `hover` does; its
+     * return value is ignored.
+     *
+     * Only how it looks. Where it is comes from the state on every frame,
+     * because a fill the script positioned would be frozen at the value the
+     * render that positioned it saw — the user drags, the value changes, the
+     * screen reader announces the new one, and the bar stays put. An indicator
+     * with no `range_style` has no fill at all, which is a slider drawn as a
+     * groove and a knob.
+     */
+    range_style<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /**
+     * How every cell of an `OtpInput` looks. `declare` receives a detached
+     * element that collects the styles, exactly as `hover` does; its return
+     * value is ignored.
+     *
+     * Give it a size. The cells are drawn by the shell rather than described
+     * by the script, so an `OtpInput` without this one is a row of boxes with
+     * no size, no border and no background — nothing on screen at all.
+     */
+    cell_style<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /**
+     * Layered on top of `cell_style` for the one cell the next digit lands in,
+     * while the code holds the keyboard and is not disabled. A refinement
+     * rather than a replacement, the way `hover` is: declare only what differs.
+     */
+    cell_active_style<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /**
+     * The blinking mark drawn in that cell while it is still empty. Give it a
+     * width, a height and a background; with no `caret_style` there is no
+     * caret, and the only sign of where typing goes is `cell_active_style`.
+     *
+     * Not `cursor_style`: everywhere else in this API `cursor` is the pointer.
+     */
+    caret_style<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /**
+     * Styles applied while the pointer is over the element. `declare` receives
+     * a detached element that collects the styles; its return value is
+     * ignored, so a chain and a block body both work.
+     */
+    hover<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /** Styles applied while the element is pressed. */
+    active<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /** Styles applied while the element has focus. */
+    focus<Self extends Element>(this: Self, declare: (el: NativeElement) => NativeElement | void): Self;
+    /**
+     * Displays the tab at `index` in `group` when this element is clicked.
+     *
+     * One of the twelve **dock commands**, which are how an element a dock's
+     * chrome drew says what it does. A chrome handler runs once per container
+     * per frame for as long as the dock is on screen, so it may not register an
+     * event handler — one created there would pile up for as long as the dock
+     * stood. A command carries no script value: it names a container in the
+     * area and what to ask it, and base does the work.
+     *
+     * Every command takes the object its handler was given — the group or the
+     * dock — as its first argument. They belong on a `div`, an
+     * `h_flex` or a `v_flex`; a `Button` builds its own interior and has
+     * nowhere to put one.
+     */
+    select_tab<Self extends Element>(this: Self, group: import("gpui-base").DockGroup, index: number): Self;
+    /** Closes `panel` when this element is clicked, if its group allows it. */
+    close_panel<Self extends Element>(this: Self, group: import("gpui-base").DockGroup, panel: number): Self;
+    /** Zooms the group in, or back out. */
+    toggle_zoom<Self extends Element>(this: Self, group: import("gpui-base").DockGroup): Self;
+    /**
+     * Makes this element the drag source for the tab at `index`, carrying
+     * base's own panel payload — so dropping it on another group, or on the
+     * area itself, moves the panel there.
+     */
+    drag_tab<Self extends Element>(this: Self, group: import("gpui-base").DockGroup, index: number): Self;
+    /**
+     * Accepts a dragged panel here. `index` is the slot it lands in; leave it
+     * out to append, which is what a drop past the last tab means.
+     */
+    drop_tab<Self extends Element>(this: Self, group: import("gpui-base").DockGroup, index?: number): Self;
+    /** Opens or closes the dock when this element is clicked. */
+    toggle_dock<Self extends Element>(this: Self, dock: import("gpui-base").DockRegion): Self;
+    /**
+     * Drags the dock's edge. Base clamps every size it is given against the
+     * area and the opposite dock, so nothing here has to.
+     */
+    resize_dock<Self extends Element>(this: Self, dock: import("gpui-base").DockRegion): Self;
+    token(render: (token: import("gpui-base").InlineTokenContext, cx: Context) => Element | null): this;
+    on_token_click(listener: (event: import("gpui-base").InlineTokenClickEvent, cx: Context) => void): this;
+    on_token_hover(listener: (event: import("gpui-base").InlineTokenHoverEvent, cx: Context) => void): this;

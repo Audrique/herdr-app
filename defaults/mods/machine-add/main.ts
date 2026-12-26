@@ -1,84 +1,23 @@
+import { listMachines, checkCore, coreIssue } from "./shared/desktop/machines.js";
+import { blockOptions, textOption } from "./shared/desktop/host-options.js";
 // Add a device to your herd or connect a machine over SSH.
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
 import { View, div, svg } from "gpui-kit";
-import { DialogKeys, dialogBorder, dialogOutline, neighbor } from "./dialog-keys.js";
+import { DialogKeys, dialogBorder, dialogOutline } from "./shared/input/dialog-keys.js";
+import { neighbor } from "./shared/input/selection.js";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { hc, exec, home, readTextFile, shared, theme, props, closeOverlay, run } from "herdr";
-import { surfaces } from "./surfaces.js";
+import { closeOverlay, hc, exec, home, readTextFile, shared, theme, run } from "herdr";
+import { surfaces } from "./shared/appearance/surfaces.js";
 import { HerdAdd } from "./herd.js";
 
-interface Host {
-  alias: string;
-  aliases: string[];
-  hostname: string | null;
-  user: string | null;
-}
+import { parseConfig } from "./ssh-config.js";
+import type { Host } from "./ssh-config.js";
 
 const I = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const shellArg = (target: string) =>
-  /^[a-z0-9_@%+=:,./-]+$/i.test(target) ? target : "'" + target.replace(/'/g, "'\\''") + "'";
-
-// An Include's files, as ssh finds them: ~ is home, a relative path is
-// under ~/.ssh, and a pattern matches files (through sh; none where there's no sh).
-async function includeFiles(value: string) {
-  const paths = (value.match(/"[^"]*"|\S+/g) ?? [])
-    .map((p) => p.replace(/^"|"$/g, ""))
-    .map((p) =>
-      p.startsWith("~/")
-        ? `${home()}/${p.slice(2)}`
-        : p.startsWith("/") || /^[a-z]:[\\/]/i.test(p)
-          ? p
-          : `${home()}/.ssh/${p}`,
-    );
-  const files = [];
-  for (const p of paths) {
-    if (!/[*?[]/.test(p)) {
-      files.push(p);
-      continue;
-    }
-    // From a Windows program, Git's sh gets the pattern already expanded, one
-    // argument per file, unless a space made it quoted: then sh expands it, and
-    // takes a backslash as an escape. So read every argument, never split one
-    // at its spaces, and give sh slashes.
-    const glob = /^[a-z]:/i.test(p) ? p.replace(/\\/g, "/") : p;
-    const r = await exec("sh", [
-      "-c",
-      'IFS=; for p in "$@"; do for f in $p; do [ -f "$f" ] && printf "%s\\n" "$f"; done; done',
-      "sh",
-      glob,
-    ]).catch(() => null);
-    files.push(...(r?.stdout ?? "").split("\n").filter(Boolean));
-  }
-  return files;
-}
-
-// Host entries people can pick: named ones, not patterns, from the file
-// and the files it includes (ssh stops 16 deep).
-async function parseConfig(text: string | null, hosts: Host[] = [], depth = 0): Promise<Host[]> {
-  let cur: Host | null = null;
-  for (const raw of (text ?? "").split("\n")) {
-    const m = raw.trim().match(/^([^\s#=]+)\s*=?\s*(.*)$/);
-    if (!m) continue;
-    const [key, value] = [m[1].toLowerCase(), m[2].trim()];
-    if (key === "host" || key === "match") {
-      const names =
-        key === "host"
-          ? value
-              .split(/\s+/)
-              .filter((h) => h && !/[*?!]/.test(h) && !hosts.some((x) => x.alias === h || x.aliases.includes(h)))
-          : [];
-      cur = names.length ? { alias: names[0], aliases: names.slice(1), hostname: null, user: null } : null;
-      if (cur) hosts.push(cur);
-    } else if (key === "include" && depth < 16) {
-      for (const f of await includeFiles(value))
-        await parseConfig(await readTextFile(f).catch(() => null), hosts, depth + 1);
-    } else if (cur && key === "hostname") cur.hostname = value;
-    else if (cur && key === "user") cur.user = value;
-  }
-  return hosts;
-}
+  /^[a-z0-9_@%+=:,./-]+$/i.test(target) ? target : "'" + target.replaceAll("'", String.raw`'\''`) + "'";
 
 const herdEnabled = () => Boolean(shared("herd.enabled"));
 
@@ -86,8 +25,8 @@ export default class MachineAdd extends View {
   declare fromSettings: boolean;
   declare herdOn: boolean;
   declare tab: string;
-  declare hosts: Host[] | null;
-  declare added: Machine[];
+  declare hosts: Array<Host> | null;
+  declare added: Array<Machine>;
   declare state: Record<string, string>;
   declare pending: Set<string>;
   declare refreshing: boolean;
@@ -102,7 +41,7 @@ export default class MachineAdd extends View {
   declare dismissing: boolean;
 
   init(_props: unknown, cx: AsyncContext) {
-    const options = props();
+    const options = blockOptions();
     this.fromSettings = options?.from === "settings";
     this.herdOn = herdEnabled();
     this.tab = !this.herdOn || options?.tab === "ssh" ? "ssh" : "herd";
@@ -122,15 +61,20 @@ export default class MachineAdd extends View {
     this.scroll = ScrollHandle.new();
     this.macs = {}; // target -> { name, core } for an added Mac
     this.opened = {};
-    if (this.tab === "herd") this.herd = new HerdAdd(this, options, cx);
-    else this.keys.autofocus(cx, 150);
+    if (this.tab === "herd") {
+      this.herd = new HerdAdd(this, options, cx);
+    } else {
+      this.keys.autofocus(cx, 150);
+    }
     cx.spawn(async (cx) => {
       this.hosts = await parseConfig(await readTextFile(`${home()}/.ssh/config`).catch(() => null));
       await this.refresh();
       cx.notify();
     });
     cx.timer.every(3000, (cx) => {
-      if ((!this.pending.size && !this.added.length) || this.refreshing) return;
+      if ((!this.pending.size && !this.added.length) || this.refreshing) {
+        return;
+      }
       this.refreshing = true;
       cx.spawn(async (cx) => {
         try {
@@ -144,15 +88,12 @@ export default class MachineAdd extends View {
   }
 
   async refresh() {
-    const r = await hc(["machine", "ls", "--json"]).catch(() => null);
-    try {
-      this.added =
-        r?.code === 0 ? (JSON.parse(r.stdout).machines ?? []).filter((m: Machine) => !m.temporary && !m.network) : [];
-    } catch {
-      this.added = [];
-    }
+    const machines = await listMachines(hc).catch(() => []);
+    this.added = machines.filter((m) => !m.temporary && !m.network);
     for (const target of this.pending) {
-      if (!this.isAdded(target)) continue;
+      if (!this.isAdded(target)) {
+        continue;
+      }
       this.pending.delete(target);
       delete this.state[target];
       if (this.typed.trim() === target) {
@@ -169,23 +110,19 @@ export default class MachineAdd extends View {
 
   add(target: string, cx: Context) {
     target = target.trim();
-    if (!target || this.state[target] === "adding") return;
+    if (!target || this.state[target] === "adding") {
+      return;
+    }
     this.tab = "ssh";
     this.pending.delete(target);
     this.state[target] = "adding";
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await hc(["machine", "add", target, "--json"]).catch((e) => ({
-        code: 1,
-        stderr: String(e),
-        stdout: "",
-      }));
-      let why = null;
+      let why;
       try {
-        why =
-          r.code === 0 ? null : (JSON.parse(r.stdout || r.stderr).error ?? { message: (r.stderr || r.stdout).trim() });
-      } catch {
-        why = { message: (r.stderr || r.stdout || "it didn't answer").trim() };
+        checkCore(await hc(["machine", "add", target, "--json"]));
+      } catch (error) {
+        why = coreIssue(error);
       }
       if (!why) {
         delete this.state[target];
@@ -201,7 +138,9 @@ export default class MachineAdd extends View {
         this.pending.add(target);
         this.state[target] =
           `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing herdr-core there). Run \`hc machine add ${quoted}\` in a terminal. \`hc machine --help\` shows the options.`;
-      } else this.state[target] = why.message || "it didn't work";
+      } else {
+        this.state[target] = why.message || "it didn't work";
+      }
       await this.refresh();
       cx.notify();
     });
@@ -212,12 +151,16 @@ export default class MachineAdd extends View {
   // to allow it for good.
   async checkMac(target: string) {
     const m = this.added.find((x) => x.target === target || x.name === target);
-    if (!m) return;
+    if (!m) {
+      return;
+    }
     const r = await exec("sh", ["-c", 'uname; command -v herdr-core || echo "$HOME/.local/bin/herdr-core"'], {
       on: m.name,
     }).catch(() => null);
     const [os, core] = (r?.stdout ?? "").trim().split("\n");
-    if (os === "Darwin") this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/herdr-core" };
+    if (os === "Darwin") {
+      this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/herdr-core" };
+    }
   }
 
   logoutCard(t: Theme, m: Machine) {
@@ -346,19 +289,26 @@ export default class MachineAdd extends View {
   }
 
   dismiss(cx: Context) {
-    if (this.dismissing) return;
-    const id = props().overlay;
+    if (this.dismissing) {
+      return;
+    }
+    const id = textOption("overlay");
     const finish = () => {
-      closeOverlay(id);
-      if (this.fromSettings) run("app.settings", { section: "machines" });
+      if (id) {
+        closeOverlay(id);
+      }
+      if (this.fromSettings) {
+        run("app.settings", { section: "machines" });
+      }
     };
     this.dismissing = true;
-    if (!this.herd) {
+    const { herd } = this;
+    if (!herd) {
       finish();
       return;
     }
     cx.spawn(async () => {
-      await this.herd!.close();
+      await herd.close();
       finish();
     });
     cx.notify();
@@ -369,11 +319,14 @@ export default class MachineAdd extends View {
   }
 
   selectTab(tab: string, cx: Context, type = true) {
-    if (this.tab === tab) return;
+    if (this.tab === tab) {
+      return;
+    }
     this.tab = tab;
     this.keys.controls.clear();
-    if (tab === "ssh" && !type) this.keys.move("target", cx);
-    else if (tab === "ssh") {
+    if (tab === "ssh" && !type) {
+      this.keys.move("target", cx);
+    } else if (tab === "ssh") {
       this.keys.field = "target";
       this.keys.typing = true;
       this.input.focus();
@@ -421,22 +374,29 @@ export default class MachineAdd extends View {
       );
   }
 
-  key({ key }: { key?: string }, cx: Context, hosts?: Host[]) {
+  key({ key }: { key?: string }, cx: Context, hosts?: Array<Host>) {
     if (key === "escape") {
       this.dismiss(cx);
       cx.stop_propagation();
       return;
     }
-    if (this.dismissing || this.keys.typing || !key) return;
+    if (this.dismissing || this.keys.typing || !key) {
+      return;
+    }
     if (this.herdOn && this.tab === "herd") {
       if (key === "right") {
         this.selectTab("ssh", cx, false);
         cx.stop_propagation();
-      } else if (key === "down" && this.keys.field === "herd") this.keys.controlKey("next", cx, "herd");
-      else this.keys.controlKey(key, cx, "herd");
+      } else if (key === "down" && this.keys.field === "herd") {
+        this.keys.controlKey("next", cx, "herd");
+      } else {
+        this.keys.controlKey(key, cx, "herd");
+      }
       return;
     }
-    if (!hosts) return;
+    if (!hosts) {
+      return;
+    }
     if (this.herdOn && key === "left" && this.keys.field !== "add") {
       this.selectTab("herd", cx);
       cx.stop_propagation();
@@ -445,17 +405,22 @@ export default class MachineAdd extends View {
     const ids = hosts.map((h) => `host:${h.alias}`);
     const field = this.keys.field;
     if (key === "enter") {
-      if (ids.includes(field)) this.add(field.slice(5), cx);
-      else if (field === "target" || field === "add") this.add(this.typed, cx);
+      if (ids.includes(field)) {
+        this.add(field.slice(5), cx);
+      } else if (field === "target" || field === "add") {
+        this.add(this.typed, cx);
+      }
       return;
     }
     const next = neighbor([...ids.map((id) => [id]), ["target", "add"]], field, key);
-    if (ids.includes(next)) this.scroll.scroll_to_item(ids.indexOf(next));
+    if (ids.includes(next)) {
+      this.scroll.scroll_to_item(ids.indexOf(next));
+    }
     this.keys.move(next, cx);
   }
 
   message(t: Theme, target: string) {
-    const text = String(this.state[target]).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const text = String(this.state[target]).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     const command = `hc machine add ${shellArg(target)}`;
     return v_flex()
       .gap(5)
@@ -560,10 +525,10 @@ export default class MachineAdd extends View {
         el.child(div().px(35).pb(6).child(this.message(t, target))),
       )
       .when(Boolean(this.macs[target]), (el) => el.child(this.macCard(t, target)))
-      .when(machine?.keeps_running_after_logout === false, (el) => el.child(this.logoutCard(t, machine!)));
+      .children(machine?.keeps_running_after_logout === false ? [this.logoutCard(t, machine)] : []);
   }
 
-  ssh(t: Theme, hosts: Host[]) {
+  ssh(t: Theme, hosts: Array<Host>) {
     return v_flex()
       .min_h(0)
       .child(
@@ -659,8 +624,9 @@ export default class MachineAdd extends View {
     const t: Theme = { ...colors, ...surfaces };
     const title = this.tab === "ssh" ? "Add a machine" : (this.herd?.title ?? "Add a machine");
     const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.isAdded(h.alias)) : [];
-    if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field))
+    if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field)) {
       this.keys.field = "target";
+    }
     this.keys.controls.clear();
     const dialog = this.keys.bind(
       v_flex().id("machine-add"),
@@ -733,7 +699,7 @@ export default class MachineAdd extends View {
       .when(!this.dismissing, (el) =>
         el
           .when(this.herdOn, (row) => row.child(this.tabs(t)))
-          .child(this.tab === "ssh" ? this.ssh(t, hosts) : this.herd!.render(t)),
+          .child(this.tab === "herd" && this.herd ? this.herd.render(t) : this.ssh(t, hosts)),
       );
     return this.keys.frame(body);
   }

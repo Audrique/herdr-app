@@ -8,8 +8,9 @@ import type { Element, Color } from "gpui-kit";
 import type { ScrollHandle } from "gpui-base";
 import type { Theme, Click } from "../../frontend.js";
 import type { PublicConfig } from "../../types/whistle.js";
-import type { DialogKeys } from "./dialog-keys.js";
-import { dialogHints, dialogOutline, neighbor } from "./dialog-keys.js";
+import type { DialogKeys } from "./shared/input/dialog-keys.js";
+import { dialogHints, dialogOutline } from "./shared/input/dialog-keys.js";
+import { neighbor } from "./shared/input/selection.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { mappingsCommand, keepCommand } from "./ui.js";
@@ -100,17 +101,20 @@ export function renderSettings(
     .bg(t.chrome)
     .text_color(t.foreground)
     .child(top);
-  if (!vm)
+  if (!vm) {
     return keys.frame(
       root.child(div().text_size(12.5).text_color(t.dim).child("Whistle isn't running, so there is nothing to show.")),
       { fill: true, label: [["cancel", "Close"]] },
     );
+  }
   const { problems = [], conflicts = [], overrides = [], mods = [] } = vm;
   const rows = [heading(t, `PROBLEMS · ${problems.length}`)];
-  if (!problems.length) rows.push(line(t, "wu-p-none", "None: whistle runs on all of its config."));
+  if (!problems.length) {
+    rows.push(line(t, "wu-p-none", "None: whistle runs on all of its config."));
+  }
   problems.forEach((p, i) => rows.push(line(t, `wu-p-${i}`, `${p.source}: ${p.detail}`, t.blocked)));
   const actions = new Map<string, { action: () => void; row: number; el: Element }>();
-  const controls: string[][] = [];
+  const controls: Array<Array<string>> = [];
   const selectable = (el: Element, id: string, action: () => void) => {
     actions.set(id, { action, row: rows.length, el });
     return el;
@@ -118,12 +122,13 @@ export function renderSettings(
   if (conflicts.length) {
     rows.push(heading(t, `MAPPING CONFLICTS · ${conflicts.length}`));
     conflicts.forEach((c, i) => {
-      controls.push([]);
+      const row: Array<string> = [];
+      controls.push(row);
       rows.push(
         line(t, `wu-c-${i}`, `${c.text}: neither counts until you settle it`, t.blocked).children(
           (c.keep ?? []).map((k) => {
             const id = keepCommand(k.mod, c.seq);
-            controls.at(-1)!.push(id);
+            row.push(id);
             return selectable(
               button(t, id, `Keep ${k.mod}'s`, () => run(id)),
               id,
@@ -139,7 +144,9 @@ export function renderSettings(
     overrides.forEach((o, i) => rows.push(line(t, `wu-o-${i}`, o.text)));
   }
   rows.push(heading(t, `MODS' MAPPINGS · ${mods.length}`));
-  if (!mods.length) rows.push(line(t, "wu-m-none", "No mod in this layout offers mappings."));
+  if (!mods.length) {
+    rows.push(line(t, "wu-m-none", "No mod in this layout offers mappings."));
+  }
   mods.forEach((m, i) => {
     const action = () => run(mappingsCommand(m.name, !m.on));
     controls.push([m.name]);
@@ -150,19 +157,24 @@ export function renderSettings(
     );
     (m.problems ?? []).forEach((p, j) => rows.push(line(t, `wu-m-${i}-p-${j}`, p, t.blocked).pl(24)));
   });
-  if (!actions.has(keys.field!)) keys.field = actions.keys().next().value!;
-  if (actions.size) dialogOutline(actions.get(keys.field!)!.el);
-  else dialogOutline(root);
+  if (keys.field === null || !actions.has(keys.field)) {
+    keys.field = actions.keys().next().value ?? null;
+  }
+  const selected = keys.field === null ? undefined : actions.get(keys.field);
+  dialogOutline(selected?.el ?? root);
+  const rowsWithControls = controls.filter((row) => row.length);
   const body = keys
     .bind(root, (key, cx) => {
-      if (key === "enter") return actions.get(keys.field!)?.action();
-      const next = neighbor(
-        controls.filter((row) => row.length),
-        keys.field!,
-        key!,
-      );
-      if (actions.has(next)) {
-        scroll.scroll_to_item(actions.get(next)!.row);
+      if (!key || keys.field === null) {
+        return;
+      }
+      if (key === "enter") {
+        return actions.get(keys.field)?.action();
+      }
+      const next = neighbor(rowsWithControls, keys.field, key);
+      const target = actions.get(next);
+      if (target) {
+        scroll.scroll_to_item(target.row);
         keys.move(next, cx);
       }
     })

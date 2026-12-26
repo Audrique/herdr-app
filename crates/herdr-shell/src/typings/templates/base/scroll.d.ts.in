@@ -1,0 +1,173 @@
+  /** When a `Scrollbar` shows itself. */
+  export type ScrollbarMode = "scrolling" | "hover" | "always";
+
+  /**
+   * A scrollbar you place yourself, driving the scroll area that carries the
+   * same id.
+   *
+   * `overflow_y_scrollbar()` is the easy case: a bar along the edges of the
+   * element that scrolls. This is the other one — a bar beside a fixed table
+   * header, a bar spanning two panes, a bar for a list that paints none of its
+   * own. The two halves are matched **by name**, and nothing checks the match
+   * before it runs, so both are needed:
+   *
+   * ```js
+   * v_flex().relative().h(240)
+   *   .child(v_flex().id("watchlist").size_full().overflow_y_scroll().children(rows))
+   *   .child(Scrollbar.vertical("watchlist").absolute().inset_0());
+   * ```
+   *
+   * The area must be the one that actually scrolls: `.id(name)` together with
+   * `overflow_scroll` / `overflow_x_scroll` / `overflow_y_scroll`. Not
+   * `overflow_y_scrollbar`, which paints a bar of its own and shares nothing.
+   * A bar that finds no such area is reported in the log rather than drawn
+   * inert.
+   *
+   * The bar has no size or position of its own — it fills the element it is
+   * put in, so that element is the one you place — and its colors come from
+   * the theme.
+   */
+  export const Scrollbar: {
+    /** Both axes. */
+    new: (id: string | number) => NativeElement;
+    /** The horizontal bar alone. */
+    horizontal: (id: string | number) => NativeElement;
+    /** The vertical bar alone. */
+    vertical: (id: string | number) => NativeElement;
+  };
+
+  /** The visible items, as a half-open `[start, end)` interval. */
+  export type ItemRange = import("gpui-kit").ItemRange;
+
+  /**
+   * A list that describes only what is on screen.
+   *
+   * `render(range, cx)` is called with the visible interval and returns one
+   * element per item in it — so a ten-thousand-row list costs the script what a
+   * twenty-row one costs. It is the only callback in this API that is not an
+   * event handler, and the only one the host calls during a frame rather than
+   * between them: GPUI decides which rows exist while it is laying the list
+   * out, so the call happens from inside layout, twice per frame (once to
+   * measure a representative row, once to place the visible ones).
+   *
+   * Two consequences follow from that, and both are enforced rather than
+   * documented away:
+   *
+   * * **No handlers inside the renderer.** `on_click` and the rest throw if
+   *   called there. Use `on_item_click` on the list — see its note for why.
+   * * **No state inside the renderer.** `InputState.new()`, `cx.focus_handle()`
+   *   and the rest throw there as they do in `render()`, and `cx.notify()` is
+   *   refused: asking for a re-render from inside layout is a loop.
+   *
+   * What the layout pass does *not* cost you is the `cx` you already had: the
+   * renderer is a closure inside `render(cx)`, so the row helpers written
+   * against that `cx` — `label(text, cx)`, `surface(cx)` — keep working
+   * unchanged. The `cx` the renderer is handed reaches the same window and app,
+   * and is there for a renderer written somewhere `render`'s is not in scope.
+   *
+   * The list paints no scrollbar of its own. Pair one with it by name, exactly
+   * as with a scroll area:
+   *
+   * ```js
+   * v_flex().relative().h(400)
+   *   .child(v_virtual_list("rows", this.rows.length, 28,
+   *     (index) => this.rows[index].id,
+   *     (range) => this.rows.slice(range.start, range.end).map(row => text(row.name))))
+   *   .child(Scrollbar.vertical("rows").absolute().inset_0());
+   * ```
+   *
+   * @param id      Identity, and the name a `Scrollbar` pairs with.
+   * @param item_count How many items the collection has, visible or not.
+   * @param item_sizes One number for a uniform extent, or one per item —
+   *   heights for `v_virtual_list`, widths for `h_virtual_list`. Base takes a
+   *   single vector whose *length* is also the count; splitting the two is a
+   *   deliberate difference, because mirroring it would put one number per row
+   *   across the language boundary on every render, and a uniform hundred
+   *   thousand rows is the case worth making cheap. An array must be exactly
+   *   `item_count` long.
+   * @param get_key An item's stable domain key, from its current index. It is
+   *   the row's element identity, and it is what `on_item_click` reports — so a
+   *   click queued before a filter or a sort reordered the list still names the
+   *   item whose box was pressed rather than whatever slid into that index.
+   *   Required.
+   * @param render  Called with the visible range; returns one element per item
+   *   in it.
+   */
+  export function v_virtual_list(
+    id: string | number,
+    item_count: number,
+    item_sizes: number | number[],
+    get_key: (index: number) => string,
+    render: (range: ItemRange, cx: Context) => Element[],
+  ): NativeElement;
+
+  /** `v_virtual_list` along the other axis; `item_sizes` are widths. */
+  export function h_virtual_list(
+    id: string | number,
+    item_count: number,
+    item_sizes: number | number[],
+    get_key: (index: number) => string,
+    render: (range: ItemRange, cx: Context) => Element[],
+  ): NativeElement;
+
+  /**
+   * Where a scroll area is, read from its handle. Lengths are in the pixels a
+   * script writes, so a row written `.h(30)` moves `offset()` by 30 at any zoom.
+   * Values are the last layout's, kept while the area is hidden; a `scroll_to_*`
+   * request shows here once it has run. Event positions and `on_size_change` sizes
+   * are window px: divide them by `settings().zoom` before mixing them with these.
+   * Read in an event handler or a task after layout. All zero before the first frame.
+   */
+  export interface ScrollPosition {
+    /** How far the content has scrolled from its start: `{ x: 0, y: 0 }` there, never negative. */
+    offset(): import("gpui-kit").Point;
+    /** The scrollable extent, including padding and at least as large as the viewport. */
+    content_size(): import("gpui-kit").Size;
+    /**
+     * The size of the part on screen. The area is at its end when
+     * `offset().y + viewport_size().height >= content_size().height - 1`.
+     */
+    viewport_size(): import("gpui-kit").Size;
+  }
+
+  /** A plain scroll area or measured list. Create in init() and attach with track_scroll. */
+  export interface ScrollHandle extends ScrollPosition {
+    /** Reveal the zero-based direct child with the smallest scroll needed.
+     * Works on plain overflow_*_scroll and overflow_*_scrollbar elements and on
+     * measured `list` rows. Requests are consumed once at layout. A jump across
+     * unmeasured rows starts at the target, subject to the end of the list.
+     */
+    scroll_to_item(index: number): void;
+    /** Releases the handle. Using it afterwards throws. */
+    release(): boolean;
+  }
+
+  /** Create in init() and attach with track_scroll(handle). */
+  export const ScrollHandle: { new: () => ScrollHandle };
+
+  /**
+   * A virtual list's scroll position, kept across frames so the script can move
+   * it. Create it in `init()` and hand it to the list with `track_scroll`.
+   *
+   * A list without one still scrolls, and a `Scrollbar` named after the list
+   * still drives it; this is only needed to scroll it from code, or to read
+   * where it is.
+   */
+  export interface VirtualListScrollHandle extends ScrollPosition {
+    /**
+     * Puts the item at `index` on screen before the next frame. `"top"` (the
+     * default) brings it to the near edge, `"center"` to the middle.
+     */
+    scroll_to_item(index: number, strategy?: "top" | "center"): void;
+    /**
+     * Puts the last item on screen before the next frame: the last of the items
+     * that frame draws, so it can be called in `init()` or right after adding items.
+     */
+    scroll_to_bottom(): void;
+    /** Releases the handle. Using it afterwards throws. */
+    release(): boolean;
+  }
+
+  export const VirtualListScrollHandle: {
+    new: () => VirtualListScrollHandle;
+  };
