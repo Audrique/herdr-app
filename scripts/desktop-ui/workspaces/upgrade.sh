@@ -2,6 +2,7 @@
 # Sourced by scripts/desktop-ui/run.sh.
 prepare_upgrade() {
   local legacy=$1 home=$HERDR_APP_HOME mods=$HERDR_APP_HOME/mods mod
+  local outline=shared/input/field-outline.js
   local stale=00000000000000000000000000000000-field-outline.js
   local record=$home/installed-addons.json
   cmp "$keys" "$helpers/../../defaults/keys.json"
@@ -29,15 +30,15 @@ prepare_upgrade() {
 
   # Reproduce an old Nix basename and two retired add-ons. One has personal edits.
   for mod in nix-space-{create,edit,remove,session}; do
-    mv "$mods/$mod/field-outline.js" "$mods/$mod/$stale"
+    mv "$mods/$mod/$outline" "$mods/$mod/$stale"
   done
   for mod in ci-dash recap; do
     mkdir "$mods/$mod"
     cp "$mods/nix-whistle/LICENSE" "$mods/$mod/"
   done
   printf 'personal\n' >"$mods/ci-dash/local.txt"
-  jq --arg stale "$stale" 'with_entries(if (.key | startswith("nix-space-")) then
-    .value |= (.[$stale] = .["field-outline.js"] | del(.["field-outline.js"])) else . end) |
+  jq --arg outline "$outline" --arg stale "$stale" 'with_entries(if (.key | startswith("nix-space-")) then
+    .value |= (.[$stale] = .[$outline] | del(.[$outline])) else . end) |
     .recap = {LICENSE: .["nix-whistle"].LICENSE} | .["ci-dash"] = .recap |
     del(.["nix-whistle"].LICENSE, .["nix-whistle-ui"].LICENSE)' "$record" >"$root/old.json"
   cp "$root/old.json" "$record"
@@ -64,7 +65,9 @@ prepare_upgrade() {
   await pin_restored
   cmp "$root/original-agents.json" "$home/data/agents/store.json"
   for mod in nix-space-{create,edit,remove,session}; do
-    [[ -s $mods/$mod/field-outline.js && ! -e $mods/$mod/$stale ]]
+    [[ -s $mods/$mod/$outline && ! -e $mods/$mod/$stale ]]
+    jq -e --arg mod "$mod" --arg outline "$outline" --arg stale "$stale" \
+      '.[$mod] | has($outline) and (has($stale) | not)' "$record" >/dev/null
     app check "$mods/$mod"
   done
   [[ ! -e $mods/recap && $(<"$mods/ci-dash/local.txt") == personal ]]
