@@ -164,9 +164,6 @@ function popup<Name extends keyof Popups>(
       if (id === "./field-outline.js") {
         return { dialogMode: host.dialogMode };
       }
-      if (id === "./spaces.js") {
-        return { place: () => null };
-      }
     },
   });
   view.init?.({}, cx);

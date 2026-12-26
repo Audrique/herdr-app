@@ -60,7 +60,7 @@ for (const raw of ["{{{not json", "null", "42", '"old shape"', "{}"]) {
   });
   test(`spaces recover invalid folded machines: ${raw}`, () => {
     const view = storage({ "machines.folded": raw }).spaces();
-    expect([...view.folded]).toEqual(raw === '"old shape"' ? [...new Set("old shape")] : []);
+    expect([...view.folded]).toEqual([]);
   });
 }
 
@@ -81,7 +81,7 @@ test("valid saved state is retained and reconnects are ready to retry", () => {
       '{"cloud":{"busy":true,"removed":true,"machine":{"name":"cloud","state":"disconnected","target":"host"}}}',
     "machines.folded": '["cloud"]',
   }).spaces();
-  expect(spaces.reconnecting).toEqual({
+  expect(spaces.reconnecting).toMatchObject({
     cloud: { busy: false, removed: true, machine: { name: "cloud", state: "disconnected", target: "host" } },
   });
   expect([...spaces.folded]).toEqual(["cloud"]);
@@ -89,4 +89,17 @@ test("valid saved state is retained and reconnects are ready to retry", () => {
   const tabs = state.tabs();
   tabs.savePanel("s2", "prs");
   expect(state.saved("panels")).toEqual({ s1: "tasks", s2: "prs" });
+});
+
+test("a corrupt machine record cannot redirect a pending repair", () => {
+  const view = storage({
+    "machines.folded": '[null,"cloud",false,{"name":"cloud"}]',
+    "machines.reconnecting": JSON.stringify({
+      cloud: { removed: true, machine: { name: "cloud", state: "disconnected", target: "host" } },
+      lab: { removed: true, machine: { name: "other", state: "disconnected", target: "wrong" } },
+      home: { removed: "false", machine: { name: "home", state: "disconnected", target: "host" } },
+    }),
+  }).spaces();
+  expect([...view.folded]).toEqual([null, "cloud"]);
+  expect(Object.keys(view.reconnecting)).toEqual(["cloud"]);
 });

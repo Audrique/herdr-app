@@ -48,7 +48,7 @@ export function coreData(result: ExecResult) {
   return data;
 }
 
-function machine(value: unknown): Machine {
+export function readMachine(value: unknown): Machine {
   if (
     !isObject(value) ||
     typeof value.name !== "string" ||
@@ -81,7 +81,7 @@ export async function listMachines(call: typeof hc) {
   if (!isArray(machines)) {
     throw Error("Couldn't read machines.");
   }
-  return machines.map(machine);
+  return machines.map(readMachine);
 }
 
 function member(item: unknown): Member {

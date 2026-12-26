@@ -1,117 +1,73 @@
-import {
-  checkCore,
-  coreData,
-  coreIssue,
-  herdStatus,
-  listMachines,
-  unsupported,
-} from "../defaults/shared/core-results.ts";
-import { frontend } from "./frontend";
+import type { SpaceInfo, ExecResult, machines } from "herdr";
+import type { Theme } from "../defaults/frontend.ts";
+import type { Checkout } from "../defaults/types/spaces.ts";
+import type { CheckoutCache } from "../defaults/mods/sheet-side/checkouts.ts";
+import type { SpaceList } from "../defaults/mods/sheet-side/spaces.ts";
+import type SheetSide from "../defaults/mods/sheet-side/main.ts";
+import { mountInstalled } from "./view-fixture";
+import type { Windowless } from "./view-fixture";
+import { Element } from "./element-fixture";
 import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-const source = [
-  "shared/avatar.ts",
-  "shared/projects.ts",
-  "shared/visual-lines.ts",
-  "mods/sheet-side/spaces.ts",
-  "mods/sheet-side/main.ts",
-]
-  .map((file) => frontend(file))
-  .join("\n")
-  .replaceAll(/^import [^;]+;/gm, "")
-  .replace("export default class SheetSide", "class SheetSide")
-  .replaceAll(/^export /gm, "");
-
 type Space = { id: string; name: string; folder: string; project?: string; machine?: string | null; active?: boolean };
+
+function space(s: Space): SpaceInfo {
+  return { index: 1, named: true, tabs: [], branch: null, machine: null, active: false, status: null, ...s };
+}
+function checkout(repo: string, linked = false): Checkout {
+  return { repo, linked, name: "repo", branch: "main", ahead: 0, behind: 0 };
+}
+const locationKey = (folder: string) => JSON.stringify([null, folder]);
+const theme = (): Theme => new Proxy<Theme>({}, { get: () => "#000000" });
+type Handler = (event: object, cx: object) => void;
+function isHandler(fn: unknown): fn is Handler {
+  return typeof fn === "function";
+}
+
 function harness(
   replies: Array<unknown> = [],
   storage = new Map<string, string>(),
-  snapshot: Array<Space> = [],
-  execGit?: (...args: Array<any>) => Promise<unknown>,
+  initial: Array<Space> = [],
+  execGit?: (command: string, args: Array<string>, options: { cwd: string }) => Promise<ExecResult>,
   watch?: (repo: string) => Promise<Array<string>>,
 ) {
+  const snapshot = initial.map(space);
+  const availability: ReturnType<typeof machines> = [{ name: null, layout: "ready" }];
+  const moves: Array<{ id: string; index: number }> = [];
   const calls: Array<Array<string>> = [];
   const tasks: Array<Promise<unknown>> = [];
-  const availability = [{ name: null as string | null, layout: "ready" }];
-  const moves: Array<{ id: string; index: number }> = [];
-  const handlers: Record<string, (...args: Array<any>) => void> = {};
-  const env = { layout: null as unknown, visual: null as unknown };
-  // The list's scroll position: the requests the view makes are what the sidebar would scroll by.
-  const ScrollHandle = {
-    new: () => ({
-      calls: [] as Array<number>,
-      scroll_to_item(index: number) {
-        this.calls.push(index);
-      },
-    }),
-  };
-  const theme = () => new Proxy({}, { get: () => "#000000" });
-  const tracked: Array<unknown> = [];
-  const labels: Array<string> = [];
-  const fills: Array<string> = [];
-  const outlines: Array<[string, string]> = [];
-  const element: any = new Proxy(
-    {},
-    {
-      get:
-        (_, method) =>
-        (...args: Array<any>) => {
-          if (String(method).startsWith("on_")) {
-            handlers[String(method)] = args.at(-1);
-          }
-          if (method === "track_scroll") {
-            tracked.push(args[0]);
-          }
-          if (method === "bg") {
-            fills.push(args[0]);
-          }
-          if (method === "when" && args[0]) {
-            args[1](element);
-          }
-          if (method === "child" && typeof args[0] === "string") {
-            labels.push(args[0]);
-          }
-          return element;
-        },
-    },
-  );
-  const { SpaceList, SheetSide } = new Function(
-    "View",
-    "hc",
-    "localStorage",
-    "spaces",
-    "panes",
-    "run",
-    "v_flex",
-    "h_flex",
-    "div",
-    "svg",
-    "shared",
-    "machines",
-    "exec",
-    "window",
-    "watchFolder",
-    "ScrollHandle",
-    "theme",
-    "layout",
-    "setShared",
-    "checking",
-    "home",
-    "fieldOutline",
-    "blockOptions",
-    "textOption",
-    "coreData",
-    "herdStatus",
-    "unsupported",
-    "coreIssue",
-    "listMachines",
-    "checkCore",
-    `${source}; return { SpaceList, SheetSide };`,
-  )(
-    class {},
-    async (args: Array<string>) => {
+  const env: { layout: unknown; visual: unknown } = { layout: null, visual: null };
+  const labels: Array<string> = [],
+    fills: Array<string> = [],
+    tracked: Array<unknown> = [],
+    outlines: Array<[string, string]> = [];
+  const handlers: Record<string, Handler> = {};
+  const element = () =>
+    new Element((name, args) => {
+      const first = args[0],
+        last = args.at(-1);
+      if (name.startsWith("on_") && isHandler(last)) {
+        handlers[name] = last;
+      }
+      if (name === "track_scroll") {
+        tracked.push(first);
+      }
+      if (name === "bg" && typeof first === "string") {
+        fills.push(first);
+      }
+      if (name === "child" && typeof first === "string") {
+        labels.push(first);
+      }
+    });
+  const globals = {
+    View: class {},
+    div: element,
+    svg: element,
+    h_flex: element,
+    v_flex: element,
+    hc: async (args: Array<string>) => {
       calls.push(args);
       const reply = replies.shift();
       if (reply instanceof Error) {
@@ -119,7 +75,7 @@ function harness(
       }
       return reply ?? { code: 0, stdout: "{}", stderr: "" };
     },
-    {
+    localStorage: {
       setItem(key: string, value: string) {
         storage.set(key, value);
       },
@@ -127,56 +83,63 @@ function harness(
         return storage.get(key) ?? null;
       },
     },
-    () => snapshot,
-    () => [],
-    (name: string, args: { id: string; index: number }) => {
+    spaces: () => snapshot,
+    panes: () => [],
+    run: (name: string, args: { id: string; index: number }) => {
       expect(name).toBe("space.move");
       moves.push(args);
     },
-    ...Array(4).fill(() => element),
-    (key: string) => (key === "whistle" ? { visual: env.visual } : null),
-    () => availability,
-    execGit,
-    () => ({ active: true }),
-    watch,
-    ScrollHandle,
+    shared: (key: string) => (key === "whistle" ? { visual: env.visual } : null),
+    machines: () => availability,
+    exec: execGit,
+    window: () => ({ active: true }),
+    watchFolder: watch,
     theme,
-    () => env.layout,
-    () => {},
-    () => true,
-    () => "/home",
-    (_field: string, cursor: string, accent: string) =>
-      (el: unknown, id: string, _radius: number, secondary?: string) => {
-        const color = id === cursor ? accent : secondary;
-        if (color) {
-          outlines.push([id, color]);
-        }
-        return el;
-      },
-    () => ({}),
-    () => undefined,
-    coreData,
-    herdStatus,
-    unsupported,
-    coreIssue,
-    listMachines,
-    checkCore,
-  );
+    layout: () => env.layout,
+    setShared() {},
+    checking: () => true,
+    home: () => "/home",
+    props: () => ({}),
+  };
   const cx = {
     timer: { every() {} },
     notify() {},
-    spawn(fn: (cx: unknown) => Promise<unknown>) {
+    spawn(fn: (context: unknown) => Promise<void>) {
       tasks.push(fn(cx));
     },
   };
-  const view = new SpaceList(cx, true);
+  type List = Omit<SpaceList, "checkouts"> & { checkouts: Windowless<CheckoutCache, typeof cx> };
+  const view = mountInstalled<List, typeof cx>("mods/sheet-side/spaces.js", globals, {
+    name: "SpaceList",
+    args: [cx, true],
+    methods: ["ordered", "row", "rows"],
+    override(id) {
+      if (id === "./field-outline.js") {
+        return {
+          fieldOutline:
+            (_field: string, cursor: string, accent: string) =>
+            (el: unknown, id: string, _radius: number, secondary?: string) => {
+              const color = id === cursor ? accent : secondary;
+              if (color) {
+                outlines.push([id, color]);
+              }
+              return el;
+            },
+        };
+      }
+    },
+  });
   view.folded.add("cloud");
   view.refreshMachines = () => {};
-  const sidebar = new SheetSide();
+  type Sidebar = Omit<SheetSide, "spaces" | "scroll"> & {
+    spaces: typeof view;
+    scroll: { calls: Array<number>; scroll_to_item(i: number): void };
+  };
+  const sidebar = mountInstalled<Sidebar>("mods/sheet-side/main.js", globals, { methods: ["spaceList"] });
   sidebar.spaces = view;
-  sidebar.heading = sidebar.button = () => element;
   const render = () => sidebar.spaceList(theme(), Boolean(env.layout));
   return {
+    cache: view.checkouts,
     view,
     sidebar,
     render,
@@ -195,40 +158,40 @@ function harness(
     outlines,
   };
 }
+const git = (cwd: string, ...args: Array<string>) => {
+  const result = Bun.spawnSync(["git", ...args], {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    },
+  });
+  if (result.exitCode) {
+    throw new Error(result.stderr.toString());
+  }
+  return result.stdout.toString().trim();
+};
+const execGit = async (_command: string, args: Array<string>, { cwd }: { cwd: string }) => {
+  const result = Bun.spawnSync(["git", ...args], { cwd });
+  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+};
 
 // This case creates two bare clones and three worktrees with real Git processes.
 test("git grouping reads refs for normal, detached, unborn and bare worktrees", async () => {
   // Git answers with real paths, and the temp folder is behind a link on macOS (/var -> /private/var).
   const root = realpathSync(mkdtempSync(join(tmpdir(), "herdr-spaces-")));
-  const git = (cwd: string, ...args: Array<string>) => {
-    const result = Bun.spawnSync(["git", ...args], {
-      cwd,
-      env: {
-        ...process.env,
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_AUTHOR_NAME: "Test",
-        GIT_AUTHOR_EMAIL: "test@example.com",
-        GIT_COMMITTER_NAME: "Test",
-        GIT_COMMITTER_EMAIL: "test@example.com",
-      },
-    });
-    if (result.exitCode) {
-      throw new Error(result.stderr.toString());
-    }
-    return result.stdout.toString().trim();
-  };
-  const execGit = async (_command: string, args: Array<string>, { cwd }: { cwd: string }) => {
-    const result = Bun.spawnSync(["git", ...args], { cwd });
-    return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
-  };
   const h = harness([], new Map(), [], execGit);
-  Object.assign(h.view, { git: {}, checked: {}, unsure: new Set() });
-  h.view.watch = () => {};
+  h.cache.watch = () => {};
   const check = async (folder: string) => {
     const key = JSON.stringify([null, folder]);
-    await h.view.check(key, h.cx);
-    return h.view.git[key];
+    h.cache.due(0, [{ id: "s", folder }], [], h.availability);
+    await h.cache.check(key, h.cx);
+    return h.cache.git[key];
   };
   try {
     const repo = join(root, "repo");
@@ -256,7 +219,7 @@ test("git grouping reads refs for normal, detached, unborn and bare worktrees", 
     git(tree, "checkout", "--detach");
     expect(await check(tree)).toMatchObject({ branch: "(detached)", ahead: 0, behind: 0 });
     expect(await check(root)).toBeNull();
-    expect(h.view.unsure.has(JSON.stringify([null, root]))).toBe(false);
+    expect(h.cache.unsure.has(JSON.stringify([null, root]))).toBe(false);
     const bare = join(root, "bare.git"),
       bareTree = join(root, "bare-tree");
     git(root, "clone", "--bare", repo, bare);
@@ -312,40 +275,41 @@ test.each([
       return { code: 0, stdout, stderr: "" };
     },
   );
-  h.view.watch = () => {};
+  h.cache.watch = () => {};
   const main = JSON.stringify([null, "/repo"]);
   const tree = JSON.stringify([null, "/tree"]);
-  await h.view.check(main, h.cx);
-  await h.view.check(tree, h.cx);
-  const nesting = () => h.view.ordered(h.snapshot, h.availability).map((r: any) => [r.w.id, r.tree]);
+  h.cache.due(0, snapshot, [], h.availability);
+  await h.cache.check(main, h.cx);
+  await h.cache.check(tree, h.cx);
+  const nesting = () => h.view.ordered(h.snapshot, h.availability).map((r) => [r.w.id, r.tree]);
   expect(nesting()).toEqual([
     ["main", false],
     ["tree", true],
   ]);
-  const cached = h.view.git[main];
+  const cached = h.cache.git[main];
 
   failure = "fatal: unable to create thread: Too many open files";
-  await h.view.check(main, h.cx);
+  await h.cache.check(main, h.cx);
   expect(nesting()).toEqual([
     ["main", false],
     ["tree", true],
   ]);
-  expect(h.view.git[main]).toBe(cached);
-  expect(h.view.unsure.has(main)).toBe(true);
-  expect(h.view.due(Date.now() + 60_001, snapshot, [], h.availability).has(main)).toBe(true);
+  expect(h.cache.git[main]).toBe(cached);
+  expect(h.cache.unsure.has(main)).toBe(true);
+  expect(h.cache.due(Date.now() + 60_001, snapshot, [], h.availability).has(main)).toBe(true);
 
   failure = null;
-  await h.view.check(main, h.cx);
-  expect(h.view.unsure.has(main)).toBe(false);
+  await h.cache.check(main, h.cx);
+  expect(h.cache.unsure.has(main)).toBe(false);
   expect(nesting()).toEqual([
     ["main", false],
     ["tree", true],
   ]);
 
   failure = "fatal: not a git repository (or any of the parent directories): .git";
-  await h.view.check(main, h.cx);
-  expect(h.view.git[main]).toBeNull();
-  expect(h.view.unsure.has(main)).toBe(false);
+  await h.cache.check(main, h.cx);
+  expect(h.cache.git[main]).toBeNull();
+  expect(h.cache.unsure.has(main)).toBe(false);
   expect(nesting()).toEqual([
     ["main", false],
     ["tree", false],
@@ -354,82 +318,73 @@ test.each([
 
 test("closing spaces forgets old git state but keeps a shown worktree", () => {
   const h = harness();
-  Object.assign(h.view, { git: {}, checked: {}, unsure: new Set(), watching: new Map(), at: {}, busy: {}, ready: {} });
-  const key = (folder: string) => JSON.stringify([null, folder]);
   for (let i = 0; i < 75; i++) {
     const folder = "/repo-" + i,
       repo = folder + "/.git";
-    h.view.git[key(folder)] = { repo: key(repo) };
-    h.view.checked[key(folder)] = 1;
-    h.view.unsure.add(key(folder));
-    h.view.due(100, [{ id: "current", folder }], [], h.availability);
-    expect(Object.keys(h.view.git)).toEqual([key(folder)]);
-    expect([...h.view.unsure]).toEqual([key(folder)]);
-    expect(Object.keys(h.view.checked)).toEqual([key(folder)]);
+    h.cache.git[locationKey(folder)] = checkout(locationKey(repo));
+    h.cache.checked[locationKey(folder)] = 1;
+    h.cache.unsure.add(locationKey(folder));
+    h.cache.due(100, [{ id: "current", folder }], [], h.availability);
+    expect(Object.keys(h.cache.git)).toEqual([locationKey(folder)]);
+    expect([...h.cache.unsure]).toEqual([locationKey(folder)]);
+    expect(Object.keys(h.cache.checked)).toEqual([locationKey(folder)]);
   }
   const repo = "/repo-74/.git";
-  h.view.git[key("/worktree")] = { repo: key(repo) };
-  h.view.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
-  h.view.due(100, [], [], h.availability);
-  expect(h.view.git).toEqual({});
-  expect(h.view.checked).toEqual({});
-  expect(h.view.unsure.size).toBe(0);
-  expect(h.view.watching.size).toBe(0);
+  h.cache.git[locationKey("/worktree")] = checkout(locationKey(repo));
+  h.cache.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
+  h.cache.due(100, [], [], h.availability);
+  expect(h.cache.git).toEqual({});
+  expect(h.cache.checked).toEqual({});
+  expect(h.cache.unsure.size).toBe(0);
+  expect(h.cache.watching.size).toBe(0);
 });
 
 test("closing 75 quiet repos cancels each watch, preserving a shown worktree and reopened watch", async () => {
   const pending = new Set<Promise<Array<string>>>();
   let cancelled = 0;
   const h = harness([], new Map(), [], undefined, () => {
-    let settle!: (paths: Array<string>) => void;
-    const promise = Object.assign(
-      new Promise<Array<string>>((resolve) => {
-        settle = resolve;
-      }),
-      {
-        cancel() {
-          if (pending.delete(promise)) {
-            cancelled++;
-            settle([]);
-          }
-        },
+    const pendingWatch = Promise.withResolvers<Array<string>>();
+    const promise = Object.assign(pendingWatch.promise, {
+      cancel() {
+        if (pending.delete(promise)) {
+          cancelled++;
+          pendingWatch.resolve([]);
+        }
       },
-    );
+    });
     pending.add(promise);
     return promise;
   });
-  Object.assign(h.view, { git: {}, watching: new Map(), checked: {}, unsure: new Set(), at: {}, busy: {}, ready: {} });
   let refreshes = 0;
-  h.view.refreshGit = () => refreshes++;
-  const key = (folder: string) => JSON.stringify([null, folder]);
+  h.cache.refreshGit = () => refreshes++;
   for (let i = 0; i < 75; i++) {
     const repo = "/repo-" + i + "/.git",
       folder = "/repo-" + i;
-    h.view.git[key(folder)] = { repo: key(repo) };
-    h.view.git[key("/worktree")] = { repo: key(repo) };
-    h.view.watch(repo, h.cx);
-    h.view.watch(repo, h.cx);
+    h.cache.git[locationKey(folder)] = checkout(locationKey(repo));
+    h.cache.git[locationKey("/worktree")] = checkout(locationKey(repo));
+    h.cache.watch(repo, h.cx);
+    h.cache.watch(repo, h.cx);
     expect(pending.size).toBe(1);
-    h.view.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
+    h.cache.due(100, [{ id: "tree", folder: "/worktree" }], [], h.availability);
     expect(pending.size).toBe(1);
-    h.view.due(100, [], [], h.availability);
+    h.cache.due(100, [], [], h.availability);
     expect(pending.size).toBe(0);
   }
   // Reopen before the old cancelled continuation runs.
   const repo = "/repo-74/.git";
-  h.view.git[key("/repo-74")] = { repo: key(repo) };
-  h.view.watch(repo, h.cx);
+  h.cache.git[locationKey("/repo-74")] = checkout(locationKey(repo));
+  h.cache.watch(repo, h.cx);
   await Promise.resolve();
-  expect(h.view.watching.has(repo)).toBe(true);
+  expect(h.cache.watching.has(repo)).toBe(true);
   expect(pending.size).toBe(1);
-  h.view.due(100, [], [], h.availability);
+  h.cache.due(100, [], [], h.availability);
   await Promise.all(h.tasks);
   expect(cancelled).toBe(76);
   expect(refreshes).toBe(0);
-  expect(h.view.watching.size).toBe(0);
+  expect(h.cache.watching.size).toBe(0);
 });
 
-const machine = { name: "cloud", id: "old", target: "user@host", session: null, via: false };
+const machine = { name: "cloud", state: "unreachable", target: "user@host", via: false };
 
 test("Connect removes then pairs the same SSH machine, ignoring repeat clicks", async () => {
   const { view, calls, tasks, cx } = harness();
@@ -473,7 +428,7 @@ test("a failed removal never adds, and a failed add remains retryable without an
   const added = harness([{ code: 0 }, failure]);
   added.view.reconnect(machine, added.cx);
   await Promise.all(added.tasks);
-  expect(added.view.reconnecting.cloud.machine).toEqual(machine);
+  expect(added.view.reconnecting.cloud.machine).toMatchObject(machine);
   expect(added.view.reconnecting.cloud.busy).toBe(false);
   added.view.reconnect(machine, added.cx);
   await Promise.all(added.tasks);
@@ -493,7 +448,7 @@ test("failed pairing survives a sidebar restart and retries without removal", as
   failed.view.reconnect(machine, failed.cx);
   await Promise.all(failed.tasks);
   const restarted = harness([], failed.storage);
-  expect(restarted.view.reconnecting.cloud.machine).toEqual(machine);
+  expect(restarted.view.reconnecting.cloud.machine).toMatchObject(machine);
   expect(restarted.view.reconnecting.cloud.error).toBe("core too old");
   expect(restarted.view.reconnecting.cloud.busy).toBe(false);
   restarted.view.reconnect(machine, restarted.cx);
@@ -517,14 +472,12 @@ function orderedHarness(ids: Array<string>) {
     new Map(),
     ids.map((id) => ({ id, name: id, folder: "/" + id })),
   );
-  h.view.git = {};
-  h.view.shown = new Set(ids);
-  h.view.born = {};
-  h.view.pressed = null;
-  h.view.over = null;
   const git = (id: string, repo: string, linked: boolean) => {
-    const s = h.snapshot.find((s) => s.id === id)!;
-    h.view.git[JSON.stringify([s.machine ?? null, s.folder])] = { repo, linked };
+    const s = h.snapshot.find((s) => s.id === id);
+    if (!s) {
+      throw new Error(id);
+    }
+    h.cache.git[JSON.stringify([s.machine ?? null, s.folder])] = checkout(repo, linked);
   };
   const flush = () => {
     for (const { id, index } of h.moves.splice(0)) {
@@ -542,7 +495,7 @@ test("the sidebar reconciles a full batch once, then the core echo is a no-op", 
   h.git("main", "repo", false);
   h.git("a", "repo", true);
   h.git("b", "repo", true);
-  expect(h.rows().map((r: any) => r.w.id)).toEqual(["other", "main", "a", "b", "tail"]);
+  expect(h.rows().map((r) => r.w.id)).toEqual(["other", "main", "a", "b", "tail"]);
   expect(h.moves).toEqual([
     { id: "main", index: 2 },
     { id: "b", index: 4 },
@@ -558,8 +511,8 @@ test("the sidebar reconciles a full batch once, then the core echo is a no-op", 
 test("the active saved session appears below its sibling before Git discovers the new checkout", () => {
   const h = orderedHarness(["first"]);
   h.snapshot[0].project = "/repo";
-  h.snapshot.push({ id: "second", name: "second", folder: "/worktree", project: "/repo", active: true });
-  expect(h.rows().map((r: any) => r.w.id)).toEqual(["first", "second"]);
+  h.snapshot.push(space({ id: "second", name: "second", folder: "/worktree", project: "/repo", active: true }));
+  expect(h.rows().map((r) => r.w.id)).toEqual(["first", "second"]);
 });
 
 test("unshown spaces are preserved and orphan worktrees stay in model order", () => {
@@ -569,7 +522,7 @@ test("unshown spaces are preserved and orphan worktrees stay in model order", ()
   h.git("orphan", "elsewhere", true);
   h.git("main", "repo", false);
   h.git("a", "repo", true);
-  expect(h.rows().map((r: any) => r.w.id)).toEqual(["orphan", "main", "a"]);
+  expect(h.rows().map((r) => r.w.id)).toEqual(["orphan", "main", "a"]);
   h.flush();
   expect(h.order()).toEqual(["new", "orphan", "main", "a"]);
 });
@@ -592,8 +545,8 @@ test("machines and duplicate main-checkout spaces keep their own order", () => {
   expect(
     h
       .rows()
-      .filter((r: any) => r.tree)
-      .map((r: any) => r.w.id),
+      .filter((r) => r.tree)
+      .map((r) => r.w.id),
   ).toEqual(["a", "remote-a"]);
   expect(h.moves).toEqual([]);
 });
@@ -608,12 +561,11 @@ test("dragging a main checkout moves the right id and its children follow", () =
   // dragged row's old index may be used to resolve the drop.
   h.view.pressed = "main";
   h.view.over = "last";
-  h.view.row(
-    first.find((r: any) => r.w.id === "last"),
-    {},
-    0,
-    h.snapshot,
-  );
+  const last = first.find((r) => r.w.id === "last");
+  if (!last) {
+    throw new Error("Missing row");
+  }
+  h.view.row(last, theme(), 0, h.snapshot);
   h.handlers.on_mouse_up({}, h.cx);
   expect(h.moves).toEqual([{ id: "main", index: 4 }]);
   h.flush();
@@ -656,8 +608,9 @@ test("a lost write retries after settling even without an intermediate ordered r
     expect(h.moves).toEqual([]);
     now.mockReturnValue(11_000);
     let notified = false;
-    h.view.due = () => new Set();
+    h.cache.due = () => new Set();
     h.view.checkNew({
+      ...h.cx,
       notify() {
         notified = true;
       },
@@ -715,34 +668,28 @@ test("git checks run a few spaces at a time, not every space at once", async () 
   const execGit = async () => {
     running++;
     most = Math.max(most, running);
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await Bun.sleep(1);
     running--;
     return { code: 0, stdout: "/repo\n", stderr: "" };
   };
   const h = harness([], new Map(), [], execGit);
-  Object.assign(h.view, { git: {}, checked: {}, unsure: new Set(), pending: new Set(), watching: new Map() });
-  h.view.watch = () => {};
-  const keys = Array.from({ length: 40 }, (_, i) => JSON.stringify([null, `/repo/${i}`]));
-  h.view.refreshGit(keys, h.cx);
+  h.cache.watch = () => {};
+  const keys = h.cache.due(
+    0,
+    Array.from({ length: 40 }, (_, i) => ({ id: String(i), folder: `/repo/${i}` })),
+    [],
+    h.availability,
+  );
+  h.cache.refreshGit(keys, h.cx);
   await Promise.all(h.tasks);
-  expect(Object.values(h.view.git).filter(Boolean)).toHaveLength(40);
+  expect(Object.values(h.cache.git).filter(Boolean)).toHaveLength(40);
   expect(most).toBeLessThanOrEqual(12);
 });
 
 // The list scrolls by its direct children, so the active space's place counts machine headers too.
 function scrollHarness(spaces: Array<Space>) {
   const h = harness([], new Map(), spaces);
-  Object.assign(h.view, {
-    git: {},
-    checked: {},
-    unsure: new Set(),
-    pending: new Set(),
-    watching: new Map(),
-    folded: new Set(),
-    machines: [],
-  });
-  h.view.shown = new Set(spaces.map((s) => s.id));
-  h.view.born = {};
+  h.view.folded.clear();
   return h;
 }
 const withHandle = (h: ReturnType<typeof harness>) => {
@@ -760,7 +707,7 @@ const spaceList = (ids: Array<string>, active: string, remote: Array<string> = [
     name: id,
     folder: "/" + id,
     active: id === active,
-    ...(remote.includes(id) ? { machine: "cloud" } : {}),
+    machine: remote.includes(id) ? "cloud" : null,
   }));
 
 test("the active space is brought into view once, and left alone while it stays put", () => {
@@ -805,7 +752,7 @@ test("Visual Line paints both endpoints and reveals the cursor, then restores th
     const rows = ["a", "b", "c"];
     const h = withHandle(scrollHarness(spaceList(rows, "c")));
     h.view.managed = true;
-    h.view.hover = { retain() {}, track: (el: unknown) => el };
+    h.view.hover = { move() {}, retain() {}, track: (el) => el };
     h.env.layout = narrow;
     // Native shared state encodes an undefined project as null.
     h.env.visual = { kind: "session", project: null, rows, anchor: 2, cursor: 1 };
@@ -850,7 +797,7 @@ test("the list reveals the active space again when a machine header shifts its p
   expect(h.sidebar.scroll.calls).toEqual([2]);
   // A machine joins: its header and rows come after this computer's, and now this computer gets a header too,
   // so the same active space sits one child further down.
-  h.snapshot.push({ id: "r1", name: "r1", folder: "/r1", machine: "cloud", active: false });
+  h.snapshot.push(space({ id: "r1", name: "r1", folder: "/r1", machine: "cloud", active: false }));
   h.view.shown.add("r1");
   h.render();
   expect(h.sidebar.scroll.calls).toEqual([2, 3]);
@@ -862,7 +809,7 @@ test("space avatars keep complete emoji sequences", () => {
   const h = harness();
   const spaceAvatar = (name: string) => {
     h.labels.length = 0;
-    h.view.compact({ w: { id: "s", name } }, {}, (el: unknown) => el);
+    h.view.compact({ w: space({ id: "s", name, folder: "/s" }), i: 0, g: null, tree: false }, theme(), (el) => el);
     return h.labels[0];
   };
   const england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
@@ -893,14 +840,46 @@ test("space avatars keep complete emoji sequences", () => {
 
 test("session rows keep names and Git counts without an extra marker", () => {
   const h = harness();
-  const t = new Proxy({}, { get: () => "#000000" });
+  const t = theme();
   const g = { name: "herdr-app", branch: "topic", ahead: 2, behind: 0 };
   const rowLabels = (name: string, tree: string | null = null) => {
     h.labels.length = 0;
-    h.view.row({ w: { id: "s1", name }, i: 0, g }, t, -1, [], tree);
+    h.view.row(
+      { w: space({ id: "s1", name, folder: "/s1" }), tree: !!tree, i: 0, g: { ...checkout("repo"), ...g } },
+      t,
+      -1,
+      [],
+      tree,
+    );
     return h.labels;
   };
   expect(rowLabels("🐼 Herdr-App")).toEqual(["🐼 Herdr-App", "↑2"]);
   expect(rowLabels("✌🏻 topic")).toEqual(["✌🏻 topic", "↑2"]);
   expect(rowLabels("🐼 topic", "└─")).toEqual(["🐼 topic", "↑2"]);
+});
+
+test("late git results cannot repopulate a closed and reopened location", async () => {
+  const ready = Promise.withResolvers<void>();
+  const h = harness([], new Map(), [], async (_command: string, args: Array<string>) => {
+    await ready.promise;
+    const stdout = args.includes("--show-toplevel")
+      ? "/repo\n"
+      : args.includes("--git-common-dir")
+        ? "/repo/.git\n"
+        : args[0] === "symbolic-ref"
+          ? "refs/heads/old\n"
+          : "0 0\n";
+    return { code: 0, stdout, stderr: "" };
+  });
+  const spy = spyOn(h.cache, "watch").mockImplementation(() => {});
+  const first = [{ id: "old", folder: "/repo" }];
+  const key = JSON.stringify([null, "/repo"]);
+  h.cache.due(1, first, [], h.availability);
+  const old = h.cache.check(key, h.cx);
+  h.cache.due(2, [], [], h.availability);
+  h.cache.due(3, [{ id: "new", folder: "/repo" }], [], h.availability);
+  ready.resolve();
+  await old;
+  expect(h.cache.git[key]).toBeUndefined();
+  expect(spy).not.toHaveBeenCalled();
 });

@@ -8,7 +8,8 @@ import type { MenuItem } from "./popup-menu.js";
 import { popupMenu } from "./popup-menu.js";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { exec, keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
-import { coreMachines, place } from "./spaces.js";
+import { coreMachines } from "./spaces.js";
+import { place } from "./checkouts.js";
 
 interface Options {
   menu: "sort" | "space" | "machines";
