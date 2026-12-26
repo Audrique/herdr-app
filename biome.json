@@ -1,6 +1,6 @@
 {
   "files": {
-    "includes": ["oxlint.config.ts", "defaults/**/*.{js,ts,mts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
+    "includes": ["oxlint.config.ts", "crates/herdr-shell/src/quickjs/prelude/**/*.js", "defaults/**/*.{js,ts,mts}", "scripts/**/*.{js,ts}", "tests/**/*.{js,ts}", "!**/*.d.ts"]
   },
   "formatter": {
     "indentStyle": "space",

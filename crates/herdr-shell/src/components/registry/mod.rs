@@ -1730,21 +1730,9 @@ pub type ComponentWindowOpener = fn(
     &mut dyn FnMut(&mut Window, &mut App) -> gpui::AnyView,
 ) -> anyhow::Result<gpui::AnyWindowHandle>;
 
-/// Element methods whose argument the runtime's own prototype checks against a
-/// fixed vocabulary, before the call can reach a registered component.
-///
-/// The prototype entry wins over the generic descriptor dispatch, so a
-/// descriptor that declares one of these names inherits that check. If the two
-/// vocabularies disagree the method becomes unreachable by *any* value — the
-/// prototype rejects the descriptor's spelling and the descriptor rejects the
-/// prototype's — and nothing says why. `Popover.anchor` was exactly that.
-///
-/// A name is not forbidden: `Scroll.axis` and `Scrollbar.mode` share a name and
-/// a vocabulary and work correctly. Only disagreement is refused.
-///
-/// The engine asserts this against its own prelude, so a check added there and
-/// not here is a failing test rather than a silently dead binding.
-const PRELUDE_CHECKED_VOCABULARIES: &[(&str, &[&str])] = &[
+/// These methods run before descriptor dispatch. Registration and the installed
+/// prototype must agree on every value a component can receive.
+pub(crate) const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[
     ("anchor", &crate::materialize::ANCHOR_NAMES),
     ("axis", &["horizontal", "vertical"]),
     ("mode", &["scrolling", "hover", "always"]),
@@ -1964,7 +1952,7 @@ impl ComponentRegistry {
                     method: method.name,
                 });
             }
-            if let Some((_, accepted)) = PRELUDE_CHECKED_VOCABULARIES
+            if let Some((_, accepted)) = ELEMENT_METHOD_VALUES
                 .iter()
                 .find(|(name, _)| *name == method.name)
                 && let Some(literal) = declared_enum_literals(&method.arguments)
@@ -2064,12 +2052,6 @@ impl ComponentRegistry {
             states: self.states.into(),
         })
     }
-}
-
-#[cfg(test)]
-pub(crate) fn prelude_checked_vocabularies_for_test()
--> &'static [(&'static str, &'static [&'static str])] {
-    PRELUDE_CHECKED_VOCABULARIES
 }
 
 /// The enum literals an argument list declares, at any nesting depth.
