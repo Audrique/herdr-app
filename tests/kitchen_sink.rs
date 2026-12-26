@@ -419,28 +419,6 @@ fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
     module
 }
 
-struct ScratchDir(PathBuf);
-
-impl ScratchDir {
-    fn new(tag: &str) -> Self {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-kitchen-sink-{tag}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for ScratchDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn parse_events(tree: &str) -> BTreeSet<String> {
     for line in tree.lines() {
         if let Some((_, rest)) = line.split_once("\"events:") {
@@ -486,7 +464,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
 
     let stub_state = Rc::new(RefCell::new(StubState::default()));
-    let scratch = ScratchDir::new("main");
+    let scratch = tempfile::tempdir().unwrap();
     let policy = Policy::new()
         .with_application("kitchen-sink")
         .with_capabilities(
@@ -495,7 +473,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
                 .clipboard_read(true)
                 .clipboard_write(true),
         )
-        .with_shared_storage_path(scratch.0.join("store.json"))
+        .with_shared_storage_path(scratch.path().join("store.json"))
         .with_host_module(build_herdr_stub(stub_state.clone()))
         .expect("herdr stub matches api/herdr.d.ts");
     herdr_shell::policy::set_default(policy);
@@ -503,7 +481,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
     let fixture_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kitchen-sink");
     // Stage into a scratch directory so ShellRuntime::try_load does not write
     // gpui-kit.d.ts / jsconfig.json into the checked-in fixture folder.
-    let fixture_dir = scratch.0.join("mod");
+    let fixture_dir = scratch.path().join("mod");
     std::fs::create_dir_all(&fixture_dir).unwrap();
     for entry in std::fs::read_dir(&fixture_src).unwrap() {
         let entry = entry.unwrap();
@@ -712,12 +690,11 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         );
     }
 
-    // 6. Close the mod and confirm async close(cx) completes cleanly with zero warnings/errors.
-    context.update(|window, cx| {
+    let closing = context.update(|window, cx| {
         let deadline = Instant::now() + Duration::from_millis(500);
-        runtime.close(&root, deadline, window, cx).detach();
+        runtime.close(&root, deadline, window, cx)
     });
-    context.executor().advance_clock(Duration::from_millis(5));
+    context.foreground_executor().block_test(closing);
     context.run_until_parked();
     assert_eq!(
         stub_state.borrow().shared.get("ks-closed"),
@@ -759,9 +736,9 @@ fn close_js_error_is_captured_by_harness(cx: &mut TestAppContext) {
         .expect("herdr stub valid");
     herdr_shell::policy::set_default(policy);
 
-    let scratch = ScratchDir::new("close-err");
+    let scratch = tempfile::tempdir().unwrap();
     std::fs::write(
-        scratch.0.join("main.js"),
+        scratch.path().join("main.js"),
         r#"
 import { View, div } from "gpui-kit";
 import { setShared } from "herdr";
@@ -780,17 +757,18 @@ export default class BrokenClose extends View {
     let window = cx
         .update(|cx| {
             cx.open_window(WindowOptions::default(), |window, cx| {
-                runtime.try_load(&scratch.0, window, cx).expect("load")
+                runtime.try_load(scratch.path(), window, cx).expect("load")
             })
         })
         .expect("open window");
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let root: Entity<ShellRoot> = window.root(&mut context).unwrap();
 
-    context.update(|window, cx| {
+    let closing = context.update(|window, cx| {
         let deadline = Instant::now() + Duration::from_millis(500);
-        runtime.close(&root, deadline, window, cx).detach();
+        runtime.close(&root, deadline, window, cx)
     });
+    context.foreground_executor().block_test(closing);
     context.run_until_parked();
 
     assert_eq!(

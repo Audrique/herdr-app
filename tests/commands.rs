@@ -3,7 +3,8 @@ use std::process::Command;
 #[test]
 #[ignore = "requires a native desktop; run cargo test --test commands check_keeps_shared_state_transient -- --ignored"]
 fn check_keeps_shared_state_transient() {
-    let root = std::env::temp_dir().join(format!("herdr-check-shared-{}", std::process::id()));
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
     let home = root.join("home");
     let module = root.join("mod");
     std::fs::create_dir_all(&home).unwrap();
@@ -57,7 +58,6 @@ export default class Probe extends View {
             std::fs::remove_file(&path).unwrap();
         }
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(windows)]
@@ -65,7 +65,8 @@ export default class Probe extends View {
 #[ignore = "requires a Windows desktop and HERDR_TEST_WSL_DISTRO naming an installed distribution"]
 fn check_uses_the_selected_guest_home() {
     let distro = std::env::var("HERDR_TEST_WSL_DISTRO").unwrap();
-    let root = std::env::temp_dir().join(format!("herdr-check-wsl-{}", std::process::id()));
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
     let home = root.join("home");
     let module = root.join("mod");
     std::fs::create_dir_all(&home).unwrap();
@@ -92,7 +93,6 @@ export default class Probe extends View {
         .env("HC_SESSION", format!("check-wsl-{}", std::process::id()))
         .output()
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
     assert!(
         output.status.success(),
         "{}\n{}",
@@ -103,14 +103,8 @@ export default class Probe extends View {
 
 #[cfg(windows)]
 fn check_rejects_wsl(distro: &str) -> String {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let home = std::env::temp_dir().join(format!(
-        "herdr-check-rejected-{}-{stamp}",
-        std::process::id()
-    ));
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path();
     let module = home.join("mod");
     std::fs::create_dir_all(&module).unwrap();
     std::fs::write(
@@ -127,14 +121,13 @@ fn check_rejects_wsl(distro: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_herdr-app"))
         .arg("check")
         .arg(module)
-        .env("HERDR_APP_HOME", &home)
+        .env("HERDR_APP_HOME", home)
         .env(
             "HC_SESSION",
             format!("check-rejected-{}", std::process::id()),
         )
         .output()
         .unwrap();
-    std::fs::remove_dir_all(home).unwrap();
     assert!(
         !output.status.success(),
         "{}",
@@ -163,14 +156,8 @@ fn check_stops_before_loading_a_mod_if_no_guest_core_was_validated() {
 
 #[test]
 fn commands_need_no_window_or_app_home() {
-    let home = std::env::temp_dir().join(format!(
-        "herdr-app-commands-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos(),
-    ));
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("uncreated");
     let output = Command::new(env!("CARGO_BIN_EXE_herdr-app"))
         .arg("commands")
         .env("HERDR_APP_HOME", &home)
