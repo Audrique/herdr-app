@@ -80,21 +80,12 @@ impl ShellRuntime {
     /// Creates the application's default runtime and makes it available to
     /// shell callbacks registered on this [`App`].
     pub fn new(cx: &mut App) -> Result<Rc<Self>> {
-        Self::new_with_components(cx, FrozenComponentRegistry::default())
-    }
-
-    /// Creates the application's default runtime with a frozen external
-    /// component catalog and makes it available to shell callbacks.
-    pub fn new_with_components(
-        cx: &mut App,
-        components: FrozenComponentRegistry,
-    ) -> Result<Rc<Self>> {
         if Self::global(cx).is_some() {
             return Err(anyhow!(
                 "a default gpui-shell runtime is already installed; use ShellRuntime::new_isolated() for an additional VM"
             ));
         }
-        let runtime = Self::new_isolated_with_components(components)?;
+        let runtime = Self::new_isolated()?;
         runtime.set_global(cx);
         Ok(runtime)
     }

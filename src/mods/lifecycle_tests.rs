@@ -1011,7 +1011,7 @@ export default class extends View {
             }))
             .unwrap(),
     );
-    install_check_policy();
+    check::install_policy();
     let runtime = ShellRuntime::new_isolated().unwrap();
     let window = cx.add_window(|_, _| Empty);
     let _root = window

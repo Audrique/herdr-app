@@ -60,7 +60,7 @@ fn attach_console() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(target_os = "macos")]
-    macos::check::startup(&args);
+    macos::check::run_worker(&args);
     #[cfg(windows)]
     if args.get(1).map(String::as_str) == Some(window::browser::webview2::HELPER) {
         // Start before logging, commands, Core and the GPUI keyboard filters.

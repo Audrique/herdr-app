@@ -4,7 +4,7 @@
 
 mod application;
 mod components;
-pub mod host;
+mod host;
 #[cfg(test)]
 mod init_tests;
 mod materialize;
@@ -75,12 +75,4 @@ pub fn init(cx: &mut App) {
     // Keep controls and arrow keys consistent across locales. Paragraphs choose their own direction.
     gpui_base::LayoutDirection::Ltr.set_global(cx);
     materialize::style::init();
-}
-
-/// Install the catalog's globals before the default runtime.
-pub fn init_with_components(cx: &mut App, components: &FrozenComponentRegistry) {
-    if let Some(initializer) = components.initializer() {
-        initializer(cx);
-    }
-    init(cx);
 }

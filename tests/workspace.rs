@@ -47,7 +47,7 @@ fn crosses_boundary(owner: &str, dependency: &str) -> bool {
                 || dependency == "gpui"
                 || dependency.starts_with("gpui-")
         }
-        "herdr-shell" => peer,
+        "herdr-shell" => peer || dependency == "gpui-pre-platform",
         _ => false,
     }
 }
@@ -77,6 +77,7 @@ fn model_state_and_platform_bindings_are_independent_of_the_ui() {
     assert!(crosses_boundary("herdr-model", "gpui-pre"));
     assert!(crosses_boundary("herdr-model", "herdr-shell"));
     assert!(crosses_boundary("herdr-shell", "ghostty-sys"));
+    assert!(crosses_boundary("herdr-shell", "gpui-pre-platform"));
     assert!(crosses_boundary("ghostty-sys", "herdr-model"));
 }
 

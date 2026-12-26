@@ -67,7 +67,7 @@ struct Invocation {
 }
 
 /// Called before any AppKit or runtime initialization.
-pub fn startup(args: &[String]) {
+pub fn run_worker(args: &[String]) {
     if args.get(1).is_some_and(|arg| arg == SENTINEL) {
         let result = args
             .get(2)
@@ -80,9 +80,10 @@ pub fn startup(args: &[String]) {
         }
         std::process::exit(0);
     }
-    if args.get(1).is_none_or(|arg| arg != "check") {
-        return;
-    }
+}
+
+/// Delegate a validated check before GPUI creates any threads.
+pub fn submit_if_needed(args: &[String]) {
     // Only the job's immediate child may bypass submission, never a descendant.
     let direct = std::env::var(DIRECT)
         .ok()
@@ -380,7 +381,7 @@ fn submit(args: &[String]) -> io::Result<i32> {
         handed_off: false,
     };
     let invocation = Invocation {
-        args: args[1..].to_vec(),
+        args: args.to_vec(),
         env: std::env::vars_os()
             .map(|(key, value)| (key.into_vec(), value.into_vec()))
             .collect(),
