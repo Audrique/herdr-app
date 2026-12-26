@@ -5,7 +5,7 @@ mod permissions;
 use super::{CHECKING, shared_store};
 use crate::{core::executable, platform::wsl, workspace::settings};
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-use herdr_shell::{AppAssets, ShellRuntime};
+use herdr_shell::{AppAssets, ApplicationSource, ShellRuntime};
 use std::path::Path;
 
 pub(super) fn install_policy() {
@@ -42,15 +42,15 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let root = herdr_shell::resolve_app_root(dir, "main.js")?;
-    permissions::grant(&root)?;
+    let source = ApplicationSource::open(dir)?;
+    permissions::grant(&source)?;
     let path = path.to_path_buf();
     gpui_platform::application()
         // Set this before AppKit starts so a check never takes focus or joins the Dock.
         .with_activation_policy(gpui::ActivationPolicy::Prohibited)
-        .with_assets(AppAssets::new(root.clone()))
+        .with_assets(AppAssets::new(source.root().to_path_buf()))
         .run(move |cx| {
-            let code = match render(&root, cx) {
+            let code = match render(source, cx) {
                 Ok(spec) => {
                     if print_spec {
                         println!("{spec}");
@@ -72,7 +72,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
     anyhow::bail!("check did not run: the window never opened")
 }
 
-fn render(root: &Path, cx: &mut App) -> anyhow::Result<String> {
+fn render(source: ApplicationSource, cx: &mut App) -> anyhow::Result<String> {
     super::init(cx);
     let runtime = ShellRuntime::new(cx)?;
     let options = WindowOptions {
@@ -86,7 +86,7 @@ fn render(root: &Path, cx: &mut App) -> anyhow::Result<String> {
         ..Default::default()
     };
     let window = cx.open_window(options, |_, cx| cx.new(|_| gpui::Empty))?;
-    window.update(cx, |_, window, cx| runtime.check(root, window, cx))?
+    window.update(cx, |_, window, cx| runtime.check(source, window, cx))?
 }
 
 fn validate_guest_core() -> Result<(), String> {

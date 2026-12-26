@@ -2,7 +2,7 @@
 use super::*;
 use crate::workspace::{DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
 use gpui::TestAppContext;
-use herdr_shell::{ShellRuntime, plugin::DescriptionSession, policy::Policy};
+use herdr_shell::{DescriptionSession, ShellRuntime, policy::Policy};
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet},
@@ -1341,7 +1341,13 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         let runtime = ShellRuntime::new_isolated().unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window
-            .update(cx, |_, window, cx| runtime.check(staged.path(), window, cx))
+            .update(cx, |_, window, cx| {
+                runtime.check(
+                    herdr_shell::ApplicationSource::open(staged.path()).unwrap(),
+                    window,
+                    cx,
+                )
+            })
             .unwrap()
             .unwrap();
         assert!(!description.is_empty(), "{body}");

@@ -40,9 +40,12 @@ modules in individual files.
   until the replacement initializes. When GPUI releases the root, retire
   the script the [view](../../crates/herdr-shell/src/view/mod.rs) owns then.
   A frame may still hold the view after a reload or close.
-- A check only creates and retires a disposable view. [Desktop](../../src/commands/cli/mods.rs) parses
-  `check` and `types`. The [checker](../../src/mods/check/mod.rs) validates links
-  before creating a hidden window for a view.
+- [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The
+  [checker](../../src/mods/check/mod.rs) validates links before creating a hidden
+  window for a disposable view. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
+  resolves the entry and reads the optional [manifest](../../crates/herdr-shell/src/application/manifest/mod.rs)
+  once. The host chooses permissions before [mounting](../../crates/herdr-shell/src/application/mount/mod.rs)
+  the view with the same dependency requests.
 - [QuickJS startup](../../crates/herdr-shell/src/quickjs/bindings/mod.rs) installs
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the

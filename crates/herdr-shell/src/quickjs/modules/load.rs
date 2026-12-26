@@ -1,3 +1,4 @@
+use crate::application::ApplicationSource;
 use crate::quickjs::execution::errors::CodeError;
 use crate::quickjs::modules::{ApplicationModuleLease, cache, read_module_source};
 use crate::quickjs::{LoadedApplication, ShellRuntime, ViewType};
@@ -7,7 +8,6 @@ use anyhow::{Result, anyhow};
 use gpui::{App, Entity, Window};
 use rquickjs::{Exception, Persistent, Value};
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -66,30 +66,23 @@ impl ShellRuntime {
         )
     }
 
-    /// Loads `main.js` from an application directory.
-    ///
-    /// Module resolution is scoped to that directory: an application can import
-    /// its own files and the built-in modules, and nothing else. That is
-    /// the first half of the sandbox's module policy (design doc §19.1).
     pub(crate) fn load_app(self: &Rc<Self>, dir: &Path, entry: &str) -> Result<ViewType> {
-        let root = crate::runtime::resolve_app_root(dir, entry)?;
-        let dependencies = if root
-            .join(crate::application::plugin::MANIFEST_FILE)
-            .is_file()
-        {
-            let manifest = crate::application::plugin::PluginManifest::read(&root)?;
+        self.load_view_source(&ApplicationSource::for_entry(dir, entry)?)
+    }
 
-            self.dependency_store.materialize_all(&manifest)?
-        } else {
-            BTreeMap::new()
-        };
-
+    pub(crate) fn load_view_source(
+        self: &Rc<Self>,
+        source: &ApplicationSource,
+    ) -> Result<ViewType> {
+        let root = source.root();
+        let entry = source.entry();
+        let dependencies = source.dependencies(&self.dependency_store)?;
         let revision = self
             .source_revision
             .borrow()
             .as_ref()
-            .and_then(|provider| provider(&root));
-        let fingerprint = cache::fingerprint(&root, entry, &dependencies, revision);
+            .and_then(|provider| provider(root));
+        let fingerprint = cache::fingerprint(root, entry, &dependencies, revision);
         let cached = self
             .code_cache
             .borrow()
@@ -104,13 +97,13 @@ impl ShellRuntime {
             None => {
                 // Declaration generation also walks source directories. Refresh
                 // once per revision, not once for every copy of that revision.
-                if let Err(error) = self.write_type_declarations(&root) {
+                if let Err(error) = self.write_type_declarations(root) {
                     tracing::debug!(
                         "could not update declarations in {}: {error}",
                         root.display()
                     );
                 }
-                if let Err(error) = self.dependency_store.link_for_editor(&root, &dependencies) {
+                if let Err(error) = self.dependency_store.link_for_editor(root, &dependencies) {
                     tracing::debug!(
                         "could not link editor dependencies in {}: {error:#}",
                         root.display()
@@ -118,7 +111,7 @@ impl ShellRuntime {
                 }
                 let lease = self
                     .app_modules
-                    .register_with_dependencies(root.clone(), dependencies);
+                    .register_with_dependencies(root.to_path_buf(), dependencies);
                 let sources = lease.sources.clone();
                 let entry = root.join(entry);
                 sources.record(&entry);

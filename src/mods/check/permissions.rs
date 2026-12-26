@@ -1,35 +1,18 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use herdr_shell::{
-    Capabilities,
-    plugin::{MANIFEST_FILE, PluginManifest},
-};
+use herdr_shell::{ApplicationSource, Capabilities, manifest::Manifest};
 
-pub(super) fn grant(root: &Path) -> anyhow::Result<()> {
-    let manifest = read_local_manifest(root)?;
+pub(super) fn grant(source: &ApplicationSource) -> anyhow::Result<()> {
+    let root = source.root();
     let store = herdr_shell::set_bundle_id(&herdr_shell::bundle_id_for_path(root))?;
     std::fs::create_dir_all(&store)
         .with_context(|| format!("cannot create mod storage in {}", store.display()))?;
-    herdr_shell::set_capabilities(local_capabilities(root, &store, manifest.as_ref()));
+    herdr_shell::set_capabilities(local_capabilities(root, &store, source.manifest()));
     Ok(())
 }
 
-fn read_local_manifest(root: &Path) -> anyhow::Result<Option<PluginManifest>> {
-    let path = root.join(MANIFEST_FILE);
-    if !path.try_exists()? {
-        return Ok(None);
-    }
-    PluginManifest::read(root)
-        .map(Some)
-        .with_context(|| format!("invalid {}", path.display()))
-}
-
-fn local_capabilities(
-    root: &Path,
-    store: &Path,
-    manifest: Option<&PluginManifest>,
-) -> Capabilities {
+fn local_capabilities(root: &Path, store: &Path, manifest: Option<&Manifest>) -> Capabilities {
     manifest
         .map_or_else(
             || Capabilities::new().storage(true),
@@ -65,7 +48,7 @@ mod tests {
         )
         .expect("manifest");
 
-        let manifest = read_local_manifest(root)
+        let manifest = Manifest::read_optional(root)
             .expect("valid manifest")
             .expect("present manifest");
         let capabilities = local_capabilities(root, &data, Some(&manifest));
@@ -92,7 +75,7 @@ mod tests {
         )
         .expect("manifest");
 
-        let error = read_local_manifest(root).expect_err("future shells are incompatible");
+        let error = Manifest::read_optional(root).expect_err("future shells are incompatible");
         assert!(
             format!("{error:#}").contains("requires gpui-shell 99.0.0"),
             "{error:#}"

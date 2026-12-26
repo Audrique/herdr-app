@@ -11,7 +11,7 @@ use anyhow::{Context as _, Result, bail};
 use sha2::{Digest as _, Sha256};
 use wait_timeout::ChildExt as _;
 
-use crate::application::plugin::{GitDependency, PluginManifest};
+use crate::application::manifest::{GitDependency, Manifest};
 
 /// Materializes Git-backed JavaScript packages in gpui-shell's user cache.
 pub(crate) struct GitDependencyStore {
@@ -181,7 +181,7 @@ impl GitDependencyStore {
     /// Materializes every dependency a manifest declares, in manifest order.
     pub(crate) fn materialize_all(
         &self,
-        manifest: &PluginManifest,
+        manifest: &Manifest,
     ) -> Result<BTreeMap<String, MaterializedDependency>> {
         manifest
             .dependencies()
@@ -601,7 +601,7 @@ mod tests {
         EDITOR_LINK_MARKER, EDITOR_MODULE_DIRECTORY, GitDependencyStore, MaterializedDependency,
         dependency_cache_root, digest,
     };
-    use crate::application::plugin::PluginManifest;
+    use crate::application::manifest::Manifest;
     use crate::tests::TempTree;
     use std::{
         ffi::OsString,
@@ -749,7 +749,7 @@ mod tests {
             git(&self.remote, &["commit", "-m", message]);
         }
 
-        fn dependency(&self, selector: &str) -> crate::application::plugin::GitDependency {
+        fn dependency(&self, selector: &str) -> crate::application::manifest::GitDependency {
             self.dependency_at(&self.remote.to_string_lossy(), selector)
         }
 
@@ -757,7 +757,7 @@ mod tests {
             &self,
             git_url: &str,
             selector: &str,
-        ) -> crate::application::plugin::GitDependency {
+        ) -> crate::application::manifest::GitDependency {
             let manifest = format!(
                 r#"{{
                     "id": "com.example.fixture",
@@ -772,7 +772,7 @@ mod tests {
                 }}"#,
                 serde_json::to_string(git_url).expect("remote URL as JSON")
             );
-            PluginManifest::parse(&manifest)
+            Manifest::parse(&manifest)
                 .expect("fixture manifest")
                 .dependencies()["omarchy-ui"]
                 .clone()
@@ -781,7 +781,7 @@ mod tests {
         fn package_dependency(
             &self,
             reference: Option<&str>,
-        ) -> crate::application::plugin::GitDependency {
+        ) -> crate::application::manifest::GitDependency {
             let remote = format!("file://{}", self.remote.display());
             let source = match reference {
                 Some(reference) => format!("{remote}#{reference}"),
@@ -796,7 +796,7 @@ mod tests {
                 }}"#,
                 serde_json::to_string(&source).expect("dependency as JSON")
             );
-            PluginManifest::parse(&manifest)
+            Manifest::parse(&manifest)
                 .expect("fixture package dependency")
                 .dependencies()["omarchy-ui"]
                 .clone()

@@ -19,7 +19,7 @@ pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
     let mut out = String::with_capacity(160 * 1024);
     out.push_str(
         &concat!(include_str!("templates/header.d.ts.in"), "\n")
-            .replace("{version}", crate::application::plugin::SHELL_VERSION),
+            .replace("{version}", crate::application::manifest::SHELL_VERSION),
     );
     out.push_str("declare module \"gpui-kit\" {\n");
     out.push_str(concat!(include_str!("templates/kit/values.d.ts.in"), "\n"));

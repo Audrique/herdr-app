@@ -95,7 +95,7 @@ fn compatibility_is_manifest_metadata_not_a_script_api() {
     assert!(!declarations.contains("require_api"));
     assert!(declarations.contains(&format!(
         "for gpui-shell {}.",
-        crate::application::plugin::SHELL_VERSION
+        crate::application::manifest::SHELL_VERSION
     )));
 }
 

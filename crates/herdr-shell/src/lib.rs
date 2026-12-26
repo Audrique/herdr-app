@@ -15,8 +15,10 @@ mod tests;
 mod typings;
 pub mod view;
 
+#[cfg(feature = "render-test-support")]
+pub use application::mount::DescriptionSession;
 pub use application::watch::application_file_counts;
-pub use application::{plugin, set_bundle_id, write_dependency_links};
+pub use application::{ApplicationSource, manifest, set_bundle_id};
 pub use components::input_tokens::{
     InlineTokenCallbacks, inline_token_click_data, inline_token_context_data,
     inline_token_hover_data, input_token_state_methods, textarea_token_state_methods,
@@ -59,10 +61,7 @@ pub use runtime::error::ShellError;
 pub use runtime::metrics::RuntimeMetrics;
 pub use runtime::scope::{ScopePhase, with_current, with_current_app};
 pub use runtime::value::set_pixel_scale;
-pub use runtime::{
-    ExitHandler, ExitRequest, clear_exit_handler, failure_surface, on_exit_request,
-    resolve_app_root,
-};
+pub use runtime::{ExitHandler, ExitRequest, clear_exit_handler, failure_surface, on_exit_request};
 pub use view::ScriptView;
 pub use view::root::{DialogOptions, ShellRoot, ToastLevel, ToastRequest};
 pub use view::snapshot::RenderSnapshot;

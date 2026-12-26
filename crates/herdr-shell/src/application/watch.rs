@@ -294,8 +294,7 @@ impl Watcher {
 }
 
 impl ShellRuntime {
-    /// Starts watching an application previously mounted with [`Self::load`]
-    /// or [`Self::try_load`].
+    /// Starts watching an application mounted with [`Self::try_load`].
     ///
     /// The root retains the resolved directory, manifest entry, and typed
     /// script view, so the host does not repeat metadata or downcast content.
@@ -327,8 +326,7 @@ impl ShellRuntime {
         reload(&app.view, &app.root, &app.entry, window, cx)
     }
 
-    /// Rebuilds the snapshot for an application mounted by [`Self::load`] or
-    /// [`Self::try_load`] after host-owned state changes.
+    /// Rebuilds the snapshot for an application mounted by [`Self::try_load`] after host-owned state changes.
     pub fn refresh(&self, root: &Entity<ShellRoot>, cx: &mut App) -> Result<()> {
         let view = self.mounted_application(root, cx)?.view.clone();
         view.update(cx, |view, cx| view.refresh(cx));

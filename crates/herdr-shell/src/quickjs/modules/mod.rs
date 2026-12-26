@@ -7,6 +7,7 @@ pub(crate) mod exports;
 pub(in crate::quickjs) mod host;
 pub(in crate::quickjs) mod load;
 pub(in crate::quickjs) mod standard;
+use crate::application::ApplicationSource;
 use crate::application::dependencies::{GitDependencyStore, MaterializedDependency};
 use crate::host::policy::Policy;
 use crate::quickjs::execution::errors::CodeError;
@@ -58,16 +59,8 @@ fn prepare_module(
     directory: &Path,
     entry: &str,
 ) -> Result<(PathBuf, BTreeMap<String, MaterializedDependency>)> {
-    let root = crate::runtime::resolve_app_root(directory, entry)?;
-    let dependencies = if root
-        .join(crate::application::plugin::MANIFEST_FILE)
-        .is_file()
-    {
-        store.materialize_all(&crate::application::plugin::PluginManifest::read(&root)?)?
-    } else {
-        BTreeMap::new()
-    };
-    Ok((root, dependencies))
+    let source = ApplicationSource::for_entry(directory, entry)?;
+    Ok((source.root().to_owned(), source.dependencies(store)?))
 }
 
 impl AppModules {
@@ -768,7 +761,7 @@ export default class Panel extends View { render() { return div(); } }
         git(&["commit", "-m", "dependency"]);
 
         std::fs::write(
-            application.join(crate::application::plugin::MANIFEST_FILE),
+            application.join(crate::application::manifest::MANIFEST_FILE),
             format!(
                 r#"{{
                     "id": "com.example.fetch",
