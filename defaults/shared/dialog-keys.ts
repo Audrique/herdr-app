@@ -1,4 +1,4 @@
-import type { Context, Element, KeyEvent, FocusHandle } from "gpui-kit";
+import type { Context, Element, KeyEvent, FocusHandle, ClickEvent } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -8,7 +8,7 @@ import { dialogMode } from "./field-outline.js";
 import { keyLabel, keyName } from "./keynames.js";
 
 // Pointer and keyboard activation share the same action. Keyboard selection has no click event.
-export type ControlAction = (event: import("gpui-kit").ClickEvent | undefined, cx: Context) => void;
+export type ControlAction = (event: ClickEvent | undefined, cx: Context) => void;
 
 type Inputs = Record<string, InputState | TextareaState>;
 type OnKey = (key: string | undefined, cx: Context, event?: KeyEvent) => void;
@@ -172,7 +172,7 @@ export function dialogKey(
     const stroke = keyName({
       ...event,
       key_char: key_char || (m.shift && key.length === 1 ? key.toUpperCase() : undefined),
-    } as KeyEvent);
+    });
     const action = Object.keys(keys).find((name) => keys[name].includes(stroke));
     if (!action || (is_held && ["pick", "edit", "filter"].includes(action))) {
       return;
@@ -237,16 +237,16 @@ export function neighbor(rows: Array<Array<string>>, field: string, key: string)
   }
   const row = rows[y];
   if (key === "first") {
-    return rows[0][0];
+    return rows[0][0] ?? field;
   }
   if (key === "last") {
-    return rows.at(-1)!.at(-1)!;
+    return rows.at(-1)?.at(-1) ?? field;
   }
   if (key === "row-start") {
     return row[0];
   }
   if (key === "row-end") {
-    return row.at(-1)!;
+    return row.at(-1) ?? field;
   }
   if (key === "next" || key === "previous") {
     const fields = rows.flat();
@@ -265,13 +265,13 @@ export function neighbor(rows: Array<Array<string>>, field: string, key: string)
 // Utilities need the same selection guarantees as popups, without taking
 // native focus. Keep one cursor per independently changing list.
 export class ListSelection<T> {
-  declare listIds?: Array<unknown> | null;
-  declare identify: (item: T) => unknown;
+  declare listIds?: Array<string> | null;
+  declare identify: (item: T) => string;
 
   // Remember the *rendered* IDs, not just an index. A list can reorder
   // between paints (agent status, asynchronous menu items). Losing the row
   // leaves no selection until the user moves or explicitly resets the list.
-  reconcile(items: Array<T>, at: number, identify: (item: T) => unknown) {
+  reconcile(items: Array<T>, at: number, identify: (item: T) => string) {
     const previous = this.listIds?.[at];
     this.identify = identify;
     this.listIds = items.map((item) => identify(item));
@@ -297,21 +297,24 @@ export class ListSelection<T> {
 // Keep the anchor's mode, selection and Resize target untouched. The focused
 // dialog handles the actual layout action, not a second copy of keys.json.
 export class DialogKeys<Initial extends string | null = string, Item = never> extends ListSelection<Item> {
-  declare field: string | Initial;
-  declare handle: FocusHandle;
-  declare inputs: Inputs;
-  declare typing: boolean;
-  declare pendingG: string | null;
+  field: string | Initial;
+  readonly handle: FocusHandle;
+  readonly inputs: Inputs = {};
+  typing: boolean;
+  pendingG: string | null = null;
   readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
     super();
     this.handle = cx.focus_handle();
     this.field = field;
-    this.inputs = {};
-    this.typing = !!inputs[field!];
+    this.typing = field !== null && Boolean(inputs[field]);
     this.handle.focus();
     this.registerInputs(inputs, onFocus);
+  }
+
+  get currentInput() {
+    return this.field === null ? undefined : this.inputs[this.field];
   }
 
   registerInputs(inputs: Inputs, onFocus?: (field: string) => void) {
@@ -337,13 +340,13 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   }
 
   controlKey(key: string, cx: Context, parent: string) {
-    if (this.typing) {
+    if (this.typing || this.field === null) {
       return false;
     }
     const ids = [...this.controls.keys()];
-    const at = ids.indexOf(this.field!);
+    const at = ids.indexOf(this.field);
     if (key === "enter" && this.field !== parent) {
-      this.controls.get(this.field!)?.(undefined, cx);
+      this.controls.get(this.field)?.(undefined, cx);
     } else if (this.field === parent) {
       if (!["right", "next", "previous", "enter"].includes(key)) {
         return false;
@@ -367,7 +370,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
     const field = this.field;
     cx.timer.after(delay, () => {
       if (this.typing && this.field === field && this.handle.is_focused()) {
-        this.inputs[field!].focus();
+        this.currentInput?.focus();
       }
     });
   }
@@ -411,8 +414,9 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
           key = "first";
         }
         this.pendingG = null;
-        if (key === "i" && this.inputs[this.field!] && editable()) {
-          this.inputs[this.field!].focus();
+        const input = this.currentInput;
+        if (key === "i" && input && editable()) {
+          input.focus();
           cx.stop_propagation();
         } else {
           onKey(key, cx, e);
@@ -426,7 +430,10 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   // Supply rows OR { count, index(), select(at, cx) } as list. activate gets
   // the field ID or list index. Only registered inputs can pass editable.
   popup(root: Element, { rows, list, activate, cancel, editable, shortcut, scroll }: Popup<string | Initial>) {
-    const visible = () => !rows || rows.some((row) => row.includes(this.field!));
+    const visible = () => {
+      const field = this.field;
+      return !rows || (field !== null && rows.some((row) => row.includes(field)));
+    };
     const canEdit = () => visible() && (!editable || editable(this.field));
     const onKey = (key: string | undefined, cx: Context, event?: KeyEvent) => {
       if (key === "escape" && cancel) {
@@ -445,8 +452,8 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         // Wrapping is an explicit exception for physical arrows, never j/k.
         const wrap = at >= 0 && list.wrapArrows && list.count && event?.key === key && (key === "up" || key === "down");
         const next =
-          key === "pageup" || key === "pagedown"
-            ? Math.max(0, Math.min(list.count - 1, at + (key === "pageup" ? -list.page! : list.page!)))
+          list.page && (key === "pageup" || key === "pagedown")
+            ? Math.max(0, Math.min(list.count - 1, at + (key === "pageup" ? -list.page : list.page)))
             : wrap
               ? (at + (key === "down" ? 1 : -1) + list.count) % list.count
               : listIndex(at, key, list.count);
@@ -461,8 +468,8 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
         (key === "up" || key === "down" || key === "pageup" || key === "pagedown")
       ) {
         scroll(key, cx);
-      } else if (rows && !this.typing && key) {
-        const next = neighbor(rows, this.field!, key);
+      } else if (rows && !this.typing && key && this.field !== null) {
+        const next = neighbor(rows, this.field, key);
         if (next !== this.field) {
           this.move(next, cx);
         }
@@ -478,7 +485,7 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   }
 
   frame(body: Element, options: DialogOptions = {}) {
-    const editable = options.editable !== false && !!this.inputs[this.field!];
+    const editable = options.editable !== false && Boolean(this.currentInput);
     return withDialogBar(body, { ...options, editable }, this.typing && editable);
   }
 }

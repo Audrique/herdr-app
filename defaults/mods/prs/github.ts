@@ -1,3 +1,4 @@
+import type { exec as execute } from "herdr";
 import { urlFor } from "./checkout.js";
 import type {
   Detail,
@@ -139,7 +140,7 @@ function check<P extends { number: number; url: string }>(pr: P, repo: string, n
 
 // gh is run outside the checkout with explicit endpoints. All strings (including
 // bodies starting with @) are raw fields, never shell commands or file references.
-export function github(exec: typeof import("herdr").exec, repo: string) {
+export function github(exec: typeof execute, repo: string) {
   async function gh<T>(args: Array<string>): Promise<T> {
     const result = await exec("gh", args);
     if (result.code !== 0) {

@@ -1,5 +1,5 @@
 import type { Storage } from "gpui-kit";
-import type { SpaceInfo, PaneInfo } from "herdr";
+import type { SpaceInfo, PaneInfo, terminals as readTerminals } from "herdr";
 import type { Detail, Anchor, Draft, Tracking, Layer, GitHubStack, Stack, PullRow } from "../../types/pulls.js";
 
 type Confirmed = Detail & { stack: GitHubStack };
@@ -11,7 +11,7 @@ import { urlFor } from "./checkout.js";
 export function reported(
   space: SpaceInfo,
   panes: Array<PaneInfo>,
-  terminals: ReturnType<typeof import("herdr").terminals>,
+  terminals: ReturnType<typeof readTerminals>,
   repo: string,
 ) {
   const tabs = new Set(space.tabs.map((t) => t.id));

@@ -1,3 +1,5 @@
+import type { Context } from "gpui-kit";
+
 export interface Pull {
   number: number;
   title: string;
@@ -121,7 +123,7 @@ export interface PullRow {
   title?: string;
   subtitle?: string | null;
   tag?: string | null;
-  action?: ((cx: import("gpui-kit").Context) => void) | null;
+  action?: ((cx: Context) => void) | null;
   text?: string;
   heading?: string;
   pr?: Detail;

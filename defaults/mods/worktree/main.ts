@@ -3,7 +3,7 @@
 
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
-import type { SpaceInfo, PaneInfo } from "herdr";
+import type { SpaceInfo, PaneInfo, ExecResult } from "herdr";
 import { View, div } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline, listIndex, listMotion } from "./dialog-keys.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
@@ -268,7 +268,7 @@ export default class Worktree extends View {
     cx.spawn(async (cx) => {
       try {
         if (this.on) {
-          let result: import("herdr").ExecResult | undefined;
+          let result: ExecResult | undefined;
           try {
             result = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: this.on });
           } catch {}

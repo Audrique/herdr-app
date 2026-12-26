@@ -4,6 +4,7 @@
 // keeps it. ui.js opens it, docked by box.js hintsBox(), and closes it when the hints go.
 
 import type { Theme } from "../../frontend.js";
+import type { hintsOf } from "./read.js";
 import type { HintItem } from "../../types/whistle.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -14,7 +15,7 @@ const { ROW, PAD, HEAD, GAP, ARROW, INNER } = HINTS_BOX;
 const labelOf = (i: HintItem) => (i.group ? `+${i.label}` : i.label);
 
 // vm: { keys, title, items: [{ key, label, group }], exit } | null; width: the window's; t: theme().
-export function renderHints(vm: ReturnType<typeof import("./read.js").hintsOf>, width: number, t: Theme) {
+export function renderHints(vm: ReturnType<typeof hintsOf>, width: number, t: Theme) {
   if (!vm || !Array.isArray(vm.items)) {
     return div().size_full();
   }

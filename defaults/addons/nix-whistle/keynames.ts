@@ -5,7 +5,7 @@ import type { KeyEvent } from "gpui-kit";
 // ctrl/alt/super held it's the key with those in front, as keys.json spells chords
 // ("ctrl-n", "ctrl-shift-x"); without them shift only shows on named keys ("shift-tab",
 // "shift-space"), since a typed character already carries it ("X").
-export function keyName(e: KeyEvent) {
+export function keyName(e: Pick<KeyEvent, "key" | "key_char"> & { modifiers?: Partial<KeyEvent["modifiers"]> }) {
   const m = e.modifiers ?? {},
     c = e.key_char;
   const held = [m.control && "ctrl", m.alt && "alt", m.platform && "super"].filter(Boolean);
@@ -43,7 +43,7 @@ export function canonicalKey(written: unknown, platform: string | null) {
     return null;
   }
   const parts = keyParts(written);
-  let key = parts.pop()!;
+  let key = parts.pop() ?? written;
   const held = new Set();
   for (const p of parts) {
     const m = p.toLowerCase() === "secondary" ? (platform === "macos" ? "super" : "ctrl") : MODS[p.toLowerCase()];
@@ -89,13 +89,13 @@ const NAMES: Record<string, string> = {
   up: "↑",
   down: "↓",
 };
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const cap = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 
 // A key as people read it: "ctrl-h" -> "Ctrl+H", "escape" -> "Esc", "p" -> "p"; space is "SPC"
 // on its own (in a key sequence) and "Space" in a chord.
 export function keyLabel(k: string) {
   const parts = keyParts(k),
-    last = parts.pop()!;
+    last = parts.pop() ?? k;
   const named = last === "space" && parts.length ? "Space" : NAMES[last];
   const key = named ?? (last.length === 1 ? (parts.length ? last.toUpperCase() : last) : cap(last));
   return [...parts.map(cap), key].join("+");

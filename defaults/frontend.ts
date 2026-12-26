@@ -1,7 +1,10 @@
 // Private data exchanged by the shipped views. Keep the public host API in
 // herdr.d.ts and the generated gpui-kit declarations as the source of truth.
-import type { TerminalSelectionState } from "herdr";
-import type { Color, Point } from "gpui-kit";
+import type { TerminalSelectionState, Program, Status, knownAgents } from "herdr";
+import type { Color, Point, ClickEvent, Context } from "gpui-kit";
+import type { desktopKeys, navigationKeys, welcomeKeys } from "./addons/nix-whistle/guide.js";
+import type { Published, KeynavEntry, Subscriptions, World } from "./types/whistle.js";
+import type { VisualSelection } from "./shared/visual-lines.js";
 import type { Project } from "./shared/projects.js";
 
 export type Theme = Record<string, Color>;
@@ -50,15 +53,15 @@ export interface WhistleState {
   shortcuts?: boolean;
   shortcutLabel?: string;
   utilityShortcuts?: Record<string, string>;
-  desktop?: ReturnType<typeof import("./addons/nix-whistle/guide.js").desktopKeys>;
-  welcome?: ReturnType<typeof import("./addons/nix-whistle/guide.js").welcomeKeys>;
+  desktop?: ReturnType<typeof desktopKeys>;
+  welcome?: ReturnType<typeof welcomeKeys>;
   spaceHint?: string;
-  navigation?: ReturnType<typeof import("./addons/nix-whistle/guide.js").navigationKeys>;
+  navigation?: ReturnType<typeof navigationKeys>;
   enabled: boolean;
   field: string | null;
   utilityInput?: string | null;
   resize?: string | null;
-  visual?: import("./shared/visual-lines.js").VisualSelection<"session" | "agent" | "tab" | "pane">;
+  visual?: VisualSelection<"session" | "agent" | "tab" | "pane">;
   paneOutlines?: Record<string, Color>;
   inert?: { problem: string; fix: string } | null;
   sequence?: { keys: Array<string>; group: string | null } | null;
@@ -69,16 +72,16 @@ export interface WhistleState {
 export interface Shared {
   layout: string;
   whistle: WhistleState;
-  "whistle.hints": import("./types/whistle.js").Published["hints"];
-  "whistle.events": import("./types/whistle.js").Published["events"];
-  "whistle.config": import("./types/whistle.js").Published["config"];
+  "whistle.hints": Published["hints"];
+  "whistle.events": Published["events"];
+  "whistle.config": Published["config"];
   "whistle-ui.seen": number;
   [key: `nix-whistle-ui.overlay:${string}`]: string;
-  [key: `keynav.field:${string}`]: import("./types/whistle.js").KeynavEntry;
-  [key: `keynav.request:${string}`]: import("./types/whistle.js").KeynavEntry;
-  "whistle.subscribers": import("./types/whistle.js").Subscriptions;
+  [key: `keynav.field:${string}`]: KeynavEntry;
+  [key: `keynav.request:${string}`]: KeynavEntry;
+  "whistle.subscribers": Subscriptions;
   "whistle.copies": Record<string, string>;
-  "whistle.mappings": import("./types/whistle.js").World["modMappings"];
+  "whistle.mappings": World["modMappings"];
   "nix-whistle.spaces": Array<string>;
   "prs.session-colors": Record<string, "ansi2" | "muted" | "ansi1" | "ansi5">;
   "nix-whistle.pr-view": {
@@ -102,7 +105,7 @@ export interface Shared {
   "nix-whistle.space-hover": string;
   "nix-whistle.tab-hover": string;
   "agents.sort": string;
-  "new-menu.agents": Record<string, Awaited<ReturnType<typeof import("herdr").knownAgents>>>;
+  "new-menu.agents": Record<string, Awaited<ReturnType<typeof knownAgents>>>;
   "sidebar.width": number;
   "herd.enabled": boolean;
   "herd.discoveryDismissed": boolean;
@@ -114,9 +117,9 @@ export interface Terminal extends TerminalSelectionState {
   state: string;
   parent?: string | null;
   labels?: Record<string, string>;
-  program: import("herdr").Program;
+  program: Program;
   template: string;
-  status: import("herdr").Status | "error";
+  status: Status | "error";
 }
 
 export interface Preferences {
@@ -136,7 +139,10 @@ export interface Preferences {
 // The generated ElementBounds declaration extends a qualified import,
 // which TypeScript doesn't treat as a base interface.
 declare module "gpui-shell" {
-  interface ElementBounds extends Point {}
+  interface ElementBounds {
+    x: Point["x"];
+    y: Point["y"];
+  }
 }
 
 declare module "herdr" {
@@ -149,4 +155,4 @@ declare module "herdr" {
   function shared<K extends keyof Shared>(key: K): Shared[K] | null;
 }
 
-export type Click = (event: import("gpui-kit").ClickEvent, cx: import("gpui-kit").Context) => void;
+export type Click = (event: ClickEvent, cx: Context) => void;

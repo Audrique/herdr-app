@@ -1,6 +1,18 @@
 // Private data exchanged between the managed Whistle anchor and its pure router.
 // All runtime imports must stay local to each installed mod.
-import type * as host from "herdr";
+import type {
+  OverlaySpec,
+  PaneInfo,
+  SpaceInfo,
+  commands,
+  focused,
+  keys,
+  notify,
+  whistleInputMode,
+  whistlePaneNavigation,
+} from "herdr";
+import type { Size, Color } from "gpui-kit";
+import type { hints, config } from "../addons/nix-whistle/facts.js";
 import type { ClientFile, ClientKeys } from "../addons/nix-whistle/bindings.js";
 import type { LayoutNode, WhistleState, Shared } from "../frontend.js";
 
@@ -16,8 +28,8 @@ export type Effect =
   | { setShared: string; value: unknown }
   | { write: string; expected: string | null; text: string }
   | { typeKey: string; terminal: string }
-  | { notify: Parameters<typeof host.notify>[0] }
-  | { overlay: host.OverlaySpec };
+  | { notify: Parameters<typeof notify>[0] }
+  | { overlay: OverlaySpec };
 export interface Step {
   model: Model;
   effects: Array<Effect>;
@@ -176,7 +188,7 @@ export interface Model {
   requestAt?: number;
   inertRaised?: string | null;
 }
-export type Commands = ReturnType<typeof host.commands> | null;
+export type Commands = ReturnType<typeof commands> | null;
 export interface ShortcutGroup {
   title: string;
   here?: boolean;
@@ -185,12 +197,12 @@ export interface ShortcutGroup {
 export interface World {
   prView?: Shared["nix-whistle.pr-view"] | null;
   layout: LayoutNode;
-  focused: ReturnType<typeof host.focused>;
-  panes: Array<host.PaneInfo>;
+  focused: ReturnType<typeof focused>;
+  panes: Array<PaneInfo>;
   shared: Keynav;
   now: number;
   anchorFocused: boolean;
-  keys: ReturnType<typeof host.keys> | null;
+  keys: ReturnType<typeof keys> | null;
   desktop?: WhistleState["desktop"];
   keysText?: string | null;
   herdr?: string | null;
@@ -210,10 +222,10 @@ export interface World {
   props?: Record<string, unknown>;
   state: WhistleState | null;
   subscribers: Subscriptions | null;
-  inputMode: ReturnType<typeof host.whistleInputMode>;
+  inputMode: ReturnType<typeof whistleInputMode>;
   sticky: boolean;
-  paneNavigation?: ReturnType<typeof host.whistlePaneNavigation>;
-  spaces?: Array<host.SpaceInfo>;
+  paneNavigation?: ReturnType<typeof whistlePaneNavigation>;
+  spaces?: Array<SpaceInfo>;
   spaceRows?: Array<string> | null;
   agentRows?: boolean | null;
   visibleAgents?: Array<string> | null;
@@ -227,9 +239,9 @@ export interface World {
   tabHover?: string | null;
 }
 
-export type Hints = NonNullable<ReturnType<typeof import("../addons/nix-whistle/facts.js").hints>>;
+export type Hints = NonNullable<ReturnType<typeof hints>>;
 export type HintItem = Hints["items"][number];
-export type PublicConfig = ReturnType<typeof import("../addons/nix-whistle/facts.js").config>;
+export type PublicConfig = ReturnType<typeof config>;
 export type EventFilter = Filter | ((event: WhistleEvent) => boolean);
 export interface Published {
   whistle: WhistleState | null;
@@ -254,19 +266,19 @@ export interface UiWorld extends Kept, Pick<World, "folder" | "layout" | "focuse
     "nix-whistle.pr-view"?: Shared["nix-whistle.pr-view"] | null;
     [key: `keynav.field:${string}`]: KeynavEntry | null;
   };
-  size: import("gpui-kit").Size | null;
-  viewport: import("gpui-kit").Size | null;
+  size: Size | null;
+  viewport: Size | null;
 }
 export type UiEffect =
   | { run: string }
   | { seen: number }
   | { closeOverlay: string }
-  | { openOverlay: string; spec: host.OverlaySpec };
+  | { openOverlay: string; spec: OverlaySpec };
 export interface Bar {
   shortcuts?: boolean;
   shortcutLabel?: string;
   badge: string | null;
-  color?: import("gpui-kit").Color;
+  color?: Color;
   label: string;
   marker?: string | null;
   problem?: string;
