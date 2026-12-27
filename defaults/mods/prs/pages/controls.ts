@@ -1,7 +1,7 @@
 import type { Anchor, Detail, Draft } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
 import type { PullAction } from "../github/mutations.js";
-import type { PullSession, Visit } from "../session.js";
+import type { PullSession, Visit } from "../session/pulls.js";
 import type { ChangeNavigator } from "./changes/navigation.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./navigation.js";
 import type { AsyncContext, Context } from "gpui-kit";

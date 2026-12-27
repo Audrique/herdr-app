@@ -1,5 +1,5 @@
 import type { Anchor, Detail, FileChange, PullRow } from "../../../../types/pulls.js";
-import type { PageReads } from "../../cache.js";
+import type { PageReads } from "../../session/cache.js";
 import { availableFiles, FILES_PER_BATCH, fileBatches, fileOffset } from "../../github/files.js";
 import { FILE_HEIGHT } from "../measurements.js";
 import { patchView } from "../../review/patch.js";

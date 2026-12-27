@@ -1,8 +1,6 @@
 import type { Detail, Draft, PullRow } from "../../../../types/pulls.js";
-import { deliveryHost } from "../../checkout.js";
 import { matches } from "../../github/client.js";
 import type { Recipient } from "../../review/delivery.js";
-import { recipient } from "../../review/delivery.js";
 import { location } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
@@ -13,11 +11,10 @@ import type { Context } from "gpui-kit";
 export const staleNotes = (pr: Detail, drafts: Array<Draft>) =>
   drafts.some((draft) => draft.anchor && !matches(draft.anchor, pr));
 
-export function reviewRows(panel: RowActions, page: PageOf<"review">): Array<PullRow> {
+export function reviewRows(panel: RowActions, page: PageOf<"review">, target: Recipient | null): Array<PullRow> {
   const { pr } = page;
   const all = panel.session.review.drafts(pr.number);
   const notes = all.filter((d) => d.body.trim());
-  const target = recipient(deliveryHost);
   const stale = (d: Draft) => !!d.anchor && !matches(d.anchor, pr);
   const confirm = (cx: Context, target: Recipient | null) =>
     panel.show(
@@ -72,13 +69,13 @@ export function reviewRows(panel: RowActions, page: PageOf<"review">): Array<Pul
   ];
 }
 
-export function editorRows(panel: RowActions, page: PageOf<"edit">): Array<PullRow> {
+export function editorRows(panel: RowActions, page: PageOf<"edit">, editKey?: string): Array<PullRow> {
   const { pr, draft } = page;
 
   const stale = draft.anchor && !matches(draft.anchor, pr);
 
   return [
-    row("Done", (cx) => panel.back(cx), page.error ? "Not saved" : editHint("Auto-saved locally")),
+    row("Done", (cx) => panel.back(cx), page.error ? "Not saved" : editHint("Auto-saved locally", editKey)),
     ...(stale
       ? [prose("Older diff · review this line again before posting.")]
       : draft.body.trim() && !page.error

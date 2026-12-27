@@ -3,15 +3,12 @@ import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import { commentRows, prose } from "../text.js";
-import { settings } from "herdr";
 
 export function conversationRows(panel: RowActions, page: PageOf<"conversation">): Array<PullRow> {
   return [
     ...(page.groups ?? []).flatMap((group, i) => [
       ...(group[0].path ? [{ heading: `${group[0].path}:${group[0].line ?? "outdated"}`, id: `thread:${i}` }] : []),
-      ...(page.code && i === 0
-        ? [{ id: "line", code: page.code, mono: settings().font_family ?? "JetBrains Mono" }]
-        : []),
+      ...(page.code && i === 0 ? [{ id: "line", code: page.code }] : []),
       ...group.flatMap((c, j) =>
         commentRows(`comment:${i}:${j}`, c.user?.login, c.created_at.slice(0, 10), c.body, j > 0),
       ),

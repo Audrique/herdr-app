@@ -1,6 +1,6 @@
 import type { Theme } from "../../../frontend.js";
 import type { PullRow } from "../../../types/pulls.js";
-import { paintRow } from "../pages/cards.js";
+import { paintRow } from "./cards.js";
 import { cardSizes } from "../pages/measurements.js";
 import type { Page } from "../pages/navigation.js";
 import { rowId } from "../pages/navigation.js";

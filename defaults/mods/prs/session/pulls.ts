@@ -1,11 +1,10 @@
 import type { exec, SpaceInfo } from "herdr";
 import type { Storage } from "gpui-kit";
-import type { Detail } from "../../types/pulls.js";
-import type { PageOf } from "./pages/navigation.js";
+import type { Detail } from "../../../types/pulls.js";
 import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
-import { discoverCheckout } from "./shared/projects/checkout.js";
-import { github } from "./github/client.js";
-import { Review, checkoutPulls } from "./review/drafts.js";
+import { discoverCheckout } from "../shared/projects/checkout.js";
+import { github } from "../github/client.js";
+import { Review, checkoutPulls } from "../review/drafts.js";
 
 export interface Visit {
   key: string;
@@ -13,11 +12,15 @@ export interface Visit {
   cwd: string;
 }
 
+export type ListWarning = "incomplete" | { error: string };
+
 interface ListRequest {
+  readBack: boolean;
+  onRepositoryChange: () => void;
   automatic: boolean;
   opening: boolean;
   active: () => Visit | undefined;
-  notify: () => void;
+  notify: (warning?: ListWarning) => void;
   reportsFor: (space: SpaceInfo, repo: string) => Set<number>;
   exec: typeof exec;
   storage: Storage;
@@ -57,11 +60,10 @@ export class PullSession {
     this.lists = new ListCache();
   }
 
-  async refresh(visit: Visit, page: PageOf<"list">, host: ListRequest) {
+  async refresh(visit: Visit, host: ListRequest) {
     // Guard every command, including branch discovery and pagination, even
     // if the user visits a child and returns to this same list mid-request.
-    const { active, exec, notify, storage, reportsFor, automatic, opening } = host;
-    const readBack = !!page.note;
+    const { active, exec, notify, storage, reportsFor, automatic, opening, readBack } = host;
     const run = (...args: Parameters<typeof exec>) => {
       if (!active()) {
         throw new Error("List refresh cancelled.");
@@ -81,40 +83,35 @@ export class PullSession {
     if (this.checkout?.repo !== repo) {
       this.pulls = [];
       this.folded.clear();
-      page.selection.resetList();
-      page.at = 0;
+      host.onRepositoryChange();
     }
     const review = new Review(storage, visit.space.id, repo);
     this.checkout = review;
-    const reports = reportsFor(current.space, repo);
-    review.associate(reports);
-    page.reports = JSON.stringify([...reports]);
+    const linkedReports = reportsFor(current.space, repo);
+    review.associate(linkedReports);
+    const reports = JSON.stringify([...linkedReports]);
     const signature = () =>
       JSON.stringify([
         visit.key,
         repo,
         branch,
         visit.space.status,
-        page.reports,
+        reports,
         review.rows([]).map(({ number }) => number),
       ]);
     const recent = opening && this.lists.resume(signature());
     if (recent) {
       this.pulls = recent.pulls;
       if (Date.now() < recent.expires) {
-        page.nextRefresh = recent.expires;
-        page.recent = true;
-        return;
+        return { reports, nextRefresh: recent.expires, recent: true };
       }
     }
     this.lists.clear();
-    page.loading = false;
-    page.refreshing = true;
     notify();
 
     const api = github(run, repo);
     const cached = new Map(this.pulls.map((pr) => [pr.number, pr]));
-    let updated = false;
+    let warning: ListWarning | undefined;
     try {
       const open = await api.openPulls();
       if (!active()) {
@@ -122,26 +119,24 @@ export class PullSession {
       }
       review.associate(checkoutPulls(branch, open, repo), "Checkout");
       this.pulls = open;
-      updated = true;
     } catch (error) {
       if (!active()) {
         return;
       }
-      page.warning = true;
-      page.note = `${this.pulls.length ? "Showing previous results. " : ""}Cannot update open PRs. Check gh auth status. ${error}`;
+      warning = { error: String(error) };
     }
     const linked = review.rows(this.pulls);
     const pending: Array<number> = [];
     for (const { number, pr } of linked) {
       // Open cards include current membership in the same list request.
       // They are not full Overviews. Keep the REST readback after a write.
-      if (updated && !readBack && pr?.stack !== undefined) {
+      if (!warning && !readBack && pr?.stack !== undefined) {
         continue;
       }
       const old = cached.get(number);
       // Keep native stack metadata and avoid fetching every historical
       // PR on each poll. An open PR disappearing needs its final state.
-      if ((automatic || recent) && updated && old && this.lists.reusable(old, pr)) {
+      if ((automatic || recent) && !warning && old && this.lists.reusable(old, pr)) {
         this.remember(old, false);
       } else {
         if (!pr && old) {
@@ -150,7 +145,7 @@ export class PullSession {
         pending.push(number);
       }
     }
-    notify();
+    notify(warning);
     for (const number of pending.reverse()) {
       try {
         const pr = await api.pull(number);
@@ -163,16 +158,14 @@ export class PullSession {
         if (!active()) {
           return;
         }
-        updated = false;
-        page.warning = true;
-        page.note ??= "Some session details unavailable. Open a PR to retry.";
+        warning ??= "incomplete";
       }
-      notify();
+      notify(warning);
     }
     const completed = Date.now();
-    page.nextRefresh = completed + POLL_INTERVAL;
-    if (updated && active()) {
+    if (!warning && active()) {
       this.lists.save(signature(), this.pulls, completed);
     }
+    return { reports, nextRefresh: completed + POLL_INTERVAL };
   }
 }

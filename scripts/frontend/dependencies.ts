@@ -26,6 +26,9 @@ export function dependencies(path: string, source: string): Array<Edge> {
 
 const owner = (path: string) => /^(?:addons|mods|frame)\/[^/]+/.exec(path)?.[0];
 
+const pullData = /^mods\/prs\/(session|github|review)\//;
+const pullPages = "mods/prs/pages/";
+
 function boundary(from: string, to: string) {
   if (owner(to) && owner(from) !== owner(to)) {
     return "Move the shared contract to defaults/types or the helper to defaults/shared.";
@@ -33,18 +36,25 @@ function boundary(from: string, to: string) {
   if (to.endsWith("/main.ts")) {
     return "Pass the fields or callbacks needed by the consumer from main.ts.";
   }
-  if (from.startsWith("mods/prs/pages/") && to.startsWith("mods/prs/render/")) {
+  if (pullData.test(from) && to.startsWith(pullPages)) {
+    return "Return pull data and progress to the page. Keep page state out of the session.";
+  }
+  if ((pullData.test(from) || from.startsWith(pullPages)) && to.startsWith("mods/prs/render/")) {
     return "Keep page state and measurements independent of rendering.";
   }
-  if (/^addons\/nix-whistle\/(focus|bindings)\//.test(from) && to.startsWith("addons/nix-whistle/publication/")) {
-    return "Derive published labels from focus and bindings.";
+  if (/^mods\/prs\/(github|review)\//.test(from) && to.startsWith("mods/prs/session/")) {
+    return "Pass checkout data from the session to the operation.";
+  }
+  if (/^addons\/nix-whistle\/(focus|bindings|modes)\//.test(from) && to.startsWith("addons/nix-whistle/publication/")) {
+    return "Derive published labels from focus, modes and bindings.";
   }
 }
 
 function isolated(path: string) {
   return (
     path === "addons/nix-whistle/router.ts" ||
-    /^mods\/prs\/(session\.ts|cache\.ts|github\/|review\/)/.test(path) ||
+    pullData.test(path) ||
+    path.startsWith(pullPages) ||
     /^shared\/automations\/(rules|calendar)\.ts$/.test(path)
   );
 }

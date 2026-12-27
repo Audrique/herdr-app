@@ -29,8 +29,12 @@ test("routing may depend on host types but cannot load the host through a shared
 test("presentation consumes decisions from navigation, focus and bindings", () => {
   const issues = inspect({
     "mods/prs/pages/controls.ts": 'import { patchHeight } from "../render/diff/geometry.js";',
-    "addons/nix-whistle/focus/targets.ts": 'import { guide } from "../publication/guide.js";',
+    "mods/prs/session/pulls.ts": 'import type { Page } from "../pages/navigation.js";',
+    "mods/prs/pages/text.ts": 'import { shared } from "herdr";',
+    "addons/nix-whistle/modes/blocks.ts": 'import { guide } from "../publication/guide.js";',
   });
   expect(issues).toContainEqual(expect.stringContaining("Keep page state"));
+  expect(issues).toContainEqual(expect.stringContaining("Return pull data"));
+  expect(issues).toContainEqual(expect.stringContaining("pages/text.ts -> herdr."));
   expect(issues).toContainEqual(expect.stringContaining("Derive published labels"));
 });

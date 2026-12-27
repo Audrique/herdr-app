@@ -3,6 +3,7 @@ import type { Theme } from "../../../frontend.js";
 import type { PullRow } from "../../../types/pulls.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { settings } from "herdr";
 import { mergeStatus } from "../github/client.js";
 
 const icon = (name: string, color: Color) =>
@@ -216,13 +217,13 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.pr || item.number) {
     return summary(line, item, t, false, bounded);
   }
-  if (item.code && item.mono) {
+  if (item.code) {
     const tint = item.code[0] === "-" ? t.ansi1 : item.code[0] === "+" ? t.ansi2 : t.accent;
     return line
       .bg(`${tint}18`)
       .border_l(3)
       .border_color(tint)
-      .font_family(item.mono)
+      .font_family(settings().font_family ?? "JetBrains Mono")
       .text_size(12)
       .whitespace_normal()
       .child(item.code);

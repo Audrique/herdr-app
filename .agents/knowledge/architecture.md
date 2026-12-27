@@ -31,7 +31,7 @@ parent split across a sibling file and directory.
 points to consumers and shared contracts. PR pages own measurements used
 by both navigation and rendering. Whistle publishes [wire values](../../defaults/types/whistle.ts)
 from its [private model](../../defaults/addons/nix-whistle/model.ts). Keep the
-host out of the router, PR session and GitHub logic, and automation rules,
+host out of the router, PR pages, session, GitHub logic and automation rules,
 including via shared helpers. Pass in a snapshot or an operation instead.
 
 ## Follow an action
@@ -78,8 +78,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   the selection before repaint and verify its identity again at delivery.
   Test a disappearing row in [popup tests](../../tests/frontend/input/popup.test.ts) and
   actual terminal input with `just test-ui --keyboard-only`.
-- [PullSession](../../defaults/mods/prs/session.ts) binds list and review
-  reads to a checkout. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
+- [PullSession](../../defaults/mods/prs/session/pulls.ts) binds list and review
+  reads to a checkout. It reports progress and warnings to the page, which owns
+  the selection and decides how to present partial results. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
   determines the selected row. [File navigation](../../defaults/mods/prs/pages/changes/navigation.ts)
   keeps one Back destination across batches and restores the cursor per path.
   [Pages](../../defaults/mods/prs/pages/) build actions

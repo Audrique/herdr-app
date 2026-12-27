@@ -3,7 +3,7 @@ import type { PullRow } from "../../../types/pulls.js";
 import type { ChangeNavigator } from "../pages/changes/navigation.js";
 import type { Action } from "../pages/controls.js";
 import type { NewPage, Page, PageOf } from "../pages/navigation.js";
-import type { PullSession, Visit } from "../session.js";
+import type { PullSession, Visit } from "../session/pulls.js";
 import type { Utility } from "../shared/desktop/utility.js";
 import type { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { Context } from "gpui-kit";

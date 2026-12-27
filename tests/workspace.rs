@@ -37,18 +37,13 @@ fn packages() -> &'static [Package] {
 }
 
 fn crosses_boundary(owner: &str, dependency: &str) -> bool {
-    let peer = matches!(
-        dependency,
-        "herdr-model" | "herdr-shell" | "ghostty-sys" | "herdr-app"
-    );
+    let peer = packages().iter().any(|package| package.name == dependency);
     match owner {
-        "herdr-model" | "herdr-storage" | "ghostty-sys" => {
-            peer || dependency == "herdr-storage"
-                || dependency == "gpui"
-                || dependency.starts_with("gpui-")
+        "herdr-app" => false,
+        "herdr-shell" => {
+            (peer && dependency != "herdr-storage") || dependency == "gpui-pre-platform"
         }
-        "herdr-shell" => peer || dependency == "gpui-pre-platform",
-        _ => false,
+        _ => peer || dependency == "gpui" || dependency.starts_with("gpui-"),
     }
 }
 

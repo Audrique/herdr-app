@@ -1,5 +1,5 @@
 import type { Anchor, Detail, Draft, PullRow } from "../../types/pulls.js";
-import type { PageReads } from "./cache.js";
+import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
@@ -14,7 +14,7 @@ import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigatio
 import { preparePage, previousPage, publicationKeys, rowId, viewContext } from "./pages/navigation.js";
 import { fileRows } from "./pages/changes/list.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
-import { linkRows, listRows } from "./pages/pulls/list.js";
+import { linkRows, listRows, updateList } from "./pages/pulls/list.js";
 import { overviewRows } from "./pages/pulls/overview.js";
 import { stackRows } from "./pages/pulls/stack.js";
 import { conversationRows } from "./pages/review/conversation.js";
@@ -22,11 +22,11 @@ import { agentRows, deliveryRows } from "./pages/review/delivery.js";
 import { confirmDraftRows, editorRows, reviewRows, staleNotes } from "./pages/review/drafts.js";
 import { patchHeight } from "./render/diff/geometry.js";
 import { renderPanel } from "./render/panel.js";
-import { sendNotes } from "./review/delivery.js";
+import { recipient, sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
 import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
-import { PullSession } from "./session.js";
-import type { Visit } from "./session.js";
+import { PullSession } from "./session/pulls.js";
+import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
 import { listIndex } from "./shared/input/selection.js";
 import { selectedRows, visualLines, toggleSkipped } from "./shared/input/visual-lines.js";
@@ -308,7 +308,12 @@ export default class PullRequests extends View {
       page.refreshing = true;
     }
     this.schedule(page, cx, (task) =>
-      this.session.refresh(visit, page, {
+      this.session.refresh(visit, {
+        readBack: !!note,
+        onRepositoryChange: () => {
+          page.selection.resetList();
+          page.at = 0;
+        },
         automatic,
         opening: previous.kind === "ready",
         active: () => {
@@ -320,7 +325,10 @@ export default class PullRequests extends View {
         },
         exec,
         storage: localStorage,
-        notify: () => task.notify(),
+        notify: (warning) => {
+          updateList(page, this.session.pulls.length > 0, warning);
+          task.notify();
+        },
         reportsFor: (space, repo) => reported(space, panes(), terminals(), repo),
       }),
     );
@@ -809,7 +817,7 @@ export default class PullRequests extends View {
       case "confirm-action":
         return confirmationRows(this, page);
       case "link":
-        return linkRows(this, page);
+        return linkRows(this, page, shared("whistle")?.welcome?.type);
       case "conversation":
         return conversationRows(this, page);
       case "files":
@@ -817,11 +825,11 @@ export default class PullRequests extends View {
       case "diff":
         return page.rows;
       case "edit":
-        return editorRows(this, page);
+        return editorRows(this, page, shared("whistle")?.welcome?.type);
       case "confirm":
         return confirmDraftRows(this, page);
       case "review":
-        return reviewRows(this, page);
+        return reviewRows(this, page, recipient(deliveryHost));
       case "deliver":
         return deliveryRows(this, page);
       case "agents":
