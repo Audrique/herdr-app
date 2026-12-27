@@ -1,89 +1,62 @@
 use super::*;
-#[test]
-fn a_manifest_accepts_the_omarchy_ui_https_remote_without_dot_git() {
-    let source = r#"{
-        "id": "com.example.third-party-ui",
-        "name": "Third-party UI",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "https://github.com/huacnlee/omarchy-ui",
-                "branch": "main"
-            }
-        }
-    }"#;
+use serde_json::{Value, json};
 
-    let manifest = Manifest::parse(source).expect("a branch-pinned Git dependency should parse");
-    let dependency = &manifest.dependencies()["omarchy-ui"];
-    assert_eq!(dependency.git(), "https://github.com/huacnlee/omarchy-ui");
-    assert_eq!(dependency.branch(), Some("main"));
-    assert_eq!(dependency.tag(), None);
-    assert_eq!(dependency.entry(), "index.js");
+fn parse(name: &str, dependency: Value) -> Result<Manifest, ManifestError> {
+    Manifest::parse(
+        &json!({
+            "id":"com.example.third-party-ui",
+            "name":"Test","entry":"main.js",
+            "dependencies":{(name):dependency}
+        })
+        .to_string(),
+    )
 }
 
 #[test]
-fn a_manifest_accepts_git_dependency_strings() {
-    for (source, expected_git, expected_reference) in [
+fn explicit_selectors_choose_the_namespace_and_entry() {
+    let https = "https://github.com/huacnlee/omarchy-ui";
+    let ssh = "ssh://git@example.com/omarchy-ui.git";
+    for (spec, remote, reference, entry) in [
         (
-            "https://github.com/huacnlee/omarchy-ui#main",
-            "https://github.com/huacnlee/omarchy-ui",
-            Some("main"),
+            json!({"git":https,"branch":"main"}),
+            https,
+            "refs/heads/main",
+            "index.js",
         ),
         (
-            "https://github.com/huacnlee/omarchy-ui#v1.2.0",
-            "https://github.com/huacnlee/omarchy-ui",
-            Some("v1.2.0"),
-        ),
-        (
-            "https://github.com/huacnlee/omarchy-ui#0123456789abcdef0123456789abcdef01234567",
-            "https://github.com/huacnlee/omarchy-ui",
-            Some("0123456789abcdef0123456789abcdef01234567"),
-        ),
-        (
-            "https://github.com/huacnlee/omarchy-ui",
-            "https://github.com/huacnlee/omarchy-ui",
-            None,
+            json!({"git":ssh,"tag":"v1.2.0","entry":"src/public.js"}),
+            ssh,
+            "refs/tags/v1.2.0",
+            "src/public.js",
         ),
     ] {
-        let manifest = Manifest::parse(&format!(
-            r#"{{
-                "id": "com.example.third-party-ui",
-                "name": "Third-party UI",
-                "entry": "main.js",
-                "dependencies": {{ "omarchy-ui": {} }}
-            }}"#,
-            serde_json::to_string(source).expect("dependency as JSON")
-        ))
-        .expect("a Git dependency string should parse");
-        let dependency = &manifest.dependencies()["omarchy-ui"];
-
-        assert_eq!(dependency.git(), expected_git);
-        assert_eq!(dependency.reference(), expected_reference);
-        assert!(dependency.uses_package_entry());
+        let manifest = parse("omarchy-ui", spec).unwrap();
+        let dep = &manifest.dependencies()["omarchy-ui"];
+        assert_eq!(
+            (dep.git(), dep.reference(), dep.entry()),
+            (remote, reference, Some(entry))
+        );
     }
 }
 
 #[test]
-fn github_shorthand_expands_to_an_https_remote_and_defaults_to_main() {
-    for (source, expected_reference) in [
+fn string_dependencies_use_package_main_and_default_to_remote_head_or_github_main() {
+    let https = "https://github.com/huacnlee/omarchy-ui";
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    for (source, reference) in [
+        (https, "HEAD"),
+        ("https://github.com/huacnlee/omarchy-ui#main", "main"),
+        ("https://github.com/huacnlee/omarchy-ui#v1.2.0", "v1.2.0"),
+        (&format!("{https}#{commit}"), commit),
         ("huacnlee/omarchy-ui", "main"),
         ("huacnlee/omarchy-ui#stable", "stable"),
     ] {
-        let manifest = Manifest::parse(&format!(
-            r#"{{
-                "id": "com.example.third-party-ui",
-                "name": "Third-party UI",
-                "entry": "main.js",
-                "dependencies": {{ "omarchy-ui": {} }}
-            }}"#,
-            serde_json::to_string(source).expect("dependency as JSON")
-        ))
-        .expect("strict GitHub shorthand should parse");
-        let dependency = &manifest.dependencies()["omarchy-ui"];
-
-        assert_eq!(dependency.git(), "https://github.com/huacnlee/omarchy-ui");
-        assert_eq!(dependency.reference(), Some(expected_reference));
-        assert!(dependency.uses_package_entry());
+        let manifest = parse("omarchy-ui", json!(source)).unwrap();
+        let dep = &manifest.dependencies()["omarchy-ui"];
+        assert_eq!(
+            (dep.git(), dep.reference(), dep.entry()),
+            (https, reference, None)
+        );
     }
 }
 
@@ -99,17 +72,7 @@ fn malformed_or_ambiguous_git_dependency_strings_are_rejected() {
         "https://github.com/huacnlee/omarchy-ui#",
         "not a git dependency",
     ] {
-        let error = Manifest::parse(&format!(
-            r#"{{
-                "id": "com.example.third-party-ui",
-                "name": "Third-party UI",
-                "entry": "main.js",
-                "dependencies": {{ "omarchy-ui": {} }}
-            }}"#,
-            serde_json::to_string(source).expect("dependency as JSON")
-        ))
-        .expect_err("malformed string syntax must not select an unintended repository");
-
+        let error = parse("omarchy-ui", json!(source)).unwrap_err();
         assert!(
             error.to_string().contains("Git URL")
                 || error.to_string().contains("owner/repository")
@@ -120,121 +83,46 @@ fn malformed_or_ambiguous_git_dependency_strings_are_rejected() {
 }
 
 #[test]
-fn object_git_dependencies_keep_their_explicit_selector_and_entry_contract() {
-    let source = r#"{
-        "id": "com.example.third-party-ui",
-        "name": "Third-party UI",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "https://github.com/huacnlee/omarchy-ui",
-                "tag": "v1.2.0",
-                "entry": "src/public.js"
-            }
-        }
-    }"#;
-
-    let manifest = Manifest::parse(source).expect("the legacy object form should parse");
-    let dependency = &manifest.dependencies()["omarchy-ui"];
-
-    assert_eq!(dependency.branch(), None);
-    assert_eq!(dependency.tag(), Some("v1.2.0"));
-    assert_eq!(dependency.entry(), "src/public.js");
-    assert!(!dependency.uses_package_entry());
+fn a_manifest_rejects_ambiguous_refs_and_escaping_entries_with_the_dependency_name() {
+    for (spec, expected) in [
+        (
+            json!({"git":"remote","branch":"main","tag":"v1"}),
+            "either `branch` or `tag`",
+        ),
+        (json!({"git":"remote","tag":" "}), "non-empty"),
+        (
+            json!({"git":"remote","tag":"v1","entry":"../private.js"}),
+            "path inside the Git repository",
+        ),
+        (
+            json!({"git":"remote","branch":"main:refs/heads/injected"}),
+            "valid Git ref name",
+        ),
+        (json!({"git":" ","branch":"main"}), "must not be empty"),
+    ] {
+        let error = parse("omarchy-ui", spec).unwrap_err().to_string();
+        assert!(
+            error.contains("omarchy-ui") && error.contains(expected),
+            "{error}"
+        );
+    }
 }
 
 #[test]
-fn a_manifest_accepts_a_git_dependency_pinned_to_a_tag() {
-    let source = r#"{
-        "id": "com.example.third-party-ui",
-        "name": "Third-party UI",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "ssh://git@example.com/omarchy-ui.git",
-                "tag": "v1.2.0",
-                "entry": "src/public.js"
-            }
-        }
-    }"#;
-
-    let manifest = Manifest::parse(source).expect("a tag-pinned Git dependency should parse");
-    let dependency = &manifest.dependencies()["omarchy-ui"];
-    assert_eq!(dependency.branch(), None);
-    assert_eq!(dependency.tag(), Some("v1.2.0"));
-    assert_eq!(dependency.entry(), "src/public.js");
-}
-
-#[test]
-fn a_git_dependency_cannot_select_a_branch_and_a_tag() {
-    let source = r#"{
-        "id": "com.example.third-party-ui",
-        "name": "Third-party UI",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "https://github.com/example/omarchy-ui.git",
-                "branch": "main",
-                "tag": "v1.2.0"
-            }
-        }
-    }"#;
-
-    let error = Manifest::parse(source).expect_err("the ref is ambiguous");
-    assert!(error.to_string().contains("either `branch` or `tag`"));
-}
-
-#[test]
-fn a_git_dependency_entry_cannot_escape_its_checkout() {
-    let source = r#"{
-        "id": "com.example.third-party-ui",
-        "name": "Third-party UI",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "https://github.com/example/omarchy-ui.git",
-                "tag": "v1.2.0",
-                "entry": "../private.js"
-            }
-        }
-    }"#;
-
-    let error = Manifest::parse(source).expect_err("the entry escapes the checkout");
-    assert!(error.to_string().contains("path inside the Git repository"));
-}
-
-#[test]
-fn a_git_dependency_cannot_use_a_runtime_module_name() {
-    let source = r#"{
-        "id": "com.example.shadow",
-        "name": "Shadow",
-        "entry": "main.js",
-        "dependencies": {
-            "gpui-kit": {
-                "git": "https://github.com/example/not-gpui.git",
-                "branch": "main"
-            }
-        }
-    }"#;
-
-    let error = Manifest::parse(source).expect_err("the dependency is unreachable");
+fn names_must_be_bare_and_cannot_shadow_runtime_modules() {
+    for name in [
+        "",
+        "/tmp",
+        "../ui",
+        "@scope/./ui",
+        "a//b",
+        "ui/..",
+        "ui\\b",
+        "ui\ncontrol",
+    ] {
+        let error = parse(name, json!("example/ui")).unwrap_err().to_string();
+        assert!(error.contains("bare module name"), "{error}");
+    }
+    let error = parse("gpui-kit", json!("example/ui")).unwrap_err();
     assert!(error.to_string().contains("reserved by gpui-shell"));
-}
-
-#[test]
-fn a_git_dependency_rejects_refspec_syntax_in_a_branch() {
-    let source = r#"{
-        "id": "com.example.refspec",
-        "name": "Refspec",
-        "entry": "main.js",
-        "dependencies": {
-            "omarchy-ui": {
-                "git": "https://github.com/example/omarchy-ui.git",
-                "branch": "main:refs/heads/injected"
-            }
-        }
-    }"#;
-
-    let error = Manifest::parse(source).expect_err("a selector is not a refspec");
-    assert!(error.to_string().contains("valid Git ref name"));
 }

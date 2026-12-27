@@ -3657,7 +3657,6 @@ dependencies = [
  "tracing",
  "tungstenite",
  "usvg",
- "wait-timeout",
  "windows 0.58.0",
 ]
 

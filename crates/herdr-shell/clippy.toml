@@ -5,4 +5,7 @@ disallowed-methods = [
     { path = "rquickjs::Array::iter", reason = "use execution::values::read_array or ArrayArg for script data" },
     { path = "std::time::Duration::from_secs_f64", reason = "use runtime::value::checked_milliseconds for script-controlled timing" },
     { path = "std::time::Duration::from_secs_f32", reason = "use runtime::value::checked_milliseconds for script-controlled timing" },
+    { path = "std::process::Command::output", reason = "use host::process for deadlines and bounded pipe reads" },
+    { path = "std::process::Command::status", reason = "use host::process for deadlines and bounded pipe reads" },
+    { path = "std::process::Child::wait_with_output", reason = "use host::process for deadlines and bounded pipe reads" },
 ]
