@@ -16,7 +16,6 @@ use crate::{
     runtime::scope,
 };
 
-use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::tasks;
 
 /// Separates the module name from its export-surface fingerprint. Distinct
@@ -255,10 +254,7 @@ impl<'js> IntoJs<'js> for Binding {
         Func::from(
             move |ctx: Ctx<'_>, arguments: Rest<HostValue>| -> JsResult<HostValue> {
                 let arguments = HostArguments::new(arguments.0);
-                // Release the App borrow before dispatch can re-enter it.
-                let runtime = scope::current_runtime()
-                    .or_else(|| scope::with_current_app(|cx| ShellRuntime::global(cx)).flatten());
-                let dispatched = match &runtime {
+                let dispatched = match scope::current_runtime() {
                     Some(runtime) => runtime
                         .metrics()
                         .time_native(|| host_modules::dispatch(&module, &function, &arguments)),

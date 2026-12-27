@@ -16,9 +16,7 @@ impl gpui::Render for BlankWindow {
 
 pub(crate) fn isolated_runtime(cx: &mut TestAppContext) -> Rc<ShellRuntime> {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    runtime
+    ShellRuntime::new().expect("runtime")
 }
 
 pub(crate) fn blank_window(cx: &mut TestAppContext) -> VisualTestContext {

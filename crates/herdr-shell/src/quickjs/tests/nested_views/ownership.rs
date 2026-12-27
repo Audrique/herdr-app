@@ -2,7 +2,7 @@ use super::*;
 
 #[gpui::test]
 fn foreign_release_cannot_probe_or_remove_a_dead_nested_alias(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let owner_application = ApplicationGeneration::new(71);
     let foreign_application = ApplicationGeneration::new(72);
     let owner_policy = Rc::new(Policy::default());
@@ -71,7 +71,7 @@ export default class Child extends View { render(cx) { return "child"; } }
 
 #[gpui::test]
 fn targeted_notify_rejects_an_entity_from_another_application(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let owner_application = ApplicationGeneration::new(81);
     let foreign_application = ApplicationGeneration::new(82);
     let owner_policy = Rc::new(Policy::default());
@@ -133,7 +133,7 @@ export default class Child extends View { render(cx) { return "child"; } }
 
 #[gpui::test]
 fn nested_view_retains_the_real_loaded_application_lease(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let temp = crate::tests::TempTree::new("nested-view-lease");
     let root = temp.path();
     std::fs::write(
@@ -197,8 +197,8 @@ export default class Child extends View {
 
 #[gpui::test]
 fn exact_view_cancellation_is_qualified_by_runtime_across_apps(cx: &mut TestAppContext) {
-    let runtime_a = ShellRuntime::new_isolated().expect("first runtime");
-    let runtime_b = ShellRuntime::new_isolated().expect("second runtime");
+    let runtime_a = ShellRuntime::new().expect("first runtime");
+    let runtime_b = ShellRuntime::new().expect("second runtime");
     let view_type_a = child_type(
         &runtime_a,
         r#"

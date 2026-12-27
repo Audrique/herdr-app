@@ -1,54 +1,11 @@
-//! Script access to a dockable layout.
-//!
-//! [`crate::view::dock`] is the engine-independent half: a [`Panel`] whose body is a
-//! script view, a skin that forwards every appearance hook to a
-//! [`DockChrome`], and the JSON form of what each hook is handed. This module
-//! is the JavaScript face of it — the half the design doc left open — and it is
-//! three things.
-//!
-//! **A retained area.** `DockArea.new(id)` creates a
-//! [`gpui_base::dock::DockArea`] in the entity store and hands back a handle,
-//! for the reason an input's text is retained rather than described: the layout
-//! is what the *user* changed. A drag, a resize, a closed tab and a collapsed
-//! dock all happen without a script render, and an area rebuilt from a
-//! description would put every one of them back the way the last render
-//! described it.
-//!
-//! **The chrome, requested from layout.** The six handlers a script hangs on
-//! `dock_area(...)` are first requested from inside GPUI's layout pass, exactly
-//! as a virtual list's item renderer is, and with the same three protections —
-//! a [`ScopePhase::Layout`] scope, an arena of its own, and no job drain on the
-//! way out. Their descriptions are then cached by callback and resolved native
-//! state, so an unchanged frame replays Rust data rather than entering the VM.
-//! See [`ShellRuntime::describe_dock_chrome`].
-//!
-//! **Commands, not callbacks.** A tab's click does not carry a script function.
-//! A chrome handler may rerun whenever its native state changes, so a handler
-//! registered inside one would outlive the temporary description unpredictably.
-//! Instead a chrome element carries a
-//! [`DockCommand`](crate::view::dock::DockCommand) — `select_tab(group, i)`,
-//! `close_panel(group, id)`, `toggle_dock(dock)` — which names a container and
-//! what to ask it, and is resolved against the contexts the last drawn frame
-//! recorded. Nothing about it is a script value, so there is nothing to retire.
-//!
-//! # Panels come back after a restart
-//!
-//! `DockArea.register_panel(name, Class)` teaches
-//! [`PanelRegistry`](gpui_base::dock::PanelRegistry) to rebuild the panel from
-//! a persisted layout: it constructs `Class`, then hands the payload the last
-//! save wrote to the instance's own `deserialize(data)`. Its `serialize()` is
-//! read on the way out. Both are ordinary methods on the view class, because a
-//! panel *is* a view — there is no second object to introduce.
+//! Dock bindings enqueue layout edits while the VM is locked. The native
+//! renderer supplies plain state and keeps GPUI command targets local.
+mod chrome;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use gpui::{
-    AnyElement, App, AppContext as _, Empty, Entity, EntityId, IntoElement as _,
-    ParentElement as _, Styled as _, Window, div, px,
-};
-use gpui_base::dock::{
-    DockContext, DockEvent, DockPlacement, DropIndicator, PanelId, TabGroupContext,
-};
+use gpui::{App, AppContext as _, Entity, EntityId, Window, px};
+use gpui_base::dock::{DockEvent, DockPlacement, PanelId};
 use rquickjs::{Ctx, Exception, Object, Persistent, Result as JsResult, Value, function::Func};
 use serde_json::{Value as Json, json};
 
@@ -58,11 +15,8 @@ use crate::{
     runtime::entities::EntityHandle,
     runtime::scope::{self, ScopePhase},
     view::ScriptView,
-    view::dock::{
-        DockChrome, PanelScript, ScriptDockSkin, ScriptPanel, dock_data, drop_indicator_data,
-        tab_group_data,
-    },
-    view::spec::{CallbackId, Component, SpecArena, SpecId},
+    view::dock::{PanelScript, ScriptDockSkin, ScriptPanel},
+    view::spec::Component,
 };
 
 use crate::quickjs::{ShellRuntime, ViewType};
@@ -84,8 +38,7 @@ pub fn install(
             move |ctx: Ctx<'_>, id: String, version: Option<f64>| -> JsResult<EntityHandle> {
                 refuse_in_render(&ctx, "DockArea.new(id)")?;
                 let runtime = alive(&ctx, &create)?;
-                let chrome = Rc::new(ScriptChrome::new(std::rc::Rc::downgrade(&runtime)));
-                let skin = ScriptDockSkin::new(chrome.clone()).with_slots(chrome.slots());
+                let skin = ScriptDockSkin::new(chrome::ScriptChrome::new(&runtime));
                 let version = version
                     .map(|value| non_negative_integer(&ctx, value, "DockArea.new version"))
                     .transpose()?
@@ -553,210 +506,6 @@ impl<'js> rquickjs::FromJs<'js> for PanelClass {
             )
         })?;
         Ok(Self(Persistent::save(ctx, class.clone())))
-    }
-}
-
-/// The chrome a script draws, as a [`DockChrome`].
-///
-/// It holds no handlers of its own: which script function draws each piece is
-/// written by [`crate::materialize`] into the slots it shares with the skin,
-/// whenever a snapshot is replayed. The skin outlives every snapshot, while
-/// callback ids and cached descriptions remain tied to the snapshot that
-/// registered them.
-pub(in crate::quickjs) struct ScriptChrome {
-    runtime: std::rc::Weak<ShellRuntime>,
-    slots: Rc<crate::view::dock::DockChromeSlots>,
-    cache: RefCell<HashMap<ChromeSlotKey, ChromeSpec>>,
-}
-
-const MAX_CHROME_CACHE_ENTRIES: usize = 4_096;
-
-/// Which piece of chrome a cached description belongs to, named so that the
-/// same container asking again lands on the same entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum ChromeSlotKey {
-    TabBar(u64),
-    EmptyGroup(u64),
-    /// The one hook with no container in its key, because an area never draws
-    /// two at once: a group raises its indicator only while its own bounds hold
-    /// the pointer, and clears it on the same drag move when they do not, so
-    /// the group under the pointer is the only one with an indicator to draw.
-    /// [`DropIndicator`] carries no node id to key on either.
-    DropIndicator,
-    Dock(DockPlacement),
-}
-
-struct ChromeSpec {
-    callback: CallbackId,
-    payload: Json,
-    arena: SpecArena,
-    root: Option<SpecId>,
-}
-
-impl ScriptChrome {
-    fn new(runtime: std::rc::Weak<ShellRuntime>) -> Self {
-        Self {
-            runtime,
-            slots: Rc::new(crate::view::dock::DockChromeSlots::default()),
-            cache: RefCell::new(HashMap::new()),
-        }
-    }
-
-    fn slots(&self) -> Rc<crate::view::dock::DockChromeSlots> {
-        self.slots.clone()
-    }
-
-    /// Answers one hook: the description this callback and this state produced,
-    /// materialized into an element for the frame being drawn.
-    ///
-    /// The handler runs only when there is no description for that pair yet. A
-    /// description that threw is not one — it is retried on the next frame,
-    /// after the entry that stood before it is left alone, because the state it
-    /// answers is the state that just failed. A description that answered
-    /// `null` is one: the hook is optional, and nothing is a valid answer.
-    fn draw(
-        &self,
-        key: ChromeSlotKey,
-        handler: Option<CallbackId>,
-        payload: Json,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        let handler = handler?;
-        let runtime = self.runtime.upgrade()?;
-        let stale = self
-            .cache
-            .borrow()
-            .get(&key)
-            .is_none_or(|cached| cached.callback != handler || cached.payload != payload);
-        if stale {
-            let (arena, root) = runtime.describe_dock_chrome(handler, &payload, window, cx)?;
-            let mut cache = self.cache.borrow_mut();
-            // Past the bound the whole cache goes rather than one entry: which
-            // container is worth keeping is not a question this has an answer
-            // to, and an area with thousands of live containers is describing
-            // each of them again anyway.
-            if cache.len() >= MAX_CHROME_CACHE_ENTRIES && !cache.contains_key(&key) {
-                cache.clear();
-            }
-            cache.insert(
-                key,
-                ChromeSpec {
-                    callback: handler,
-                    payload,
-                    arena,
-                    root,
-                },
-            );
-        }
-
-        // Taken out for the length of the materialization rather than borrowed
-        // across it: materializing reaches back into the runtime with the same
-        // `cx`, and a borrow held over that is a panic waiting for the first
-        // description that draws a dock inside a dock.
-        let spec = self.cache.borrow_mut().remove(&key)?;
-        let element = spec.root.map(|root| {
-            crate::materialize::materialize_subtree(&runtime, &spec.arena, root, window, cx)
-        });
-        self.cache.borrow_mut().insert(key, spec);
-        element
-    }
-}
-
-impl DockChrome for ScriptChrome {
-    fn tab_bar(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> AnyElement {
-        let hooks = self.slots.get();
-        let payload = tab_group_data(group, cx);
-        self.draw(
-            ChromeSlotKey::TabBar(group.node().as_u64()),
-            hooks.tab_bar,
-            payload,
-            window,
-            cx,
-        )
-        .unwrap_or_else(|| Empty.into_any_element())
-    }
-
-    fn empty_group(
-        &self,
-        group: &TabGroupContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        let hooks = self.slots.get();
-        let payload = tab_group_data(group, cx);
-        self.draw(
-            ChromeSlotKey::EmptyGroup(group.node().as_u64()),
-            hooks.empty_group,
-            payload,
-            window,
-            cx,
-        )
-    }
-
-    fn drop_indicator(
-        &self,
-        indicator: DropIndicator,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        let hooks = self.slots.get();
-        let payload = drop_indicator_data(&indicator);
-        self.draw(
-            ChromeSlotKey::DropIndicator,
-            hooks.drop_indicator,
-            payload,
-            window,
-            cx,
-        )
-    }
-
-    /// The one hook that is handed an element rather than only state.
-    ///
-    /// An `AnyElement` cannot cross into script, so the content is installed in
-    /// a slot for the length of the call and the script's `dock_content()`
-    /// takes it. A chrome that never placed it is not a chrome that wanted the
-    /// content gone — it is one that forgot — so whatever is left over is drawn
-    /// after what the script returned.
-    fn dock(
-        &self,
-        dock: &DockContext,
-        content: AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let hooks = self.slots.get();
-        let Some(handler) = hooks.dock else {
-            return content;
-        };
-        let payload = dock_data(dock);
-        let slot = crate::view::dock::ContentSlot::install(content);
-        let drawn = self.draw(
-            ChromeSlotKey::Dock(dock.placement()),
-            Some(handler),
-            payload,
-            window,
-            cx,
-        );
-        let unplaced = slot.unplaced();
-        drop(slot);
-
-        match (drawn, unplaced) {
-            (Some(drawn), None) => drawn,
-            (Some(drawn), Some(content)) => {
-                tracing::warn!(
-                    "a dock's chrome handler drew no dock_content(), so the dock's own panels \
-                     are drawn after it; place dock_content() where they belong"
-                );
-                div()
-                    .size_full()
-                    .child(drawn)
-                    .child(content)
-                    .into_any_element()
-            }
-            (None, Some(content)) => content,
-            (None, None) => Empty.into_any_element(),
-        }
     }
 }
 

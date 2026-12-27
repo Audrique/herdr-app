@@ -390,7 +390,7 @@ impl ShellRuntime {
             let (root, dependencies) = prepare.await?;
             let argument = argument?;
             let call = window.update(&mut app, |_, window, cx| {
-                let runtime = Self::new_isolated()?;
+                let runtime = Self::new()?;
                 let lease = runtime
                     .app_modules
                     .register_with_dependencies(root, dependencies);
@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     fn gpui_module_exports_div() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         runtime
             .load_source(
                 "gpui-import.js",
@@ -571,7 +571,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn an_older_same_root_class_keeps_its_import_generation() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("same-root-generation");
         let root = temp.path();
         std::fs::write(
@@ -613,7 +613,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_failed_load_releases_its_module_registration() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("failed-module-generation");
         let root = temp.path();
         std::fs::write(
@@ -630,7 +630,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_bare_dependency_import_loads_its_entry_and_relative_modules() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("third-party-module");
         let root = temp.path();
         let application = root.join("application");
@@ -683,7 +683,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_dependency_relative_import_cannot_escape_its_checkout() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("third-party-escape");
         let root = temp.path();
         let application = root.join("application");

@@ -2,7 +2,7 @@ use super::*;
 
 #[gpui::test]
 fn releasing_a_rendered_child_retires_callbacks_while_a_frame_retains_it(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = child_type(
         &runtime,
         r#"
@@ -77,7 +77,7 @@ export default class Child extends View {
 
 #[gpui::test]
 fn releasing_one_child_preserves_its_sibling_and_application_state(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = child_type(
         &runtime,
         r#"
@@ -153,7 +153,7 @@ export default class Child extends View {
 
 #[gpui::test]
 fn releasing_a_child_recursively_cancels_retained_descendant_tasks(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = child_type(
         &runtime,
         r#"

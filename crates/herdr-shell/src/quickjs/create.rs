@@ -13,7 +13,6 @@ use crate::runtime::entities::EntityStore;
 use crate::runtime::metrics::Metrics;
 use crate::view::spec::SpecArena;
 use anyhow::{Result, anyhow};
-use gpui::App;
 use rquickjs::Context as JsContext;
 use rquickjs_jit::JitRuntime;
 use std::cell::{Cell, RefCell};
@@ -21,32 +20,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 impl ShellRuntime {
-    /// Creates the application's default runtime and makes it available to
-    /// shell callbacks registered on this [`App`].
-    pub fn new(cx: &mut App) -> Result<Rc<Self>> {
-        if Self::global(cx).is_some() {
-            return Err(anyhow!(
-                "a default gpui-shell runtime is already installed; use ShellRuntime::new_isolated() for an additional VM"
-            ));
-        }
-        let runtime = Self::new_isolated()?;
-        runtime.set_global(cx);
-        Ok(runtime)
-    }
-
-    /// Creates a runtime without installing it as the application's default.
-    ///
-    /// More than one may be alive on a thread because authority travels on the
-    /// call frame rather than in runtime-global state. Use this only when a host
-    /// deliberately owns multiple isolated runtimes.
-    pub fn new_isolated() -> Result<Rc<Self>> {
+    /// One runtime belongs to its creating window, check or description session.
+    pub fn new() -> Result<Rc<Self>> {
         Self::interpreter(GitDependencyStore::for_user()?, HostModuleLoader::default())
     }
 
     /// A runtime with the JIT attached, for the tests and benchmarks that
     /// compare against it.
     #[cfg(test)]
-    pub(crate) fn new_isolated_jit() -> Result<Rc<Self>> {
+    pub(crate) fn new_jit() -> Result<Rc<Self>> {
         let js_runtime = JitRuntime::builder()
             .config(shell_jit_config()?)
             .build()

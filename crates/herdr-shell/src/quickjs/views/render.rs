@@ -3,13 +3,13 @@ use crate::quickjs::elements::recording::{SnapshotRecording, TemporarySpecArena}
 use crate::quickjs::execution::callback::Callback;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
 use crate::quickjs::execution::tasks;
-use crate::quickjs::execution::values::{self, JsonPayload};
+use crate::quickjs::execution::values;
 use crate::quickjs::{ShellRuntime, ViewObject};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
 use crate::view::snapshot::RenderSnapshot;
-use crate::view::spec::{CallbackId, ItemSpecs, SpecArena, SpecId};
+use crate::view::spec::{CallbackId, ItemSpecs, SpecId};
 use anyhow::Result;
 use gpui::{App, Entity, Window};
 use rquickjs::function::This;
@@ -168,31 +168,6 @@ impl ShellRuntime {
                 None
             }
         }
-    }
-
-    /// Cache a successful null as empty chrome, but never cache a missing or
-    /// failing handler (outer None). The arena lives as long as the cached root.
-    pub(crate) fn describe_dock_chrome(
-        self: &Rc<Self>,
-        id: CallbackId,
-        payload: &serde_json::Value,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<(SpecArena, Option<SpecId>)> {
-        self.metrics.time_frame_script(|| {
-            let call = self.layout_callback(id, window, cx).ok()?;
-            let temporary = TemporarySpecArena::enter(self);
-            let described = call.render_element(JsonPayload(payload));
-            let arena = temporary.finish();
-
-            match described {
-                Ok(root) => Some((arena, root)),
-                Err(error) => {
-                    tracing::error!("error in a dock chrome handler: {error}");
-                    None
-                }
-            }
-        })
     }
 
     /// Renders once, and on a "not a function" failure renders again with the

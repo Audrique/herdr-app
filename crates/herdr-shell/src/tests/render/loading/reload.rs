@@ -69,7 +69,7 @@ export default class Reloading extends View {
 #[gpui::test]
 fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let temp = crate::tests::TempTree::new("module-limit");
     let directory = temp.path();
 
@@ -258,7 +258,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
 #[gpui::test]
 fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppContext) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let temp = crate::tests::TempTree::new("reload-tasks");
     let directory = temp.path();
 

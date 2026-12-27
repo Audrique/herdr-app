@@ -645,11 +645,10 @@ fn runtime_with_source(
     cx.update(crate::init);
 
     let runtime = if interpreter {
-        ShellRuntime::new_isolated().expect("interpreter runtime")
+        ShellRuntime::new().expect("interpreter runtime")
     } else {
-        ShellRuntime::new_isolated_jit().expect("automatic JIT runtime")
+        ShellRuntime::new_jit().expect("automatic JIT runtime")
     };
-    cx.update(|cx| runtime.set_global(cx));
 
     let view_type = runtime.load_source("benchmark-view", source).expect("load");
 
@@ -907,7 +906,7 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
         // every call scope, matching normal application render setup.
         crate::materialize::theme_tokens::sync(cx);
     });
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let (_, nullary) = crate::materialize::style::nullary_styles()
         .into_iter()
         .find(|(name, _)| *name == "items_center")

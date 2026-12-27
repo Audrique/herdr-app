@@ -12,7 +12,7 @@ fn start(task: Task) -> Rc<Task> {
 
 #[test]
 fn cancellation_hooks_can_cancel_related_tasks() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let other = start(Task::new(&runtime, "other", None, None));
     let owner = start(Task::new(&runtime, "owner", None, None));
     let related = other.clone();
@@ -26,7 +26,7 @@ fn cancellation_hooks_can_cancel_related_tasks() {
 
 #[test]
 fn finishing_without_resuming_drops_both_promise_handles() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     runtime.context.with(|ctx| {
         let (_, resolve, reject) = ctx.promise().unwrap();
         let task = start(Task::new(
@@ -45,7 +45,7 @@ fn finishing_without_resuming_drops_both_promise_handles() {
 
 #[test]
 fn retiring_a_generation_reports_only_its_pending_callbacks() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     runtime.context.with(|ctx| {
         let generation = ApplicationGeneration::new(1);
         let spawn = |api, callback| {
@@ -73,8 +73,8 @@ fn retiring_a_generation_reports_only_its_pending_callbacks() {
 
 #[test]
 fn rollback_and_shutdown_are_local_to_each_runtime() {
-    let first = ShellRuntime::new_isolated().unwrap();
-    let second = ShellRuntime::new_isolated().unwrap();
+    let first = ShellRuntime::new().unwrap();
+    let second = ShellRuntime::new().unwrap();
     let original = start(Task::new(&first, "original", None, None));
     let outer = first.tasks.checkpoint();
     let parent = start(Task::new(&first, "parent", None, None));
@@ -92,7 +92,7 @@ fn rollback_and_shutdown_are_local_to_each_runtime() {
 
 #[test]
 fn reload_ownership_follows_generation_and_policy_not_task_order() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let policy = Rc::new(Policy::default());
     let old = ApplicationGeneration::new(1);
     let replacement = ApplicationGeneration::new(2);
@@ -164,7 +164,7 @@ fn cancelling_a_policy_drops_its_queued_render_drain(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_task_whose_owner_is_gone_is_skipped(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let object = test_object(&runtime);
     let view = cx.update(|cx| cx.new(|_| ScriptView::new(runtime.clone(), object)));
     let task = start(Task::new(&runtime, "test", Some(view.downgrade()), None));
@@ -179,7 +179,7 @@ fn a_task_whose_owner_is_gone_is_skipped(cx: &mut TestAppContext) {
 
 #[test]
 fn a_task_keeps_its_creation_policy_without_a_view() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let plugin = crate::Policy::new()
         .with_capabilities(Capabilities::new().read_roots([std::path::PathBuf::from("/tmp/p")]));
     let task = {

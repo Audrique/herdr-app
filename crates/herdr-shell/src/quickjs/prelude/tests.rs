@@ -4,7 +4,7 @@ use rquickjs::Function;
 
 #[test]
 fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     runtime.with_js(|ctx| {
         let probe: Function = ctx.eval(r#"
             (name, value) => {
@@ -42,7 +42,7 @@ fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
 
 #[test]
 fn setup_tables_are_private_to_the_installed_methods() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let exposed: Vec<String> = runtime
         .with_js(|ctx| {
             ctx.eval(

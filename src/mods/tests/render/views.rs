@@ -124,7 +124,7 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         std::fs::write(staged.path().join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window
             .update(cx, |_, window, cx| {

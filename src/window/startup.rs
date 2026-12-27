@@ -38,7 +38,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let runtime = ShellRuntime::new(cx)
+        let runtime = ShellRuntime::new()
             .map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}"))
             .ok();
         if let (Some(runtime), Some(events)) = (&runtime, &file_events) {

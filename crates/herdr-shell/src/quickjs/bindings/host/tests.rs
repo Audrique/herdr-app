@@ -4,7 +4,7 @@ use rquickjs::Value;
 #[test]
 fn web_storage_preserves_string_values_and_key_order() {
     let directory = TempTree::new("web-storage");
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let _scope = test_scope(
         Policy::new()
             .with_capabilities(Capabilities::new().storage(true))
@@ -50,7 +50,7 @@ fn web_storage_preserves_string_values_and_key_order() {
 
 #[test]
 fn grants_are_checked_separately_from_live_window_access() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let failure = |script: &str| {
         runtime
             .with_js(|ctx| ctx.eval::<Value, _>(script).map(drop))

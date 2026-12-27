@@ -186,7 +186,7 @@ export default class extends View {
                 "on: null"
             },
         ));
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let drops = Rc::new(RefCell::new(Vec::new()));
         let observed = drops.clone();
         let window = cx.add_window(|window, cx| PathDropTarget {
@@ -385,7 +385,7 @@ export default class extends View {
 }"#,
     );
     let (policy, log) = record_notes(Policy::new());
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|window, cx| {
         MountedWithCapture(
             runtime

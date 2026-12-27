@@ -178,7 +178,7 @@ mod tests {
     fn imported_files_in_ignored_directories_and_missed_events_are_revalidated() {
         for watched in [false, true] {
             for directory in ["target", "node_modules", ".private"] {
-                let runtime = ShellRuntime::new_isolated().unwrap();
+                let runtime = ShellRuntime::new().unwrap();
                 if watched {
                     runtime.set_source_revision_provider(|_| Some(0));
                 }
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn hidden_state_and_editor_files_do_not_mint_code_revisions() {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let tree = TempTree::new("code-cache");
         tree.write("main.js", "globalThis.loads = (globalThis.loads || 0) + 1; export default class { static value = String(globalThis.loads); }");
         for i in 0..20 {
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn watcher_revision_invalidates_assets_without_a_tree_walk() {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let revision = Rc::new(Cell::new(0));
         let provider = revision.clone();
         runtime.set_source_revision_provider(move |_| Some(provider.get()));
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn interrupted_and_out_of_memory_evaluations_can_retry_unchanged_source() {
         for oom in [false, true] {
-            let runtime = ShellRuntime::new_isolated().unwrap();
+            let runtime = ShellRuntime::new().unwrap();
             let tree = TempTree::new("code-cache");
             tree.write(
                 "main.js",
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn deterministic_source_errors_are_cached_and_edits_recover() {
         for oversized in [false, true] {
-            let runtime = ShellRuntime::new_isolated().unwrap();
+            let runtime = ShellRuntime::new().unwrap();
             let tree = TempTree::new("code-cache");
             tree.write(
                 "main.js",
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn denied_source_is_cached_and_permission_changes_invalidate() {
         use std::os::unix::fs::PermissionsExt;
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let tree = TempTree::new("code-cache");
         tree.write(
             "main.js",
@@ -347,7 +347,7 @@ mod tests {
         errors
             .extend([libc::EMFILE, libc::ENFILE, libc::EIO].map(std::io::Error::from_raw_os_error));
         for error in errors {
-            let runtime = ShellRuntime::new_isolated().unwrap();
+            let runtime = ShellRuntime::new().unwrap();
             runtime.set_source_revision_provider(|_| Some(0));
             let tree = TempTree::new("code-cache");
             tree.write(
@@ -386,7 +386,7 @@ mod tests {
             "throw {}; export default class {}",
             "function recurse() { recurse(); } recurse(); export default class {}",
         ] {
-            let runtime = ShellRuntime::new_isolated().unwrap();
+            let runtime = ShellRuntime::new().unwrap();
             let tree = TempTree::new("code-cache");
             tree.write("main.js", source);
             for _ in 0..20 {

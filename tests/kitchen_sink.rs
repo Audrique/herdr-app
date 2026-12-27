@@ -489,7 +489,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         }
     }
 
-    let runtime = ShellRuntime::new_isolated().expect("isolated shell runtime");
+    let runtime = ShellRuntime::new().expect("isolated shell runtime");
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds(
             point(px(0.), px(0.)),
@@ -751,7 +751,7 @@ export default class BrokenClose extends View {
     )
     .unwrap();
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let window = cx
         .update(|cx| {
             cx.open_window(WindowOptions::default(), |window, cx| {

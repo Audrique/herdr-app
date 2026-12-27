@@ -44,8 +44,7 @@ fn run_with_runtime(
     gpui::AnyWindowHandle,
 ) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = runtime.load_source("dock.js", source).expect("load");
 
     let builder = Rc::clone(&runtime);

@@ -23,8 +23,6 @@ use crate::runtime::entities::EntityStore;
 use crate::runtime::metrics::Metrics;
 use crate::runtime::{ApplicationGeneration, CallbackArena, scope};
 use crate::view::spec::SpecArena;
-use anyhow::Result;
-use gpui::{App, Global};
 use rquickjs::{
     Context as JsContext, Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult,
     Value,
@@ -255,14 +253,6 @@ impl Drop for ShellRuntime {
     }
 }
 
-/// The App can find its default runtime without becoming its owner.
-///
-/// Shell views and host state own runtime lifetime. Once they are gone,
-/// `ShellRuntime::new` can replace this expired registration naturally.
-struct RuntimeGlobal(Weak<ShellRuntime>);
-
-impl Global for RuntimeGlobal {}
-
 fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRuntime>> {
     runtime
         .upgrade()
@@ -270,42 +260,12 @@ fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRunt
 }
 
 impl ShellRuntime {
-    pub(crate) fn set_global(self: &Rc<Self>, cx: &mut App) {
-        cx.set_global(RuntimeGlobal(Rc::downgrade(self)));
-    }
-
-    /// HERDR: a new VM that becomes the application's default runtime, for a
-    /// host replacing one whose copies are still closing. [`Self::new`] refuses
-    /// while the previous runtime is alive. Its copies keep it until they finish
-    /// closing, and it is freed when the last of them drops it.
-    pub fn replace_default(cx: &mut App) -> Result<Rc<Self>> {
-        let runtime = Self::new_isolated()?;
-        runtime.set_global(cx);
-        Ok(runtime)
-    }
-
-    /// HERDR: how much of its heap ceiling this VM holds, from 0 to 1.
-    ///
-    /// Each reload evaluates the application again in the same context, and
-    /// QuickJS frees evaluated modules only with the context, so this grows
-    /// with every reload. A host can start a new runtime before reaching the
-    /// limit.
+    /// Fraction of this runtime's configured heap currently allocated.
     pub fn memory_share(&self) -> f64 {
         let used = self.js_runtime.memory_usage().malloc_size.max(0) as f64;
         used / limits::HEAP_BYTES as f64
     }
 
-    pub(crate) fn global(cx: &App) -> Option<Rc<Self>> {
-        cx.try_global::<RuntimeGlobal>()
-            .and_then(|global| global.0.upgrade())
-    }
-
-    /// What the runtime is spending: script renders and materializations, with
-    /// the time each took.
-    ///
-    /// The two counters follow different things — application activity and
-    /// frame count — and the gap between them is what the snapshot lifecycle
-    /// exists to produce. See [`crate::runtime::metrics`].
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.metrics
     }
@@ -331,7 +291,7 @@ impl ShellRuntime {
     /// `render()` cannot express that loop without the surrounding element
     /// construction being part of the measurement.
     #[cfg(test)]
-    pub(crate) fn eval_for_benchmark(&self, source: &str) -> Result<()> {
+    pub(crate) fn eval_for_benchmark(&self, source: &str) -> anyhow::Result<()> {
         self.with_js(|ctx| ctx.eval::<(), _>(source))
     }
 

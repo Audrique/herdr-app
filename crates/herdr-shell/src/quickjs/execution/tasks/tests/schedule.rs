@@ -15,7 +15,7 @@ fn during_call(
 
 #[test]
 fn invalid_arguments_fail_before_scheduling() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     for (call, expected) in [
         ("__sleep(10)", "cx.sleep(ms)"),
         ("__sleep(-1)", "non-negative"),

@@ -41,7 +41,7 @@ export default class Panel extends View {
             )
             .unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| Empty);
     let (first, mut second) = window
         .update(cx, |_, window, cx| {
@@ -119,7 +119,7 @@ export default class Panel extends View { render() { return div().child('version
             }))
             .unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let mut old = DescriptionSession::load(runtime.clone(), &root, policy(), window, cx).unwrap();
@@ -168,7 +168,7 @@ export default class Panel extends View {
 "#,
     )
     .unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| Empty);
     window
         .update(cx, |_, window, cx| {

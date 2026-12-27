@@ -18,7 +18,7 @@ fn runtime_check_returns_the_rendered_description(cx: &mut TestAppContext) {
     )
     .expect("application source");
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let description = context
@@ -57,7 +57,7 @@ fn runtime_check_materializes_text_views_without_drawing(cx: &mut TestAppContext
         "##,
     )
     .expect("application source");
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     // CLI check only constructs elements; no layout or drawing is active.
@@ -96,7 +96,7 @@ fn check_uses_the_manifest_that_the_host_inspected(cx: &mut TestAppContext) {
         crate::manifest::MANIFEST_FILE,
         r#"{"id":"test.entry","name":"Changed","entry":"second.js"}"#,
     );
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let description = context

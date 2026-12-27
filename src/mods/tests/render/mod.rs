@@ -308,7 +308,7 @@ fn describe_with_values(
                 .read_roots([staged.path().to_owned()]),
         )
         .with_host_module(fixture_module(values, calls.clone()))?;
-    let runtime = ShellRuntime::new_isolated()?;
+    let runtime = ShellRuntime::new()?;
     let root = setup
         .map(|s| staged.wrapper(entry, s))
         .unwrap_or_else(|| staged.path().join(entry));
@@ -348,14 +348,8 @@ fn settled_description(
     let window = cx.add_window(|_, _| Empty);
     let mut session = window
         .update(cx, |_, window, cx| {
-            DescriptionSession::load(
-                ShellRuntime::new_isolated().unwrap(),
-                root,
-                policy,
-                window,
-                cx,
-            )
-            .unwrap()
+            DescriptionSession::load(ShellRuntime::new().unwrap(), root, policy, window, cx)
+                .unwrap()
         })
         .unwrap();
     cx.run_until_parked();

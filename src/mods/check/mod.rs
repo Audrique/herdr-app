@@ -66,7 +66,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
 
 fn render(source: ApplicationSource, policy: Policy, cx: &mut App) -> anyhow::Result<String> {
     super::init(cx);
-    let runtime = ShellRuntime::new(cx)?;
+    let runtime = ShellRuntime::new()?;
     let options = WindowOptions {
         show: false,
         focus: false,

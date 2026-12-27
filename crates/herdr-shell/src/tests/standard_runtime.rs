@@ -44,7 +44,7 @@ fn llrt_pure_modules_execute_inside_the_shell_runtime(cx: &mut TestAppContext) {
 
 #[test]
 fn standard_modules_keep_their_own_import_paths() {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     for (name, source, reason) in [
         (
             "node-prefix.js",

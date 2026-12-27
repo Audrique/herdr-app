@@ -57,12 +57,7 @@ use gpui_base::dock::{
 };
 use serde_json::{Value, json};
 
-use crate::{
-    runtime::entities::EntityHandle,
-    runtime::scope::{self, ScopePhase},
-    view::ScriptView,
-    view::spec::CallbackId,
-};
+use crate::{runtime::entities::EntityHandle, view::ScriptView, view::spec::CallbackId};
 
 /// The prefix every script panel name carries.
 ///
@@ -474,78 +469,28 @@ impl Render for RetainedPanel {
     }
 }
 
-/// The chrome a script draws for a dock, implemented by the engine.
-///
-/// One method per place base asks for appearance and a script can plausibly
-/// supply it. Every method has a default that reproduces base's own
-/// no-chrome behavior, so an application that draws no dock chrome implements
-/// none of them and still gets a dock that docks, drags, resizes and persists.
-///
-/// Each method is handed the *resolved* context. A renderer never sees a drag
-/// event, a mouse position or a hit test — base attaches all of that to the
-/// elements it gets back — so the script's job is to turn state into elements
-/// and to call the context's own callbacks (`select_tab`, `close`,
-/// `toggle_zoom`, `resize_to`) rather than reimplement them. [`tab_group_data`]
-/// and [`dock_data`] convert the state half into plain JSON, which is the form
-/// the engine hands to script code.
-#[allow(unused_variables)]
-pub trait DockChrome: 'static {
-    /// The tab bar above a group's displayed panel.
-    fn tab_bar(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> AnyElement {
-        Empty.into_any_element()
-    }
-
-    /// What a group with no displayed panel shows.
-    fn empty_group(
+/// Only the native renderer knows about GPUI's dock and group contexts.
+pub(crate) trait DockChrome {
+    fn draw(
         &self,
-        group: &TabGroupContext,
+        slot: ChromeSlot,
+        handler: CallbackId,
+        payload: Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<AnyElement> {
-        None
-    }
-
-    /// The hint showing where a dragged panel would land.
-    fn drop_indicator(
-        &self,
-        indicator: DropIndicator,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement> {
-        None
-    }
-
-    /// One dock's chrome around its content: title strip, collapse
-    /// affordance, resize handle. Whatever this returns replaces the content,
-    /// so a chrome that wants both must place `content` itself.
-    ///
-    /// Chrome only, and the emphasis is earned. The dock's own box -- its
-    /// extent along its own axis, and the `flex_none` that holds it there --
-    /// is base's, applied around whatever this returns, so a script cannot
-    /// misplace a dock by not knowing it had a box to draw. It used to be able
-    /// to: the extent lived in base's `DockSkin::render_dock`, this hook
-    /// replaced that method whole, and its default handed the content straight
-    /// back, so every script-drawn dock came out with no width at all.
-    fn dock(
-        &self,
-        dock: &DockContext,
-        content: AnyElement,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        content
-    }
+    ) -> Option<AnyElement>;
 }
 
-/// A [`DockChrome`] that draws nothing, which is also base's own behavior.
-struct BareChrome;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ChromeSlot {
+    TabBar(u64),
+    EmptyGroup(u64),
+    // Only the group under the pointer paints a drop indicator.
+    DropIndicator,
+    Dock(DockPlacement),
+}
 
-impl DockChrome for BareChrome {}
-
-/// Which script handler draws each piece of chrome, right now.
-///
-/// One field per [`DockChrome`] method, and `None` means the script did not
-/// ask to draw that piece — so base's own no-chrome behavior stands.
+/// A missing callback leaves the native content alone.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct DockChromeHooks {
     pub(crate) tab_bar: Option<CallbackId>,
@@ -554,18 +499,8 @@ pub(crate) struct DockChromeHooks {
     pub(crate) dock: Option<CallbackId>,
 }
 
-/// The chrome handlers in force for the frame being drawn.
-///
-/// The indirection exists because the two ends move at different rates. A skin
-/// is installed once, when the area is created, and a
-/// [`DockArea`](gpui_base::dock::DockArea) offers no way to replace it
-/// afterwards — while the handlers belong to whichever script render is
-/// currently published, and a snapshot rebuilt while the dock stands has to be
-/// able to replace them without the area being rebuilt around it.
-///
-/// [`crate::materialize`] writes this as it replays a `dock_area(...)`
-/// description, which is once per frame and before base asks the skin for
-/// anything; the engine's [`DockChrome`] reads it when base does ask.
+/// GPUI installs one renderer for the area's lifetime. Each published snapshot
+/// replaces its handlers before layout without rebuilding the dock.
 #[derive(Default)]
 pub(crate) struct DockChromeSlots(Cell<DockChromeHooks>);
 
@@ -782,38 +717,23 @@ impl DockAction {
     }
 }
 
-/// The appearance of a dock area, forwarded to script.
-///
-/// Install it with
-/// [`DockArea::with_renderer`](gpui_base::dock::DockArea::with_renderer). One
-/// value implements both renderer traits and hands out clones of itself for
-/// the per-container one, because the only thing a container renderer needs is
-/// the same chrome handle — and the same context table, so a command from a
-/// tab finds the group a *tab group* renderer recorded.
-pub struct ScriptDockSkin {
+/// The area and its groups share callback slots and the last drawn contexts.
+#[derive(Clone)]
+pub(crate) struct ScriptDockSkin {
     chrome: Rc<dyn DockChrome>,
     contexts: Rc<DockContexts>,
     slots: Rc<DockChromeSlots>,
 }
 
 impl ScriptDockSkin {
-    pub fn new(chrome: Rc<dyn DockChrome>) -> Self {
+    pub(crate) fn new(chrome: impl DockChrome + 'static) -> Self {
         Self {
-            chrome,
-            contexts: Rc::new(DockContexts::default()),
-            slots: Rc::new(DockChromeSlots::default()),
+            chrome: Rc::new(chrome),
+            contexts: Rc::default(),
+            slots: Rc::default(),
         }
     }
 
-    /// Shares the slots the chrome reads, so the frame being described and the
-    /// frame being drawn agree about which handlers are in force.
-    pub(crate) fn with_slots(mut self, slots: Rc<DockChromeSlots>) -> Self {
-        self.slots = slots;
-        self
-    }
-
-    /// The table this skin files contexts in, for the entity store to hand back
-    /// to a command.
     pub(crate) fn contexts(&self) -> Rc<DockContexts> {
         self.contexts.clone()
     }
@@ -822,43 +742,6 @@ impl ScriptDockSkin {
     pub(crate) fn slots(&self) -> Rc<DockChromeSlots> {
         self.slots.clone()
     }
-
-    fn clone_skin(&self) -> Self {
-        Self {
-            chrome: self.chrome.clone(),
-            contexts: self.contexts.clone(),
-            slots: self.slots.clone(),
-        }
-    }
-}
-
-impl Default for ScriptDockSkin {
-    /// A dock with no chrome at all — still draggable, resizable and
-    /// persistent, drawing only the panels.
-    fn default() -> Self {
-        Self::new(Rc::new(BareChrome))
-    }
-}
-
-/// Runs `f` in a nested [`ScopePhase::Layout`] scope.
-///
-/// Every chrome callback is reached from inside GPUI's layout/prepaint pass
-/// rather than from a view's `render`, and there may already be an outer scope
-/// around it — a dock area nested in a script view has one. `Layout` is the
-/// phase that says so: it forbids `notify`, entity creation and spawning, and
-/// runs on the render time budget. A frame is pushed, not reused, so the
-/// budget starts fresh for each callback and a stale `cx` captured from an
-/// earlier call is still rejected.
-///
-/// The scope inherits the enclosing view, if any: the chrome is drawn on
-/// behalf of whatever view is being rendered and owns no view of its own.
-fn in_layout_scope<R>(
-    window: &mut Window,
-    cx: &mut App,
-    f: impl FnOnce(&mut Window, &mut App) -> R,
-) -> R {
-    let (_guard, _generation) = scope::enter(window, cx, ScopePhase::Layout, scope::current_view());
-    f(window, cx)
 }
 
 impl DockAreaRenderer for ScriptDockSkin {
@@ -870,13 +753,36 @@ impl DockAreaRenderer for ScriptDockSkin {
         cx: &mut App,
     ) -> AnyElement {
         self.contexts.record_dock(dock);
-        in_layout_scope(window, cx, |window, cx| {
-            self.chrome.dock(dock, content, window, cx)
-        })
+        let Some(handler) = self.slots.get().dock else {
+            return content;
+        };
+        // dock_content() can take the panel tree exactly once. Preserve unplaced
+        // panels even if a script returns null or forgets its content slot.
+        let slot = ContentSlot::install(content);
+        let drawn = self.chrome.draw(
+            ChromeSlot::Dock(dock.placement()),
+            handler,
+            dock_data(dock),
+            window,
+            cx,
+        );
+        match (drawn, slot.unplaced()) {
+            (Some(drawn), None) => drawn,
+            (Some(drawn), Some(content)) => {
+                tracing::warn!("dock chrome omitted dock_content(), placing panels after it");
+                div()
+                    .size_full()
+                    .child(drawn)
+                    .child(content)
+                    .into_any_element()
+            }
+            (None, Some(content)) => content,
+            (None, None) => Empty.into_any_element(),
+        }
     }
 
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
-        Rc::new(self.clone_skin())
+        Rc::new(self.clone())
     }
 }
 
@@ -890,9 +796,19 @@ impl TabGroupRenderer for ScriptDockSkin {
         // Recorded here rather than in `render_empty`, because this hook runs
         // for every group and that one only for a group with nothing to show.
         self.contexts.record_tab_group(group);
-        in_layout_scope(window, cx, |window, cx| {
-            self.chrome.tab_bar(group, window, cx)
-        })
+        self.slots
+            .get()
+            .tab_bar
+            .and_then(|handler| {
+                self.chrome.draw(
+                    ChromeSlot::TabBar(group.node().as_u64()),
+                    handler,
+                    tab_group_data(group, cx),
+                    window,
+                    cx,
+                )
+            })
+            .unwrap_or_else(|| Empty.into_any_element())
     }
 
     /// Nothing at all while the group is folded away.
@@ -922,9 +838,13 @@ impl TabGroupRenderer for ScriptDockSkin {
         cx: &mut App,
     ) -> Option<AnyElement> {
         self.contexts.record_tab_group(group);
-        in_layout_scope(window, cx, |window, cx| {
-            self.chrome.empty_group(group, window, cx)
-        })
+        self.chrome.draw(
+            ChromeSlot::EmptyGroup(group.node().as_u64()),
+            self.slots.get().empty_group?,
+            tab_group_data(group, cx),
+            window,
+            cx,
+        )
     }
 
     fn render_drop_indicator(
@@ -933,9 +853,13 @@ impl TabGroupRenderer for ScriptDockSkin {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
-        in_layout_scope(window, cx, |window, cx| {
-            self.chrome.drop_indicator(indicator, window, cx)
-        })
+        self.chrome.draw(
+            ChromeSlot::DropIndicator,
+            self.slots.get().drop_indicator?,
+            drop_indicator_data(&indicator),
+            window,
+            cx,
+        )
     }
 }
 
@@ -1130,8 +1054,7 @@ export default class Inbox extends View {
 
     fn boot(cx: &mut TestAppContext) -> (Rc<ShellRuntime>, ViewType) {
         cx.update(crate::init);
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
-        cx.update(|cx| runtime.set_global(cx));
+        let runtime = ShellRuntime::new().expect("runtime");
         let view_type = runtime.load_source("inbox", PANEL_SOURCE).expect("load");
         (runtime, view_type)
     }

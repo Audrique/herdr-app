@@ -101,7 +101,7 @@ use crate::{
     view::root::{DialogOptions, FpsHudRequest, ShellRoot, ToastLevel, ToastRequest},
 };
 
-use crate::quickjs::{ShellRuntime, ViewObject};
+use crate::quickjs::ViewObject;
 
 /// The names an error message uses, so a refusal reads like the call that
 /// caused it rather than like the Rust function that answered it.
@@ -364,10 +364,10 @@ fn with_root<R>(
 
 /// Wraps a freshly constructed script instance as a view the root can mount.
 fn mount(ctx: &Ctx<'_>, object: ViewObject, cx: &mut App) -> JsResult<AnyView> {
-    let Some(runtime) = scope::current_runtime().or_else(|| ShellRuntime::global(cx)) else {
+    let Some(runtime) = scope::current_runtime() else {
         return Err(Exception::throw_type(
             ctx,
-            "the shell runtime is not installed on this application",
+            "an overlay must be opened from a live script call",
         ));
     };
     let policy = scope::policy();
@@ -664,6 +664,7 @@ fn listed_by<T: Copy>(values: &[T], name: fn(T) -> &'static str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ShellRuntime;
     use crate::quickjs::execution::context::context_object;
     use gpui::{Entity, IntoElement, Render, TestAppContext, VisualTestContext, div};
     use std::rc::Rc;
@@ -681,12 +682,7 @@ mod tests {
     ) -> (Rc<ShellRuntime>, Entity<ShellRoot>, &mut VisualTestContext) {
         cx.update(crate::init);
 
-        let runtime = cx.update(ShellRuntime::new).expect("runtime");
-        // The views these tests open hold `Persistent` script values, and a
-        // `Persistent` released after its runtime has gone aborts the process.
-        // Teardown order is not ours to choose, so the runtime outlives the
-        // test deliberately — the same trade the scheduler's tests make.
-        std::mem::forget(runtime.clone());
+        let runtime = ShellRuntime::new().expect("runtime");
 
         let (root, cx) = cx.add_window_view(|window, cx| {
             let content = cx.new(|_| Empty).into();
@@ -755,17 +751,10 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_isolated_runtime_owns_the_overlay_view_it_constructs(cx: &mut TestAppContext) {
-        cx.update(crate::init);
-        let default = cx.update(ShellRuntime::new).expect("default runtime");
-        let isolated = ShellRuntime::new_isolated().expect("isolated runtime");
-        std::mem::forget(default);
-        std::mem::forget(isolated.clone());
-
-        let (root, cx) = cx.add_window_view(|window, cx| {
-            let content = cx.new(|_| Empty).into();
-            ShellRoot::new(content, window, cx)
-        });
+    fn each_overlay_keeps_only_its_calling_runtime_alive(cx: &mut TestAppContext) {
+        let (owner, root, cx) = shell(cx);
+        let isolated = ShellRuntime::new().expect("second runtime");
+        let weak = Rc::downgrade(&isolated);
         eval::<u32>(
             &isolated,
             cx,
@@ -784,6 +773,19 @@ mod tests {
             view.read(cx).runtime()
         });
         assert!(Rc::ptr_eq(&mounted_runtime, &isolated));
+        drop(mounted_runtime);
+        drop(isolated);
+        assert!(
+            weak.upgrade().is_some(),
+            "the dialog still owns its runtime"
+        );
+
+        eval::<bool>(&owner, cx, ScopePhase::Event, "window.close_dialog()").unwrap();
+        cx.run_until_parked();
+        assert!(
+            weak.upgrade().is_none(),
+            "closing must release the dialog runtime"
+        );
     }
 
     #[gpui::test]

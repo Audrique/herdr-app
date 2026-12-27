@@ -148,7 +148,7 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
             "value",
         ),
     ] {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let source = format!(
             "import {{ View }} from 'gpui-kit'; import {{ Tab, Table, Progress }} from 'gpui-base'; export default class Bad extends View {{ render() {{ return {expression}; }} }}"
         );

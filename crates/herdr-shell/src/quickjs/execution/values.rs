@@ -264,7 +264,7 @@ fn json_value(ctx: &Ctx<'_>, value: &Value<'_>, depth: usize) -> JsResult<Json> 
 
 #[test]
 fn a_sparse_huge_host_array_is_a_catchable_error() {
-    let runtime = crate::ShellRuntime::new_isolated().unwrap();
+    let runtime = crate::ShellRuntime::new().unwrap();
     let error = runtime
         .with_js(|ctx| {
             ctx.eval::<HostValue, _>("const values=[]; values.length=0xffffffff; values")

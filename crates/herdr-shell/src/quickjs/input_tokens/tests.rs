@@ -39,7 +39,7 @@ fn callback(
 
 #[test]
 fn text_arguments_reject_non_data_without_invoking_getters() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     for expression in [
         "Promise.resolve(1)",
         "() => {}",
@@ -69,7 +69,7 @@ fn text_arguments_reject_non_data_without_invoking_getters() {
 
 #[test]
 fn token_listeners_may_only_return_finite_scalar_values_or_nothing() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     for (valid, express) in [
         (true, &["undefined", "null", "true", "2.5", "'queued'"][..]),
         (
@@ -93,7 +93,7 @@ fn token_listeners_may_only_return_finite_scalar_values_or_nothing() {
 
 #[gpui::test]
 fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let (render, generation) = callback(
         &runtime,
         r#"(token) => {
@@ -155,7 +155,7 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn inline_element_callbacks_retire_with_their_element(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let (good, _) = callback(
         &runtime,
         r#"() => __gpui.Button.new("child").on_click(() => {})"#,
@@ -234,7 +234,7 @@ fn inline_element_callbacks_retire_with_their_element(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn token_render_panic_restores_the_interrupted_recording(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let before = runtime.arena.borrow().len();
@@ -283,7 +283,7 @@ fn token_render_panic_restores_the_interrupted_recording(cx: &mut TestAppContext
 fn rendered_events_expire_with_the_snapshot_but_subscriptions_follow_the_application(
     cx: &mut TestAppContext,
 ) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let application = ApplicationGeneration::new(700);
     let (id, generation) = callback(
         &runtime,

@@ -18,8 +18,8 @@ fn only_the_mounting_runtime_can_begin_closing_a_root(cx: &mut TestAppContext) {
       export default class extends View { render() { return div(); } }
     "#,
     );
-    let owner = ShellRuntime::new_isolated().unwrap();
-    let other = ShellRuntime::new_isolated().unwrap();
+    let owner = ShellRuntime::new().unwrap();
+    let other = ShellRuntime::new().unwrap();
     let mut context = blank_window(cx);
     context.update(|window, cx| {
         let root = owner
@@ -179,7 +179,7 @@ fn shared_code_keeps_the_host_and_session_of_each_mount_on_reload(cx: &mut TestA
             render() { return "ready"; }
         }"#,
     );
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let policy = |name: &'static str| {
         let seen = seen.clone();

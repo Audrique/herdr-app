@@ -2,7 +2,7 @@ use super::*;
 
 #[gpui::test]
 fn nested_init_receives_props_after_the_final_entity_exists(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = child_type(
         &runtime,
         r#"
@@ -100,7 +100,7 @@ fn throwing_child_init_rolls_back_its_job_but_not_a_preexisting_parent_job(
 }
 
 fn check_parent_job(cx: &mut TestAppContext, fail: bool) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let parent_type = child_type(
         &runtime,
         r#"
@@ -221,7 +221,7 @@ export default class Child extends View {
 
 #[gpui::test]
 fn successor_first_init_chain_fails_the_runtime_and_rolls_back_the_child(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let parent_type = child_type(
         &runtime,
         r#"
@@ -322,7 +322,7 @@ export default class BrokenChild extends View {
 
 #[gpui::test]
 fn failed_child_init_rolls_back_only_the_candidate_child(cx: &mut TestAppContext) {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = child_type(
         &runtime,
         r#"

@@ -68,7 +68,7 @@ impl<'js> FromJs<'js> for Printable {
 
 #[test]
 fn logging_plain_values_and_extreme_sparse_arrays_needs_no_grant() {
-    let runtime = crate::ShellRuntime::new_isolated().unwrap();
+    let runtime = crate::ShellRuntime::new().unwrap();
     runtime
         .with_js(|ctx| {
             ctx.eval::<(), _>(

@@ -574,8 +574,7 @@ export default class Board extends View {
 "#;
 
         cx.update(crate::init);
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
-        cx.update(|cx| runtime.set_global(cx));
+        let runtime = ShellRuntime::new().expect("runtime");
 
         let application = ApplicationGeneration::new(41);
         let window = cx.add_window(|_, _| Host);

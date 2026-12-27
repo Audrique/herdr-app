@@ -18,7 +18,7 @@ fn script_window(
     path: &Path,
     policy: Policy,
 ) -> gpui::WindowHandle<Mounted> {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     cx.add_window(|window, cx| Mounted(runtime.try_load(path, policy, window, cx).unwrap()))
 }
 

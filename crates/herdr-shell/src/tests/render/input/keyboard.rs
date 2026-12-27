@@ -272,8 +272,7 @@ fn mod_bind_keys_uses_dummy_mapper_even_when_platform_mapper_rewrites_shifted_ke
         assert!(!mapped.keystrokes()[0].inner().modifiers.shift);
     });
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let runtime = ShellRuntime::new().expect("runtime");
     let source = r#"
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";

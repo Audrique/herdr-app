@@ -39,7 +39,7 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     std::fs::write(directory.join("main.js"), source("first")).expect("initial source");
 
     let policy = policy.with_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let mut context = blank_window(cx);
     let view = context.update(|window, cx| {
         runtime
@@ -70,7 +70,7 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
 #[gpui::test]
 fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut TestAppContext) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let temp = crate::tests::TempTree::new("multi-root");
     let base = temp.path();
     let first = base.join("first");

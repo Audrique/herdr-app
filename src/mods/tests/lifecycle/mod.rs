@@ -47,7 +47,7 @@ fn load_fixture(
     gpui::WindowHandle<Empty>,
     gpui::Entity<ShellRoot>,
 ) {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let window = cx.add_window(|_, _| Empty);
     let root = window
         .update(cx, |_, window, cx| {

@@ -9,7 +9,7 @@ fn nested_typed_panels_replay_on_the_default_test_thread_stack(cx: &mut TestAppC
     };
 
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let mut arena = SpecArena::new();
     let mut root = arena.push(Component::Text("deepest pane".into()));
     for index in 0..4 {

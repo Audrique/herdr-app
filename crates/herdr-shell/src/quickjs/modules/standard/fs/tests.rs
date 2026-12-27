@@ -13,7 +13,7 @@ fn denied_reads_name_the_missing_manifest_grant() {
         ),
     ] {
         let _scope = test_scope(Policy::new().with_capabilities(grants));
-        let runtime = crate::ShellRuntime::new_isolated().unwrap();
+        let runtime = crate::ShellRuntime::new().unwrap();
         let error = runtime
             .with_js(|ctx| {
                 ctx.globals().set("fs", Files::object(ctx)?)?;
@@ -30,7 +30,7 @@ fn denied_reads_name_the_missing_manifest_grant() {
 
 #[test]
 fn misspelled_options_are_rejected_before_io() {
-    let runtime = crate::ShellRuntime::new_isolated().unwrap();
+    let runtime = crate::ShellRuntime::new().unwrap();
     runtime
         .with_js(|ctx| ctx.globals().set("fs", Files::object(ctx)?))
         .unwrap();
