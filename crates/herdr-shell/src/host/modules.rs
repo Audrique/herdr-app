@@ -730,14 +730,6 @@ impl HostModules {
         self.modules.insert(module.name.clone(), module);
     }
 
-    /// Whether this host has granted anything at all. Read by the tests that
-    /// check a refusal left nothing installed; `get` asks the map directly, so
-    /// that its two failure sentences stay side by side.
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.modules.is_empty()
-    }
-
     pub(crate) fn module_names(&self) -> Vec<&str> {
         self.modules.keys().map(String::as_str).collect()
     }
@@ -792,22 +784,7 @@ thread_local! {
     static IN_CALL: Cell<bool> = const { Cell::new(false) };
 }
 
-#[cfg(test)]
-pub(crate) fn export_module(module: HostModule) -> Result<(), HostError> {
-    module.validate()?;
-    crate::host::policy::update_default(move |policy| policy.with_module_unchecked(module));
-    Ok(())
-}
-
-#[cfg(test)]
-pub(crate) fn clear_exported_modules() {
-    crate::host::policy::default().revoke_modules();
-}
-
-/// The registry the code now running may reach.
-///
-/// Read through the calling frame, so a plugin sees the modules its own host
-/// registered for it rather than whichever set was installed most recently.
+/// Resolve against the policy captured by the current call.
 pub(crate) fn modules() -> Rc<HostModules> {
     crate::runtime::scope::policy().modules()
 }
@@ -1055,15 +1032,9 @@ mod tests {
     }
 
     #[test]
-    fn exporting_a_reserved_name_fails_rather_than_silently_dropping_it() {
-        assert!(
-            export_module(HostModule::new("console").function("log", |_| Ok(HostValue::Null)))
-                .is_err()
-        );
-        assert!(
-            modules().is_empty(),
-            "the refused module must not be installed"
-        );
+    fn a_mount_refuses_a_reserved_module_name() {
+        let module = HostModule::new("console").function("log", |_| Ok(HostValue::Null));
+        assert!(crate::Policy::new().with_host_module(module).is_err());
     }
 
     #[test]
@@ -1133,36 +1104,18 @@ mod tests {
     }
 
     #[test]
-    fn the_installed_registry_is_what_dispatch_calls() {
-        export_module(
-            HostModule::new("editor").function("line_count", |_| Ok(HostValue::from(12))),
-        )
-        .unwrap();
-
-        assert_eq!(
-            dispatch("editor", "line_count", &HostArguments::default()).unwrap(),
-            HostValue::Number(12.)
-        );
-
-        clear_exported_modules();
-        assert!(
-            modules().is_empty(),
-            "clearing must actually revoke: a module left registered keeps its \
-             closure's GPUI handles alive past the host that installed them"
-        );
-    }
-
-    #[test]
     fn a_host_function_cannot_reach_a_second_one() {
-        export_module(
-            HostModule::new("loop")
-                .function("outer", |_| {
-                    dispatch("loop", "inner", &HostArguments::default())
-                })
-                .function("inner", |_| Ok(HostValue::Null)),
-        )
-        .unwrap();
+        let policy = crate::Policy::new()
+            .with_host_module(
+                HostModule::new("loop")
+                    .function("outer", |_| {
+                        dispatch("loop", "inner", &HostArguments::default())
+                    })
+                    .function("inner", |_| Ok(HostValue::Null)),
+            )
+            .unwrap();
 
+        let _scope = crate::host::policy::test_scope(policy);
         let error = dispatch("loop", "outer", &HostArguments::default()).unwrap_err();
         assert!(
             error
@@ -1177,7 +1130,5 @@ mod tests {
             dispatch("loop", "inner", &HostArguments::default()).unwrap(),
             HostValue::Null
         );
-
-        clear_exported_modules();
     }
 }

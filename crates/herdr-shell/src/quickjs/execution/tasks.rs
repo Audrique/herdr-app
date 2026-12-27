@@ -1895,28 +1895,15 @@ mod policy_capture_tests {
     use super::*;
     use crate::host::capability::Capabilities;
 
-    /// The P0 this closed: a task created before its view exists.
-    ///
-    /// A plugin's module top level and its `init` both run with no view — the
-    /// view is what they are building — so a timer, a `spawn` or an awaited
-    /// `fs` call there has no owner to take a policy from. Deriving one at
-    /// resume time therefore fell back to the *default* policy, which for a
-    /// plugin host is the grant of the application it is embedded in. Capturing
-    /// at creation is what makes the task keep its own.
     #[test]
-    fn a_task_records_the_policy_it_was_created_under() {
-        let plugin = crate::host::policy::Policy::new().with_capabilities(
+    fn a_task_keeps_its_creation_policy_without_a_view() {
+        let plugin = crate::Policy::new().with_capabilities(
             Capabilities::new().read_roots([std::path::PathBuf::from("/tmp/p")]),
         );
-        crate::host::policy::set_default(plugin);
-        let expected = crate::host::policy::default();
-
-        // No owner: exactly the case that used to lose the policy.
-        let task = TaskState::new("test", None, None);
-        assert!(Rc::ptr_eq(&task.policy(), &expected));
-
-        // The host reconfigures for something else. The task keeps its own.
-        crate::host::policy::set_default(crate::host::policy::Policy::new());
+        let task = {
+            let _scope = crate::host::policy::test_scope(plugin);
+            TaskState::new("test", None, None)
+        };
         assert!(task.policy().capabilities().has_read_access());
         assert!(
             !crate::host::policy::default()

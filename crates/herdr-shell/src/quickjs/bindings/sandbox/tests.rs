@@ -129,9 +129,9 @@ fn process_run_refuses_without_a_grant_and_names_the_manifest_key() {
 fn filesystem_access_does_not_grant_process_exit() {
     let (_runtime, context) = sandboxed();
     let tree = crate::tests::TempTree::new("policy-fs");
-    crate::host::capability::install(
+    let _scope = crate::host::policy::test_scope(crate::Policy::new().with_capabilities(
         crate::host::capability::Capabilities::new().read_roots([tree.path().to_owned()]),
-    );
+    ));
     crate::runtime::clear_exit_handler();
 
     let message = rejection(&context, "process.exit(0)")
@@ -145,7 +145,10 @@ fn filesystem_access_does_not_grant_process_exit() {
 #[test]
 fn a_granted_exit_without_a_handler_says_so_rather_than_succeeding() {
     let (_runtime, context) = sandboxed();
-    crate::host::capability::install(crate::host::capability::Capabilities::new().exit(true));
+    let _scope = crate::host::policy::test_scope(
+        crate::Policy::new()
+            .with_capabilities(crate::host::capability::Capabilities::new().exit(true)),
+    );
     crate::runtime::clear_exit_handler();
 
     let message = rejection(&context, "process.exit(3)")

@@ -402,15 +402,6 @@ impl std::fmt::Display for CapabilityError {
 
 impl std::error::Error for CapabilityError {}
 
-// ---------------------------------------------------------------------------
-// The installed grant
-// ---------------------------------------------------------------------------
-
-#[cfg(test)]
-pub(crate) fn install(capabilities: Capabilities) {
-    crate::host::policy::update_default(|policy| policy.with_capabilities(capabilities));
-}
-
 /// A granted directory, and the path to use against it.
 ///
 /// Holding the directory open is what makes this a capability rather than a

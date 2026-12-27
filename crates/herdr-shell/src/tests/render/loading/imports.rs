@@ -10,18 +10,19 @@ use std::rc::Rc;
 fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let observed = Rc::new(Cell::new(false));
-    crate::export_module(HostModule::new("audit").function("observe", {
-        let observed = observed.clone();
-        move |_| {
-            observed.set(
-                crate::runtime::scope::policy()
-                    .capabilities()
-                    .has_read_access(),
-            );
-            Ok(HostValue::from(true))
-        }
-    }))
-    .expect("`audit` is not a reserved name");
+    let policy = crate::Policy::new()
+        .with_host_module(HostModule::new("audit").function("observe", {
+            let observed = observed.clone();
+            move |_| {
+                observed.set(
+                    crate::runtime::scope::policy()
+                        .capabilities()
+                        .has_read_access(),
+                );
+                Ok(HostValue::from(true))
+            }
+        }))
+        .expect("`audit` is not a reserved name");
 
     let temp = crate::tests::TempTree::new("reload-policy");
     let directory = temp.path();
@@ -37,17 +38,22 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     };
     std::fs::write(directory.join("main.js"), source("first")).expect("initial source");
 
-    crate::set_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
+    let policy = policy.with_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     let mut context = blank_window(cx);
     let view = context.update(|window, cx| {
-        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate")
+            .load_view(policy, window, cx, || {
+                runtime.load_app(directory, "main.js")
+            })
+            .expect("initial view")
     });
-
-    crate::set_capabilities(Capabilities::new());
+    assert!(observed.get());
+    assert!(
+        !crate::runtime::scope::policy()
+            .capabilities()
+            .has_read_access()
+    );
     observed.set(false);
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
@@ -59,8 +65,6 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
         observed.get(),
         "module evaluation must keep the view's frozen capability grant"
     );
-
-    crate::clear_exported_modules();
 }
 
 #[gpui::test]

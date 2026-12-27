@@ -19,11 +19,7 @@ pub mod view;
 pub use application::mount::DescriptionSession;
 pub use application::watch::application_file_counts;
 pub use application::{ApplicationSource, manifest};
-#[cfg(test)]
-use host::capability::install as set_capabilities;
 pub use host::modules as host_modules;
-#[cfg(test)]
-use host::modules::{clear_exported_modules, export_module};
 pub use host::policy::Policy;
 pub use runtime::metrics;
 pub use runtime::{app_data_dir, path_identity as bundle_id_for_path};

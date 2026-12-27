@@ -29,13 +29,12 @@ fn open_store(path: PathBuf) -> Rc<Store> {
 }
 
 /// Permissions, named imports, dock namespace and storage for a single mount.
-#[cfg_attr(test, derive(Clone))]
 pub struct Policy {
     application: Rc<str>,
     capabilities: Capabilities,
-    modules: Rc<RefCell<Rc<HostModules>>>,
+    modules: RefCell<Rc<HostModules>>,
     store: Option<Rc<Store>>,
-    session: Rc<Store>,
+    session: Store,
 }
 
 impl Default for Policy {
@@ -50,9 +49,9 @@ impl Policy {
         Self {
             application: Rc::from("app"),
             capabilities: Capabilities::default(),
-            modules: Rc::default(),
+            modules: RefCell::default(),
             store: None,
-            session: Rc::new(RefCell::new(Storage::in_memory())),
+            session: RefCell::new(Storage::in_memory()),
         }
     }
 
@@ -97,15 +96,10 @@ impl Policy {
     }
 
     /// Validate the script import and its declarations before installing it.
-    pub fn with_host_module(self, module: HostModule) -> Result<Self, crate::HostError> {
+    pub fn with_host_module(mut self, module: HostModule) -> Result<Self, crate::HostError> {
         module.validate()?;
-        Ok(self.with_module_unchecked(module))
-    }
-
-    pub(crate) fn with_module_unchecked(self, module: HostModule) -> Self {
-        // A call already in flight must retain its snapshot of the module table.
-        Rc::make_mut(&mut self.modules.borrow_mut()).insert(module);
-        self
+        Rc::make_mut(self.modules.get_mut()).insert(module);
+        Ok(self)
     }
 
     #[cfg(test)]
@@ -133,103 +127,37 @@ pub(crate) fn default() -> Rc<Policy> {
     DEFAULT.with_borrow(Rc::clone)
 }
 
+/// Bare QuickJS tests exercise host functions without a GPUI call scope.
 #[cfg(test)]
-pub(crate) fn set_default(policy: Policy) {
-    DEFAULT.with(|current| current.replace(Rc::new(policy)));
-}
-
-#[cfg(test)]
-pub(crate) fn update_default(edit: impl FnOnce(Policy) -> Policy) {
-    set_default(edit((*default()).clone()));
+pub(crate) fn test_scope(policy: Policy) -> impl Drop {
+    struct Restore(Rc<Policy>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DEFAULT.with_borrow_mut(|current| std::mem::swap(current, &mut self.0));
+        }
+    }
+    Restore(DEFAULT.with(|slot| slot.replace(Rc::new(policy))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::capability::Capabilities;
-    use gpui::IntoElement as _;
-
-    fn reading(root: &str) -> Policy {
-        Policy::new().with_capabilities(Capabilities::new().read_roots([PathBuf::from(root)]))
-    }
-
-    /// Two plugins loaded at once hold two grants. This is the whole point.
-    #[test]
-    fn two_policies_do_not_share_a_grant() {
-        let plugin = Rc::new(reading("/tmp/plugin"));
-        let application = Rc::new(Policy::new());
-
-        assert!(plugin.capabilities().has_read_access());
-        assert!(!application.capabilities().has_read_access());
-    }
-
-    /// Editing the default while a view holds it must not change what that view
-    /// was granted — otherwise a host that grants a second application something
-    /// silently widens the first.
-    #[test]
-    fn editing_the_default_does_not_widen_a_grant_already_handed_out() {
-        set_default(Policy::new());
-        let held = default();
-        assert!(!held.capabilities().has_read_access());
-
-        update_default(|policy| {
-            policy.with_capabilities(Capabilities::new().read_roots([PathBuf::from("/tmp")]))
-        });
-
-        assert!(
-            !held.capabilities().has_read_access(),
-            "the grant a view is holding is frozen"
-        );
-        assert!(default().capabilities().has_read_access());
-    }
-
-    /// The deliberate exception. A module closure holds GPUI entity handles, so
-    /// a host tearing itself down has to be able to revoke — leaving them
-    /// registered is a leak GPUI reports at shutdown.
-    #[test]
-    fn revoking_a_module_reaches_a_policy_already_handed_out() {
-        set_default(Policy::new());
-        let held = default();
-
-        update_default(|policy| policy.with_module_unchecked(crate::HostModule::new("market")));
-
-        assert!(
-            Rc::ptr_eq(&held.modules(), &default().modules()),
-            "the registry is one live handle, not a copy per holder"
-        );
-    }
 
     #[test]
-    fn two_policies_do_not_share_components() {
-        let first = Policy::new()
-            .with_host_module(
-                crate::HostModule::new("cards")
-                    .component("Quote", |_, _, _| gpui::div().into_any_element()),
-            )
-            .expect("first policy");
-        let second = Policy::new();
-
-        assert!(first.modules().get("cards").is_ok());
-        assert!(second.modules().get("cards").is_err());
-    }
-
-    /// One file, one cache, one write queue. Two would answer `get` differently
-    /// and race each other through the same temporary file.
-    #[test]
-    fn a_copy_of_a_policy_shares_its_store() {
+    fn only_copies_using_the_shared_path_see_the_same_pending_write() {
         let temp = crate::tests::TempTree::new("policy");
         let path = temp.path().join("store.json");
-        set_default(Policy::new().with_storage_path(path));
-        let held = default();
-
-        update_default(|policy| policy.with_capabilities(Capabilities::new()));
-
-        held.with_local_storage(|store| store.touch());
-        assert!(
-            default()
-                .with_local_storage(|store| store.is_dirty())
-                .expect("the copy has the same store"),
-            "the two handles are one store"
+        let first = Policy::new().with_shared_storage_path(path.clone());
+        let second = Policy::new().with_shared_storage_path(path.clone());
+        let private = Policy::new().with_storage_path(path);
+        first.with_local_storage(|store| store.touch());
+        assert_eq!(
+            second.with_local_storage(|store| store.is_dirty()),
+            Some(true)
+        );
+        assert_eq!(
+            private.with_local_storage(|store| store.is_dirty()),
+            Some(false)
         );
     }
 }

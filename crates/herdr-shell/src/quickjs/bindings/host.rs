@@ -62,11 +62,6 @@ pub fn capabilities() -> Capabilities {
     scope::policy().capabilities().clone()
 }
 
-#[cfg(test)]
-pub(crate) fn set_storage_path(path: std::path::PathBuf) {
-    crate::host::policy::update_default(|policy| policy.with_storage_path(path));
-}
-
 /// The context argument is the engine's; the sub-objects are built from the
 /// module's own [`Object::ctx`] instead. `Ctx` and `Object` are invariant in
 /// `'js`, so the two elided lifetimes in this signature are distinct to the
@@ -1081,9 +1076,10 @@ mod tests {
     #[test]
     fn a_read_outside_the_granted_root_names_the_manifest_key() {
         let directory = TempTree::new("host");
-        crate::host::capability::install(
-            Capabilities::new().read_roots([directory.path().to_path_buf()]),
-        );
+        let _scope =
+            crate::host::policy::test_scope(crate::Policy::new().with_capabilities(
+                Capabilities::new().read_roots([directory.path().to_path_buf()]),
+            ));
 
         let message = with_host(|ctx| error_of(ctx, "readFile('../../etc/passwd')"));
         assert!(
@@ -1105,10 +1101,18 @@ mod tests {
         );
     }
 
+    fn storage_scope(directory: &TempTree, allowed: bool) -> impl Drop + use<> {
+        crate::host::policy::test_scope(
+            crate::Policy::new()
+                .with_capabilities(Capabilities::new().storage(allowed))
+                .with_storage_path(directory.path().join("storage.json")),
+        )
+    }
+
     #[test]
     fn local_storage_is_denied_without_the_capability() {
         let directory = TempTree::new("host");
-        set_storage_path(directory.path().join("storage.json"));
+        let _scope = storage_scope(&directory, false);
 
         let message = with_host(|ctx| error_of(ctx, "__storage_get(false, 'theme')"));
         assert!(
@@ -1133,9 +1137,7 @@ mod tests {
     #[test]
     fn local_storage_round_trips_a_string() {
         let directory = TempTree::new("host");
-        let file = directory.path().join("storage.json");
-        crate::host::capability::install(Capabilities::new().storage(true));
-        set_storage_path(file.clone());
+        let _scope = storage_scope(&directory, true);
 
         with_host(|ctx| {
             // Values are strings, exactly as they are in a browser, so anything
@@ -1164,19 +1166,12 @@ mod tests {
                 .expect("reading the length");
             assert_eq!(length, 1);
         });
-
-        // Reaching the disk is asynchronous, and needs an executor this harness
-        // does not have — `tests/fs.rs` covers it. What matters here is that the
-        // cache answers, which is why `setItem` and `getItem` stayed
-        // synchronous.
-        let _ = file;
     }
 
     #[test]
     fn local_storage_forgets_a_removed_key() {
         let directory = TempTree::new("host");
-        crate::host::capability::install(Capabilities::new().storage(true));
-        set_storage_path(directory.path().join("storage.json"));
+        let _scope = storage_scope(&directory, true);
 
         with_host(|ctx| {
             ctx.eval::<(), _>(
@@ -1195,8 +1190,7 @@ mod tests {
     #[test]
     fn local_storage_clears_and_walks_its_keys() {
         let directory = TempTree::new("host");
-        crate::host::capability::install(Capabilities::new().storage(true));
-        set_storage_path(directory.path().join("storage.json"));
+        let _scope = storage_scope(&directory, true);
 
         with_host(|ctx| {
             ctx.eval::<(), _>("__storage_set(false, 'b', '2'); __storage_set(false, 'a', '1')")
@@ -1221,10 +1215,12 @@ mod tests {
 
     #[test]
     fn the_clipboard_fails_cleanly_outside_a_host_call() {
-        crate::host::capability::install(
-            Capabilities::new()
-                .clipboard_read(true)
-                .clipboard_write(true),
+        let _scope = crate::host::policy::test_scope(
+            crate::Policy::new().with_capabilities(
+                Capabilities::new()
+                    .clipboard_read(true)
+                    .clipboard_write(true),
+            ),
         );
 
         let message = with_host(|ctx| error_of(ctx, "__clipboard_read_text()"));
@@ -1281,7 +1277,6 @@ mod tests {
         // No grant is installed here on purpose: a script that can describe a
         // `Link` can already open any address, so gating this half alone would
         // read as protection without being any.
-        crate::host::capability::install(Capabilities::new());
 
         let message = with_host(|ctx| error_of(ctx, "__open_url('https://example.com/x')"));
         assert!(

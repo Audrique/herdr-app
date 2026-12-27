@@ -1,6 +1,6 @@
 use crate::host::policy::Policy;
 use crate::tests::window::{BlankWindow, blank_window, draw_view, isolated_runtime, snapshot_text};
-use crate::{ScriptView, ShellRuntime};
+use crate::ScriptView;
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -128,15 +128,9 @@ export default class Panel extends View {
 /// that can go wrong quietly.
 #[gpui::test]
 fn a_granted_exit_reaches_the_host(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(crate::Capabilities::new().exit(true));
-
     let asked: std::rc::Rc<std::cell::Cell<Option<i32>>> = Default::default();
     let recorded = asked.clone();
     crate::on_exit_request(move |request, _, _| recorded.set(Some(request.code())));
-
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
 
     let source = r#"
 import { div, View } from "gpui-kit";
@@ -152,12 +146,8 @@ export default class Quitter extends View {
   }
 }
 "#;
-    let view_type = runtime.load_source("quitter.js", source).expect("load");
-
-    let mut context = blank_window(cx);
-    context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let policy = Policy::new().with_capabilities(crate::Capabilities::new().exit(true));
+    let _script = crate::tests::window::Probe::new(cx, "quitter.js", source, policy);
 
     assert_eq!(
         asked.get(),
