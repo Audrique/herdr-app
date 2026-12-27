@@ -2,7 +2,7 @@
 // publish over the driver or push its subscribers a second time.
 import type { PublicChange, Step, Inert, Model, World } from "../model.js";
 import type { WhistleState } from "../../../types/whistle.js";
-import { fieldAt, TERMINAL, KEYNAV, PANEL, KEYNAV_V } from "../focus/fields.js";
+import { fieldAt, TERMINAL, KEYNAV, PANEL, STOCK, KEYNAV_V } from "../focus/fields.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "../shared/input/visual-lines.js";
 import { visualBlocks } from "../modes/blocks.js";
@@ -58,6 +58,9 @@ export function state(model: Model, world: World, why: Inert | null = null): Whi
     field: f?.block ?? null,
     inert: why,
   };
+  if (f?.kind === STOCK || f?.kind === KEYNAV) {
+    snapshot.fieldLabel = f.label;
+  }
   if (world.sticky) {
     snapshot.sticky = true;
     snapshot.utilityShortcuts = enabled && !why ? model.config?.utilityShortcuts : {};

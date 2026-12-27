@@ -53,6 +53,7 @@ function boundary(from: string, to: string) {
 function isolated(path: string) {
   return (
     path === "addons/nix-whistle/router.ts" ||
+    path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
     pullData.test(path) ||
     path.startsWith(pullPages) ||

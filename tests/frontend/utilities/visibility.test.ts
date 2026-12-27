@@ -475,7 +475,7 @@ function barLabel(field: string, context: BarOverrides = {}, model: Partial<Mode
   const world = {
     ...w,
     size: { width: 380, height: 22 },
-    shared: { "nix-whistle.pr-view": prView, keynav: null, "whistle-ui.seen": null },
+    shared: { "nix-whistle.pr-view": prView, "whistle-ui.seen": null },
   };
   const { bar } = ui({ whistle, events: null, hints: null, config: null }, world).model;
   assert(bar);
@@ -483,6 +483,16 @@ function barLabel(field: string, context: BarOverrides = {}, model: Partial<Mode
   expect(label.length).toBeLessThanOrEqual(36);
   return label;
 }
+
+test("the bar identifies a custom block from the same field snapshot as the driver", () => {
+  const { layout } = split();
+  const block = find(layout, "agents");
+  block.id = "side-list";
+  const { mod, props } = contentOf(block);
+  const key = entryKey(fieldKey(mod, props));
+  expect(barLabel(block.id, { layout, shared: { [key]: { v: 3, label: "Build jobs" } } })).toBe("Build jobs");
+  expect(barLabel(block.id, { layout, shared: {} })).toBe("Agents");
+});
 
 test("the bar distinguishes panes, lists, utility frames and borrowed input", () => {
   expect(barLabel("main", {}, { mode: "type" })).toBe("Terminal");

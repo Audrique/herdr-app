@@ -87,16 +87,6 @@ export default class WhistleUi extends View {
 
   // Herdr as the core sees it.
   world(): UiWorld {
-    const keynav = shared("keynav") ?? null;
-    const entry = typeof keynav?.active === "string" ? (`keynav.field:${keynav.active}` as const) : null;
-    const current: UiWorld["shared"] = {
-      keynav,
-      [SEEN]: shared(SEEN),
-      "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
-    };
-    if (entry) {
-      current[entry] = shared(entry);
-    }
     return {
       folder: FOLDER,
       props: blockOptions(),
@@ -106,7 +96,10 @@ export default class WhistleUi extends View {
       focused: focused(),
       panes: panes(),
       now: Date.now(),
-      shared: current,
+      shared: {
+        [SEEN]: shared(SEEN),
+        "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
+      },
       ...this.kept,
     };
   }

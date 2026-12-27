@@ -23,16 +23,9 @@ export const stable = (v: unknown): string => {
 // A field's key: the mod's folder and the block's props.
 export const fieldKey = (mod: string, props: unknown) => `${mod} ${stable(props ?? {})}`;
 
-export function readState(value: Published["whistle"]) {
-  if (!v1(value)) {
-    return null;
-  }
-  const { mode, enabled, sequence, pane, onTerminal, field, inert, utilityInput } = value;
-  const state = { mode, enabled, sequence, pane, onTerminal, field, inert };
-  return utilityInput ? { ...state, utilityInput } : state;
-}
-
 const v1 = (value: { v: number } | null): value is { v: number } => value?.v === 1;
+
+export const readState = (value: Published["whistle"]) => (v1(value) ? value : null);
 
 // The hints of a shared("whistle.hints") value, { keys, title, items, exit }, or null: none to
 // show (TYPE, no group reached), or a version this copy can't read.

@@ -51,6 +51,7 @@ export interface WhistleState {
   >;
   enabled: boolean;
   field: string | null;
+  fieldLabel?: string;
   utilityInput?: string | null;
   resize?: string | null;
   visual?: VisualSelection<"session" | "agent" | "tab" | "pane">;
