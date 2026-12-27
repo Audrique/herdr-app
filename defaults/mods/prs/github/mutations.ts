@@ -16,20 +16,24 @@ export interface MergeOptions {
   preferred?: Exclude<keyof typeof mergeMethods, "queue">;
 }
 
-export async function mergeOptions(client: Client, target: Detail): Promise<MergeOptions> {
-  const [policy, branch] = await Promise.all([
-    client.policy(),
-    client.queue(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
-  ]);
+function applyRules(policy: MergePolicy, branch: Awaited<ReturnType<Client["mergeRules"]>> | null): MergePolicy {
   // A read-only REST response can omit method flags. Never offer a
   // method explicitly disabled by either view of the repository.
   return {
-    policy: {
-      ...policy,
-      allow_merge_commit: policy.allow_merge_commit === false ? false : (branch?.merge ?? policy.allow_merge_commit),
-      allow_squash_merge: policy.allow_squash_merge === false ? false : (branch?.squash ?? policy.allow_squash_merge),
-      allow_rebase_merge: policy.allow_rebase_merge === false ? false : (branch?.rebase ?? policy.allow_rebase_merge),
-    },
+    ...policy,
+    allow_merge_commit: policy.allow_merge_commit === false ? false : (branch?.merge ?? policy.allow_merge_commit),
+    allow_squash_merge: policy.allow_squash_merge === false ? false : (branch?.squash ?? policy.allow_squash_merge),
+    allow_rebase_merge: policy.allow_rebase_merge === false ? false : (branch?.rebase ?? policy.allow_rebase_merge),
+  };
+}
+
+export async function mergeOptions(client: Client, target: Detail): Promise<MergeOptions> {
+  const [policy, branch] = await Promise.all([
+    client.policy(),
+    client.mergeRules(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
+  ]);
+  return {
+    policy: applyRules(policy, branch),
     queue: branch?.queue ?? null,
     preferred: branch?.preferred,
   };
@@ -327,11 +331,13 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
   if (!merge) {
     return { pulls, methods: ["close"] };
   }
-  const policy = await client.policy();
+  let policy = await client.policy();
   for (const branch of bases.keys()) {
-    if ((await client.queue(branch)).queue !== false) {
+    const rules = await client.mergeRules(branch);
+    if (rules.queue !== false) {
       throw new Error(`Review the merge queue for ${branch} in Conversation.`);
     }
+    policy = applyRules(policy, rules);
   }
   const options = { policy, queue: false };
   const methods = methodsFor(options).filter((method) => method !== "queue");

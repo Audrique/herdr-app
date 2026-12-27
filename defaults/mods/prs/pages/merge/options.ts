@@ -92,7 +92,7 @@ export function mergeRows(
     : policy.permissions?.push === false
       ? "You need write access to merge in this repository."
       : queue === null
-        ? "Merge queue status unavailable. Reopen Merge to retry."
+        ? "Merge queue status unavailable. Showing repository methods only."
         : !methods.length
           ? "No merge method is available. Review the branch rules on GitHub."
           : queue

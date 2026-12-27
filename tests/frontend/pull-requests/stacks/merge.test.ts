@@ -58,7 +58,7 @@ test("the native stack map offers one atomic merge through the tip for every dir
     ["Rebase and merge…", "rebase"],
     ["Create a merge commit…", "merge"],
   ]) {
-    const { panel, calls, pick, done, cx } = actionPanel((args) => {
+    const { panel, calls, pick, done, cx, queueCalls } = actionPanel((args) => {
       if (args.includes("PUT")) {
         return { status: "merged", details: {} };
       }
@@ -75,6 +75,8 @@ test("the native stack map offers one atomic merge through the tip for every dir
     panel.navigate("merge-options", cx);
     await done();
     const methods = panel.rows(currentPage(panel));
+    expect(queueCalls[0]).toContain("ref=refs/heads/master");
+    expect(queueCalls[0]).toContain("branch=master");
     expect(methods[0].title).toBe("Cancel");
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
     pick(title);

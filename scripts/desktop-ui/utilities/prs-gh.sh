@@ -12,7 +12,7 @@ case "$*" in
     settings
     echo policy >>"$HOME/policy"; exit ;;
   'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
-    echo '{"data":{"repository":{"nameWithOwner":"example/project","viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":false,"mergeQueue":null}}}'
+    echo '{"data":{"repository":{"nameWithOwner":"example/project","viewerDefaultMergeMethod":"SQUASH","mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":false,"mergeQueue":null,"ref":{"refUpdateRule":null,"rules":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}'
     echo queue >>"$HOME/queue"; exit ;;
   'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
     [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98

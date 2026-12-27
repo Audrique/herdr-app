@@ -823,8 +823,9 @@ out pending or failed checks, including optional ones.
 To merge an open PR, press **m** in **Conversation** or choose
 **Merge pull request** below the checks. Herdr checks the repository's
 [merge methods](images/prs/merge-methods.png), your access and the target
-branch's merge queue when you open this page. For stacked PRs it checks
-the queue on the stack’s base. When available, GitHub’s preferred method
+branch's merge queue and [rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github).
+For stacked PRs it checks the stack’s base. A linear history requirement
+excludes merge commits. When available, GitHub’s preferred method
 is selected among the permitted choices. Open it or choose another.
 Review the destination and revisions. **Cancel** has focus until you
 choose the final confirmation. GitHub supplies the default commit

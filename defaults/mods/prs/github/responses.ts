@@ -304,7 +304,7 @@ export function commentsOf(data: Json): Array<Comment> {
   });
 }
 
-export function checkedQueue(data: Json, repo: string) {
+export function checkedMergeRules(data: Json, repo: string) {
   const values = repository(data);
   if (
     text(values.nameWithOwner)?.toLowerCase() !== repo.toLowerCase() ||
@@ -313,12 +313,34 @@ export function checkedQueue(data: Json, repo: string) {
     throw new Error("Cannot verify merge queue.");
   }
   const preference = text(values.viewerDefaultMergeMethod)?.toLowerCase();
+  // GitHub intersects repository settings with every active rule on
+  // the target ref. An incomplete list cannot establish direct access.
+  const ref = isObject(values.ref) ? values.ref : {};
+  const rules = isObject(ref.rules) ? ref.rules : {};
+  const nodes = isArray(rules.nodes) ? rules.nodes.filter(isObject) : [];
+  const complete =
+    isArray(rules.nodes) &&
+    nodes.length === rules.nodes.length &&
+    isObject(rules.pageInfo) &&
+    rules.pageInfo.hasNextPage === false;
+  const linear =
+    (isObject(ref.refUpdateRule) && ref.refUpdateRule.requiresLinearHistory === true) ||
+    nodes.some((rule) => rule.type === "REQUIRED_LINEAR_HISTORY");
+  const permitted = (method: string) =>
+    complete &&
+    nodes.every((rule) => {
+      if (rule.type !== "PULL_REQUEST") {
+        return true;
+      }
+      const methods = isObject(rule.parameters) && rule.parameters.allowedMergeMethods;
+      return methods === null || (isArray(methods) && methods.includes(method));
+    });
   return {
-    queue: values.mergeQueue !== null,
+    queue: values.mergeQueue !== null || nodes.some((rule) => rule.type === "MERGE_QUEUE"),
     preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
-    merge: flag(values.mergeCommitAllowed),
-    squash: flag(values.squashMergeAllowed),
-    rebase: flag(values.rebaseMergeAllowed),
+    merge: !linear && permitted("MERGE") && flag(values.mergeCommitAllowed),
+    squash: permitted("SQUASH") && flag(values.squashMergeAllowed),
+    rebase: permitted("REBASE") && flag(values.rebaseMergeAllowed),
   } as const;
 }
 

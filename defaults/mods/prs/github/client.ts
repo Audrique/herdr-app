@@ -4,7 +4,7 @@ import type { Detail, Comment, Anchor, Draft, Check, Activity } from "../../../t
 import { parseJson } from "../shared/json.js";
 import {
   activityOf,
-  checkedQueue,
+  checkedMergeRules,
   commentsOf,
   confirmReview,
   confirmComment,
@@ -98,16 +98,23 @@ export function github(exec: Execute, repo: string) {
     return policyOf(await pullApi(""), repo);
   }
 
-  async function queue(branch: string) {
-    const query = `query($owner: String!, $name: String!, $branch: String!) {
+  async function mergeRules(branch: string) {
+    const query = `query($owner: String!, $name: String!, $branch: String!, $ref: String!) {
       repository(owner: $owner, name: $name) {
         nameWithOwner viewerDefaultMergeMethod
         mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
         mergeQueue(branch: $branch) { id }
+        ref(qualifiedName: $ref) {
+          refUpdateRule { requiresLinearHistory }
+          rules(first: 100) {
+            nodes { type parameters { ... on PullRequestParameters { allowedMergeMethods } } }
+            pageInfo { hasNextPage }
+          }
+        }
       }
     }`;
-    const result = await graphql(query, ...repository, "-f", `branch=${branch}`);
-    return checkedQueue(result, repo);
+    const result = await graphql(query, "-f", `ref=refs/heads/${branch}`, ...repository, "-f", `branch=${branch}`);
+    return checkedMergeRules(result, repo);
   }
 
   async function openPulls() {
@@ -178,7 +185,7 @@ export function github(exec: Execute, repo: string) {
     repo,
     pullApi,
     policy,
-    queue,
+    mergeRules,
     openPulls,
     pull,
     async activity(pr: Detail): Promise<Activity> {

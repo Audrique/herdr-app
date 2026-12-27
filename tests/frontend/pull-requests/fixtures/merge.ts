@@ -18,7 +18,15 @@ export const repository = {
 };
 
 export function queueResponse(enabled: boolean) {
-  return { data: { repository: { nameWithOwner: repo, mergeQueue: enabled ? { id: "queue" } : null } } };
+  return {
+    data: {
+      repository: {
+        nameWithOwner: repo,
+        mergeQueue: enabled ? { id: "queue" } : null,
+        ref: { refUpdateRule: null, rules: { nodes: [], pageInfo: { hasNextPage: false } } },
+      },
+    },
+  };
 }
 
 export function actionPanel(
