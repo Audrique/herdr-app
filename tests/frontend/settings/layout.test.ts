@@ -1,10 +1,9 @@
 import { mountInstalled } from "../fixtures/mount";
-import type Tabs from "../../../defaults/mods/sheet-tabs/main.ts";
+import type { SessionPanels } from "../../../defaults/mods/sheet-tabs/panels/sessions.ts";
 import type { AgentPins } from "../../../defaults/mods/sheet-side/agents/pins.ts";
 import { formatShortcut } from "../../../defaults/shared/input/shortcut.ts";
 import { expect, test } from "bun:test";
 
-const hiddenPanel = { id: "panel", type: "container", hidden: true };
 function harness() {
   const data = new Map<string, string>();
   const tasks: Array<Promise<void>> = [];
@@ -51,13 +50,11 @@ function harness() {
         name: "AgentPins",
         methods: ["toggle", "visible"],
       }),
-    tabs() {
-      const view = mountInstalled<Tabs, typeof cx>("mods/sheet-tabs/main.js", globals, {
-        methods: ["init", "syncPanel"],
-      });
-      view.init({}, cx);
-      return view;
-    },
+    panels: () =>
+      mountInstalled<SessionPanels, typeof cx>("mods/sheet-tabs/panels/sessions.js", globals, {
+        name: "SessionPanels",
+        methods: ["sync"],
+      }),
     expire(ms: number) {
       const callbacks = after.get(ms) ?? [];
       after.delete(ms);
@@ -83,7 +80,7 @@ test("menus and help share platform labels, modifier priority and fallback for u
 test("the first space uses layout clicks over a previously saved panel", () => {
   const h = harness();
   h.data.set("panels", '{"s1":"tasks","s2":"automations"}');
-  h.tabs().syncPanel({ id: "s1" }, hiddenPanel, null, ["tasks", "automations"], h.cx);
+  h.panels().sync("s1", null, ["tasks", "automations"], h.cx);
   expect(h.actions).toEqual([]);
   expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: null, s2: "automations" });
 });
@@ -91,25 +88,24 @@ test("the first space uses layout clicks over a previously saved panel", () => {
 test("a reset that interrupts panel restoration records the final closed state", () => {
   const h = harness();
   h.data.set("panels", '{"s2":"tasks"}');
-  const tabs = h.tabs();
-  tabs.syncPanel({ id: "s1" }, hiddenPanel, null, ["tasks"], h.cx);
-  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  const panels = h.panels();
+  panels.sync("s1", null, ["tasks"], h.cx);
+  panels.sync("s2", null, ["tasks"], h.cx);
   expect(h.actions.at(-1)).toEqual(["layout.show", { id: "panel" }]);
-  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  panels.sync("s2", null, ["tasks"], h.cx);
   h.expire(1000);
-  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  panels.sync("s2", null, ["tasks"], h.cx);
   expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: null, s2: null });
 });
 
 test("closing a panel that is unavailable in this layout preserves its saved choice", () => {
   const h = harness();
   h.data.set("panels", '{"s2":"prs"}');
-  const tabs = h.tabs();
-  const body = { id: "panel-body", type: "stack", active: "tasks", children: [{ id: "tasks", type: "mod" }] };
-  tabs.syncPanel({ id: "s1" }, { ...hiddenPanel, hidden: false }, body, ["tasks"], h.cx);
-  tabs.syncPanel({ id: "s2" }, { ...hiddenPanel, hidden: false }, body, ["tasks"], h.cx);
+  const panels = h.panels();
+  panels.sync("s1", "tasks", ["tasks"], h.cx);
+  panels.sync("s2", "tasks", ["tasks"], h.cx);
   expect(h.actions).toEqual([["layout.hide", { id: "panel" }]]);
-  tabs.syncPanel({ id: "s2" }, hiddenPanel, null, ["tasks"], h.cx);
+  panels.sync("s2", null, ["tasks"], h.cx);
   expect(JSON.parse(h.data.get("panels") ?? "null")).toEqual({ s1: "tasks", s2: "prs" });
 });
 

@@ -3,10 +3,14 @@ import type NewMenu from "../../../defaults/mods/new-menu/main.ts";
 import { tabLabel as label } from "../../../defaults/shared/desktop/agent-labels.ts";
 import { element } from "../fixtures/elements";
 import type { Element } from "../fixtures/elements";
+import type { Windowless } from "../fixtures/mount";
 import { mountInstalled } from "../fixtures/mount";
 import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 
-type TabsView = Omit<Tabs, "render"> & { render(...args: Parameters<Tabs["render"]>): Element };
+type TabsView<Host> = Omit<Tabs, "render" | "utilities"> & {
+  utilities: Windowless<Tabs["utilities"], Host>;
+  render(...args: Parameters<Tabs["render"]>): Element;
+};
 type MenuView = Omit<NewMenu, "render"> & { render(): Element };
 const commands: Array<string> = [];
 const store: Record<string, string> = {};
@@ -57,6 +61,7 @@ function wheel() {
 }
 beforeEach(() => {
   commands.length = 0;
+  delete store.panels;
 });
 // Bun runs every test file in one process: give the later ones the real clock.
 afterAll(() => setSystemTime());
@@ -217,32 +222,23 @@ test("a shell's title never replaces its tab's name", () => {
 test("a delayed utility close cannot cross sessions, toggle a replacement or require an enabled icon", () => {
   const space = { id: "s", active: true };
   const body = { active: "prs", children: [{ id: "prs" }, { id: "tasks" }, { id: "browser", hidden: true }] };
-  const globals = {
-    View: class {},
+  const sheet = sheetTabs([], undefined, {
     spaces: () => [space],
-    shared: () => null,
-    layout: () => ({}),
-    findNode: (_root: object, id: string) => (id === "panel-body" ? body : { hidden: false }),
-  };
-  const tabs = mountInstalled<Tabs, object>("mods/sheet-tabs/main.js", globals, {
-    methods: ["navigate", "choosePanel"],
-    override: (id) => (id === "./shared/desktop/sidebar.js" ? { findNode: globals.findNode } : undefined),
+    run: values.run,
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: false } : null),
   });
-  const changes: Array<unknown> = [];
-  tabs.choosePanel = (_owner, id) => changes.push(id);
-  tabs.utilities = [];
-  tabs.space = space.id;
-  tabs.openUtility = "prs";
-  tabs.navigate("close-utility:tasks:s", {});
+  const { send } = sheet;
+  sheet.render();
+  send("close-utility:tasks:s");
   space.id = "another";
-  tabs.navigate("close-utility:prs:s", {});
+  send("close-utility:prs:s");
   space.id = "s";
   body.active = "tasks";
-  tabs.navigate("close-utility:prs:s", {});
-  expect(changes).toEqual([]);
+  send("close-utility:prs:s");
+  expect(commands).toEqual([]);
   body.active = "browser"; // The stack shows the first visible child instead.
-  tabs.navigate("close-utility:prs:s", {});
-  expect(changes).toEqual([null]);
+  send("close-utility:prs:s");
+  expect(commands).toEqual(["layout.hide"]);
 });
 
 test("utility motion publishes before paint and activation rechecks the icon, session and visibility", () => {
@@ -259,6 +255,7 @@ test("utility motion publishes before paint and activation rechecks the icon, se
     ["keynav", { active: "utilities" }],
     ["whistle", { sticky: true, mode: "whistle" }],
   ]);
+  const changes: Array<string> = [];
   const sheet = sheetTabs([], undefined, {
     spaces: () => [space],
     props: () => ({ selectionField: "tabs" }),
@@ -267,11 +264,15 @@ test("utility motion publishes before paint and activation rechecks the icon, se
     setShared: (key: string, value: unknown) => data.set(key, value),
     rowHover: () => ({ retain() {} }),
     findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? { hidden: true } : null),
-    run: (command: string) => commands.push(command),
+    run(command: string, args?: { child: string }) {
+      if (command === "layout.select" && args) {
+        changes.push(args.child);
+      } else {
+        commands.push(command);
+      }
+    },
   });
-  const changes: Array<string | null> = [];
-  sheet.view.choosePanel = (_owner, id) => changes.push(id);
-  const send = (command: string) => sheet.view.navigate(command, sheet.cx);
+  const { send } = sheet;
   sheet.render();
   send("keynav-last");
   expect(data.get("nix-whistle.selected-utility")).toBe("browser");
@@ -297,7 +298,7 @@ test("utility motion publishes before paint and activation rechecks the icon, se
   send("utility-tasks");
   send("keynav-pick"); // Existing personal drivers still use the bare command.
   expect(changes).toEqual(["browser", "prs", "tasks", "tasks"]);
-  expect(commands).toEqual(Array(4).fill("nix-whistle.field:panel"));
+  expect(commands).toEqual(Array.from({ length: 4 }, () => ["layout.show", "nix-whistle.field:panel"]).flat());
 });
 
 test("overflow keeps the outlined tab when a different tab exits, and falls back when it exits", () => {
@@ -385,8 +386,8 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
       },
     },
   };
-  const view = mountInstalled<TabsView, typeof cx>("mods/sheet-tabs/main.js", globals, {
-    methods: ["render", "init", "navigate"],
+  const view = mountInstalled<TabsView<typeof cx>, typeof cx>("mods/sheet-tabs/main.js", globals, {
+    methods: ["render", "init"],
     override(id) {
       if (id === "./shared/desktop/sidebar.js") {
         return { findNode: globals.findNode, rememberWidth: globals.rememberWidth, SIDEBAR: globals.SIDEBAR };
@@ -398,7 +399,8 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
   });
   view.init(undefined, cx);
   return {
-    view,
+    send: (command: string) => view.utilities.navigate(command, cx),
+    edges: () => view.row.viewport.edges,
     render: (tabs = ids): Element => {
       ids = tabs;
       return view.render(cx);
@@ -421,6 +423,54 @@ function sheetTabs(tabIds: Array<string>, hidden?: Array<string>, extra = {}) {
   };
 }
 
+test("a drag follows its target by ID after another tab exits", () => {
+  const space = values.spaces()[0];
+  const moves: Array<unknown> = [];
+  const sheet = sheetTabs([], undefined, {
+    spaces: () => [space],
+    run: (command: string, args: unknown) => moves.push([command, args]),
+  });
+  const first = sheet.render();
+  first.get("tab-t1").handler("on_mouse_down:left")({}, sheet.cx);
+  space.tabs.splice(1, 1);
+  first.get("tab-t3").handler("on_mouse_up:left")({}, sheet.cx);
+  expect(moves).toEqual([["tab.move", { id: "t1", index: 2 }]]);
+  first.get("tab-t1").handler("on_mouse_down:left")({}, sheet.cx);
+  space.tabs.shift();
+  first.get("tab-t3").handler("on_mouse_up:left")({}, sheet.cx);
+  expect(moves).toHaveLength(1);
+});
+
+test("a close button cannot close a tab after it stops being active", () => {
+  const tabs = values.spaces()[0].tabs;
+  const sheet = sheetTabs([], undefined, { spaces: () => [{ id: "s", active: true, tabs }], run: values.run });
+  const old = sheet.render().get("close-t2").handler("on_click");
+  tabs[1].active = false;
+  tabs[0].active = true;
+  old({}, sheet.cx);
+  expect(commands).toEqual([]);
+  sheet.render().get("close-t1").handler("on_click")({}, sheet.cx);
+  expect(commands).toEqual(["tab.close"]);
+});
+
+test("a delayed panel click cannot reverse a change already reflected in a new paint", () => {
+  const body = { active: "prs", children: [{ id: "prs", content: { mod: "prs" } }] };
+  const panel = { hidden: true };
+  const sheet = sheetTabs([], undefined, {
+    spaces: () => [{ id: "s", active: true, tabs: [] }],
+    window: () => ({ platform: "linux" }),
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? panel : null),
+    run: values.run,
+  });
+  const old = sheet.render().get("panel-prs").handler("on_click");
+  panel.hidden = false;
+  const current = sheet.render().get("panel-prs").handler("on_click");
+  old({}, sheet.cx);
+  expect(commands).toEqual([]);
+  current({}, sheet.cx);
+  expect(commands).toEqual(["layout.hide"]);
+});
+
 test("a queued strip close cannot follow the previous icon or reopen a hidden panel", () => {
   const body = {
     active: "prs",
@@ -431,30 +481,24 @@ test("a queued strip close cannot follow the previous icon or reopen a hidden pa
     spaces: () => [{ id: "s", active: true }],
     window: () => ({ platform: "linux" }),
     shared: (key: string) => (key === "keynav" ? { active: "utilities" } : null),
-    findNode: (_root: object, id: string) => (id === "panel-body" ? body : panel),
+    run: values.run,
+    findNode: (_root: object, id: string) => (id === "panel-body" ? body : id === "panel" ? panel : null),
   });
-  const changes: Array<string | null> = [];
-  Object.assign(sheet.view, {
-    utility: "prs",
-    openUtility: "prs",
-    utilities: ["prs", "tasks"],
-    iconsVisible: true,
-    choosePanel: (_owner: object, id: string | null) => changes.push(id),
-  });
-  const send = (command: string) => sheet.view.navigate(command, sheet.cx);
+  const { send } = sheet;
+  sheet.render();
   const close = "keynav-close:prs:s";
   send("keynav-right");
   send(close);
   send("keynav-current");
   send("keynav-close:prs:other");
   panel.hidden = true;
-  sheet.view.openUtility = null;
+  sheet.render();
   send(close);
-  expect(changes).toEqual([]);
+  expect(commands).toEqual([]);
   panel.hidden = false;
-  sheet.view.openUtility = "prs";
+  sheet.render();
   send(close);
-  expect(changes).toEqual([null]);
+  expect(commands).toEqual(["layout.hide"]);
 });
 
 const clickMore = (root: Element, side: string, count: number) => {
@@ -510,7 +554,7 @@ test("overflow follows the selected tab when its scroll lands after the first me
   }
   sheet.viewport.width = 150;
   sheet.measureOnce();
-  expect(sheet.view.edges).toEqual({ left: [], right: ["b", "c"] });
+  expect(sheet.edges()).toEqual({ left: [], right: ["b", "c"] });
   expect(sheet.pending.size).toBe(0);
 
   tabs[0].active = false;
@@ -522,7 +566,7 @@ test("overflow follows the selected tab when its scroll lands after the first me
   // A scroll alone does not fire a resize event.
   sheet.viewport.x = 150;
   sheet.measureOnce();
-  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
+  expect(sheet.edges()).toEqual({ left: ["b", "a"], right: [] });
   expect(sheet.pending.size).toBe(0);
 
   // If the request never lands, stop checking and keep reporting the actual viewport.
@@ -535,7 +579,7 @@ test("overflow follows the selected tab when its scroll lands after the first me
   }
   expect(sheet.pending.size).toBe(0);
   expect(sheet.scrolledTo).toHaveLength(requests);
-  expect(sheet.view.edges).toEqual({ left: ["b", "a"], right: [] });
+  expect(sheet.edges()).toEqual({ left: ["b", "a"], right: [] });
 });
 
 test("an empty or collapsed strip leaves no retry timer and measures again when laid out", () => {

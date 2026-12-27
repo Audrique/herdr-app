@@ -49,6 +49,7 @@ function independentOfHost(path: string) {
     path === "addons/nix-whistle/router.ts" ||
     path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
+    path === "mods/sheet-tabs/geometry.ts" ||
     path === "shared/desktop/machines.ts" ||
     path === "shared/projects/dialog/form.ts" ||
     path === "frame/settings/pages/herd/inventory.ts" ||

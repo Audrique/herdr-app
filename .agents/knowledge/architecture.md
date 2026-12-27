@@ -174,6 +174,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   [PopupList](../../defaults/shared/input/popup-menu.ts) wires that check into menus.
   Test a disappearing row in [popup tests](../../tests/frontend/input/popup.test.ts) and
   actual terminal input with `just test-ui --keyboard-only`.
+- [Tab actions](../../defaults/mods/sheet-tabs/row/items.ts) resolve the
+  destination in the active session at drop time. Keep [sizing](../../defaults/mods/sheet-tabs/geometry.ts)
+  independent of the desktop. The [utility strip](../../defaults/mods/sheet-tabs/panels/strip.ts)
+  rechecks the painted panel and session before asking [session preferences](../../defaults/mods/sheet-tabs/panels/sessions.ts)
+  to show or hide a panel. Use [tab fixtures](../../tests/frontend/sidebar/tabs.test.ts).
 - [PullSession](../../defaults/mods/prs/session/pulls.ts) binds list and review
   reads to a checkout. It reports progress and warnings to the page, which owns
   the selection and decides how to present partial results. [Cursor movement](../../defaults/mods/prs/pages/cursor.ts)

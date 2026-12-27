@@ -40,6 +40,7 @@ test("presentation consumes decisions from navigation, focus and bindings", () =
     "shared/automations/panel/form.ts": 'import type { Panel } from "./view.js";',
     "shared/automations/panel/rule-list.ts": 'import { readTextFile } from "herdr";',
     "frame/settings/pages/herd/inventory.ts": 'import { hc } from "herdr";',
+    "mods/sheet-tabs/geometry.ts": 'import { window } from "herdr";',
     "shared/projects/dialog/form.ts": 'import { readProjects } from "../configuration.js";',
     "shared/projects/configuration.ts": 'import { readTextFile } from "herdr";',
     "shared/projects/dialog/submit.ts": 'import type { ProjectEditor } from "./editor.js";',
@@ -52,6 +53,7 @@ test("presentation consumes decisions from navigation, focus and bindings", () =
   expect(issues).toContainEqual(expect.stringContaining("Pass actions from the panel"));
   expect(issues).toContainEqual(expect.stringContaining("rule-list.ts -> herdr."));
   expect(issues).toContainEqual(expect.stringContaining("selection.ts -> gpui-kit."));
+  expect(issues).toContainEqual(expect.stringContaining("geometry.ts -> herdr."));
   expect(issues).toContainEqual(expect.stringContaining("form.ts -> shared/projects/configuration.ts -> herdr."));
   expect(issues).toContainEqual(expect.stringContaining("submit.ts -> shared/projects/dialog/editor.ts."));
   expect(issues).toContainEqual(expect.stringContaining("inventory.ts -> herdr."));
