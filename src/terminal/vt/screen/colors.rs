@@ -12,6 +12,12 @@ impl From<GhosttyColorRgb> for Rgb {
 }
 
 impl Rgb {
+    fn from_hex(text: &str) -> Self {
+        let color = crate::workspace::settings::parse_rgba(text).unwrap_or(0xff00ffff);
+        let [r, g, b, _] = color.to_be_bytes();
+        Self(r, g, b)
+    }
+
     /// WCAG relative luminance.
     fn luminance(self) -> f32 {
         let ch = |v: u8| {
@@ -65,9 +71,8 @@ pub struct Theme {
 
 /// The terminal colors from settings.json's theme.
 pub fn theme() -> Theme {
-    use crate::workspace::settings::rgb;
     let t = crate::workspace::settings::theme();
-    let get = |k: &str| rgb(t.get(k).map(String::as_str).unwrap_or("#ff00ff"));
+    let get = |k: &str| Rgb::from_hex(t.get(k).map(String::as_str).unwrap_or("#ff00ff"));
     let mut palette16 = [Rgb::default(); 16];
     for (i, c) in palette16.iter_mut().enumerate() {
         *c = get(&format!("ansi{i}"));
@@ -128,4 +133,10 @@ impl Vt {
             );
         }
     }
+}
+
+#[test]
+fn terminal_colors_ignore_alpha_and_reject_malformed_hex() {
+    assert_eq!(Rgb::from_hex("#1256abcc"), Rgb(0x12, 0x56, 0xab));
+    assert_eq!(Rgb::from_hex("01234é"), Rgb(255, 0, 255));
 }

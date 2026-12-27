@@ -1,3 +1,6 @@
+mod setup;
+pub(crate) use setup::{connect_configured, open as show_setup};
+
 use crate::core::Core;
 use crate::model::Model;
 use crate::mods;

@@ -9,7 +9,7 @@ mod input;
 pub(crate) mod placement;
 mod render;
 mod session;
-mod startup;
+pub(crate) mod startup;
 mod views;
 
 use crate::core::Core;

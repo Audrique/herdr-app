@@ -27,6 +27,19 @@ For Rust, keep a parent module in its directory as `mod.rs` and keep leaf
 modules in individual files. The [workspace tests](../../tests/workspace.rs) flag a
 parent split across a sibling file and directory.
 
+[Desktop imports](../../tests/desktop_dependencies.rs) point toward the top of
+this table. Peers have separate jobs. Supply data or a callback when a lower
+layer needs a decision from its caller.
+
+| Desktop modules | Ownership |
+| --- | --- |
+| [commands](../../src/commands/mod.rs), [platform](../../src/platform/mod.rs), [bench](../../src/bench.rs) | Command contracts, OS services and counters |
+| [workspace](../../src/workspace/mod.rs) | Files, programs and [effective settings](../../src/workspace/settings/mod.rs) |
+| [core](../../src/core/mod.rs), [keys](../../src/keys/mod.rs) | Core communication and native keymaps |
+| [terminal](../../src/terminal/mod.rs) | Pane state and rendering |
+| [mods](../../src/mods/mod.rs) | Script bridge and snapshots |
+| [cli](../../src/cli/mod.rs), [window](../../src/window/mod.rs) | CLI and socket adapters, live window and [setup](../../src/window/startup/setup.rs) |
+
 [View dependencies](../../scripts/frontend/dependencies.ts) flow from entry
 points to consumers and shared contracts. PR pages own measurements used
 by both navigation and rendering. Whistle publishes [wire values](../../defaults/types/whistle.ts)
@@ -36,7 +49,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 
 ## Follow an action
 
-- A key, menu, mod or [control request](../../src/commands/control.rs) enters the
+- A key, menu, mod or [control request](../../src/cli/control.rs) enters the
   [command catalog](../../src/commands/catalog.rs). The [window](../../src/window/mod.rs)
   applies it. A [terminal launch](../../src/window/session/launch/mod.rs) captures its Core
   connection and destination before leaving the UI thread. Recheck both before
@@ -59,7 +72,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   inherit their opening copy's generation as nested views. When a generation
   retires, skip its layers in the focus path and preserve other copies' dialogs.
   Exercise both successful and failed [reloads](../../crates/herdr-shell/src/application/mount/tests/lifetime.rs).
-- [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The window
+- [Desktop](../../src/cli/mods.rs) parses `check` and `types`. The window
   and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
   A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
   resolves the entry and reads the optional [manifest](../../crates/herdr-shell/src/application/manifest/mod.rs)
@@ -112,7 +125,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   [Command routes](../../src/mods/host/routes.rs) track visible destinations.
   [Snapshots](../../src/mods/snapshots/mod.rs) track each copy’s reads. A selection
   belongs to a particular pane and terminal view. When focus moves, clear the
-  old selection before the next frame publishes the new one. [Commands](../../src/core/exec.rs) select
+  old selection before the next frame publishes the new one. [Commands](../../src/core/exec/mod.rs) select
   local, WSL or remote execution. [Workspace text](../../src/workspace/text.rs)
   owns file limits and rejects stale writes. [Mod previews](../../src/mods/host/previews.rs)
   coalesce concurrent reads by machine and path.

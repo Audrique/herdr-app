@@ -5,7 +5,6 @@ pub(crate) mod events;
 pub(crate) mod exec;
 pub(crate) mod executable;
 pub(crate) mod remote_shell;
-pub(crate) mod setup;
 pub(crate) mod sync;
 mod transport;
 pub use transport::{Attached, ConnectError, Core, Stream};

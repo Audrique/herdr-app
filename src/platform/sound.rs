@@ -26,60 +26,39 @@ const PLAYERS: &[(&str, &[&str])] = &[
 #[cfg(not(windows))]
 const PLAYER_LIMIT: Duration = Duration::from_secs(15);
 
-/// `done`, `blocked`, or a file (absolute, or relative to ~/.config/herdr-app). Off the UI thread.
-pub fn play(sound: &str) {
-    if std::env::var_os("HERDR_APP_NO_SOUND").is_some() {
-        return;
-    }
-    let sound = sound.to_owned();
-    let attention = matches!(sound.as_str(), "done" | "blocked");
-    // Settings are local to the UI thread; resolve them before handing playback off.
-    let chosen = if attention {
-        custom(&sound)
-    } else {
-        Some(resolve(&sound))
-    };
-    std::thread::spawn(move || {
-        if let Some(path) = chosen {
-            match play_file(&path) {
-                Ok(()) => return,
-                Err(e) => tracing::warn!("sound {}: {e}", path.display()),
+pub(crate) enum Sound {
+    File(PathBuf),
+    Done(Option<PathBuf>),
+    Blocked(Option<PathBuf>),
+}
+
+impl Sound {
+    pub(crate) fn play(self) {
+        if std::env::var_os("HERDR_APP_NO_SOUND").is_some() {
+            return;
+        }
+        let (chosen, fallback) = match self {
+            Self::File(path) => (Some(path), None),
+            Self::Done(path) => (path, Some(("done", DONE))),
+            Self::Blocked(path) => (path, Some(("blocked", BLOCKED))),
+        };
+        std::thread::spawn(move || {
+            if let Some(path) = chosen {
+                match play_file(&path) {
+                    Ok(()) => return,
+                    Err(e) => tracing::warn!("sound {}: {e}", path.display()),
+                }
             }
-        }
-        // A custom attention sound that can't play (moved, other OS) falls back to the bundled one.
-        if attention && let Err(e) = bundled(&sound).and_then(|p| play_file(&p)) {
-            tracing::warn!("sound {sound}: {e}");
-        }
-    });
-}
-
-fn resolve(path: &str) -> PathBuf {
-    let p = PathBuf::from(path);
-    if p.is_absolute() {
-        p
-    } else {
-        crate::workspace::app_dir().join(p)
+            if let Some((name, bytes)) = fallback
+                && let Err(e) = bundled(name, bytes).and_then(|path| play_file(&path))
+            {
+                tracing::warn!("sound {name}: {e}");
+            }
+        });
     }
 }
 
-/// The file settings.json names for `done` / `blocked`, if any.
-fn custom(sound: &str) -> Option<PathBuf> {
-    let s = crate::workspace::settings::get();
-    let path = if sound == "done" {
-        &s.sounds.done
-    } else {
-        &s.sounds.blocked
-    };
-    path.as_deref().filter(|p| !p.is_empty()).map(resolve)
-}
-
-/// The bundled sound, written once to a temp file players can open.
-fn bundled(sound: &str) -> Result<PathBuf, String> {
-    let (name, bytes) = if sound == "done" {
-        ("done", DONE)
-    } else {
-        ("blocked", BLOCKED)
-    };
+fn bundled(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let path = std::env::temp_dir().join(format!("herdr-app-{}-{name}.mp3", std::process::id()));
     if !path.exists() {
         std::fs::write(&path, bytes)

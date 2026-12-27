@@ -82,6 +82,12 @@ investigate a reported import path.
   crates and platform adapters in Desktop. Keep QuickJS in the shell. New
   crates start independent of GPUI and of other workspace members.
 
+The [Desktop dependency test](tests/desktop_dependencies.rs) runs with `just test`.
+Use `cargo test --locked --test desktop_dependencies` to check the
+[Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change) alone.
+It parses imports and qualified paths in Rust sources, including platform
+branches inactive on your machine. It does not expand macros.
+
 ### Writing a view
 
 - Name the view `main.ts` and a link handler `link.ts`. Keep view-specific

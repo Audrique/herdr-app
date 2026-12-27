@@ -1,6 +1,6 @@
 //! Install or select Core and resolve protocol mismatches before opening Desktop.
 
-use super::{Core, Mismatch, executable};
+use crate::core::{self, Core, Mismatch, executable};
 use crate::mods::Request;
 use crate::workspace::settings::{self, color as c};
 use gpui::prelude::FluentBuilder as _;
@@ -8,7 +8,7 @@ use gpui::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const ICON: &[u8] = include_bytes!("../../assets/icons/herdr-ui-icon-clean.png");
+const ICON: &[u8] = include_bytes!("../../../assets/icons/herdr-ui-icon-clean.png");
 const LINUX_CORE_INSTALL: &str = "curl -fsSL https://releases.herdr.dev/core/install.sh | sh";
 #[cfg(not(windows))]
 const CORE_INSTALL: &str = LINUX_CORE_INSTALL;
@@ -43,14 +43,14 @@ enum State {
     Failed(String),
 }
 
-pub struct Setup {
+struct Setup {
     need: Need,
     state: State,
     requests: Option<async_channel::Receiver<Request>>,
     icon: Arc<Image>,
 }
 
-pub fn open(need: Need, requests: async_channel::Receiver<Request>, cx: &mut App) {
+pub(crate) fn open(need: Need, requests: async_channel::Receiver<Request>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -261,7 +261,7 @@ fn connect(bin: Option<PathBuf>) -> Result<Arc<Core>, Need> {
         eprintln!("herdr-app: {error:#}");
         Need::connection(error)
     })?;
-    super::check(&core.hello).map_err(Need::Fix)?;
+    core::check(&core.hello).map_err(Need::Fix)?;
     Ok(core)
 }
 

@@ -192,28 +192,6 @@ fn parse_args(rest: &[String]) -> Result<Value, String> {
     }
 }
 
-/// Encode before opening the destination: GPU errors must not truncate a good shot.
-pub fn save_shot<C: gpui::AppContext>(
-    window: gpui::AnyWindowHandle,
-    cx: &mut C,
-    path: &std::path::Path,
-) -> anyhow::Result<()> {
-    let image = window.render_current_to_image(cx)?;
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        encoder.write_header()?.write_image_data(image.as_raw())?;
-    }
-    herdr_storage::replace_file(path, |file| {
-        file.write_all(&bytes)?;
-        file.sync_all()
-    })?;
-    Ok(())
-}
-
 fn fail(message: &str) -> i32 {
     eprintln!("herdr-app: {message}");
     2

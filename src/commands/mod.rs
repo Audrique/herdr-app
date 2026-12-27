@@ -2,9 +2,6 @@
 //! `herdr-app do` all run these; key checks, `herdr-app commands` and the docs come
 //! from this list. Mods' own commands are `<mod>.<command>`.
 
-pub(crate) mod cli;
-pub(crate) mod control;
-
 use serde_json::{Value, json};
 
 mod catalog;

@@ -1,7 +1,6 @@
 //! Handle terminal requests before Desktop takes ownership of a display.
+pub(crate) mod control;
 mod mods;
-
-use super::control;
 
 const HELP: &str = "\
 herdr-app: the Herdr desktop app. With no arguments it opens the window.
@@ -42,7 +41,7 @@ pub(crate) fn run(args: &[String]) -> Option<i32> {
         None if control::raise_running() => return Some(0),
         None => return None,
         Some("-h" | "--help" | "help") => print!("{HELP}"),
-        Some("--skill") => print!("{}", include_str!("../../SKILL.md")),
+        Some("--skill") => print!("{}", include_str!("../SKILL.md")),
         Some("-V" | "--version" | "version") => {
             version();
         }

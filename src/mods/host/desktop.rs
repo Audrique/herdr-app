@@ -84,11 +84,11 @@ pub(super) fn bind(module: HostModule) -> HostModule {
         })
         .function("themes", |_| {
             Ok(to_host(&json!([{
-                "name": crate::workspace::settings::THEME, "light": false, "colors": &*crate::workspace::settings::theme()
+                "name": crate::workspace::settings::THEME, "light": false, "colors": crate::workspace::settings::theme()
             }])))
         })
         .function("playSound", |a| {
-            crate::platform::sound::play(a.string(0)?);
+            crate::workspace::settings::get().sounds.play(a.string(0)?);
             Ok(HostValue::Null)
         })
         .function("setAgentOrder", |a| {
@@ -109,7 +109,7 @@ pub(super) fn bind(module: HostModule) -> HostModule {
         .function("commands", |_| Ok(to_host(&crate::commands::listing())))
         .function("theme", |_| {
             Ok(to_host(
-                &serde_json::to_value(&*crate::workspace::settings::theme()).unwrap_or(Value::Null),
+                &serde_json::to_value(crate::workspace::settings::theme()).unwrap_or(Value::Null),
             ))
         })
         .function("settings", |_| {

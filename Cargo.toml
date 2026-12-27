@@ -57,6 +57,7 @@ path = "tests/shot_pixels.rs"
 harness = false
 
 [dev-dependencies]
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
 sha2 = "0.10"
 tempfile = "3"
 url = "2"

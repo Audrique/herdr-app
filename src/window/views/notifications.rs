@@ -43,8 +43,9 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if settings::get().sounds.enabled {
-            crate::platform::sound::play(if alert == model::Alert::Blocked {
+        let sounds = &settings::get().sounds;
+        if sounds.enabled {
+            sounds.play(if alert == model::Alert::Blocked {
                 "blocked"
             } else {
                 "done"

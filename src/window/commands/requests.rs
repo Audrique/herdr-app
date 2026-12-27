@@ -4,6 +4,7 @@ use crate::window::{AppWindow, home, workspace_file};
 use crate::workspace::settings;
 use gpui::*;
 use serde_json::{Value, json};
+use std::io::Write as _;
 
 impl AppWindow {
     pub(in crate::window) fn receive_requests(
@@ -21,7 +22,7 @@ impl AppWindow {
                                 break;
                             }
                             (**cx).update(crate::terminal::flush_output_clock);
-                            let body = match crate::commands::control::save_shot(
+                            let body = match save_shot(
                                 cx.window_handle(),
                                 cx,
                                 std::path::Path::new(path),
@@ -187,4 +188,26 @@ impl AppWindow {
         .collect();
         json!({ "spaces": spaces, "recent": m.recent })
     }
+}
+
+/// Encode in memory so GPU errors leave an existing image untouched.
+fn save_shot<C: gpui::AppContext>(
+    window: gpui::AnyWindowHandle,
+    cx: &mut C,
+    path: &std::path::Path,
+) -> anyhow::Result<()> {
+    let image = window.render_current_to_image(cx)?;
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        encoder.write_header()?.write_image_data(image.as_raw())?;
+    }
+    herdr_storage::replace_file(path, |file| {
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })?;
+    Ok(())
 }

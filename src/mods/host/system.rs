@@ -37,7 +37,7 @@ fn known_agents(on: Option<String>, list: Vec<Value>) -> Result<Value, String> {
     let have = if let Some(cached) = cached {
         cached
     } else {
-        let found = crate::workspace::programs::installed(&commands, on.as_deref())?;
+        let found = crate::core::exec::installed(&commands, on.as_deref())?;
         if let Ok(mut s) = SEEN.lock() {
             s.get_or_insert_with(std::collections::HashMap::new).insert(
                 on.clone(),
