@@ -16,7 +16,7 @@ test("every bundled module compiles and views install only their transitive help
   expect(installed.get("addons/nix-whistle-ui/shared/whistle/protocol.js")).toBe("shared/whistle/protocol.js");
   expect(installed.has("mods/automation-runner/github/client.js")).toBe(false);
   expect(installed.get("addons/nix-browser/panel.js")).toBe("addons/nix-browser/panel.js");
-  expect(installed.get("mods/tasks/shared/automations/panel.js")).toBe("shared/automations/panel.js");
+  expect(installed.get("mods/tasks/shared/automations/panel/view.js")).toBe("shared/automations/panel/view.js");
   modules.set("mods/prs/unreachable.js", "");
   expect(() => installedModules(modules)).toThrow("Unused bundled module mods/prs/unreachable.js");
   modules.delete("mods/prs/unreachable.js");

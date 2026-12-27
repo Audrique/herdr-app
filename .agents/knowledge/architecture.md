@@ -104,7 +104,10 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
   [calendar calculations](../../defaults/shared/automations/calendar.ts)
   feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve
-  the run identity when an edit races completion. Test scheduling with
+  the run identity when an edit races completion. In the [panel](../../defaults/shared/automations/panel/view.ts),
+  pass actions into forms and details. Use [readPage](../../defaults/shared/automations/panel/pages.ts)
+  for background reads so returning to a page cannot revive an earlier response.
+  Test scheduling with
   [fixtures](../../tests/frontend/utilities/automations.test.ts) and `just test-ui --automations --artifacts`.
 
 ## Where state survives

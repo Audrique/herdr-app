@@ -1,10 +1,11 @@
+import { RuleList } from "../../../defaults/shared/automations/panel/rule-list.ts";
 import { fields as formFields, draft, readForm } from "../../../defaults/shared/automations/rule-form.ts";
 import { amount, difference } from "../../../defaults/shared/automations/metrics.ts";
 import { ok, rejects } from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type AutomationRunner from "../../../defaults/mods/automation-runner/main.ts";
-import type { Panel } from "../../../defaults/shared/automations/panel.ts";
+import type { Panel } from "../../../defaults/shared/automations/panel/view.ts";
 import { mountInstalled } from "../fixtures/mount";
 import { urlFor } from "../../../defaults/shared/projects/checkout.ts";
 import { listBriefs, readBrief } from "../../../defaults/shared/automations/archive.ts";
@@ -774,11 +775,12 @@ test("a signalled Core helper leaves an uncertain launch claimed across restart"
 
 function panel(host: object) {
   const view = mountInstalled<Panel, { notify(): void; spawn?(fn: (cx: object) => Promise<void>): void }>(
-    "mods/automations/shared/automations/panel.js",
+    "mods/automations/shared/automations/panel/view.js",
     { View: class {}, ...host },
     { name: "Panel", methods: ["home", "rows", "pick"] },
   );
   view.page = view.home();
+  view.list = new RuleList();
   const inputs = Object.fromEntries(
     Object.keys(formFields).map((key) => {
       let text = "";
@@ -799,6 +801,67 @@ function panel(host: object) {
   view.shown = () => true;
   return view;
 }
+
+function panelTasks() {
+  const work: Array<Promise<void>> = [];
+  return {
+    notify() {},
+    spawn(fn: (cx: object) => Promise<void>) {
+      work.push(fn(this));
+    },
+    next() {
+      const job = work.shift();
+      ok(job, "Expected a queued panel task");
+      return job;
+    },
+  };
+}
+
+test("a poll from a previous visit cannot delay a new read or publish an error over it", async () => {
+  const { host, store } = fixture();
+  const task = await store.save(undefined, fields, before);
+  const view = panel({ spaces: () => [], home: () => fields.cwd });
+  view.store = store;
+  const cx = panelTasks();
+  const read = host.readTextFile;
+  const stale = Promise.withResolvers<string | null>();
+  host.readTextFile = () => stale.promise;
+  view.refresh(cx);
+  const old = cx.next();
+  view.edit(cx);
+  view.back(cx);
+  host.readTextFile = read;
+  view.refresh(cx);
+  stale.reject(new Error("old rules file"));
+  await old;
+  expect(view.page.readError).toBeFalsy();
+  await cx.next();
+  expect(view.list.items).toEqual([task]);
+});
+
+test("restoring the previous file after a toggle restores the original rule", async () => {
+  const { data, store } = fixture();
+  const task = await store.save(undefined, fields, before);
+  const original = data.raw;
+  const view = panel({ terminals: () => [] });
+  view.store = store;
+  const cx = panelTasks();
+  view.refresh(cx);
+  await cx.next();
+  const pick = (id: string) => {
+    const p = view.page;
+    p.selection.reconcile(view.rows(p), p.at);
+    view.pick(p, cx, id);
+  };
+  pick(task.id);
+  pick("pause");
+  await cx.next();
+  expect(view.list.items[0].enabled).toBe(false);
+  data.raw = original;
+  view.refresh(cx);
+  await cx.next();
+  expect(view.list.items).toEqual([task]);
+});
 
 test("Brief comparisons show absolute differences, including percentage points for rates", () => {
   const rate = { label: "Coverage", unit: "%", value: 72 };
@@ -852,13 +915,7 @@ test("the archive is idle on selection, watches only while shown and follows the
       return watch;
     },
   });
-  let work: Promise<void> | undefined;
-  const cx = {
-    notify() {},
-    spawn(fn: (cx: object) => Promise<void>) {
-      work = fn(this);
-    },
-  };
+  const cx = panelTasks();
   view.id = "artifacts";
   const p = view.home();
   view.page = p;
@@ -871,28 +928,51 @@ test("the archive is idle on selection, watches only while shown and follows the
   expect(calls).toEqual([]);
   expect(paint()[0].id).toBe("load");
   view.pick(p, cx, "load");
-  await work;
+  await cx.next();
   expect(calls).toEqual([{ action: "list", offset: 0 }]);
   expect(paint()[p.at].id).toBe("old.md");
   items = [{ ...item, id: "next", path: "new.md" }, ...items];
   watches[0].change();
-  await work;
+  await cx.next();
   view.refresh(cx);
-  await work;
+  await cx.next();
   expect(paint()[p.at].id).toBe("old.md");
   expect(p.at).toBe(1);
   expect(watches).toHaveLength(2);
   const previous = cancelled;
   view.shown = () => false;
   view.refresh(cx);
-  await work;
+  await cx.next();
   expect(cancelled).toBe(previous + 1);
-  expect(view.watch).toBeUndefined();
+  expect(p).toMatchObject({ watch: undefined });
   ok(view.page.kind === "archive");
   expect(view.page.data).toBeUndefined();
   view.shown = () => true;
   view.refresh(cx);
   expect(calls).toHaveLength(2);
+});
+
+test("returning to the same archive starts a fresh read and ignores the earlier result", async () => {
+  const first = Promise.withResolvers<ReturnType<typeof result>>();
+  const page = { root: "/fixture/agent-artifacts", items: [], offset: 0, total: 0, skipped: 0, pageSize: 30 };
+  let reads = 0;
+  const view = panel({
+    appHome: () => "/fixture/app",
+    exec: async () => (++reads === 1 ? first.promise : result(page)),
+  });
+  const cx = panelTasks();
+  const home = view.page;
+  view.id = "artifacts";
+  const archive = view.home();
+  view.show(archive, cx);
+  const old = cx.next();
+  view.show(home, cx);
+  view.show(archive, cx);
+  first.resolve({ code: 1, stderr: "abandoned read", stdout: "" });
+  await old;
+  expect(archive.readError).toBeFalsy();
+  await cx.next();
+  expect(archive).toMatchObject({ data: page });
 });
 
 test("PR rules have no archive and scheduled history opens by immutable task ID even after a rename", async () => {
@@ -906,7 +986,7 @@ test("PR rules have no archive and scheduled history opens by immutable task ID 
     enabled: false,
     history: [],
   };
-  view.rules = [task];
+  view.list = new RuleList([task]);
   const detail: Panel["page"] = { ...view.home(), kind: "detail", id: "one" };
   view.page = detail;
   detail.selection.reconcile(view.rows(detail), 0);
@@ -915,7 +995,7 @@ test("PR rules have no archive and scheduled history opens by immutable task ID 
   };
   view.pick(detail, { notify() {} }, "artifacts");
   expect(view.page).toMatchObject({ kind: "archive", taskId: "one", parent: { kind: "detail", id: "one" } });
-  view.rules = [{ ...task, trigger: pr }];
+  view.list = new RuleList([{ ...task, trigger: pr }]);
   expect(view.rows(detail).some((row) => row.id === "artifacts")).toBeFalse();
 });
 
@@ -927,17 +1007,9 @@ test("output reads the verified Core address even if the terminal name changed",
       return result({ name: "renamed", labels: { "herdr.automation": "run" }, text: "fixture" });
     },
   });
-  let work: Promise<void> | undefined;
-  view.output(
-    {
-      notify() {},
-      spawn(fn: (cx: object) => Promise<void>) {
-        work = fn(this);
-      },
-    },
-    { address: "t7", id: "run" },
-  );
-  await work;
+  const cx = panelTasks();
+  view.output(cx, { address: "t7", id: "run" });
+  await cx.next();
   expect(calls).toEqual([
     ["get", "--json", "t7"],
     ["read", "--json", "--lines", "320", "t7"],
@@ -996,14 +1068,9 @@ test("discovery stops if the session's fallback folder changes between Git calls
       return host.exec(...args);
     },
   });
-  let work: Promise<void> | undefined;
-  view.newPR({
-    notify() {},
-    spawn(fn: (cx: object) => Promise<void>) {
-      work = fn(this);
-    },
-  });
-  await work;
+  const cx = panelTasks();
+  view.newPR(cx);
+  await cx.next();
   expect(data.helpers).toHaveLength(1);
   expect(view.page.error).toContain("Session changed");
 });
@@ -1041,22 +1108,15 @@ test("PR discovery and save use the pane's exact folder even when another agent 
     },
   });
   view.store = store;
-  view.rules = [];
-  let work: Promise<void> | undefined;
-  const cx = {
-    notify() {},
-    spawn(fn: (cx: object) => Promise<void>) {
-      work = fn(this);
-    },
-  };
+  const cx = panelTasks();
   view.newPR(cx);
-  await work;
+  await cx.next();
   ok(view.page.kind === "form");
   expect(view.page.branch).toEqual(pr);
   view.inputs.name.state.set_value("Review");
   view.inputs.prompt.state.set_value("Review changes");
   view.save(cx, view.page);
-  await work;
+  await cx.next();
   expect(await read()).toMatchObject({ cwd, trigger: pr });
 });
 
@@ -1084,7 +1144,7 @@ test("a renamed local run still blocks overlap and exposes output after restart"
   await rejects(runner.launch(await read(), null, later), /Already running/);
   data.live = [local];
   const view = panel(host);
-  view.rules = [rule];
+  view.list = new RuleList([rule]);
   const live = view.rows({ ...view.home(), kind: "detail", id: rule.id }).find((row) => row.tag === "Output ›");
   expect(live?.action).toBeFunction();
   data.live = [];
@@ -1141,17 +1201,9 @@ test("a reused local address with another run label never supplies output", asyn
       return result({ name: "auto-run", labels: { "herdr.automation": "different" } });
     },
   });
-  let work: Promise<void> | undefined;
-  view.output(
-    {
-      notify() {},
-      spawn(fn: (cx: object) => Promise<void>) {
-        work = fn(this);
-      },
-    },
-    { address: "t7", id: "run" },
-  );
-  await work;
+  const cx = panelTasks();
+  view.output(cx, { address: "t7", id: "run" });
+  await cx.next();
   expect(view.page.error).toContain("no longer available");
 });
 

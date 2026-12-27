@@ -33,6 +33,9 @@ function boundary(from: string, to: string) {
   if (owner(to) && owner(from) !== owner(to)) {
     return "Move the shared contract to defaults/types or the helper to defaults/shared.";
   }
+  if (from.startsWith("shared/automations/") && to === "shared/automations/panel/view.ts") {
+    return "Pass actions from the panel to the page that needs them.";
+  }
   if (to.endsWith("/main.ts")) {
     return "Pass the fields or callbacks needed by the consumer from main.ts.";
   }
@@ -58,7 +61,8 @@ function isolated(path: string) {
     /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
     pullData.test(path) ||
     path.startsWith(pullPages) ||
-    /^shared\/automations\/(rules|calendar)\.ts$/.test(path)
+    /^shared\/automations\/(rules|calendar|rule-form|archive|metrics|run-info)\.ts$/.test(path) ||
+    /^shared\/automations\/panel\/(pages|rule-list|form|details)\.ts$/.test(path)
   );
 }
 
