@@ -5,7 +5,7 @@ use super::{Children, SlotSpecs};
 use crate::materialize::motion::timeline::Loop;
 use crate::materialize::motion::{Motion, MotionPolicy, MotionProperty, set_motion};
 use crate::materialize::{Behavior, StateStyles, style};
-use crate::runtime::value::Bridged;
+use crate::runtime::value::{Bridged, checked_milliseconds};
 use crate::view::spec::{SpecArena, SpecId, SpecNode, SpecOp};
 use gpui::{MouseButton, NavigationDirection, StyleRefinement};
 use smallvec::SmallVec;
@@ -266,12 +266,6 @@ fn resolve_state(arena: &SpecArena, node: SpecId) -> StyleRefinement {
         }
     }
     refinement
-}
-
-pub(super) fn checked_milliseconds(ms: f64) -> Option<Duration> {
-    ms.is_finite()
-        .then(|| Duration::try_from_secs_f64(ms.max(0.0) / 1000.0).ok())
-        .flatten()
 }
 
 /// Trigger and content slots own the visible surfaces of an anchored popup.

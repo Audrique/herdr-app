@@ -763,3 +763,20 @@ fn script_view(
 
     (runtime, context, view)
 }
+
+#[gpui::test]
+fn an_unrepresentable_frame_interval_cannot_panic_native_layout(cx: &mut TestAppContext) {
+    let source = r#"
+        import { View, div } from "gpui-kit";
+        export default class extends View {
+            render() {
+                const label = div().child("still visible");
+                __apply(label.__id, "frames", [1e100, "a", "b"]);
+                return label;
+            }
+        }
+    "#;
+    let (_, mut context, view) = script_view(cx, source);
+    draw_view(&mut context, &view);
+    assert!(snapshot_text(&mut context, &view).contains("still visible"));
+}

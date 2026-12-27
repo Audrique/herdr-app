@@ -1,6 +1,6 @@
-use super::checked_milliseconds;
 use crate::materialize::Behavior;
 use crate::runtime::value::Bridged;
+use crate::runtime::value::checked_milliseconds;
 use crate::{runtime::placement::anchor_from_name, view::dock::DockAction};
 use gpui::{MouseButton, NavigationDirection, Pixels, SharedString};
 use std::time::Duration;

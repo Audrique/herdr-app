@@ -77,7 +77,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   [checked conversions](../../crates/herdr-shell/src/quickjs/execution/values.rs)
   for script arguments. Even a sparse JS array can exceed a signed 32-bit length.
   [Clippy](../../crates/herdr-shell/clippy.toml) rejects the unchecked QuickJS
-  methods. Bind JS arrays with `ArrayArg` instead of `Vec`.
+  methods and panicking floating-point duration constructors. Bind JS arrays
+  with `ArrayArg`. [Convert milliseconds](../../crates/herdr-shell/src/runtime/value.rs)
+  before scheduling a frame, even when the JS helper already checks the range.
 - The [scheduler](../../crates/herdr-shell/src/quickjs/execution/tasks/mod.rs)
   belongs to one runtime. A task keeps its mount policy and application
   generation across awaits. Cancel by generation on reload. Use a task

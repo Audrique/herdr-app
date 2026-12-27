@@ -3,4 +3,6 @@ disallowed-methods = [
     { path = "rquickjs::Array::len", reason = "use execution::values::array_len to check the script-supplied length" },
     { path = "rquickjs::Array::is_empty", reason = "check execution::values::array_len instead" },
     { path = "rquickjs::Array::iter", reason = "use execution::values::read_array or ArrayArg for script data" },
+    { path = "std::time::Duration::from_secs_f64", reason = "use runtime::value::checked_milliseconds for script-controlled timing" },
+    { path = "std::time::Duration::from_secs_f32", reason = "use runtime::value::checked_milliseconds for script-controlled timing" },
 ]

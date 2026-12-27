@@ -1,6 +1,6 @@
 use crate::materialize::motion::MotionProperty;
-use crate::materialize::operations::checked_milliseconds;
 use crate::materialize::{Behavior, checking};
+use crate::runtime::value::checked_milliseconds;
 use gpui::{App, StyleRefinement, Window};
 use gpui_base::animation::{ease_in_cubic, ease_in_out_cubic, ease_out_cubic};
 use std::cell::RefCell;
@@ -87,7 +87,9 @@ fn wake_view_after(delay: Duration, window: &Window, cx: &mut App) {
     }
     let view = window.current_view();
     let now = std::time::Instant::now();
-    let at = now + delay;
+    let Some(at) = now.checked_add(delay) else {
+        return;
+    };
     let schedule = LOOP_WAKES.with(|wakes| {
         let mut wakes = wakes.borrow_mut();
         match wakes.get(&view) {
@@ -155,6 +157,8 @@ pub(in crate::materialize) fn apply_loops<'a>(
         }
         next = next.min(1000.0 / 30.0);
     }
-    wake_view_after(Duration::from_secs_f64(next.max(1.0) / 1000.0), window, cx);
+    if let Some(delay) = checked_milliseconds(next.max(1.0)) {
+        wake_view_after(delay, window, cx);
+    }
     text
 }

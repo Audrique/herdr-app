@@ -1,6 +1,6 @@
 //! Conversions at the JS boundary. Host calls accept only data. Dock
 //! snapshots and console output follow JSON property omission rules.
-use crate::HostValue;
+use crate::{HostValue, runtime::value::checked_milliseconds};
 use rquickjs::{Array, Ctx, Exception, FromJs, IntoJs, Object, Result as JsResult, Value};
 use serde_json::Value as Json;
 use std::time::{Duration, Instant};
@@ -17,8 +17,7 @@ pub(in crate::quickjs) fn duration(ctx: &Ctx<'_>, api: &str, ms: f64) -> JsResul
             &format!("{api} expects a non-negative number of milliseconds, got {ms}"),
         ));
     }
-    Duration::try_from_secs_f64(ms / 1000.0)
-        .ok()
+    checked_milliseconds(ms)
         .filter(|delay| Instant::now().checked_add(*delay).is_some())
         .ok_or_else(|| {
             Exception::throw_range(
