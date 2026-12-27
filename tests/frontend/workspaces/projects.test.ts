@@ -2,7 +2,7 @@ import { listIndex, neighbor } from "../../../defaults/shared/input/selection.ts
 import { installedFunctions, mountInstalled } from "../fixtures/mount";
 import { element } from "../fixtures/elements";
 import type { Element } from "../fixtures/elements";
-import type { World } from "../../../defaults/types/whistle.ts";
+import type { World } from "../../../defaults/addons/nix-whistle/model.ts";
 import { baseWorld } from "../fixtures/whistle";
 import type { groupSessions as groupLocations } from "../../../defaults/mods/sheet-side/spaces/groups.ts";
 import { rejects } from "node:assert/strict";
@@ -15,7 +15,8 @@ import type {
 import type { createWorktree as create } from "../../../defaults/shared/projects/worktree.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import { expect, test } from "bun:test";
-import { start, step } from "../../../defaults/addons/nix-whistle/router.ts";
+import { start } from "../../../defaults/addons/nix-whistle/model";
+import { step } from "../../../defaults/addons/nix-whistle/router.ts";
 
 interface Projects {
   validate: typeof validate;

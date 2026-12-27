@@ -2,7 +2,7 @@
 // focus. Other layouts keep their focus behavior. All decisions live in step.
 import type { Context, AsyncContext, KeyEvent, FocusHandle } from "gpui-kit";
 import type { LayoutNode } from "../../frontend.js";
-import type { Effect, Input, Model, Commands, World, Keynav } from "../../types/whistle.js";
+import type { Effect, Input, Model, Commands, World, Keynav } from "./model.js";
 import { View } from "gpui-kit";
 import {
   commands,
@@ -28,7 +28,9 @@ import {
   exec,
 } from "herdr";
 import { blockOptions } from "./shared/desktop/host-options.js";
-import { start, step, STATE, SUBSCRIBERS } from "./router.js";
+import { step } from "./router.js";
+import { start } from "./model.js";
+import { STATE, SUBSCRIBERS } from "./publication/state.js";
 import { DEFAULTS, KEYS, USER } from "./bindings/composition.js";
 import { nativeStrokes } from "./bindings/preferences.js";
 import { desktopKeys } from "./publication/guide.js";

@@ -1,4 +1,5 @@
 // One input produces the next model and ordered effects. Only main.ts may run them.
+import type { Notice, Filter, Subscriptions } from "../../types/whistle.js";
 import type {
   Config,
   Run,
@@ -7,15 +8,12 @@ import type {
   Input,
   Mapping,
   UserConfig,
-  Notice,
-  Filter,
-  Subscriptions,
   Field,
   Target,
   Model,
   World,
   RouterOverlay,
-} from "../../types/whistle.js";
+} from "./model.js";
 
 import {
   fieldAt,
@@ -59,17 +57,17 @@ import {
 import { parseCommand, KEPT_INERT } from "./bindings/commands.js";
 import { resolve } from "./bindings/sequences.js";
 import { actionFor } from "./bindings/preferences.js";
-import { guide, guideKeys } from "./publication/guide.js";
+import { guide, guideKeys, headerFor } from "./publication/guide.js";
 import { anchor, WHISTLE } from "./focus/anchors.js";
 import { offered } from "./publication/hints.js";
-import { raised, filterOf, sequenceStarted, sequenceEnded, ENDED_BY } from "./publication/events.js";
+import { raised } from "./model.js";
+import { filterOf, sequenceStarted, sequenceEnded, ENDED_BY } from "./publication/events.js";
 import {
   selectedPane,
   entryPane,
   headerKey,
   visibleSpaces,
   rangeRows,
-  headerFor,
   openTabs,
   listTarget,
   managedTarget,
@@ -89,8 +87,6 @@ import {
   state,
 } from "./publication/state.js";
 
-export { STATE, state, SUBSCRIBERS } from "./publication/state.js";
-
 type Recipe =
   | Run
   | { keynav: string }
@@ -99,28 +95,6 @@ type Recipe =
   | { focus: string | null | undefined }
   | { session: string }
   | { overlay: RouterOverlay };
-
-export const start = (): Model => ({
-  mode: "type",
-  resize: null,
-  field: null,
-  recent: [],
-  pane: null,
-  holdUntil: 0,
-  told: null,
-  files: { defaults: null, user: null, bindings: null },
-  config: null,
-  problems: [],
-  conflicts: [],
-  overrides: [],
-  mods: [],
-  sequence: null,
-  waitFor: null,
-  published: null,
-  publicSent: {},
-  events: [],
-  eventSeq: 0,
-});
 
 // The model with block selected as the field (or the field inside it), if one shows.
 function select(model: Model, world: World, block: string) {

@@ -71,6 +71,13 @@ both valid code and mistakes such as unsafe assertions and floating promises.
 `just test` builds the shipped frontend through Cargo. Use `just check` for
 the repository-wide lint and tests. Generated JavaScript belongs in build output.
 
+[The dependency check](scripts/frontend/dependencies.ts) runs in `just lint`.
+It resolves imports through the TypeScript project, including type-only imports.
+Keep shared contracts independent of the views that implement them. Pass
+operations from `main.ts` into a consumer through the smallest interface it uses.
+A cycle in the reported path often points to a decision both ends want to own.
+Run `bun scripts/frontend/dependencies.ts` for just this check.
+
 ### Writing a view
 
 - Name the view `main.ts` and a link handler `link.ts`. Keep view-specific
@@ -252,7 +259,7 @@ failed command there.
 | Linux recipe | Scope |
 | --- | --- |
 | `just format` | Write Rustfmt and Biome formatting across owned sources. |
-| `just lint` | Read-only formatting, Cloudflare Oxlint, Biome for the JS fixture, cargo-machete and workspace Clippy. |
+| `just lint` | Read-only formatting, Cloudflare Oxlint, frontend dependencies, Biome for the JS fixture, cargo-machete and workspace Clippy. |
 | `just test` | Bun including API and bundle checks, Rust workspace, GPUI base and Python distribution tests. |
 | `just check` | The [Linux CI](.github/workflows/ci.yml) recipe. Runs lint, hook fixtures, tests and the CLI documentation check. |
 | `just smoke` and `just test-ui` | Separate checks with a real, isolated Core. CI also runs smoke on the already-built Linux test binary. |

@@ -23,7 +23,7 @@ function project(configPath: string) {
 
 export const frontendProjects = ["tsconfig.views.json", "tsconfig.browser.json"];
 const [viewProject, helpers] = frontendProjects.map(project);
-export { viewProject };
+export { viewProject, helpers };
 // Many fixtures mount the same view with different hosts. Reuse emitted
 // source, never the evaluated module or a host's mutable state.
 const compiled = new Map<string, { source: string; code: string }>();

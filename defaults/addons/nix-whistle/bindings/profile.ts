@@ -1,5 +1,6 @@
 // Compose an input profile from layout, client bindings and the last usable files.
-import type { Config, UserConfig, Problem, Conflict, Model, World } from "../../../types/whistle.js";
+import type { Problem } from "../../../types/whistle.js";
+import type { Config, UserConfig, Conflict, Model, World } from "../model.js";
 import type { Json, JsonObject } from "../shared/json.js";
 import { isObject } from "../shared/json.js";
 import type { LayoutNode } from "../../../frontend.js";
@@ -7,13 +8,38 @@ import { fieldAt, eachNode } from "../focus/fields.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 import { availableUtilities } from "../shared/whistle/utilities.js";
 import { capabilities } from "../focus/capabilities.js";
-import { compose, keysProblems, readFile, isGroup, SAFETY, DEFAULTS, USER, LAYOUT, MODS } from "./composition.js";
-import { defaults as defaultKeys, KEYBINDINGS, readBindings } from "./preferences.js";
+import { compose, keysProblems, readFile, isGroup, DEFAULTS, USER, LAYOUT, MODS } from "./composition.js";
+import { defaults as defaultKeys, SAFETY, KEYBINDINGS, readBindings } from "./preferences.js";
 import type { ClientKeys } from "./preferences.js";
-import { utilityShortcuts } from "../publication/guide.js";
 import { WHISTLE, blockProps, settings as blockSettings } from "../focus/anchors.js";
-import { raised } from "../publication/events.js";
+import { raised } from "../model.js";
 import { targetKind } from "../focus/targets.js";
+
+// Only label menu entries which still point at that utility after
+// layering personal mappings. Hidden or disabled tools have no entry.
+function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own">) {
+  const hints: Record<string, string> = {};
+  for (const prefix of config.bindings.normal["menu-utilities"]) {
+    const group = config.map[prefix];
+    if (!isGroup(group)) {
+      continue;
+    }
+    for (const [id, keys] of Object.entries(config.bindings.utilities)) {
+      for (const key of keys) {
+        const binding = group.map[key];
+        if (
+          binding &&
+          !isGroup(binding) &&
+          binding.run === `sheet-tabs.utility-${id}` &&
+          config.own[key] !== "cancel"
+        ) {
+          hints[id] ??= `${keyLabel(prefix)} ${keyLabel(key)}`;
+        }
+      }
+    }
+  }
+  return hints;
+}
 
 // The mods with a block in the shown layout, in layout order (hidden blocks count).
 function modsShown(world: World) {

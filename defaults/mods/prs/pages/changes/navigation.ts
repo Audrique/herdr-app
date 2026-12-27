@@ -1,11 +1,10 @@
 import type { Anchor, Detail, FileChange, PullRow } from "../../../../types/pulls.js";
 import type { PageReads } from "../../cache.js";
 import { availableFiles, FILES_PER_BATCH, fileBatches, fileOffset } from "../../github/files.js";
-import { FILE_HEIGHT } from "../../render/diff/geometry.js";
+import { FILE_HEIGHT } from "../measurements.js";
 import { patchView } from "../../review/patch.js";
 import { ListSelection, listIndex } from "../../shared/input/selection.js";
-import type { PageUpdate } from "../controls.js";
-import type { NewPage, Page, PageOf } from "../navigation.js";
+import type { NewPage, Page, PageOf, PageUpdate } from "../navigation.js";
 import { preparePage } from "../navigation.js";
 import { FileBrowser } from "./browser.js";
 import type { InputState, VirtualListScrollHandle } from "gpui-base";

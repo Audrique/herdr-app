@@ -1,0 +1,36 @@
+import { expect, test } from "bun:test";
+import { dependencies, violations } from "./dependencies";
+
+function inspect(sources: Record<string, string>) {
+  return violations(new Map(Object.entries(sources).map(([path, text]) => [path, dependencies(path, text)])));
+}
+
+test("contracts cannot point back to a view, even through erased imports or re-exports", () => {
+  const issues = inspect({
+    "types/whistle.ts": 'export type { Model } from "../addons/nix-whistle/model.js";',
+    "addons/nix-whistle/model.ts": 'type K = import("../../types/whistle.js").KeynavEntry;',
+    "mods/machine-add/herd.ts": 'import type Owner from "./main.js";',
+  });
+  expect(issues).toContainEqual(expect.stringContaining("types/whistle.ts -> addons/nix-whistle/model.ts."));
+  expect(issues).toContainEqual(expect.stringContaining("Dependency cycle:"));
+  expect(issues).toContainEqual(expect.stringContaining("herd.ts -> mods/machine-add/main.ts."));
+});
+
+test("routing may depend on host types but cannot load the host through a shared helper", () => {
+  const sources = {
+    "addons/nix-whistle/router.ts": 'import { run } from "./shared/json.js";',
+    "shared/json.ts": 'import type { exec } from "herdr";',
+  };
+  expect(inspect(sources)).toEqual([]);
+  sources["shared/json.ts"] = 'export { exec as run } from "herdr";';
+  expect(inspect(sources)).toContainEqual(expect.stringContaining("router.ts -> shared/json.ts -> herdr."));
+});
+
+test("presentation consumes decisions from navigation, focus and bindings", () => {
+  const issues = inspect({
+    "mods/prs/pages/controls.ts": 'import { patchHeight } from "../render/diff/geometry.js";',
+    "addons/nix-whistle/focus/targets.ts": 'import { guide } from "../publication/guide.js";',
+  });
+  expect(issues).toContainEqual(expect.stringContaining("Keep page state"));
+  expect(issues).toContainEqual(expect.stringContaining("Derive published labels"));
+});

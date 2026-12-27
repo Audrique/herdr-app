@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import ts from "typescript";
+import { helpers, viewProject } from "./compiler";
+
+const root = resolve(import.meta.dir, "../../defaults");
+const local = (file: string) => relative(root, file).replaceAll("\\", "/");
+const parser = new Bun.Transpiler({ loader: "ts" });
+
+interface Edge {
+  to: string;
+  runtime: boolean;
+}
+
+// TypeScript resolves the virtual shared/ paths and sees type imports that
+// disappear before the bundle is checked. Only value imports load the host.
+export function dependencies(path: string, source: string): Array<Edge> {
+  const { options } = path.endsWith(".mts") ? helpers : viewProject;
+  const runtime = new Set(parser.scanImports(source).map(({ path }) => path));
+  const names = new Set(ts.preProcessFile(source, true, true).importedFiles.map(({ fileName }) => fileName));
+  return [...names].map((name) => {
+    const file = ts.resolveModuleName(name, resolve(root, path), options, ts.sys).resolvedModule?.resolvedFileName;
+    return { to: file && name.startsWith(".") ? local(file) : name, runtime: runtime.has(name) };
+  });
+}
+
+const owner = (path: string) => /^(?:addons|mods|frame)\/[^/]+/.exec(path)?.[0];
+
+function boundary(from: string, to: string) {
+  if (owner(to) && owner(from) !== owner(to)) {
+    return "Move the shared contract to defaults/types or the helper to defaults/shared.";
+  }
+  if (to.endsWith("/main.ts")) {
+    return "Pass the fields or callbacks needed by the consumer from main.ts.";
+  }
+  if (from.startsWith("mods/prs/pages/") && to.startsWith("mods/prs/render/")) {
+    return "Keep page state and measurements independent of rendering.";
+  }
+  if (/^addons\/nix-whistle\/(focus|bindings)\//.test(from) && to.startsWith("addons/nix-whistle/publication/")) {
+    return "Derive published labels from focus and bindings.";
+  }
+}
+
+function isolated(path: string) {
+  return (
+    path === "addons/nix-whistle/router.ts" ||
+    /^mods\/prs\/(session\.ts|cache\.ts|github\/|review\/)/.test(path) ||
+    /^shared\/automations\/(rules|calendar)\.ts$/.test(path)
+  );
+}
+
+export function violations(graph: ReadonlyMap<string, Array<Edge>>) {
+  const issues: Array<string> = [];
+  const checked = new Set<string>();
+  const chain: Array<string> = [];
+  function visit(path: string, pure: boolean) {
+    const cycle = chain.indexOf(path);
+    if (cycle !== -1) {
+      issues.push("Dependency cycle: " + [...chain.slice(cycle), path].join(" -> "));
+      return;
+    }
+    const key = (pure ? "runtime:" : "source:") + path;
+    if (checked.has(key)) {
+      return;
+    }
+    checked.add(key);
+    chain.push(path);
+    for (const { to, runtime } of graph.get(path) ?? []) {
+      if (pure && !runtime) {
+        continue;
+      }
+      if (pure && /^(herdr|gpui-)/.test(to)) {
+        issues.push([...chain, to].join(" -> ") + ". Inject host operations at the entry point.");
+      } else if (!pure) {
+        const problem = boundary(path, to);
+        if (problem) {
+          issues.push(path + " -> " + to + ". " + problem);
+        }
+      }
+      visit(to, pure);
+    }
+    chain.pop();
+  }
+  for (const path of graph.keys()) {
+    visit(path, false);
+    if (isolated(path)) {
+      visit(path, true);
+    }
+  }
+  return issues;
+}
+
+if (import.meta.main) {
+  const graph = new Map<string, Array<Edge>>();
+  for (const file of [...viewProject.fileNames, ...helpers.fileNames]) {
+    const path = local(file);
+    if (!path.startsWith("../")) {
+      graph.set(path, dependencies(path, readFileSync(file, "utf8")));
+    }
+  }
+  const issues = violations(graph);
+  if (issues.length) {
+    console.error(issues.join("\n"));
+    process.exitCode = 1;
+  }
+}

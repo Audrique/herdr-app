@@ -14,7 +14,7 @@
 // one, the own key cancel ends it, and any other key is the group's or isn't mapped (there is no
 // step back).
 
-import type { Config } from "../../../types/whistle.js";
+import type { Config } from "../model.js";
 import { isGroup, groupAt } from "./composition.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 

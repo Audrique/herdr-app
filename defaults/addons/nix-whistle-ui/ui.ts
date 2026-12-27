@@ -1,13 +1,46 @@
 // Read shared snapshots only. main.ts owns the live subscriptions and applies effects.
 import type { JsonObject } from "./shared/json.js";
-import type { OverlaySpec } from "herdr";
-import type { LayoutNode } from "../../frontend.js";
-import type { Bar, Flash, Published, UiEffect, UiWorld } from "../../types/whistle.js";
+import type { PaneInfo, OverlaySpec } from "herdr";
+import type { Shared, LayoutNode } from "../../frontend.js";
+import type { Size } from "gpui-kit";
+import type { Bar, Published, KeynavEntry } from "../../types/whistle.js";
 import { isObject } from "./shared/json.js";
 import { hintsBox } from "./box.js";
 import { configOf, eventsSince, hintsOf, readState, stable } from "./shared/whistle/protocol.js";
 import { utilityFor } from "./shared/whistle/utilities.js";
 import { selectedRows, VISUAL_ACCENT } from "./shared/input/visual-lines.js";
+
+interface Flash {
+  text: string;
+  until: number;
+  sequence: string;
+}
+export interface Kept {
+  last: number | null;
+  flash: Flash | null;
+  box?: string | null;
+}
+export interface UiWorld extends Kept {
+  layout: LayoutNode;
+  focused: { pane: string | null } | null;
+  panes: Array<Pick<PaneInfo, "pane"> & Partial<Pick<PaneInfo, "title" | "program">>>;
+  now: number;
+  props?: JsonObject;
+  folder: string;
+  shared: {
+    keynav: KeynavEntry | null;
+    "whistle-ui.seen": number | null;
+    "nix-whistle.pr-view"?: Shared["nix-whistle.pr-view"] | null;
+    [key: `keynav.field:${string}`]: KeynavEntry | null;
+  };
+  size: Size | null;
+  viewport: Size | null;
+}
+export type UiEffect =
+  | { run: string }
+  | { seen: number }
+  | { closeOverlay: string }
+  | { openOverlay: string; spec: OverlaySpec };
 
 type State = NonNullable<ReturnType<typeof readState>> & { utilityInput?: string; entry?: string; cancel?: string };
 interface Block {

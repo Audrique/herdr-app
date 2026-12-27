@@ -1,16 +1,16 @@
 // This is the write side of the shared Whistle protocol. Passive copies never
 // publish over the driver or push its subscribers a second time.
-import type { PublicChange, Step, Inert, Model, World } from "../../../types/whistle.js";
-import type { WhistleState } from "../../../frontend.js";
+import type { PublicChange, Step, Inert, Model, World } from "../model.js";
+import type { WhistleState } from "../../../types/whistle.js";
 import { fieldAt, TERMINAL, KEYNAV, PANEL, KEYNAV_V } from "../focus/fields.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "../shared/input/visual-lines.js";
 import { visualBlocks } from "../focus/capabilities.js";
 import { groupAt } from "../bindings/composition.js";
-import { guideKeys, navigationKeys, welcomeKeys } from "./guide.js";
+import { headerFor, guideKeys, navigationKeys, welcomeKeys } from "./guide.js";
 import { hints, config as configFacts } from "./hints.js";
-import { raised, changes, pushes } from "./events.js";
-import { headerFor } from "../focus/targets.js";
+import { raised } from "../model.js";
+import { changes, pushes } from "./events.js";
 
 export const SUBSCRIBERS = "whistle.subscribers";
 

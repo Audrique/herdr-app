@@ -3,9 +3,7 @@
 import type { JsonObject } from "./shared/json.js";
 import type { TerminalSelectionState, Program, Status, knownAgents } from "herdr";
 import type { Color, Point, ClickEvent, Context } from "gpui-kit";
-import type { desktopKeys, navigationKeys, welcomeKeys } from "./addons/nix-whistle/publication/guide.js";
-import type { Published, KeynavEntry, Subscriptions, World } from "./types/whistle.js";
-import type { VisualSelection } from "./shared/input/visual-lines.js";
+import type { Published, KeynavEntry, Subscriptions, WhistleState, ModMappings } from "./types/whistle.js";
 import type { Project } from "./shared/projects/configuration.js";
 
 export type Theme = Record<string, Color>;
@@ -47,29 +45,6 @@ export interface LayoutNode {
   };
 }
 
-export interface WhistleState {
-  v: number;
-  mode: "whistle" | "type";
-  sticky?: boolean;
-  shortcuts?: boolean;
-  shortcutLabel?: string;
-  utilityShortcuts?: Record<string, string>;
-  desktop?: ReturnType<typeof desktopKeys>;
-  welcome?: ReturnType<typeof welcomeKeys>;
-  spaceHint?: string;
-  navigation?: ReturnType<typeof navigationKeys>;
-  enabled: boolean;
-  field: string | null;
-  utilityInput?: string | null;
-  resize?: string | null;
-  visual?: VisualSelection<"session" | "agent" | "tab" | "pane">;
-  paneOutlines?: Record<string, Color>;
-  inert?: { problem: string; fix: string } | null;
-  sequence?: { keys: Array<string>; group: string | null } | null;
-  pane?: string | null;
-  onTerminal: boolean;
-}
-
 export interface Shared {
   layout: string;
   whistle: WhistleState;
@@ -81,7 +56,7 @@ export interface Shared {
   [key: `keynav.field:${string}`]: KeynavEntry;
   [key: `keynav.request:${string}`]: KeynavEntry;
   "whistle.subscribers": Subscriptions;
-  "whistle.mappings": World["modMappings"];
+  "whistle.mappings": ModMappings;
   "nix-whistle.spaces": Array<string>;
   "prs.session-colors": Record<string, "ansi2" | "muted" | "ansi1" | "ansi5">;
   "nix-whistle.pr-view": {

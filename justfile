@@ -53,6 +53,7 @@ _ready:
 [linux]
 lint: _ready format-check
     bun run lint
+    bun scripts/frontend/dependencies.ts
     biome lint --error-on-warnings --reporter=summary tests/fixtures
     cargo machete --skip-target-dir ./Cargo.toml crates
     cargo clippy --locked --profile test --workspace --all-targets --no-deps -- -D warnings

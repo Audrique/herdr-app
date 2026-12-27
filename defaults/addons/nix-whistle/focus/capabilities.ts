@@ -1,5 +1,5 @@
 import type { JsonObject } from "../shared/json.js";
-import type { Model, Target, World, RouterOverlay } from "../../../types/whistle.js";
+import type { Model, Target, World, RouterOverlay } from "../model.js";
 // Private interaction contract for managed Normal. Resolve an identity first,
 // then ask what it can do. Missing operations never act on the pane behind it.
 // A recipe is data: only the router executes it. Owners of dynamic rows (e.g.

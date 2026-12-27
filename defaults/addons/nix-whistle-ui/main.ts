@@ -1,6 +1,6 @@
 // Render published Whistle state and apply UI effects after drawing.
 import type { Context, AsyncContext, Size } from "gpui-kit";
-import type { UiEffect, Kept, UiWorld } from "../../types/whistle.js";
+import type { UiEffect, Kept, UiWorld } from "./ui.js";
 import { View, div } from "gpui-kit";
 import {
   checking,

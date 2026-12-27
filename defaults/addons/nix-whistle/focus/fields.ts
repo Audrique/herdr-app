@@ -11,7 +11,8 @@
 //     ({ "<shared key>": value }); stale entries for blocks not in the layout never count.
 
 import type { LayoutNode } from "../../../frontend.js";
-import type { Nav, Config, KeynavEntry, Keynav, Field } from "../../../types/whistle.js";
+import type { KeynavEntry } from "../../../types/whistle.js";
+import type { Nav, Config, Keynav, Field } from "../model.js";
 import { V as KEYNAV_V, entryKey, fieldKey } from "../shared/whistle/protocol.js";
 export { V as KEYNAV_V, entryKey, fieldKey, requestKey } from "../shared/whistle/protocol.js";
 import { canonicalKey, isChord } from "../shared/whistle/keys.js";

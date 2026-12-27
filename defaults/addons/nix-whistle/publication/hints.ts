@@ -3,7 +3,8 @@
 // them; nothing here is about looks.
 
 import type { Json, JsonObject } from "../shared/json.js";
-import type { Conflict, Override, Model, World, Problem } from "../../../types/whistle.js";
+import type { Problem } from "../../../types/whistle.js";
+import type { Conflict, Override, Model, World } from "../model.js";
 import { isGroup, groupAt, ACTIONS, USER, LAYOUT } from "../bindings/composition.js";
 import { keyLabel, canonicalKey } from "../shared/whistle/keys.js";
 import { isObject } from "../shared/json.js";

@@ -27,6 +27,13 @@ For Rust, keep a parent module in its directory as `mod.rs` and keep leaf
 modules in individual files. The [workspace tests](../../tests/workspace.rs) flag a
 parent split across a sibling file and directory.
 
+[View dependencies](../../scripts/frontend/dependencies.ts) flow from entry
+points to consumers and shared contracts. PR pages own measurements used
+by both navigation and rendering. Whistle publishes [wire values](../../defaults/types/whistle.ts)
+from its [private model](../../defaults/addons/nix-whistle/model.ts). Keep the
+host out of the router, PR session and GitHub logic, and automation rules,
+including via shared helpers. Pass in a snapshot or an operation instead.
+
 ## Follow an action
 
 - A key, menu, mod or [control request](../../src/commands/control.rs) enters the

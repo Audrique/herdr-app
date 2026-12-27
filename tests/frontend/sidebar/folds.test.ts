@@ -5,9 +5,10 @@ import { installedFunctions } from "../fixtures/mount";
 import { Element, element } from "../fixtures/elements";
 import { baseWorld, defaults } from "../fixtures/whistle";
 import type { Shared } from "../../../defaults/frontend.ts";
-import type { World } from "../../../defaults/types/whistle.ts";
+import type { World } from "../../../defaults/addons/nix-whistle/model.ts";
 import { expect, test } from "bun:test";
-import { start, step } from "../../../defaults/addons/nix-whistle/router.ts";
+import { start } from "../../../defaults/addons/nix-whistle/model";
+import { step } from "../../../defaults/addons/nix-whistle/router.ts";
 function press(field: string, key: string, world: Partial<World>) {
   return step({ ...start(), mode: "whistle", field }, { key }, { ...baseWorld, ...world }).effects;
 }

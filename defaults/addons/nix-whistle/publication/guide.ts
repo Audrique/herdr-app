@@ -1,6 +1,8 @@
 // Share display strings with the Help dialog and mode bar, never
 // command arguments, draft text, repository data or terminal contents.
-import type { Bindings, Config, Field, Model, ShortcutGroup, Target, World } from "../../../types/whistle.js";
+import type { ShortcutGroup } from "../../../types/whistle.js";
+import type { Bindings, Config, Field, Model, Target, World } from "../model.js";
+import { rangeRows } from "../focus/targets.js";
 import { hasSelection, STANDALONE, visualBlocks } from "../focus/capabilities.js";
 import { ACTIONS, DEFAULTS, isGroup } from "../bindings/composition.js";
 import { declaredKeys, KEYNAV } from "../focus/fields.js";
@@ -89,9 +91,16 @@ function resizeKeys(config: Config, ...directions: Array<keyof Config["bindings"
   return directions.flatMap((direction) => config.bindings.resize[direction]).map(keyLabel);
 }
 
+export function headerFor(model: Model, field: Field | null, world: World) {
+  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize) {
+    return;
+  }
+  return spaceHeader(model.config, world, rangeRows(world, "session", world.project).length);
+}
+
 // An expanded Space, a folded Space and a session row have different
 // actions. Resolve the whole sequence before advertising a batch close.
-export function spaceHeader(config: Config, world: World, count: number) {
+function spaceHeader(config: Config, world: World, count: number) {
   const { primary } = shortcuts(config, null, world);
   const folded = !!world.project && !!world.foldedProjects?.includes(world.project);
   const select = !folded && count ? primary("visual") || undefined : undefined;
@@ -136,32 +145,6 @@ function shortcuts(config: Config, field: Field | null, world: World) {
   const pr = (name: keyof typeof review) => labels(reviewKeys(name));
   const primaryPr = (name: keyof typeof review) => labels(reviewKeys(name).slice(0, 1));
   return { declared, own, action, pr, available, bound, primary, primaryPr };
-}
-
-// Only label menu entries which still point at that utility after
-// layering personal mappings. Hidden or disabled tools have no entry.
-export function utilityShortcuts(config: Pick<Config, "map" | "bindings" | "own">) {
-  const hints: Record<string, string> = {};
-  for (const prefix of config.bindings.normal["menu-utilities"]) {
-    const group = config.map[prefix];
-    if (!isGroup(group)) {
-      continue;
-    }
-    for (const [id, keys] of Object.entries(config.bindings.utilities)) {
-      for (const key of keys) {
-        const binding = group.map[key];
-        if (
-          binding &&
-          !isGroup(binding) &&
-          binding.run === `sheet-tabs.utility-${id}` &&
-          config.own[key] !== "cancel"
-        ) {
-          hints[id] ??= `${keyLabel(prefix)} ${keyLabel(key)}`;
-        }
-      }
-    }
-  }
-  return hints;
 }
 
 // The bar and PR toolbar have room for one binding per action. Use

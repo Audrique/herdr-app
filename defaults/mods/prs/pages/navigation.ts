@@ -28,6 +28,7 @@ export function publicationKeys(page: PageOf<"confirm" | "deliver" | "batch" | "
 }
 
 export const rowId = (item: PullRow) => item.id ?? (item.heading ? `heading:${item.heading}` : `text:${item.text}`);
+export type PageUpdate = Promise<void | Partial<NewPage>>;
 export type Agent = Pick<Awaited<ReturnType<typeof knownAgents>>[number], "name" | "key" | "run">;
 
 interface PageState {

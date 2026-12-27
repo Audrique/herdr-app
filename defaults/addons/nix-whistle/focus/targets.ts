@@ -1,10 +1,9 @@
 // Resolve targets from a single layout snapshot. Navigation follows the outline,
 // while actions may follow a newer hover in the same field.
-import type { Field, SpaceGroup, Target, Model, World } from "../../../types/whistle.js";
+import type { Field, SpaceGroup, Target, World } from "../model.js";
 import { fieldAt, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
 import { STANDALONE } from "./capabilities.js";
 import type { ListKind } from "./capabilities.js";
-import { spaceHeader } from "../publication/guide.js";
 
 // Only synchronous keys get geometry. Ticks and explicit key-* bindings
 // still have the native snapshot of the active tab and selected pane.
@@ -81,13 +80,6 @@ export function rangeRows(world: World, kind: ListKind, project?: string) {
     case "agent":
       return world.visibleAgents ?? [];
   }
-}
-
-export function headerFor(model: Model, field: Field | null, world: World) {
-  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize) {
-    return;
-  }
-  return spaceHeader(model.config, world, visibleSessions(world, world.project).length);
 }
 
 // The shipped tab bar renders in model order. Normal, like tab.next/prev,
