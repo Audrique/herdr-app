@@ -3,10 +3,7 @@ use gpui::TestAppContext;
 
 #[gpui::test]
 fn nested_typed_panels_replay_on_the_default_test_thread_stack(cx: &mut TestAppContext) {
-    use crate::{
-        view::snapshot::RenderSnapshot,
-        view::spec::{Component, SpecArena},
-    };
+    use crate::view::spec::{Component, SpecArena};
 
     cx.update(crate::init);
     let runtime = ShellRuntime::new().expect("runtime");
@@ -26,7 +23,8 @@ fn nested_typed_panels_replay_on_the_default_test_thread_stack(cx: &mut TestAppC
         ));
         arena.attach(root, panel).unwrap();
     }
-    let snapshot = RenderSnapshot::new(&runtime, 0, root, arena);
+    let root = arena.take_root(root).unwrap();
+    let snapshot = runtime.record_snapshot().unwrap().publish(root, arena);
     let expected = snapshot.debug_tree();
     let mut context = blank_window(cx);
     context.update(|window, cx| {

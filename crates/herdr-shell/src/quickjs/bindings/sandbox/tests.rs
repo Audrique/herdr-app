@@ -132,7 +132,6 @@ fn filesystem_access_does_not_grant_process_exit() {
     let _scope = crate::host::policy::test_scope(crate::Policy::new().with_capabilities(
         crate::host::capability::Capabilities::new().read_roots([tree.path().to_owned()]),
     ));
-    crate::runtime::clear_exit_handler();
 
     let message = rejection(&context, "process.exit(0)")
         .expect("filesystem access must not grant process.exit");
@@ -149,7 +148,6 @@ fn a_granted_exit_without_a_handler_says_so_rather_than_succeeding() {
         crate::Policy::new()
             .with_capabilities(crate::host::capability::Capabilities::new().exit(true)),
     );
-    crate::runtime::clear_exit_handler();
 
     let message = rejection(&context, "process.exit(3)")
         .expect("a granted exit with no handler must not report success");

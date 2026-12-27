@@ -119,43 +119,40 @@ export default class Panel extends View {
     );
 }
 
-/// A granted `process.exit` reaches the host, with the code the script asked
-/// for.
-///
-/// The request used to be written into a cell no production code read: the
-/// script got a success and the window stayed open. So the test is not "the
-/// flag was set" but "the host was told", which is the only version of this
-/// that can go wrong quietly.
 #[gpui::test]
-fn a_granted_exit_reaches_the_host(cx: &mut TestAppContext) {
-    let asked: std::rc::Rc<std::cell::Cell<Option<i32>>> = Default::default();
+fn an_exit_request_reaches_only_the_granting_host(cx: &mut TestAppContext) {
+    use crate::tests::window::Probe;
+    let asked: Rc<std::cell::Cell<Option<i32>>> = Default::default();
     let recorded = asked.clone();
-    crate::on_exit_request(move |request, _, _| recorded.set(Some(request.code())));
 
     let source = r#"
-import { div, View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class Quitter extends View {
-  init() {
-    process.exit(7);
-  }
-
-  render(cx) {
-    return v_flex().child("still here");
-  }
-}
-"#;
-    let policy = Policy::new().with_capabilities(crate::Capabilities::new().exit(true));
-    let _script = crate::tests::window::Probe::new(cx, "quitter.js", source, policy);
-
+        import { div, View } from "gpui-kit";
+        export default class Quitter extends View {
+            init() {
+                this.status = "sent";
+                try { process.exit(7); }
+                catch (error) { this.status = String(error); }
+            }
+            render() { return div().child(this.status); }
+        }
+    "#;
+    let grant = || Policy::new().with_capabilities(crate::Capabilities::new().exit(true));
+    let mut first = Probe::new(
+        cx,
+        "first.js",
+        source,
+        grant().with_exit_handler(move |code, _, _| recorded.set(Some(code))),
+    );
+    assert!(first.draw().contains("sent"));
+    assert_eq!(asked.take(), Some(7));
+    let mut second = Probe::in_runtime(cx, first.runtime.clone(), "other.js", source, grant());
+    let result = second.draw();
     assert_eq!(
         asked.get(),
-        Some(7),
-        "the host was never told the script asked to exit"
+        None,
+        "a second copy used the first host's exit handler"
     );
-
-    crate::clear_exit_handler();
+    assert!(result.contains("no handler"), "{result}");
 }
 
 /// A watcher does not keep its view alive, and stops when the view goes.

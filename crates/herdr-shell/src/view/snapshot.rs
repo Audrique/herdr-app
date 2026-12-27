@@ -1,82 +1,48 @@
-//! Keep a view's immutable description across GPUI frames. Every snapshot
-//! owns one generation of handlers. A failed replacement leaves the current
-//! one usable, and an outgoing frame may retain it through event dispatch.
+//! Clones share an immutable description and its handlers through GPUI event dispatch.
 
-use std::rc::{Rc, Weak};
+use super::spec::{SpecArena, SpecId, SpecRoot};
+use crate::quickjs::SnapshotHandlers;
+use std::rc::Rc;
 
-use crate::{
-    quickjs::ShellRuntime,
-    view::spec::{SpecArena, SpecId},
-};
-
-/// One frozen description of a script view's interface.
-///
-/// Built by the engine and read by the native materializer; nothing mutates one
-/// after it is published. A replacement is built beside it and swapped in whole,
-/// so a script render that fails leaves the previous snapshot untouched.
 #[derive(Clone)]
-pub struct RenderSnapshot {
-    inner: Rc<SnapshotInner>,
-}
+pub struct RenderSnapshot(Rc<Snapshot>);
 
-struct SnapshotInner {
-    /// Identifies the callbacks registered while this snapshot was built.
-    generation: u64,
+struct Snapshot {
     root: SpecId,
     arena: SpecArena,
-    /// Weak so a snapshot never keeps the VM alive; a snapshot outliving its
-    /// runtime has nothing to retire, and says so by failing to upgrade.
-    runtime: Weak<ShellRuntime>,
+    _handlers: SnapshotHandlers,
 }
 
 impl RenderSnapshot {
-    pub(crate) fn new(
-        runtime: &Rc<ShellRuntime>,
-        generation: u64,
-        root: SpecId,
-        arena: SpecArena,
-    ) -> Self {
-        Self {
-            inner: Rc::new(SnapshotInner {
-                generation,
-                root,
-                arena,
-                runtime: Rc::downgrade(runtime),
-            }),
-        }
+    pub(crate) fn new(root: SpecRoot, arena: SpecArena, handlers: SnapshotHandlers) -> Self {
+        Self(Rc::new(Snapshot {
+            root: root.into_id(),
+            arena,
+            _handlers: handlers,
+        }))
     }
 
     pub(crate) fn root(&self) -> SpecId {
-        self.inner.root
+        self.0.root
     }
 
     pub(crate) fn arena(&self) -> &SpecArena {
-        &self.inner.arena
+        &self.0.arena
     }
 
     /// The description as text. Rendering never needs a GPU to be verified, and
     /// reading a published snapshot never needs the VM.
     pub fn debug_tree(&self) -> String {
-        self.inner.arena.debug_tree(self.inner.root)
+        self.0.arena.debug_tree(self.0.root)
     }
 
     /// How many nodes the script described. Used by benchmarks to report cost
     /// per node rather than per view.
     pub fn len(&self) -> usize {
-        self.inner.arena.len()
+        self.0.arena.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.inner.arena.is_empty()
-    }
-}
-
-/// Retiring on drop is what keeps callback lifetime tied to snapshot lifetime
-/// rather than to a frame or to a global render counter.
-impl Drop for SnapshotInner {
-    fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.upgrade() {
-            runtime.retire_callbacks(self.generation);
-        }
+        self.0.arena.is_empty()
     }
 }

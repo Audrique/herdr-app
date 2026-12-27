@@ -1,5 +1,7 @@
-//! A rendered handler is owned by a snapshot. A subscription belongs to a
-//! retained entity, so only its application and captured grant control it.
+mod arena;
+pub(in crate::quickjs) use arena::{CallbackArena, CallbackEntry};
+pub(crate) use arena::{SnapshotHandlers, SnapshotRecording};
+
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
 use crate::quickjs::execution::tasks;

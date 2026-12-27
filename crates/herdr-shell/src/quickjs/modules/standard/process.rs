@@ -34,6 +34,25 @@ fn run<'js>(ctx: Ctx<'js>, command: String, args: Opt<ArrayArg<String>>) -> JsRe
     )
 }
 
+fn exit(ctx: Ctx<'_>, code: Opt<i32>) -> JsResult<()> {
+    let policy = scope::policy();
+    if !policy.capabilities().may_exit() {
+        return Err(Exception::throw_type(
+            &ctx,
+            "process.exit() is not granted; set capabilities.process.exit to true in the manifest",
+        ));
+    }
+    let handler=policy.exit_handler().ok_or_else(|| Exception::throw_message(
+        &ctx,"process.exit() is granted but this host installed no handler for it (Policy::with_exit_handler)"
+    ))?;
+    scope::with_current(|window, cx| handler(code.0.unwrap_or(0), window, cx)).ok_or_else(|| {
+        Exception::throw_type(
+            &ctx,
+            "process.exit() needs a live host call from init(), an event handler or a task",
+        )
+    })
+}
+
 fn next_tick<'js>(ctx: Ctx<'js>, callback: Function<'js>, args: Rest<Value<'js>>) -> JsResult<()> {
     let mut deferred = Args::new(ctx, args.len());
     for argument in args.0 {
@@ -58,37 +77,7 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     process.set("run", Func::from(run))?;
     process.set("nextTick", Func::from(next_tick))?;
 
-    process.set(
-        "exit",
-        Func::from(|ctx: Ctx<'_>, code: Opt<i32>| -> JsResult<()> {
-            if !scope::policy().capabilities().may_exit() {
-                return Err(Exception::throw_type(
-                    &ctx,
-                    "process.exit() is not granted; set capabilities.process.exit to true in the manifest",
-                ));
-            }
-
-            // Only the owning host can decide whether to close a view or quit.
-            let Some(handler) = crate::runtime::exit_handler() else {
-                return Err(Exception::throw_message(
-                    &ctx,
-                    "process.exit() is granted but this host installed no handler for it; \
-                     a host that grants exit has to say what exit means \
-                     (herdr_shell::on_exit_request)",
-                ));
-            };
-
-            let request =
-                crate::runtime::ExitRequest::new(code.0.unwrap_or(0), crate::runtime::scope::current_view());
-            crate::runtime::scope::with_current(|window, cx| handler(request, window, cx)).ok_or_else(|| {
-                Exception::throw_type(
-                    &ctx,
-                    "process.exit() needs a live host call; call it from init(), an event \
-                     handler or a task",
-                )
-            })
-        }),
-    )?;
+    process.set("exit", Func::from(exit))?;
 
     process.set("platform", std::env::consts::OS)?;
     process.set("arch", std::env::consts::ARCH)?;

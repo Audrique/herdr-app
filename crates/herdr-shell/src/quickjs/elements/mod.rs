@@ -8,7 +8,7 @@ pub(in crate::quickjs) mod recording;
 use crate::components::style;
 use crate::quickjs::ShellRuntime;
 use crate::view::spec::methods::BuilderMethod;
-use crate::view::spec::{Component, SpecArena, SpecId, SpecOp};
+use crate::view::spec::{Component, SpecArena, SpecId, SpecOp, SpecRoot};
 use arguments::{Argument, ElementId};
 use rquickjs::{Ctx, Exception, Result as JsResult, Value};
 
@@ -17,7 +17,7 @@ impl ShellRuntime {
         &self,
         ctx: &Ctx<'_>,
         value: &Value<'_>,
-    ) -> JsResult<SpecId> {
+    ) -> JsResult<SpecRoot> {
         let invalid = || {
             Exception::throw_type(
                 ctx,

@@ -25,6 +25,16 @@ use std::collections::HashSet;
 pub(crate) type SpecId = u32;
 pub(crate) type CallbackId = u64;
 
+/// Only a live, unowned node can be returned from a render.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SpecRoot(SpecId);
+
+impl SpecRoot {
+    pub(crate) fn into_id(self) -> SpecId {
+        self.0
+    }
+}
+
 pub(crate) type Params = SmallVec<[Bridged; 1]>;
 
 /// One recorded builder call.
@@ -180,9 +190,9 @@ impl SpecArena {
         Ok(())
     }
 
-    pub fn take_root(&mut self, id: SpecId) -> Result<SpecId, SpecError> {
+    pub fn take_root(&mut self, id: SpecId) -> Result<SpecRoot, SpecError> {
         self.claim(id, Owner::Root)?;
-        Ok(id)
+        Ok(SpecRoot(id))
     }
 
     fn claim(&mut self, id: SpecId, owner: Owner) -> Result<(), SpecError> {

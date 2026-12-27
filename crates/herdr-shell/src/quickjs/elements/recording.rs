@@ -1,10 +1,10 @@
 use crate::{
-    quickjs::ShellRuntime,
-    runtime::{CallbackEntry, scope, scope::ScopePhase},
-    view::{
-        snapshot::RenderSnapshot,
-        spec::{CallbackId, SpecArena, SpecId},
+    quickjs::{
+        ShellRuntime,
+        execution::callback::{CallbackEntry, SnapshotRecording},
     },
+    runtime::{scope, scope::ScopePhase},
+    view::spec::{CallbackId, SpecArena},
 };
 use rquickjs::{Ctx, Exception, Function, Persistent, Result as JsResult};
 use std::rc::Rc;
@@ -27,12 +27,9 @@ impl<'a> TemporarySpecArena<'a> {
     }
 
     pub(in crate::quickjs) fn record_interactive(&self) -> anyhow::Result<SnapshotRecording<'a>> {
-        anyhow::ensure!(
-            !self.runtime.callbacks.borrow().is_building(),
-            "inline renderer cannot nest callback recording"
-        );
+        let recording = self.runtime.record_snapshot()?;
         self.runtime.interactive_inline_layout.set(true);
-        Ok(SnapshotRecording::begin(self.runtime))
+        Ok(recording)
     }
 
     pub(in crate::quickjs) fn finish(mut self) -> SpecArena {
@@ -50,38 +47,6 @@ impl Drop for TemporarySpecArena<'_> {
             .set(self.was_interactive);
         if let Some(outer) = self.outer.take() {
             *self.runtime.arena.borrow_mut() = outer;
-        }
-    }
-}
-
-/// Every published generation belongs to exactly one snapshot. An exception,
-/// a null inline renderer or a panic before publication discards its handlers.
-pub(in crate::quickjs) struct SnapshotRecording<'a> {
-    runtime: &'a Rc<ShellRuntime>,
-    generation: u64,
-    pending: bool,
-}
-
-impl<'a> SnapshotRecording<'a> {
-    pub(in crate::quickjs) fn begin(runtime: &'a Rc<ShellRuntime>) -> Self {
-        Self {
-            runtime,
-            generation: runtime.callbacks.borrow_mut().begin(),
-            pending: true,
-        }
-    }
-
-    pub(in crate::quickjs) fn publish(mut self, root: SpecId, arena: SpecArena) -> RenderSnapshot {
-        self.runtime.callbacks.borrow_mut().commit();
-        self.pending = false;
-        RenderSnapshot::new(self.runtime, self.generation, root, arena)
-    }
-}
-
-impl Drop for SnapshotRecording<'_> {
-    fn drop(&mut self) {
-        if self.pending {
-            self.runtime.callbacks.borrow_mut().abort();
         }
     }
 }

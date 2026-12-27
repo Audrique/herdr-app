@@ -13,6 +13,7 @@ use super::{
     modules::{HostModule, HostModules},
 };
 
+type ExitHandler = Rc<dyn Fn(i32, &mut gpui::Window, &mut gpui::App)>;
 pub(crate) type ModCache = herdr_storage::store::Cache<Box<dyn FnOnce(Result<(), String>)>>;
 pub(crate) type SharedCache = Rc<RefCell<ModCache>>;
 
@@ -30,6 +31,7 @@ pub struct Policy {
     application: Rc<str>,
     capabilities: Capabilities,
     modules: RefCell<Rc<HostModules>>,
+    exit: RefCell<Option<ExitHandler>>,
     store: Option<SharedCache>,
     session: SharedCache,
 }
@@ -47,6 +49,7 @@ impl Policy {
             application: Rc::from("app"),
             capabilities: Capabilities::default(),
             modules: RefCell::default(),
+            exit: RefCell::default(),
             store: None,
             session: Rc::new(RefCell::new(ModCache::in_memory())),
         }
@@ -99,7 +102,21 @@ impl Policy {
         Ok(self)
     }
 
-    pub(crate) fn revoke_modules(&self) {
+    /// Handle a granted `process.exit` request for this copy. The grant is separate.
+    pub fn with_exit_handler(
+        mut self,
+        handler: impl Fn(i32, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> Self {
+        *self.exit.get_mut() = Some(Rc::new(handler));
+        self
+    }
+
+    pub(crate) fn exit_handler(&self) -> Option<ExitHandler> {
+        self.exit.borrow().clone()
+    }
+
+    pub(crate) fn revoke_host(&self) {
+        self.exit.borrow_mut().take();
         *self.modules.borrow_mut() = Rc::default();
     }
 

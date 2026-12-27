@@ -45,6 +45,11 @@ In the shell, [QuickJS](../../crates/herdr-shell/src/quickjs/views/render.rs)
 records [descriptions](../../crates/herdr-shell/src/view/spec/mod.rs).
 Only native views and the mount check call the [renderer](../../crates/herdr-shell/src/materialize/mod.rs).
 Keep the callback scope alive through replay, including on a dock cache hit.
+A [snapshot recording](../../crates/herdr-shell/src/quickjs/execution/callback/arena.rs)
+publishes a claimed root and a range of handler IDs together. Each copy gets
+its host functions and exit handler from the same [policy](../../crates/herdr-shell/src/host/policy.rs).
+Use [bounded process reads](../../crates/herdr-shell/src/host/process.rs)
+for host tools, including [Git dependencies](../../crates/herdr-shell/src/application/dependencies/git.rs).
 Share [style names and roles](../../crates/herdr-shell/src/components/) with type
 generation without calling the renderer.
 
@@ -123,7 +128,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   without scheduling future frames. A [snapshot](../../crates/herdr-shell/src/quickjs/elements/recording.rs)
   owns its handlers until the last frame lets go. Virtual rows use the list's
   handler and must return exactly the requested number of rows. The
-  [callback scope](../../crates/herdr-shell/src/quickjs/execution/callback.rs)
+  [callback scope](../../crates/herdr-shell/src/quickjs/execution/callback/mod.rs)
   drains jobs after events and never during layout. [Inline tokens](../../crates/herdr-shell/src/materialize/components/fields/tokens.rs)
   record a frame of their own and hold the input weakly.
 - [The entity store](../../crates/herdr-shell/src/runtime/entities/mod.rs) assigns

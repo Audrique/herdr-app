@@ -2,13 +2,13 @@ use crate::quickjs::execution::errors::js_setup_error;
 
 use crate::application::dependencies::GitDependencyStore;
 use crate::quickjs::ShellRuntime;
+use crate::quickjs::execution::callback::CallbackArena;
 #[cfg(test)]
 use crate::quickjs::execution::jit::shell_jit_config;
 use crate::quickjs::execution::limits;
 use crate::quickjs::modules::builtins::{builtin_loader, builtin_resolver};
 use crate::quickjs::modules::{AppModules, host::HostModuleLoader, standard};
 use crate::quickjs::views::nested;
-use crate::runtime::CallbackArena;
 use crate::runtime::entities::EntityStore;
 use crate::runtime::metrics::Metrics;
 use crate::view::spec::SpecArena;

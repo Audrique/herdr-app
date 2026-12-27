@@ -22,6 +22,21 @@ Consult the [component map](knowledge/architecture.md) before choosing a crate.
   For unsafe code state the lifetime or layout guarantee at the call site.
   Remove comments that only describe the next line.
 
+## Builders and typestate
+
+- Give a builder its required inputs up front. Name optional behavior at the
+  call site, as in the [command catalog](../src/commands/catalog.rs). A plain
+  constructor is enough when there are no choices to make.
+- Use typestate when a successful step changes which operations are legal.
+  Consume the previous state. Keep the next state's constructor private and
+  give it only the methods it can safely perform. A [recording](../crates/herdr-shell/src/quickjs/execution/callback/arena.rs)
+  can retry or publish once. A [published snapshot](../crates/herdr-shell/src/view/snapshot.rs)
+  owns the live handlers until the last frame releases it.
+- Prefer distinct types when their data differs. Use a state parameter when
+  phases carry the same identity forward. Use an enum for alternatives chosen
+  at runtime. Check external inputs, permissions and current owners again at
+  the point of use. A type cannot guarantee a folder still exists after an await.
+
 ## Test the contract
 
 Name the condition and observable outcome. Keep pure state regressions next to

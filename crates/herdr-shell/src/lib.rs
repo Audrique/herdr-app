@@ -15,6 +15,7 @@ mod tests;
 mod typings;
 pub mod view;
 
+pub use application::identity::{app_data_dir, path_identity as bundle_id_for_path};
 #[cfg(feature = "render-test-support")]
 pub use application::mount::DescriptionSession;
 pub use application::watch::application_file_counts;
@@ -22,7 +23,6 @@ pub use application::{ApplicationSource, manifest};
 pub use host::modules as host_modules;
 pub use host::policy::Policy;
 pub use runtime::metrics;
-pub use runtime::{app_data_dir, path_identity as bundle_id_for_path};
 pub use typings::{type_declarations, write_type_declarations};
 pub use view::drag_paths::DraggedPaths;
 pub use view::{action, root, snapshot};
@@ -42,8 +42,8 @@ pub use runtime::error::ShellError;
 pub use runtime::metrics::RuntimeMetrics;
 pub use runtime::scope::{ScopePhase, with_current, with_current_app};
 pub use runtime::value::set_pixel_scale;
-pub use runtime::{ExitHandler, ExitRequest, clear_exit_handler, failure_surface, on_exit_request};
 pub use view::ScriptView;
+pub use view::failure::failure_surface;
 pub use view::root::{DialogOptions, ShellRoot, ToastLevel, ToastRequest};
 pub use view::snapshot::RenderSnapshot;
 

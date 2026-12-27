@@ -2,9 +2,9 @@ use super::{check_event_result, data::TextArguments};
 use crate::components::input_tokens::Data;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::elements::recording::TemporarySpecArena;
-use crate::quickjs::execution::callback::SubscriptionHandler;
+use crate::quickjs::execution::callback::{CallbackEntry, SnapshotHandlers, SubscriptionHandler};
 use crate::runtime::scope::ScopePhase;
-use crate::runtime::{ApplicationGeneration, CallbackEntry, scope};
+use crate::runtime::{ApplicationGeneration, scope};
 use crate::view::spec::CallbackId;
 use rquickjs::{Function, Persistent};
 use std::rc::Rc;
@@ -16,16 +16,17 @@ fn callback(
     runtime: &Rc<ShellRuntime>,
     source: &str,
     application: Option<Rc<ApplicationGeneration>>,
-) -> (CallbackId, u64) {
+) -> (CallbackId, SnapshotHandlers) {
     let value = runtime
         .with_js(|ctx| {
             let function: Function<'_> = ctx.eval(source)?;
             Ok(Persistent::save(ctx, function))
         })
         .unwrap();
-    let mut callbacks = runtime.callbacks.borrow_mut();
-    let generation = callbacks.begin();
-    let id = callbacks
+    let recording = runtime.record_snapshot().unwrap();
+    let id = runtime
+        .callbacks
+        .borrow_mut()
         .push(CallbackEntry {
             value,
             view: None,
@@ -33,8 +34,7 @@ fn callback(
             registered_in: None,
         })
         .unwrap();
-    callbacks.commit();
-    (id, generation)
+    (id, recording.commit())
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn token_listeners_may_only_return_finite_scalar_values_or_nothing() {
 #[gpui::test]
 fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new().unwrap();
-    let (render, generation) = callback(
+    let (render, handlers) = callback(
         &runtime,
         r#"(token) => {
         Promise.resolve().then(() => globalThis.renderJob = true);
@@ -103,10 +103,10 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
     }"#,
         None,
     );
-    let (notify, _) = callback(&runtime, "(_, cx) => cx.notify()", None);
-    let (bad, _) = callback(&runtime, "() => ({notAnElement:true})", None);
+    let (notify, _notify_handlers) = callback(&runtime, "(_, cx) => cx.notify()", None);
+    let (bad, _bad_handlers) = callback(&runtime, "() => ({notAnElement:true})", None);
     let application = ApplicationGeneration::new(700);
-    let (event, _) = callback(
+    let (event, _event_handlers) = callback(
         &runtime,
         "(value) => { Promise.resolve().then(() => globalThis.tokenEvent = value); }",
         Some(application.clone()),
@@ -142,7 +142,7 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
                     .eval::<bool, _>("globalThis.renderJob && globalThis.tokenEvent === 1"))
                 .unwrap()
         );
-        runtime.callbacks.borrow_mut().retire(generation);
+        drop(handlers);
         let err = crate::materialize::render_token(&runtime, render, Data::Null, window, cx)
             .err()
             .expect("snapshot retired");
@@ -153,17 +153,17 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
 #[gpui::test]
 fn inline_element_callbacks_retire_with_their_element(cx: &mut TestAppContext) {
     let runtime = ShellRuntime::new().unwrap();
-    let (good, _) = callback(
+    let (good, _good_handlers) = callback(
         &runtime,
         r#"() => __gpui.Button.new("child").on_click(() => {})"#,
         None,
     );
-    let (bad, _) = callback(
+    let (bad, _bad_handlers) = callback(
         &runtime,
         r#"() => { __gpui.Button.new("child").on_click(() => {}); throw new Error("failed render"); }"#,
         None,
     );
-    let (empty, _) = callback(
+    let (empty, _empty_handlers) = callback(
         &runtime,
         r#"()=>{__gpui.Button.new("child").on_click(()=>{});return null;}"#,
         None,
@@ -268,7 +268,7 @@ fn token_render_panic_restores_the_interrupted_recording(cx: &mut TestAppContext
     drop(context);
     let window = cx.add_window(|_, _| Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let (id, _) = callback(&runtime, "() => 'still works'", None);
+    let (id, _id_handlers) = callback(&runtime, "() => 'still works'", None);
     assert!(
         context
             .update(|window, cx| crate::materialize::render_token(
@@ -289,7 +289,7 @@ fn rendered_events_expire_with_the_snapshot_but_subscriptions_follow_the_applica
 ) {
     let runtime = ShellRuntime::new().unwrap();
     let application = ApplicationGeneration::new(700);
-    let (id, generation) = callback(
+    let (id, handlers) = callback(
         &runtime,
         r#"(value, cx) => {
         const calls = globalThis.__calls ??= [];
@@ -317,7 +317,7 @@ fn rendered_events_expire_with_the_snapshot_but_subscriptions_follow_the_applica
         runtime.dispatch_change(id, true, window, cx);
         runtime.dispatch_step(id, "increment", window, cx);
         runtime.dispatch_signal(id, window, cx);
-        runtime.callbacks.borrow_mut().retire(generation);
+        drop(handlers);
         runtime.dispatch_change(id, false, window, cx);
         runtime.dispatch_dock_event(&owner, window, cx);
         application.retire();

@@ -25,6 +25,7 @@
 pub mod action;
 pub(crate) mod dock;
 pub(crate) mod drag_paths;
+pub(crate) mod failure;
 pub mod root;
 pub mod snapshot;
 pub(crate) mod spec;
@@ -40,7 +41,7 @@ use crate::{
     host::policy::Policy,
     materialize::materialize,
     quickjs::{ShellRuntime, ViewObject},
-    runtime::{error_banner, error_overlay},
+    view::failure::{error_banner, error_overlay},
     view::snapshot::RenderSnapshot,
 };
 
@@ -214,10 +215,9 @@ impl ScriptView {
         cx: &mut gpui::App,
     ) {
         if let Some((runtime, id)) = view.read(cx).root_callback(|op| match op {
-            crate::view::spec::SpecOp::Callback(
-                crate::view::spec::methods::Event::KeyDown,
-                id,
-            ) => Some(*id),
+            crate::view::spec::SpecOp::Callback(crate::view::spec::methods::Event::KeyDown, id) => {
+                Some(*id)
+            }
             _ => None,
         }) {
             runtime.dispatch_key(id, &event.keystroke, Some(event.is_held), window, cx);
@@ -291,7 +291,7 @@ impl ScriptView {
         }
         runtime.cancel_policy_tasks(&policy);
         // A retained frame can outlive the root and its host handles.
-        policy.revoke_modules();
+        policy.revoke_host();
     }
 
     /// Makes a retained entity inert before its store handle is removed.

@@ -11,6 +11,8 @@ conventions and [task guides](.agents/knowledge/README.md#skills).
 - Trace a user action to the code that owns it. Prefer a mod for presentation
   and interaction. Use Rust for native capabilities, state the app itself
   acts on or guarantees a mod cannot provide. Keep the decision in one place.
+- Follow the [Rust conventions](.agents/rust-conventions.md#builders-and-typestate)
+  for builders, one-way transitions and things that must be checked again.
 - Start with [setup](DEVELOPMENT.md#first-checkout) and `just --list`. Use
   [TypeScript](DEVELOPMENT.md#typescript-frontend) for shipped views and helpers.
   Run a focused regression, then [just lint and just check](DEVELOPMENT.md#validation).

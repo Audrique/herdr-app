@@ -19,8 +19,10 @@ use crate::quickjs::modules::{AppModules, ApplicationModuleLease, cache};
 use crate::quickjs::views::nested;
 use crate::runtime::entities::EntityStore;
 use crate::runtime::metrics::Metrics;
-use crate::runtime::{ApplicationGeneration, CallbackArena, scope};
+use crate::runtime::{ApplicationGeneration, scope};
 use crate::view::spec::SpecArena;
+use execution::callback::CallbackArena;
+pub(crate) use execution::callback::SnapshotHandlers;
 use rquickjs::{
     Context as JsContext, Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult,
     Value,
@@ -160,7 +162,7 @@ pub struct ShellRuntime {
     /// Declared first because fields drop in declaration order and every
     /// `Persistent` handle must be released while the context still exists.
     /// QuickJS aborts the process if a value outlives its runtime.
-    callbacks: RefCell<CallbackArena<Persistent<Function<'static>>>>,
+    callbacks: RefCell<CallbackArena>,
     interactive_inline_layout: Cell<bool>,
     arena: RefCell<SpecArena>,
     /// Retained state created by this runtime's scripts, and only this one's.
@@ -220,10 +222,9 @@ pub struct ShellRuntime {
 
 impl Drop for ShellRuntime {
     fn drop(&mut self) {
-        // Both hold `Persistent` script values, and a persistent handle
-        // released after its runtime aborts the process.
+        // All persistent handles must drop before the JS runtime.
         self.tasks.shutdown();
-        self.callbacks.borrow_mut().clear();
+        *self.callbacks.get_mut() = CallbackArena::default();
         self.panel_scripts.borrow_mut().clear();
         // Retained entities are owned by GPUI but reachable only through this
         // runtime's handles; leaving them registered outlives the app that owns

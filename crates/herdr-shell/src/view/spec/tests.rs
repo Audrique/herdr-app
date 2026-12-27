@@ -40,7 +40,7 @@ fn a_style_collector_accepts_calls_but_cannot_be_reused() {
 fn each_returned_row_consumes_a_live_root() {
     let mut arena = SpecArena::new();
     let row = arena.push(Component::Div);
-    assert_eq!(arena.take_root(row), Ok(row));
+    assert_eq!(arena.take_root(row).map(SpecRoot::into_id), Ok(row));
     assert_eq!(arena.take_root(row), Err(SpecError::AlreadyReturned));
     arena.reset();
     assert_eq!(arena.take_root(row), Err(SpecError::Expired));

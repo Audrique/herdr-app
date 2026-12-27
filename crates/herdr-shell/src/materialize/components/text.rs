@@ -5,7 +5,10 @@ use crate::materialize::MaterializeParts;
 use crate::materialize::interaction::focus::warn_unhonoured_a11y;
 use crate::materialize::operations::warn_without_surface;
 use crate::quickjs::ShellRuntime;
-use gpui::{AnyElement, App, IntoElement, MouseButton, Refineable as _, SharedString, Styled};
+use gpui::{
+    AnyElement, App, AppContext as _, IntoElement, MouseButton, Refineable as _, SharedString,
+    Styled,
+};
 use gpui_base::{TextView, TextViewSelection, TextViewStyle, Theme};
 use std::rc::Rc;
 
@@ -44,24 +47,29 @@ pub(super) fn view(
         }
     }
     if let Some(callback) = behavior.on_selection_change {
-        let route = crate::runtime::script_callback::ScriptCallbackRoute::new(
-            Rc::downgrade(runtime),
-            callback,
-        );
+        let runtime = Rc::downgrade(runtime);
         view = view.on_selection_change(move |selection, window, cx| {
             let value = selection.map_or(crate::HostValue::Null, |selection| {
                 selection_value(&source_text, selection)
             });
-            route.emit(value, window, cx);
+            if let Some(runtime) = runtime.upgrade() {
+                runtime.dispatch_host_event(callback, value, window, cx);
+            }
         });
     }
     if let Some(callback) = behavior.on_link_click {
-        let route = crate::runtime::script_callback::ScriptCallbackRoute::new(
-            Rc::downgrade(runtime),
-            callback,
-        );
+        // TextView requires a Send + Sync link handler. Keep the weak VM
+        // reference on its owning GPUI app and capture only its entity handle.
+        let owner = cx.new(|_| Rc::downgrade(runtime));
         view = view.on_link_click(move |url, _event, window, cx| {
-            route.emit(crate::HostValue::from(url.to_string()), window, cx);
+            if let Some(runtime) = owner.read(cx).upgrade() {
+                runtime.dispatch_host_event(
+                    callback,
+                    crate::HostValue::from(url.to_string()),
+                    window,
+                    cx,
+                );
+            }
         });
     } else {
         view = view.on_link_click(|url, event, _, cx| {
