@@ -52,7 +52,7 @@ because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle.test.ts).
+and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle/).
 
 Use [Visual Line](shared/input/visual-lines.ts) to mark inclusive row ranges.
 Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items
