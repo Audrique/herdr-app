@@ -26,6 +26,15 @@ test("routing may depend on host types but cannot load the host through a shared
   expect(inspect(sources)).toContainEqual(expect.stringContaining("router.ts -> shared/json.ts -> herdr."));
 });
 
+test("a connection can use erased host types but cannot import a live adapter", () => {
+  const path = "mods/machine-add/ssh/connections.ts";
+  expect(inspect({ [path]: 'import type { hc } from "herdr";' })).toEqual([]);
+  // With verbatimModuleSyntax this form emits an empty import at runtime.
+  for (const source of ['import { type hc } from "herdr";', 'const host = import("herdr");']) {
+    expect(inspect({ [path]: source })).toContainEqual(expect.stringContaining("connections.ts -> herdr."));
+  }
+});
+
 test("presentation consumes decisions from navigation, focus and bindings", () => {
   const issues = inspect({
     "mods/prs/pages/controls.ts": 'import { patchHeight } from "../render/diff/geometry.js";',

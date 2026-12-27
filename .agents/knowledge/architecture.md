@@ -88,6 +88,10 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   the same rows and keyboard hints. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
   [delivery fixtures](../../tests/frontend/pull-requests/review/delivery.test.ts) and `just test-ui --prs`.
+- [SSH attempts](../../defaults/mods/machine-add/ssh/connections.ts) reconcile
+  Core replies with changes made in a terminal. The dialog owns the live input
+  and only probes an exact target or machine name. Exercise both completion
+  paths in [machine fixtures](../../tests/frontend/workspaces/machine-add.test.ts).
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
   [calendar calculations](../../defaults/shared/automations/calendar.ts)
   feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve

@@ -1,24 +1,24 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import ts from "typescript";
-import { helpers, viewProject } from "./compiler";
+import { helpers, transpileModule, viewProject } from "./compiler";
 
 const root = resolve(import.meta.dir, "../../defaults");
 const local = (file: string) => relative(root, file).replaceAll("\\", "/");
-const parser = new Bun.Transpiler({ loader: "ts" });
+const imports = (source: string) =>
+  new Set(ts.preProcessFile(source, true, true).importedFiles.map(({ fileName }) => fileName));
 
 interface Edge {
   to: string;
   runtime: boolean;
 }
 
-// TypeScript resolves the virtual shared/ paths and sees type imports that
-// disappear before the bundle is checked. Only value imports load the host.
+// Type-only edges count for cycles. For host access, use what QuickJS will
+// load: even an empty import in the emitted JavaScript runs the module.
 export function dependencies(path: string, source: string): Array<Edge> {
   const { options } = path.endsWith(".mts") ? helpers : viewProject;
-  const runtime = new Set(parser.scanImports(source).map(({ path }) => path));
-  const names = new Set(ts.preProcessFile(source, true, true).importedFiles.map(({ fileName }) => fileName));
-  return [...names].map((name) => {
+  const runtime = imports(transpileModule(path, source));
+  return [...imports(source)].map((name) => {
     const file = ts.resolveModuleName(name, resolve(root, path), options, ts.sys).resolvedModule?.resolvedFileName;
     return { to: file && name.startsWith(".") ? local(file) : name, runtime: runtime.has(name) };
   });
