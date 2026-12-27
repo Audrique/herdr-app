@@ -1,23 +1,11 @@
-//! The filesystem surface, which is asynchronous.
-//!
-//! These need a real `App`, because that is where the executors are: a capability
-//! check runs on the calling thread and the syscall behind it does not. The
-//! denial cases live next to the resolver in `capability.rs` and `host.rs`,
-//! where they need no window at all — a refusal never reaches the disk.
-
-use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
-
-use std::ops::Deref;
-
+//! Check both the synchronous first frame and the effects of completed filesystem jobs.
 use crate::{
-    Capabilities, RenderSnapshot, ScriptView, ShellRuntime,
+    Capabilities, Policy, RenderSnapshot, ScriptView,
+    tests::window::Probe,
     view::spec::{CallbackId, SpecOp},
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
-/// A view that does its filesystem work in a task and records the outcome, so
-/// the assertion can be made on what the script saw rather than on what the host
-/// did.
 const PROBE: &str = r#"
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -82,36 +70,21 @@ fn every_fs_call_settles_through_a_promise(cx: &mut TestAppContext) {
     let temp = crate::tests::TempTree::new("fs");
     let directory = temp.path();
 
-    cx.update(crate::init);
-    crate::set_capabilities(
+    let policy = Policy::new().with_capabilities(
         Capabilities::new()
             .read_roots([directory.to_owned()])
             .write_roots([directory.to_owned()]),
     );
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source("probe.js", PROBE).expect("load");
+    let mut script = Probe::new(cx, "probe.js", PROBE, policy);
 
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-
-    // Nothing has happened yet: the calls returned promises and the work is on
-    // a background thread. That is the property this whole change is about.
-    draw_view(&mut context, &view);
-    let before = snapshot_text(&mut context, &view);
+    let before = script.draw();
     assert!(
         before.contains("pending"),
         "the first render should have found the work still in flight, got: {before}"
     );
 
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let after = snapshot_text(&mut context, &view);
+    let after = script.settle();
     assert!(
         after.contains("hello|true:0,255,42|bytes.bin,notes.txt|true|true|true|true"),
         "the round trip did not settle as expected: {after}"
@@ -132,26 +105,15 @@ fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
     file.set_len(65 * 1024 * 1024).expect("a large length");
     drop(file);
 
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
+    let policy =
+        Policy::new().with_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
     let source = PROBE.replace(
         r#"await fs.writeFile("notes.txt", "hello");"#,
         r#"await fs.readFile("big.bin");"#,
     );
-    let view_type = runtime.load_source("big.js", &source).expect("load");
-
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = Probe::new(cx, "big.js", &source, policy);
+    let rendered = script.settle();
     assert!(
         rendered.contains("big.bin") && rendered.contains("limit"),
         "an oversized read should name the file and the limit: {rendered}"
@@ -162,25 +124,15 @@ fn an_oversized_read_is_refused_by_name(cx: &mut TestAppContext) {
 fn an_oversized_write_is_refused_before_reaching_disk(cx: &mut TestAppContext) {
     let temp = crate::tests::TempTree::new("fs-big-write");
     let directory = temp.path();
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().write_roots([directory.to_owned()]));
+    let policy =
+        Policy::new().with_capabilities(Capabilities::new().write_roots([directory.to_owned()]));
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
     let source = PROBE.replace(
         r#"await fs.writeFile("notes.txt", "hello");"#,
         r#"await fs.writeFile("notes.txt", "x".repeat(8 * 1024 * 1024 + 1));"#,
     );
-    let view_type = runtime.load_source("big-write.js", &source).expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = Probe::new(cx, "big-write.js", &source, policy);
+    let rendered = script.settle();
     assert!(
         rendered.contains("write") && rendered.contains("limit"),
         "{rendered}"
@@ -221,20 +173,10 @@ fn fs_module_cannot_follow_a_symlink_out_of_a_granted_root(cx: &mut TestAppConte
 }
 
 fn denial_probe(cx: &mut TestAppContext, capabilities: Capabilities, path: &str) -> String {
-    cx.update(crate::init);
-    crate::set_capabilities(capabilities);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let policy = Policy::new().with_capabilities(capabilities);
     let source = DENIAL_PROBE.replace("__PATH__", path);
-    let view_type = runtime.load_source("fs-denial.js", &source).expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    snapshot_text(&mut context, &view)
+    let mut script = Probe::new(cx, "fs-denial.js", &source, policy);
+    script.settle()
 }
 
 /// The store answers from memory and reaches the disk on its own.
@@ -285,41 +227,25 @@ fn the_store_answers_from_memory_and_persists_off_thread(cx: &mut TestAppContext
     let directory = temp.path();
     let file = directory.join("store.json");
 
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().storage(true));
-    crate::set_storage_path(file.clone());
+    let policy = Policy::new()
+        .with_capabilities(Capabilities::new().storage(true))
+        .with_storage_path(file.clone());
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source("store.js", STORE_PROBE).expect("load");
-
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
+    let mut script = Probe::new(cx, "store.js", STORE_PROBE, policy);
 
     // The cache answered during `init`, before anything reached the disk.
-    draw_view(&mut context, &view);
-    let immediate = snapshot_text(&mut context, &view);
+    let immediate = script.draw();
     assert!(
         immediate.contains("Notes|window,theme"),
         "the store should answer from memory without awaiting: {immediate}"
     );
 
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let settled = snapshot_text(&mut context, &view);
+    let settled = script.settle();
     assert!(
         settled.contains("flushed"),
         "flush never resolved: {settled}"
     );
 
-    // It reached the disk, atomically, and the removed key did not. The value
-    // is the JSON the script serialized, stored as the string it is — a
-    // `localStorage` file holds strings, so the braces here are the script's
-    // own text rather than structure the store understood.
     let written = std::fs::read_to_string(&file).expect("the storage file exists");
     assert!(written.contains("Notes"), "{written}");
     assert!(written.contains("\"theme\": \"dark\""), "{written}");
@@ -369,38 +295,28 @@ fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestApp
     let directory = temp.path();
     let file = directory.join("store.json");
 
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().storage(true));
-    crate::set_storage_path(file.clone());
+    let policy = Policy::new()
+        .with_capabilities(Capabilities::new().storage(true))
+        .with_storage_path(file.clone());
     // The store's startup read has already observed a normal first run. Change
     // the target afterwards so only the asynchronous persistence step fails.
     std::fs::create_dir(&file).expect("a directory that makes the first rename fail");
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("store-retry.js", STORE_RETRY_PROBE)
-        .expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
+    let mut script = Probe::new(cx, "store-retry.js", STORE_RETRY_PROBE, policy);
 
-    draw_view(&mut context, &view);
-    context.run_until_parked();
+    script.draw();
+    script.context.run_until_parked();
     assert!(
         file.is_dir(),
         "the failed revision should park without replacing its target"
     );
 
     std::fs::remove_dir(&file).expect("make the store path writable");
-    let callback = first_change_callback(&mut context, &view);
-    context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let rendered = snapshot_text(&mut context, &view);
+    let callback = first_change_callback(&mut script.context, &script.view);
+    script
+        .context
+        .update(|window, cx| script.runtime.dispatch_change(callback, true, window, cx));
+    let rendered = script.settle();
     assert!(
         rendered.contains("flushed"),
         "flush did not retry: {rendered}"
@@ -435,27 +351,14 @@ export default class CleanFlush extends View {
     let directory = temp.path();
     let file = directory.join("store.json");
 
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().storage(true));
-    crate::set_storage_path(file);
+    let policy = Policy::new()
+        .with_capabilities(Capabilities::new().storage(true))
+        .with_storage_path(file);
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("clean_flush.js", CLEAN_FLUSH_PROBE)
-        .expect("load");
+    let mut script = Probe::new(cx, "clean_flush.js", CLEAN_FLUSH_PROBE, policy);
 
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-
-    draw_view(&mut context, &view);
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-
-    let settled = snapshot_text(&mut context, &view);
+    script.draw();
+    let settled = script.settle();
     assert!(
         settled.contains("flushed"),
         "localStorage.flush() on a clean store never resolved: {settled}"

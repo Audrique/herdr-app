@@ -1,19 +1,8 @@
-//! The JavaScript-facing process adapter.
-//!
-//! Unit tests in `crate::host::process` exercise the pipe, timeout and kill mechanics.
-//! These tests cross the public script boundary: a real module calls
-//! `process.run`, awaits its promise, and publishes what JavaScript observed in
-//! a render snapshot.
-
-use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
-
-use std::ops::Deref;
-
-use gpui::{Entity, TestAppContext, VisualTestContext};
-
+//! Process promises tested through rendered script output.
 #[cfg(unix)]
-use crate::ExecuteGrant;
-use crate::{Capabilities, ScriptView, ShellRuntime};
+use crate::{Capabilities, ExecuteGrant};
+use crate::{Policy, tests::window::Probe};
+use gpui::TestAppContext;
 
 #[cfg(unix)]
 const OUTPUT_PROBE: &str = r#"
@@ -127,14 +116,10 @@ export default class Probe extends View {
 #[cfg(unix)]
 #[gpui::test]
 fn process_promise_exposes_status_and_both_streams(cx: &mut TestAppContext) {
-    let (_runtime, object, mut context) = probe(cx, "/bin/sh", "process-output.js", OUTPUT_PROBE);
+    let mut script = probe(cx, "/bin/sh", "process-output.js", OUTPUT_PROBE);
 
-    draw_view(&mut context, &object);
-    assert!(snapshot_text(&mut context, &object).contains("pending"));
-    context.run_until_parked();
-    draw_view(&mut context, &object);
-
-    let settled = snapshot_text(&mut context, &object);
+    assert!(script.draw().contains("pending"));
+    let settled = script.settle();
     assert!(
         settled.contains("7|out|err"),
         "JavaScript did not observe the complete process result: {settled}"
@@ -145,12 +130,9 @@ fn process_promise_exposes_status_and_both_streams(cx: &mut TestAppContext) {
 #[gpui::test]
 fn process_start_failure_rejects_the_javascript_promise(cx: &mut TestAppContext) {
     let command = "/gpui-shell-command-that-does-not-exist";
-    let (_runtime, object, mut context) = probe(cx, command, "process-failure.js", FAILURE_PROBE);
+    let mut script = probe(cx, command, "process-failure.js", FAILURE_PROBE);
 
-    context.run_until_parked();
-    draw_view(&mut context, &object);
-
-    let settled = snapshot_text(&mut context, &object);
+    let settled = script.settle();
     assert!(
         settled.contains("rejected:"),
         "promise did not reject: {settled}"
@@ -164,13 +146,9 @@ fn process_start_failure_rejects_the_javascript_promise(cx: &mut TestAppContext)
 #[cfg(unix)]
 #[gpui::test]
 fn process_output_limit_rejects_the_javascript_promise(cx: &mut TestAppContext) {
-    let (_runtime, object, mut context) =
-        probe(cx, "/bin/sh", "process-output-limit.js", OUTPUT_LIMIT_PROBE);
+    let mut script = probe(cx, "/bin/sh", "process-output-limit.js", OUTPUT_LIMIT_PROBE);
 
-    context.run_until_parked();
-    draw_view(&mut context, &object);
-
-    let settled = snapshot_text(&mut context, &object);
+    let settled = script.settle();
     assert!(
         settled.contains("rejected:") && settled.contains("stdout") && settled.contains("exceeded"),
         "JavaScript did not observe the bounded-output rejection: {settled}"
@@ -179,22 +157,9 @@ fn process_output_limit_rejects_the_javascript_promise(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn process_is_denied_and_ambient_authority_is_absent_on_every_platform(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new());
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("process-denial.js", DENIAL_PROBE)
-        .expect("load script");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate script view");
-    draw_view(&mut context, &view);
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = Probe::new(cx, "process-denial.js", DENIAL_PROBE, Policy::new());
+    script.draw();
+    let rendered = script.settle();
     assert!(
         rendered.contains("capabilities.fs.execute")
             && rendered.contains("|undefined|undefined|undefined|undefined")
@@ -204,29 +169,12 @@ fn process_is_denied_and_ambient_authority_is_absent_on_every_platform(cx: &mut 
 }
 
 #[cfg(unix)]
-fn probe(
-    cx: &mut TestAppContext,
-    command: &str,
-    name: &str,
-    source: &str,
-) -> (
-    std::rc::Rc<ShellRuntime>,
-    Entity<ScriptView>,
-    VisualTestContext,
-) {
-    cx.update(crate::init);
-    crate::set_capabilities(
-        Capabilities::new().execute(ExecuteGrant::Allowed(vec![command.to_owned()])),
-    );
-
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source(name, source).expect("load script");
-
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate script view");
-    (runtime, object, context)
+fn probe(cx: &mut TestAppContext, command: &str, name: &str, source: &str) -> Probe {
+    let capabilities = Capabilities::new().execute(ExecuteGrant::Allowed(vec![command.to_owned()]));
+    Probe::new(
+        cx,
+        name,
+        source,
+        Policy::new().with_capabilities(capabilities),
+    )
 }

@@ -801,7 +801,7 @@ pub(crate) fn export_module(module: HostModule) -> Result<(), HostError> {
 
 #[cfg(test)]
 pub(crate) fn clear_exported_modules() {
-    crate::host::policy::update_default(|policy| policy.without_host_modules());
+    crate::host::policy::default().revoke_modules();
 }
 
 /// The registry the code now running may reach.

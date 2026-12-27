@@ -1,12 +1,9 @@
-use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
-
-use std::{io::Read as _, net::TcpStream, ops::Deref, rc::Rc, time::Duration};
-
-use gpui::{Entity, TestAppContext, VisualTestContext};
-
-use crate::{Capabilities, ScriptView, ShellRuntime};
-
-type Probe = (Rc<ShellRuntime>, Entity<ScriptView>, VisualTestContext);
+use crate::{
+    Capabilities, Policy, ShellRuntime,
+    tests::window::{Probe, isolated_runtime},
+};
+use gpui::TestAppContext;
+use std::{io::Read as _, net::TcpStream, time::Duration};
 
 pub(super) fn probe(cx: &mut TestAppContext, source: &str) -> Probe {
     mount(
@@ -18,10 +15,7 @@ pub(super) fn probe(cx: &mut TestAppContext, source: &str) -> Probe {
 }
 
 pub(super) fn denied(cx: &mut TestAppContext, source: &str) -> String {
-    let (_runtime, view, mut context) = mount(cx, source, Capabilities::new(), |_| {});
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    snapshot_text(&mut context, &view)
+    mount(cx, source, Capabilities::new(), |_| {}).settle()
 }
 
 pub(crate) fn mount(
@@ -30,19 +24,16 @@ pub(crate) fn mount(
     capabilities: Capabilities,
     setup: impl FnOnce(&ShellRuntime),
 ) -> Probe {
-    cx.update(crate::init);
-    crate::set_capabilities(capabilities);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = isolated_runtime(cx);
     runtime.use_direct_http_for_tests();
-    cx.update(|cx| runtime.set_global(cx));
     setup(&runtime);
-    let view_type = runtime.load_source("network.js", source).expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    (runtime, view, context)
+    Probe::in_runtime(
+        cx,
+        runtime,
+        "network.js",
+        source,
+        Policy::new().with_capabilities(capabilities),
+    )
 }
 
 // A TCP read can split the last header or include the start of the body.

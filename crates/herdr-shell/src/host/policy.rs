@@ -109,9 +109,8 @@ impl Policy {
     }
 
     #[cfg(test)]
-    pub(crate) fn without_host_modules(self) -> Self {
+    pub(crate) fn revoke_modules(&self) {
         *self.modules.borrow_mut() = Rc::default();
-        self
     }
 
     pub(crate) fn modules(&self) -> Rc<HostModules> {

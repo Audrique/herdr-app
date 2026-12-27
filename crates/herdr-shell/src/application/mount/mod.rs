@@ -26,22 +26,31 @@ fn load_view_with_policy(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Entity<ScriptView>> {
-    let policy = Rc::new(policy);
-    let loaded = {
-        let (_scope, _) =
-            scope::enter_with_runtime(runtime, window, cx, ScopePhase::Task, None, policy.clone());
-        runtime.load_view_source(source).and_then(|view_type| {
-            runtime.instantiate_view_with_policy(&view_type, policy.clone(), window, cx)
-        })
-    };
-
-    if loaded.is_err() {
-        crate::quickjs::cancel_policy_tasks(&policy);
-    }
-    loaded
+    runtime.load_view(policy, window, cx, || runtime.load_view_source(source))
 }
 
 impl ShellRuntime {
+    pub(crate) fn load_view(
+        self: &Rc<Self>,
+        policy: Policy,
+        window: &mut Window,
+        cx: &mut App,
+        load: impl FnOnce() -> Result<crate::quickjs::ViewType>,
+    ) -> Result<Entity<ScriptView>> {
+        let policy = Rc::new(policy);
+        let loaded = {
+            let (_scope, _) =
+                scope::enter_with_runtime(self, window, cx, ScopePhase::Task, None, policy.clone());
+            load().and_then(|view_type| {
+                self.instantiate_view_with_policy(&view_type, policy.clone(), window, cx)
+            })
+        };
+        if loaded.is_err() {
+            crate::quickjs::cancel_policy_tasks(&policy);
+        }
+        loaded
+    }
+
     pub(crate) fn mounted_application<'a>(
         &self,
         root: &Entity<ShellRoot>,

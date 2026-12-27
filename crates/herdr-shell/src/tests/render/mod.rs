@@ -11,7 +11,7 @@ mod nested;
 mod overlays;
 
 use crate::quickjs::{ViewObject, ViewType};
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::window::{RootedScriptView, blank_window, draw_view, isolated_runtime};
 use crate::view::root::ShellRoot;
 use crate::{ScriptView, ShellRuntime};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -52,18 +52,6 @@ export default class Counter extends View {
 "#;
 
 const ENTRY: &str = "counter.js";
-
-struct RootedScriptView(gpui::Entity<ScriptView>);
-
-impl gpui::Render for RootedScriptView {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        self.0.clone()
-    }
-}
 
 // A spec needs a window for host calls but never participates in layout.
 fn script_object(

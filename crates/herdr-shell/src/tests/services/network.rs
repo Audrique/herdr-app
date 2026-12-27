@@ -1,18 +1,17 @@
 use std::{
     io::{Read as _, Write as _},
     net::TcpListener,
-    ops::Deref,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
 use super::network_fixture::{denied, probe, read_headers};
-use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use crate::tests::window::Probe;
+use gpui::TestAppContext;
 use tungstenite::Message;
 
-use crate::{Capabilities, ScriptView, ShellRuntime};
+use crate::Capabilities;
 
 const FETCH_PROBE: &str = r#"
 import { div, View } from "gpui-kit";
@@ -338,13 +337,10 @@ fn fetch_runs_off_thread_and_obeys_the_active_policy(cx: &mut TestAppContext) {
     });
 
     let source = FETCH_PROBE.replace("__URL__", &format!("http://{address}/probe"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    draw_view(&mut context, &view);
-    assert!(snapshot_text(&mut context, &view).contains("pending"));
-    context.run_until_parked();
-    draw_view(&mut context, &view);
+    let mut script = probe(cx, &source);
+    assert!(script.draw().contains("pending"));
     assert!(
-        snapshot_text(&mut context, &view).contains("200|true|hello"),
+        script.settle().contains("200|true|hello"),
         "fetch did not settle through the script boundary"
     );
     server.join().expect("HTTP server");
@@ -364,10 +360,10 @@ fn net_connect_is_bounded_and_capability_gated(cx: &mut TestAppContext) {
 
     let source = NET_PROBE.replace("__PORT__", &port.to_string());
     cx.executor().allow_parking();
-    let (_runtime, view, mut context) = probe(cx, &source);
+    let mut script = probe(cx, &source);
     let expected = "true|112,111,110,103|true";
     let deadline = Instant::now() + Duration::from_secs(2);
-    let rendered = wait_for_socket_snapshot(&mut context, &view, expected, deadline);
+    let rendered = wait_for_socket_snapshot(&mut script, expected, deadline);
     assert!(
         rendered.contains(expected),
         "raw TCP reads should preserve bytes and report EOF: {rendered}"
@@ -388,15 +384,18 @@ fn net_close_does_not_wait_for_a_pending_read(cx: &mut TestAppContext) {
 
     let source = NET_PENDING_READ_CLOSE_PROBE.replace("__PORT__", &port.to_string());
     cx.executor().allow_parking();
-    let (_runtime, view, mut context) = probe(cx, &source);
+    let mut script = probe(cx, &source);
     let deadline = Instant::now() + Duration::from_secs(2);
-    let pending = wait_for_socket_snapshot(&mut context, &view, "read pending", deadline);
+    let pending = wait_for_socket_snapshot(&mut script, "read pending", deadline);
     assert!(pending.contains("read pending"), "{pending}");
 
     let started = Instant::now();
     let close_budget = Duration::from_millis(150);
-    context.executor().advance_clock(Duration::from_millis(50));
-    let rendered = wait_for_socket_snapshot(&mut context, &view, "closed", started + close_budget);
+    script
+        .context
+        .executor()
+        .advance_clock(Duration::from_millis(50));
+    let rendered = wait_for_socket_snapshot(&mut script, "closed", started + close_budget);
     let close_elapsed = started.elapsed();
     assert!(
         rendered.contains("closed") && close_elapsed < close_budget,
@@ -465,10 +464,9 @@ fn rejected_handshake(cx: &mut TestAppContext, source: &str, path: &str, respons
     });
 
     let source = source.replace("__URL__", &format!("ws://{address}/{path}"));
-    let (_runtime, view, mut context) = probe(cx, &source);
+    let mut script = probe(cx, &source);
     let rendered = wait_for_socket_snapshot(
-        &mut context,
-        &view,
+        &mut script,
         "rejected:",
         Instant::now() + Duration::from_secs(5),
     );
@@ -531,10 +529,8 @@ fn websocket_rejects_sensitive_handshake_headers_before_connecting(cx: &mut Test
         let source = WEBSOCKET_HEADERS_PROBE
             .replace("__URL__", &format!("ws://{address}/denied"))
             .replace("__HEADERS__", &format!(r#"{{ "{header}": "secret" }}"#));
-        let (_runtime, view, mut context) = probe(cx, &source);
-        context.run_until_parked();
-        draw_view(&mut context, &view);
-        let rendered = snapshot_text(&mut context, &view);
+        let mut script = probe(cx, &source);
+        let rendered = script.settle();
         assert!(
             rendered.contains("rejected:") && rendered.contains(header),
             "{rendered}"
@@ -603,15 +599,18 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
     });
 
     let source = WEBSOCKET_MESSAGES_PROBE.replace("__URL__", &format!("ws://{address}/messages"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
+    let mut script = probe(cx, &source);
+    script.context.run_until_parked();
     progress_receiver
         .recv_timeout(Duration::from_millis(500))
         .expect("first client write");
     let deadline = std::time::Instant::now() + Duration::from_secs(1);
     loop {
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        script.context.run_until_parked();
         match progress_receiver.try_recv() {
             Ok(()) => break,
             Err(mpsc::TryRecvError::Empty) if std::time::Instant::now() < deadline => {
@@ -624,8 +623,7 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
     // many turns the client needs is the runner's business, not this test's.
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let rendered = loop {
-        draw_view(&mut context, &view);
-        let rendered = snapshot_text(&mut context, &view);
+        let rendered = script.draw();
         if rendered.contains("server text|true|4,5,6") {
             break rendered;
         }
@@ -634,8 +632,11 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
             "timed out waiting for the server messages: {rendered}"
         );
         thread::sleep(Duration::from_millis(10));
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        script.context.run_until_parked();
     };
     let _ = may_close.send(());
     server.join().expect("WebSocket server");
@@ -679,8 +680,8 @@ fn websocket_pending_read_does_not_block_write_or_close(cx: &mut TestAppContext)
 
     let source =
         WEBSOCKET_PENDING_READ_PROBE.replace("__URL__", &format!("ws://{address}/pending"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
+    let mut script = probe(cx, &source);
+    script.context.run_until_parked();
     ready_receiver
         .recv_timeout(Duration::from_secs(2))
         .expect("client pong and write while read is pending");
@@ -688,8 +689,11 @@ fn websocket_pending_read_does_not_block_write_or_close(cx: &mut TestAppContext)
     // the server has seen it, instead of blocking the client on the join.
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !server.is_finished() && std::time::Instant::now() < deadline {
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        script.context.run_until_parked();
         thread::sleep(Duration::from_millis(5));
     }
     let server_events = server.join().expect("WebSocket server");
@@ -697,10 +701,13 @@ fn websocket_pending_read_does_not_block_write_or_close(cx: &mut TestAppContext)
     // pending-read promises, so keep driving the executor until the view updates.
     let mut rendered;
     loop {
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
-        draw_view(&mut context, &view);
-        rendered = snapshot_text(&mut context, &view);
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        script.context.run_until_parked();
+        script.draw();
+        rendered = script.draw();
         if !rendered.contains("pending") || std::time::Instant::now() >= deadline {
             break;
         }
@@ -732,8 +739,8 @@ fn websocket_answers_ping_while_javascript_has_no_pending_read(cx: &mut TestAppC
     });
 
     let source = WEBSOCKET_IDLE_PROBE.replace("__URL__", &format!("ws://{address}/idle"));
-    let (_runtime, _view, context) = probe(cx, &source);
-    context.run_until_parked();
+    let script = probe(cx, &source);
+    script.context.run_until_parked();
     connected_receiver
         .recv_timeout(Duration::from_millis(500))
         .expect("client connected");
@@ -754,16 +761,17 @@ fn websocket_connect_rejects_when_the_server_stalls_the_handshake(cx: &mut TestA
     });
 
     let source = WEBSOCKET_HANDSHAKE_PROBE.replace("__URL__", &format!("ws://{address}/stalled"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
+    let mut script = probe(cx, &source);
+    script.context.run_until_parked();
     accepted_receiver
         .recv_timeout(Duration::from_millis(500))
         .expect("client connected to the stalled server");
     thread::sleep(Duration::from_millis(200));
-    context.executor().advance_clock(Duration::from_millis(200));
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    script
+        .context
+        .executor()
+        .advance_clock(Duration::from_millis(200));
+    let rendered = script.settle();
 
     let _ = release.send(());
     server.join().expect("WebSocket server");
@@ -785,14 +793,16 @@ fn websocket_rejects_a_second_outstanding_read(cx: &mut TestAppContext) {
 
     let source =
         WEBSOCKET_CONCURRENT_READ_PROBE.replace("__URL__", &format!("ws://{address}/reads"));
-    let (_runtime, view, mut context) = probe(cx, &source);
+    let mut script = probe(cx, &source);
     for _ in 0..8 {
         thread::sleep(Duration::from_millis(10));
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        script.context.run_until_parked();
     }
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let rendered = script.draw();
     assert!(
         rendered.contains("rejected:WebSocket.read() already has an outstanding read"),
         "{rendered}"
@@ -815,18 +825,20 @@ fn websocket_write_rejects_when_the_peer_stops_reading(cx: &mut TestAppContext) 
 
     let source =
         WEBSOCKET_STALLED_WRITE_PROBE.replace("__URL__", &format!("ws://{address}/stalled"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
+    let mut script = probe(cx, &source);
+    script.context.run_until_parked();
     accepted_receiver
         .recv_timeout(Duration::from_millis(500))
         .expect("WebSocket handshake completed");
     for _ in 0..12 {
         thread::sleep(Duration::from_millis(50));
-        context.executor().advance_clock(Duration::from_millis(50));
-        context.run_until_parked();
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(50));
+        script.context.run_until_parked();
     }
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let rendered = script.draw();
 
     let _ = release.send(());
     server.join().expect("WebSocket server");
@@ -848,14 +860,15 @@ fn websocket_write_rejects_after_the_server_closes(cx: &mut TestAppContext) {
     });
 
     let source = WEBSOCKET_CLOSED_WRITE_PROBE.replace("__URL__", &format!("ws://{address}/closed"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
+    let mut script = probe(cx, &source);
+    script.context.run_until_parked();
     server.join().expect("WebSocket server");
     thread::sleep(Duration::from_millis(10));
-    context.executor().advance_clock(Duration::from_millis(10));
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    script
+        .context
+        .executor()
+        .advance_clock(Duration::from_millis(10));
+    let rendered = script.settle();
     assert!(
         rendered.contains("rejected:WebSocket connection is closed"),
         "{rendered}"
@@ -878,10 +891,8 @@ fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
     });
 
     let source = FETCH_PROBE.replace("__URL__", &format!("http://{address}/redirect"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = probe(cx, &source);
+    let rendered = script.settle();
     assert!(
         rendered.contains("rejected:")
             && rendered.contains("redirect target")
@@ -910,10 +921,8 @@ fn fetch_rejects_a_response_over_the_buffer_limit(cx: &mut TestAppContext) {
     });
 
     let source = FETCH_PROBE.replace("__URL__", &format!("http://{address}/large"));
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = probe(cx, &source);
+    let rendered = script.settle();
     assert!(
         rendered.contains("rejected:") && rendered.contains("8388608 byte limit"),
         "{rendered}"
@@ -936,10 +945,8 @@ fn net_rejects_read_and_write_calls_over_the_per_call_limit(cx: &mut TestAppCont
     });
 
     let source = NET_LIMIT_PROBE.replace("__PORT__", &port.to_string());
-    let (_runtime, view, mut context) = probe(cx, &source);
-    context.run_until_parked();
-    draw_view(&mut context, &view);
-    let rendered = snapshot_text(&mut context, &view);
+    let mut script = probe(cx, &source);
+    let rendered = script.settle();
     assert!(
         rendered.contains("socket write exceeded the 1048576 byte limit")
             && rendered.contains("socket read exceeded the 1048576 byte limit"),
@@ -962,41 +969,15 @@ fn two_runtimes_keep_distinct_network_policies(cx: &mut TestAppContext) {
     });
     let source = FETCH_PROBE.replace("__URL__", &format!("http://{address}/policy"));
 
-    cx.update(crate::init);
-    crate::set_capabilities(Capabilities::new().network_hosts(["127.0.0.1".to_owned()]));
-    let allowed_runtime = ShellRuntime::new_isolated().expect("allowed runtime");
-    allowed_runtime.use_direct_http_for_tests();
-    cx.update(|cx| allowed_runtime.set_global(cx));
-    let allowed_type = allowed_runtime
-        .load_source("allowed-network.js", &source)
-        .expect("allowed source");
-    let allowed_window = cx.add_window(|_, _| BlankWindow);
-    let mut allowed_context = VisualTestContext::from_window(*allowed_window.deref(), cx);
-    let allowed_view = allowed_context
-        .update(|window, cx| allowed_runtime.instantiate_view(&allowed_type, window, cx))
-        .expect("allowed view");
-
-    crate::set_capabilities(Capabilities::new());
-    let denied_runtime = ShellRuntime::new_isolated().expect("denied runtime");
-    cx.update(|cx| denied_runtime.set_global(cx));
-    let denied_type = denied_runtime
-        .load_source("denied-network.js", &source)
-        .expect("denied source");
-    let denied_window = cx.add_window(|_, _| BlankWindow);
-    let mut denied_context = VisualTestContext::from_window(*denied_window.deref(), cx);
-    let denied_view = denied_context
-        .update(|window, cx| denied_runtime.instantiate_view(&denied_type, window, cx))
-        .expect("denied view");
-
-    allowed_context.run_until_parked();
-    denied_context.run_until_parked();
-    draw_view(&mut allowed_context, &allowed_view);
-    draw_view(&mut denied_context, &denied_view);
+    let mut allowed = probe(cx, &source);
+    let mut denied = super::network_fixture::mount(cx, &source, Capabilities::new(), |_| {});
+    allowed.context.run_until_parked();
+    denied.context.run_until_parked();
     assert!(
-        snapshot_text(&mut allowed_context, &allowed_view).contains("200|true|hello"),
+        allowed.draw().contains("200|true|hello"),
         "allowed runtime lost its captured policy"
     );
-    let denied = snapshot_text(&mut denied_context, &denied_view);
+    let denied = denied.draw();
     assert!(
         denied.contains("rejected:") && denied.contains("capabilities.network.hosts"),
         "{denied}"
@@ -1004,17 +985,10 @@ fn two_runtimes_keep_distinct_network_policies(cx: &mut TestAppContext) {
     server.join().expect("HTTP server");
 }
 
-fn wait_for_socket_snapshot(
-    context: &mut VisualTestContext,
-    view: &Entity<ScriptView>,
-    expected: &str,
-    deadline: Instant,
-) -> String {
+fn wait_for_socket_snapshot(script: &mut Probe, expected: &str, deadline: Instant) -> String {
     // The socket reactor wakes the work from outside GPUI's test scheduler.
     loop {
-        context.run_until_parked();
-        draw_view(context, view);
-        let rendered = snapshot_text(context, view);
+        let rendered = script.settle();
         if rendered.contains(expected) || Instant::now() >= deadline {
             return rendered;
         }
