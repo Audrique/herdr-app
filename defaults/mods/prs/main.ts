@@ -29,7 +29,7 @@ import { PullSession } from "./session.js";
 import type { Visit } from "./session.js";
 import { Utility } from "./shared/desktop/utility.js";
 import { listIndex } from "./shared/input/selection.js";
-import { selectedRows, visualLines } from "./shared/input/visual-lines.js";
+import { selectedRows, visualLines, toggleSkipped } from "./shared/input/visual-lines.js";
 import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
 import { View } from "gpui-kit";
@@ -682,12 +682,7 @@ export default class PullRequests extends View {
     } else if (["visual", "cancel", "back"].includes(key)) {
       page.range = undefined;
     } else if (key === "skip") {
-      const skip = new Set(range.skipped);
-      const id = ids[range.cursor];
-      if (!skip.delete(id)) {
-        skip.add(id);
-      }
-      range.skipped = [...skip];
+      page.range = toggleSkipped(range);
     } else if (key === "merge-options" || key === "close-selection") {
       const selected = new Set(selectedRows(range));
       if (!selected.size) {

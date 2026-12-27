@@ -2,30 +2,6 @@ import type { WhistleState, Filter, Subscriptions } from "../../../types/whistle
 import type { Model, World } from "../model.js";
 import { matches } from "../shared/whistle/protocol.js";
 import { modBlocks } from "../focus/fields.js";
-import { keyLabel } from "../shared/whistle/keys.js";
-
-const keysText = (keys: Array<string>) => keys.map(keyLabel).join(" ");
-
-// A key sequence that started: keys so far, mappingGroup the name of the mapping group they
-// reached (not an event group: those are `groups`).
-export const sequenceStarted = (keys: Array<string>, mappingGroup: string | null | undefined) => ({
-  kind: "sequence-started",
-  keys: [...keys],
-  mappingGroup,
-  text: `${keysText(keys)}: ${mappingGroup ?? "group"}`,
-});
-
-// How a key sequence ends (sequence-ended's `by`), the only values it takes: a mapping ran, a
-// key it doesn't map, or left (cancelled, or left another way).
-export const ENDED_BY = Object.freeze({ ran: "ran", unmapped: "unmapped", left: "left" });
-
-// A key sequence that ended, by one of ENDED_BY.
-export const sequenceEnded = (keys: Array<string>, by: string) => ({
-  kind: "sequence-ended",
-  keys: [...keys],
-  by,
-  text: `${keysText(keys)}: ${by}`,
-});
 
 // The events a change of the whistle state is (state() in step.js; before: the state published
 // before, null: none yet, so nothing changed): the mode switched, WHISTLE switched on or off,

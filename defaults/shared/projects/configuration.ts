@@ -1,3 +1,4 @@
+import { STANDALONE } from "./selection.js";
 import type { Context } from "gpui-kit";
 import { appHome, home, readTextFile, setShared, shared, writeTextFile } from "herdr";
 import { isArray, isObject, parseJson } from "../json.js";
@@ -14,8 +15,6 @@ export interface Project {
   model?: string;
   tabs?: Array<{ name?: string; split?: "right" | "down"; panes: Array<Array<string>> }>;
 }
-// A sidebar selection/fold key, never a project path or native session ID.
-export const STANDALONE = "@standalone";
 
 const file = () => `${appHome()}/spaces.json`;
 

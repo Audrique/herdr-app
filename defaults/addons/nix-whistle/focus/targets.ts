@@ -1,9 +1,10 @@
 // Resolve targets from a single layout snapshot. Navigation follows the outline,
 // while actions may follow a newer hover in the same field.
-import type { Field, SpaceGroup, Target, World } from "../model.js";
+import type { Field, Target, World } from "../model.js";
 import { fieldAt, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
-import { STANDALONE } from "./capabilities.js";
-import type { ListKind } from "./capabilities.js";
+import { headerKey } from "../shared/projects/selection.js";
+import { blockFor } from "../modes/blocks.js";
+import type { ListKind } from "../modes/blocks.js";
 
 // Only synchronous keys get geometry. Ticks and explicit key-* bindings
 // still have the native snapshot of the active tab and selected pane.
@@ -18,10 +19,6 @@ export function selectedPane(world: World) {
 }
 
 export const entryPane = (world: World) => world.paneNavigation?.pane ?? selectedPane(world)?.pane;
-
-// Matches the sidebar's selection/fold key. The group itself keeps path: null;
-// never send the key to space.select or a saved Space editor.
-export const headerKey = (group: SpaceGroup) => group.path ?? STANDALONE;
 
 export function visibleSpaces(world: World) {
   const open = new Set(world.spaces?.flatMap((space) => (space.tabs.length ? [space.id] : [])));
@@ -215,4 +212,20 @@ export function menuTarget(prefix: string, field: Field | null, world: World): T
     return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
   }
   return target;
+}
+// Undefined means perpendicular motion. A missing item is a boundary, not
+// permission to wrap. Only the layout router knows the next adjacent field.
+export function listStep(target: Target, direction: string) {
+  const axis = blockFor(target)?.move;
+  const [before, after] = axis === "horizontal" ? ["left", "right"] : ["up", "down"];
+  if (direction !== before && direction !== after) {
+    return;
+  }
+  const { items, index } = target;
+  if (!items || index === undefined) {
+    return;
+  }
+  const forward = direction === after;
+  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + (forward ? 1 : -1)];
+  return { id, exit: forward && index >= 0 && !id };
 }

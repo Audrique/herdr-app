@@ -163,10 +163,10 @@ export interface Target {
   index?: number;
 }
 
-export interface Model {
+type Resize = { kind: "pane" | "sidebar"; id: string; px: number; tab?: string };
+export type Model = Routing & ({ resize: Resize; visual?: never } | { resize: null; visual?: WhistleState["visual"] });
+interface Routing {
   mode: "type" | "whistle";
-  resize: { kind: string; id: string; px: number; tab?: string } | null;
-  visual?: WhistleState["visual"];
   field: string | null;
   utilityInput?: string | null;
   recent: Array<string>;
@@ -236,7 +236,7 @@ export interface World {
 
 export type PublicChange = Extract<Publication, { setShared: "whistle.hints" | "whistle.events" | "whistle.config" }>;
 
-export const start = (): Model => ({
+export const start = (): Routing & { resize: null; visual?: never } => ({
   mode: "type",
   resize: null,
   field: null,

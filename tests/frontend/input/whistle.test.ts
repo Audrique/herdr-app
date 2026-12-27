@@ -16,7 +16,7 @@ import {
   nativeStrokes,
   readBindings,
 } from "../../../defaults/addons/nix-whistle/bindings/preferences";
-import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/guide";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/shortcuts";
 import {
   selectedRows,
   visualLines,
@@ -789,9 +789,8 @@ test("visual lines traverse tabs, agents and panes without acting on stale rows"
     const tab = field === "tabs";
     const ids = tab ? ["a", "t", "b"] : ["parent", "kid", "other"];
     const current = { ...world, visibleAgents: ids, spaces: [{ id: "s", tabs: ids.map((id) => ({ id })) }] };
-    const startRange = step({ ...normal, field }, { key: "v" }, current).model;
-    assert.equal(required(startRange.visual).kind, tab ? "tab" : "agent");
-    let range = startRange;
+    let range: Model = step({ ...normal, field }, { key: "v" }, current).model;
+    assert.equal(required(range.visual).kind, tab ? "tab" : "agent");
     for (const [key, expected] of [
       [tab ? "h" : "k", ids.slice(0, 2)],
       [tab ? "j" : "l", ids.slice(0, 2)],
@@ -811,6 +810,12 @@ test("visual lines traverse tabs, agents and panes without acting on stale rows"
     const close = step(range, { key: "x" }, current);
     assert.deepEqual(confirmed(close).selection, range.visual);
     assert.equal(close.model.visual, undefined);
+    if (!tab) {
+      const removed = step(range, { key: "x" }, { ...current, shared: {} });
+      assert.equal(removed.model.visual, undefined);
+      assert.equal(removed.handled, true);
+      assert.ok(!removed.effects.some(takesInput));
+    }
     const changed = tab ? { focused: { ...current.focused, tab: "a" } } : { visibleAgents: ids.toReversed() };
     const stale = step(range, { key: "x" }, { ...current, ...changed });
     assert.equal(stale.model.visual, undefined);
@@ -1158,4 +1163,32 @@ test("the owner keeps last good keys on a rejected file and forgets them on remo
   const removed = step(bad.model, { tick: true }, { ...world, configFiles: owner.configFiles });
   assert.equal(publication(removed).shortcutLabel, "?");
   assert.deepEqual(removed.model.problems, []);
+});
+
+test("Resize routes and advertises only the active divider's directions, even with aliases", () => {
+  const bindings = JSON.stringify({ resize: { left: [","], right: ["."], up: ["f6"], down: [] } });
+  const context = { ...world, configFiles: { defaults, bindings } };
+  for (const field of ["spaces", "agents", "main"]) {
+    const pane = field === "main";
+    const resizing = step({ ...normal, field }, { key: "r" }, context);
+    assert.equal(resizing.model.resize?.kind, pane ? "pane" : "sidebar");
+    const keys = navigation(resizing);
+    assert.equal(pane ? keys.resizePane : keys.resizeSidebar, pane ? ",/F6/." : ",/.");
+    const guide = guideProps(step(resizing.model, { key: "?" }, context)).whistleGuide[0];
+    assert.equal(
+      guide.rows.some((row) => row.shortcut === "F6"),
+      pane,
+    );
+    const press = (key: string) => step(resizing.model, { key }, context).effects.filter(hasAction);
+    assert.equal(press("f6").length, Number(pane));
+    assert.deepEqual(press("j"), []);
+    assert.equal(press(".").length, 1);
+    const layout = structuredClone(context.layout);
+    required(layout.children?.find((n) => n.id === "sidebar")).hidden = true;
+    const lost = step(resizing.model, { key: "x" }, { ...context, layout, panes: [] });
+    assert.equal(lost.model.resize, null);
+    assert.equal(lost.handled, true);
+    assert.ok(!lost.effects.some(takesInput));
+  }
+  assert.equal(step({ ...normal, field: "tabs" }, { command: "resize:24" }, context).model.resize, null);
 });

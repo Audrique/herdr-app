@@ -7,7 +7,7 @@ import type { LayoutNode } from "../../../frontend.js";
 import { fieldAt, eachNode } from "../focus/fields.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 import { availableUtilities } from "../shared/whistle/utilities.js";
-import { capabilities } from "../focus/capabilities.js";
+import { blockFor, visualBlocks } from "../modes/blocks.js";
 import { compose, keysProblems, readFile, isGroup, DEFAULTS, USER, LAYOUT, MODS } from "./composition.js";
 import { defaults as defaultKeys, SAFETY, KEYBINDINGS, readBindings } from "./preferences.js";
 import type { ClientKeys } from "./preferences.js";
@@ -177,9 +177,14 @@ export function configured(model: Model, world: World): Configured {
   const motion =
     world.sticky &&
     model.field &&
-    capabilities(targetKind(fieldAt(world.layout, model.field, model.recent, world.shared))).move;
-  const axis =
-    model.visual?.kind === "pane" ? "horizontal" : motion === "horizontal" || motion === "vertical" ? motion : null;
+    blockFor(targetKind(fieldAt(world.layout, model.field, model.recent, world.shared)))?.move;
+  const axis = model.visual
+    ? visualBlocks[model.visual.kind].move === "vertical"
+      ? "vertical"
+      : "horizontal"
+    : motion === "horizontal" || motion === "vertical"
+      ? motion
+      : null;
   let body: LayoutNode | undefined;
   if (world.sticky) {
     eachNode(world.layout, (node) => {

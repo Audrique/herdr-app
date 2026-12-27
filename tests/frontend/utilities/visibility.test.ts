@@ -9,7 +9,7 @@ import { eachNode, entryKey, fieldAt, fieldKey } from "../../../defaults/addons/
 import { state } from "../../../defaults/addons/nix-whistle/publication/state";
 import { start } from "../../../defaults/addons/nix-whistle/model";
 import { step } from "../../../defaults/addons/nix-whistle/router";
-import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/guide";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/shortcuts";
 import { ui } from "../../../defaults/addons/nix-whistle-ui/ui";
 import { isObject } from "../../../defaults/shared/json";
 import assert from "node:assert/strict";
@@ -451,6 +451,10 @@ type PrView = NonNullable<World["prView"]>;
 function barLabel(field: string, context: BarOverrides = {}, model: Partial<Model> = {}, prView: PrView | null = null) {
   const w = {
     ...split(),
+    shared: {
+      [entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }))]: { v: 3 },
+      [entryKey("utilities")]: { v: 3 },
+    },
     desktop: { ...desktopDefaults, cancel: "Esc", entry: "Ctrl+Space" },
     flash: null,
     last: null,
@@ -467,7 +471,7 @@ function barLabel(field: string, context: BarOverrides = {}, model: Partial<Mode
   find(w.layout, "panel").hidden = false;
   find(w.layout, "panel-body").active = "prs";
   const configured = step(normal(field), { tick: true }, w).model;
-  const whistle = state({ ...configured, field, ...model }, w);
+  const whistle = state({ ...configured, resize: null, visual: undefined, field, ...model }, w);
   const world = {
     ...w,
     size: { width: 380, height: 22 },

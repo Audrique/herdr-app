@@ -1,0 +1,220 @@
+import type { JsonObject } from "../shared/json.js";
+import type { Config, Model, Target, World, Run, RouterOverlay } from "../model.js";
+import { STANDALONE } from "../shared/projects/selection.js";
+
+type Selection = NonNullable<Model["visual"]>;
+export type ListKind = Selection["kind"];
+type Motion = "vertical" | "horizontal" | "spatial";
+export type Action = Exclude<keyof Config["bindings"]["actions"], "guide"> | "pick" | "cancel";
+export interface RangeStart {
+  kind: ListKind;
+  id: string;
+  project?: string;
+}
+export type Recipe =
+  | Run
+  | { keynav: string }
+  | { range: RangeStart }
+  | { terminal: true }
+  | { focus: string | null | undefined }
+  | { session: string }
+  | { overlay: RouterOverlay }
+  | { setShared: "nix-whistle.folded-projects"; value: Array<string> };
+type Handler = (target: Target, world: World) => Recipe | null | undefined | false | "";
+type Divider = NonNullable<Model["resize"]>["kind"];
+type Direction = keyof Config["bindings"]["resize"];
+export const resizeDirections: Record<Divider, Array<Direction>> = {
+  pane: ["left", "down", "up", "right"],
+  sidebar: ["left", "right"],
+};
+
+function reviewClose(selection: Selection): { overlay: RouterOverlay } {
+  return { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { selection } } };
+}
+
+const horizontal = { left: -1, right: 1 };
+const vertical = { down: 1, up: -1 };
+const motions: Record<Motion, Record<string, number>> = {
+  horizontal,
+  vertical,
+  spatial: { ...horizontal, ...vertical },
+};
+
+// The builder runs once. It stores no focus, preferences or host objects.
+// An action sees only the target revalidated for this particular stroke.
+function whistle(move: Motion, actions: Partial<Record<Action, Handler>>) {
+  const modes: { input?: "terminal" | "owner"; divider?: Divider } = {};
+  return {
+    move,
+    actions,
+    modes,
+    insert(input: "terminal" | "owner") {
+      modes.input = input;
+      return this;
+    },
+    resize(divider: Divider) {
+      modes.divider = divider;
+      return this;
+    },
+    visualLine(
+      kind: ListKind,
+      block: string,
+      label: string,
+      close: (selection: Selection) => Run | { overlay: RouterOverlay } = reviewClose,
+    ) {
+      actions.visual = ({ id, firstSession, kind: row }) =>
+        row === "project"
+          ? id && firstSession && { range: { kind, id: firstSession, project: id } }
+          : id && { range: { kind, id } };
+      return { move, actions, modes, block, label, motion: motions[move], close };
+    },
+  };
+}
+
+export function spaceDialog(
+  action: string,
+  selection: { target?: string; initial?: string },
+): { overlay: RouterOverlay } {
+  const session = action.endsWith("session");
+  const mod =
+    action === "New session" ? "nix-space-session" : action === "Remove" ? "nix-space-remove" : "nix-space-edit";
+  return {
+    overlay: {
+      kind: "dialog",
+      mod,
+      width: session ? 540 : 560,
+      height: action === "New session" ? 400 : session ? 336 : 540,
+      props: { action, ...selection },
+    },
+  };
+}
+
+const run = (command: string, args: JsonObject = {}) => ({ run: command, args });
+const agentRow =
+  (action: string): Handler =>
+  ({ row }) =>
+    row && { keynav: `${action}:${encodeURIComponent(row)}` };
+const closeTool = ({ id, space }: Target) =>
+  id && run(`sheet-tabs.close-utility:${id}:${encodeURIComponent(space ?? "")}`);
+
+function fold(expand: boolean): Handler {
+  return ({ kind, id }, world) => {
+    if (kind !== "project" || !id) {
+      return;
+    }
+    const folded = new Set(world.foldedProjects);
+    if (expand || folded.has(id)) {
+      folded.delete(id);
+    } else {
+      folded.add(id);
+    }
+    return { setShared: "nix-whistle.folded-projects", value: [...folded] };
+  };
+}
+
+const spaces = whistle("vertical", {
+  pick: ({ kind, id, firstSession }) =>
+    kind === "session" && id ? { focus: "main" } : firstSession && { session: firstSession },
+  create: ({ standalone, hover, path }) =>
+    standalone
+      ? spaceDialog("New session", { target: STANDALONE })
+      : hover
+        ? path && spaceDialog("New session", { target: path })
+        : run("mod.open", { name: "nix-space-session" }),
+  edit: ({ kind, id }) =>
+    id && id !== STANDALONE && spaceDialog(kind === "session" ? "Edit session" : "Edit", { target: id }),
+  close: ({ kind, id }) => kind === "session" && id && run("space.close", { id }),
+  rename: ({ kind, id }) => kind === "session" && id && run("space.rename", { id }),
+  fold: fold(false),
+  expand: fold(true),
+})
+  .insert("terminal")
+  .resize("sidebar")
+  .visualLine("session", "spaces", "Spaces", (selection) =>
+    selection.anchor === selection.cursor
+      ? run("space.close", { id: selection.rows[selection.cursor] })
+      : reviewClose(selection),
+  );
+
+const agents = whistle("vertical", {
+  pick: agentRow("pick"),
+  fold: agentRow("toggle-fold"),
+  expand: agentRow("expand"),
+  create: () => run("mod.open", { name: "new-menu" }),
+  close: ({ id }) => id && run(`sheet-side.close-agent:${encodeURIComponent(id)}`),
+  rename: ({ id }) => id && run(`sheet-side.rename-agent:${encodeURIComponent(id)}`),
+})
+  .insert("terminal")
+  .resize("sidebar")
+  .visualLine("agent", "agents", "Agents");
+
+const tabs = whistle("horizontal", {
+  create: ({ space }) => run("tab.new", space ? { space } : {}),
+  close: ({ id }) => id && run("tab.close", { id }),
+})
+  .insert("terminal")
+  .visualLine("tab", "tabs", "Tabs");
+
+const panes = whistle("spatial", {
+  create: ({ id }) => id && run("pane.split", { pane: id, direction: "right" }),
+  close: ({ id }) => id && run("pane.close", { pane: id }),
+})
+  .insert("terminal")
+  .resize("pane")
+  .visualLine("pane", "main", "Panes");
+
+const strip = whistle("horizontal", {
+  pick: ({ id, space }) => id && { keynav: `pick:${id}:${encodeURIComponent(space ?? "")}` },
+  close: ({ id, space, open }) => id && id === open && { keynav: `close:${id}:${encodeURIComponent(space ?? "")}` },
+});
+
+const frame = whistle("spatial", {
+  pick: ({ id }) => ({ focus: id }),
+  cancel: () => ({ terminal: true }),
+  close: closeTool,
+});
+
+const contents = whistle("vertical", {
+  pick: () => ({ keynav: "pick" }),
+  cancel: () => ({ keynav: "cancel" }),
+  close: closeTool,
+}).insert("owner");
+
+// PR rows and diff lines belong to the utility. Queue rapid v x in order
+// even before paint, and never close the panel for a vanished selection.
+const review = whistle("vertical", {
+  ...contents.actions,
+  close: (target, { prView }) =>
+    prView?.page === "list"
+      ? { keynav: typeof prView.pulls === "number" ? "close-selection" : "close-list" }
+      : closeTool(target),
+  visual: () => ({ keynav: "visual" }),
+  skip: (_target, { prView }) => prView?.page === "list" && { keynav: "skip" },
+}).insert("owner");
+
+export const visualBlocks = { session: spaces, agent: agents, tab: tabs, pane: panes };
+const blocks = {
+  session: spaces,
+  project: spaces,
+  agents,
+  tab: tabs,
+  pane: panes,
+  utilities: strip,
+  frame,
+  utility: contents,
+};
+
+export function blockFor(target: Target | null) {
+  if (!target || target.kind === "stale" || target.kind === "workspace") {
+    return;
+  }
+  return target.kind === "utility" && target.id === "prs" ? review : blocks[target.kind];
+}
+
+export function reviewsPulls(target: Target | null) {
+  return blockFor(target) === review;
+}
+
+export function recipe(target: Target | null, action: Action, world: World) {
+  return target && blockFor(target)?.actions[action]?.(target, world);
+}

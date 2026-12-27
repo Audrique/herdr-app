@@ -1,3 +1,4 @@
+import { STANDALONE } from "./shared/projects/selection.js";
 import { textOption, dismiss } from "./shared/desktop/host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { SpaceInfo } from "herdr";
@@ -12,7 +13,6 @@ import {
   projectRoot,
   readProjects,
   saveProjects,
-  STANDALONE,
   startups,
   startupTabs,
   validate,

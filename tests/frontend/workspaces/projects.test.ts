@@ -1,3 +1,4 @@
+import { STANDALONE } from "../../../defaults/shared/projects/selection.ts";
 import { listIndex, neighbor } from "../../../defaults/shared/input/selection.ts";
 import { installedFunctions, mountInstalled } from "../fixtures/mount";
 import { element } from "../fixtures/elements";
@@ -10,7 +11,6 @@ import type {
   validate,
   startupTabs,
   saveProjects as savePlans,
-  STANDALONE,
 } from "../../../defaults/shared/projects/configuration.ts";
 import type { createWorktree as create } from "../../../defaults/shared/projects/worktree.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
@@ -22,7 +22,6 @@ interface Projects {
   validate: typeof validate;
   startupTabs: typeof startupTabs;
   saveProjects: typeof savePlans;
-  STANDALONE: typeof STANDALONE;
 }
 type Worktrees = { createWorktree: typeof create };
 
@@ -126,7 +125,6 @@ test("Standalone is always last and keeps folderless shells even under a saved r
 test("Standalone + opens a named session independently of the fold in both sidebar widths", async () => {
   const state = new Map<string, unknown>([["nix-whistle.folded-projects", ["/app"]]]);
   const overlays: Array<unknown> = [];
-  const STANDALONE = projects.STANDALONE;
   const { groupSessions, projectHeader } = installedFunctions<{
     groupSessions: typeof groupLocations;
     projectHeader(
@@ -176,7 +174,7 @@ test("Standalone + opens a named session independently of the fold in both sideb
 });
 
 test("Standalone navigation accepts creation and folds but never edits or selects a synthetic Space", async () => {
-  const key = projects.STANDALONE;
+  const key = STANDALONE;
   const world: World = {
     ...baseWorld,
     focused: { space: "chat", tab: "t", pane: "p", terminal: null, shown: "t1" },

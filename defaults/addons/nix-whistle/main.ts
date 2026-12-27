@@ -33,7 +33,7 @@ import { start } from "./model.js";
 import { STATE, SUBSCRIBERS } from "./publication/state.js";
 import { DEFAULTS, KEYS, USER } from "./bindings/composition.js";
 import { nativeStrokes } from "./bindings/preferences.js";
-import { desktopKeys } from "./publication/guide.js";
+import { desktopKeys } from "./publication/shortcuts.js";
 import { keyName, hcKey } from "./shared/whistle/keys.js";
 import { renderAnchor } from "./anchor.js";
 import { modBlocks, entryKey, requestKey } from "./focus/fields.js";

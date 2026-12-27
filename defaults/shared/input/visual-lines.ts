@@ -33,3 +33,12 @@ export function selectedRows({ rows, anchor, cursor, skipped }: VisualSelection)
   const omit = new Set(skipped);
   return selected.filter((id) => !omit.has(id));
 }
+
+export function toggleSkipped<T extends VisualSelection>(selection: T) {
+  const skipped = new Set(selection.skipped);
+  const id = selection.rows[selection.cursor];
+  if (!skipped.delete(id)) {
+    skipped.add(id);
+  }
+  return { ...selection, skipped: [...skipped] };
+}

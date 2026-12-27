@@ -5,9 +5,9 @@ import type { WhistleState } from "../../../types/whistle.js";
 import { fieldAt, TERMINAL, KEYNAV, PANEL, KEYNAV_V } from "../focus/fields.js";
 import { keyLabel } from "../shared/whistle/keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "../shared/input/visual-lines.js";
-import { visualBlocks } from "../focus/capabilities.js";
+import { visualBlocks } from "../modes/blocks.js";
 import { groupAt } from "../bindings/composition.js";
-import { headerFor, guideKeys, navigationKeys, welcomeKeys } from "./guide.js";
+import { headerFor, guideKeys, navigationKeys, welcomeKeys } from "./shortcuts.js";
 import { hints, config as configFacts } from "./hints.js";
 import { raised } from "../model.js";
 import { changes, pushes } from "./events.js";
@@ -72,7 +72,7 @@ export function state(model: Model, world: World, why: Inert | null = null): Whi
       f &&
       (["spaces", "tabs", "agents", "prs"].includes(f.block) || f.kind === PANEL || f.utility || resize || model.visual)
     ) {
-      snapshot.navigation = navigationKeys(model.config, f, world);
+      snapshot.navigation = navigationKeys(model.config, f, world, model.visual);
     }
   }
   if (shortcut) {
