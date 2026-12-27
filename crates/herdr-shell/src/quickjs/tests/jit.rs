@@ -1,5 +1,4 @@
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::execution::jit::shell_jit_config;
 
 #[test]
 fn nested_suspension_preserves_the_outer_state() {
@@ -20,7 +19,7 @@ fn nested_suspension_preserves_the_outer_state() {
 #[cfg(debug_assertions)]
 #[test]
 fn debug_runtimes_stay_on_the_interpreter_tier() {
-    let config = shell_jit_config().expect("JIT configuration");
+    let config = crate::quickjs::execution::jit::shell_jit_config().expect("JIT configuration");
     assert_eq!(config.call_threshold(), u32::MAX);
     assert_eq!(config.loop_threshold(), u32::MAX);
 }
