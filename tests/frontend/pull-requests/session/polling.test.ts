@@ -23,7 +23,7 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   await tick();
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
   expect(rows()[0].collapsed).toBeTrue();
-  panel.pick(currentPage(panel), 0, cx, "session");
+  panel.pick(currentPage(panel), "session", cx);
   expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
   await tick();
   expect(calls.filter((name) => name === "graphql")).toHaveLength(3);
@@ -44,9 +44,9 @@ test("repository folding survives a late session link without hiding either head
   await tick();
   expect(rows()[2]).toMatchObject({ heading: "Other open PRs", tag: "1", collapsed: true });
   select();
-  panel.pick(currentPage(panel), 0, cx, "session");
+  panel.pick(currentPage(panel), "session", cx);
   expect(ids()).toEqual(["session", "repository", "action:Link a pull request", "refresh"]);
-  panel.pick(currentPage(panel), 2, cx, "repository");
+  panel.pick(currentPage(panel), "repository", cx);
   expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
 });
 

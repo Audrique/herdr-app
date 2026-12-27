@@ -1,6 +1,6 @@
 import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review, handoff } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { currentPage, pickAction, place, view, visiblePage } from "../fixtures/panel";
+import { currentPage, pickAction, place, tasks, view, visiblePage } from "../fixtures/panel";
 import { draft, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
 
@@ -62,13 +62,7 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
   panel.session.review.save(pr.number, draft);
   const general = { id: "general", body: "another note" };
   panel.session.review.save(pr.number, general);
-  const tasks: Array<Promise<void>> = [];
-  const cx = {
-    notify() {},
-    spawn(fn: (cx: unknown) => Promise<void>) {
-      tasks.push(fn(cx));
-    },
-  };
+  const { cx, done } = tasks();
   place(panel, { kind: "detail", pr });
   panel.navigate("review", cx);
   const tray = currentPage(panel);
@@ -83,7 +77,7 @@ test("review offers three explicit destinations, confirms exact agent and keeps 
   expect(sent).toHaveLength(0);
   panel.deliver(page, cx);
   panel.deliver(page, cx);
-  await Promise.all(tasks);
+  await done();
   expect(sent).toHaveLength(1);
   expect(sent[0]).toEqual([
     "hc",

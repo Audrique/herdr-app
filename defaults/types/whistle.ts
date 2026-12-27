@@ -4,6 +4,28 @@ import type { desktopActions } from "../shared/whistle/keys.js";
 import type { VisualSelection } from "../shared/input/visual-lines.js";
 import type { Json, JsonObject } from "../shared/json.js";
 
+export type ReviewKeys = Record<
+  | "move"
+  | "pan"
+  | "type"
+  | "pick"
+  | "cancel"
+  | "activateLast"
+  | "visual"
+  | "skip"
+  | "close"
+  | "previous"
+  | "next"
+  | "before"
+  | "after"
+  | "files"
+  | "review"
+  | "merge"
+  | "comment"
+  | "back",
+  string
+>;
+
 export interface WhistleState {
   v: number;
   mode: "whistle" | "type";
@@ -20,35 +42,8 @@ export interface WhistleState {
   };
   welcome?: Record<"move" | "pan" | "pick" | "type" | "picker" | "fold" | "expand", string>;
   spaceHint?: string;
-  navigation?: Record<
-    | "resizePane"
-    | "resizeSidebar"
-    | "panes"
-    | "move"
-    | "left"
-    | "right"
-    | "pan"
-    | "type"
-    | "pick"
-    | "cancel"
-    | "end"
-    | "activateLast"
-    | "visual"
-    | "skip"
-    | "close"
-    | "create"
-    | "edit"
-    | "previous"
-    | "next"
-    | "before"
-    | "after"
-    | "files"
-    | "review"
-    | "merge"
-    | "comment"
-    | "back",
-    string
-  >;
+  navigation?: ReviewKeys &
+    Record<"resizePane" | "resizeSidebar" | "panes" | "left" | "right" | "end" | "create" | "edit", string>;
   enabled: boolean;
   field: string | null;
   fieldLabel?: string;

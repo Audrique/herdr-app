@@ -427,7 +427,7 @@ export class Panel extends View {
     if (p !== this.page || p.busy || !this.shown()) {
       return;
     }
-    const choice = p.selection.pick(this.rows(p), p.at, clicked);
+    const choice = p.selection.pick(this.rows(p), clicked ?? p.at);
     const cycle = key === "left" || key === "right";
     if (!choice || (cycle && !choice.item.cycle)) {
       return;

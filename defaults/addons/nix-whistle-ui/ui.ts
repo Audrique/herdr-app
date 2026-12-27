@@ -8,6 +8,7 @@ import { visibleBlocks } from "./shared/desktop/visibility.js";
 import { isObject } from "./shared/json.js";
 import { hintsBox } from "./box.js";
 import { configOf, eventsSince, hintsOf, readState, stable } from "./shared/whistle/protocol.js";
+import { reviewHelp } from "./shared/whistle/presentation/pull-requests.js";
 import { utilityFor } from "./shared/whistle/utilities.js";
 import { selectedRows, VISUAL_ACCENT } from "./shared/input/visual-lines.js";
 
@@ -68,7 +69,6 @@ function placement({ layout, folder, props }: UiWorld) {
   return { leads: owner !== undefined && stable(owner) === stable(props ?? {}), outline };
 }
 
-type Navigation = State["navigation"];
 const hint = (key: string | undefined, action: string) => (key ? `${key} ${action}` : "");
 
 // Budget about 240 px for the label between the badge and the guide.
@@ -86,106 +86,6 @@ function hints(...items: Array<string>) {
     }
   }
   return label;
-}
-
-const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
-
-function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) {
-  if (!k) {
-    return "Pull requests";
-  }
-  const back = hint(k.cancel || k.back, "back");
-  const move = hint(k.move, "move");
-  const open = hint(k.pick, "open");
-  const browse = hint(k.files, "browse");
-  const review = hint(k.review, "review");
-  const select = hint(k.visual, "select");
-  const refresh = hint(k.activateLast, "refresh");
-  switch (view?.page) {
-    case "ready":
-      return back;
-    case "diff": {
-      const row =
-        view.row === "thread"
-          ? hint(k.pick || k.type, "thread")
-          : view.row === "back"
-            ? hint(k.pick, "back")
-            : view.row === "heading"
-              ? move
-              : select || hint(k.comment || k.pick || k.type, "comment");
-      return hints(
-        hint(pair(k.previous, k.next), "files"),
-        row,
-        view.hunks ? hint(pair(k.before, k.after), "hunks") : "",
-        browse,
-        review,
-        back,
-      );
-    }
-    case "browse":
-      return hints(
-        view.action === "batches" ? hint(k.pan, "batch") : hint(k.move, "files"),
-        hint(k.type, "filter"),
-        open,
-        back,
-      );
-    case "detail":
-      return hints(
-        hint(k.files, "Changes"),
-        view.action === "merge" ? hint(k.merge, "merge") : "",
-        review,
-        hint(k.type, "comment"),
-        refresh,
-        back,
-      );
-    case "files":
-      if (view.row === "back") {
-        return hints(hint(k.pick, "Overview"), hint(k.move, "files"));
-      }
-      if (view.row === "tabs") {
-        return hints(hint(k.pan, "tabs"), hint(k.pick, "switch"), browse, back);
-      }
-      return hints(hint(k.move, "files"), view.row === "file" ? hint(k.pick, "diff") : "", browse, back);
-    case "stack": {
-      let action = "";
-      if (view.action === "merge") {
-        action = hint(k.merge, "merge stack");
-      }
-      if (view.action === "extend") {
-        action = hint(k.activateLast, "add to stack");
-      }
-      if (view.action === "create") {
-        action = hint(k.activateLast, "create stack");
-      }
-      return hints(action, hint(k.move, "layers"), open, back);
-    }
-    case "list":
-      return hints(hint(k.move, "PRs"), open, select, refresh, back);
-    case "batch":
-      if (view.action === "progress") {
-        return "Updating selected PRs on GitHub…";
-      }
-      if (view.action === "result") {
-        return hints(move, hint(k.pick, "refresh"));
-      }
-      return hints(move, hint(k.pick, "choose"), back);
-    case "merge":
-      return hints(hint(k.move, "method"), hint(k.pick, "review"), back);
-    case "confirm-action":
-    case "confirm":
-    case "deliver":
-      return hints(move, hint(k.pick, "choose"), hint(k.cancel || k.back, "cancel"));
-    case "link":
-      return hints(hint(k.type, "link"), open, back);
-    case "edit":
-    case "conversation":
-      return hints(hint(k.type, view.page === "edit" ? "edit" : "reply"), review, back, move);
-    case "review":
-    case "agents":
-      return hints(hint(k.move, view.page === "review" ? "drafts" : "agents"), open, back);
-    default:
-      return hints(move, open, back);
-  }
 }
 
 function where(state: State, world: UiWorld, published: Published) {
@@ -233,7 +133,12 @@ function where(state: State, world: UiWorld, published: Published) {
     return hints(hint(k?.move, "agents"), hint(k?.pick, "open"), create, select, close) || "Agents";
   }
   if (state.field === "prs") {
-    return prHints(world.shared["nix-whistle.pr-view"], k) || "Pull requests";
+    const view = world.shared["nix-whistle.pr-view"];
+    if (view?.action === "progress") {
+      return view.page === "batch" ? "Updating selected PRs on GitHub…" : "Sending…";
+    }
+    const rows = view && k && reviewHelp(view, k, "bar")[0]?.rows;
+    return rows ? hints(...rows.map(({ shortcut, label }) => hint(shortcut, label))) : "Pull requests";
   }
   const tool = utilityFor(state.field);
   if (tool) {

@@ -93,11 +93,11 @@ export class ListSelection<T> {
 
   // A click can outlive a repaint. Its ID must belong to both the last
   // painted list and the live data, even when it moved between them.
-  pick(items: Array<T>, index: number, clicked?: string) {
+  pick(items: Array<T>, target: string | number) {
     if (!this.ids) {
       return;
     }
-    const at = clicked === undefined ? index : this.indexOf(clicked);
+    const at = typeof target === "string" ? this.indexOf(target) : target;
     const item = this.chosen(items, at);
     return item === undefined ? undefined : { at, item };
   }

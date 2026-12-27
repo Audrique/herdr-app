@@ -93,6 +93,11 @@ const boundaries: Array<Boundary> = [
     fix: "Pass checkout data from the session to the operation.",
   },
   {
+    from: (path) => whistleDecisions.test(path) || pullState.test(path),
+    avoid: /^shared\/whistle\/presentation\//,
+    fix: "Keep shortcut text and the bar downstream of page and key decisions.",
+  },
+  {
     from: (path) => whistleDecisions.test(path),
     avoid: /^addons\/nix-whistle\/publication\//,
     fix: "Derive published labels from focus, modes and bindings.",

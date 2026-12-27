@@ -515,6 +515,10 @@ const prLabel = (page: string, view: Partial<PrView> = {}, context: BarOverrides
 
 test("PR hints follow the current page, file browser and selected diff row", () => {
   expect(prLabel("list")).toBe("j/k PRs · Enter open · v select");
+  expect(prLabel("confirm", { action: "return", row: "missing" })).not.toContain("Enter");
+  expect(prLabel("detail", { action: "return" })).toContain("Enter back");
+  expect(prLabel("detail", { action: "loading" })).not.toContain("Changes");
+  expect(prLabel("list", { action: "retry" })).toContain("Enter retry");
   expect(prLabel("detail")).toBe("f Changes · r review · i comment");
   expect(prLabel("detail", { action: "merge" })).toContain("m merge");
   expect(prLabel("files", { row: "file" })).toBe("j/k files · Enter diff · f browse");

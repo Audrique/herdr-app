@@ -108,7 +108,7 @@ test("restacking opens the linked PR on GitHub without merging or changing the c
   expect(currentPage(panel)).toBe(map);
   expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
   switchSession();
-  panel.pick(map, map.at, cx, "rebase-stack:11");
+  panel.pick(map, "rebase-stack:11", cx);
   expect(opened).toHaveLength(1);
   expect(calls).toHaveLength(0);
   expect(policyCalls).toHaveLength(0);

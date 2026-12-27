@@ -129,9 +129,7 @@ export default class Picker extends View {
       return;
     }
     const rows = this.rows().filter((r) => r.kind !== "head");
-    return clicked === undefined
-      ? this.selection.chosen(rows, this.at)
-      : this.selection.pick(rows, this.at, clicked)?.item;
+    return clicked === undefined ? this.selection.chosen(rows, this.at) : this.selection.pick(rows, clicked)?.item;
   }
 
   go(cx: Context, clicked?: string) {

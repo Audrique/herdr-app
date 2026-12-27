@@ -28,13 +28,7 @@ export function renderComment(
     }
     const title = item.title;
     const label = panel.narrow ? title.replace(" to GitHub", "").replace(" draft", "") : title;
-    const button = actionButton(
-      panel,
-      `pr-comment-${index}`,
-      label,
-      (cx) => panel.pick(page, index, cx, rowId(item)),
-      t,
-    )
+    const button = actionButton(panel, `pr-comment-${index}`, label, (cx) => panel.pick(page, rowId(item), cx), t)
       .tooltip(item.subtitle ?? title)
       .text_size(12)
       .font_medium()

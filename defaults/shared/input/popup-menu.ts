@@ -48,7 +48,7 @@ export class PopupList<T extends { id: string }> {
       this.select(at);
     }
     const choose = (clicked?: string) => {
-      const current = this.selection.pick(items(), this.at, clicked);
+      const current = this.selection.pick(items(), clicked ?? this.at);
       if (current) {
         activate(current.item);
       }

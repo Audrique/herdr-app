@@ -1,6 +1,6 @@
 import { cardSizes, cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
 import type { NewPage } from "../../../../defaults/mods/prs/pages/navigation.ts";
-import { preparePage, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { preparePage, rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { patchView } from "../../../../defaults/mods/prs/review/patch.ts";
 import { currentPage, place, required, tasks, view, visiblePage } from "../fixtures/panel";
@@ -23,7 +23,7 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   panel.navigate("pick", { notify() {} });
   page.at = page.selection.reconcile(panel.rows(page), page.at);
   expect(page.at).toBe(2);
-  panel.pick(page, 1, { notify() {} }, rows[1].id);
+  panel.pick(page, rowId(rows[1]), { notify() {} });
   panel.session.review.update(pr.number, (item) => {
     item.reason = "Hidden";
   });
@@ -34,7 +34,7 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
     item.reason = "Reported";
   });
   expect(panel.rows(page).some((row) => row.id === rows[1].id)).toBeTrue();
-  panel.pick(page, 1, { notify() {} }, rows[1].id);
+  panel.pick(page, rowId(rows[1]), { notify() {} });
   expect(opened).toEqual([11, 11]);
 });
 
@@ -99,6 +99,29 @@ test("Back is reachable from every PR child, including a loading page and a virt
   expect(currentPage(panel)).toBe(list);
 });
 
+test("Overview publishes the action Enter will take when a request fails", async () => {
+  const { panel } = view({ exec: async () => ({ code: 1, stderr: "offline", stdout: "" }) });
+  panel.session.checkout = new Review(store(), "s", repo);
+  const list = place(panel, { kind: "list" });
+  const { cx, done } = tasks();
+  panel.open(pr.number, cx);
+  const page = visiblePage(panel, "detail");
+  const paint = () => {
+    const rows = panel.rows(page);
+    if (rows.length) {
+      page.at = page.selection.reconcile(rows, page.at);
+    }
+    return viewContext(page, rows);
+  };
+  const pending = paint();
+  await done();
+  const failed = paint();
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(list);
+  expect(failed).toEqual({ page: "detail", action: "return", lines: 0 });
+  expect(pending.action).toBe("loading");
+});
+
 test("a queued activation cannot run a replacement agent command under the same name", () => {
   const { panel, actions } = view();
   const page = place(panel, { kind: "agents", pr, drafts: [draft], agents: [{ name: "A", key: "a", run: ["agent"] }] });
@@ -107,7 +130,7 @@ test("a queued activation cannot run a replacement agent command under the same 
   page.at = page.selection.reconcile(rows, 2);
   page.agents[0].run = ["other"];
   panel.navigate("pick", { notify() {} });
-  panel.pick(page, 2, { notify() {} }, rows[2].id);
+  panel.pick(page, rowId(rows[2]), { notify() {} });
   expect(actions).toEqual([]);
 });
 
@@ -154,7 +177,7 @@ test("long Changes lists page by file height and preserve file identity below th
   expect(rows[page.at].file).toBe(files.at(-1));
   const last = files.at(-1);
   files.reverse();
-  panel.pick(page, page.at, cx, rows[page.at].id);
+  panel.pick(page, rowId(rows[page.at]), cx);
   expect(visiblePage(panel, "diff").file).toBe(required(last));
 });
 

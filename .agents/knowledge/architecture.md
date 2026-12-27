@@ -118,12 +118,14 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session/pulls.ts) binds list and review
   reads to a checkout. It reports progress and warnings to the page, which owns
-  the selection and decides how to present partial results. [Navigation](../../defaults/mods/prs/pages/navigation.ts)
-  determines the selected row. [File navigation](../../defaults/mods/prs/pages/changes/navigation.ts)
-  keeps one Back destination across batches and restores the cursor per path.
-  [Pages](../../defaults/mods/prs/pages/) build actions
-  from that selection. [Rendering](../../defaults/mods/prs/render/panel.ts) draws
-  the same rows and keyboard hints. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
+  the selection and decides how to present partial results. [Cursor movement](../../defaults/mods/prs/pages/cursor.ts)
+  keeps Back separate from [rows](../../defaults/mods/prs/pages/rows.ts).
+  Pick by the painted index for keys or the painted ID for clicks. Recheck
+  the ID against live data before acting. [File navigation](../../defaults/mods/prs/pages/changes/navigation.ts)
+  restores the cursor per path across batches. The [toolbar](../../defaults/mods/prs/render/toolbar.ts)
+  and [shortcut labels](../../defaults/shared/whistle/presentation/pull-requests.ts)
+  consume one [page description](../../defaults/mods/prs/pages/navigation.ts), including
+  loading, failure and a missing selection. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
   [delivery fixtures](../../tests/frontend/pull-requests/review/delivery.test.ts) and `just test-ui --prs`.
 - [SSH attempts](../../defaults/mods/machine-add/ssh/connections.ts) reconcile

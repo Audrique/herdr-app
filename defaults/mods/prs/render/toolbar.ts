@@ -1,24 +1,20 @@
 import type { Theme } from "../../../frontend.js";
 import { activeVisit } from "../checkout.js";
-import { backLabel, previousPage } from "../pages/navigation.js";
+import { backLabel, previousPage, reviewable } from "../pages/navigation.js";
 import type { Frame, PanelControls } from "./controls.js";
 import { actionButton, shortcut, tooltip } from "./controls.js";
 import { h_flex } from "gpui-base";
 import { div, svg } from "gpui-kit";
 
 export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refresh: boolean, onRefresh: boolean) {
-  const { page, visit, rows, keys, sessionColor } = frame;
-  const reviewable =
-    page?.pr && !page.error && !page.loading && ["detail", "conversation", "diff", "files", "edit"].includes(page.kind);
+  const { page, visit, view, keys, sessionColor } = frame;
+  const pr = reviewable(page);
   const parent = page && previousPage(page);
   const back = parent ? backLabel(parent) : "";
-  const reviewCount =
-    reviewable && page.pr ? panel.session.review.drafts(page.pr.number).filter((d) => d.body.trim()).length : 0;
+  const reviewCount = pr ? panel.session.review.drafts(pr.number).filter((d) => d.body.trim()).length : 0;
   const title = page?.title ?? "Pull requests";
   const caption = panel.narrow && page?.kind === "diff" ? title.slice(title.lastIndexOf("/") + 1) : title;
-  const stackAction = page?.kind === "stack" && rows.at(-1)?.id;
-  const mergeAt =
-    page?.kind === "detail" || page?.kind === "stack" ? rows.findIndex((item) => item.id === "merge-options") : -1;
+  const action = view?.action;
   return h_flex()
     .h(34)
     .flex_none()
@@ -58,33 +54,33 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
         .when(page?.kind === "diff", (el) => el.text_ellipsis_middle())
         .child(caption),
     )
-    .when(stackAction === "create-stack" || stackAction === "extend-stack", (el) =>
+    .when(action === "create" || action === "extend", (el) =>
       el.child(
         actionButton(
           panel,
           "pr-stack-action",
-          stackAction === "extend-stack" ? "Add to stack…" : "Create stack…",
-          (cx) => page && panel.pick(page, rows.length - 1, cx, String(stackAction)),
+          action === "extend" ? "Add to stack…" : "Create stack…",
+          (cx) => page && panel.pick(page, action + "-stack", cx),
           t,
         )
           .text_color(t.accent)
           .tooltip(tooltip("Review order", keys?.activateLast)),
       ),
     )
-    .when(mergeAt >= 0, (el) =>
+    .when(action === "merge", (el) =>
       el.child(
         actionButton(
           panel,
           "pr-merge",
           page?.kind === "stack" ? "Merge stack…" : "Merge…",
-          (cx) => page && panel.pick(page, mergeAt, cx, "merge-options"),
+          (cx) => page && panel.pick(page, "merge-options", cx),
           t,
         )
           .text_color(t.accent)
           .tooltip(tooltip("Review merge options", keys?.merge)),
       ),
     )
-    .when(!!reviewable, (el) =>
+    .when(!!pr, (el) =>
       el.child(
         actionButton(
           panel,
@@ -121,7 +117,7 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
             .text_color(t.muted)
             .hover((el) => el.bg(t.hover).text_color(t.foreground))
             .tooltip(tooltip("Refresh", keys?.activateLast))
-            .on_click((_e, cx) => page && panel.pick(page, rows.length - 1, cx, "refresh"))
+            .on_click((_e, cx) => page && panel.pick(page, "refresh", cx))
             .child(svg("mods/workspace-chrome/refresh.svg").size(15)),
           onRefresh,
         ),

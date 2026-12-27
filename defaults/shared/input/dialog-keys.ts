@@ -4,7 +4,7 @@ import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { renderBar } from "../whistle/bar.js";
+import { renderBar } from "../whistle/presentation/bar.js";
 import { dialogMode } from "./field-outline.js";
 import { keyLabel, keyName } from "../whistle/keys.js";
 

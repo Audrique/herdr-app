@@ -63,9 +63,20 @@ export interface Shared {
     page: string;
     lines: number;
     pulls?: number;
-    action?: "merge" | "extend" | "create" | "batches" | "methods" | "confirm" | "progress" | "result";
+    action?:
+      | "loading"
+      | "return"
+      | "retry"
+      | "merge"
+      | "extend"
+      | "create"
+      | "batches"
+      | "methods"
+      | "confirm"
+      | "progress"
+      | "result";
     hunks?: boolean;
-    row?: "back" | "heading" | "thread" | "tabs" | "file";
+    row?: "missing" | "back" | "heading" | "thread" | "tabs" | "file";
   };
   keynav: { v: number; active: string | null };
   "nix-whistle.projects": Array<Project>;

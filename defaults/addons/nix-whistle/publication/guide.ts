@@ -8,7 +8,8 @@ import { visualBlocks, resizeDirections, recipe } from "../modes/blocks.js";
 import { ACTIONS, DEFAULTS, isGroup } from "../bindings/composition.js";
 import { configured } from "../bindings/profile.js";
 import { keyLabel } from "../shared/whistle/keys.js";
-import { shortcuts, headerFor, guideKeys, resizeKeys } from "./shortcuts.js";
+import { reviewHelp } from "../shared/whistle/presentation/pull-requests.js";
+import { reviewKeys, shortcuts, headerFor, guideKeys, resizeKeys } from "./shortcuts.js";
 
 export function openGuide(model: Model, world: World, field: Field | null): Step | undefined {
   const keys = guideKeys(model, field, world);
@@ -154,136 +155,25 @@ function guide(
   sessions(action("visual"), "Leave Visual Line");
   sessions(cancel, "Cancel without closing anything");
 
-  const diff = group("Pull requests · Diff", inPR && view?.page === "diff");
-  diff(pr("previous-file"), "Previous file");
-  diff(pr("next-file"), "Next file");
-  diff(pr("browse-files"), "Browse files without leaving the diff");
-  if (!inPR || view?.hunks !== false) {
-    diff(pr("previous-hunk"), "Previous hunk");
-    diff(pr("next-hunk"), "Next hunk");
-  }
-  diff(horizontal, "Pan left / right");
-  diff(vertical, view?.lines ? "Extend selection within this hunk" : "Move between lines and threads");
-  const selected = inPR && view?.page === "diff" ? view.row : undefined;
-  if (selected === "back") {
-    diff(pick, "Return to Changes");
-  } else if (selected === "thread") {
-    diff([pick, own("type")].filter(Boolean).join(" / "), "Open the selected thread");
-  } else if (selected !== "heading") {
-    diff(action("visual"), view?.lines ? "Cancel Visual Line" : "Start Visual Line");
-    diff(
-      [pick, own("type"), pr("comment")].filter(Boolean).join(" / "),
-      view?.lines ? "Comment on the selection" : "Draft a comment on a code line",
-    );
-  }
-  diff(pr("review"), "Review local comments");
-  diff(cancel, view?.lines ? "Cancel selection" : "Back to the previous view");
-
-  const files = group("Pull requests · File browser", inPR && view?.page === "browse");
-  files(vertical, "Choose a changed file");
-  files(own("type"), "Filter by current or previous path");
-  if (!inPR || view?.page !== "browse" || view.action === "batches") {
-    files(horizontal, "Previous / next batch on PRs with over 100 files");
-  }
-  files(pick, "Open selected file");
-  files(cancel, "Keep reading the current file");
-  files(pr("browse-files"), "Close the file browser");
-
-  const screen = inPR ? view?.page : undefined;
-  const parent = [pr("back"), cancel].filter(Boolean).join(" / ");
-  const range = group("Pull requests · Visual Line", inPR && typeof view?.pulls === "number");
-  range(vertical, "Extend or shrink the PR selection");
-  range(action("skip"), "Skip or restore the current PR");
-  if (view?.pulls !== 0) {
-    range(pr("merge-options"), "Review merging selected PRs in list order");
-    range(action("close"), "Review closing selected PRs on GitHub");
-  }
-  range(cancel, "Cancel selection");
-  const listKeys = group(
-    "Pull requests · Session list",
-    (!screen && inPR) || (screen === "list" && typeof view?.pulls !== "number") || screen === "ready",
+  groups.push(
+    ...reviewHelp(
+      inPR ? (view ?? { page: "list", lines: 0 }) : undefined,
+      {
+        ...reviewKeys(pr),
+        activateLast,
+        pick,
+        cancel,
+        type: own("type"),
+        move: vertical,
+        pan: horizontal,
+        visual: action("visual"),
+        skip: action("skip"),
+        close: action("close"),
+        guide: action("guide"),
+      },
+      "guide",
+    ),
   );
-  listKeys(action("visual"), "Select open PRs");
-  listKeys(vertical, "Choose a PR, stack or section");
-  listKeys(pick, "Open a PR, preview a stack or toggle a PR group");
-  listKeys(activateLast, "Refresh the list from GitHub");
-  listKeys(parent, "Return to the panel frame");
-
-  const batch = group("Pull requests · Selected PRs", screen === "batch");
-  if (view?.action !== "progress") {
-    batch(vertical, "Inspect selected PRs and actions");
-    batch(pick, view?.action === "result" ? "Refresh pull requests" : "Activate the selected action");
-    batch(parent, view?.action === "result" ? "Refresh pull requests" : "Go back without submitting");
-  } else {
-    batch(action("guide"), "Close this guide to see progress");
-  }
-
-  const overview = group("Pull requests · Overview", screen === "detail");
-  overview(pr("browse-files"), "Jump to Changes");
-  if (screen !== "detail" || view?.action === "merge") {
-    overview(pr("merge-options"), "Review merge options when available");
-  }
-  overview(vertical, "Move between actions, checks and reviews");
-  overview(horizontal, "Select Overview or Changes");
-  overview(pick, "Activate the selected tab or action");
-  overview(own("type"), "Draft a comment");
-  overview(pr("review"), "Review local comments");
-  overview(activateLast, "Refresh this PR from GitHub");
-  overview(parent, "Return to the previous view");
-
-  const changes = group("Pull requests · Changes", screen === "files");
-  changes(vertical, "Choose a file or another batch");
-  changes(pr("browse-files"), "Open the file browser and diff");
-  changes(horizontal, "Select Overview or Changes");
-  changes(pick, "Open a file or activate the selected tab");
-  changes(pr("review"), "Review local comments");
-  changes(own("type"), "Draft a comment on the PR");
-  changes(parent, "Return to Overview");
-
-  const stack = group("Pull requests · Stack", screen === "stack");
-  stack(vertical, "Move between layers");
-  stack(pick, "Open a layer or review the selected action");
-  if (screen !== "stack" || view?.action === "merge") {
-    stack(pr("merge-options"), "Review merging the entire stack");
-  }
-  if (screen !== "stack" || view?.action === "extend" || view?.action === "create") {
-    stack(
-      activateLast,
-      screen !== "stack"
-        ? "Review creating or extending a stack"
-        : view?.action === "extend"
-          ? "Review additions to this stack"
-          : "Review creating a GitHub stack",
-    );
-  }
-  stack(parent, "Return without changing the stack");
-
-  const merge = group("Pull requests · Merge options", screen === "merge");
-  merge(vertical, "Choose a merge method");
-  merge(pick, "Review the choice before confirming");
-  merge(parent, "Return without merging");
-
-  const confirm = group(
-    "Pull requests · Confirmations",
-    ["confirm", "confirm-action", "deliver"].includes(screen ?? ""),
-  );
-  confirm(vertical, "Move from Cancel to the action");
-  confirm(pick, "Activate the selected choice");
-  confirm(parent, "Cancel and go back");
-
-  const compose = group("Pull requests · Links and comments", ["link", "edit", "conversation"].includes(screen ?? ""));
-  compose(own("type"), "Enter a link or edit a comment");
-  compose(vertical, "Move through comments and actions");
-  compose(pick, "Choose an action");
-  if (screen !== "link") {
-    compose(pr("review"), "Review local comments");
-  }
-  compose(parent, "Return to the previous view");
-
-  const drafts = group("Pull requests · Review and handoff", ["review", "agents"].includes(screen ?? ""));
-  drafts(vertical, "Select a draft, agent or action");
-  drafts(pick, "Open a draft or review a delivery");
-  drafts(parent, "Return to the previous view");
 
   const title = !header
     ? "Space headers"

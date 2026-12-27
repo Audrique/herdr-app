@@ -24,7 +24,7 @@ import { preferenceMap } from "./shared/json.js";
 import { dialogMode } from "./shared/input/field-outline.js";
 import { DialogKeys, dialogHints } from "./shared/input/dialog-keys.js";
 import { listIndex, neighbor } from "./shared/input/selection.js";
-import { renderBar } from "./shared/whistle/bar.js";
+import { renderBar } from "./shared/whistle/presentation/bar.js";
 
 function logo(agent: string) {
   return (agent === "pi" ? svg("icons/pi.svg") : image(`icons/${agent}.svg`)).size(16).flex_none();

@@ -18,7 +18,7 @@ import {
 import { blockOptions } from "./shared/desktop/host-options.js";
 import { ui, command, SEEN, canResumeTyping } from "./ui.js";
 import { hintsOf, configOf } from "./shared/whistle/protocol.js";
-import { renderBar } from "./shared/whistle/bar.js";
+import { renderBar } from "./shared/whistle/presentation/bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
 import { DialogKeys, dialogHints } from "./shared/input/dialog-keys.js";

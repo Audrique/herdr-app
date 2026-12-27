@@ -127,9 +127,11 @@ export function tasks() {
   }
 
   async function done() {
-    await Promise.all(pending);
+    while (pending.length) {
+      await Promise.all(pending.splice(0));
+    }
     ok(!expired, "A background task notified an expired event context");
   }
 
-  return { cx, dispatch, done };
+  return { cx, dispatch, done, pending };
 }

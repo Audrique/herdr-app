@@ -660,6 +660,8 @@ test("pane movement and review actions stay with their visible utility", () => {
       }
       const offers = (page: string, action: PrView["action"], key: string, user?: string) =>
         section(page, action, user).rows.some((row) => row.shortcut === key);
+      assert.ok(section("detail", "return").rows.some((r) => r.shortcut === "Enter" && r.label.includes("Return")));
+      assert.ok(!offers("detail", "loading", "f"));
       assert.ok(offers("detail", "merge", "m"));
       assert.ok(!offers("detail", undefined, "m"));
       assert.ok(!offers("detail", "merge", "m", '{"map":{"m":null}}'));

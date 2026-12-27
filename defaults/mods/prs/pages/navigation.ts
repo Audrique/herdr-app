@@ -121,7 +121,44 @@ export function backLabel(parent: Page) {
       return "Back";
   }
 }
+
+export function pageStatus(page: Page) {
+  if (page.posting) {
+    return "progress";
+  }
+  if (page.loading || page.kind === "ready") {
+    return "loading";
+  }
+  if (page.error && page.kind !== "edit" && page.kind !== "link") {
+    return page.parent ? "return" : "retry";
+  }
+}
+
+export function reviewable(page?: Page | null) {
+  return page?.pr &&
+    !page.error &&
+    !page.loading &&
+    !page.posting &&
+    ["detail", "files", "diff", "conversation", "edit"].includes(page.kind)
+    ? page.pr
+    : undefined;
+}
+
 export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-whistle.pr-view"] {
+  const view = pageCommands(page, rows);
+  if (page.onBack) {
+    view.row = "back";
+  } else if (page.at < 0) {
+    view.row = "missing";
+  }
+  return view;
+}
+
+function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-view"] {
+  const action = pageStatus(page);
+  if (action) {
+    return { page: page.kind, action, lines: 0 };
+  }
   if ((page.kind === "detail" || page.kind === "stack") && rows.some((row) => row.id === "merge-options")) {
     return { page: page.kind, lines: 0, action: "merge" };
   }
@@ -138,12 +175,12 @@ export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-
     return {
       page: "batch",
       lines: 0,
-      action: page.result ? "result" : page.posting ? "progress" : page.method ? "confirm" : "methods",
+      action: page.result ? "result" : page.method ? "confirm" : "methods",
     };
   }
   if (page.kind === "files") {
     const selected = rows[page.at];
-    const row = page.onBack ? "back" : selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
+    const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
   }
   if (page.kind !== "diff") {
@@ -164,7 +201,7 @@ export function viewContext(page: Page, rows: Array<PullRow> = []): Shared["nix-
     }
   }
   const selected = page.rows[page.at];
-  const row = page.onBack ? "back" : selected?.threads ? "thread" : !selected?.anchor ? "heading" : undefined;
+  const row = selected?.threads ? "thread" : !selected?.anchor ? "heading" : undefined;
   // The host serializes explicit undefined values as null. Omit absent
   // fields so the next render can compare the saved state directly.
   const view = { page: "diff", lines, hunks: page.hunks.length > 1 };

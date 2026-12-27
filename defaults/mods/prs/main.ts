@@ -5,22 +5,15 @@ import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
-import { row } from "./pages/controls.js";
-import { cardStep } from "./pages/measurements.js";
-import { batchRows, prepareBatch } from "./pages/merge/batch.js";
-import { confirmationRows } from "./pages/merge/confirmation.js";
-import { mergeRows } from "./pages/merge/options.js";
+import { moveCursor } from "./pages/cursor.js";
+import { pageRows } from "./pages/rows.js";
+import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
-import { preparePage, previousPage, publicationKeys, viewContext } from "./pages/navigation.js";
-import { fileRows } from "./pages/changes/list.js";
+import { preparePage, previousPage, publicationKeys, reviewable, viewContext } from "./pages/navigation.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
-import { linkRows, listRows, updateList } from "./pages/pulls/list.js";
+import { listRows, updateList } from "./pages/pulls/list.js";
 import { rangeCards, selectPulls } from "./pages/pulls/selection.js";
-import { overviewRows } from "./pages/pulls/overview.js";
-import { stackRows } from "./pages/pulls/stack.js";
-import { conversationRows } from "./pages/review/conversation.js";
-import { agentRows, deliveryRows } from "./pages/review/delivery.js";
-import { confirmDraftRows, editorRows, reviewRows, staleNotes } from "./pages/review/drafts.js";
+import { staleNotes } from "./pages/review/drafts.js";
 import { patchHeight, patchMetrics } from "./render/diff/geometry.js";
 import { renderPanel } from "./render/panel.js";
 import { recipient, sendNotes } from "./review/delivery.js";
@@ -29,7 +22,6 @@ import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
 import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
-import { listIndex } from "./shared/input/selection.js";
 import { visualLines } from "./shared/input/visual-lines.js";
 import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
@@ -520,10 +512,8 @@ export default class PullRequests extends View {
   }
 
   reviewPage(page: Page, cx: Context) {
-    if (!page.pr || !this.current(page) || page.posting || page.loading || page.error) {
-      return;
-    }
-    if (!["detail", "files", "diff", "conversation", "edit"].includes(page.kind)) {
+    const pr = reviewable(page);
+    if (!pr || !this.current(page)) {
       return;
     }
     if (this.typing) {
@@ -538,7 +528,7 @@ export default class PullRequests extends View {
         return this.show(p, cx);
       }
     }
-    this.show({ kind: "review", title: `#${page.pr.number} · Review`, pr: page.pr, parent }, cx);
+    this.show({ kind: "review", title: `#${pr.number} · Review`, pr, parent }, cx);
   }
 
   deliver(page: PageOf<"deliver">, cx: Context) {
@@ -719,49 +709,15 @@ export default class PullRequests extends View {
   }
 
   rows(page: Page): Array<PullRow> {
-    if (page.loading || page.posting) {
-      return [];
-    }
-    if (page.error && !["edit", "link"].includes(page.kind)) {
-      return [row(page.parent ? "Go back" : "Retry", (cx) => (page.parent ? this.back(cx) : this.refresh(cx)))];
-    }
-    switch (page.kind) {
-      case "ready":
-        return [];
-      case "list":
-        return listRows(this);
-      case "batch":
-        return batchRows(this, page);
-      case "detail":
-        return overviewRows(this, page);
-      case "stack":
-        return stackRows(this, page);
-      case "merge":
-        return mergeRows(this, page);
-      case "confirm-action":
-        return confirmationRows(this, page);
-      case "link":
-        return linkRows(this, page, shared("whistle")?.welcome?.type);
-      case "conversation":
-        return conversationRows(this, page);
-      case "files":
-        return fileRows(this, page);
-      case "diff":
-        return page.rows;
-      case "edit":
-        return editorRows(this, page, shared("whistle")?.welcome?.type);
-      case "confirm":
-        return confirmDraftRows(this, page);
-      case "review":
-        return reviewRows(this, page, recipient(deliveryHost));
-      case "deliver":
-        return deliveryRows(this, page);
-      case "agents":
-        return agentRows(this, page);
-    }
+    return pageRows(
+      this,
+      page,
+      () => shared("whistle")?.welcome?.type,
+      () => recipient(deliveryHost),
+    );
   }
 
-  pick(page: Page, index: number, cx: Context, clickedId?: string) {
+  pick(page: Page, target: string | number, cx: Context) {
     if (!this.current(page) || page.posting || page.loading) {
       return;
     }
@@ -770,15 +726,15 @@ export default class PullRequests extends View {
     }
     const choice =
       page.kind === "diff"
-        ? { item: page.rows[index], at: index }
-        : page.selection.pick(this.rows(page), index, clickedId);
-    if (!choice?.item) {
+        ? typeof target === "number" && { item: page.rows[target], at: target }
+        : page.selection.pick(this.rows(page), target);
+    if (!choice || !choice.item) {
       return;
     }
     const { item } = choice;
     if (page.kind === "diff" && page.visual !== undefined) {
       if (item.anchor) {
-        page.at = index;
+        page.at = choice.at;
         this.visual(page, "comment", cx);
       }
       return;
@@ -816,11 +772,11 @@ export default class PullRequests extends View {
 
   navigate(key: string, cx: Context) {
     const page = this.page;
-    if (this.typing || page?.posting) {
+    if (this.typing || page?.posting || (page && !this.current(page))) {
       return;
     }
     if (key === "close-list") {
-      if (page?.kind !== "list" || !this.current(page)) {
+      if (page?.kind !== "list") {
         return;
       }
       if (!page.range) {
@@ -828,7 +784,7 @@ export default class PullRequests extends View {
       }
       key = "close-selection";
     }
-    if (page?.kind === "list" && this.current(page) && (key === "visual" || page.range)) {
+    if (page?.kind === "list" && (key === "visual" || page.range)) {
       const pulls = selectPulls(page, this.rows(page), key);
       if (pulls) {
         return prepareBatch(this, page, pulls, key === "merge-options", cx);
@@ -842,22 +798,17 @@ export default class PullRequests extends View {
       return;
     }
     if (key === "merge-options") {
-      if ((page?.kind !== "detail" && page?.kind !== "stack") || !this.current(page)) {
-        return;
-      }
-      const index = page.selection.indexOf(key);
-      if (index >= 0) {
-        this.pick(page, index, cx, key);
+      if (page?.kind === "detail" || page?.kind === "stack") {
+        this.pick(page, key, cx);
       }
       return;
     }
-    if (page && key === "browse-files" && this.current(page) && !page.loading && !page.error) {
+    if (page && key === "browse-files" && !page.loading && !page.error) {
       if (page.kind === "detail" && page.pr) {
         return this.changes.showBatch(page.pr, 1, cx);
       }
-      if (page.kind === "files" && page.files?.length) {
-        this.changes.browseList(page, cx);
-        return;
+      if (page.kind === "files" && page.files.length) {
+        return this.changes.browseList(page, cx);
       }
     }
     if (page?.kind === "diff") {
@@ -867,105 +818,49 @@ export default class PullRequests extends View {
       if (key === "previous-hunk" || key === "next-hunk") {
         return this.changes.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
       }
-      if (key === "browse-files" || page.browsing !== undefined) {
+      if (key === "browse-files" || page.browsing) {
         return this.changes.browse(page, key, cx);
       }
+      if (!page.onBack && (key === "left" || key === "right")) {
+        const start = Math.min(patchMetrics(page, this.patchWidth).max, page.pan);
+        return this.pan(page, start + (key === "left" ? -48 : 48), cx);
+      }
+      if (key === "visual" || key === "comment" || (page.visual !== undefined && key !== "review")) {
+        return this.visual(page, key, cx);
+      }
     }
-    if (
-      page?.kind === "diff" &&
-      this.current(page) &&
-      (key === "visual" ||
-        key === "comment" ||
-        (page.visual !== undefined && !["left", "right", "review"].includes(key)))
-    ) {
-      return this.visual(page, key, cx);
-    }
-    if (page && key === "review") {
-      return this.reviewPage(page, cx);
-    }
-    if (key === "cancel" || key === "back") {
+    if (key === "cancel" || key === "back" || (key === "pick" && page?.onBack)) {
       return this.back(cx);
     }
-    if (!page || !this.current(page)) {
+    if (!page) {
       return;
     }
-    if (
-      ["previous-file", "next-file", "previous-hunk", "next-hunk", "browse-files", "visual", "comment"].includes(key)
-    ) {
-      return;
+    if (key === "review") {
+      return this.reviewPage(page, cx);
     }
-    // The header stays mounted while a child loads. Keep its selection
-    // separate so a response or a reordered list cannot redirect Enter.
-    if (page.parent && (key === "first" || (["up", "page-up"].includes(key) && (page.loading || page.at <= 0)))) {
-      page.onBack = true;
-      cx.notify();
-      return;
-    }
-    if (page.onBack) {
-      if (key === "pick") {
-        return this.back(cx);
-      }
-      if (page.loading || !["down", "right", "page-down", "last"].includes(key)) {
+    if (key === "pick" || key === "type") {
+      if (page.loading || page.onBack) {
         return;
       }
-      page.onBack = false;
-      page.at = 0;
-      this.reveal = true;
-      cx.notify();
-      if (key === "down" || key === "right") {
-        return;
+      if (key === "pick" || page.kind === "diff") {
+        return this.pick(page, page.at, cx);
       }
-    }
-    if (page.loading) {
-      return;
-    }
-    const diff = page.kind === "diff";
-    if (key === "type") {
-      if (page.kind === "link") {
-        this.linkInput.focus();
-      } else if (page.kind === "edit") {
-        this.input.focus();
-      } else if (diff) {
-        this.pick(page, page.at, cx);
+      if (page.kind === "link" || page.kind === "edit") {
+        this.editor().focus();
       } else if (page.pr && ["detail", "conversation", "files"].includes(page.kind)) {
         this.edit(page.pr, cx, page.anchor);
       }
       return;
     }
-    if (key === "pick") {
-      return this.pick(page, page.at, cx);
+    if (
+      moveCursor(page, key, () => {
+        const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cards : this.scroll;
+        return { height: handle?.viewport_size().height || 400, line: page.kind === "diff" ? patchHeight() : 54 };
+      })
+    ) {
+      this.reveal = !page.onBack;
+      cx.notify();
     }
-    if (!diff && (key === "left" || key === "right")) {
-      const tabs = page.selection.indexOf("tabs");
-      if (tabs >= 0) {
-        page.at = tabs;
-        page.tab = key === "left" ? 0 : 1;
-        this.reveal = true;
-      } else if (key === "left" && page.parent) {
-        page.onBack = true;
-      } else {
-        const count = page.selection.count ?? 0;
-        page.at = listIndex(page.at, key === "right" ? "down" : "up", count);
-        this.reveal = true;
-      }
-    } else if (diff && (key === "left" || key === "right")) {
-      this.pan(page, Math.min(patchMetrics(page, this.patchWidth).max, page.pan) + (key === "left" ? -48 : 48), cx);
-      return;
-    } else {
-      const height = (diff ? this.lines : page.cardSizes ? this.cards : this.scroll)?.viewport_size().height || 400;
-      const direction = key === "page-up" ? -1 : key === "page-down" ? 1 : 0;
-      const step =
-        direction && page.cardSizes
-          ? cardStep(page.cardSizes, page.at, height, direction)
-          : direction * Math.max(1, Math.floor(height / (diff ? patchHeight() : 54)));
-      const count = diff ? page.rows.length : page.selection.count;
-      if (!count) {
-        return;
-      }
-      page.at = listIndex(page.at + step, key, count);
-      this.reveal = true;
-    }
-    cx.notify();
   }
 
   pan(page: PageOf<"diff">, x: number, cx: Context) {
@@ -1052,20 +947,21 @@ export default class PullRequests extends View {
     if (page && rows.length && page.kind !== "diff") {
       page.at = page.selection.reconcile(rows, page.at);
     }
+    const view = page && viewContext(page, rows);
     if (this.nav.enabled) {
-      const view = page && this.nav.inside ? viewContext(page, rows) : null;
+      const active = this.nav.inside ? view : null;
       const previous = shared("nix-whistle.pr-view");
       if (
-        view?.page !== previous?.page ||
-        view?.lines !== previous?.lines ||
-        view?.pulls !== previous?.pulls ||
-        view?.action !== previous?.action ||
-        view?.row !== previous?.row ||
-        view?.hunks !== previous?.hunks
+        active?.page !== previous?.page ||
+        active?.lines !== previous?.lines ||
+        active?.pulls !== previous?.pulls ||
+        active?.action !== previous?.action ||
+        active?.row !== previous?.row ||
+        active?.hunks !== previous?.hunks
       ) {
-        setShared("nix-whistle.pr-view", view);
+        setShared("nix-whistle.pr-view", active);
       }
     }
-    return renderPanel(this, { visit, page, rows, keys, desktop: whistle?.desktop, previous, sessionColor }, t);
+    return renderPanel(this, { visit, page, rows, view, keys, desktop: whistle?.desktop, previous, sessionColor }, t);
   }
 }

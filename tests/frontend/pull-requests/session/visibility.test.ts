@@ -3,7 +3,7 @@ import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import type { result } from "../fixtures/github";
 import { readPull, snapshotResult } from "../fixtures/github";
-import { currentPage, view } from "../fixtures/panel";
+import { currentPage, tasks, view } from "../fixtures/panel";
 import { draft, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
@@ -12,17 +12,11 @@ test("late visit responses never replace the next session's selection", async ()
   const { panel, switchSession } = view();
   const pending = Promise.withResolvers<{ pr: typeof pr }>();
   const page: PageOf<"detail"> = preparePage({ kind: "detail" });
-  let work: Promise<void> | undefined;
-  const cx = {
-    notify() {},
-    spawn(fn: (c: unknown) => Promise<void>) {
-      work = fn(cx);
-    },
-  };
+  const { cx, done } = tasks();
   panel.schedule(page, cx, () => pending.promise);
   switchSession();
   pending.resolve({ pr });
-  await work;
+  await done();
   expect(page.pr).toBeUndefined();
   expect(panel.visit).toBeNull();
 });
@@ -58,19 +52,13 @@ test("opening starts discovery automatically and a replacement pane cannot conti
       return remote.promise;
     },
   });
-  const tasks: Array<Promise<void>> = [];
-  const cx = {
-    notify() {},
-    spawn(fn: (c: unknown) => Promise<void>) {
-      tasks.push(fn(cx));
-    },
-  };
+  const { cx, done } = tasks();
   expect(panel.rows(currentPage(panel))).toEqual([]);
   panel.tick(cx);
   panel.tick(cx);
   terminal = "b";
   remote.resolve({ code: 0, stdout: "git@github.com:Owner/Repo.git", stderr: "" });
-  await Promise.all(tasks);
+  await done();
   expect(calls).toEqual(["git"]);
   expect(panel.page).toBeNull();
 });

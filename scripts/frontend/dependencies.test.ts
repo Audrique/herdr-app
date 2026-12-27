@@ -63,6 +63,9 @@ test("a helper cannot hide a reverse dependency on presentation or the host", ()
     "addons/nix-whistle/bindings/commands.ts": 'import { hc } from "herdr";',
     "mods/prs/pages/controls.ts": 'import type { Box } from "../checkout.js";',
     "mods/prs/checkout.ts": 'export type { Box } from "./render/diff/geometry.js";',
+    "shared/whistle/keys.ts": 'export { reviewHelp } from "./presentation/pull-requests.js";',
+    "mods/prs/pages/rows.ts": 'import { reviewHelp } from "../../../shared/whistle/keys.js";',
+    "addons/nix-whistle/focus/keyboard.ts": 'import type { Bar } from "../../../shared/whistle/presentation/bar.js";',
     "types/pulls.ts": 'import "../shared/desktop/host-options.js";',
   });
   expect(issues).toContainEqual(
@@ -72,5 +75,9 @@ test("a helper cannot hide a reverse dependency on presentation or the host", ()
   expect(issues).toContainEqual(
     expect.stringContaining("controls.ts -> mods/prs/checkout.ts -> mods/prs/render/diff/geometry.ts."),
   );
+  expect(issues).toContainEqual(
+    expect.stringContaining("rows.ts -> shared/whistle/keys.ts -> shared/whistle/presentation/pull-requests.ts."),
+  );
+  expect(issues).toContainEqual(expect.stringContaining("keyboard.ts -> shared/whistle/presentation/bar.ts."));
   expect(issues).toContainEqual(expect.stringContaining("types/pulls.ts -> shared/desktop/host-options.ts."));
 });

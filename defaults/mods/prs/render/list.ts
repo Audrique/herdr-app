@@ -49,9 +49,8 @@ function renderMeasuredList(
       ).track_scroll(panel.cards)
     : measuredList(id, count, key, (i) => paint(pinned + i)).track_scroll(panel.scroll);
   list.size_full().on_item_click((id, cx) => {
-    const index = rows.findIndex((item) => rowId(item) === id);
-    if (rows[index]?.action) {
-      panel.pick(page, index, cx, id);
+    if (rows.find((item) => rowId(item) === id)?.action) {
+      panel.pick(page, id, cx);
     }
   });
   return div().relative().flex_1().min_h(0).m(7).child(list).child(Scrollbar.vertical(id).absolute().inset_0());
@@ -125,7 +124,7 @@ function renderListRow(
         el
           .cursor_pointer()
           .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => panel.pick(page, index, cx, rowId(item))),
+          .on_click((_e, cx) => panel.pick(page, rowId(item), cx)),
       ),
     item,
     t,

@@ -28,7 +28,7 @@ test("preview is local, follows keyboard selection through regrouping and reject
   panel.session.review.associate([12]);
   page.at = page.selection.reconcile(panel.rows(page), page.at);
   expect(page.at).toBe(3);
-  panel.pick(page, 1, cx, before[1].id);
+  panel.pick(page, rowId(before[1]), cx);
   expect(currentPage(panel)).toBe(page);
   panel.navigate("first", cx);
   panel.navigate("down", cx);

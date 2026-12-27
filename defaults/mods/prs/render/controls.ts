@@ -51,7 +51,7 @@ export interface PanelControls {
   current(page: NewPage | null): boolean;
   back(cx: Context): void;
   leaveInput(cx: Context): void;
-  pick(page: Page, index: number, cx: Context, clickedId?: string): void;
+  pick(page: Page, target: string | number, cx: Context): void;
   reviewPage(page: Page, cx: Context): void;
   switchTab(page: Page, tab: number, cx: Context): void;
   readonly changes: Pick<
@@ -66,6 +66,7 @@ export interface Frame {
   page: Page | null;
   visit?: Visit;
   rows: Array<PullRow>;
+  view: Shared["nix-whistle.pr-view"] | null;
   sessionColor?: string;
   previous?: number;
   keys: Navigation;

@@ -177,6 +177,12 @@ export function navigationKeys(config: Config, field: Field, world: World, visua
     close: visual || recipe(target, "close", world) ? button("close") : "",
     create: button("create"),
     edit: button("edit"),
+    ...reviewKeys(pr),
+  };
+}
+
+export function reviewKeys(pr: ReturnType<typeof shortcuts>["pr"]) {
+  return {
     previous: pr("previous-file"),
     next: pr("next-file"),
     before: pr("previous-hunk"),

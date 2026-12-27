@@ -19,7 +19,7 @@ import {
   window,
 } from "herdr";
 import { AgentList, groupedBySpace } from "./agents/list.js";
-import { renderBar } from "./shared/whistle/bar.js";
+import { renderBar } from "./shared/whistle/presentation/bar.js";
 import { VISUAL_ACCENT } from "./shared/input/visual-lines.js";
 import { SidebarMenu } from "./menus.js";
 import { icon } from "./shared/input/popup-menu.js";
