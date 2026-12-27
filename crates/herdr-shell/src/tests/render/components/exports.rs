@@ -1,5 +1,5 @@
 use crate::ShellRuntime;
-use crate::tests::window::blank_window;
+use crate::tests::render::script_object;
 use gpui::TestAppContext;
 
 #[gpui::test]
@@ -46,10 +46,7 @@ export default class Alias extends View { render() { return new OldTestBox(); } 
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     for _ in 0..2 {
         let tree = context
             .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))

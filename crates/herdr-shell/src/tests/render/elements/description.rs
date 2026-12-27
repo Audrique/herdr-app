@@ -1,8 +1,7 @@
 use crate::ScriptView;
-use crate::tests::render::{COUNTER, ENTRY};
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::ops::Deref;
+use crate::tests::render::{COUNTER, ENTRY, render_spec, script_object, script_window};
+use crate::tests::window::{draw_view, isolated_runtime};
+use gpui::{AppContext as _, TestAppContext};
 
 #[gpui::test]
 fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
@@ -10,16 +9,7 @@ fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
 
     let view_type = runtime.load_source(ENTRY, COUNTER).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.starts_with("v_flex"), "unexpected root: {tree}");
     assert!(tree.contains("text \"Count: 0\""), "missing label: {tree}");
@@ -47,13 +37,7 @@ export default class MappedElement extends View {
     let view_type = runtime
         .load_source("mapped-element.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect("render");
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.contains("mapped-root"), "missing mapped root: {tree}");
     assert!(
@@ -72,10 +56,7 @@ export default class BrandImage extends View {
 }
 "#;
     let view_type = runtime.load_source("brand-image.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
         .expect("render");
@@ -103,14 +84,7 @@ export default class Broken extends View {
 
     let view_type = runtime.load_source("broken", source).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("reusing an element must fail");
+    let error = render_spec(cx, &runtime, &view_type).expect_err("reusing an element must fail");
 
     assert!(
         error.to_string().contains("already added to a parent"),
@@ -126,14 +100,7 @@ fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
 
     // The view is constructed inside the window builder, because `init` may
     // create retained state and that needs a live `Window`.
-    let runtime_for_view = runtime.clone();
-    let window = cx.add_window(|window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view.clone(), object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (_, mut context) = script_window(cx, &runtime, &view_type);
 
     // A real paint must not panic: it exercises materialize, not just the
     // description.

@@ -1,5 +1,6 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
 
 #[gpui::test]
@@ -18,14 +19,7 @@ export default class Typo extends View {
 
     let view_type = runtime.load_source("typo", source).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("a typo must fail");
+    let error = render_spec(cx, &runtime, &view_type).expect_err("a typo must fail");
 
     assert!(
         error.to_string().contains("items_center"),
@@ -58,16 +52,7 @@ export default class Styled extends View {
 
     let view_type = runtime.load_source("styled", source).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.contains(":hover(.bg"), "hover not recorded: {tree}");
     assert!(
@@ -99,10 +84,7 @@ export default class ScrollableQuotes extends View {
 "#;
 
     let view_type = runtime.load_source("scroll-y", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -153,10 +135,7 @@ export default class Watchlist extends View {
 }
 "#;
     let view_type = runtime.load_source("scrollbar", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))

@@ -1,6 +1,6 @@
 use crate::host::policy::Policy;
-use crate::tests::render::render_error;
-use crate::tests::window::{blank_window, draw_view};
+use crate::tests::render::{draw_once, render_error, script_object};
+use crate::tests::window::draw_view;
 use crate::{HostModule, HostValue, ScriptView, ShellRuntime};
 use gpui::{AppContext as _, IntoElement as _, ParentElement as _, TestAppContext};
 use std::cell::RefCell;
@@ -42,10 +42,7 @@ export default class HostBody extends View {
 
 "#;
     let view_type = runtime.load_source("host-body.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
         .expect("render");
@@ -141,11 +138,7 @@ export default class Extension extends View {
 "#,
         )
         .expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, _context) = draw_once(cx, &runtime, &view_type);
     assert_eq!(Rc::strong_count(&retained), 2);
 
     crate::clear_exported_modules();

@@ -1,5 +1,6 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
+use crate::tests::render::draw_once;
+use crate::tests::window::{draw_view, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
 
 /// A nested view is a retained invalidation boundary, not an inline rendering
@@ -69,12 +70,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-view-isolation.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     assert_eq!(runtime.metrics().read().script_renders(), 2);
     let parent_tree = |context: &mut VisualTestContext| snapshot_text(context, &parent);
     assert!(parent_tree(&mut context).contains("parent renders:1"));

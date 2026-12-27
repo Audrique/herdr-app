@@ -1,4 +1,5 @@
 use crate::host::policy::Policy;
+use crate::tests::render::draw_once;
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
@@ -202,11 +203,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     std::fs::write(directory.join("main.js"), source("old child", false)).expect("initial source");
 
     let view_type = runtime.load_app(directory, "main.js").expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let mounted_child = |context: &mut VisualTestContext| {
         context.update(|_, cx| {
             let snapshot = parent.read(cx).snapshot().expect("parent snapshot");

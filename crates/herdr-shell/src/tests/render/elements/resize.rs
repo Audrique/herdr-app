@@ -1,9 +1,6 @@
-use crate::ScriptView;
-use crate::tests::render::render_error;
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use crate::tests::render::{render_error, render_spec, script_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
+use gpui::{Modifiers, TestAppContext, point, px};
 
 const RESIZABLE: &str = r#"
 import { View, div } from "gpui-kit";
@@ -42,18 +39,9 @@ fn a_resizable_group_sizes_its_panels_and_reports_a_drag(cx: &mut TestAppContext
         .load_source("workspace.js", RESIZABLE)
         .expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let view = window.root(&mut context).expect("view");
 
     let described = snapshot_text(&mut context, &view);
     assert!(
@@ -126,13 +114,7 @@ export default class Loose extends View {
 }
 "#;
     let view_type = runtime.load_source("loose.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a panel outside a group must fail at the script call site");
 
     assert!(

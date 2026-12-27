@@ -1,4 +1,5 @@
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
+use crate::tests::render::draw_once;
+use crate::tests::window::{draw_view, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
 
 #[gpui::test]
@@ -25,12 +26,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("targeted-notify-during-init.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("a newly returned Entity is live for notification");
-
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let child_tree = context.update(|_, cx| {
         let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
         let child = (0..snapshot.len() as u32)
@@ -94,12 +90,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("targeted-notify.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let child = context.update(|_, cx| {
         let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
         (0..snapshot.len() as u32)
@@ -179,11 +170,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("targeted-notify-errors.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
 
     let callback = |target: &str, context: &mut VisualTestContext| {
         context.update(|_, cx| {

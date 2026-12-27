@@ -103,7 +103,7 @@ fn a_uniform_list_reports_which_row_was_clicked(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_list_measures_each_item_and_follows_the_scroll(cx: &mut TestAppContext) {
-    let (_runtime, _window, view, mut context) = mount_list_source(cx, measured_list_source());
+    let (_runtime, view, mut context) = mount_list_source(cx, measured_list_source());
 
     let (start, end) = reported_range(&redraw_and_read(&mut context, &view));
     assert_eq!(start, 0, "an unscrolled list starts at its first item");
@@ -152,7 +152,7 @@ fn measured_list_reveals_across_unmeasured_rows_once_and_reports_its_viewport(
             "clicked ${this.clicked}",
             "clicked ${this.clicked} height ${this.scroll.viewport_size().height}",
         );
-    let (_runtime, _window, view, mut context) = mount_list_source(cx, &source);
+    let (_runtime, view, mut context) = mount_list_source(cx, &source);
     let tree = redraw_and_read(&mut context, &view);
     let (start, end) = reported_range(&tree);
     assert!(

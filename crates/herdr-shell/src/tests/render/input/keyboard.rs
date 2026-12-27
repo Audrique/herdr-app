@@ -1,5 +1,5 @@
 use crate::ShellRuntime;
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::{RootedScriptView, child_window};
 use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
 use std::ops::Deref;
@@ -141,19 +141,8 @@ export default class Modifiers extends View {
 }
 "#;
     let view_type = runtime.load_source("modifiers", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let handles = runtime.entities().focus_handles();
     assert_eq!(handles.len(), 1, "the script created one focus handle");
@@ -233,19 +222,8 @@ export default class Pane extends View {
 }
 "#;
     let view_type = runtime.load_source("actions", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let handles = runtime.entities().focus_handles();
     context.update(|window, cx| handles[0].focus(window, cx));
@@ -388,19 +366,8 @@ export default class Nested extends View {
 }
 "#;
     let view_type = runtime.load_source("action-bubble", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let handles = runtime.entities().focus_handles();
     context.update(|window, cx| handles[0].focus(window, cx));

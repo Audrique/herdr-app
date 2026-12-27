@@ -1,4 +1,5 @@
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::{draw_view, isolated_runtime};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{AppContext as _, TestAppContext};
 
@@ -41,10 +42,7 @@ export default class Positions extends View {
 }
 "#;
     let view_type = runtime.load_source("table", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -105,13 +103,7 @@ export default class BadTable extends View {
 
 "#;
     let view_type = runtime.load_source("bad-table", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a zero column index must fail at the script call site");
 
     assert!(
@@ -161,13 +153,7 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
             "import {{ View }} from 'gpui-kit'; import {{ Tab, Table, Progress }} from 'gpui-base'; export default class Bad extends View {{ render() {{ return {expression}; }} }}"
         );
         let view_type = runtime.load_source(name, &source).expect("load");
-        let mut context = blank_window(cx);
-        let object = context
-            .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-            .expect("instantiate");
-
-        let error = context
-            .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+        let error = render_spec(cx, &runtime, &view_type)
             .expect_err("an invalid accessibility number must fail at its call site");
         assert!(
             error.to_string().contains(expected),

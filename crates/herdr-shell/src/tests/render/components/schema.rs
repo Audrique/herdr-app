@@ -1,4 +1,5 @@
 use crate::ShellRuntime;
+use crate::tests::render::{render_spec, script_object};
 use crate::tests::window::blank_window;
 use gpui::TestAppContext;
 
@@ -101,10 +102,7 @@ export default class Registered extends View {
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let snapshot = context
         .update(|window, cx| {
             runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
@@ -165,13 +163,7 @@ export default class Strict extends View { render() { return new StrictBox().dis
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .unwrap_err();
+    let error = render_spec(cx, &runtime, &view_type).unwrap_err();
     assert!(
         error
             .to_string()
@@ -316,10 +308,7 @@ export default class Transactional extends View {
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let snapshot = context
         .update(|window, cx| {
             runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
@@ -395,13 +384,7 @@ export default class WrongKind extends View {
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .unwrap_err();
+    let error = render_spec(cx, &runtime, &view_type).unwrap_err();
 
     assert!(
         error

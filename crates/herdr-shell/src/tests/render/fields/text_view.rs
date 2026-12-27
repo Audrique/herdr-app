@@ -1,7 +1,7 @@
 use crate::ScriptView;
 use crate::host::policy::Policy;
-use crate::tests::render::RootedScriptView;
-use crate::tests::window::{blank_window, isolated_runtime};
+use crate::tests::render::{RootedScriptView, render_spec};
+use crate::tests::window::isolated_runtime;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -22,13 +22,7 @@ export default class RichText extends View {
 }
 "#;
     let view_type = runtime.load_source("rich-text.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect("render");
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
     assert!(tree.contains("TextView html \"message\""), "{tree}");
     assert!(tree.contains("<strong>world</strong>"), "{tree}");
     assert!(tree.contains(":selectable"), "{tree}");

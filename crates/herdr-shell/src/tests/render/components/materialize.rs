@@ -1,5 +1,5 @@
 use crate::ShellRuntime;
-use crate::tests::window::blank_window;
+use crate::tests::render::script_object;
 use gpui::TestAppContext;
 
 #[gpui::test]
@@ -72,10 +72,7 @@ export default class Resolved extends View {
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let snapshot = context
         .update(|window, cx| {
             runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)
@@ -176,10 +173,7 @@ export default class TypedChildView extends View {
 "#,
         )
         .unwrap();
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let snapshot = context
         .update(|window, cx| {
             runtime.build_snapshot(&object, None, crate::host::policy::default(), window, cx)

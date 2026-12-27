@@ -1,4 +1,5 @@
-use crate::tests::window::{blank_window, isolated_runtime};
+use crate::tests::render::render_spec;
+use crate::tests::window::isolated_runtime;
 use gpui::TestAppContext;
 
 #[gpui::test]
@@ -18,15 +19,7 @@ export default class ExternalLink extends View {
     let view_type = runtime
         .load_source("external-link.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.contains("Link \"authorize\""), "missing Link: {tree}");
     assert!(
@@ -48,13 +41,7 @@ export default class InvalidExternalLink extends View {
     let view_type = runtime
         .load_source("invalid-external-link.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a URL without an origin must be refused at the call site");
     assert!(
         error.to_string().contains("absolute HTTP(S) URL"),

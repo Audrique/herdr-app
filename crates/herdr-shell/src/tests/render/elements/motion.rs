@@ -1,3 +1,4 @@
+use crate::tests::render::render_spec;
 use crate::tests::window::{blank_window, isolated_runtime};
 use gpui::TestAppContext;
 
@@ -19,16 +20,7 @@ export default class Motion extends View {
 "#;
 
     let view_type = runtime.load_source("motion", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(
         tree.contains(":transition(width, 180ms, 20ms, ease-out)"),
@@ -49,13 +41,7 @@ export default class BadMotion extends View {
 }
 "#;
     let view_type = runtime.load_source("bad-motion", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("unsupported motion properties must fail at the script call site");
 
     assert!(
@@ -83,16 +69,7 @@ export default class Motion extends View {
 }
 "#;
     let view_type = runtime.load_source("spring-motion", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
     assert!(
         tree.contains(":spring(left, 250ms, 0.85, 0.25)"),
         "the native spring target and policy were not retained in the snapshot: {tree}"
@@ -111,12 +88,7 @@ export default class BadMotion extends View {
 }
 "#;
     let view_type = runtime.load_source("bad-easing", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("an easing Rust cannot sample must fail at the call site");
     assert!(
         error

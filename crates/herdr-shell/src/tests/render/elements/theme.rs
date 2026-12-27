@@ -1,5 +1,6 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::isolated_runtime;
 use gpui::{TestAppContext, VisualTestContext};
 use std::ops::Deref;
 
@@ -22,15 +23,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render with cx.theme()")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render with cx.theme()");
     assert!(
         tree.contains("text_color[Str(\"#"),
         "theme color was not resolved: {tree}"
@@ -66,10 +59,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("cached-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let first = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -119,10 +109,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("read-only-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -145,10 +132,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("stale-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))

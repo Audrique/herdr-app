@@ -1,5 +1,6 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
+use crate::tests::render::{draw_once, script_object};
+use crate::tests::window::{draw_view, isolated_runtime, snapshot_text};
 use gpui::{AppContext as _, TestAppContext};
 
 /// A progress bar is three parts, and the script draws all of it: the root
@@ -34,10 +35,7 @@ export default class Download extends View {
 
 "#;
     let view_type = runtime.load_source("progress", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -91,10 +89,7 @@ export default class Monitor extends View {
 }
 "#;
     let view_type = runtime.load_source("fps-monitor.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let spec = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -139,11 +134,7 @@ export default class Pager extends View {
 }
 "#;
     let view_type = runtime.load_source("pagination", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
 
     let tree = snapshot_text(&mut context, &view);
     assert!(
@@ -202,11 +193,7 @@ export default class People extends View {
 }
 "#;
     let view_type = runtime.load_source("avatar", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
 
     let tree = snapshot_text(&mut context, &view);
     assert!(

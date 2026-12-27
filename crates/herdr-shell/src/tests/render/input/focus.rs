@@ -1,7 +1,6 @@
-use crate::ScriptView;
-use crate::tests::render::RootedScriptView;
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
-use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext, point, px};
+use crate::tests::render::{RootedScriptView, render_spec, script_window, shell_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
+use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 use std::ops::Deref;
 use std::rc::Rc;
 
@@ -22,13 +21,7 @@ export default class Late extends View {
 }
 "#;
     let view_type = runtime.load_source("late-focus", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a focus handle created in render must be refused");
 
     let message = error.to_string();
@@ -59,13 +52,7 @@ export default class LateFocus extends View {
     let view_type = runtime
         .load_source("late-focus-mutation", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("focus mutation during render must be refused");
 
     assert!(
@@ -132,14 +119,7 @@ export default class Form extends View {
 }
 "#;
     let view_type = runtime.load_source("tab-order", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (_root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (_root, context) = shell_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     let handles = runtime.entities().focus_handles();
@@ -208,17 +188,9 @@ export default class Panel extends View {
 }
 "#;
     let view_type = runtime.load_source("tracked-focus", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    let view = window.root(&mut context).expect("view");
     assert!(
         snapshot_text(&mut context, &view).contains("text \"focused: false\""),
         "nothing has focus before the script asks for it"

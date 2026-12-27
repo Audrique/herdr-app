@@ -1,5 +1,6 @@
 use crate::ScriptView;
 use crate::host::policy::Policy;
+use crate::tests::render::draw_once;
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
 use std::rc::Rc;
@@ -138,11 +139,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-public-release-cleanup.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let child = context.update(|_, cx| {
         let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
         (0..snapshot.len() as u32)
@@ -229,11 +226,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-child-render-failure.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let child = context.update(|_, cx| {
         let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
         (0..snapshot.len() as u32)

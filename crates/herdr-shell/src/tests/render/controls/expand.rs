@@ -1,9 +1,6 @@
-use crate::ScriptView;
-use crate::tests::render::RootedScriptView;
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use crate::tests::render::{child_window, render_spec, script_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
+use gpui::{Modifiers, TestAppContext, point, px};
 
 /// The source both slot tests render, with the open state substituted in.
 ///
@@ -47,21 +44,13 @@ fn collapsible_tree(cx: &mut TestAppContext, open: bool) -> String {
     let source = COLLAPSIBLE.replace("OPEN", if open { "true" } else { "false" });
     let view_type = runtime.load_source("section.js", &source).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
     // The header occupies the first 40 pixels, so this lands on the content
     // when there is one and on nothing at all when there is not.
     context.simulate_click(point(px(10.), px(60.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    let view = window.root(&mut context).expect("view");
     snapshot_text(&mut context, &view)
 }
 
@@ -134,13 +123,7 @@ export default class Reused extends View {
 }
 "#;
     let view_type = runtime.load_source("reused-slot", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("an element given to a slot must not also be a child");
 
     let message = error.to_string();
@@ -213,19 +196,8 @@ export default class Faq extends View {
 }
 "#;
     let view_type = runtime.load_source("accordion", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let tree = snapshot_text(&mut context, &view);
     assert!(

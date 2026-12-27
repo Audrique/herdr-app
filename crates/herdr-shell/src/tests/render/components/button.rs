@@ -1,8 +1,7 @@
+use crate::ShellRuntime;
+use crate::tests::render::script_window;
 use crate::tests::window::snapshot_text;
-use crate::{ScriptView, ShellRuntime};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use gpui::{Modifiers, TestAppContext, point, px};
 
 #[gpui::test]
 fn registered_button_receives_common_parts_and_dispatches_click(cx: &mut TestAppContext) {
@@ -141,14 +140,7 @@ export default class AdapterButtons extends View {
 }
 "#;
     let view_type = runtime.load_source("adapter-button.js", source).unwrap();
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     let refusing = runtime
         .load_source(
             "refusing-click.js",
@@ -204,7 +196,6 @@ export default class UndeclaredCommon extends View {
             .contains("unknown element method `checked`")
     );
 
-    let view = window.root(&mut context).unwrap();
     context.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
     context.run_until_parked();
     context.update(|window, _| window.refresh());
@@ -233,7 +224,6 @@ export default class UndeclaredCommon extends View {
 
     context.simulate_click(point(px(20.), px(60.)), Modifiers::default());
     context.run_until_parked();
-    let view = window.root(&mut context).unwrap();
     let tree = snapshot_text(&mut context, &view);
     assert!(tree.contains("Clicks: 1"), "{tree}");
 }

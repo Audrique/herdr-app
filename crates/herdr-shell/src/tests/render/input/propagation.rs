@@ -1,8 +1,6 @@
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::child_window;
 use crate::tests::window::{isolated_runtime, snapshot_text};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use gpui::{Modifiers, TestAppContext, point, px};
 
 /// Input reaches base's own controls, not just a plain element.
 ///
@@ -74,19 +72,8 @@ export default class Toolbar extends View {
 }
 "#;
     let view_type = runtime.load_source("control-input", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let handles = runtime.entities().focus_handles();
     assert_eq!(handles.len(), 2, "the script created two focus handles");
@@ -180,19 +167,8 @@ export default class Nested extends View {
 }
 "#;
     let view_type = runtime.load_source("propagation", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let handles = runtime.entities().focus_handles();
     context.update(|window, cx| handles[0].focus(window, cx));

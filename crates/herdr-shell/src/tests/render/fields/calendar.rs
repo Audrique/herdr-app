@@ -1,8 +1,6 @@
-use crate::ScriptView;
-use crate::tests::render::render_error;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
-use gpui::{AppContext as _, TestAppContext};
-use std::rc::Rc;
+use crate::tests::render::{draw_once, render_error, shell_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
+use gpui::TestAppContext;
 
 /// A single date is stored as one, not as a range with no end.
 ///
@@ -30,11 +28,7 @@ export default class Picker extends View {
 }
 "#;
     let view_type = runtime.load_source("single-date", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (_view, mut context) = draw_once(cx, &runtime, &view_type);
 
     let state = runtime
         .entities()
@@ -82,11 +76,7 @@ export default class Picker extends View {
 }
 "#;
     let view_type = runtime.load_source("negative-date", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
     let rendered = snapshot_text(&mut context, &view);
     assert!(rendered.contains("first=-0001-01-01"), "got: {rendered}");
     assert!(rendered.contains("second=-0001-01-01"), "got: {rendered}");
@@ -128,11 +118,7 @@ export default class Picker extends View {
 }
 "#;
     let view_type = runtime.load_source("range", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
 
     let state = runtime
         .entities()
@@ -210,11 +196,7 @@ export default class Month extends View {
 }
 "#;
     let view_type = runtime.load_source("calendar", source).expect("load");
-    let mut context = blank_window(cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    draw_view(&mut context, &view);
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
 
     let tree = snapshot_text(&mut context, &view);
     assert!(
@@ -316,14 +298,7 @@ export default class Due extends View {
 }
 "#;
     let view_type = runtime.load_source("due.js", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (_root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (_root, context) = shell_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     let handles = runtime.entities().focus_handles();

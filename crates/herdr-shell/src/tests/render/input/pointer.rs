@@ -1,9 +1,6 @@
-use crate::ScriptView;
-use crate::tests::render::RootedScriptView;
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use crate::tests::render::{child_window, render_spec, script_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
+use gpui::{Modifiers, TestAppContext, point, px};
 
 #[gpui::test]
 fn flex_elements_record_pointer_handlers(cx: &mut TestAppContext) {
@@ -24,15 +21,7 @@ export default class PointerHandlers extends View {
     let view_type = runtime
         .load_source("pointer-handlers.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(
         tree.contains(":on_mouse_move(fn)"),
@@ -106,52 +95,45 @@ export default class PointerRebuild extends View {
     let view_type = runtime
         .load_source("pointer-rebuild.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let tree = |context: &mut VisualTestContext| {
-        let view = window.root(context).expect("view");
-        snapshot_text(context, &view)
-    };
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
 
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.simulate_mouse_move(point(px(20.), px(20.)), None, Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(tree(&mut context).contains("Moves: 1"));
-    assert!(tree(&mut context).contains("Move function: false"));
-    assert!(tree(&mut context).contains("Hovered: true"));
+    let tree = snapshot_text(&mut context, &view);
+    assert!(tree.contains("Moves: 1"));
+    assert!(tree.contains("Move function: false"));
+    assert!(tree.contains("Hovered: true"));
     assert!(
-        tree(&mut context).contains("Hover events: 1"),
+        tree.contains("Hover events: 1"),
         "replacing a snapshot under a stationary pointer must not dispatch a stale exit"
     );
 
     context.simulate_mouse_move(point(px(20.), px(120.)), None, Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(tree(&mut context).contains("Hovered: false"));
-    assert!(tree(&mut context).contains("Button hovered: true"));
-    assert!(tree(&mut context).contains("Button hover events: 1"));
+    let tree = snapshot_text(&mut context, &view);
+    assert!(tree.contains("Hovered: false"));
+    assert!(tree.contains("Button hovered: true"));
+    assert!(tree.contains("Button hover events: 1"));
     assert!(
-        tree(&mut context).contains("Hover events: 2"),
+        tree.contains("Hover events: 2"),
         "leaving the element must still dispatch a real exit"
     );
 
     context.simulate_mouse_move(point(px(20.), px(200.)), None, Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
-    assert!(tree(&mut context).contains("Button hovered: false"));
-    assert!(tree(&mut context).contains("Button hover events: 2"));
+    let tree = snapshot_text(&mut context, &view);
+    assert!(tree.contains("Button hovered: false"));
+    assert!(tree.contains("Button hover events: 2"));
 
     context.simulate_click(point(px(20.), px(120.)), Modifiers::default());
     context.run_until_parked();
-    assert!(tree(&mut context).contains("Clicks: 1"));
-    assert!(tree(&mut context).contains("Click function: false"));
+    let tree = snapshot_text(&mut context, &view);
+    assert!(tree.contains("Clicks: 1"));
+    assert!(tree.contains("Click function: false"));
 }
 
 #[gpui::test]
@@ -188,21 +170,13 @@ export default class ClickableFlexes extends View {
     let view_type = runtime
         .load_source("clickable-flexes.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
     for y in [20., 60., 100.] {
         context.simulate_click(point(px(10.), px(y)), Modifiers::default());
     }
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    let view = window.root(&mut context).expect("view");
     let tree = snapshot_text(&mut context, &view);
     for label in ["div: 1", "h_flex: 1", "v_flex: 1"] {
         assert!(tree.contains(&format!("text {label:?}")), "{tree}");
@@ -260,19 +234,8 @@ export default class Surface extends View {
 }
 "#;
     let view_type = runtime.load_source("mouse", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     // Inside the 100x50 box, then well outside it.
     let inside = point(px(20.), px(20.));
@@ -335,19 +298,8 @@ export default class Surface extends View {
 }
 "#;
     let view_type = runtime.load_source("navigate", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let inside = point(px(20.), px(20.));
     let back = MouseButton::Navigate(NavigationDirection::Back);

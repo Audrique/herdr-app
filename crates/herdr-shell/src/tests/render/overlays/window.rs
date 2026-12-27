@@ -1,9 +1,7 @@
 use crate::ScriptView;
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::{child_window, shell_window};
 use crate::tests::window::{isolated_runtime, snapshot_text};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::ops::Deref;
-use std::rc::Rc;
+use gpui::TestAppContext;
 
 /// The window answers its own measurements, and refuses to be changed mid-frame.
 ///
@@ -38,19 +36,8 @@ export default class Metrics extends View {
 }
 "#;
     let view_type = runtime.load_source("metrics", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let expected = context.update(|window, _| window.viewport_size());
     let tree = snapshot_text(&mut context, &view);
@@ -108,14 +95,7 @@ export default class Probe extends View {
     let view_type = runtime
         .load_source("dialog-rebuild.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (root, context) = shell_window(cx, &runtime, &view_type);
     context
         .executor()
         .advance_clock(std::time::Duration::from_millis(10));

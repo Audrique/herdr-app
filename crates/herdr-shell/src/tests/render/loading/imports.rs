@@ -1,10 +1,9 @@
 use crate::host::capability::Capabilities;
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::{child_window, render_spec};
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use crate::{HostModule, HostValue, ShellRuntime};
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::cell::Cell;
-use std::ops::Deref;
 use std::rc::Rc;
 
 #[gpui::test]
@@ -192,13 +191,7 @@ export default class Wrong extends View {
         )
         .expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("a focus handle is not a child");
+    let error = render_spec(cx, &runtime, &view_type).expect_err("a focus handle is not a child");
     let message = error.to_string();
     assert!(
         message.contains("element, a string, or an entity"),
@@ -318,19 +311,8 @@ export default class Surface extends View {
 }
 "#;
     let view_type = runtime.load_source("smoke", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let tree = snapshot_text(&mut context, &view);
     assert!(
