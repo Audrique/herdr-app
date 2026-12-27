@@ -369,5 +369,11 @@ fn settled_description(
 }
 
 fn props() -> Value {
-    json!({"overlay":"o1","pane":"p1","terminal":"t1","space":"s1","tab":"pane","target":{"pane":"p1","terminal":"t1","id":"s1","space":"s1"},"title":"Fixture","value":"Name","message":"A prefilled message","command":{"name":"space.rename","args":{"id":"s1"}},"notification":{"title":"Finished","body":"Build done","action":{"name":"app.help"}},"action":"new"})
+    json!({
+        "overlay": "o1", "pane": "p1", "terminal": "t1", "space": "s1", "tab": "pane",
+        "target": {"pane":"p1","terminal":"t1","id":"s1","space":"s1"},
+        "title":"Fixture", "value":"Name", "message":"A prefilled message",
+        "command":{"name":"space.rename","args":{"id":"s1"}},
+        "notification":{"title":"Finished","body":"Build done","action":{"name":"app.help"}}
+    })
 }
