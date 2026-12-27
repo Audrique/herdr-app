@@ -79,7 +79,8 @@ impl Staged {
 }
 
 #[derive(Default)]
-struct Calls {
+struct HostState {
+    listed_machines: Vec<Value>,
     unexpected: Vec<String>,
     effects: Vec<(String, Vec<Value>)>,
     shared: BTreeMap<String, Value>,
@@ -126,7 +127,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
     values
 }
 
-fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostModule {
+fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<HostState>>) -> HostModule {
     let mut module = HostModule::new("herdr");
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
@@ -226,7 +227,8 @@ fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) ->
                     .filter(|n| crate::workspace::SHIPPED.contains(n))
                     .map(|_| json!("{}")),
                 "hc" if first == json!(["machine", "ls", "--json"]) => {
-                    Some(json!({"code":0,"stdout":"{\"machines\":[{\"name\":\"remote\",\"state\":\"online\"}]}","stderr":""}))
+                    let reply = json!({"machines": calls.borrow().listed_machines});
+                    Some(json!({"code":0,"stdout":reply.to_string(),"stderr":""}))
                 }
                 "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
@@ -291,7 +293,7 @@ fn describe_with_values(
     values: BTreeMap<String, Value>,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
-    let calls = Rc::new(RefCell::new(Calls::default()));
+    let calls = Rc::new(RefCell::new(HostState::default()));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.path().join(format!(
@@ -329,6 +331,45 @@ fn describe_with_values(
         calls.borrow().unexpected
     );
     result
+}
+
+fn settled_description(
+    cx: &mut TestAppContext,
+    root: PathBuf,
+    values: BTreeMap<String, Value>,
+    host: HostState,
+) -> (String, HostState) {
+    let calls = Rc::new(RefCell::new(host));
+    let policy = Policy::new()
+        .with_host_module(fixture_module(values, calls.clone()))
+        .unwrap();
+    let window = cx.add_window(|_, _| Empty);
+    let mut session = window
+        .update(cx, |_, window, cx| {
+            DescriptionSession::load(
+                ShellRuntime::new_isolated().unwrap(),
+                root,
+                policy,
+                window,
+                cx,
+            )
+            .unwrap()
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let tree = window
+        .update(cx, |_, window, cx| {
+            let tree = session.describe(window, cx).unwrap();
+            window.remove_window();
+            tree
+        })
+        .unwrap();
+    assert!(
+        calls.borrow().unexpected.is_empty(),
+        "{:?}",
+        calls.borrow().unexpected
+    );
+    (tree, calls.take())
 }
 
 fn props() -> Value {

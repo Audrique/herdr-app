@@ -42,39 +42,13 @@ fn windows_settings() -> BTreeMap<String, Value> {
 }
 
 fn settled_settings(cx: &mut TestAppContext, staged: &Staged, setup: &str) -> String {
-    let values = windows_settings();
-    let calls = Rc::new(RefCell::new(Calls::default()));
-    let policy = Policy::new()
-        .with_host_module(fixture_module(values, calls.clone()))
-        .unwrap();
-    let root = staged.wrapper("frame/settings", setup);
-    let window = cx.add_window(|_, _| Empty);
-    let mut session = window
-        .update(cx, |_, window, cx| {
-            DescriptionSession::load(
-                ShellRuntime::new_isolated().unwrap(),
-                root,
-                policy,
-                window,
-                cx,
-            )
-            .unwrap()
-        })
-        .unwrap();
-    cx.run_until_parked();
-    let tree = window
-        .update(cx, |_, window, cx| {
-            let tree = session.describe(window, cx).unwrap();
-            window.remove_window();
-            tree
-        })
-        .unwrap();
-    assert!(
-        calls.borrow().unexpected.is_empty(),
-        "{:?}",
-        calls.borrow().unexpected
-    );
-    tree
+    settled_description(
+        cx,
+        staged.wrapper("frame/settings", setup),
+        windows_settings(),
+        HostState::default(),
+    )
+    .0
 }
 
 #[gpui::test]
