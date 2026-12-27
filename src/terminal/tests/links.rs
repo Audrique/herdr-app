@@ -37,7 +37,7 @@ fn terminal_link_scans_keep_peeks_and_verified_joins_ahead_of_missing_paths(
         assert_eq!(missing.handlers[0].1, json!({"kind":"file", "raw":"./gone.png", "path":null}));
         assert!(missing.native.is_none());
 
-        view.pane.terminals = std::rc::Rc::new([("peer.test/t7".into(), json!({}))].into());
+        view.pane.terminals = std::rc::Rc::new([("peer.test/t7".into(), json!({}))].into_iter().collect());
         assert!(matches!(hit(view, 7.0, 1.0), Some(LinkTarget::Terminal(address)) if address == "peer.test/t7"));
         view.pane.terminals = Default::default();
         assert!(!matches!(hit(view,7.0,1.0),Some(LinkTarget::Terminal(_))));

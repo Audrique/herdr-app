@@ -1,4 +1,3 @@
-use crate::model::Model;
 use crate::window::AppWindow;
 use crate::workspace::settings;
 use crate::{model, mods};
@@ -51,14 +50,18 @@ impl AppWindow {
                 "done"
             });
         }
-        // Needing the person brings a settled tab back.
-        if let Some(ctx) = self
-            .model
-            .pane_of(&self.root_agent(addr))
-            .and_then(|p| self.model.tab_of(&p))
-            .map(|c| c.id.clone())
-            && self.model.unsettle(&ctx)
-        {
+        let Some((space, tab, _)) = self.model.terminal_location(addr) else {
+            return;
+        };
+        let place = (!looking).then(|| {
+            format!(
+                "{} / {}",
+                self.model.space_name(space, &crate::window::home()),
+                space.tab_name(tab)
+            )
+        });
+        let tab = tab.id.clone();
+        if self.model.unsettle(&tab) {
             self.save_layout_changes();
             self.publish_snapshot(cx);
         }
@@ -66,7 +69,7 @@ impl AppWindow {
             return;
         }
         let rec = self.inventory.live.get(addr);
-        let app = self.model.agents.get(addr).and_then(|a| a.app.clone());
+        let app = self.model.agent(addr).and_then(|a| a.app.as_deref());
         let name = rec
             .and_then(|r| {
                 r.get("name")
@@ -74,18 +77,8 @@ impl AppWindow {
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned)
             })
-            .or_else(|| app.as_deref().map(crate::workspace::programs::name))
+            .or_else(|| app.map(crate::workspace::programs::name))
             .unwrap_or_else(|| "An agent".into());
-        // A sub-agent lives where its top agent does.
-        let home = self.root_agent(addr);
-        let place = self.model.pane_of(&home).and_then(|pane| {
-            let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
-            Some(format!(
-                "{} / {}",
-                self.model.space_name(p, &crate::window::home()),
-                Model::tab_name(p, c)
-            ))
-        });
         let (title, level) = match alert {
             model::Alert::Blocked => (format!("{name} needs you"), "error"),
             model::Alert::Done => (format!("{name} finished"), "info"),

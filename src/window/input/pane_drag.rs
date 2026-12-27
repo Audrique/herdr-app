@@ -42,31 +42,58 @@ fn top_strip(mut bounds: Bounds<Pixels>, row: f32, at: Point<Pixels>) -> bool {
 }
 
 fn inherited_movable(root: &Node, id: &str) -> Option<bool> {
-    root.path_to(id)?
-        .iter()
-        .rev()
-        .find_map(|id| root.find(id)?.movable)
+    fn visit(n: &Node, id: &str, inherited: Option<bool>) -> Option<bool> {
+        let movable = n.movable.or(inherited);
+        if n.id == id {
+            return movable;
+        }
+        n.children()
+            .iter()
+            .find_map(|child| visit(child, id, movable))
+    }
+    visit(root, id, None)
 }
 
 impl AppWindow {
-    pub(in crate::window) fn pane_movable(&self, pane: &str) -> bool {
-        let Some(tab) = self.model.active_tab() else {
-            return false;
-        };
-        if tab.is_zoomed()
-            || tab.root.panes().len() < 2
-            || !tab.root.find(pane).is_some_and(Node::is_pane)
-        {
-            return false;
+    /// Resolve the same drag permissions for grip gestures and mod snapshots.
+    pub(in crate::window) fn tab_panes<'a>(
+        &self,
+        tab: &'a crate::model::Tab,
+        active: bool,
+    ) -> Vec<(&'a Node, bool)> {
+        fn visit<'a>(node: &'a Node, inherited: bool, out: &mut Vec<(&'a Node, bool)>) {
+            let movable = node.movable.unwrap_or(inherited);
+            if node.is_pane() {
+                out.push((node, movable));
+            }
+            for child in node.children() {
+                visit(child, movable, out);
+            }
         }
-        let owner = self
-            .shown_chrome()
+        if !active || tab.is_zoomed() {
+            return tab.root.panes().into_iter().map(|n| (n, false)).collect();
+        }
+        let chrome = self.shown_chrome();
+        let movable = chrome
             .visible_blocks()
             .into_iter()
-            .find(|n| matches!(n.content(), Some(Content::Tab { .. })));
-        inherited_movable(&tab.root, pane)
-            .or_else(|| owner.and_then(|n| inherited_movable(self.shown_chrome(), &n.id)))
-            .unwrap_or(true)
+            .find(|n| matches!(n.content(), Some(Content::Tab { .. })))
+            .and_then(|n| inherited_movable(chrome, &n.id))
+            .unwrap_or(true);
+        let mut panes = Vec::new();
+        visit(&tab.root, movable, &mut panes);
+        if let [(_, enabled)] = panes.as_mut_slice() {
+            *enabled = false;
+        }
+        panes
+    }
+
+    fn pane_movable(&self, pane: &str) -> bool {
+        self.model.active_tab().is_some_and(|tab| {
+            self.tab_panes(tab, true)
+                .into_iter()
+                .any(|(node, movable)| movable && node.id == pane)
+        })
     }
 
     pub(in crate::window) fn pane_grip(
@@ -79,11 +106,9 @@ impl AppWindow {
         self.pane_grip_rows
             .borrow_mut()
             .insert(pane.to_owned(), row);
-        if !self.pane_movable(pane) {
-            return None;
-        }
         let dragging = self.pane_drag.as_ref().is_some_and(|d| d.pane == pane);
-        if self.pane_grip_hover.as_deref() != Some(pane) && !dragging {
+        if (!dragging && self.pane_grip_hover.as_deref() != Some(pane)) || !self.pane_movable(pane)
+        {
             return None;
         }
         let pane = pane.to_owned();
@@ -144,7 +169,7 @@ impl AppWindow {
             tab.shown().visible_blocks().into_iter().find_map(|n| {
                 let b = bounds.get(&n.id)?;
                 let row = rows.get(&n.id).copied().unwrap_or(STRIP);
-                (self.pane_movable(&n.id) && top_strip(*b, row, at)).then(|| n.id.clone())
+                (top_strip(*b, row, at) && self.pane_movable(&n.id)).then(|| n.id.clone())
             })
         });
         if hovered != self.pane_grip_hover {

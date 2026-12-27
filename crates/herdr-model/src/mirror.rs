@@ -417,15 +417,21 @@ mod tests {
     #[test]
     fn seen_attention_survives_a_screen_restart_but_not_a_new_word() {
         let mut m = model();
-        m.set_word("t1", Some("done".into()), None, false);
-        m.agents.get_mut("t1").unwrap().seen = false;
+        use crate::{AgentReport, Status};
+        let report = |word| AgentReport {
+            word: Some(word),
+            ..Default::default()
+        };
+        m.observe_agent("t1", report("working"), false);
+        m.observe_agent("t1", report("done"), false);
         let saved = View::capture(&m);
-        m.agents.clear();
-        saved.apply_machine(&mut m, None);
-        assert!(!m.agents["t1"].seen);
-        m.set_word("t1", Some("working".into()), None, false);
-        saved.apply_machine(&mut m, None);
-        assert!(m.agents["t1"].seen);
+        let mut other = model();
+        saved.apply_machine(&mut other, None);
+        assert_eq!(other.status("t1"), Some(Status::Done));
+        other.observe_agent("t1", report("working"), true);
+        other.observe_agent("t1", report("idle"), true);
+        saved.apply_machine(&mut other, None);
+        assert_eq!(other.status("t1"), Some(Status::Idle));
     }
     /// A newer build may add fields to a space or tab (#718's `floating`): this
     /// build writes them back as they were, so a mixed-version machine keeps them.

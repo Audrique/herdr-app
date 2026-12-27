@@ -186,10 +186,17 @@ fn agent_select_uses_the_list_order(cx: &mut gpui::TestAppContext) {
                 "split".into(),
             );
             this.model.add_space("sp1", "", "/tmp", tab);
-            this.model
-                .set_word("t1", Some("idle".into()), Some("claude".into()), false);
-            this.model
-                .set_word("t2", Some("idle".into()), Some("codex".into()), false);
+            for (addr, app) in [("t1", "claude"), ("t2", "codex")] {
+                this.model.observe_agent(
+                    addr,
+                    crate::model::AgentReport {
+                        word: Some("idle"),
+                        app: Some(app),
+                        ..Default::default()
+                    },
+                    false,
+                );
+            }
         })
     });
     cx.run_until_parked();

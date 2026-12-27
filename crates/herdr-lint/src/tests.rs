@@ -44,3 +44,16 @@ fn only_native_views_can_replay_script_descriptions() {
     );
     assert!(blocked("view/mod.rs").is_empty());
 }
+
+#[test]
+fn layout_edits_are_independent_of_workspace_state_and_persistence() {
+    let source = "use crate::{layout::Node, Model, mirror::View, layout_sync::State};";
+    let check = |file: &str| {
+        let mut targets = imports::modules(source, 2).unwrap();
+        model(Path::new(file), &mut targets);
+        targets.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(check("layout/edit.rs"), ["Model", "layout_sync", "mirror"]);
+    assert_eq!(check("panes/mod.rs"), ["layout_sync", "mirror"]);
+    assert!(check("mirror.rs").is_empty());
+}

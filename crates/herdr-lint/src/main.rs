@@ -36,6 +36,18 @@ fn desktop(file: &Path, targets: &mut BTreeSet<String>) {
     targets.retain(|target| target != owner && level(target).is_some_and(|to| to >= here));
 }
 
+fn model(file: &Path, targets: &mut BTreeSet<String>) {
+    match owner(file) {
+        // Tree editing and layout reconciliation consume only the layout vocabulary.
+        "layout" | "layout_sync" => targets.retain(|name| name != "layout" && name != owner(file)),
+        // Restoring or publishing a document belongs to the caller of a model operation.
+        "panes" | "activity" => {
+            targets.retain(|name| matches!(name.as_str(), "mirror" | "layout_sync"))
+        }
+        _ => targets.clear(),
+    }
+}
+
 fn shell(file: &Path, targets: &mut BTreeSet<String>) {
     let owner = owner(file);
     let spec = file.starts_with("view/spec") || file == Path::new("view/spec.rs");
@@ -90,6 +102,7 @@ fn main() -> ExitCode {
     let mut errors = Vec::new();
     for (root, violations) in [
         ("src", desktop as Violations),
+        ("crates/herdr-model/src", model),
         ("crates/herdr-shell/src", shell),
     ] {
         let root = Path::new(root);

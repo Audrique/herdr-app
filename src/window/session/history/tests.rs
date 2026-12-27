@@ -8,7 +8,7 @@ fn setup() -> (Model, History) {
 fn capture(h: &mut History, m: &mut Model, action: &str, change: impl FnOnce(&mut Model)) {
     let old = m.space("s").unwrap().clone();
     change(m);
-    h.record(action, old, m, Some("a"), &HashMap::new());
+    h.record(action, old, m, Some("a"), &TerminalRecords::new());
 }
 fn last(h: &History) -> Box<Layout> {
     let Undo::Layout(layout) = h.get(h.serial).unwrap() else {
@@ -106,7 +106,7 @@ fn live_placement_requires_confirmation_identity_and_labels() {
     });
     let mut live = json!({"state":"live","created_ms":41,"keep":true,"labels":{"herdr.space":"s","herdr.tab":"a"}});
     assert!(!last(&h).matches_core(&live));
-    h.observe(&HashMap::from([("t2".into(), live.clone())]));
+    h.observe(&TerminalRecords::from_iter([("t2".into(), live.clone())]));
     let create = last(&h);
     assert!(create.warning.is_some() && create.matches_core(&live));
     live["labels"]["herdr.tab"] = json!("other");

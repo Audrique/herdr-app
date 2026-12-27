@@ -1,6 +1,9 @@
 mod adoption;
 mod changes;
 mod folders;
+mod inventory;
+
+pub(in crate::window) use inventory::{Inventory, children_by_parent, program};
 
 pub(in crate::window) use changes::TerminalChanges;
 pub(in crate::window) use folders::Directories;
@@ -11,21 +14,7 @@ use crate::terminal::{PaneContext, TerminalView};
 use crate::window::{AppWindow, SWAP};
 use gpui::*;
 use serde_json::{Value, json};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
-
-#[derive(Default)]
-pub(in crate::window) struct Inventory {
-    /// Core's terminal records by address.
-    pub(in crate::window) live: Rc<HashMap<String, Value>>,
-    pub(in crate::window) listed_once: bool,
-    /// When Herdr started each terminal: a listing already in flight can't know them yet.
-    pub(in crate::window) born: RefCell<HashMap<String, Instant>>,
-    pub(in crate::window) checking_closed: bool,
-    pub(in crate::window) checking_adoptions: HashSet<String>,
-}
+use std::time::Duration;
 
 fn launch_failure(record: &Value, output: &str) -> Option<String> {
     let code = record["exit_code"].as_i64().filter(|c| *c != 0)?;
@@ -45,24 +34,6 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
     } else {
         format!("Exit code {code}\n{tail}")
     })
-}
-
-pub(in crate::window) fn running_argv(rec: &serde_json::Map<String, Value>) -> Option<&Value> {
-    rec.get("foreground")
-        .and_then(|f| f.get("argv"))
-        .filter(|a| a.as_array().is_some_and(|a| !a.is_empty()))
-        .or_else(|| rec.get("argv"))
-}
-
-pub(in crate::window) fn program_of(report: &Value, argv: Option<&Value>) -> Value {
-    let app = report.get("app").and_then(Value::as_str);
-    let argv: Vec<String> = argv
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|a| a.as_str().map(str::to_owned))
-        .collect();
-    crate::workspace::programs::of(app, &argv)
 }
 
 impl AppWindow {
@@ -99,31 +70,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut list = v.get("terminals").cloned().unwrap_or(Value::Array(vec![]));
-        let mut live = HashMap::new();
-        for t in list.as_array_mut().into_iter().flatten() {
-            let Some(obj) = t.as_object_mut() else {
-                continue;
-            };
-            let report = obj.remove("status").unwrap_or(Value::Null);
-            let word = crate::core::events::status_word(&report).clone();
-            obj.insert("status".into(), word);
-            obj.insert("program".into(), program_of(&report, running_argv(obj)));
-            obj.insert("report".into(), report);
-            // As the panes show it: a spinning title would change every listing.
-            if let Some(title) = obj
-                .get("title")
-                .and_then(Value::as_str)
-                .map(|t| crate::terminal::shown_title(t).into_owned())
-            {
-                obj.insert("title".into(), title.into());
-            }
-            if let Some(a) = obj.get("address").and_then(Value::as_str) {
-                live.insert(a.to_owned(), Value::Object(obj.clone()));
-            }
-            obj.remove(crate::core::events::AGENT_SINCE);
-        }
-        self.inventory.live = Rc::new(live);
+        let list = self.inventory.replace(v);
         self.history.observe(&self.inventory.live);
         self.terminal_changes
             .closing
@@ -149,44 +96,24 @@ impl AppWindow {
         // Place newly labeled terminals first: one that is blocked on its first
         // listing is ours, and must ring.
         let mut changed = self.reconcile(window, cx);
-        let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
+        let watching = self.watched_addresses();
         let mut alerts = Vec::new();
-        for (addr, rec) in self.inventory.live.iter() {
-            let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
-            let app = rec
-                .get("report")
-                .and_then(|r| r.get("app"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let looking = visible.contains(addr) && self.window_active;
-            let prev = self.model.agents.get(addr).and_then(|a| a.word.clone());
-            let child = rec
-                .get("parent")
-                .and_then(Value::as_str)
-                .is_some_and(|p| !p.is_empty());
-            if let Some(alert) =
-                self.model
-                    .alert_for(addr, child, prev.as_deref(), word.as_deref(), looking)
-            {
+        for (addr, record) in self.inventory.live.iter() {
+            let looking = watching.contains(addr);
+            let report = inventory::agent_report(
+                record,
+                self.shared_activity.written_seen.get(addr).copied(),
+            );
+            let update = self.model.observe_agent(addr, report, looking);
+            changed |= update.changed;
+            if let Some(alert) = update.alert {
                 alerts.push((addr.clone(), alert, looking));
             }
-            changed |= self.model.set_word(addr, word, app, looking);
-            let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
-            let label = rec
-                .pointer("/labels/herdr.seen")
-                .and_then(Value::as_str)
-                .and_then(|s| s.parse::<u64>().ok());
-            changed |= self.model.set_turn(
-                addr,
-                turn,
-                label.max(self.shared_activity.written_seen.get(addr).copied()),
-            );
         }
         self.shared_activity
             .written_seen
             .retain(|a, _| self.inventory.live.contains_key(a));
-        changed |= self.share_seen(cx);
+        changed |= self.share_seen(watching, cx);
         // Changes already made before Herdr started aren't news.
         if self.inventory.listed_once {
             for (addr, alert, looking) in alerts {

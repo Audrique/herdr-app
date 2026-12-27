@@ -82,8 +82,8 @@ investigate a reported import path.
   crates and platform adapters in Desktop. Keep QuickJS in the shell. New
   crates start independent of GPUI and of other workspace members.
 - `cargo run --quiet --locked --profile test -p herdr-lint` checks
-  [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change)
-  and the [shell renderer boundary](crates/herdr-lint/src/main.rs).
+  [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change),
+  layout isolation in the model and the [shell renderer boundary](crates/herdr-lint/src/main.rs).
   It reads rooted imports and qualified names, including inactive platform
   branches and macro arguments that parse as expressions. It does not expand macros.
 

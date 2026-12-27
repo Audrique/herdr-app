@@ -122,7 +122,7 @@ pub struct PaneContext {
     pub cwd: Option<PathBuf>,
     pub link_handlers: Rc<RefCell<links::Handlers>>,
     pub keyboard: Rc<crate::keys::KeyboardMode>,
-    pub terminals: Rc<HashMap<String, serde_json::Value>>,
+    pub terminals: Rc<crate::core::events::TerminalRecords>,
     pub right_click_to_program: bool,
 }
 

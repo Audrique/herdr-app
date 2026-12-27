@@ -290,3 +290,76 @@ export default class Probe extends View {
     assert_eq!(title(json!("acorn"), cx).as_deref(), Some("acorn"));
     assert_eq!(title(json!(null), cx).as_deref(), Some("Herdr"));
 }
+
+#[gpui::test]
+fn the_agent_list_and_workspace_agree_about_split_and_hidden_tabs(cx: &mut gpui::TestAppContext) {
+    use crate::{layout::Axis, model::Tab};
+    use serde_json::json;
+    if !in_private_process(&[]) {
+        return;
+    }
+    let (view, cx) = open_window(
+        cx,
+        "activity-probe",
+        r#"
+        import { View, div } from "gpui-kit";
+        import { spaces, agents, panes, focused, nextCommand, setShared } from "herdr";
+        export default class Probe extends View {
+            init(_, cx) {
+                cx.spawn(async () => {
+                    await nextCommand();
+                    setShared("probe.workspace", {
+                        spaces: spaces(), agents: agents(), panes: panes(), focused: focused(),
+                    });
+                });
+            }
+            render() { return div(); }
+        }
+    "#,
+        json!({"id":"root","type":"row","children":[
+            {"id":"content","type":"block","content":{"tab":"active"},"movable":false},
+            {"id":"probe","type":"block","content":{"mod":"activity-probe"}}
+        ]}),
+    );
+    view.update_in(cx, |this, window, cx| {
+        this.model.add_space("s", "work", "/work", Tab::new("one", "", "p1", "t1"));
+        this.model.split("p1", Axis::Row, "p2", "t2");
+        this.model.tab_mut("one").unwrap().root.find_mut("p1").unwrap().movable = Some(true);
+        this.model.add_tab_unselected("s", Tab::new("two", "docs", "p3", "t3"));
+        this.terminals_listed(json!({"terminals":[
+            {"address":"t2","state":"live","status":{"app":"claude","state":"error"},"labels":{"herdr.pinned":"yes"}},
+            {"address":"t3","state":"live","status":"idle","turn":3,"labels":{"herdr.seen":"2"}},
+            {"address":"t1","state":"live","status":{"app":"codex","state":"working"},"status_ms":12}
+        ]}), window, cx);
+        this.sync_views(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(crate::mods::send_command("activity-probe", "read"));
+    cx.run_until_parked();
+    let state = crate::mods::shared("probe.workspace").unwrap();
+    let space = &state["spaces"][0];
+    let agents = &state["agents"];
+    let panes = &state["panes"];
+    assert_eq!(space["status"], "blocked");
+    assert_eq!(space["tabs"][0]["status"], "blocked");
+    assert!(space["tabs"][0]["working_since"].is_u64());
+    assert_eq!(space["tabs"][0]["panes"], 2);
+    // Equal-time changes use the Core listing order t2, t3, t1, independent of pane order.
+    assert_eq!(
+        [0, 1, 2].map(|i| agents[i]["seq"].as_u64().unwrap()),
+        [3, 1, 2]
+    );
+    assert_eq!(agents[0]["tab_name"], "1");
+    assert_eq!(agents[0]["since"], 12);
+    assert_eq!(agents[1]["pinned"], true);
+    assert_eq!(state["focused"]["pane"], "p2");
+    assert_eq!(panes[0]["movable"], true);
+    assert_eq!(panes[1]["movable"], false);
+    assert_eq!(space["tabs"][1]["status"], "done");
+    assert_eq!(agents[2]["tab_name"], "docs");
+    for i in 0..3 {
+        for key in ["focused", "pane", "status", "app", "program", "title"] {
+            assert_eq!(panes[i][key], agents[i][key], "{key} for pane {i}");
+        }
+    }
+}

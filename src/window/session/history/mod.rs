@@ -3,9 +3,10 @@
 mod tests;
 mod undo;
 
+use crate::core::events::TerminalRecords;
 use crate::model::{Model, Space, Tab, addresses};
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 const LIMIT: usize = 32;
 pub const STALE: &str = "The target changed or disappeared. Reopen Recent actions.";
@@ -221,7 +222,7 @@ impl History {
         self.entries.clear();
     }
     // New sessions are returned by address before the first live listing arrives.
-    pub fn observe(&mut self, live: &HashMap<String, Value>) {
+    pub fn observe(&mut self, live: &TerminalRecords) {
         for entry in &mut self.entries {
             if let Some(Undo::Layout(l)) = &mut entry.undo
                 && let Some(p) = &mut l.placement
@@ -237,7 +238,7 @@ impl History {
         old: Space,
         m: &Model,
         target: Option<&str>,
-        live: &HashMap<String, Value>,
+        live: &TerminalRecords,
     ) {
         let Some(new) = m.space(&old.id) else {
             self.push(format!("{action} · {} (space closed)", old.id), None);

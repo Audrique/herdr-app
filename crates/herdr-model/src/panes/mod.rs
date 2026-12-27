@@ -11,11 +11,19 @@ use crate::{
 
 impl Model {
     pub fn pane_location(&self, id: &str) -> Option<(&Space, &Tab, &Node)> {
+        self.locate(|root| root.find_pane(id))
+    }
+
+    pub fn terminal_location(&self, address: &str) -> Option<(&Space, &Tab, &Node)> {
+        self.locate(|root| root.find_by(|n| n.terminal() == Some(address)))
+    }
+
+    fn locate(&self, find: impl Fn(&Node) -> Option<&Node>) -> Option<(&Space, &Tab, &Node)> {
         self.spaces.iter().find_map(|space| {
             space
                 .tabs
                 .iter()
-                .find_map(|tab| tab.root.find_pane(id).map(|pane| (space, tab, pane)))
+                .find_map(|tab| find(&tab.root).map(|pane| (space, tab, pane)))
         })
     }
 

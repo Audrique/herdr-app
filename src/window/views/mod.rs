@@ -319,11 +319,7 @@ impl AppWindow {
         } else if revealed {
             self.refocus_pane(window, cx);
         }
-        if self.window_active {
-            let visible = self.visible_addresses();
-            self.model.mark_seen(&visible);
-        }
-        self.share_seen(cx);
+        self.share_seen(self.watched_addresses(), cx);
         self.publish_model(cx);
         self.save_layout_changes();
         cx.notify();

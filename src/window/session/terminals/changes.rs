@@ -30,29 +30,33 @@ fn legacy_terminal_core(
 fn kill_targets(
     mut doomed: Vec<String>,
     model: &Model,
-    live: &HashMap<String, Value>,
+    live: &crate::core::events::TerminalRecords,
     include_placed: bool,
     walk: impl Fn(&str) -> bool,
 ) -> Vec<String> {
+    let children = super::children_by_parent(live);
+    let mut visited: HashSet<_> = doomed
+        .iter()
+        .filter_map(|addr| live.get_key_value(addr).map(|(key, _)| key.as_str()))
+        .collect();
     let mut i = 0;
     while i < doomed.len() {
-        let parent = doomed[i].clone();
+        let parent = &doomed[i];
         i += 1;
-        if !walk(&parent) {
+        if !walk(parent) {
             continue;
         }
-        for (addr, rec) in live {
-            if rec["parent"].as_str() == Some(parent.as_str())
+        for &addr in children.get(parent.as_str()).into_iter().flatten() {
+            if visited.insert(addr)
                 && walk(addr)
-                && !doomed.contains(addr)
                 && (include_placed
-                    || (model.pane_of(addr).is_none()
-                        && rec
+                    || (model.terminal_location(addr).is_none()
+                        && live[addr]
                             .pointer("/labels/herdr.space")
                             .and_then(Value::as_str)
-                            .is_none_or(|space| space.is_empty())))
+                            .is_none_or(str::is_empty)))
             {
-                doomed.push(addr.clone());
+                doomed.push(addr.to_owned());
             }
         }
     }
@@ -107,8 +111,7 @@ impl AppWindow {
             .map(str::to_owned)
             .or_else(|| {
                 self.model
-                    .agents
-                    .get(addr)
+                    .agent(addr)
                     .and_then(|a| a.app.as_deref())
                     .map(crate::workspace::programs::name)
             })

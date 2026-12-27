@@ -6,7 +6,7 @@ use crate::window::{AppWindow, home};
 use crate::{
     core::Core,
     layout::{Axis, Node},
-    model::{self, Model},
+    model,
 };
 use gpui::{Context, Window};
 use serde_json::{Value, json};
@@ -343,7 +343,7 @@ impl AppWindow {
             }
             "tab.close" => {
                 let tab = space.tab(id)?;
-                entry.label = format!("Tab · {name} · {}", Model::tab_name(space, tab));
+                entry.label = format!("Tab · {name} · {}", space.tab_name(tab));
                 entry.layout(
                     &tab.root,
                     Target::Tab(tab.name.clone()),
@@ -361,7 +361,7 @@ impl AppWindow {
                     .first()?
                     .id
                     .clone();
-                entry.label = format!("Pane · {name} · {}", Model::tab_name(space, tab));
+                entry.label = format!("Pane · {name} · {}", space.tab_name(tab));
                 entry.layout(
                     tab.root.find(id)?,
                     Target::Neighbor {

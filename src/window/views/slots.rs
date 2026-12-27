@@ -75,7 +75,7 @@ impl AppWindow {
         terminals
     }
 
-    pub(in crate::window) fn visible_addresses(&self) -> Vec<String> {
+    pub(in crate::window) fn visible_addresses(&self) -> HashSet<String> {
         self.visible_terminals()
             .terms
             .into_iter()

@@ -187,7 +187,13 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   [Pane commands](../../crates/herdr-model/src/panes/mod.rs) require a terminal
   or mod leaf. Resolve the pane before launching a split. The tab owns
   [focus history and zoom](../../crates/herdr-model/src/panes/focus.rs). A zoomed
-  tab follows its keyboard focus, including across undo.
+  tab follows its keyboard focus, including across undo. [Import checks](../../crates/herdr-lint/src/main.rs)
+  keep the tree independent of workspace state and the model operations independent
+  of document loading.
+- [Activity](../../crates/herdr-model/src/activity/mod.rs) applies one Core report at
+  a time. A shared seen turn takes precedence over this window's attention.
+  [Desktop](../../src/window/views/snapshots/workspace.rs) builds mod rows and Core
+  location labels together. Check shared state through the [mod probe](../../src/window/tests/mods/snapshots.rs).
   [Options](../../crates/herdr-model/src/layout/options/mod.rs) preserve authored
   values. Their [projection](../../crates/herdr-model/src/layout/options/projection/mod.rs)
   applies saved choices to the visible tree without rewriting the document.

@@ -6,6 +6,10 @@ use lines::EventLines;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+/// Retain Core listing order for equal-time agent transitions while indexing by address.
+/// Requires serde_json's preserve_order feature.
+pub type TerminalRecords = serde_json::Map<String, Value>;
+
 // Keep inferred times separate from the core's raw status_ms exposed by terminals().
 pub(crate) const AGENT_SINCE: &str = "agent_since";
 
