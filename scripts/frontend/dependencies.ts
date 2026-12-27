@@ -50,6 +50,7 @@ function independentOfHost(path: string) {
     path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
     path === "shared/desktop/machines.ts" ||
+    path === "shared/projects/dialog/form.ts" ||
     path === "frame/settings/pages/herd/inventory.ts" ||
     /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
     pullState.test(path) ||
@@ -71,6 +72,11 @@ const boundaries: Array<Boundary> = [
     avoid: /^(herdr|gpui-)/,
     fix: "Inject host operations at the entry point.",
     runtimeOnly: true,
+  },
+  {
+    from: (path) => path.startsWith("shared/projects/") && path !== "shared/projects/dialog/editor.ts",
+    avoid: /^shared\/projects\/dialog\/editor\.ts$/,
+    fix: "Pass a captured project submission or a callback from the editor.",
   },
   {
     from: (path) => path.startsWith("shared/automations/"),

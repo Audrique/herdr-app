@@ -1,5 +1,5 @@
 import { exec, run, setShared, shared, spaces } from "herdr";
-import { directory, projectRoot, readProjects, startupTabs } from "./configuration.js";
+import { checkPlan, directory, projectRoot, startupTabs } from "./configuration.js";
 import type { Project } from "./configuration.js";
 import { createWorktree } from "./worktree.js";
 import type { Review } from "./worktree.js";
@@ -58,12 +58,7 @@ export async function launchSession(
   const root = projectRoot(project.folder);
   const tabs = startupTabs(project);
   const script = project.beforeSession;
-  const checkPlan = async () => {
-    if ((await readProjects()).raw !== raw) {
-      throw new Error("spaces.json changed; reopen New session");
-    }
-  };
-  await checkPlan();
+  await checkPlan(raw, "New session");
   const folder = project.worktree ? await createWorktree(root, name, project.base, review) : root;
   if (typeof folder !== "string") {
     return folder;
@@ -72,7 +67,7 @@ export async function launchSession(
   // every subsequent command, including the final pane launch.
   try {
     if (project.worktree) {
-      await checkPlan();
+      await checkPlan(raw, "New session");
     }
     if (script) {
       onSetup();
@@ -81,7 +76,7 @@ export async function launchSession(
         const detail = (stderr.trim() || stdout.trim()).slice(-500);
         throw new Error(`exit ${code}${detail ? `: ${detail}` : ""}`);
       }
-      await checkPlan();
+      await checkPlan(raw, "New session");
     }
   } catch (error) {
     const kept = project.worktree ? " Worktree kept; inspect it before retrying." : "";

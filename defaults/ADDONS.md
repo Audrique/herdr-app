@@ -211,6 +211,9 @@ Test with synthetic pages:
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
 different actions on one [project dialog](addons/project-dialog.ts).
+The [editor](shared/projects/dialog/editor.ts) owns input and review state.
+[Submission](shared/projects/dialog/submit.ts) receives the captured draft and
+rechecks the project or session before starting it.
 A mod can only import files inside its installed directory. Keep shared
 imports relative to its root, such as `./shared/input/dialog-keys.js` in
 `main.ts` or `../shared/input/dialog-keys.js` one directory down.

@@ -147,6 +147,12 @@ export function validate(projects: unknown): asserts projects is Array<Project> 
   }
 }
 
+export async function checkPlan(raw: string | null, dialog: "Edit" | "New session") {
+  if ((await readTextFile(file())) !== raw) {
+    throw new Error("spaces.json changed. Reopen " + dialog);
+  }
+}
+
 export async function readProjects() {
   const raw = await readTextFile(file());
   const projects: unknown = raw === null ? [] : parseJson(raw);

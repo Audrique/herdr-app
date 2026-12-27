@@ -186,6 +186,12 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   loading, failure and a missing selection. Sendable notes and [stack actions](../../defaults/mods/prs/github/mutations.ts)
   must survive refreshes without repeating a write. Use
   [delivery fixtures](../../tests/frontend/pull-requests/review/delivery.test.ts) and `just test-ui --prs`.
+- The [project editor](../../defaults/shared/projects/dialog/editor.ts) pins
+  the opening target and captures a draft before reading files. A review
+  belongs to that draft. Keep [form decisions](../../defaults/shared/projects/dialog/form.ts)
+  independent of the host and pass the draft to [submission](../../defaults/shared/projects/dialog/submit.ts).
+  Exercise stale clicks in [dialog fixtures](../../tests/frontend/workspaces/project-dialog.test.ts)
+  and early keyboard input with `just test-ui --dialogs`.
 - [SSH attempts](../../defaults/mods/machine-add/ssh/connections.ts) reconcile
   Core replies with changes made in a terminal. The dialog owns the live input
   and only probes an exact target or machine name. Exercise both completion
