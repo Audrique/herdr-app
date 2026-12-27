@@ -83,16 +83,48 @@ fn the_host_and_application_inputs_do_not_reach_into_the_current_vm() {
     }
 }
 
+fn check(file: &str, source: &str) -> Vec<String> {
+    let path = Path::new(file);
+    let depth = path.components().count() - usize::from(path.ends_with("mod.rs"));
+    let imports = imports::inspect(source, depth, owner(path)).unwrap();
+    let mut errors = vec![];
+    desktop_boundaries(path, &imports, &mut errors);
+    errors
+}
+
+#[test]
+fn shortcut_parsers_never_reach_up_to_installation_or_own_process_state() {
+    assert_eq!(
+        check("keys/bindings/mod.rs", "use super::client::Client;").len(),
+        1
+    );
+    assert_eq!(
+        check(
+            "keys/client/mod.rs",
+            "use super::{widgets::Widgets, bindings::Binding};"
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        check(
+            "keys/source.rs",
+            "static CURRENT: std::sync::RwLock<usize> = std::sync::RwLock::new(0);"
+        )
+        .len(),
+        1
+    );
+    assert!(
+        check(
+            "keys/mod.rs",
+            "use self::{widgets::compile,client::Client};"
+        )
+        .is_empty()
+    );
+}
+
 #[test]
 fn mount_state_is_injected_and_snapshot_readers_are_independent_of_window_effects() {
-    let check = |file: &str, source: &str| {
-        let path = Path::new(file);
-        let depth = path.components().count() - usize::from(path.ends_with("mod.rs"));
-        let imports = imports::inspect(source, depth, owner(path)).unwrap();
-        let mut errors = vec![];
-        mod_boundaries(path, &imports, &mut errors);
-        errors
-    };
     let globals = "std::thread_local! { static CURRENT: u64 = 1; }";
     assert_eq!(check("mods/host/commands.rs", globals).len(), 1);
     let source = r#"

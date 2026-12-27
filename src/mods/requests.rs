@@ -45,8 +45,8 @@ thread_local! {
     static WINDOWS: RefCell<Vec<Weak<WindowHost>>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn request_channel() -> WindowRequests {
-    let (host, incoming) = WindowHost::channel();
+pub fn request_channel(shortcuts: crate::keys::Shortcuts) -> WindowRequests {
+    let (host, incoming) = WindowHost::channel(shortcuts);
     WINDOWS.with_borrow_mut(|windows| {
         windows.retain(|window| window.strong_count() > 0);
         windows.push(Rc::downgrade(&host));

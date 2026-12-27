@@ -36,18 +36,28 @@ fn desktop(file: &Path, targets: &mut BTreeSet<String>) {
     targets.retain(|target| target != owner && level(target).is_some_and(|to| to >= here));
 }
 
-fn mod_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut Vec<String>) {
+fn desktop_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut Vec<String>) {
     let reads = file.starts_with("mods/snapshots");
-    if (reads || file.starts_with("mods/host")) && imports.thread_local {
+    if (reads || file.starts_with("mods/host") || file.starts_with("keys")) && imports.thread_local
+    {
         errors.push(format!(
-            "{} -> pass window or copy state at mount instead of declaring thread_local!",
+            "{} -> inject the owning app, window or copy state instead of declaring thread_local!",
             file.display()
         ));
     }
-    if reads {
-        for name in &imports.siblings {
-            if matches!(
-                name.as_str(),
+    if file.starts_with("keys") {
+        for name in &imports.locked_statics {
+            errors.push(format!(
+                "{} -> store {name} with the app or window that owns its shortcuts",
+                file.display()
+            ));
+        }
+    }
+    for name in &imports.siblings {
+        let target = name.as_str();
+        let reason = if reads
+            && matches!(
+                target,
                 "host"
                     | "WindowHost"
                     | "CopyHandle"
@@ -58,12 +68,20 @@ fn mod_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut Vec<
                     | "set_shared"
                     | "*"
             ) {
-                errors.push(format!(
-                    "{} -> mods::{name} (snapshot readers cannot own or queue window effects)",
-                    file.display()
-                ));
-            }
-        }
+            "snapshot readers cannot own or queue window effects"
+        } else if (file.starts_with("keys/bindings") && !matches!(target, "bindings" | "Listing"))
+            || (file.starts_with("keys/client")
+                && !matches!(target, "client" | "bindings" | "Listing"))
+        {
+            "keep shortcut parsing independent of installation, combine maps in keys/mod.rs"
+        } else {
+            continue;
+        };
+        errors.push(format!(
+            "{} -> {}::{name} ({reason})",
+            file.display(),
+            owner(file)
+        ));
     }
 }
 
@@ -123,7 +141,7 @@ fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec
         let references = imports::inspect(&source, depth, owner(file))
             .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         if root == Path::new("src") {
-            mod_boundaries(file, &references, errors);
+            desktop_boundaries(file, &references, errors);
         }
         let mut modules = references.root;
         if modules.contains("*") {

@@ -57,6 +57,7 @@ fn optional_text(a: &HostArguments) -> Result<Option<String>, HostError> {
 
 pub(super) fn bind(module: HostModule, host: Rc<WindowHost>) -> HostModule {
     let order = host.clone();
+    let shortcuts = host.shortcuts.clone();
     let title = host.clone();
     module
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
@@ -89,12 +90,12 @@ pub(super) fn bind(module: HostModule, host: Rc<WindowHost>) -> HostModule {
             crate::workspace::settings::get().sounds.play(a.string(0)?);
             Ok(HostValue::Null)
         })
-            .function("setShared", |a| {
-                set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
-                Ok(HostValue::Null)
-            })
+        .function("setShared", |a| {
+            set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
+            Ok(HostValue::Null)
+        })
         .function("setAgentOrder", move |a| {
-            *order.agent_order.borrow_mut()=strings(a.get(0));
+            *order.agent_order.borrow_mut() = strings(a.get(0));
             Ok(HostValue::Null)
         })
         .function("setWindowTitle", move |a| {
@@ -119,9 +120,9 @@ pub(super) fn bind(module: HostModule, host: Rc<WindowHost>) -> HostModule {
                 &serde_json::to_value(&*crate::workspace::settings::get()).unwrap_or(Value::Null),
             ))
         })
-        .function("keys", |_| {
-            let list: Vec<Value> = crate::keys::listing()
-                .into_iter()
+        .function("keys", move |_| {
+            let list: Vec<Value> = shortcuts.listing()
+                .iter()
                 .map(|(s, k, a)| json!({ "section": s, "keys": k, "action": a }))
                 .collect();
             Ok(to_host(&Value::Array(list)))
@@ -135,8 +136,8 @@ mod tests {
     #[test]
     fn navigation_follows_mod_order() {
         let available = || vec!["t1".into(), "t2".into(), "t3".into()];
-        let a = WindowHost::channel().0;
-        let b = WindowHost::channel().0;
+        let a = WindowHost::channel(Default::default()).0;
+        let b = WindowHost::channel(Default::default()).0;
         assert_eq!(a.agent_order(available()), available());
         *a.agent_order.borrow_mut() = vec!["t3".into(), "gone".into(), "t1".into(), "t3".into()];
         *b.agent_order.borrow_mut() = vec!["t2".into(), "t1".into(), "t3".into()];

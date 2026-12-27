@@ -354,12 +354,15 @@ impl AppWindow {
                     }
                     None => {
                         let main = self.layout_name == "main";
-                        let shortcut = crate::keys::listing()
-                            .into_iter()
+                        let shortcut = self
+                            .host
+                            .shortcuts
+                            .listing()
+                            .iter()
                             .find(|(section, _, action)| {
                                 section == "global" && action == "space.new"
                             })
-                            .map(|(_, key, _)| crate::keys::shortcut_label(&key));
+                            .map(|(_, key, _)| crate::keys::shortcut_label(key));
                         let hint = match (main, shortcut) {
                             (true, Some(key)) => format!(
                                 "Press {key} to open a session, or use + beside Spaces to save a project folder."

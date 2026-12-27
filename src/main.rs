@@ -139,7 +139,7 @@ fn main() {
                 async {}
             })
             .detach();
-            let requests = mods::request_channel();
+            let requests = mods::request_channel(keys::Shortcuts::for_app(cx));
             #[cfg(target_os = "macos")]
             let menu = requests.host.sender();
             #[cfg(target_os = "macos")]

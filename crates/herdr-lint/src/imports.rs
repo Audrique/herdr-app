@@ -24,6 +24,7 @@ pub(super) struct Imports<'a> {
     pub root: BTreeSet<String>,
     pub siblings: BTreeSet<String>,
     pub thread_local: bool,
+    pub locked_statics: BTreeSet<String>,
 }
 
 impl Imports<'_> {
@@ -102,6 +103,20 @@ impl<'ast> Visit<'ast> for Imports<'_> {
         self.depth += 1;
         visit::visit_item_mod(self, item);
         self.depth -= 1;
+    }
+
+    fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
+        if let syn::Type::Path(ty) = item.ty.as_ref()
+            && ty.path.segments.last().is_some_and(|p| {
+                matches!(
+                    p.ident.unraw().to_string().as_str(),
+                    "RwLock" | "Mutex" | "OnceLock" | "LazyLock"
+                )
+            })
+        {
+            self.locked_statics.insert(item.ident.unraw().to_string());
+        }
+        visit::visit_item_static(self, item);
     }
 
     fn visit_item_use(&mut self, import: &'ast syn::ItemUse) {

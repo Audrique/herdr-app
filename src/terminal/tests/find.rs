@@ -44,10 +44,7 @@ fn search_pane<'a>(
 
 fn shipped_bindings(cx: &mut TestAppContext) -> (Entity<TerminalView>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
-    let bindings = cx
-        .read(|app| crate::keys::parse(crate::keys::DEFAULTS, app))
-        .expect("shipped keys parse");
-    cx.update(|app| crate::keys::install(bindings, app));
+    cx.update(crate::keys::install_defaults);
     search_pane(cx, 6, b"")
 }
 

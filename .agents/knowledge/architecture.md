@@ -167,6 +167,12 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   local, WSL or remote execution. [Workspace text](../../src/workspace/text.rs)
   owns file limits and rejects stale writes. [Mod previews](../../src/mods/host/previews.rs)
   coalesce concurrent reads by machine and path.
+- [Shortcut installation](../../src/keys/mod.rs) belongs to the GPUI app.
+  Parse [personal bindings](../../src/keys/bindings/mod.rs) first, then apply
+  [client overrides](../../src/keys/client/mod.rs). Only a compiled map can
+  replace the live keys and Help listing. A failed native edit still reaches
+  Whistle unless it would block the return to typing. Only the managed anchor
+  may read that source. Exercise both paths in [keyboard tests](../../src/window/tests/input/keyboard.rs).
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
   input to a visible target. A mod owns its cursor, draft and action. Publish
   the selection before repaint. [ListSelection](../../defaults/shared/input/selection.ts)

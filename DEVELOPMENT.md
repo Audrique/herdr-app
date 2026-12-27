@@ -88,6 +88,8 @@ investigate a reported import path.
   Pass window state to mod bindings at mount. The lint rejects direct
   thread-local declarations in bindings and snapshot readers. Keep window
   effects outside the readers so each view subscribes to its own window.
+  Keep keymaps on the app. Shortcut parsers cannot import installation
+  code, and the lint flags static locks in `src/keys`.
   It reads rooted imports and qualified names, including inactive platform
   branches and macro arguments that parse as expressions. It does not expand macros.
 

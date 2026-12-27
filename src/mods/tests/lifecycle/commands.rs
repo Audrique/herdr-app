@@ -124,7 +124,7 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    let whistle = WindowHost::channel().0;
+    let whistle = WindowHost::channel(Default::default()).0;
     let (target, policy) = whistle.bind_copy(&Instance {
         name: "anchor".into(),
         props: Value::Null,

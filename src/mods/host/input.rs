@@ -71,6 +71,7 @@ impl WindowHost {
 
 pub(super) fn bind(module: HostModule, route: Option<u64>, owner: Rc<WindowHost>) -> HostModule {
     let bindings = owner.keyboard.clone();
+    let shortcuts = owner.shortcuts.clone();
     let mode = owner.keyboard.clone();
     let current = owner.clone();
     let run = owner.clone();
@@ -80,7 +81,8 @@ pub(super) fn bind(module: HostModule, route: Option<u64>, owner: Rc<WindowHost>
             if route.is_none() || bindings.owner() != route {
                 return Ok(HostValue::Null);
             }
-            Ok(crate::keys::source::snapshot()
+            Ok(shortcuts
+                .client()
                 .map(|doc| to_host(&doc))
                 .unwrap_or(HostValue::Null))
         })
@@ -166,7 +168,7 @@ mod tests {
     #[test]
     fn nested_key_dispatch_restores_the_original_queue_and_navigation() {
         let close = |id: &str| Request::CloseOverlay { id: id.to_owned() };
-        let owner = WindowHost::channel().0;
+        let owner = WindowHost::channel(Default::default()).0;
         let (_, effects) = owner.dispatch(7, "first".into(), || {
             owner.request(Some(7), close("before"));
             let (_, inner) = owner.dispatch(9, "second".into(), || {

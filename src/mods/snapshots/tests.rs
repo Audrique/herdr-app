@@ -30,8 +30,8 @@ fn a_shared_value_redraws_only_the_copies_that_read_it() {
     let shared_path = dir.join("shared.json");
     std::thread::spawn(move || {
         shared_store::load_fixture(shared_path);
-        let a = request_channel();
-        let b = request_channel();
+        let a = request_channel(Default::default());
+        let b = request_channel(Default::default());
         let theme = Reads::new(&a.host.snapshots);
         let list = Reads::new(&b.host.snapshots);
         theme.record(&shared_key("test.theme"));

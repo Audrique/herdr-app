@@ -24,6 +24,7 @@ use std::{cell::RefCell, rc::Rc};
 pub struct WindowHost {
     sender: async_channel::Sender<Request>,
     pub snapshots: Rc<Snapshots>,
+    pub shortcuts: crate::keys::Shortcuts,
     pub keyboard: Rc<crate::keys::KeyboardMode>,
     input: input::Dispatch,
     agent_order: RefCell<Vec<String>>,
@@ -37,16 +38,21 @@ enum Binding<'a> {
 
 pub(super) fn check_policy() -> Policy {
     // No live window receives effects from a headless check.
-    WindowHost::channel().0.bind(Binding::Check)
+    WindowHost::channel(Default::default())
+        .0
+        .bind(Binding::Check)
 }
 
 impl WindowHost {
-    pub(super) fn channel() -> (Rc<Self>, async_channel::Receiver<Request>) {
+    pub(super) fn channel(
+        shortcuts: crate::keys::Shortcuts,
+    ) -> (Rc<Self>, async_channel::Receiver<Request>) {
         let (sender, receiver) = async_channel::unbounded();
         (
             Rc::new(Self {
                 sender,
                 snapshots: Rc::default(),
+                shortcuts,
                 keyboard: Rc::default(),
                 input: input::Dispatch::default(),
                 agent_order: RefCell::default(),
