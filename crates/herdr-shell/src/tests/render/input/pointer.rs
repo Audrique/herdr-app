@@ -183,16 +183,9 @@ export default class ClickableFlexes extends View {
     }
 }
 
-/// A script hears a press, a release, and a press that landed somewhere else.
-///
-/// The three are asserted together because they are three different GPUI
-/// dispatch paths — bubble on the hitbox, bubble on the hitbox, and capture
-/// *off* it — and a mistake in the wiring shows up as one of them firing when
-/// another should have. The right-button press is what proves the button
-/// argument reaches GPUI rather than being recorded and ignored: a left press
-/// on the same element must not trigger it.
 #[gpui::test]
-fn a_script_hears_presses_releases_and_presses_outside(cx: &mut TestAppContext) {
+fn pointer_handlers_distinguish_buttons_release_and_outside_presses(cx: &mut TestAppContext) {
+    use gpui::{MouseButton, NavigationDirection};
     let runtime = isolated_runtime(cx);
     let source = r#"
 import { View, div } from "gpui-kit";
@@ -224,6 +217,18 @@ export default class Surface extends View {
             this.log.push(`up:${event.button}`);
             cx.notify();
           })
+          .on_mouse_down("back", (event, cx) => {
+            this.log.push(`down:${event.button}`);
+            cx.notify();
+          })
+          .on_mouse_down("forward", (event, cx) => {
+            this.log.push(`down:${event.button}`);
+            cx.notify();
+          })
+          .on_mouse_up("back", (event, cx) => {
+            this.log.push(`up:${event.button}`);
+            cx.notify();
+          })
           .on_mouse_down_out((_event, cx) => {
             this.log.push("outside");
             cx.notify();
@@ -237,86 +242,27 @@ export default class Surface extends View {
     let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    // Inside the 100x50 box, then well outside it.
     let inside = point(px(20.), px(20.));
     let outside = point(px(250.), px(160.));
-    context.simulate_mouse_move(inside, gpui::MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_down(inside, gpui::MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_up(inside, gpui::MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_move(outside, gpui::MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_down(outside, gpui::MouseButton::Left, Modifiers::default());
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let tree = snapshot_text(&mut context, &view);
-    assert!(
-        tree.contains("log=down:left:1 up:left outside"),
-        "a press and release inside, then a press outside, and no right-button \
-         handler firing for a left press: {tree}"
-    );
-}
-
-// HERDR: the mouse's side buttons reach a script by name, each only its own handler.
-#[gpui::test]
-fn a_script_hears_the_back_and_forward_buttons(cx: &mut TestAppContext) {
-    use gpui::{MouseButton, NavigationDirection};
-
-    let runtime = isolated_runtime(cx);
-    let source = r#"
-import { View, div } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class Surface extends View {
-  init(_props, _cx) {
-    this.log = [];
-  }
-
-  render(_cx) {
-    return v_flex()
-      .w(300)
-      .h(200)
-      .child(
-        div()
-          .id("target")
-          .w(100)
-          .h(50)
-          .on_mouse_down("back", (event, cx) => {
-            this.log.push(`down:${event.button}`);
-            cx.notify();
-          })
-          .on_mouse_down("forward", (event, cx) => {
-            this.log.push(`down:${event.button}`);
-            cx.notify();
-          })
-          .on_mouse_up("back", (event, cx) => {
-            this.log.push(`up:${event.button}`);
-            cx.notify();
-          }),
-      )
-      .child(div().child(`log=${this.log.join(" ")}`));
-  }
-}
-"#;
-    let view_type = runtime.load_source("navigate", source).expect("load");
-    let (view, mut context) = child_window(cx, &runtime, &view_type);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let inside = point(px(20.), px(20.));
-    let back = MouseButton::Navigate(NavigationDirection::Back);
-    let forward = MouseButton::Navigate(NavigationDirection::Forward);
     context.simulate_mouse_move(inside, None, Modifiers::default());
-    context.simulate_mouse_down(inside, MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_up(inside, MouseButton::Left, Modifiers::default());
-    context.simulate_mouse_down(inside, back, Modifiers::default());
-    context.simulate_mouse_up(inside, back, Modifiers::default());
-    context.simulate_mouse_down(inside, forward, Modifiers::default());
-    context.simulate_mouse_up(inside, forward, Modifiers::default());
+    for button in [
+        MouseButton::Left,
+        MouseButton::Navigate(NavigationDirection::Back),
+        MouseButton::Navigate(NavigationDirection::Forward),
+        MouseButton::Right,
+    ] {
+        context.simulate_mouse_down(inside, button, Modifiers::default());
+        context.simulate_mouse_up(inside, button, Modifiers::default());
+    }
+    context.simulate_mouse_move(outside, MouseButton::Left, Modifiers::default());
+    context.simulate_mouse_down(outside, MouseButton::Left, Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
-
     let tree = snapshot_text(&mut context, &view);
     assert!(
-        tree.contains("log=down:back up:back down:forward"),
-        "back and forward each reach their own handlers, and a left press neither: {tree}"
+        tree.contains(
+            r#""log=down:left:1 up:left down:back up:back down:forward context:right outside""#
+        ),
+        "each button must reach only its own handlers: {tree}"
     );
 }

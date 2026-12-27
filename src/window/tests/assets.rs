@@ -200,6 +200,39 @@ fn closing_last_window_releases_many_animation_sources_in_one_call(cx: &mut Test
     );
 }
 
+fn paint_frame(
+    context: &mut gpui::VisualTestContext,
+    image: &std::sync::Arc<gpui::RenderImage>,
+    frame: usize,
+    mask: Option<gpui::ContentMask<gpui::Pixels>>,
+) {
+    let image = image.clone();
+    context.draw(
+        point(px(0.), px(0.)),
+        size(px(20.), px(20.)),
+        move |_, _| {
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    window.with_content_mask(mask, |window| {
+                        window
+                            .paint_image(
+                                bounds,
+                                bounds,
+                                gpui::Corners::default(),
+                                image.clone(),
+                                frame,
+                                false,
+                            )
+                            .unwrap();
+                    });
+                },
+            )
+            .size_full()
+        },
+    );
+}
+
 #[gpui::test]
 fn image_tiles_wait_for_both_scenes_before_retiring(cx: &mut TestAppContext) {
     use std::sync::Arc;
@@ -216,29 +249,7 @@ fn image_tiles_wait_for_both_scenes_before_retiring(cx: &mut TestAppContext) {
             .collect::<smallvec::SmallVec<[_; 1]>>(),
     ));
     for frame in 0..3 {
-        let painted = image.clone();
-        context.draw(
-            point(px(0.), px(0.)),
-            size(px(20.), px(20.)),
-            move |_, _| {
-                gpui::canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        window
-                            .paint_image(
-                                bounds,
-                                bounds,
-                                gpui::Corners::default(),
-                                painted.clone(),
-                                frame,
-                                false,
-                            )
-                            .unwrap();
-                    },
-                )
-                .size_full()
-            },
-        );
+        paint_frame(context, &image, frame, None);
         for previous in 0..=frame {
             assert_eq!(
                 context.update(|window, _| window.has_image_frame_atlas_entry(&image, previous)),
@@ -264,60 +275,11 @@ fn clipped_images_do_not_upload(cx: &mut TestAppContext) {
         gpui::Bounds::new(point(px(0.), px(0.)), size(px(0.), px(0.))),
     ] {
         for _ in 0..2 {
-            let painted = image.clone();
-            context.draw(
-                point(px(0.), px(0.)),
-                size(px(20.), px(20.)),
-                move |_, _| {
-                    gpui::canvas(
-                        |_, _, _| (),
-                        move |bounds, _, window, _| {
-                            window.with_content_mask(
-                                Some(gpui::ContentMask { bounds: mask }),
-                                |window| {
-                                    window
-                                        .paint_image(
-                                            bounds,
-                                            bounds,
-                                            gpui::Corners::default(),
-                                            painted.clone(),
-                                            0,
-                                            false,
-                                        )
-                                        .unwrap();
-                                },
-                            );
-                        },
-                    )
-                    .size_full()
-                },
-            );
+            paint_frame(context, &image, 0, Some(gpui::ContentMask { bounds: mask }));
             assert!(!context.update(|window, _| window.has_image_frame_atlas_entry(&image, 0)));
         }
     }
-    let painted = image.clone();
-    context.draw(
-        point(px(0.), px(0.)),
-        size(px(20.), px(20.)),
-        move |_, _| {
-            gpui::canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    window
-                        .paint_image(
-                            bounds,
-                            bounds,
-                            gpui::Corners::default(),
-                            painted.clone(),
-                            0,
-                            false,
-                        )
-                        .unwrap();
-                },
-            )
-            .size_full()
-        },
-    );
+    paint_frame(context, &image, 0, None);
     assert!(context.update(|window, _| window.has_image_frame_atlas_entry(&image, 0)));
 }
 

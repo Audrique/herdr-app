@@ -1,8 +1,6 @@
-use crate::tests::render::{RootedScriptView, render_spec, script_window, shell_window};
+use crate::tests::render::{child_window, render_spec, script_window, shell_window};
 use crate::tests::window::{isolated_runtime, snapshot_text};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
 
 /// A focus handle created during `render` would be a new one every frame, so
 /// the focus a script thought it was tracking would be dropped by the next
@@ -268,20 +266,7 @@ export default class Fields extends View {
 }
 "#;
     let view_type = runtime.load_source("blur-fields", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    // Instantiated as a view, so the handlers subscribed in `init` know the
-    // view their `cx.notify()` wakes.
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     // GPUI reports focus and blur only in an active window.
     context.update(|window, _| window.activate_window());
     context.run_until_parked();

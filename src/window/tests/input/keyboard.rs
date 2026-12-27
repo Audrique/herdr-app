@@ -159,14 +159,7 @@ fn close_keys_dismiss_the_top_dialog_without_closing_the_tab(cx: &mut gpui::Test
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(
@@ -213,14 +206,7 @@ fn a_second_rename_press_closes_the_prompt(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(
@@ -414,14 +400,7 @@ fn find_focus_survives_tab_and_space_switches(cx: &mut gpui::TestAppContext) {
         return;
     }
     cx.update(gpui_base::init);
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "main", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "main");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(

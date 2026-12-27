@@ -78,77 +78,35 @@ fn terminal_pointer_input_prioritizes_wheel_and_button_responses(cx: &mut gpui::
 #[test]
 fn mouse_buttons_only_follow_the_pane_that_took_each_press() {
     use crate::terminal::*;
+    use MouseButton::{Left, Right};
     let mut buttons = Vec::new();
-    let left = Some(MouseButton::Left);
-    let right = Some(MouseButton::Right);
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        None
-    ));
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        left
-    ));
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_RELEASE,
-        left
-    ));
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_PRESS,
-        left
-    ));
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        left
-    ));
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_RELEASE,
-        right
-    ));
-    assert_eq!(buttons, vec![MouseButton::Left]);
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_PRESS,
-        right
-    ));
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_RELEASE,
-        right
-    ));
-    assert_eq!(buttons, vec![MouseButton::Left]);
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        right
-    ));
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_RELEASE,
-        left
-    ));
-    assert!(buttons.is_empty());
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        left
-    ));
-    assert!(!track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_RELEASE,
-        left
-    ));
-    assert!(track_mouse_button(
-        &mut buttons,
-        GHOSTTY_MOUSE_ACTION_MOTION,
-        None
-    ));
+    let left = Some(Left);
+    let right = Some(Right);
+    let motion = GHOSTTY_MOUSE_ACTION_MOTION;
+    let press = GHOSTTY_MOUSE_ACTION_PRESS;
+    let release = GHOSTTY_MOUSE_ACTION_RELEASE;
+    for (action, button, deliver, held) in [
+        (motion, None, true, &[] as &[MouseButton]),
+        (motion, left, false, &[]),
+        (release, left, false, &[]),
+        (press, left, true, &[Left]),
+        (motion, left, true, &[Left]),
+        (release, right, false, &[Left]),
+        (press, right, true, &[Left, Right]),
+        (release, right, true, &[Left]),
+        (motion, right, false, &[Left]),
+        (release, left, true, &[]),
+        (motion, left, false, &[]),
+        (release, left, false, &[]),
+        (motion, None, true, &[]),
+    ] {
+        assert_eq!(
+            track_mouse_button(&mut buttons, action, button),
+            deliver,
+            "event {action} {button:?}"
+        );
+        assert_eq!(buttons, held, "held after {action} {button:?}");
+    }
 }
 
 #[test]

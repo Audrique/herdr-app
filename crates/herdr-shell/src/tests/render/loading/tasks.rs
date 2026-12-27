@@ -34,18 +34,10 @@ export default class Panel extends View {
     let before = runtime.task_count();
     let mut context = blank_window(cx);
     context.update(|window, cx| {
-        let policy = Rc::new(Policy::default());
-        let (_scope, _) = crate::runtime::scope::enter_with_runtime(
-            &runtime,
-            window,
-            cx,
-            crate::runtime::scope::ScopePhase::Task,
-            None,
-            policy.clone(),
-        );
-        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
-            .instantiate_view_with_policy(&view_type, policy, window, cx)
+            .load_view(Policy::new(), window, cx, || {
+                runtime.load_app(directory, "main.js")
+            })
             .expect("instantiate")
     });
 

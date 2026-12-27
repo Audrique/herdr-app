@@ -14,14 +14,7 @@ export default class extends View {
   }
 }"#,
     );
-    let paths = Rc::new(RefCell::new(Vec::new()));
-    let calls = paths.clone();
-    let policy = Policy::new()
-        .with_host_module(HostModule::new("fixture").function("note", move |a| {
-            calls.borrow_mut().push(from_host(a.value(0)?));
-            Ok(HostValue::Null)
-        }))
-        .unwrap();
+    let (policy, paths) = collect_notes(Policy::new(), |a| Ok(from_host(a.value(0)?)));
     let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));
@@ -263,14 +256,7 @@ export default class extends View {
   }
 }"#,
     );
-    let log = Rc::new(RefCell::new(Vec::new()));
-    let calls = log.clone();
-    let policy = Policy::new()
-        .with_host_module(HostModule::new("fixture").function("note", move |a| {
-            calls.borrow_mut().push(from_host(a.value(0)?));
-            Ok(HostValue::Null)
-        }))
-        .unwrap();
+    let (policy, log) = collect_notes(Policy::new(), |a| Ok(from_host(a.value(0)?)));
     let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.update(|window, cx| window.draw(cx).clear(cx));

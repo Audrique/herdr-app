@@ -1,17 +1,26 @@
 use crate::window::tests::*;
 
+fn launch_window(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::window::AppWindow>,
+    &mut gpui::VisualTestContext,
+) {
+    open_window(
+        cx,
+        "unused",
+        "",
+        serde_json::json!({"id":"test","type":"row","children":[]}),
+    )
+}
+
 #[gpui::test]
 fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppContext) {
     use serde_json::json;
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({"id":"test","type":"row","children":[]}),
-    );
+    let (view, cx) = launch_window(cx);
     let (send, requests) = std::sync::mpsc::channel();
     let mut channel = 0;
     let mut addresses = ["t1", "t2"].into_iter();
@@ -121,12 +130,7 @@ fn a_saved_session_advances_only_after_each_terminal_commits(cx: &mut TestAppCon
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({"id":"test","type":"row","children":[]}),
-    );
+    let (view, cx) = launch_window(cx);
     for complete in [true, false] {
         let (sent, received) = std::sync::mpsc::channel();
         let core = crate::core::with_test_rpc(move |request| {
@@ -201,12 +205,7 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({"id":"test","type":"row","children":[]}),
-    );
+    let (view, cx) = launch_window(cx);
     let core = crate::core::with_test_rpc(|request| {
         if request["method"] != "terminal.run" {
             return Some(Ok(json!({})));

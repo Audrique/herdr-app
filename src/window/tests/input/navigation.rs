@@ -106,14 +106,7 @@ fn tab_move_by_steps_the_active_tab(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "context", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "context");
     let order = |this: &crate::window::AppWindow| {
         this.model
             .active_space()
@@ -165,14 +158,7 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "context", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "context");
     let mut tab = crate::model::Tab::new("tab", "", "a", "term-a");
     tab.root.split(
         "a",

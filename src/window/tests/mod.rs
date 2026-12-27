@@ -93,6 +93,21 @@ fn open_window<'a>(
     (view, cx)
 }
 
+fn open_active_tab<'a>(
+    cx: &'a mut TestAppContext,
+    id: &str,
+) -> (
+    gpui::Entity<super::AppWindow>,
+    &'a mut gpui::VisualTestContext,
+) {
+    open_window(
+        cx,
+        "unused",
+        "",
+        serde_json::json!({"id": id, "type":"block", "content":{"tab":"active"}}),
+    )
+}
+
 // Reload hand-authored test fixtures without exposing a layout switch
 // through the app or running arbitrary mods from a retired layout.
 fn show_fixture(

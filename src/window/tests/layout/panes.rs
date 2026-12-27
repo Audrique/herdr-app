@@ -115,14 +115,7 @@ fn terminal_viewports_track_visible_splits(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "main", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "main");
     let (left, right) = cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(

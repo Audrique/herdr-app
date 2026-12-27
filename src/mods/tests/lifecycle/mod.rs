@@ -24,11 +24,18 @@ fn copy_policy(name: &str) -> (CopyHandle, Policy) {
 }
 
 fn record_notes(policy: Policy) -> (Policy, Rc<RefCell<Vec<String>>>) {
+    collect_notes(policy, |a| Ok(a.string(0)?.to_owned()))
+}
+
+fn collect_notes<T: 'static>(
+    policy: Policy,
+    parse: impl Fn(&herdr_shell::HostArguments) -> Result<T, HostError> + 'static,
+) -> (Policy, Rc<RefCell<Vec<T>>>) {
     let notes = Rc::new(RefCell::new(Vec::new()));
     let calls = notes.clone();
     let policy = policy
         .with_host_module(HostModule::new("fixture").function("note", move |a| {
-            calls.borrow_mut().push(a.string(0)?.to_owned());
+            calls.borrow_mut().push(parse(a)?);
             Ok(HostValue::Null)
         }))
         .unwrap();

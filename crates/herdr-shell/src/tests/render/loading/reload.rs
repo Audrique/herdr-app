@@ -3,7 +3,6 @@ use crate::tests::render::draw_once;
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::rc::Rc;
 
 /// Hot reload has to pick up a change in an imported module, not only in the
 /// entry point. QuickJS caches an evaluated module by name and an ES module
@@ -253,18 +252,10 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     let mut context = blank_window(cx);
     let baseline = runtime.task_count();
     let view = context.update(|window, cx| {
-        let policy = Rc::new(Policy::default());
-        let (_scope, _) = crate::runtime::scope::enter_with_runtime(
-            &runtime,
-            window,
-            cx,
-            crate::runtime::scope::ScopePhase::Task,
-            None,
-            policy.clone(),
-        );
-        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
-            .instantiate_view_with_policy(&view_type, policy, window, cx)
+            .load_view(Policy::new(), window, cx, || {
+                runtime.load_app(directory, "main.js")
+            })
             .expect("instantiate")
     });
     assert_eq!(runtime.task_count(), baseline + 1);
