@@ -50,6 +50,7 @@ unicode-bidi = "0.3.18"
 fancy-regex = "0.19"
 regex = "1"
 notify = "7"
+tempfile = "3"
 
 [[test]]
 name = "shot_pixels"
@@ -58,7 +59,6 @@ harness = false
 
 [dev-dependencies]
 sha2 = "0.10"
-tempfile = "3"
 url = "2"
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
