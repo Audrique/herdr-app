@@ -1,3 +1,4 @@
+pub(in crate::quickjs) mod callback;
 pub(in crate::quickjs) mod context;
 pub(in crate::quickjs) mod errors;
 pub(in crate::quickjs) mod events;

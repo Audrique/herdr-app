@@ -199,35 +199,19 @@ pub(in crate::materialize) fn render_range(
 
     runtime.metrics().time_frame_script(|| {
         let Some(described) =
-            runtime.render_virtual_items(render_items, get_key, range.clone(), window, cx)
+            runtime.render_virtual_items(render_items, get_key, range, window, cx)
         else {
             return Vec::new();
         };
-
-        // Base zips the returned elements against the range, so a short answer
-        // silently leaves the tail of the window blank and a long one silently
-        // drops the surplus. Neither reads as "the renderer returned the wrong
-        // number of rows", which is what it is.
-        if described.roots().len() != range.len() {
-            tracing::warn!(
-                "a virtual list's item renderer returned {} elements for items {}..{}; it is \
-                 called once per visible range and must return one element per item in it",
-                described.roots().len(),
-                range.start,
-                range.end
-            );
-        }
-
         described
-            .roots()
-            .iter()
-            .zip(described.keys())
+            .rows
+            .into_iter()
             .map(|(root, key)| {
-                let item = materialize_subtree(&runtime, described.arena(), *root, window, cx);
+                let item = materialize_subtree(&runtime, &described.arena, root, window, cx);
                 if handlers.is_empty() {
                     item
                 } else {
-                    clickable(item, key.clone(), handlers, &runtime)
+                    clickable(item, key, handlers, &runtime)
                 }
             })
             .collect()

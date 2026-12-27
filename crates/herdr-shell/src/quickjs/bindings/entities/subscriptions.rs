@@ -1,5 +1,5 @@
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::execution::events::SubscriptionHandler;
+use crate::quickjs::execution::callback::SubscriptionHandler;
 use crate::runtime::entities::{EntityHandle, InputEventName, OtpEventName, SliderEventName};
 use crate::runtime::scope;
 use rquickjs::{

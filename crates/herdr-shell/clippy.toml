@@ -1,0 +1,6 @@
+# rquickjs asserts a signed integer length even for valid, larger JS arrays.
+disallowed-methods = [
+    { path = "rquickjs::Array::len", reason = "use execution::values::array_len to check the script-supplied length" },
+    { path = "rquickjs::Array::is_empty", reason = "check execution::values::array_len instead" },
+    { path = "rquickjs::Array::iter", reason = "use execution::values::read_array or ArrayArg for script data" },
+]

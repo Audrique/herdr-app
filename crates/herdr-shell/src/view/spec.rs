@@ -817,38 +817,11 @@ impl SpecNode {
     }
 }
 
-/// The descriptions one call to a virtualized list's item renderer produced.
-///
-/// A batch of rows is described into an arena of its own rather than into the
-/// runtime's scratch arena, which belongs to whichever script render is in
-/// progress and is reset by the next one. This one is materialized and dropped
-/// inside the layout pass that asked for it, so nothing a row described
-/// outlives the frame that drew it — and two batches cannot see each other's
-/// nodes.
-pub struct ItemSpecs {
-    arena: SpecArena,
-    roots: SmallVec<[SpecId; 16]>,
-    keys: Vec<String>,
-}
-
-impl ItemSpecs {
-    pub(crate) fn new(arena: SpecArena, roots: SmallVec<[SpecId; 16]>, keys: Vec<String>) -> Self {
-        Self { arena, roots, keys }
-    }
-
-    pub fn arena(&self) -> &SpecArena {
-        &self.arena
-    }
-
-    /// One root per item, in the order the script returned them.
-    pub fn roots(&self) -> &[SpecId] {
-        &self.roots
-    }
-
-    /// One stable domain key per item, in the same order as [`Self::roots`].
-    pub fn keys(&self) -> &[String] {
-        &self.keys
-    }
+/// One visible range owns its temporary descriptions until layout finishes.
+/// Keep each root with the key that the painted row will report on click.
+pub(crate) struct ItemSpecs {
+    pub(crate) arena: SpecArena,
+    pub(crate) rows: Vec<(SpecId, String)>,
 }
 
 /// Where inside a node a template writes one of a call's arguments.

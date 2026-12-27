@@ -144,6 +144,21 @@ fn mount_virtual_list(
 }
 
 #[gpui::test]
+fn an_invalid_batch_length_is_rejected_before_visiting_rows(cx: &mut TestAppContext) {
+    let (_runtime, view, mut context) = mount_virtual_list(
+        cx,
+        r#"
+          this.refused = "invalid batch";
+          return Object.defineProperty(new Array(range.end - range.start + 1), "0", {
+            get: () => { this.refused = "read row"; return row; }
+          });
+        "#,
+    );
+    let tree = redraw_and_read(&mut context, &view);
+    assert!(tree.contains("refused invalid batch"), "{tree}");
+}
+
+#[gpui::test]
 fn a_virtual_list_describes_only_the_visible_window_and_follows_the_scroll(
     cx: &mut TestAppContext,
 ) {

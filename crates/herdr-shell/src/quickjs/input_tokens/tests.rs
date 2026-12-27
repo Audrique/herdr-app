@@ -2,7 +2,7 @@ use super::{check_event_result, data::TextArguments};
 use crate::components::input_tokens::Data;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::elements::recording::TemporarySpecArena;
-use crate::quickjs::execution::events::SubscriptionHandler;
+use crate::quickjs::execution::callback::SubscriptionHandler;
 use crate::runtime::scope::ScopePhase;
 use crate::runtime::{ApplicationGeneration, CallbackEntry, scope};
 use crate::view::spec::CallbackId;

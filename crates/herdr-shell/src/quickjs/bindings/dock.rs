@@ -54,6 +54,7 @@ use serde_json::{Value as Json, json};
 
 use crate::{
     materialize::dock_placement,
+    quickjs::execution::values::to_json,
     runtime::entities::EntityHandle,
     runtime::scope::{self, ScopePhase},
     view::ScriptView,
@@ -259,14 +260,14 @@ pub fn install(
     globals.set(
         "__dock_load",
         Func::from(
-            move |ctx: Ctx<'_>, dock: EntityHandle, state: JsonArgument| -> JsResult<()> {
+            move |ctx: Ctx<'_>, dock: EntityHandle, state: Value<'_>| -> JsResult<()> {
                 refuse_in_render(&ctx, "load(state)")?;
                 let runtime = alive(&ctx, &load)?;
                 let live = { runtime.entities().dock(dock).is_some() };
                 if !live {
                     return Err(released(&ctx));
                 }
-                let state = serde_json::from_value(state.0).map_err(|error| {
+                let state = serde_json::from_value(to_json(&ctx, &state)?).map_err(|error| {
                     Exception::throw_type(
                         &ctx,
                         &format!("this is not a layout written by dump(): {error}"),
@@ -552,17 +553,6 @@ impl<'js> rquickjs::FromJs<'js> for PanelClass {
             )
         })?;
         Ok(Self(Persistent::save(ctx, class.clone())))
-    }
-}
-
-/// A plain-data argument converted where the lifetimes still agree.
-struct JsonArgument(Json);
-
-impl<'js> rquickjs::FromJs<'js> for JsonArgument {
-    fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
-        Ok(Self(crate::quickjs::execution::values::to_json(
-            ctx, &value,
-        )?))
     }
 }
 
@@ -914,7 +904,7 @@ fn subscribe_dock(
     }
 
     let runtime = alive(ctx, runtime)?;
-    let saved = crate::quickjs::execution::events::SubscriptionHandler::capture(handler.0);
+    let saved = crate::quickjs::execution::callback::SubscriptionHandler::capture(handler.0);
     let dispatcher = std::rc::Rc::downgrade(&runtime);
     let subscribed = scope::with_current(|window, cx| {
         runtime
@@ -1036,34 +1026,6 @@ fn refuse_in_render(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
         ));
     }
     Ok(())
-}
-
-/// A JSON document as a JavaScript value.
-///
-/// Written out rather than routed through `JSON.parse`: a chrome payload crosses
-/// on every cache miss, and a string built and reparsed there would be an
-/// otherwise unnecessary allocation.
-pub(in crate::quickjs) fn to_js<'js>(ctx: &Ctx<'js>, value: &Json) -> JsResult<Value<'js>> {
-    Ok(match value {
-        Json::Null => Value::new_null(ctx.clone()),
-        Json::Bool(flag) => Value::new_bool(ctx.clone(), *flag),
-        Json::Number(number) => Value::new_number(ctx.clone(), number.as_f64().unwrap_or(f64::NAN)),
-        Json::String(text) => rquickjs::String::from_str(ctx.clone(), text)?.into_value(),
-        Json::Array(items) => {
-            let array = rquickjs::Array::new(ctx.clone())?;
-            for (index, item) in items.iter().enumerate() {
-                array.set(index, to_js(ctx, item)?)?;
-            }
-            array.into_value()
-        }
-        Json::Object(entries) => {
-            let object = Object::new(ctx.clone())?;
-            for (key, entry) in entries {
-                object.set(key.as_str(), to_js(ctx, entry)?)?;
-            }
-            object.into_value()
-        }
-    })
 }
 
 /// One queued change to a dock area's layout.

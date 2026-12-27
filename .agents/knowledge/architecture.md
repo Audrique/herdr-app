@@ -71,6 +71,8 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   declare their own exports and check the calling policy before I/O. Use the
   [checked conversions](../../crates/herdr-shell/src/quickjs/execution/values.rs)
   for script arguments. Even a sparse JS array can exceed a signed 32-bit length.
+  [Clippy](../../crates/herdr-shell/clippy.toml) rejects the unchecked QuickJS
+  methods. Bind JS arrays with `ArrayArg` instead of `Vec`.
 - The [scheduler](../../crates/herdr-shell/src/quickjs/execution/tasks/mod.rs)
   belongs to one runtime. A task keeps its mount policy and application
   generation across awaits. Cancel by generation on reload. Use a task
@@ -84,7 +86,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 - [Source checks](../../crates/herdr-shell/src/materialize/check.rs) construct eager elements
   without scheduling future frames. A [snapshot](../../crates/herdr-shell/src/quickjs/elements/recording.rs)
   owns its handlers until the last frame lets go. Virtual rows use the list's
-  handler. [Inline tokens](../../crates/herdr-shell/src/quickjs/input_tokens/mod.rs)
+  handler and must return exactly the requested number of rows. The
+  [callback scope](../../crates/herdr-shell/src/quickjs/execution/callback.rs)
+  drains jobs after events and never during layout. [Inline tokens](../../crates/herdr-shell/src/quickjs/input_tokens/mod.rs)
   record a frame of their own and hold the input weakly.
 - [The entity store](../../crates/herdr-shell/src/runtime/entities/mod.rs) assigns
   application and view ownership when retaining a control. [Release](../../crates/herdr-shell/src/runtime/entities/release.rs)

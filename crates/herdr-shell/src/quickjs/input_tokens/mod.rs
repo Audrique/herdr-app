@@ -6,12 +6,7 @@ mod tests;
 
 use crate::{
     components::input_tokens::Data,
-    quickjs::{
-        ShellRuntime,
-        elements::{element_id, recording::TemporarySpecArena},
-        execution::context::{ContextBinding, context_object},
-    },
-    runtime::scope::ScopePhase,
+    quickjs::{ShellRuntime, elements::recording::TemporarySpecArena},
     view::spec::CallbackId,
 };
 use anyhow::Result;
@@ -56,22 +51,12 @@ impl ShellRuntime {
         cx: &mut App,
     ) -> Result<Option<gpui::AnyElement>> {
         self.metrics.time_frame_script(|| {
-            let call = self.enter_callback(id, ScopePhase::Layout, window, cx)?;
+            let call = self.layout_callback(id, window, cx)?;
             let temporary = TemporarySpecArena::enter(self);
             let recording = temporary.record_interactive()?;
-            let root = self.with_js(|ctx| {
-                let handler = call.entry.value.clone().restore(ctx)?;
-                let value: Value = handler.call((
-                    data,
-                    context_object(ctx, ContextBinding::Call(call.generation))?,
-                ))?;
-                if value.is_null() || value.is_undefined() {
-                    Ok(None)
-                } else {
-                    element_id(ctx, &value).map(Some)
-                }
-            })?;
-            let Some(root) = root else { return Ok(None) };
+            let Some(root) = call.render_element(data)? else {
+                return Ok(None);
+            };
             let arena = temporary.finish();
             let snapshot = recording.publish(root, arena);
             let element =

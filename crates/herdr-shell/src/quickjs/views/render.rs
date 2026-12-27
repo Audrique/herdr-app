@@ -1,22 +1,38 @@
-use crate::quickjs::bindings::dock;
 use crate::quickjs::elements::element_id;
 use crate::quickjs::elements::recording::{SnapshotRecording, TemporarySpecArena};
+use crate::quickjs::execution::callback::Callback;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
-use crate::quickjs::execution::events::RenderCall;
 use crate::quickjs::execution::tasks;
+use crate::quickjs::execution::values::{self, JsonPayload};
 use crate::quickjs::{ShellRuntime, ViewObject};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
 use crate::view::snapshot::RenderSnapshot;
-use crate::view::spec::{CallbackId, SpecArena, SpecId};
+use crate::view::spec::{CallbackId, ItemSpecs, SpecArena, SpecId};
 use anyhow::Result;
 use gpui::{App, Entity, Window};
 use rquickjs::function::This;
-use rquickjs::{Exception, Function, Object, Value};
+use rquickjs::{Exception, Function, IntoJs, Object, Value};
 use smallvec::SmallVec;
 use std::collections::HashSet;
 use std::rc::Rc;
+
+impl Callback<'_> {
+    pub(in crate::quickjs) fn render_element(
+        &self,
+        payload: impl for<'js> IntoJs<'js>,
+    ) -> Result<Option<SpecId>> {
+        self.invoke(|ctx, handler, context| {
+            let value: Value = handler.call((payload, context))?;
+            if value.is_null() || value.is_undefined() {
+                Ok(None)
+            } else {
+                element_id(ctx, &value).map(Some)
+            }
+        })
+    }
+}
 
 impl ShellRuntime {
     /// Freeze one description with its callbacks. Only dirty views enter
@@ -104,41 +120,34 @@ impl ShellRuntime {
         range: std::ops::Range<usize>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<crate::view::spec::ItemSpecs> {
+    ) -> Option<ItemSpecs> {
         let key_entry = self.callbacks.borrow().get(get_key)?;
-        let RenderCall {
-            entry,
-            generation,
-            _guard,
-        } = self
-            .enter_callback(id, ScopePhase::Layout, window, cx)
-            .ok()?;
+        let call = self.layout_callback(id, window, cx).ok()?;
         let temporary = TemporarySpecArena::enter(self);
 
-        let described = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let key_handler = key_entry.value.clone().restore(ctx)?;
+        let described = call.invoke(|ctx, handler, context| {
+            let key_handler = key_entry.value.restore(ctx)?;
             let payload = Object::new(ctx.clone())?;
             payload.set("start", range.start)?;
             payload.set("end", range.end)?;
-            let produced: Value =
-                handler.call((payload, context_object(ctx, ContextBinding::Call(generation))?))?;
+            let produced: Value = handler.call((payload, context))?;
             let items = produced.into_array().ok_or_else(|| {
                 Exception::throw_type(
                     ctx,
                     "a virtual list's item renderer must return an array of elements, one per item in the range it was given",
                 )
             })?;
-            let mut roots = SmallVec::new();
-            for item in items.iter::<Value>() {
-                roots.push(element_id(ctx, &item?)?);
+            values::require_array_len(ctx, &items, range.len())?;
+            let mut roots = SmallVec::<[SpecId; 16]>::new();
+            for index in 0..range.len() {
+                roots.push(element_id(ctx, &items.get(index)?)?);
             }
-            let mut keys = Vec::new();
-            keys.try_reserve_exact(range.len()).map_err(|_| {
-                Exception::throw_range(ctx, "the virtual list item-key table could not be allocated")
+            let mut rows = Vec::new();
+            rows.try_reserve_exact(range.len()).map_err(|_| {
+                Exception::throw_range(ctx, "the virtual list row table could not be allocated")
             })?;
             let mut unique = HashSet::new();
-            for index in range.clone() {
+            for (index, root) in range.zip(roots) {
                 let key: String = key_handler.call((index,))?;
                 if !unique.insert(key.clone()) {
                     return Err(Exception::throw_type(
@@ -146,14 +155,14 @@ impl ShellRuntime {
                         &format!("virtual list get_key returned duplicate key `{key}` in one visible range"),
                     ));
                 }
-                keys.push(key);
+                rows.push((root, key));
             }
-            Ok((roots, keys))
+            Ok(rows)
         });
         let arena = temporary.finish();
 
         match described {
-            Ok((roots, keys)) => Some(crate::view::spec::ItemSpecs::new(arena, roots, keys)),
+            Ok(rows) => Some(ItemSpecs { arena, rows }),
             Err(error) => {
                 tracing::error!("error in virtual list item renderer: {error}");
                 None
@@ -171,26 +180,9 @@ impl ShellRuntime {
         cx: &mut App,
     ) -> Option<(SpecArena, Option<SpecId>)> {
         self.metrics.time_frame_script(|| {
-            let RenderCall {
-                entry,
-                generation,
-                _guard,
-            } = self
-                .enter_callback(id, ScopePhase::Layout, window, cx)
-                .ok()?;
+            let call = self.layout_callback(id, window, cx).ok()?;
             let temporary = TemporarySpecArena::enter(self);
-
-            let described = self.with_js(|ctx| {
-                let handler = entry.value.clone().restore(ctx)?;
-                let produced: Value = handler.call((
-                    dock::to_js(ctx, payload)?,
-                    context_object(ctx, ContextBinding::Call(generation))?,
-                ))?;
-                if produced.is_null() || produced.is_undefined() {
-                    return Ok(None);
-                }
-                element_id(ctx, &produced).map(Some)
-            });
+            let described = call.render_element(JsonPayload(payload));
             let arena = temporary.finish();
 
             match described {
@@ -218,10 +210,7 @@ impl ShellRuntime {
                 self.callbacks.borrow_mut().rollback();
                 let diagnosed = self.call_render_once(object, generation);
                 self.set_diagnostics(false);
-                match diagnosed {
-                    Ok(id) => Ok(id),
-                    Err(better) => Err(better),
-                }
+                diagnosed
             }
             Err(error) => Err(error),
         }

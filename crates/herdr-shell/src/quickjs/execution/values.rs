@@ -9,7 +9,7 @@ const MAX_JSON_DEPTH: usize = 64;
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 pub(in crate::quickjs) const MAX_ARRAY_ITEMS: usize = 10_000;
 
-pub(in crate::quickjs) fn array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
+fn checked_length(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
     // Do not use `Array::len`: rquickjs 0.12 asserts that QuickJS returned a
     // signed integer, while valid JS arrays may have lengths above i32::MAX and
     // QuickJS represents those as floating-point values.
@@ -23,13 +23,40 @@ pub(in crate::quickjs) fn array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResul
             "array length must be a finite non-negative integer",
         ));
     }
-    if length > MAX_ARRAY_ITEMS as f64 {
+    if length > u32::MAX as f64 {
         return Err(Exception::throw_range(
             ctx,
-            &format!("array has {length:.0} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"),
+            "invalid JavaScript array length",
         ));
     }
     Ok(length as usize)
+}
+
+pub(in crate::quickjs) fn array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
+    let length = checked_length(ctx, array)?;
+    if length > MAX_ARRAY_ITEMS {
+        return Err(Exception::throw_range(
+            ctx,
+            &format!("array has {length} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"),
+        ));
+    }
+    Ok(length)
+}
+
+/// The caller controls the expected size, e.g. a visible range in a native list.
+pub(in crate::quickjs) fn require_array_len(
+    ctx: &Ctx<'_>,
+    array: &Array<'_>,
+    expected: usize,
+) -> JsResult<()> {
+    let count = checked_length(ctx, array)?;
+    if count != expected {
+        return Err(Exception::throw_range(
+            ctx,
+            &format!("script returned an array of {count} elements, expected {expected}"),
+        ));
+    }
+    Ok(())
 }
 
 /// Count holes too. Native allocation must use the checked length.
@@ -131,6 +158,36 @@ impl<'js> IntoJs<'js> for HostValue {
                 let object = Object::new(ctx.clone())?;
                 for (key, value) in fields {
                     object.set(key, value)?;
+                }
+                object.into_value()
+            }
+        })
+    }
+}
+
+/// Borrow a dock payload across the call without serializing and reparsing it.
+pub(in crate::quickjs) struct JsonPayload<'a>(pub &'a Json);
+
+impl<'js> IntoJs<'js> for JsonPayload<'_> {
+    fn into_js(self, ctx: &Ctx<'js>) -> JsResult<Value<'js>> {
+        Ok(match self.0 {
+            Json::Null => Value::new_null(ctx.clone()),
+            Json::Bool(flag) => Value::new_bool(ctx.clone(), *flag),
+            Json::Number(number) => {
+                Value::new_number(ctx.clone(), number.as_f64().unwrap_or(f64::NAN))
+            }
+            Json::String(text) => rquickjs::String::from_str(ctx.clone(), text)?.into_value(),
+            Json::Array(items) => {
+                let array = Array::new(ctx.clone())?;
+                for (index, item) in items.iter().enumerate() {
+                    array.set(index, JsonPayload(item))?;
+                }
+                array.into_value()
+            }
+            Json::Object(entries) => {
+                let object = Object::new(ctx.clone())?;
+                for (key, entry) in entries {
+                    object.set(key.as_str(), JsonPayload(entry))?;
                 }
                 object.into_value()
             }

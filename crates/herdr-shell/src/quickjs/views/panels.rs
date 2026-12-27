@@ -1,5 +1,8 @@
 use crate::quickjs::{ShellRuntime, ViewObject, ViewType};
-use crate::quickjs::{bindings::dock, execution::values::to_json};
+use crate::quickjs::{
+    bindings::dock,
+    execution::values::{JsonPayload, to_json},
+};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
@@ -121,7 +124,7 @@ impl ShellRuntime {
             let Some(deserialize) = instance.get::<_, Option<Function>>("deserialize")? else {
                 return Ok(());
             };
-            deserialize.call::<_, ()>((This(instance), dock::to_js(ctx, data)?))
+            deserialize.call::<_, ()>((This(instance), JsonPayload(data)))
         });
         if let Err(error) = result {
             tracing::error!("error in a dock panel's deserialize(data): {error}");
