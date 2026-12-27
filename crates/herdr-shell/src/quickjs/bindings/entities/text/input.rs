@@ -6,7 +6,7 @@ use gpui_base::NumberStep;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::super::{alive, element, entity_limit_reached, needs_call, refuse_creation_in_render};
+use super::super::{element, entity_limit_reached, needs_call, refuse_creation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     super::bind(
@@ -35,7 +35,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                   -> JsResult<EntityHandle> {
                 refuse_creation_in_render(&ctx, "InputState.new(...)")?;
 
-                let store = alive(&ctx, &create)?;
+                let store = upgrade(&create, &ctx)?;
                 scope::with_current(|window, cx| {
                     store
                         .entities()
@@ -147,7 +147,7 @@ fn live(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<gpui::Entity<gpui_base::input::InputState>> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .input(handle)
         .ok_or_else(|| Exception::throw_type(ctx, "this input state has been released"))

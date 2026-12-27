@@ -6,7 +6,7 @@ use gpui_base::{ScrollbarHandle, VirtualListScrollHandle};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::{alive, entity_limit_reached, refuse_creation_in_render};
+use super::{entity_limit_reached, refuse_creation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     let create_scroll = runtime.clone();
@@ -14,7 +14,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
         "__scroll_new",
         Func::from(move |ctx: Ctx<'_>| -> JsResult<EntityHandle> {
             refuse_creation_in_render(&ctx, "ScrollHandle.new()")?;
-            alive(&ctx, &create_scroll)?
+            upgrade(&create_scroll, &ctx)?
                 .entities()
                 .create_scroll(scope::current_application_generation())
                 .map_err(|_| entity_limit_reached(&ctx))
@@ -25,7 +25,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
         "__scroll_to_item",
         Func::from(
             move |ctx: Ctx<'_>, handle: EntityHandle, index: usize| -> JsResult<()> {
-                let scroll = alive(&ctx, &scroll_to_item)?
+                let scroll = upgrade(&scroll_to_item, &ctx)?
                     .entities()
                     .scroll(handle)
                     .ok_or_else(|| {
@@ -42,7 +42,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
         "__virtual_scroll_new",
         Func::from(move |ctx: Ctx<'_>| -> JsResult<EntityHandle> {
             refuse_creation_in_render(&ctx, "VirtualListScrollHandle.new()")?;
-            let store = alive(&ctx, &create_virtual_scroll)?;
+            let store = upgrade(&create_virtual_scroll, &ctx)?;
             store
                 .entities()
                 .create_virtual_scroll(scope::current_application_generation())
@@ -140,7 +140,7 @@ fn live_virtual_scroll(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<VirtualListScrollHandle> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .virtual_scroll(handle)
         .ok_or_else(|| Exception::throw_type(ctx, "this scroll handle has been released"))
@@ -153,7 +153,7 @@ fn read_scroll<R>(
     handle: EntityHandle,
     read: impl FnOnce(&dyn ScrollbarHandle, f32) -> R,
 ) -> JsResult<R> {
-    let runtime = alive(ctx, runtime)?;
+    let runtime = upgrade(runtime, ctx)?;
     let entities = runtime.entities();
     let (scroll, scale) = entities
         .scroll_geometry(handle)

@@ -129,15 +129,15 @@ pub(in crate::materialize) fn with_commands(
 ) -> Stateful<Div> {
     let mut element = element;
     for action in behavior.dock_commands.iter() {
-        let contexts = { runtime.entities().dock_contexts(action.dock()) };
+        let contexts = { runtime.entities().dock_contexts(action.dock) };
         let Some(contexts) = contexts else {
             tracing::error!(
                 "a dock command names dock area {}, which is no longer live",
-                action.dock()
+                action.dock
             );
             continue;
         };
-        element = wire(element, contexts, action.command(), cx);
+        element = wire(element, contexts, action.command, cx);
     }
     element
 }

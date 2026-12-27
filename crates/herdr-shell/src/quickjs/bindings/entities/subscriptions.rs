@@ -7,10 +7,10 @@ use rquickjs::{
 };
 use std::rc::Weak;
 
-use super::alive;
+use super::upgrade;
 
 // Persist inside FromJs, where the JS context and function have the same lifetime.
-pub(in crate::quickjs) struct Handler(pub(in crate::quickjs) Persistent<Function<'static>>);
+struct Handler(Persistent<Function<'static>>);
 
 impl<'js> FromJs<'js> for Handler {
     fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
@@ -26,6 +26,7 @@ enum Event {
     Slider(SliderEventName),
     Otp(OtpEventName),
     Calendar,
+    Dock,
 }
 
 impl Event {
@@ -55,6 +56,14 @@ impl Event {
         }
     }
 
+    fn dock(ctx: &Ctx<'_>, name: &str) -> JsResult<Self> {
+        if name == "layout_changed" {
+            Ok(Self::Dock)
+        } else {
+            Err(unknown(ctx, "dock", name, &["layout_changed"]))
+        }
+    }
+
     fn subscribe(
         self,
         ctx: &Ctx<'_>,
@@ -67,7 +76,7 @@ impl Event {
         // runtime strongly here would keep its own entity store alive.
         let saved = SubscriptionHandler::capture(callback.0);
         let dispatch = runtime.clone();
-        let store = alive(ctx, runtime)?;
+        let store = upgrade(runtime, ctx)?;
         let subscribed = scope::with_current(|window, cx| {
             let mut entities = store.entities();
             match self {
@@ -96,11 +105,25 @@ impl Event {
                         }
                     })
                 }
+                Self::Dock => {
+                    entities.subscribe_dock(handle, window, cx, move |event, window, cx| {
+                        if matches!(event, gpui_base::dock::DockEvent::LayoutChanged)
+                            && let Some(runtime) = dispatch.upgrade()
+                        {
+                            runtime.dispatch_dock_event(&saved, window, cx);
+                        }
+                    })
+                }
                 Self::Calendar => {
                     entities.subscribe_calendar(handle, window, cx, move |event, window, cx| {
                         let gpui_base::CalendarEvent::Selected(date) = event;
                         if let Some(runtime) = dispatch.upgrade() {
-                            runtime.dispatch_calendar_event(&saved, *date, window, cx);
+                            runtime.dispatch_calendar_event(
+                                &saved,
+                                super::calendar::date_to_parts(*date),
+                                window,
+                                cx,
+                            );
                         }
                     })
                 }
@@ -142,6 +165,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
         ("__slider_on", "slider", Event::slider),
         ("__otp_on", "OTP", Event::otp),
         ("__calendar_on", "calendar", Event::calendar),
+        ("__dock_on", "dock area", Event::dock),
     ] {
         let runtime = runtime.clone();
         globals.set(

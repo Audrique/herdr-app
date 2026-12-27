@@ -12,7 +12,6 @@ mod tests;
 mod views;
 
 use crate::application::dependencies::GitDependencyStore;
-use crate::quickjs::bindings::dock;
 use crate::quickjs::elements::templates;
 use crate::quickjs::execution::{limits, tasks};
 #[cfg(test)]
@@ -29,7 +28,7 @@ use rquickjs::{
 };
 use rquickjs_jit::JitRuntime;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -130,13 +129,13 @@ impl ViewObject {
 
 /// A class or props value captured by a host function without leaking the
 /// active QuickJS lifetime into the Rust callback type.
-struct NestedViewClass(Persistent<Object<'static>>);
+struct ViewClass(Persistent<Object<'static>>);
 
-impl<'js> FromJs<'js> for NestedViewClass {
+impl<'js> FromJs<'js> for ViewClass {
     fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
-        let class = value.as_object().ok_or_else(|| {
-            Exception::throw_type(ctx, "cx.new(Class, props) expects a View subclass")
-        })?;
+        let class = value
+            .as_object()
+            .ok_or_else(|| Exception::throw_type(ctx, "this operation expects a View subclass"))?;
         Ok(Self(Persistent::save(ctx, class.clone())))
     }
 }
@@ -179,15 +178,8 @@ pub struct ShellRuntime {
     /// declared before `context` because it owns persistent JS values.
     nested: nested::NestedViews,
     initializing_views: RefCell<Vec<ViewObject>>,
-    /// The panel builders this runtime registered, by their interned name.
-    ///
-    /// Declared here rather than only in the process-wide
-    /// [`PanelRegistry`](gpui_base::dock::PanelRegistry) because a panel the
-    /// script *adds* needs the same `serialize`/`deserialize` hooks a restored
-    /// one gets, and the registry hands out builders rather than the script
-    /// behind them. Each holds a `Persistent` class, so this drops before
-    /// `context` like every other field that does.
-    panel_scripts: RefCell<HashMap<String, Rc<dock::ScriptPanelClass>>>,
+    // Holds JS classes, so it must drop before context.
+    panel_scripts: RefCell<views::panels::PanelClasses>,
     /// A runtime whose opaque QuickJS job queue could not reach an ownership
     /// boundary safely is never entered again. QuickJS exposes no selective
     /// pending-job removal, so terminal quarantine is the only way to prevent
@@ -238,13 +230,6 @@ impl Drop for ShellRuntime {
         // released after its runtime aborts the process.
         self.tasks.shutdown();
         self.callbacks.borrow_mut().clear();
-        // Each holds a `Persistent` view class, which must be released while
-        // the context is still alive — and the panel registry keeps a second
-        // reference to every one of them in an `App` global that outlives this,
-        // so clearing the map is not enough on its own.
-        for script in self.panel_scripts.borrow().values() {
-            script.retire();
-        }
         self.panel_scripts.borrow_mut().clear();
         // Retained entities are owned by GPUI but reachable only through this
         // runtime's handles; leaving them registered outlives the app that owns

@@ -43,6 +43,7 @@ impl ShellRuntime {
         release.retire(cx);
         let callbacks = self.cancel_application_tasks(application);
         self.retire_templates(application);
+        self.retire_panels(application);
         callbacks
     }
 
@@ -60,6 +61,7 @@ impl ShellRuntime {
         release.retire_without_context();
         self.cancel_application_tasks(application);
         self.retire_templates(application);
+        self.retire_panels(application);
     }
 
     pub(in crate::quickjs) fn rollback_retained_since(

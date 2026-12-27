@@ -1,6 +1,6 @@
 const dockPlacement = (value, api) => {
   const name = String(value ?? "center");
-  if (!["center", "left", "right", "bottom"].includes(name)) {
+  if (!dockPlacements.includes(name)) {
     throw new TypeError(api + ' expects "center", "left", "right" or "bottom"');
   }
   return name;

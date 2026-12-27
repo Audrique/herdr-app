@@ -8,6 +8,7 @@
 pub(crate) mod entities;
 pub(crate) mod error;
 pub mod metrics;
+pub(crate) mod placement;
 pub(crate) mod scope;
 pub(crate) mod script_callback;
 pub(crate) mod value;

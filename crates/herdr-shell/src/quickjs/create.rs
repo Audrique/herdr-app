@@ -16,7 +16,7 @@ use anyhow::{Result, anyhow};
 use rquickjs::Context as JsContext;
 use rquickjs_jit::JitRuntime;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 impl ShellRuntime {
@@ -93,7 +93,7 @@ impl ShellRuntime {
             entities: RefCell::new(entities),
             nested: nested::NestedViews::default(),
             initializing_views: RefCell::new(Vec::new()),
-            panel_scripts: RefCell::new(HashMap::new()),
+            panel_scripts: RefCell::default(),
             active_context: Cell::new(None),
             code_cache: RefCell::new(BTreeMap::new()),
             source_revision: RefCell::new(None),

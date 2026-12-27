@@ -15,7 +15,6 @@ mod tests;
 use check::checking;
 use components::materialize_component;
 pub(crate) use interaction::a11y;
-pub(crate) use operations::placement::{ANCHOR_NAMES, anchor_from_name, dock_placement};
 pub(crate) use style::theme_tokens;
 
 use crate::materialize::interaction::dispatch::{

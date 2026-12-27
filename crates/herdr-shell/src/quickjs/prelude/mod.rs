@@ -6,7 +6,7 @@ use rquickjs::{Ctx, Function, Object, Result};
 use crate::materialize::style;
 
 const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[
-    ("anchor", &crate::materialize::ANCHOR_NAMES),
+    ("anchor", crate::runtime::placement::ANCHOR_NAMES),
     ("axis", &["horizontal", "vertical"]),
     ("mode", &["scrolling", "hover", "always"]),
     (
@@ -16,7 +16,7 @@ const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[
 ];
 
 const INSTALL: &str = concat!(
-    "(checkedMethods, nullary, indexes, parametric, behaviors) => {\n",
+    "(checkedMethods, nullary, indexes, parametric, behaviors, dockPlacements) => {\n",
     include_str!("elements/prototype.js"),
     include_str!("elements/lists.js"),
     include_str!("elements/validation.js"),
@@ -111,7 +111,14 @@ pub(super) fn install(ctx: &Ctx<'_>) -> Result<()> {
     let (nullary, indexes): (Vec<_>, Vec<_>) = style::nullary_styles().into_iter().unzip();
     let parametric = style::param_styles().collect::<Vec<_>>();
     let install: Function = ctx.eval(INSTALL)?;
-    install.call((methods, nullary, indexes, parametric, BEHAVIORS.to_vec()))
+    install.call((
+        methods,
+        nullary,
+        indexes,
+        parametric,
+        BEHAVIORS.to_vec(),
+        crate::runtime::placement::DOCK_PLACEMENTS.to_vec(),
+    ))
 }
 
 #[cfg(test)]

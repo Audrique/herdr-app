@@ -94,8 +94,12 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   application and view ownership when retaining a control. [Release](../../crates/herdr-shell/src/runtime/entities/release.rs)
   detaches the entire subtree before cancelling work or updating GPUI.
 - [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
-  dock edits share a queue. Check the owning application before inspecting a
-  handle, then recheck it when the operation runs outside the QuickJS lock.
+  [dock edits](../../crates/herdr-shell/src/quickjs/views/dock.rs) share a queue.
+  Check the calling copy and generation again when the VM unlocks.
+  [Panel classes](../../crates/herdr-shell/src/quickjs/views/panels.rs) belong to
+  the mount. The [native registry](../../crates/herdr-shell/src/view/dock/panels.rs)
+  stores a resolver by name, so one copy can never restore another’s class.
+  Preserve the saved payload when a class is missing or fails to build.
 - The [mod bridge](../../src/mods/mod.rs) queues requests back to the window.
   [Input](../../src/mods/host/input.rs) preserves key order during dispatch.
   [Command routes](../../src/mods/host/routes.rs) track visible destinations.

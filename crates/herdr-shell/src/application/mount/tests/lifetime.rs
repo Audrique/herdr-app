@@ -44,10 +44,13 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
         "main.js",
         r#"
       import { View } from "gpui-kit";
-      import { Input, InputState } from "gpui-base";
+      import { DockArea, Input, InputState } from "gpui-base";
       import { Leaf } from "extension";
       export default class extends View {
         init(_props, cx) {
+          DockArea.register_panel("notes", class Notes extends View {
+            render() { return "notes"; }
+          });
           this.field = InputState.new({value: "owned"});
           this.field.on("change", () => {});
           cx.timer.every(60_000, () => {});
@@ -82,7 +85,22 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
         (root, view, live)
     });
     draw_view(&mut context, &retained);
-    context.update(|_, cx| assert!(retained.read(cx).snapshot().is_some()));
+    let panel = context.update(|window, cx| {
+        let view = retained.read(cx);
+        assert!(view.snapshot().is_some());
+        let policy = view.policy();
+        let name = crate::view::dock::panel_name(policy.application(), "notes");
+        let (_call, _) = scope::enter_with_application(
+            &runtime,
+            window,
+            cx,
+            ScopePhase::Event,
+            Some(retained.clone()),
+            policy,
+            Some(live.clone()),
+        );
+        Rc::downgrade(&runtime.panel_script(name).expect("live panel class"))
+    });
     assert!(builder.upgrade().is_some(), "reload lost the host module");
     assert_eq!(runtime.entities().len(), 1);
     assert_eq!(runtime.task_count(), tasks + 1);
@@ -99,6 +117,10 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
     assert!(
         builder.upgrade().is_none(),
         "a frame retained the component builder after root release"
+    );
+    assert!(
+        panel.upgrade().is_none(),
+        "the panel class outlived its application"
     );
     context.update(|_, cx| assert!(!retained.read(cx).is_dirty()));
 }

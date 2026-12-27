@@ -112,7 +112,7 @@ pub(super) fn anchor_type() -> String {
     out.push_str("   * mirroring `gpui::Anchor` in snake_case.\n");
     out.push_str("   */\n");
     out.push_str("  export type Anchor =\n");
-    for name in crate::materialize::ANCHOR_NAMES {
+    for name in crate::runtime::placement::ANCHOR_NAMES {
         let _ = writeln!(out, "    | \"{name}\"");
     }
     out.push_str("    ;\n\n");

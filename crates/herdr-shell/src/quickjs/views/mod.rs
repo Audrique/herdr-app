@@ -1,8 +1,10 @@
 pub(in crate::quickjs) mod handles;
 
 pub(in crate::quickjs) mod cleanup;
+pub(in crate::quickjs) mod dock;
 pub(in crate::quickjs) mod lifecycle;
 pub(in crate::quickjs) mod nested;
+mod owner;
 pub(in crate::quickjs) mod panels;
 pub(in crate::quickjs) mod render;
 use crate::quickjs::{ShellRuntime, ViewObject, ViewStateCheckpoint, ViewType};

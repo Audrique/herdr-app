@@ -7,7 +7,7 @@ use gpui_base::slider::{SliderScale, SliderState, SliderValue};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::{alive, element, entity_limit_reached, needs_call, refuse_creation_in_render};
+use super::{element, entity_limit_reached, needs_call, refuse_creation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     let create_slider = runtime.clone();
@@ -58,7 +58,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                     ));
                 }
 
-                let store = alive(&ctx, &create_slider)?;
+                let store = upgrade(&create_slider, &ctx)?;
                 scope::with_current_app(|cx| {
                     let slider = SliderState::new()
                         .min(min)
@@ -163,7 +163,7 @@ fn live_slider(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<gpui::Entity<gpui_base::slider::SliderState>> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .slider(handle)
         .ok_or_else(|| Exception::throw_type(ctx, "this slider state has been released"))

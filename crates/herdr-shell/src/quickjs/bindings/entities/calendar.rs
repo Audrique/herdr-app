@@ -8,7 +8,7 @@ use crate::runtime::scope;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::{alive, entity_limit_reached, needs_call, refuse_creation_in_render};
+use super::{entity_limit_reached, needs_call, refuse_creation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     let create_calendar = runtime.clone();
@@ -16,7 +16,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
         "__calendar_state_new",
         Func::from(move |ctx: Ctx<'_>| -> JsResult<EntityHandle> {
             refuse_creation_in_render(&ctx, "CalendarState.new()")?;
-            let store = alive(&ctx, &create_calendar)?;
+            let store = upgrade(&create_calendar, &ctx)?;
             scope::with_current(|window, cx| {
                 store
                     .entities()
@@ -160,7 +160,7 @@ fn calendar_state(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<gpui::Entity<gpui_base::CalendarState>> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .calendar(handle)
         .ok_or_else(|| {
@@ -190,7 +190,7 @@ fn format_civil_date(day: jiff::civil::Date) -> String {
 
 /// One slot means a single date. Two slots mean a range, even before
 /// the second date is chosen. Value reads and events use the same encoding.
-pub(in crate::quickjs) fn date_to_parts(date: gpui_base::Date) -> Vec<Option<String>> {
+pub(super) fn date_to_parts(date: gpui_base::Date) -> Vec<Option<String>> {
     match date {
         gpui_base::Date::Single(day) => vec![day.map(format_civil_date)],
         gpui_base::Date::Range(start, end) => {

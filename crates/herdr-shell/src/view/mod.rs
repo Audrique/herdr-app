@@ -23,7 +23,7 @@
 //! rate.
 
 pub mod action;
-pub mod dock;
+pub(crate) mod dock;
 pub(crate) mod drag_paths;
 pub mod root;
 pub mod snapshot;

@@ -1,7 +1,7 @@
 use super::checked_milliseconds;
-use super::placement::{anchor_from_name, dock_action, is_dock_command};
 use crate::materialize::Behavior;
 use crate::runtime::value::Bridged;
+use crate::{runtime::placement::anchor_from_name, view::dock::DockAction};
 use gpui::{MouseButton, NavigationDirection, Pixels, SharedString};
 use std::time::Duration;
 
@@ -22,16 +22,15 @@ pub(in crate::materialize) fn apply_behavior(
     name: &str,
     args: &[Bridged],
 ) {
-    let flag = args.first().map(Bridged::is_truthy);
-    if is_dock_command(name) {
-        match dock_action(name, args) {
-            Some(action) => behavior.dock_commands.push(action),
-            None => tracing::error!(
-                "`{name}` did not name a container in a dock area; the command is dropped"
-            ),
+    match DockAction::parse(name, args) {
+        Ok(Some(action)) => return behavior.dock_commands.push(action),
+        Err(error) => {
+            tracing::error!("dropping dock command {name}: {error}");
+            return;
         }
-        return;
+        Ok(None) => {}
     }
+    let flag = args.first().map(Bridged::is_truthy);
     match name {
         "accessibility_label" => {
             behavior.accessibility_label = args

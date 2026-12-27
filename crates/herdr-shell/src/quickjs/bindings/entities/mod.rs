@@ -2,6 +2,7 @@
 //! closures hold a weak runtime. Views have separate recursive teardown.
 
 mod calendar;
+mod dock;
 mod focus;
 mod otp;
 mod scroll;
@@ -9,9 +10,7 @@ mod slider;
 mod subscriptions;
 mod text;
 
-pub(in crate::quickjs) use calendar::date_to_parts;
-pub(in crate::quickjs) use subscriptions::Handler;
-
+use crate::quickjs::upgrade;
 use crate::{
     quickjs::ShellRuntime,
     runtime::{
@@ -27,6 +26,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
     text::install(globals, runtime)?;
     slider::install(globals, runtime)?;
     calendar::install(globals, runtime)?;
+    dock::install(globals, runtime)?;
     otp::install(globals, runtime)?;
     focus::install(globals, runtime)?;
     scroll::install(globals, runtime)?;
@@ -56,7 +56,7 @@ fn element<T: 'static>(
         name,
         Func::from(
             move |ctx: Ctx<'_>, handle: EntityHandle| -> JsResult<SpecId> {
-                let store = alive(&ctx, &runtime)?;
+                let store = upgrade(&runtime, &ctx)?;
                 if get(&store.entities(), handle).is_none() {
                     return Err(Exception::throw_type(
                         &ctx,
@@ -88,7 +88,7 @@ fn refuse_creation_in_render(ctx: &Ctx<'_>, constructor: &str) -> JsResult<()> {
     Ok(())
 }
 
-pub(in crate::quickjs) fn entity_limit_reached(ctx: &Ctx<'_>) -> rquickjs::Error {
+fn entity_limit_reached(ctx: &Ctx<'_>) -> rquickjs::Error {
     Exception::throw_range(
         ctx,
         "the application reached gpui-shell's retained entity limit; release unused handles",
@@ -110,15 +110,9 @@ fn refuse_mutation_in_render(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     Ok(())
 }
 
-fn alive(ctx: &Ctx<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<std::rc::Rc<ShellRuntime>> {
-    runtime
-        .upgrade()
-        .ok_or_else(|| Exception::throw_message(ctx, "the runtime has shut down"))
-}
-
 fn needs_call(ctx: &Ctx<'_>, what: &str) -> rquickjs::Error {
     Exception::throw_type(
         ctx,
-        &format!("{what} needs a live host call; call it from render or an event handler"),
+        &format!("{what} needs a live host call; call it from init(), render or an event handler"),
     )
 }

@@ -4,7 +4,7 @@ use crate::runtime::scope::{self, ScopePhase};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::{alive, entity_limit_reached, needs_call, refuse_mutation_in_render};
+use super::{entity_limit_reached, needs_call, refuse_mutation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     let create_focus = runtime.clone();
@@ -22,7 +22,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                 ));
             }
 
-            let store = alive(&ctx, &create_focus)?;
+            let store = upgrade(&create_focus, &ctx)?;
             scope::with_current_app(|cx| {
                 store
                     .entities()
@@ -72,7 +72,7 @@ fn live_focus(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<gpui::FocusHandle> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .focus(handle)
         .ok_or_else(|| Exception::throw_type(ctx, "this focus handle has been released"))

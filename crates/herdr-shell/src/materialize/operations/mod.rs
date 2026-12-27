@@ -1,5 +1,4 @@
 mod behavior;
-pub(crate) mod placement;
 pub(super) use behavior::apply_behavior;
 
 use super::{Children, SlotSpecs};

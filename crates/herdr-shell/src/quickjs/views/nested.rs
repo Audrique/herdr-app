@@ -1,12 +1,11 @@
 //! Child views and dock edits share a FIFO. QuickJS holds its context lock
 //! during a host call, so creation and updates must wait for the caller to return.
-use crate::quickjs::bindings::dock;
+use super::{dock::DockEdit, owner::Owner};
 use crate::quickjs::execution::tasks;
 use crate::quickjs::views::nested_view_needs_call;
 use crate::quickjs::{ShellRuntime, ViewType};
 use crate::{
     host::policy::Policy,
-    runtime::ApplicationGeneration,
     runtime::entities::EntityHandle,
     runtime::scope::{self, ScopePhase},
     view::ScriptView,
@@ -19,39 +18,6 @@ use std::{
     collections::{HashMap, VecDeque},
     rc::Rc,
 };
-
-#[derive(Clone)]
-struct Owner {
-    application: Option<Rc<ApplicationGeneration>>,
-    policy: Rc<Policy>,
-}
-
-impl Owner {
-    fn same_as(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.policy, &other.policy)
-            && match (&self.application, &other.application) {
-                (Some(left), Some(right)) => Rc::ptr_eq(left, right),
-                (None, None) => true,
-                _ => false,
-            }
-    }
-
-    fn is_current(&self) -> bool {
-        let Some(policy) = scope::current_policy() else {
-            return false;
-        };
-        if !Rc::ptr_eq(&self.policy, &policy) {
-            return false;
-        }
-        match (&self.application, scope::current_application_generation()) {
-            (Some(expected), Some(current)) => {
-                expected.is_active() && Rc::ptr_eq(expected, &current)
-            }
-            (None, None) => true,
-            _ => false,
-        }
-    }
-}
 
 #[derive(Clone)]
 struct Alias {
@@ -97,7 +63,7 @@ enum Operation {
     },
     EditDock {
         dock: EntityHandle,
-        edit: Box<dock::DockEdit>,
+        edit: Box<DockEdit>,
         provenance: Owner,
     },
 }
@@ -151,7 +117,7 @@ impl NestedViews {
         token: u32,
         handle: EntityHandle,
         policy: Rc<Policy>,
-        application: Rc<ApplicationGeneration>,
+        application: Rc<crate::runtime::ApplicationGeneration>,
     ) {
         self.register(
             token,
@@ -312,7 +278,7 @@ impl ShellRuntime {
                     provenance.policy.clone(),
                     provenance.application.clone(),
                 );
-                dock::apply_edit(self, dock, *edit, window, cx)
+                edit.apply(self, dock, window, cx)
             }
 
             Operation::Mutate {
@@ -409,14 +375,10 @@ impl ShellRuntime {
         &self,
         ctx: &Ctx<'_>,
         dock: EntityHandle,
-        edit: dock::DockEdit,
+        edit: DockEdit,
         api: &str,
     ) -> JsResult<()> {
-        let policy = scope::current_policy().ok_or_else(|| nested_view_needs_call(ctx, api))?;
-        let provenance = Owner {
-            application: scope::current_application_generation(),
-            policy,
-        };
+        let provenance = Owner::current().ok_or_else(|| nested_view_needs_call(ctx, api))?;
         self.nested
             .pending
             .borrow_mut()

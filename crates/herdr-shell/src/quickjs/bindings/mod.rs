@@ -1,8 +1,7 @@
 //! Bind host operations before evaluating the prelude. Mods load only after
 //! the sandbox has frozen the resulting constructors and prototypes.
 
-pub(super) mod dock;
-pub(super) mod entities;
+mod entities;
 mod host;
 mod overlay;
 mod sandbox;
@@ -38,7 +37,6 @@ impl ShellRuntime {
             host_modules::install(ctx)?;
             theme::install(ctx, &module)?;
             entities::install(&globals, &runtime)?;
-            dock::install(ctx, &module, runtime)?;
             tasks::install(ctx)?;
             standard::install(ctx)?;
             sandbox::install(ctx)

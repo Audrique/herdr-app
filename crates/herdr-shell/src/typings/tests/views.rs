@@ -148,7 +148,7 @@ fn nested_update_rollback_contract_names_its_supported_boundary() {
 #[test]
 fn the_anchored_surfaces_are_declared_from_the_runtime_anchor_table() {
     let declarations = base_declarations();
-    for name in crate::materialize::ANCHOR_NAMES {
+    for name in crate::runtime::placement::ANCHOR_NAMES {
         assert!(
             declarations.contains(&format!("    | \"{name}\"\n")),
             "the anchor union is missing `{name}`"

@@ -2,7 +2,7 @@
 use super::{callback::SubscriptionHandler, context::script_keystroke};
 use crate::{
     host::modules::HostValue,
-    quickjs::{ButtonEvent, ShellRuntime, bindings::entities},
+    quickjs::{ButtonEvent, ShellRuntime},
     view::spec::CallbackId,
 };
 use gpui::{App, ClickEvent, Window};
@@ -116,23 +116,19 @@ impl ShellRuntime {
         );
     }
 
-    /// Use the same two-slot array as the calendar's value() method.
     pub(in crate::quickjs) fn dispatch_calendar_event(
         self: &Rc<Self>,
         subscription: &SubscriptionHandler,
-        date: gpui_base::Date,
+        date: Vec<Option<String>>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        use rquickjs::IntoJs as _;
         self.dispatch_subscription(
             subscription,
             "calendar",
             window,
             cx,
-            |ctx, handler, context| {
-                handler.call::<_, ()>((entities::date_to_parts(date).into_js(ctx)?, context))
-            },
+            |_, handler, context| handler.call::<_, ()>((date, context)),
         );
     }
 

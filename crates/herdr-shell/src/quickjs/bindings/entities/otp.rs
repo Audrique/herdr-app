@@ -5,7 +5,7 @@ use crate::view::spec::Component;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 use std::rc::Weak;
 
-use super::{alive, element, entity_limit_reached, needs_call, refuse_creation_in_render};
+use super::{element, entity_limit_reached, needs_call, refuse_creation_in_render, upgrade};
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
     let create_otp = runtime.clone();
@@ -30,7 +30,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                     ));
                 }
 
-                let store = alive(&ctx, &create_otp)?;
+                let store = upgrade(&create_otp, &ctx)?;
                 scope::with_current(|window, cx| {
                     store
                         .entities()
@@ -151,7 +151,7 @@ fn live_otp(
     runtime: &Weak<ShellRuntime>,
     handle: EntityHandle,
 ) -> JsResult<gpui::Entity<gpui_base::OtpState>> {
-    alive(ctx, runtime)?
+    upgrade(runtime, ctx)?
         .entities()
         .otp(handle)
         .ok_or_else(|| Exception::throw_type(ctx, "this OTP state has been released"))

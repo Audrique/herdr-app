@@ -179,7 +179,7 @@ export default class BadAnchor extends View {
         .expect_err("an unknown anchor must fail at the script call site");
 
     let message = error.to_string();
-    for name in crate::materialize::ANCHOR_NAMES {
+    for name in crate::runtime::placement::ANCHOR_NAMES {
         assert!(
             message.contains(name),
             "the error must list every legal corner, and `{name}` is missing: {message}"
