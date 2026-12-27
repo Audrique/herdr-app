@@ -40,7 +40,9 @@ test("a repository card names the owning session, without exposing another sessi
   const rows = panel.rows(page);
   expect(JSON.stringify(rows)).not.toContain(draft.body);
   expect(current.drafts(pr.number)).toEqual([]);
-  const resume = required(rows.find((r) => r.title === "Resume Parser")?.id);
+  expect(rows[0].title).toBe("Resume Parser");
+  expect(rows.filter((r) => r.title === "Resume Parser")).toHaveLength(1);
+  const resume = required(rows[0].id);
   page.at = page.selection.reconcile(rows, page.at);
   panel.pick(page, resume, { notify() {} });
   expect(actions).toEqual([["space.select", { id: "other" }]]);

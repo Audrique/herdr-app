@@ -24,16 +24,22 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
   const count = activity?.checkCount ?? checks.length;
   const pass = checks.filter((check) => checkStatus(check) === "Passed").length;
   const showChecks = page.showChecks ?? checks.length <= 3;
-  const owners = panel.owners().get(pr.number) ?? [];
+  const linkedSessions = (panel.owners().get(pr.number) ?? []).map(({ id, name }) =>
+    row(`Resume ${name}`, () => panel.resume(id), "Linked session", null, `resume:${JSON.stringify([id, name])}`),
+  );
+  // A single owner can be reached from the title, even when the discussion
+  // is long. Keep a choice of sessions when more than one has linked it.
+  const resume = !tracked && !pr.stack && linkedSessions.length === 1 ? linkedSessions[0] : undefined;
   return [
     {
-      id: "summary",
+      id: resume?.id ?? "summary",
+      title: resume?.title,
       pr,
       activity,
       checks: count ? `${pass}/${count}` : undefined,
       // GitHub puts native stack navigation beside the state badge.
       // Keep locally inferred previews visibly distinct from membership.
-      action: pr.stack && !stack?.proposed ? navigator?.action : undefined,
+      action: pr.stack && !stack?.proposed ? navigator?.action : resume?.action,
     },
     tabRow(panel, page),
     ...(navigator && (!pr.stack || stack?.proposed) ? [navigator] : []),
@@ -86,9 +92,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
           `stack:${other.number}`,
         ),
       ),
-    ...owners.map(({ id, name }) =>
-      row(`Resume ${name}`, () => panel.resume(id), "Linked session", null, `resume:${JSON.stringify([id, name])}`),
-    ),
+    ...(resume ? [] : linkedSessions),
     row(
       tracked ? "Unlink from session" : "Link to session",
       (cx) => {

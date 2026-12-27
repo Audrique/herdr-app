@@ -125,7 +125,18 @@ function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
         .when(!!item.checks && !compact, (el) =>
           el.child(caption(item.checks ?? "", t[readiness.color]).tooltip(readiness.reason)),
         )
-        .child(stats(pr, t)),
+        .child(stats(pr, t))
+        .when(!!item.title, (el) =>
+          el.child(
+            caption(item.title ?? "", t.accent)
+              .font_medium()
+              .px(6)
+              .py(2)
+              .rounded(6)
+              .bg(`${t.accent}18`)
+              .tooltip(item.title ?? ""),
+          ),
+        ),
     )
     .child(
       h_flex()
@@ -147,7 +158,7 @@ function summary(line: Element, item: PullRow, t: Theme, bounded: boolean) {
   }
   const { color, label } = pullState(pr, t);
   const readiness = mergeStatus(pr);
-  const meta = [`#${pr.number}`, pr.author?.login, label !== "Open" && label, owner || item.tag]
+  const meta = [`#${pr.number}`, pr.author?.login, label !== "Open" && label, owner ? `Session · ${owner}` : item.tag]
     .filter(Boolean)
     .join(" · ");
   const title = div().line_height("18px").whitespace_normal().font_semibold().child(pr.title);
