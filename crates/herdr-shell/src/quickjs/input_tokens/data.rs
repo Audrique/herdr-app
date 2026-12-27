@@ -1,5 +1,5 @@
 use crate::components::input_tokens::Data;
-use crate::quickjs::modules::host as host_modules;
+use crate::quickjs::execution::values;
 use rquickjs::{Array, Ctx, Exception, FromJs, Function, Object, Result as JsResult, Value};
 const MAX_DEPTH: usize = 16;
 const MAX_NODES: usize = 4096;
@@ -73,13 +73,9 @@ fn read_value<'js>(
         ));
     }
     if let Some(array) = value.as_array() {
-        let len = host_modules::bridge_array_len(ctx, array)?;
-        let mut out = Vec::new();
-        out.try_reserve_exact(len)
-            .map_err(|_| Exception::throw_range(ctx, "text operation array is too large"))?;
-        for ix in 0..len {
-            out.push(read_value(ctx, array.get(ix)?, depth + 1, budget)?);
-        }
+        let out = values::read_array(ctx, array, |value| {
+            read_value(ctx, value, depth + 1, budget)
+        })?;
         return Ok(Data::Array(out));
     }
     if let Some(object) = value.as_object() {
@@ -95,7 +91,7 @@ fn read_value<'js>(
         }
         let get_symbols: Function = object_constructor.get("getOwnPropertySymbols")?;
         let symbols: Array = get_symbols.call((object.clone(),))?;
-        if host_modules::bridge_array_len(ctx, &symbols)? != 0 {
+        if values::array_len(ctx, &symbols)? != 0 {
             return Err(Exception::throw_type(
                 ctx,
                 "text operation objects cannot contain symbol keys",

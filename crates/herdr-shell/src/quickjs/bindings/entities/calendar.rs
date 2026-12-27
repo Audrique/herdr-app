@@ -2,6 +2,7 @@
 //! Value shape distinguishes a single date from a partially selected range.
 
 use crate::quickjs::ShellRuntime;
+use crate::quickjs::execution::values::ArrayArg;
 use crate::runtime::entities::EntityHandle;
 use crate::runtime::scope;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
@@ -104,7 +105,10 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
     globals.set(
         "__calendar_set_value",
         Func::from(
-            move |ctx: Ctx<'_>, handle: EntityHandle, parts: Vec<Option<String>>| -> JsResult<()> {
+            move |ctx: Ctx<'_>,
+                  handle: EntityHandle,
+                  ArrayArg(parts): ArrayArg<Option<String>>|
+                  -> JsResult<()> {
                 let state = calendar_state(&ctx, &calendar_set_value, handle)?;
                 let date = date_from_parts(&ctx, &parts)?;
                 scope::with_current(|window, cx| {

@@ -1,6 +1,6 @@
 //! QuickJS ownership and the lifetime of values retained by Desktop.
 
-pub(crate) mod bindings;
+mod bindings;
 mod create;
 mod elements;
 mod execution;

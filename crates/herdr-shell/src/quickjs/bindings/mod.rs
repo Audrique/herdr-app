@@ -3,9 +3,8 @@
 
 pub(super) mod dock;
 pub(super) mod entities;
-pub(crate) mod host;
+mod host;
 mod overlay;
-pub(super) mod process;
 mod sandbox;
 mod theme;
 mod window;
@@ -35,7 +34,7 @@ impl ShellRuntime {
             window::install(ctx)?;
             prelude::install(ctx)?;
             let module: Object = globals.get("__gpui")?;
-            host::install(ctx, &module)?;
+            host::install(ctx)?;
             host_modules::install(ctx)?;
             theme::install(ctx, &module)?;
             entities::install(&globals, &runtime)?;

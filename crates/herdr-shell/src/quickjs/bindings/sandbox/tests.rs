@@ -1,12 +1,12 @@
 use super::*;
-use crate::quickjs::bindings::process;
+use crate::quickjs::modules::standard;
 use rquickjs::{Context as JsContext, Runtime as JsRuntime, Value};
 
 fn sandboxed() -> (JsRuntime, JsContext) {
     let runtime = JsRuntime::new().unwrap();
     let context = JsContext::full(&runtime).unwrap();
     context.with(|ctx| {
-        process::install(&ctx).unwrap();
+        standard::install(&ctx).unwrap();
         install(&ctx).unwrap();
     });
     (runtime, context)

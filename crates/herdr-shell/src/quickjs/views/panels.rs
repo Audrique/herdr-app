@@ -1,5 +1,5 @@
-use crate::quickjs::bindings::{dock, host};
 use crate::quickjs::{ShellRuntime, ViewObject, ViewType};
+use crate::quickjs::{bindings::dock, execution::values::to_json};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
@@ -77,7 +77,7 @@ impl ShellRuntime {
             if produced.is_null() || produced.is_undefined() {
                 return Ok(None);
             }
-            host::to_json(ctx, &produced, 0).map(Some)
+            to_json(ctx, &produced).map(Some)
         });
 
         match produced {

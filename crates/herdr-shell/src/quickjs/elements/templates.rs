@@ -53,6 +53,7 @@
 //! row is a third of what filling costs. That is measured rather than
 //! estimated — §20.7 carries the number.
 
+use crate::quickjs::execution::values::ArrayArg;
 use crate::quickjs::upgrade;
 use std::rc::Weak;
 
@@ -532,8 +533,8 @@ pub(in crate::quickjs) fn template_owner_binding(
 /// names the lifetime once and quantifies over it.
 pub(in crate::quickjs) fn instantiate_template_binding(
     runtime: Weak<ShellRuntime>,
-) -> impl for<'js> Fn(Ctx<'js>, u32, Vec<rquickjs::Value<'js>>) -> JsResult<SpecId> {
-    move |ctx, id, arguments| {
+) -> impl for<'js> Fn(Ctx<'js>, u32, ArrayArg<Value<'js>>) -> JsResult<SpecId> {
+    move |ctx, id, ArrayArg(arguments)| {
         let runtime = upgrade(&runtime, &ctx)?;
         runtime.instantiate_template(&ctx, id, arguments)
     }

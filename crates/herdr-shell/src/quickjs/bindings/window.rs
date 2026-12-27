@@ -16,6 +16,7 @@
 use gpui::{Window, WindowAppearance};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 
+use crate::quickjs::execution::values::ArrayArg;
 use crate::runtime::scope::{self, ScopePhase};
 use crate::view::action::ShellAction;
 
@@ -172,7 +173,7 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
 /// what this mirrors — so a chord bound here is live in every window. Which
 /// element it reaches is the `context` predicate's job, matched against the
 /// `key_context(...)` an element declares.
-fn bind_keys(ctx: Ctx<'_>, bindings: Vec<Object<'_>>) -> JsResult<u32> {
+fn bind_keys(ctx: Ctx<'_>, ArrayArg(bindings): ArrayArg<Object<'_>>) -> JsResult<u32> {
     let phase = scope::current_phase();
     if !phase.is_some_and(ScopePhase::allows_notify) {
         return Err(Exception::throw_type(

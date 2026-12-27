@@ -1,5 +1,5 @@
 use crate::quickjs::elements::templates;
-use crate::quickjs::modules::host as host_modules;
+use crate::quickjs::execution::values;
 use crate::runtime::value::Bridged;
 use rquickjs::{
     Ctx, Error as JsError, Exception, FromJs, Function, Persistent, Result as JsResult, Value,
@@ -132,7 +132,7 @@ impl<'js> FromJs<'js> for Arguments {
             .into_array()
             .ok_or_else(|| Exception::throw_type(ctx, "expected an argument list"))?;
 
-        let length = host_modules::bridge_array_len(ctx, &array)?;
+        let length = values::array_len(ctx, &array)?;
         let mut converted = SmallVec::with_capacity(length);
         for index in 0..length {
             converted.push(array.get(index)?);

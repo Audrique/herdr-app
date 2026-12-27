@@ -4,6 +4,7 @@ pub(in crate::quickjs) mod events;
 pub(in crate::quickjs) mod jit;
 pub(in crate::quickjs) mod limits;
 pub(in crate::quickjs) mod tasks;
+pub(in crate::quickjs) mod values;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::errors::{CodeError, describe};
 use anyhow::{Result, anyhow};

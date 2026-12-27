@@ -1,31 +1,14 @@
-use rquickjs::{
-    Ctx, Object, Result, Value,
-    function::Func,
-    module::{Declarations, Exports, ModuleDef},
-};
+use rquickjs::{Ctx, Object, Result, function::Func};
 
-const EXPORTS: &[&str] = &["platform", "arch", "EOL"];
+pub(super) struct Os;
 
-pub(super) struct OsModule;
-
-impl ModuleDef for OsModule {
-    fn declare(declarations: &Declarations) -> Result<()> {
-        declarations.declare("default")?;
-        for name in EXPORTS {
-            declarations.declare(*name)?;
-        }
-        Ok(())
-    }
-
-    fn evaluate<'js>(ctx: &Ctx<'js>, exports: &Exports<'js>) -> Result<()> {
+impl super::Namespace for Os {
+    const NAMED: &[&str] = &["platform", "arch", "EOL"];
+    fn object<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>> {
         let os = Object::new(ctx.clone())?;
         os.set("platform", Func::from(|| std::env::consts::OS))?;
         os.set("arch", Func::from(|| std::env::consts::ARCH))?;
         os.set("EOL", if cfg!(windows) { "\r\n" } else { "\n" })?;
-        exports.export("default", Value::from_object(os.clone()))?;
-        for name in EXPORTS {
-            exports.export(*name, os.get::<_, Value>(*name)?)?;
-        }
-        Ok(())
+        Ok(os)
     }
 }

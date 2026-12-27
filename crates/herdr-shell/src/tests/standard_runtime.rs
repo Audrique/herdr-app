@@ -78,13 +78,17 @@ fn safe_host_standard_modules_replace_the_old_gpui_exports(cx: &mut TestAppConte
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import console from "console";
-import os from "os";
-import process from "process";
+import fs, { readFile } from "fs/promises";
+import net, { connect } from "net";
+import os, { arch } from "os";
+import process, { nextTick } from "process";
 
 export default class Probe extends View {
   render(cx) {
     console.log("standard runtime", os.platform());
     return v_flex().child([
+      fs.readFile === readFile && net.connect === connect &&
+        os.arch === arch && process.nextTick === nextTick,
       typeof process.run,
       typeof process.cwd,
       typeof process.env,
@@ -97,9 +101,26 @@ export default class Probe extends View {
 "#;
     let rendered = Probe::new(cx, "host-standard.js", source, Policy::new()).draw();
     assert!(
-        rendered.contains("function|undefined|undefined|undefined|undefined"),
+        rendered.contains("true|function|undefined|undefined|undefined|undefined"),
         "{rendered}"
     );
+}
+
+#[gpui::test]
+fn oversized_native_arguments_fail_before_reading_any_elements(cx: &mut TestAppContext) {
+    let source = r#"
+import { div, View } from "gpui-kit";
+export default class Probe extends View {
+  init(_, cx) {
+    const keys = new Array(10001);
+    Object.defineProperty(keys, "0", { get() { throw new Error("read key"); } });
+    try { cx.bind_keys(keys); } catch (error) { this.error = error.message; }
+  }
+  render() { return div().child(this.error); }
+}
+"#;
+    let rendered = Probe::new(cx, "oversized-keys.js", source, Policy::new()).draw();
+    assert!(rendered.contains("10000-item bridge limit"), "{rendered}");
 }
 
 #[gpui::test]

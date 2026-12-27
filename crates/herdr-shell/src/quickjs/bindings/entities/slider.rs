@@ -1,4 +1,5 @@
 use crate::quickjs::ShellRuntime;
+use crate::quickjs::execution::values::ArrayArg;
 use crate::runtime::entities::{EntityHandle, EntityStore};
 use crate::runtime::scope;
 use crate::view::spec::Component;
@@ -18,7 +19,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                   max: f64,
                   step: f64,
                   scale: String,
-                  value: Vec<f64>|
+                  ArrayArg(value): ArrayArg<f64>|
                   -> JsResult<EntityHandle> {
                 refuse_creation_in_render(&ctx, "SliderState.new(...)")?;
 
@@ -100,7 +101,10 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
     globals.set(
         "__slider_set_value",
         Func::from(
-            move |ctx: Ctx<'_>, handle: EntityHandle, value: Vec<f64>| -> JsResult<()> {
+            move |ctx: Ctx<'_>,
+                  handle: EntityHandle,
+                  ArrayArg(value): ArrayArg<f64>|
+                  -> JsResult<()> {
                 let state = live_slider(&ctx, &write_slider, handle)?;
                 let value = slider_value(&ctx, &value, "set_value(value)")?.ok_or_else(|| {
                     Exception::throw_type(

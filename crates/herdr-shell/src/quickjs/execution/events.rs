@@ -4,7 +4,6 @@ use crate::quickjs::ShellRuntime;
 use crate::quickjs::bindings::entities;
 use crate::quickjs::execution::context::{ContextBinding, context_object, script_keystroke};
 use crate::quickjs::execution::tasks;
-use crate::quickjs::modules::host as host_modules;
 use crate::{
     host::modules::HostValue,
     host::policy::Policy,
@@ -578,8 +577,7 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.dispatch_event(id, "host component", window, cx, |ctx, handler, context| {
-            let payload = host_modules::into_js(ctx, payload)?;
+        self.dispatch_event(id, "host component", window, cx, |_, handler, context| {
             handler.call::<_, ()>((payload, context))
         });
     }

@@ -1,4 +1,4 @@
-use crate::quickjs::modules::host as host_modules;
+use crate::quickjs::execution::values;
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
@@ -26,12 +26,12 @@ impl<'js> FromJs<'js> for ItemExtents {
         let items = value.as_array().ok_or_else(|| {
             Exception::throw_type(ctx, "item_sizes must be a number or an array of numbers")
         })?;
-        let length = host_modules::bridge_array_len(ctx, items).map_err(|_| {
+        let length = values::array_len(ctx, items).map_err(|_| {
             Exception::throw_range(
                 ctx,
                 &format!(
                     "item_sizes may contain at most {} entries",
-                    host_modules::MAX_BRIDGE_ARRAY_ITEMS
+                    values::MAX_ARRAY_ITEMS
                 ),
             )
         })?;
@@ -39,8 +39,8 @@ impl<'js> FromJs<'js> for ItemExtents {
         extents.try_reserve_exact(length).map_err(|_| {
             Exception::throw_range(ctx, "the item_sizes array could not be allocated")
         })?;
-        for extent in items.iter::<f64>() {
-            extents.push(extent?);
+        for index in 0..length {
+            extents.push(items.get(index)?);
         }
         Ok(Self::PerItem(extents))
     }
@@ -58,7 +58,7 @@ impl<'js> FromJs<'js> for ItemRenderer {
         let function = value.as_function().ok_or_else(|| {
             Exception::throw_type(
                 ctx,
-                "a virtual list needs a render function; it is called with the visible range,                  not once per item",
+                "a virtual list needs a render function; it is called with the visible range, not once per item",
             )
         })?;
         Ok(Self(Persistent::save(ctx, function.clone())))

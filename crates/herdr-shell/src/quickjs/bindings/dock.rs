@@ -560,8 +560,8 @@ struct JsonArgument(Json);
 
 impl<'js> rquickjs::FromJs<'js> for JsonArgument {
     fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
-        Ok(Self(crate::quickjs::bindings::host::to_json(
-            ctx, &value, 0,
+        Ok(Self(crate::quickjs::execution::values::to_json(
+            ctx, &value,
         )?))
     }
 }

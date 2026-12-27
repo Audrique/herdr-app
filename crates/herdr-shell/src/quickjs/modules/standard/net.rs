@@ -8,7 +8,6 @@ use std::{
 use rquickjs::{
     Ctx, Exception, IntoJs, Object, Promise, Result, TypedArray, Value,
     function::{Func, Opt},
-    module::{Declarations, Exports, ModuleDef},
 };
 
 use smol::{
@@ -18,32 +17,24 @@ use smol::{
 };
 
 use super::connect as network_connect;
-use crate::quickjs::{bindings::host, execution::tasks};
+use crate::{quickjs::execution::tasks, runtime::scope};
 
 const IO_LIMIT: usize = 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(super) struct NetModule;
-
-impl ModuleDef for NetModule {
-    fn declare(declarations: &Declarations) -> Result<()> {
-        declarations.declare("connect")?;
-        declarations.declare("default")?;
-        Ok(())
-    }
-
-    fn evaluate<'js>(ctx: &Ctx<'js>, exports: &Exports<'js>) -> Result<()> {
+pub(super) struct Net;
+impl super::Namespace for Net {
+    const NAMED: &[&str] = &["connect"];
+    fn object<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>> {
         let net = Object::new(ctx.clone())?;
         net.set("connect", Func::from(connect))?;
-        exports.export("connect", net.get::<_, Value>("connect")?)?;
-        exports.export("default", net.into_value())?;
-        Ok(())
+        Ok(net)
     }
 }
 
 fn connect<'js>(ctx: Ctx<'js>, host_name: String, port: u16) -> Result<Promise<'js>> {
     let normalized = host_name.to_ascii_lowercase();
-    if !host::capabilities().may_reach(&normalized) {
+    if !scope::policy().capabilities().may_reach(&normalized) {
         return Err(Exception::throw_type(
             &ctx,
             &format!(

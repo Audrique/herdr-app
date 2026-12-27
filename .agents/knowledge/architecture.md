@@ -67,6 +67,10 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the
   [render workflow](../../crates/herdr-shell/src/tests/render/) that uses it.
+  [Standard modules](../../crates/herdr-shell/src/quickjs/modules/standard/mod.rs)
+  declare their own exports and check the calling policy before I/O. Use the
+  [checked conversions](../../crates/herdr-shell/src/quickjs/execution/values.rs)
+  for script arguments. Even a sparse JS array can exceed a signed 32-bit length.
 - The [scheduler](../../crates/herdr-shell/src/quickjs/execution/tasks/mod.rs)
   belongs to one runtime. A task keeps its mount policy and application
   generation across awaits. Cancel by generation on reload. Use a task

@@ -1,5 +1,4 @@
 use crate::quickjs::elements::lists::{list_constructor, virtual_list_constructor};
-use crate::quickjs::modules::host as host_modules;
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{Component, SpecId};
 use rquickjs::function::Func;
@@ -209,9 +208,8 @@ fn bind_module_component(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> 
                   module: String,
                   name: String,
                   id: String,
-                  props: host_modules::Argument|
+                  props: crate::HostValue|
                   -> JsResult<SpecId> {
-                let props = props.0;
                 if id.is_empty() {
                     return Err(Exception::throw_type(
                         &ctx,

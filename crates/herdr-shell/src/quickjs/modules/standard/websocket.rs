@@ -24,7 +24,7 @@ use tungstenite::{
 };
 
 use super::connect as network_connect;
-use crate::quickjs::{bindings::host, execution::tasks};
+use crate::{quickjs::execution::tasks, runtime::scope};
 
 const MESSAGE_LIMIT: usize = 8 * 1024 * 1024;
 const COMMAND_QUEUE_LIMIT: usize = 8;
@@ -143,7 +143,7 @@ fn connect<'js>(ctx: Ctx<'js>, url: String, options: Opt<ConnectOptions>) -> Res
         .host_str()
         .ok_or_else(|| Exception::throw_type(&ctx, "WebSocket URL has no host"))?
         .to_owned();
-    if !host::capabilities().may_reach(&host_name) {
+    if !scope::policy().capabilities().may_reach(&host_name) {
         return Err(Exception::throw_type(
             &ctx,
             &format!(
