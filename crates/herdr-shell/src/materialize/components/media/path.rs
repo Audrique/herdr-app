@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::{
     runtime::value::{Bridged, scaled_px},
-    view::spec::{BackgroundKind, BackgroundSpec, SpecOp},
+    view::spec::{BackgroundKind, BackgroundSpec, SpecOp, methods::PathMethod},
 };
 
 #[derive(Clone, Copy)]
@@ -66,7 +66,7 @@ impl NativePath {
         let dash_array = commands
             .iter()
             .find_map(|op| match op {
-                SpecOp::Method("dash_array", args) => Some(
+                SpecOp::Path(PathMethod::DashArray, args) => Some(
                     args.iter()
                         .filter_map(|value| value.as_pixels().ok())
                         .collect(),
@@ -128,31 +128,30 @@ impl NativePath {
         }
 
         for command in &self.commands {
-            let SpecOp::Method(name, args) = command else {
+            let SpecOp::Path(name, args) = command else {
                 continue;
             };
             match *name {
-                "move_to" => builder.move_to(command_point(args, 0, bounds)?),
-                "line_to" => builder.line_to(command_point(args, 0, bounds)?),
-                "curve_to" => builder.curve_to(
+                PathMethod::MoveTo => builder.move_to(command_point(args, 0, bounds)?),
+                PathMethod::LineTo => builder.line_to(command_point(args, 0, bounds)?),
+                PathMethod::CurveTo => builder.curve_to(
                     command_point(args, 0, bounds)?,
                     command_point(args, 2, bounds)?,
                 ),
-                "cubic_bezier_to" => builder.cubic_bezier_to(
+                PathMethod::CubicBezierTo => builder.cubic_bezier_to(
                     command_point(args, 0, bounds)?,
                     command_point(args, 2, bounds)?,
                     command_point(args, 4, bounds)?,
                 ),
-                "arc_to" => builder.arc_to(
+                PathMethod::ArcTo => builder.arc_to(
                     command_point(args, 0, Bounds::new(point(px(0.), px(0.)), bounds.size))?,
                     args.get(2)?.as_pixels().ok()?,
                     args.get(3)?.is_truthy(),
                     args.get(4)?.is_truthy(),
                     command_point(args, 5, bounds)?,
                 ),
-                "close" => builder.close(),
-                "dash_array" => {}
-                _ => {}
+                PathMethod::Close => builder.close(),
+                PathMethod::DashArray => {}
             }
         }
         builder.build().ok()

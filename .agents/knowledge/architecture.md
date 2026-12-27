@@ -106,6 +106,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   generation across awaits. Cancel by generation on reload. Use a task
   checkpoint only for synchronous construction or updates. A continuation
   must drain in the owner's [call scope](../../crates/herdr-shell/src/quickjs/execution/tasks/foreground.rs).
+- Declare a [builder method](../../crates/herdr-shell/src/view/spec/methods.rs)
+  with its operation family. The [prelude](../../crates/herdr-shell/src/quickjs/prelude/mod.rs)
+  installs ordinary calls and slots. Only add a wrapper for extra arguments,
+  validation or a component-specific receiver. Check integer bounds on the
+  original JavaScript number before converting to pixels or native indices.
 - Add a built-in control to its family in the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs).
   [Traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs)
   and leaves [typed slots](../../crates/herdr-shell/src/materialize/slots.rs) to their parent.
@@ -116,7 +121,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   owns its handlers until the last frame lets go. Virtual rows use the list's
   handler and must return exactly the requested number of rows. The
   [callback scope](../../crates/herdr-shell/src/quickjs/execution/callback.rs)
-  drains jobs after events and never during layout. [Inline tokens](../../crates/herdr-shell/src/quickjs/input_tokens/mod.rs)
+  drains jobs after events and never during layout. [Inline tokens](../../crates/herdr-shell/src/materialize/components/fields/tokens.rs)
   record a frame of their own and hold the input weakly.
 - [The entity store](../../crates/herdr-shell/src/runtime/entities/mod.rs) assigns
   application and view ownership when retaining a control. [Release](../../crates/herdr-shell/src/runtime/entities/release.rs)

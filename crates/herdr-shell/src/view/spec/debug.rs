@@ -1,3 +1,4 @@
+use super::methods::MotionMethod;
 use super::{Component, SpecArena, SpecId, SpecOp, TextViewFormat};
 use crate::runtime::value::Bridged;
 
@@ -88,8 +89,8 @@ impl SpecArena {
                     " .{}",
                     crate::components::style::nullary_name(*index)
                 )),
-                SpecOp::ParamStyle(name, args) => out.push_str(&format!(" .{name}{args:?}")),
-                SpecOp::Method("transition", args) => {
+                SpecOp::ParamStyle(name, args) => out.push_str(&format!(" .{name}[{args:?}]")),
+                SpecOp::Motion(MotionMethod::Transition, args) => {
                     if let [
                         Bridged::Str(property),
                         Bridged::Number(duration),
@@ -104,7 +105,7 @@ impl SpecArena {
                         out.push_str(" :transition(?)");
                     }
                 }
-                SpecOp::Method("spring", args) => {
+                SpecOp::Motion(MotionMethod::Spring, args) => {
                     if let [
                         Bridged::Str(property),
                         Bridged::Number(response),
@@ -119,7 +120,15 @@ impl SpecArena {
                         out.push_str(" :spring(?)");
                     }
                 }
-                SpecOp::Method(name, args) => out.push_str(&format!(" :{name}{args:?}")),
+                SpecOp::Property(name, args) => out.push_str(&format!(" :{name}{args:?}")),
+                SpecOp::Motion(name, args) => out.push_str(&format!(" :{name}{args:?}")),
+                SpecOp::Path(name, args) => out.push_str(&format!(" :{name}{args:?}")),
+                SpecOp::Mouse(name, button, _) => out.push_str(&format!(
+                    " :{name}_{}(fn)",
+                    crate::components::mouse::name(*button)
+                )),
+                SpecOp::Dock(action) => out.push_str(&format!(" :{action:?}")),
+                SpecOp::Chrome(name, _) => out.push_str(&format!(" :{name}(fn)")),
                 SpecOp::Callback(name, _) => out.push_str(&format!(" :{name}(fn)")),
                 SpecOp::ActionCallback(id, _) => out.push_str(&format!(" :on_action({id}, fn)")),
                 SpecOp::StateStyle(name, node) => {
@@ -133,7 +142,7 @@ impl SpecArena {
                                         crate::components::style::nullary_name(*index)
                                     )),
                                     SpecOp::ParamStyle(name, args) => {
-                                        out.push_str(&format!(".{name}{args:?}"))
+                                        out.push_str(&format!(".{name}[{args:?}]"))
                                     }
                                     _ => {}
                                 }

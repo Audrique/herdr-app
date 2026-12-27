@@ -65,7 +65,7 @@ fn element<T: 'static>(
                         ),
                     ));
                 }
-                Ok(store.push_component(build(handle)))
+                Ok(store.push_node(build(handle)))
             },
         ),
     )

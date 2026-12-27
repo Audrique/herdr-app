@@ -53,7 +53,31 @@ pub enum Bridged {
     Str(String),
 }
 
+// Every integer through 2^53 - 1 is exactly representable in JavaScript.
+pub(crate) fn safe_integer(number: f64) -> Option<i64> {
+    (number.fract() == 0. && number.abs() <= 9_007_199_254_740_991.).then_some(number as i64)
+}
+
 impl Bridged {
+    pub(crate) fn integer(&self) -> Option<i64> {
+        match self {
+            Self::Number(n) => safe_integer(*n),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn unsigned(&self) -> Option<u64> {
+        self.integer()?.try_into().ok()
+    }
+
+    pub(crate) fn count(&self) -> Option<usize> {
+        self.integer()?.try_into().ok()
+    }
+
+    pub(crate) fn tab_index(&self) -> Option<isize> {
+        self.integer()?.try_into().ok()
+    }
+
     pub fn as_f32(&self) -> ShellResult<f32> {
         match self {
             Bridged::Number(n) => Ok(*n as f32),

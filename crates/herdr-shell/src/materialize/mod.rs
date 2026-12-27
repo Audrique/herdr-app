@@ -24,7 +24,7 @@ use crate::materialize::interaction::with_input_handlers;
 use crate::materialize::motion::timeline::{Loop, apply_loops, svg_animation};
 use crate::materialize::motion::{apply_motion, motion_element_id};
 use crate::materialize::operations::{resolve_ops, warn_unsupported, warn_without_surface};
-use crate::materialize::slots::{resolve_slot, take_slot, take_slot_spec, warn_unread_slots};
+use crate::materialize::slots::{resolve_slot, take_slot, warn_unread_slots};
 use crate::quickjs::ShellRuntime;
 use crate::view::snapshot::RenderSnapshot;
 use crate::view::spec::{CallbackId, Component, SpecArena, SpecId, SpecNode};
@@ -38,8 +38,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 type Children = SmallVec<[AnyElement; 8]>;
-type Slots = SmallVec<[(&'static str, AnyElement); 2]>;
-type SlotSpecs = SmallVec<[(&'static str, SpecId); 2]>;
+type Slots<T = AnyElement> = SmallVec<[(crate::view::spec::methods::Slot, T); 2]>;
+type SlotSpecs = Slots<SpecId>;
 
 /// The description and inherited color used to render a node and its typed slots.
 /// A resizable panel must keep its size constraints until its group constructs it.
@@ -201,7 +201,7 @@ struct Behavior {
     on_item_click: Option<CallbackId>,
     on_item_secondary_click: Option<CallbackId>,
     item_to_measure_index: Option<usize>,
-    dock_commands: SmallVec<[crate::view::dock::DockAction; 2]>,
+    dock_commands: SmallVec<[crate::view::spec::DockAction; 2]>,
     dock_chrome: crate::view::dock::DockChromeHooks,
     virtual_scroll: Option<crate::runtime::entities::EntityHandle>,
     position_in_set: Option<(usize, usize)>,

@@ -468,16 +468,7 @@ fn mouse_button_payload<'js>(
         modifiers,
     } = event;
     let payload = Object::new(ctx.clone())?;
-    payload.set(
-        "button",
-        match button {
-            gpui::MouseButton::Right => "right",
-            gpui::MouseButton::Middle => "middle",
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Back) => "back",
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward) => "forward",
-            _ => "left",
-        },
-    )?;
+    payload.set("button", crate::components::mouse::name(button))?;
     payload.set("click_count", click_count as u32)?;
     set_pointer_geometry(ctx, &payload, position, bounds)?;
     payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;

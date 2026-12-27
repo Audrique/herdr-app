@@ -371,9 +371,10 @@ export default class Rows extends View {
                     .ops()
                     .iter()
                     .find_map(|op| match op {
-                        crate::view::spec::SpecOp::Callback("on_item_click", callback) => {
-                            Some(*callback)
-                        }
+                        crate::view::spec::SpecOp::Callback(
+                            crate::view::spec::methods::Event::ItemClick,
+                            callback,
+                        ) => Some(*callback),
                         _ => None,
                     })
             })

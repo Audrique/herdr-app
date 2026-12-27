@@ -3,6 +3,12 @@
 
 mod component;
 mod debug;
+mod dock;
+pub(crate) mod methods;
+pub(crate) use dock::{DockAction, DockCommand};
+use methods::{
+    ChromeHook, Event, MotionMethod, MouseEvent, PathMethod, Property, Slot, StateStyle,
+};
 #[cfg(test)]
 mod tests;
 
@@ -19,17 +25,24 @@ use std::collections::HashSet;
 pub(crate) type SpecId = u32;
 pub(crate) type CallbackId = u64;
 
+pub(crate) type Params = SmallVec<[Bridged; 1]>;
+
 /// One recorded builder call.
 #[derive(Clone, Debug)]
 pub(crate) enum SpecOp {
     NullaryStyle(u16),
-    ParamStyle(&'static str, SmallVec<[Bridged; 2]>),
-    Method(&'static str, SmallVec<[Bridged; 2]>),
-    Callback(&'static str, CallbackId),
+    ParamStyle(&'static str, Bridged),
+    Property(Property, Params),
+    Motion(MotionMethod, Params),
+    Path(PathMethod, Params),
+    Callback(Event, CallbackId),
+    Mouse(MouseEvent, gpui::MouseButton, CallbackId),
+    Chrome(ChromeHook, CallbackId),
+    Dock(DockAction),
     // Action names come from scripts. Interning them for the process lifetime would leak on reload.
     ActionCallback(SharedString, CallbackId),
-    StateStyle(&'static str, SpecId),
-    Slot(&'static str, SpecId),
+    StateStyle(StateStyle, SpecId),
+    Slot(Slot, SpecId),
 }
 
 #[derive(Clone, Copy)]

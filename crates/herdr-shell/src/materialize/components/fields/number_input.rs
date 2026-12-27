@@ -3,7 +3,9 @@
 //! so their handlers survive. Unstyled buttons have no hit area. If the editor
 //! slot is absent, use the retained state to provide a bare input.
 
-use crate::materialize::{MaterializeParts, RenderNode, take_slot_spec};
+use crate::view::spec::methods::Slot;
+
+use crate::materialize::{MaterializeParts, RenderNode, take_slot};
 use std::rc::Rc;
 
 use gpui::{
@@ -48,9 +50,9 @@ pub(in crate::materialize) fn number_input(
         );
     }
 
-    let editor = take_slot_spec(&mut slot_specs, "input");
-    let decrement = take_slot_spec(&mut slot_specs, "decrement_button");
-    let increment = take_slot_spec(&mut slot_specs, "increment_button");
+    let editor = take_slot(&mut slot_specs, Slot::Input);
+    let decrement = take_slot(&mut slot_specs, Slot::DecrementButton);
+    let increment = take_slot(&mut slot_specs, Slot::IncrementButton);
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "NumberInput has no `{name}` slot, so the element given to it is not rendered at \

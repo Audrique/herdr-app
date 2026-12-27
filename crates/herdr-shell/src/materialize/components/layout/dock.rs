@@ -17,7 +17,10 @@ use crate::{
     materialize::{Behavior, warn_ignored_key, warn_unhonoured_a11y},
     quickjs::ShellRuntime,
     runtime::entities::EntityHandle,
-    view::dock::{DockCommand, DockContexts, ResizingDock},
+    view::{
+        dock::{DockContexts, ResizingDock},
+        spec::DockCommand,
+    },
 };
 
 /// The area itself: a retained entity, mounted as an ordinary child.

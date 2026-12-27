@@ -8,7 +8,7 @@ use crate::materialize::motion::{
 };
 use crate::materialize::operations::apply_behavior;
 use crate::runtime::value::Bridged;
-use crate::view::spec::Component;
+use crate::view::spec::{Component, methods::Property};
 use gpui::{Bounds, InteractiveElement, div};
 use smallvec::SmallVec;
 use std::time::Duration;
@@ -101,11 +101,15 @@ fn accessibility_calls_land_where_gpui_reads_them() {
     let mut behavior = Behavior::default();
     apply_behavior(
         &mut behavior,
-        "role",
+        Property::Role,
         &[Bridged::Str("list_box_option".to_owned())],
     );
-    apply_behavior(&mut behavior, "aria_selected", &[Bridged::Bool(true)]);
-    apply_behavior(&mut behavior, "aria_active_descendant", &[]);
+    apply_behavior(
+        &mut behavior,
+        Property::AriaSelected,
+        &[Bridged::Bool(true)],
+    );
+    apply_behavior(&mut behavior, Property::AriaActiveDescendant, &[]);
 
     let element = with_aria(div().id("option"), &behavior);
     assert_eq!(element.a11y_role(), Some(gpui::Role::ListBoxOption));
@@ -122,7 +126,7 @@ fn a_tracked_handle_carries_the_tab_order_the_element_would_have(cx: &mut gpui::
     let handle = cx.update(|cx| cx.focus_handle());
 
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
+    apply_behavior(&mut behavior, Property::TabIndex, &[Bridged::Number(3.0)]);
     let _ = with_gpui_focus(div().id("custom"), &behavior, Some(&handle));
     // Cloning re-reads the window's focus map, which is where the builders
     // write and where the tab order is read from.
@@ -134,8 +138,8 @@ fn a_tracked_handle_carries_the_tab_order_the_element_would_have(cx: &mut gpui::
 
     // And an explicit refusal still wins over that implication.
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
-    apply_behavior(&mut behavior, "tab_stop", &[Bridged::Bool(false)]);
+    apply_behavior(&mut behavior, Property::TabIndex, &[Bridged::Number(3.0)]);
+    apply_behavior(&mut behavior, Property::TabStop, &[Bridged::Bool(false)]);
     let _ = with_gpui_focus(div().id("custom"), &behavior, Some(&handle));
     assert!(!handle.clone().tab_stop);
 }
@@ -169,14 +173,18 @@ fn an_unsaid_open_state_is_not_a_closed_one() {
     let mut behavior = Behavior::default();
     assert_eq!(behavior.open, None);
 
-    apply_behavior(&mut behavior, "open", &[Bridged::Bool(false)]);
+    apply_behavior(&mut behavior, Property::Open, &[Bridged::Bool(false)]);
     assert_eq!(behavior.open, Some(false));
 }
 
 #[test]
 fn a_delay_crosses_the_bridge_in_milliseconds() {
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "open_delay", &[Bridged::Number(250.0)]);
+    apply_behavior(
+        &mut behavior,
+        Property::OpenDelay,
+        &[Bridged::Number(250.0)],
+    );
     assert_eq!(behavior.open_delay, Some(Duration::from_millis(250)));
 
     for (ms, expected) in [
@@ -185,7 +193,7 @@ fn a_delay_crosses_the_bridge_in_milliseconds() {
         (f64::NAN, None),
         (1e100, None),
     ] {
-        apply_behavior(&mut behavior, "close_delay", &[Bridged::Number(ms)]);
+        apply_behavior(&mut behavior, Property::CloseDelay, &[Bridged::Number(ms)]);
         assert_eq!(behavior.close_delay, expected, "{ms}");
     }
 }
@@ -200,7 +208,7 @@ fn boolean_behaviors_use_javascript_truthiness() {
         Bridged::Str(String::new()),
     ] {
         let mut behavior = Behavior::default();
-        apply_behavior(&mut behavior, "disabled", &[falsy]);
+        apply_behavior(&mut behavior, Property::Disabled, &[falsy]);
         assert!(!behavior.disabled);
     }
 
@@ -210,7 +218,7 @@ fn boolean_behaviors_use_javascript_truthiness() {
         Bridged::Str("false".to_owned()),
     ] {
         let mut behavior = Behavior::default();
-        apply_behavior(&mut behavior, "disabled", &[truthy]);
+        apply_behavior(&mut behavior, Property::Disabled, &[truthy]);
         assert!(behavior.disabled);
     }
 }

@@ -3,6 +3,7 @@
 //! An uncontrolled popover delegates visibility to the native component.
 
 use crate::materialize::MaterializeParts;
+use crate::view::spec::methods::Slot;
 use std::rc::Rc;
 
 use gpui::{
@@ -58,8 +59,8 @@ pub(in crate::materialize) fn popup(
         ],
     );
 
-    let trigger = take_slot(&mut slots, "trigger");
-    let content = take_slot(&mut slots, "content");
+    let trigger = take_slot(&mut slots, Slot::Trigger);
+    let content = take_slot(&mut slots, Slot::Content);
     warn_unread_slots(&slots, "Popup");
     if !children.is_empty() {
         tracing::warn!(
@@ -119,8 +120,8 @@ pub(in crate::materialize) fn popover(
         ],
     );
 
-    let trigger = take_slot(&mut slots, "trigger");
-    let content = take_slot(&mut slots, "content");
+    let trigger = take_slot(&mut slots, Slot::Trigger);
+    let content = take_slot(&mut slots, Slot::Content);
     warn_unread_slots(&slots, "Popover");
     if trigger.is_none() {
         tracing::warn!(
@@ -194,8 +195,8 @@ pub(in crate::materialize) fn hover_card(
         ],
     );
 
-    let trigger = take_slot(&mut slots, "trigger");
-    let content = take_slot(&mut slots, "content");
+    let trigger = take_slot(&mut slots, Slot::Trigger);
+    let content = take_slot(&mut slots, Slot::Content);
     warn_unread_slots(&slots, "HoverCard");
     if trigger.is_none() {
         tracing::warn!(

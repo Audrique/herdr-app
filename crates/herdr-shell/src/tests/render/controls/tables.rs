@@ -133,6 +133,26 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
             "set_position",
         ),
         (
+            "position-f32-rounding",
+            "Tab.new('tab').set_position(16777217, 16777216)",
+            "set_position",
+        ),
+        (
+            "row-f32-rounding",
+            "Table.new('table').row_count(1.00000001)",
+            "row_count",
+        ),
+        (
+            "column-unsafe",
+            "Table.new('table').column_count(9007199254740992)",
+            "column_count",
+        ),
+        (
+            "tab-index-f32-rounding",
+            "Tab.new('tab').tab_index(-1.00000001)",
+            "tab_index",
+        ),
+        (
             "row-negative",
             "Table.new('table').row_count(-1)",
             "row_count",

@@ -2,6 +2,7 @@
 //! also contain ordinary children. GPUI chooses which slot to display.
 
 use crate::materialize::{MaterializeParts, RenderNode};
+use crate::view::spec::methods::Slot;
 
 use gpui::{
     AnyElement, App, IntoElement as _, ParentElement as _, Refineable as _, Styled as _, Window,
@@ -9,7 +10,7 @@ use gpui::{
 };
 use gpui_base::{Avatar, AvatarFallback, AvatarImage};
 
-use crate::materialize::{resolve_slot, take_slot_spec, warn_unhonoured_a11y};
+use crate::materialize::{resolve_slot, take_slot, warn_unhonoured_a11y};
 use crate::view::spec::{Component, SpecArena, SpecId};
 
 /// The avatar root.
@@ -37,8 +38,8 @@ pub(in crate::materialize) fn avatar(
         tracing::warn!("state styles on an Avatar are ignored; put them on the element around it");
     }
 
-    let image = take_slot_spec(&mut slot_specs, "image");
-    let fallback = take_slot_spec(&mut slot_specs, "fallback");
+    let image = take_slot(&mut slot_specs, Slot::Image);
+    let fallback = take_slot(&mut slot_specs, Slot::Fallback);
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "Avatar has no `{name}` slot, so the element given to it is not rendered at all: \

@@ -121,9 +121,8 @@ pub(super) fn anchor_type() -> String {
     out.push_str("   * A pointer button, for `on_mouse_down`, `on_mouse_up` and which one opens\n");
     out.push_str("   * a `Popover`. HERDR: `back` and `forward` are the mouse's side buttons.\n");
     out.push_str("   */\n");
-    out.push_str(
-        "  export type MouseButton = \"left\" | \"right\" | \"middle\" | \"back\" | \"forward\";\n\n",
-    );
+    let buttons = crate::components::mouse::names().join("\" | \"");
+    let _ = writeln!(out, "  export type MouseButton = \"{buttons}\";\n");
     out
 }
 

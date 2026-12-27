@@ -2,6 +2,7 @@
 
 pub(crate) mod a11y;
 pub(crate) mod input_tokens;
+pub(crate) mod mouse;
 pub(crate) mod style;
 pub(crate) mod syntax;
 

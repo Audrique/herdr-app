@@ -8,10 +8,12 @@ fn rejected_attachments_leave_the_child_available() {
     let body = arena.push(Component::Text("body".into()));
     arena.attach(root, nested).unwrap();
     assert_eq!(
-        arena.push_op(nested, SpecOp::Slot("content", body)),
+        arena.push_op(nested, SpecOp::Slot(Slot::Content, body)),
         Err(SpecError::AlreadyParented { component: "div" }),
     );
-    arena.push_op(root, SpecOp::Slot("content", body)).unwrap();
+    arena
+        .push_op(root, SpecOp::Slot(Slot::Content, body))
+        .unwrap();
     assert_eq!(
         arena.debug_tree(root),
         "v_flex\n  @content\n    text \"body\"\n  div\n"
@@ -24,12 +26,12 @@ fn a_style_collector_accepts_calls_but_cannot_be_reused() {
     let parent = arena.push(Component::Div);
     let state = arena.push(Component::Div);
     arena
-        .push_op(parent, SpecOp::StateStyle("hover", state))
+        .push_op(parent, SpecOp::StateStyle(StateStyle::Hover, state))
         .unwrap();
     arena.push_op(state, SpecOp::NullaryStyle(0)).unwrap();
     assert_eq!(arena.attach(parent, state), Err(SpecError::Claimed));
     assert_eq!(
-        arena.push_op(parent, SpecOp::Slot("content", state)),
+        arena.push_op(parent, SpecOp::Slot(Slot::Content, state)),
         Err(SpecError::Claimed)
     );
 }

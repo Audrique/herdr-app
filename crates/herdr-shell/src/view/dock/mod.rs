@@ -6,7 +6,7 @@ mod panels;
 mod state;
 
 pub(crate) use chrome::{DockChromeHooks, DockChromeSlots, ScriptDockSkin, take_dock_content};
-pub(crate) use commands::{DockAction, DockCommand, DockContexts, ResizingDock};
+pub(crate) use commands::{DockContexts, ResizingDock};
 pub(crate) use panels::{
     PanelScript, PanelSettings, ScriptPanel, panel_name, register_panel, remove_panel,
 };

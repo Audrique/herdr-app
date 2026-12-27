@@ -51,7 +51,7 @@ fn change_callback(
             .find(|node| matches!(node.component(), Component::Checkbox(id) if id == target))
             .and_then(|node| {
                 node.ops().iter().find_map(|op| match op {
-                    SpecOp::Callback("on_change", id) => Some(*id),
+                    SpecOp::Callback(crate::view::spec::methods::Event::Change, id) => Some(*id),
                     _ => None,
                 })
             })

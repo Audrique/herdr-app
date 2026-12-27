@@ -1,4 +1,4 @@
-use super::ELEMENT_METHOD_VALUES;
+use super::checked_methods;
 use crate::quickjs::ShellRuntime;
 use rquickjs::Function;
 
@@ -28,9 +28,9 @@ fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
                 }
             }
         "#)?;
-        for &(name, values) in ELEMENT_METHOD_VALUES {
+        for (name, values) in checked_methods() {
             for value in values {
-                let result: String = probe.call((name, *value))?;
+                let result: String = probe.call((name, value))?;
                 assert_eq!(result, "accepted", "{name}({value})");
             }
             let result: String = probe.call((name, "unknown"))?;

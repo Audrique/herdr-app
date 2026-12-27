@@ -1,18 +1,10 @@
 use crate::quickjs::execution::values;
 use crate::runtime::value::Bridged;
-use crate::view::spec::SpecId;
+use crate::view::spec::{Params, SpecId};
 use rquickjs::{
     Ctx, Error as JsError, Exception, FromJs, Function, Persistent, Result as JsResult, Value,
 };
 use smallvec::SmallVec;
-
-pub(in crate::quickjs) fn finite_number(value: &Bridged) -> Option<f32> {
-    value.as_f32().ok().filter(|number| number.is_finite())
-}
-
-pub(in crate::quickjs) fn finite_whole_number(value: &Bridged) -> Option<f32> {
-    finite_number(value).filter(|number| number.fract() == 0.0)
-}
 
 pub(super) struct ElementId(pub SpecId);
 
@@ -75,7 +67,7 @@ impl Arguments {
         Ok(ElementId::parse(ctx, number)?.0)
     }
 
-    pub(in crate::quickjs) fn values(self, method: &str) -> JsResult<SmallVec<[Bridged; 2]>> {
+    pub(super) fn values(self, method: &str) -> JsResult<Params> {
         self.0
             .into_iter()
             .map(|argument| match argument {
@@ -89,27 +81,22 @@ impl Arguments {
             .collect()
     }
 
-    pub(in crate::quickjs) fn first_value(&self) -> Option<&Bridged> {
+    pub(super) fn first_value(&self) -> Option<&Bridged> {
         match self.0.first() {
             Some(Argument::Value(value)) => Some(value),
             _ => None,
         }
     }
 
-    pub(in crate::quickjs) fn first_handler(&self) -> Option<Persistent<Function<'static>>> {
-        self.handler_at(0)
-    }
-
-    /// The handler at one position, for the two methods that take an argument
-    /// before it.
-    pub(in crate::quickjs) fn handler_at(
-        &self,
-        index: usize,
-    ) -> Option<Persistent<Function<'static>>> {
-        match self.0.get(index) {
-            Some(Argument::Handler(handler)) => Some(handler.clone()),
+    pub(super) fn handler_at(self, index: usize) -> Option<Persistent<Function<'static>>> {
+        match self.0.into_iter().nth(index) {
+            Some(Argument::Handler(handler)) => Some(handler),
             _ => None,
         }
+    }
+
+    pub(super) fn first(self) -> Option<Argument> {
+        self.0.into_iter().next()
     }
 }
 

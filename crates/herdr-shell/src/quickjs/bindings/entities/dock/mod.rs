@@ -200,7 +200,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
     globals.set(
         "__dock_content",
         Func::from(move |ctx: Ctx<'_>| -> JsResult<u32> {
-            Ok(upgrade(&runtime, &ctx)?.push_component(Component::DockContent))
+            Ok(upgrade(&runtime, &ctx)?.push_node(Component::DockContent))
         }),
     )?;
     properties::install(globals)
@@ -282,12 +282,12 @@ fn finite_non_negative(ctx: &Ctx<'_>, value: f32, api: &str) -> JsResult<()> {
 }
 
 fn non_negative_integer(ctx: &Ctx<'_>, value: f64, api: &str) -> JsResult<u64> {
-    if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value > 9_007_199_254_740_991.0
-    {
-        return Err(Exception::throw_type(
-            ctx,
-            &format!("{api} expects a whole, non-negative safe integer"),
-        ));
-    }
-    Ok(value as u64)
+    crate::runtime::value::safe_integer(value)
+        .and_then(|n| u64::try_from(n).ok())
+        .ok_or_else(|| {
+            Exception::throw_type(
+                ctx,
+                &format!("{api} expects a whole, non-negative safe integer"),
+            )
+        })
 }

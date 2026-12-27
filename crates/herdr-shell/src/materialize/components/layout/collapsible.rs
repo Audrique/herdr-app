@@ -1,6 +1,7 @@
 //! Keep ordinary children mounted while the named content slot is closed.
 
 use crate::materialize::MaterializeParts;
+use crate::view::spec::methods::Slot;
 use gpui::{
     AnyElement, IntoElement as _, ParentElement as _, Refineable as _, Styled as _,
     prelude::FluentBuilder as _,
@@ -21,7 +22,7 @@ pub(in crate::materialize) fn collapsible(parts: Box<MaterializeParts>) -> AnyEl
         children,
         ..
     } = *parts;
-    let content = take_slot(&mut slots, "content");
+    let content = take_slot(&mut slots, Slot::Content);
     warn_unread_slots(&slots, "Collapsible");
     warn_unhonoured_a11y(&behavior, "Collapsible", &[]);
 

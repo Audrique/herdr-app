@@ -380,7 +380,7 @@ fn first_change_callback_in_snapshot(snapshot: &RenderSnapshot) -> Option<Callba
         .filter_map(|id| snapshot.arena().node(id))
         .flat_map(|node| node.ops())
         .find_map(|op| match op {
-            SpecOp::Callback("on_change", id) => Some(*id),
+            SpecOp::Callback(crate::view::spec::methods::Event::Change, id) => Some(*id),
             _ => None,
         })
 }

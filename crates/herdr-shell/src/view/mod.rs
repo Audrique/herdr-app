@@ -214,7 +214,10 @@ impl ScriptView {
         cx: &mut gpui::App,
     ) {
         if let Some((runtime, id)) = view.read(cx).root_callback(|op| match op {
-            crate::view::spec::SpecOp::Callback("on_key_down", id) => Some(*id),
+            crate::view::spec::SpecOp::Callback(
+                crate::view::spec::methods::Event::KeyDown,
+                id,
+            ) => Some(*id),
             _ => None,
         }) {
             runtime.dispatch_key(id, &event.keystroke, Some(event.is_held), window, cx);

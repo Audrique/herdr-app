@@ -2,6 +2,7 @@
 //! here so the item's open state reaches both the trigger and the panel.
 
 use crate::materialize::{MaterializeParts, RenderNode};
+use crate::view::spec::methods::Slot;
 use std::rc::Rc;
 
 use gpui::{
@@ -10,7 +11,7 @@ use gpui::{
 };
 use gpui_base::{Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger};
 
-use crate::materialize::{resolve_slot, take_slot_spec, warn_unhonoured_a11y};
+use crate::materialize::{resolve_slot, take_slot, warn_unhonoured_a11y};
 use crate::view::spec::{Component, SpecId};
 
 /// The accordion root: a group holding items, and nothing else.
@@ -56,8 +57,8 @@ pub(in crate::materialize) fn accordion_item(
     // An item with no `open` is a closed one: base has no uncontrolled mode,
     // and the script owns which item is showing.
     let open = behavior.open.unwrap_or(false);
-    let header = take_slot_spec(&mut slot_specs, "header");
-    let panel = take_slot_spec(&mut slot_specs, "panel");
+    let header = take_slot(&mut slot_specs, Slot::Header);
+    let panel = take_slot(&mut slot_specs, Slot::Panel);
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "AccordionItem has no `{name}` slot, so the element given to it is not rendered \
@@ -108,7 +109,7 @@ fn accordion_header(
 
     let (refinement, behavior, mut slots) =
         resolve_slot(source.arena, slot, "AccordionHeader", window, cx);
-    let trigger = take_slot_spec(&mut slots, "trigger")
+    let trigger = take_slot(&mut slots, Slot::Trigger)
         .map(|slot| accordion_trigger(source, slot, window, cx))
         // `AccordionHeader::new` takes a trigger and there is no way not to
         // give it one, so a header built without one gets an empty button

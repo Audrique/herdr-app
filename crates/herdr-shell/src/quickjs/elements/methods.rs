@@ -45,7 +45,7 @@ pub(in crate::quickjs) fn install(
         Func::from(
             move |ctx: Ctx<'_>, ElementId(id): ElementId, index: u16| -> JsResult<()> {
                 let runtime = upgrade(&nullary_style_runtime, &ctx)?;
-                runtime.push_op_checked(&ctx, runtime.push_op(id, SpecOp::NullaryStyle(index)))
+                runtime.record_op(&ctx, id, SpecOp::NullaryStyle(index))
             },
         ),
     )?;
@@ -56,7 +56,9 @@ pub(in crate::quickjs) fn install(
         Func::from(
             move |ctx: Ctx<'_>, ElementId(id): ElementId, index: usize, value: Opt<Argument>| {
                 let runtime = upgrade(&param_style_runtime, &ctx)?;
-                runtime.apply_param_style(&ctx, id, index, value.0)
+                let name = crate::components::style::param_style_at(index)
+                    .ok_or_else(|| Exception::throw_type(&ctx, "unknown element method"))?;
+                runtime.record_param_style(&ctx, id, name, value.0)
             },
         ),
     )?;
