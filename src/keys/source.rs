@@ -27,7 +27,7 @@ pub fn snapshot() -> Option<Value> {
 }
 
 pub fn read() -> Option<Source> {
-    read_in(&crate::mods::app_dir())
+    read_in(&crate::workspace::app_dir())
 }
 
 fn read_in(home: &Path) -> Option<Source> {
@@ -100,16 +100,8 @@ mod tests {
 
     #[test]
     fn toml_takes_precedence_until_removed_including_while_broken() {
-        let dir = std::env::temp_dir().join(format!(
-            "herdr-source-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&dir).unwrap();
-        let home = dir.as_path();
+        let scratch = crate::test_home();
+        let home = scratch.path();
         let text = |file: &str| home.join(file);
         assert!(read_in(home).is_none());
         std::fs::write(text(JSON), "{}").unwrap();
@@ -119,7 +111,5 @@ mod tests {
         assert!(decode(&read_in(home).unwrap()).is_err());
         std::fs::remove_file(text(TOML)).unwrap();
         assert_eq!(read_in(home).unwrap().name, JSON);
-        std::fs::remove_file(text(JSON)).unwrap();
-        std::fs::remove_dir(home).unwrap();
     }
 }

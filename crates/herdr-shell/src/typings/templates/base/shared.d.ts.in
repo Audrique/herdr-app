@@ -1,0 +1,13 @@
+
+  /** One of the four edges used to place an element. Mirrors `gpui_base::Placement`. */
+  export type Placement = "top" | "bottom" | "left" | "right";
+
+  /** A component identified across renders by `new(id)`. */
+  export interface ComponentType {
+    new: (id: string | number) => NativeElement;
+  }
+
+  /** A sub-part with no identity of its own, constructed with `new()`. */
+  export interface PartType {
+    new: () => NativeElement;
+  }

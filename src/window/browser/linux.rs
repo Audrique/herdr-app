@@ -2,7 +2,7 @@
 //! The app sends layout, focus and shortcuts for a fixed set of browser
 //! actions. EOF tears the child down even if destructors did not run.
 
-use super::*;
+use gpui::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::process::{Command, Stdio};
 

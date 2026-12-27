@@ -1,25 +1,20 @@
-// Whistle: a keyboard mode for Herdr, borrowed from vim.
-//
-// This is the shell (ADR 0004). Whistle's behaviour lives in the pure core, step.js; the shell
-// reads Herdr into `world`, calls step on each command, key press and tick, carries out the
-// effects it returns and feeds write outcomes back. It decides nothing itself.
-//
-// On managed main, Herdr enters Normal with "mode:whistle" and routes raw keys
-// to the anchor without transferring focus. Other layouts keep the anchor's
-// own focus behavior. Explicit commands and jump keys still go through step.
-// Its config comes from mappings.json (this folder) and whistle.json (Herdr's home), read on
-// the same poll as keys.json; the core keeps each file's last good version.
-//
-// Every whistle block is a 0 px keyboard anchor (ADR 0005), not the bar. Whistle
-// draws no hints or settings: it publishes facts in public
-// shared keys (docs/contracts/) and clients such as whistle-ui show them.
-
+// The managed main layout sends raw keys to the anchor without transferring
+// focus. Other layouts keep their focus behavior. All decisions live in step.
 import type { Context, AsyncContext, KeyEvent, FocusHandle } from "gpui-kit";
-import type { LayoutNode, WhistleState } from "../../frontend.js";
-import { selectedRows, VISUAL_ACCENT, VISUAL_SECONDARY } from "./visual-lines.js";
+import type { LayoutNode } from "../../frontend.js";
 import type { Effect, Input, Model, Commands, World, Keynav } from "../../types/whistle.js";
 import { View } from "gpui-kit";
 import {
+  commands,
+  checking,
+  keys as hostKeys,
+  notify,
+  openOverlay,
+  spaces,
+  whistleInputMode,
+  whistleKeybindings,
+  whistlePaneNavigation,
+  window,
   layout,
   focused,
   panes,
@@ -31,28 +26,18 @@ import {
   writeTextFile,
   appHome,
   exec,
-  props,
 } from "herdr";
-// Through the namespace, so a Herdr without them still loads whistle, which then stands aside.
-import * as herdr from "herdr";
-import { start, step, STATE, SUBSCRIBERS } from "./step.js";
-import { DEFAULTS, KEYS, USER } from "./config.js";
-import { KEYBINDINGS, nativeStrokes } from "./bindings.js";
-import { desktopKeys } from "./guide.js";
-import { keyName, hcKey } from "./keynames.js";
+import { blockOptions } from "./shared/desktop/host-options.js";
+import { start, step, STATE, SUBSCRIBERS } from "./router.js";
+import { DEFAULTS, KEYS, USER } from "./bindings/composition.js";
+import { nativeStrokes } from "./bindings/preferences.js";
+import { desktopKeys } from "./publication/guide.js";
+import { keyName, hcKey } from "./shared/whistle/keys.js";
 import { renderAnchor } from "./anchor.js";
-import { HOME } from "./version.js";
-import { folderOf, COPIES } from "./inert.js";
-import { modBlocks, entryKey, requestKey } from "./fields.js";
+import { modBlocks, entryKey, requestKey } from "./focus/fields.js";
 
-const FOLDER = folderOf(HOME);
-const call = <T>(f: () => T) => {
-  try {
-    return f();
-  } catch {
-    return null;
-  }
-};
+const HOME = "mods/nix-whistle/";
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // How often the shell ticks (ms): configuration, field requests and passive state updates.
 const TICK_MS = 120;
@@ -67,7 +52,6 @@ export default class Whistle extends View {
   declare model: Model;
   declare configFiles: World["configFiles"];
   declare commands: Commands;
-  declare failed: Input[];
   declare keysText?: string | null;
   declare desktop: World["desktop"];
   declare sticky: boolean;
@@ -76,9 +60,10 @@ export default class Whistle extends View {
     this.handle = cx.focus_handle();
     this.model = start();
     this.configFiles = {};
-    this.commands = call(() => herdr.commands()); // Herdr's commands, to check mappings against
-    this.failed = []; // commands that failed when run, fed back after the effects
-    if (herdr.checking?.()) return;
+    this.commands = commands();
+    if (checking()) {
+      return;
+    }
     cx.spawn(async (cx) => {
       for (;;) {
         await this.readConfig();
@@ -95,7 +80,9 @@ export default class Whistle extends View {
     cx.timer.every(TICK_MS, (cx) => {
       const before = this.model;
       this.feed({ tick: true });
-      if (this.model !== before) cx.notify();
+      if (this.model !== before) {
+        cx.notify();
+      }
     });
   }
 
@@ -107,22 +94,19 @@ export default class Whistle extends View {
       readTextFile(home(USER)),
       readTextFile(home(KEYS)),
     ]);
-    // Older hosts only have the JSON reader. A present but broken TOML
-    // file must keep the previous bindings, even when JSON also exists.
-    const source = herdr.whistleKeybindings?.();
-    const bindings =
-      source === undefined ? await readTextFile(home(KEYBINDINGS)) : source === null ? null : source.text;
-    const keys = call(() => herdr.keys());
-    const platform = call(() => herdr.window()!.platform);
+    const source = whistleKeybindings();
+    const keys = hostKeys();
+    const platform = window()?.platform ?? null;
     this.keysText = rawKeys;
-    if (keys) this.desktop = desktopKeys(keys, platform);
+    this.desktop = desktopKeys(keys, platform);
     this.configFiles = {
       defaults,
       user,
-      bindings,
+      // Only a missing document clears the bindings. A rejected edit has a problem and no text.
+      bindings: source === null ? null : source.text,
       bindingsSource: source?.file,
       bindingsProblem: source?.problem,
-      nativeStrokes: source && keys ? nativeStrokes(keys, platform) : undefined,
+      nativeStrokes: source ? nativeStrokes(keys, platform) : undefined,
     };
   }
 
@@ -132,7 +116,11 @@ export default class Whistle extends View {
     const out: Keynav = { keynav: shared("keynav") ?? null };
     out[entryKey("utilities")] = shared(entryKey("utilities"));
     for (const b of modBlocks(tree)) {
-      for (const k of [entryKey(b.key), requestKey(b.key)]) if (!(k in out)) out[k] = shared(k) ?? null;
+      for (const k of [entryKey(b.key), requestKey(b.key)]) {
+        if (!(k in out)) {
+          out[k] = shared(k) ?? null;
+        }
+      }
     }
     return out;
   }
@@ -140,8 +128,8 @@ export default class Whistle extends View {
   // Herdr as the core sees it.
   world(input: Input): World {
     const tree = layout();
-    const inputMode = herdr.whistleInputMode?.() ?? null;
-    return {
+    const inputMode = whistleInputMode();
+    const snapshot: World = {
       shared: this.keynavShared(tree),
       now: Date.now(),
       layout: tree,
@@ -151,86 +139,81 @@ export default class Whistle extends View {
       // Reuse the labels until the next poll. Only command passthrough
       // needs the complete list of effective bindings.
       desktop: this.desktop,
-      keys: input.command ? call(() => herdr.keys()) : null,
+      keys: input.command ? hostKeys() : null,
       keysText: this.keysText,
-      herdr: call(() => herdr.updates().app.version),
-      folder: FOLDER,
-      copies: shared(COPIES) ?? {},
-      platform: call(() => herdr.window()!.platform),
+      platform: window()?.platform ?? null,
       configFiles: this.configFiles,
       commands: this.commands,
       modMappings: shared("whistle.mappings") ?? {},
-      props: call(() => props() ?? {}) ?? undefined,
+      props: blockOptions(),
       state: shared(STATE) ?? null,
       subscribers: shared(SUBSCRIBERS) ?? null,
       inputMode,
       sticky: inputMode !== null,
-      ...(inputMode === "whistle"
-        ? {
-            paneNavigation: herdr.whistlePaneNavigation(),
-            spaces: herdr.spaces(),
-            spaceRows: shared("nix-whistle.spaces"),
-            prView: shared("nix-whistle.pr-view"),
-            agentRows: shared("nix-whistle.agent-rows"),
-            visibleAgents: shared("nix-whistle.visible-agents"),
-            selectedAgent: shared("nix-whistle.selected-agent"),
-            selectedAgentRow: shared("nix-whistle.selected-agent-row"),
-            selectedUtility: shared("nix-whistle.selected-utility"),
-            spaceGroups: shared("nix-whistle.space-groups"),
-            project: shared("nix-whistle.project"),
-            foldedProjects: shared("nix-whistle.folded-projects") ?? [],
-            spaceHover: shared("nix-whistle.space-hover"),
-            tabHover: shared("nix-whistle.tab-hover"),
-          }
-        : {}),
     };
+    if (inputMode === "whistle") {
+      return {
+        ...snapshot,
+        paneNavigation: whistlePaneNavigation(),
+        spaces: spaces(),
+        spaceRows: shared("nix-whistle.spaces"),
+        prView: shared("nix-whistle.pr-view"),
+        agentRows: shared("nix-whistle.agent-rows"),
+        visibleAgents: shared("nix-whistle.visible-agents"),
+        selectedAgent: shared("nix-whistle.selected-agent"),
+        selectedAgentRow: shared("nix-whistle.selected-agent-row"),
+        selectedUtility: shared("nix-whistle.selected-utility"),
+        spaceGroups: shared("nix-whistle.space-groups"),
+        project: shared("nix-whistle.project"),
+        foldedProjects: shared("nix-whistle.folded-projects") ?? [],
+        spaceHover: shared("nix-whistle.space-hover"),
+        tabHover: shared("nix-whistle.tab-hover"),
+      };
+    }
+    return snapshot;
   }
 
   // One input through the core: the new model and its effects carried out. A command Herdr
   // refused goes back to the core, which raises an event for it.
   feed(input: Input) {
     const world = this.world(input);
-    if ((this.sticky && !world.sticky) || (world.inputMode === "type" && this.model.mode === "whistle"))
+    if ((this.sticky && !world.sticky) || (world.inputMode === "type" && this.model.mode === "whistle")) {
       this.model = start();
+    }
     this.sticky = world.sticky;
     const out = step(this.model, input, world);
     // A stationary pointer must not override subsequent navigation, even at a list boundary.
     if ("key" in input || input.command || input.terminalSelected) {
-      if (world.spaceHover) setShared("nix-whistle.space-hover", null);
-      if (world.tabHover) setShared("nix-whistle.tab-hover", null);
+      if (world.spaceHover) {
+        setShared("nix-whistle.space-hover", null);
+      }
+      if (world.tabHover) {
+        setShared("nix-whistle.tab-hover", null);
+      }
     }
     this.model = out.model;
-    if (world.sticky && this.model.mode !== world.inputMode) herdr.whistleInputMode(this.model.mode === "whistle");
-    for (const e of out.effects) this.carry(e);
-    for (const f of this.failed.splice(0)) this.feed(f);
+    if (world.sticky && this.model.mode !== world.inputMode) {
+      whistleInputMode(this.model.mode === "whistle");
+    }
+    for (const e of out.effects) {
+      this.carry(e);
+    }
     return out;
   }
 
   // One effect (step.js lists the closed set).
   carry(e: Effect) {
     if ("run" in e) {
-      // Herdr's run() returns null on a command it refuses and shows its own error toast (issue
-      // #35); it doesn't throw. The catch only guards a later Herdr that throws: then the core
-      // raises command-failed for { ran, ok: false }.
-      try {
-        run(e.run, e.args ?? {});
-      } catch (err) {
-        this.failed.push({ ran: e.run, ok: false, error: String((err as Error)?.message ?? err) });
-      }
+      run(e.run, e.args ?? {});
     } else if ("focusAnchor" in e) {
-      if (!this.sticky) this.handle.focus();
+      if (!this.sticky) {
+        this.handle.focus();
+      }
     } else if ("setShared" in e) {
-      // Native pane frames paint the same range as the headers. The cursor
-      // stays visible even when Space excludes it from the close selection.
-      const state = e.setShared === STATE ? (e.value as WhistleState) : undefined;
-      const visual = state?.visual;
-      if (visual?.kind === "pane") {
-        const paneOutlines = Object.fromEntries(selectedRows(visual).map((id) => [id, VISUAL_SECONDARY]));
-        paneOutlines[visual.rows[visual.cursor]] = VISUAL_ACCENT;
-        setShared(STATE, { ...state, paneOutlines });
-      } else setShared(e.setShared, e.value);
-    } else if ("overlay" in e) herdr.openOverlay(e.overlay);
-    else if ("write" in e && e.write === USER) {
+      setShared(e.setShared, e.value);
+    } else if ("overlay" in e) {
+      openOverlay(e.overlay);
+    } else if ("write" in e && e.write === USER) {
       // The outcome goes back with the file read again, so the core sees what it wrote.
       const after = (ok: boolean, error: string | null) =>
         this.readConfig()
@@ -238,24 +221,29 @@ export default class Whistle extends View {
           .then(() => this.feed({ wrote: USER, ok, error }));
       writeTextFile(home(USER), e.text, e.expected).then(
         () => after(true, null),
-        (err) => after(false, String((err as Error)?.message ?? err)),
+        (error: unknown) => after(false, message(error)),
       );
-    } else if ("typeKey" in e) exec("hc", ["keys", e.terminal, hcKey(e.typeKey)]).catch(() => {});
-    // Through the namespace and guarded: notify() is in every Herdr from 0.1.10 to 0.1.16 (checked), but
-    // a Herdr without it, or one that throws, must leave an inert whistle quiet, not broken.
-    else if ("notify" in e) call(() => herdr.notify?.(e.notify));
+    } else if ("typeKey" in e) {
+      exec("hc", ["keys", e.terminal, hcKey(e.typeKey)]).catch(() => {});
+    } else if ("notify" in e) {
+      notify(e.notify);
+    }
   }
 
   render(_cx: Context) {
     const onKey = (e: KeyEvent, cx: Context) => {
-      if (this.model.mode !== "whistle") return;
+      if (this.model.mode !== "whistle") {
+        return;
+      }
       const name = keyName(e);
       // Caps Lock can turn Shift+letter into the lowercase character. A
       // modified press must not leave Whistle via a plain TYPE alias.
       const exitLetter = this.sticky && this.model.config?.own[name] === "type" && /^[a-z]$/.test(name);
       const modified = e.modifiers.shift || e.modifiers.function;
       const out = this.feed({ key: exitLetter && modified ? name.toUpperCase() : name });
-      if (out.handled) cx.stop_propagation();
+      if (out.handled) {
+        cx.stop_propagation();
+      }
       cx.notify();
     };
     const feed = (input: Input) => (_e: unknown, cx: Context) => {

@@ -22,6 +22,8 @@
 //! cargo test -p gpui-shell --release tests::benchmark -- --nocapture
 //! ```
 
+use crate::tests::window::BlankWindow;
+
 use std::{ops::Deref, time::Instant};
 
 use crate::{RenderSnapshot, ScriptView, ShellRuntime, materialize::materialize};
@@ -215,7 +217,7 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
     // Warm up: the style table and the module both initialize lazily.
     let nodes = context.update(|window, cx| {
         runtime
-            .build_snapshot(&object, None, crate::policy::default(), window, cx)
+            .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
             .expect("render")
             .len()
     });
@@ -230,7 +232,7 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
             let started = Instant::now();
             for _ in 0..ITERATIONS {
                 runtime
-                    .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                    .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                     .expect("render");
             }
             per_build = per_build.min(started.elapsed() / ITERATIONS as u32);
@@ -248,7 +250,7 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
     let automatic_tree = context
         .update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("automatic parity render")
         })
         .debug_tree();
@@ -263,7 +265,7 @@ fn describing_a_panel_stays_inside_the_frame_budget(cx: &mut TestAppContext) {
                     .build_snapshot(
                         &interpreter_object,
                         None,
-                        crate::policy::default(),
+                        crate::host::policy::default(),
                         window,
                         cx,
                     )
@@ -327,7 +329,7 @@ fn numeric_layout_installs_and_enters_native_code(cx: &mut TestAppContext) {
     for _ in 0..1_000 {
         let snapshot = context.update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("numeric render")
         });
         tree = snapshot.debug_tree();
@@ -347,7 +349,7 @@ fn numeric_layout_installs_and_enters_native_code(cx: &mut TestAppContext) {
                     .build_snapshot(
                         &interpreter_object,
                         None,
-                        crate::policy::default(),
+                        crate::host::policy::default(),
                         window,
                         cx,
                     )
@@ -384,7 +386,7 @@ fn mixed_market_panel_matches_interpreter_and_enters_native_code(cx: &mut TestAp
             .build_snapshot(
                 &interpreter_object,
                 None,
-                crate::policy::default(),
+                crate::host::policy::default(),
                 window,
                 cx,
             )
@@ -401,7 +403,7 @@ fn mixed_market_panel_matches_interpreter_and_enters_native_code(cx: &mut TestAp
                 .build_snapshot(
                     &automatic_object,
                     None,
-                    crate::policy::default(),
+                    crate::host::policy::default(),
                     window,
                     cx,
                 )
@@ -425,7 +427,7 @@ fn first_render_defers_jit_profiling_until_the_view_is_warm(cx: &mut TestAppCont
 
     context.update(|window, cx| {
         runtime
-            .build_snapshot(&object, None, crate::policy::default(), window, cx)
+            .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
             .expect("first numeric render")
     });
     let first = runtime.jit_metrics_for_benchmark();
@@ -434,7 +436,7 @@ fn first_render_defers_jit_profiling_until_the_view_is_warm(cx: &mut TestAppCont
     for _ in 0..1_000 {
         context.update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("warm numeric render")
         });
         if runtime.jit_metrics_for_benchmark().native_entries > 0 {
@@ -452,7 +454,7 @@ fn materializing_a_snapshot_stays_inside_the_frame_budget(cx: &mut TestAppContex
 
     let snapshot = context.update(|window, cx| {
         runtime
-            .build_snapshot(&object, None, crate::policy::default(), window, cx)
+            .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
             .expect("render")
     });
     let nodes = snapshot.len();
@@ -524,8 +526,8 @@ fn repainting_a_clean_view_never_enters_the_vm(cx: &mut TestAppContext) {
 #[ignore = "walks panel sizes up to 8403 nodes; run explicitly in release"]
 fn every_size_pays_the_script_only_when_it_changes(cx: &mut TestAppContext) {
     println!(
-        "\n{:>6} | {:>12} | {:>12} | {:>12} | {}",
-        "nodes", "A build", "B materialize", "C frame", "script renders"
+        "\n{:>6} | {:>12} | {:>12} | {:>12} | script renders",
+        "nodes", "A build", "B materialize", "C frame"
     );
 
     for (rows, columns) in SIZES {
@@ -533,7 +535,7 @@ fn every_size_pays_the_script_only_when_it_changes(cx: &mut TestAppContext) {
 
         let nodes = context.update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("render")
                 .len()
         });
@@ -544,7 +546,7 @@ fn every_size_pays_the_script_only_when_it_changes(cx: &mut TestAppContext) {
             for _ in 0..ITERATIONS {
                 last = Some(
                     runtime
-                        .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                        .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                         .expect("render"),
                 );
             }
@@ -626,7 +628,7 @@ fn grid(
 ) -> (
     std::rc::Rc<ShellRuntime>,
     VisualTestContext,
-    crate::engine::ViewObject,
+    crate::quickjs::ViewObject,
 ) {
     runtime_with_source(cx, &source(rows, columns), false)
 }
@@ -638,9 +640,9 @@ fn runtime_with_source(
 ) -> (
     std::rc::Rc<ShellRuntime>,
     VisualTestContext,
-    crate::engine::ViewObject,
+    crate::quickjs::ViewObject,
 ) {
-    cx.update(|cx| crate::init(cx));
+    cx.update(crate::init);
 
     let runtime = if interpreter {
         ShellRuntime::new_isolated_interpreter().expect("interpreter runtime")
@@ -651,7 +653,7 @@ fn runtime_with_source(
 
     let view_type = runtime.load_source("benchmark-view", source).expect("load");
 
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let object = context
         .update(|window, cx| runtime.instantiate(&view_type, window, cx))
@@ -691,7 +693,7 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
     let (runtime, mut context, object) = runtime_with_source(cx, &benchmark_source, interpreter);
     let first = context.update(|window, cx| {
         runtime
-            .build_snapshot(&object, None, crate::policy::default(), window, cx)
+            .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
             .expect("first render")
     });
     let first_window_ns = first_started.elapsed().as_nanos() as u64;
@@ -701,7 +703,7 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
     for _ in 0..JIT_WARMUP_RENDERS {
         let snapshot = context.update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("warmup render")
         });
         assert_eq!(snapshot.debug_tree(), expected_tree);
@@ -713,7 +715,7 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
         let started = Instant::now();
         let snapshot = context.update(|window, cx| {
             runtime
-                .build_snapshot(&object, None, crate::policy::default(), window, cx)
+                .build_snapshot(&object, None, crate::host::policy::default(), window, cx)
                 .expect("measured render")
         });
         assert_eq!(snapshot.debug_tree(), expected_tree);
@@ -749,7 +751,13 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
         let render_started = Instant::now();
         let reloaded = context.update(|window, cx| {
             runtime
-                .build_snapshot(&reload_object, None, crate::policy::default(), window, cx)
+                .build_snapshot(
+                    &reload_object,
+                    None,
+                    crate::host::policy::default(),
+                    window,
+                    cx,
+                )
                 .expect("reload render")
         });
         let render_ns = render_started.elapsed().as_nanos() as u64;
@@ -802,18 +810,6 @@ fn emit_one_jit_acceptance_sample(cx: &mut TestAppContext) {
     .expect("write sample");
 }
 
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
-}
-
 // --- What one recorded call costs, and where the cost sits ------------------
 //
 // [A] prices a whole description. It does not say what to change to make one
@@ -837,7 +833,7 @@ const BENCH_PER_ELEMENT: usize = 10;
 /// prelude uses for behaviours — so what is timed is the real builder method
 /// and not a hand-written approximation of it.
 const BENCH_SETUP: &str = r#"
-globalThis.__bench = (() => {
+globalThis.__bench = ((nullaryIndex, paramIndex) => {
   const nothing = () => {};
   const method = (body) => {
     const methods = {};
@@ -849,9 +845,6 @@ globalThis.__bench = (() => {
       target(this.__id, name, args);
       return this;
     });
-
-  const nullaryIndex = __nullaryStyleIndexes[__nullaryStyles.indexOf("items_center")];
-  const paramIndex = __paramStyles.indexOf("bg");
 
   const stages = {
     nullary: {
@@ -903,7 +896,7 @@ globalThis.__bench = (() => {
   };
 
   return { stages, floor, bare, valued };
-})();
+})
 "#;
 
 #[gpui::test]
@@ -912,10 +905,19 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
         crate::init(cx);
         // What a script render does on its way in. These stages run outside
         // every call scope, matching normal application render setup.
-        crate::theme_tokens::sync(cx);
+        crate::materialize::theme_tokens::sync(cx);
     });
     let runtime = ShellRuntime::new_isolated().expect("runtime");
-    runtime.eval_for_benchmark(BENCH_SETUP).expect("setup");
+    let (_, nullary) = crate::materialize::style::nullary_styles()
+        .into_iter()
+        .find(|(name, _)| *name == "items_center")
+        .unwrap();
+    let parametric = crate::materialize::style::param_styles()
+        .position(|name| name == "bg")
+        .unwrap();
+    runtime
+        .eval_for_benchmark(&format!("{BENCH_SETUP}({nullary}, {parametric})"))
+        .expect("setup");
 
     let calls = BENCH_ELEMENTS * BENCH_PER_ELEMENT;
     let floor = time_stage(
@@ -928,8 +930,8 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
 
     println!(
         "\n[D] one recorded call, {calls} calls per round (best of {ROUNDS})\n\
-         {:>11} | {:>12} | {:>12} | {}",
-        "stage", "ns per call", "added", "what the step adds"
+         {:>11} | {:>12} | {:>12} | what the step adds",
+        "stage", "ns per call", "added"
     );
 
     let mut shipped = Vec::new();

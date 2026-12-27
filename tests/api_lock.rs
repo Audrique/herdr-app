@@ -1,10 +1,6 @@
-//! Gate 1 of the mod API lock: ensures `api/gpui-kit.d.ts` and `api/herdr.d.ts`
-//! stay in sync with what the current build generates (ignoring comment-only
-//! edits, which are not API).
-//!
-//! Gate 2 (`scripts/api-lock.test.ts`, run in `just check` and Linux CI) uses
-//! the TypeScript compiler to verify backwards compatibility against
-//! `api/released/`.
+//! Compare the generated GPUI API to its checked-in declarations. The hand-written
+//! `api/herdr.d.ts` is installed directly. The kitchen-sink test exercises its exports,
+//! and scripts/api/compatibility.test.ts checks both declarations against api/released/.
 
 use std::path::{Path, PathBuf};
 
@@ -14,12 +10,6 @@ fn repo_root() -> PathBuf {
 
 fn current_gpui_kit_dts() -> String {
     herdr_shell::type_declarations(&herdr_shell::FrozenComponentRegistry::default())
-        .replace("\r\n", "\n")
-}
-
-fn current_herdr_dts() -> String {
-    std::fs::read_to_string(repo_root().join("defaults/herdr.d.ts"))
-        .expect("read defaults/herdr.d.ts")
         .replace("\r\n", "\n")
 }
 
@@ -89,25 +79,12 @@ fn write_lf(path: &Path, content: &str) {
 
 #[test]
 fn api_baseline_matches_generated() {
-    let api_dir = repo_root().join("api");
-    let mut stale = Vec::new();
-    for (name, current) in [
-        ("gpui-kit.d.ts", current_gpui_kit_dts()),
-        ("herdr.d.ts", current_herdr_dts()),
-    ] {
-        let path = api_dir.join(name);
-        let committed = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("missing {} ({e}); run `just api-update`", path.display()))
-            .replace("\r\n", "\n");
-        if strip_comments(&committed) != strip_comments(&current) {
-            stale.push(name);
-        }
-    }
+    let path = repo_root().join("api/gpui-kit.d.ts");
+    let committed = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("missing {} ({e}). Run `just api-update`", path.display()));
     assert!(
-        stale.is_empty(),
-        "Mod API baseline in api/ is out of date ({}).\n\
-         Run `just api-update` to regenerate api/ so the change appears in the PR diff.",
-        stale.join(", ")
+        strip_comments(&committed.replace("\r\n", "\n")) == strip_comments(&current_gpui_kit_dts()),
+        "Regenerate api/gpui-kit.d.ts with `just api-update` and include it in the diff"
     );
 }
 
@@ -120,15 +97,14 @@ fn comment_only_edit_matches_gate_one() {
     assert_ne!(strip_comments(a), strip_comments(c));
 }
 
-/// Regenerates `api/gpui-kit.d.ts` and `api/herdr.d.ts`. Invoked by `just api-update`.
+/// Regenerates `api/gpui-kit.d.ts` via `just api-update`.
 #[test]
 #[ignore = "writes api/ baseline files; run via `just api-update`"]
 fn update_api_baseline() {
     let api_dir = repo_root().join("api");
     std::fs::create_dir_all(&api_dir).expect("create api/");
     write_lf(&api_dir.join("gpui-kit.d.ts"), &current_gpui_kit_dts());
-    write_lf(&api_dir.join("herdr.d.ts"), &current_herdr_dts());
-    println!("Updated api/gpui-kit.d.ts and api/herdr.d.ts");
+    println!("Updated api/gpui-kit.d.ts");
 }
 
 /// Advances the locked compatibility floor in `api/released/` (requires Can's OK).
@@ -139,9 +115,8 @@ fn bless_api_baseline() {
     let released_dir = api_dir.join("released");
     std::fs::create_dir_all(&released_dir).expect("create api/released/");
     let kit = current_gpui_kit_dts();
-    let herdr = current_herdr_dts();
+    let herdr = std::fs::read_to_string(api_dir.join("herdr.d.ts")).expect("read api/herdr.d.ts");
     write_lf(&api_dir.join("gpui-kit.d.ts"), &kit);
-    write_lf(&api_dir.join("herdr.d.ts"), &herdr);
     write_lf(&released_dir.join("gpui-kit.d.ts"), &kit);
     write_lf(&released_dir.join("herdr.d.ts"), &herdr);
     println!("Blessed api/ and api/released/ baselines");

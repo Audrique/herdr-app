@@ -1,0 +1,25 @@
+
+/**
+ * The window the script is drawing into. A global: nothing to import, and
+ * unlike `cx`, nothing hands it to you.
+ *
+ * Ambient: every call reads the host call that is running now, and throws
+ * outside one. There is no handle to hold, so there is nothing to hold past the
+ * call that would have made it stale.
+ *
+ * An overlay belongs to the window rather than to the view that opened it —
+ * `cx.notify()` re-renders this view, `window.open_dialog()` changes what the
+ * user is looking at — which is why these are here and not on `Context`.
+ */
+type GpuiShellWindow = import("gpui-kit").Window;
+interface Window extends GpuiShellWindow {}
+declare var window: Window & typeof globalThis;
+
+/**
+ * `window.localStorage`, reachable bare as it is in a browser, where `window`
+ * *is* the global object. Here `window` is an ordinary object, so both
+ * spellings are installed rather than one falling out of the other.
+ */
+declare const localStorage: import("gpui-kit").Storage;
+/** `window.sessionStorage`, bare, for the same reason. */
+declare const sessionStorage: import("gpui-kit").Storage;

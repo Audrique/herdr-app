@@ -1,0 +1,27 @@
+// Auto-generated — add `gpui-kit.d.ts` to your .gitignore.
+//
+// The built-in modules, as TypeScript declarations, for gpui-shell {version}.
+// Do not edit: gpui-shell rewrites this on every run, in every directory that
+// imports one of them, from the runtime that is about to execute the script. A
+// committed copy could only ever be the stale one.
+//
+// Each built-in module names the public Rust layer it exposes, so an import
+// says which layer a script depends on. "gpui-kit" also carries the shell bridge:
+//
+//   "gpui-kit"   GPUI's own elements, plus what this runtime adds: views,
+//                the style surface, the window, storage, scheduling.
+//   "gpui"       Compatibility alias for "gpui-kit".
+//   "gpui-base"  gpui-base's layout helpers, components and theme.
+//   "gpui-fps"   gpui-fps's performance overlay.
+//
+// Except for the explicit "gpui" compatibility alias, a name belongs to
+// exactly one module and is not re-exported for convenience.
+//
+// The style surface here is generated from the same tables the runtime
+// dispatches through, so a style method that type-checks exists at run time,
+// and a length or color the compiler refuses is one the runtime would refuse
+// too. Put `// @ts-check` at the top of a script to have an editor check it.
+//
+// What is not expressed: capability grants (a denied `fs.readFile` still
+// type-checks), element and `cx` lifetimes (both belong to one call), and
+// which component a method suits (all elements share one prototype).

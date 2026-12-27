@@ -25,5 +25,5 @@ export interface Repair {
 export interface Ordering {
   key: string;
   at: number;
-  machines: (string | null)[];
+  machines: Array<string | null>;
 }

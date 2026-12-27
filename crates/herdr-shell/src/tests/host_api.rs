@@ -4,9 +4,11 @@
 //! installed in the `gpui-kit` module, ran inside a live host scope, and produced
 //! state JavaScript could publish to a snapshot.
 
+use crate::tests::window::{BlankWindow, draw_view, snapshot_text};
+
 use std::ops::Deref;
 
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use crate::{Capabilities, HostError, HostModule, HostValue, ScriptView, ShellRuntime};
 
@@ -105,7 +107,7 @@ fn javascript_round_trips_text_through_the_host_clipboard(cx: &mut TestAppContex
     );
     let _keep_runtime_alive = runtime;
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("written by JavaScript"),
@@ -124,7 +126,7 @@ fn cancelling_a_javascript_timer_prevents_its_callback(cx: &mut TestAppContext) 
     let _keep_runtime_alive = runtime;
 
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("true|false"),
@@ -146,13 +148,13 @@ fn javascript_imports_a_host_registered_module(cx: &mut TestAppContext) {
     let view_type = runtime
         .load_source("host_module.js", HOST_MODULE_PROBE)
         .expect("load script");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate script view");
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("answer:42"),
@@ -191,20 +193,20 @@ fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
     let view_type = runtime
         .load_source("async.js", ASYNC_MODULE_PROBE)
         .expect("load script");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate script view");
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     assert!(
         snapshot_text(&mut context, &view).contains("pending"),
         "the call answered before it was awaited"
     );
 
     context.run_until_parked();
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("answer:42"),
@@ -238,13 +240,13 @@ fn withdrawing_a_module_refuses_a_call_through_an_already_imported_name(cx: &mut
     let view_type = runtime
         .load_source("withdrawn.js", WITHDRAWN_MODULE_PROBE)
         .expect("load script");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate script view");
 
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     assert!(
         snapshot_text(&mut context, &view).contains("answer:42"),
         "the module did not answer while it was registered"
@@ -254,7 +256,7 @@ fn withdrawing_a_module_refuses_a_call_through_an_already_imported_name(cx: &mut
     // The view redraws from its cached snapshot unless something asks it to
     // describe itself again; withdrawing a module is a host act it cannot see.
     context.update(|_, cx| view.update(cx, |view, cx| view.refresh(cx)));
-    draw(&mut context, &view);
+    draw_view(&mut context, &view);
     let rendered = snapshot_text(&mut context, &view);
     assert!(
         rendered.contains("refused:"),
@@ -281,40 +283,10 @@ fn script_view(
     let runtime = ShellRuntime::new_isolated().expect("runtime");
     cx.update(|cx| runtime.set_global(cx));
     let view_type = runtime.load_source(name, source).expect("load script");
-    let window = cx.add_window(|_, _| Empty);
+    let window = cx.add_window(|_, _| BlankWindow);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let view = context
         .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
         .expect("instantiate script view");
     (runtime, context, view)
-}
-
-fn draw(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
-    let view = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view.into_any_element(),
-    );
-}
-
-fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
-}
-
-struct Empty;
-
-impl gpui::Render for Empty {
-    fn render(
-        &mut self,
-        _: &mut gpui::Window,
-        _: &mut gpui::Context<Self>,
-    ) -> impl gpui::IntoElement {
-        gpui::div()
-    }
 }

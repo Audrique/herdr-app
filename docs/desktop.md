@@ -1087,7 +1087,7 @@ Herdr Desktop. The pane
 outline recolors the existing border and the item outlines paint inside their
 bounds, so switching fields or modes doesn't resize the layout or terminal grid.
 
-To opt in a view, bundle [the field-outline helper](../defaults/shared/field-outline.ts)
+To opt in a view, bundle [the field-outline helper](../defaults/shared/input/field-outline.ts)
 with the mod and call `fieldOutline(fieldId, selectedItemKey)` once per render.
 Pass the layout block ID Whistle publishes as its `field`, and get the selected
 key from the view's own model. Decorate each candidate item using

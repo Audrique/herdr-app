@@ -181,12 +181,12 @@ fn repeated_foreground_glyphs_render_once_per_live_variant() {
                         });
                     let _ = window.draw(cx);
                     let image = window.render_to_image().unwrap();
-                    if frame == 2 {
-                        if let Ok(dir) = std::env::var("COLR_EVIDENCE") {
-                            image
-                                .save(format!("{dir}/foreground-{font_size}-{index}.png"))
-                                .unwrap();
-                        }
+                    if frame == 2
+                        && let Ok(dir) = std::env::var("COLR_EVIDENCE")
+                    {
+                        image
+                            .save(format!("{dir}/foreground-{font_size}-{index}.png"))
+                            .unwrap();
                     }
                 })
                 .unwrap();

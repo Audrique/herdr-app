@@ -1,0 +1,236 @@
+    /**
+     * `handler(event, cx)` on activation. Keyboard activation is available
+     * only on components whose Base primitive supports it; `Tab` is currently
+     * pointer-only pending the compound keyboard behavior tracked in #2838.
+     */
+    on_click<Self extends Element>(this: Self, handler: (event: ClickEvent, cx: Context) => void): Self;
+    /** GPUI `InteractiveElement::on_mouse_move`, delivered while this element is hovered. */
+    on_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
+    /**
+     * Every pointer move in the window, wherever the pointer is, with positions
+     * against this element's box. For a drag that should keep following the
+     * pointer after it leaves the element it started on. Passive observer.
+     * Use on div, h_flex, or v_flex.
+     */
+    on_window_mouse_move<Self extends Element>(this: Self, handler: (event: MouseMoveEvent, cx: Context) => void): Self;
+    /** div/h_flex/v_flex: initial size and changed layout size, in logical pixels.
+     * Runs after layout, even without pointer movement. Use a stable id. */
+    on_size_change<Self extends Element>(this: Self, handler: (size: { width: number; height: number }, cx: Context) => void): Self;
+    /** GPUI `InteractiveElement::on_hover`; reports both pointer entry and exit. */
+    on_hover<Self extends Element>(this: Self, handler: (hovered: boolean, cx: Context) => void): Self;
+    /**
+     * GPUI `InteractiveElement::on_key_down`, delivered while this element or
+     * something inside it holds the keyboard.
+     *
+     * A key event travels the focus path, so `track_focus(handle)` is half of
+     * this registration rather than a separate concern: without it the handler
+     * sits on an element the keyboard never reaches and nothing arrives. The
+     * event continues to the handlers above unless `cx.stop_propagation()`
+     * says otherwise.
+     *
+     * Wired on `div`, `h_flex`, `v_flex`, `Button`, `Link`, `Checkbox`,
+     * `Switch`, `Radio`, `Toggle`, `Tabs` and `Tab`. On any other component it
+     * is recorded and never reaches GPUI, and the log says so — wrap it and
+     * write the handler on the wrapper. The same list applies to `on_key_up`,
+     * the four pointer handlers, `on_action` and `key_context`.
+     *
+     * Wired is not the same as reachable. A key travels the focus path, so a
+     * component that accepts no focus handle — `Tab` — hears presses and never
+     * hears keys, however well both are wired.
+     */
+    on_key_down<Self extends Element>(this: Self, handler: (event: KeyEvent, cx: Context) => void): Self;
+    /** GPUI `InteractiveElement::on_key_up`, on the same focus path as `on_key_down`. */
+    on_key_up<Self extends Element>(this: Self, handler: (event: KeyEvent, cx: Context) => void): Self;
+    /** GPUI `InteractiveElement::on_modifiers_changed`, on the keyboard focus path. */
+    on_modifiers_changed<Self extends Element>(this: Self,
+      handler: (event: ModifiersChangedEvent, cx: Context) => void,
+    ): Self;
+    /**
+     * GPUI `InteractiveElement::on_mouse_down`, for one button.
+     *
+     * Lower-level than `on_click`, and the reason to reach for it is that a
+     * press is not a click: it fires before the release, it reports which
+     * button, and `click_count` distinguishes a double-click. Registering it
+     * for two buttons on one element is fine — the two handlers are
+     * independent.
+     */
+    on_mouse_down<Self extends Element>(this: Self,
+      button: MouseButton,
+      handler: (event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /** GPUI `InteractiveElement::on_mouse_up`, for one button. */
+    on_mouse_up<Self extends Element>(this: Self,
+      button: MouseButton,
+      handler: (event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /**
+     * Passively observes releases of `button` anywhere in the window, including
+     * releases handled by terminals. Use on div, h_flex, or v_flex.
+     */
+    on_window_mouse_up<Self extends Element>(this: Self,
+      button: MouseButton,
+      handler: (event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /**
+     * GPUI `InteractiveElement::on_mouse_down_out`: a press anywhere *outside*
+     * this element, delivered during the capture phase.
+     *
+     * This is how a surface a script drew itself is dismissed by a press
+     * elsewhere — the same listener base's own components close on. It fires
+     * for any button.
+     */
+    on_mouse_down_out<Self extends Element>(this: Self, handler: (event: MouseButtonEvent, cx: Context) => void): Self;
+    /**
+     * Makes a plain layout element a native file/folder drag source. Paths are
+     * absolute on `on` (a host-owned machine name); omitted/null means local.
+     * The payload keeps its source machine, and an ordinary click still works.
+     */
+    drag_paths<Self extends Element>(this: Self, paths: string[], options?: { on?: string | null }): Self;
+    /** Files dropped from outside the app, as absolute paths. Use on a plain layout element. */
+    on_drop<Self extends Element>(this: Self, handler: (event: { paths: string[] }, cx: Context) => void): Self;
+    /**
+     * GPUI `InteractiveElement::on_scroll_wheel`: wheel and trackpad scrolling
+     * over this element.
+     *
+     * For scrolling a region, `overflow_scroll()` is the answer and this is
+     * not: it hands GPUI's own retained scroll container the job. Use this when
+     * the gesture drives something else — a zoom, a value, a custom viewport.
+     */
+    on_scroll_wheel<Self extends Element>(this: Self, handler: (event: ScrollWheelEvent, cx: Context) => void): Self;
+    /**
+     * GPUI `InteractiveElement::on_pinch`: a two-finger trackpad pinch over
+     * this element, on platforms that report one.
+     */
+    on_pinch<Self extends Element>(this: Self, handler: (event: PinchEvent, cx: Context) => void): Self;
+    /**
+     * `handler(event, cx)` when the named action is dispatched to this element
+     * or to something inside it.
+     *
+     * An action is the level above a keystroke: `cx.bind_keys` says which
+     * chord means `"save"`, in which context, and this says what `"save"`
+     * does. A menu item or a button dispatching the same name through
+     * `window.dispatch_action("save")` reaches the same handler without
+     * pretending to be a keyboard.
+     *
+     * Registering several on one element is fine and they are independent. An
+     * action none of them names carries on to an element further out.
+     */
+    on_action<Self extends Element>(this: Self, action: string, handler: (event: ActionEvent, cx: Context) => void): Self;
+    /**
+     * `InteractiveElement::key_context`: the key-binding context this element
+     * and its subtree sit in.
+     *
+     * What a binding's `context` predicate is matched against, so one chord can
+     * mean one thing in a list and another in an editor. The value is a name or
+     * a predicate expression, not free text; an unparsable one is reported and
+     * the context is left unset.
+     */
+    key_context<Self extends Element>(this: Self, context: string): Self;
+    /**
+     * An `AccordionHeader`'s announced heading level — "heading level 3" — as
+     * `aria-level` means it. Defaults to 3. It announces; it sizes nothing.
+     */
+    aria_level<Self extends Element>(this: Self, level: number): Self;
+    /**
+     * Whether an `AccordionPanel` stays in the tree while shut. Off by default;
+     * on, its content keeps a scroll position or a half-typed field across a
+     * close and reopen.
+     */
+    keep_mounted<Self extends Element>(this: Self, value?: boolean): Self;
+    /**
+     * `handler(key, cx)` when a row of a virtual list is clicked, where `key`
+     * is what the list's `get_key(index)` returned for that row.
+     *
+     * A key rather than an index, because the two stop agreeing exactly when it
+     * matters: the box was captured on the frame the row was drawn, and a
+     * filter or a sort can reorder the list before the click is delivered. The
+     * key names the item that was pressed; the index would name whatever slid
+     * into its place.
+     *
+     * One handler for the list rather than one per row, and that is a limit
+     * rather than a shorthand: a handler registered inside the item renderer
+     * throws. Handlers belong to the render pass that registered them and are
+     * released with it; a row is rebuilt on every frame the list is scrolled,
+     * so a per-row handler would accumulate for as long as the view stood —
+     * twenty visible rows over a thousand frames is twenty thousand functions
+     * nothing can reach and nothing releases.
+     *
+     * The key is normally enough: the script already holds the data the row was
+     * built from. A row with several independently clickable parts needs a
+     * handler lifetime scoped to one batch of items, which this runtime does
+     * not have yet; when it does, this restriction lifts and `on_click` inside
+     * an item renderer starts working, with no change to anything written
+     * against `on_item_click`.
+     */
+    on_item_click<Self extends Element>(this: Self, handler: (key: string, cx: Context) => void): Self;
+    /**
+     * `handler(key, event, cx)` on a secondary press — the right button — over
+     * a row of a virtual list. `key` is what the list's `get_key(index)`
+     * returned for that row, and `event` is the press as `on_mouse_down`
+     * reports it: `position` in the window, `local_position` and `bounds`
+     * against the row's own box.
+     *
+     * A press rather than a click, because that is when a context menu opens:
+     * the row is still under the pointer, so the menu can name what it is for
+     * before it is drawn over it. And one handler for the list rather than one
+     * per row, for the reason `on_item_click` gives.
+     *
+     * It is delivered on the row, so a handler for the same button on an
+     * element around the list still fires after it, in the ordinary bubble
+     * order, with that element's own `local_position`. A menu drawn inside a
+     * pane learns which row was pressed from this handler and where in the
+     * pane to open from the pane's.
+     */
+    on_item_secondary_click<Self extends Element>(this: Self,
+      handler: (key: string, event: MouseButtonEvent, cx: Context) => void,
+    ): Self;
+    /**
+     * `handler(value, cx)`, on a toggle. The script owns the new value.
+     *
+     * A `Radio` only ever reports `true`. It cannot deselect itself, so an
+     * already checked — or disabled — radio reports nothing at all, and
+     * clearing a group is the script's own business.
+     */
+    on_change<Self extends Element>(this: Self, handler: (checked: boolean, cx: Context) => void): Self;
+
+    /**
+     * `handler(action, cx)` on a `NumberInput`, where `action` is
+     * `"increment"` or `"decrement"`.
+     *
+     * **Replaces the built-in stepping.** Without a handler the control steps
+     * itself: it adds or subtracts the state's `set_step(...)`, clamps to
+     * `set_min(...)` and `set_max(...)`, and re-applies the numeric mask. All
+     * of that lives in the closure this replaces, so once a handler is set none
+     * of it runs — the script is the only thing that can move the value, and it
+     * moves it with `state.set_value(...)`.
+     *
+     * Both the step buttons and the Up and Down keys report through it.
+     */
+    on_step<Self extends Element>(this: Self, handler: (action: "increment" | "decrement", cx: Context) => void): Self;
+    /**
+     * `handler(open, cx)`, when something other than the script changed a
+     * `Popover`'s open state: a press on the trigger, a press outside it, or
+     * Escape. Storage the value and call `cx.notify()`, the way `on_change`
+     * stores a checkbox's.
+     *
+     * A `HoverCard` accepts this too, and today never calls it: the base layer
+     * only reports a change it observes between two of its own renders, which
+     * its open state cannot produce. A hover card's open state is its own, so
+     * nothing is lost except the notification.
+     */
+    on_open_change<Self extends Element>(this: Self, handler: (open: boolean, cx: Context) => void): Self;
+    /**
+     * `handler(_, cx)` on Enter in an open `Select` or `Combobox`.
+     *
+     * There is no payload, because the root holds neither the options nor the
+     * selection: what was confirmed is whatever the script had highlighted, and
+     * the script is the only side that knows. Confirming a *closed* root opens
+     * it instead, so this never runs for that case.
+     */
+    on_confirm<Self extends Element>(this: Self, handler: (event: {}, cx: Context) => void): Self;
+    /**
+     * `handler(_, cx)` on Escape in an open `Select` or `Combobox`, before
+     * `on_open_change(false)` — which is what lets a script commit a pending
+     * value on the way out.
+     */
+    on_dismiss<Self extends Element>(this: Self, handler: (event: {}, cx: Context) => void): Self;

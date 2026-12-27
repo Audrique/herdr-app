@@ -1,43 +1,20 @@
-// whistle-ui's core: ui(published, world) -> { model, effects }, and command(c, published,
-// world) -> effects. Pure and synchronous like whistle's (ADR 0004): it imports nothing from
-// Herdr, and main.js (the shell) reads Herdr into its arguments and carries out the effects.
-// It reads only whistle's public contract (docs/contracts/), never whistle's own modules.
-//
-// published: whistle's public keys as Herdr holds them: { whistle: shared("whistle"),
-//            hints: shared("whistle.hints"), events: shared("whistle.events"),
-//            config: shared("whistle.config") } (each undefined or null while unset).
-//
-// world: { folder: this mod's folder ("whistle-ui"), props: this copy's block props,
-//          size: its drawn size { width, height } | null (not measured), viewport: the window's
-//          drawable size | null, layout: Herdr's layout tree, focused: { pane, terminal } | null,
-//          panes: [{ pane, title, program }], shared: { keynav: shared("keynav"),
-//          "keynav.field:<active>": that field's entry, "whistle-ui.seen": the seq of the last
-//          event any copy handled }, now: ms,
-//          and what this copy kept from its last call (the model's fields): last: the seq of
-//          the last event it handled (null: none read yet, a new copy), flash: the bar's flash
-//          { text, until, sequence } | null, box: the hints box it opened, as JSON (null: none;
-//          undefined: unknown, a new copy) }
-//
-// model: { bar: what the bar draws { badge, label, marker, color?, problem? }, null for the corner
-//          block; last, flash, box: to hand back in the next world }
-//
-// effects: { openOverlay: name, spec } (closing the one open under that name first),
-//          { closeOverlay: name }, { run: "<command>" }, { seen: seq } (written to SEEN).
-
+// Read shared snapshots only. main.ts owns the live subscriptions and applies effects.
+import type { JsonObject } from "./shared/json.js";
 import type { OverlaySpec } from "herdr";
 import type { LayoutNode } from "../../frontend.js";
 import type { Bar, Flash, Published, UiEffect, UiWorld } from "../../types/whistle.js";
+import { isObject } from "./shared/json.js";
 import { hintsBox } from "./box.js";
-import { configOf, eventsSince, hintsOf, readState } from "./read.js";
-import { utilityFor } from "./utilities.js";
-import { selectedRows, VISUAL_ACCENT } from "./visual-lines.js";
+import { configOf, eventsSince, hintsOf, readState, stable } from "./shared/whistle/protocol.js";
+import { utilityFor } from "./shared/whistle/utilities.js";
+import { selectedRows, VISUAL_ACCENT } from "./shared/input/visual-lines.js";
 
-type State = NonNullable<ReturnType<typeof readState>>;
+type State = NonNullable<ReturnType<typeof readState>> & { utilityInput?: string; entry?: string; cancel?: string };
 interface Block {
   id: string;
   mod?: string;
   shown: boolean;
-  props: Record<string, unknown>;
+  props: JsonObject;
   outline?: NonNullable<NonNullable<LayoutNode["content"]>["pane"]>["selection_outline"] | null;
 }
 
@@ -47,42 +24,35 @@ export const FLASH_MS = 2000;
 const HINTS = "hints",
   SETTINGS = "settings";
 
-const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const propsOf = (n: LayoutNode) => (isObject(n.content?.props) ? n.content.props : {});
-// Props as text, object keys sorted at every depth: copies tell their blocks apart by props.
-const stable = (v: unknown): string => {
-  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (isObject(v))
-    return `{${Object.keys(v)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
-      .join(",")}}`;
-  return JSON.stringify(v ?? null);
-};
-
 // The corner block (`corner: true`, sized 0 px): it draws nothing and shows the hints with no
 // bar shown.
 export const isCorner = (props: unknown) => isObject(props) && props.corner === true;
 
 function blocks(layout: LayoutNode) {
-  const out: Block[] = [];
+  const out: Array<Block> = [];
   const walk = (n: LayoutNode, hidden: boolean) => {
-    if (!n) return;
+    if (!n) {
+      return;
+    }
     const h = hidden || Boolean(n.hidden);
-    if (n.type === "block")
+    if (n.type === "block") {
       out.push({
         id: n.id,
         mod: n.content?.mod,
         props: propsOf(n),
         shown: !h,
-        outline: n.content?.tab != null ? n.content.pane?.selection_outline : null,
+        outline: typeof n.content?.tab === "string" ? n.content.pane?.selection_outline : null,
       });
+    }
     const children = n.children ?? [];
     const active =
       n.type === "stack"
         ? (children.find((c) => !c.hidden && c.id === n.active) ?? children.find((c) => !c.hidden))
         : null;
-    for (const c of children) walk(c, h || (active !== null && c !== active));
+    for (const c of children) {
+      walk(c, h || (active !== null && c !== active));
+    }
   };
   walk(layout, false);
   return out;
@@ -98,7 +68,7 @@ export function lead(layout: LayoutNode, folder: string) {
 // Whether this copy is the lead's (copies know their block only by its props).
 const leads = (world: UiWorld) => {
   const l = lead(world.layout, world.folder);
-  return Boolean(l) && stable(l!.props) === stable(world.props ?? {});
+  return l !== undefined && l !== null && stable(l.props) === stable(world.props ?? {});
 };
 
 // The names of Herdr's own spaces, tabs and agents mods' blocks, which whistle selects as stock
@@ -113,18 +83,27 @@ const hint = (key: string | undefined, action: string) => (key ? `${key} ${actio
 
 // Budget about 240 px for the label between the badge and the guide.
 // Keep whole actions in priority order, even before the first measurement.
-function hints(...items: string[]) {
+function hints(...items: Array<string>) {
   let label = "";
   for (const item of items) {
-    if (!item) continue;
-    if (!label) label = item;
-    else if (label.length + 3 + item.length <= 36) label += ` · ${item}`;
+    if (!item) {
+      continue;
+    }
+    if (!label) {
+      label = item;
+    } else if (label.length + 3 + item.length <= 36) {
+      label += ` · ${item}`;
+    }
   }
   return label;
 }
 
+const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
+
 function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) {
-  if (!k) return "Pull requests";
+  if (!k) {
+    return "Pull requests";
+  }
   const back = hint(k.cancel || k.back, "back");
   const move = hint(k.move, "move");
   const open = hint(k.pick, "open");
@@ -136,7 +115,6 @@ function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) 
     case "ready":
       return back;
     case "diff": {
-      const pair = (a: string, b: string) => [a, b].filter(Boolean).join(" ");
       const row =
         view.row === "thread"
           ? hint(k.pick || k.type, "thread")
@@ -171,21 +149,35 @@ function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) 
         back,
       );
     case "files":
-      if (view.row === "back") return hints(hint(k.pick, "Overview"), hint(k.move, "files"));
-      if (view.row === "tabs") return hints(hint(k.pan, "tabs"), hint(k.pick, "switch"), browse, back);
+      if (view.row === "back") {
+        return hints(hint(k.pick, "Overview"), hint(k.move, "files"));
+      }
+      if (view.row === "tabs") {
+        return hints(hint(k.pan, "tabs"), hint(k.pick, "switch"), browse, back);
+      }
       return hints(hint(k.move, "files"), view.row === "file" ? hint(k.pick, "diff") : "", browse, back);
     case "stack": {
       let action = "";
-      if (view.action === "merge") action = hint(k.merge, "merge stack");
-      if (view.action === "extend") action = hint(k.activateLast, "add to stack");
-      if (view.action === "create") action = hint(k.activateLast, "create stack");
+      if (view.action === "merge") {
+        action = hint(k.merge, "merge stack");
+      }
+      if (view.action === "extend") {
+        action = hint(k.activateLast, "add to stack");
+      }
+      if (view.action === "create") {
+        action = hint(k.activateLast, "create stack");
+      }
       return hints(action, hint(k.move, "layers"), open, back);
     }
     case "list":
       return hints(hint(k.move, "PRs"), open, select, refresh, back);
     case "batch":
-      if (view.action === "progress") return "Updating selected PRs on GitHub…";
-      if (view.action === "result") return hints(move, hint(k.pick, "refresh"));
+      if (view.action === "progress") {
+        return "Updating selected PRs on GitHub…";
+      }
+      if (view.action === "result") {
+        return hints(move, hint(k.pick, "refresh"));
+      }
       return hints(move, hint(k.pick, "choose"), back);
     case "merge":
       return hints(hint(k.move, "method"), hint(k.pick, "review"), back);
@@ -207,39 +199,51 @@ function prHints(view: UiWorld["shared"]["nix-whistle.pr-view"], k: Navigation) 
 }
 
 function where(state: State, world: UiWorld, published: Published) {
-  if (state.utilityInput)
+  if (state.utilityInput) {
     return hints(
       hint([state.cancel ?? "Esc", state.entry ?? "Ctrl+Space"].filter(Boolean).join(" or "), "to navigate"),
       utilityFor(state.utilityInput)?.title ?? "Utility",
     );
-  if (state.mode !== "whistle") return world.focused?.pane ? "Terminal" : "";
+  }
+  if (state.mode !== "whistle") {
+    return world.focused?.pane ? "Terminal" : "";
+  }
   if (state.sequence) {
     const group = hintsOf(published.hints);
     return hints(group?.keys ?? "", group?.exit ?? "") || state.sequence.group || "";
   }
   const { navigation: k, welcome, spaceHint } = published.whistle ?? {};
   if (state.onTerminal) {
-    if (welcome)
+    if (welcome) {
       return hints(hint(welcome.type, "type"), hint(welcome.move, "move"), hint(welcome.picker, "go to")) || "Terminal";
+    }
     const p = (world.panes ?? []).find((x) => x.pane === state.pane);
     const name = (p?.title || p?.program?.name || "").slice(0, 40);
     return name ? `Terminal · ${name}` : "Terminal";
   }
-  if (state.field === "utilities")
+  if (state.field === "utilities") {
     return hints(hint(welcome?.pan, "tools"), hint(welcome?.pick, "toggle")) || "Utilities";
-  if (state.field === "panel")
+  }
+  if (state.field === "panel") {
     return hints(hint(k?.pick, "browse"), hint(k?.close, "close"), hint(k?.panes, "return")) || "Utility pane";
+  }
   const select = hint(k?.visual, "select");
   const create = hint(k?.create, "new");
   const close = hint(k?.close, "close");
-  if (state.field === "spaces")
+  if (state.field === "spaces") {
     return spaceHint || hints(hint(k?.move, "sessions"), create, hint(k?.edit, "edit"), select, close) || "Session";
-  if (state.field === "tabs") return hints(hint(k?.pan, "tabs"), create, select, close) || "Tabs";
-  if (state.field === "agents")
+  }
+  if (state.field === "tabs") {
+    return hints(hint(k?.pan, "tabs"), create, select, close) || "Tabs";
+  }
+  if (state.field === "agents") {
     return hints(hint(k?.move, "agents"), hint(k?.pick, "open"), create, select, close) || "Agents";
-  if (state.field === "prs") return prHints(world.shared["nix-whistle.pr-view"], k) || "Pull requests";
+  }
+  if (state.field === "prs") {
+    return prHints(world.shared["nix-whistle.pr-view"], k) || "Pull requests";
+  }
   const tool = utilityFor(state.field);
-  if (tool)
+  if (tool) {
     return (
       hints(
         hint(k?.move, "move"),
@@ -249,6 +253,7 @@ function where(state: State, world: UiWorld, published: Published) {
         close,
       ) || tool.title
     );
+  }
   const active = world.shared?.keynav?.active;
   if (typeof active === "string") {
     const label = world.shared?.[`keynav.field:${active}`]?.label;
@@ -256,19 +261,25 @@ function where(state: State, world: UiWorld, published: Published) {
   }
   const block = blocks(world.layout).find((b) => b.id === state.field);
   const stock = block?.mod === "sheet-side" ? block.props.part : block?.mod === "sheet-tabs" ? "tabs" : block?.mod;
-  return STOCK[stock as string] ?? "";
+  return typeof stock === "string" ? (STOCK[stock] ?? "") : "";
 }
 
 // The bar: inert, why; whistle not running, that; switched off, "Whistle off"; else the mode
 // badge and where the keyboard is. A flash shows over the label; the marker counts config
 // problems.
 function bar(state: State | null, published: Published, flash: Flash | null, world: UiWorld): Bar {
-  if (!state) return { badge: null, label: "Whistle isn't running", marker: null };
-  if (state.inert) return { badge: null, label: "", marker: null, problem: state.inert.problem };
+  if (!state) {
+    return { badge: null, label: "Whistle isn't running", marker: null };
+  }
+  if (state.inert) {
+    return { badge: null, label: "", marker: null, problem: state.inert.problem };
+  }
   const { resize, visual, navigation: k } = published.whistle ?? {};
   const n = configOf(published.config)?.problems?.length ?? 0;
   const marker = n ? `⚠ ${n}` : null;
-  if (state.enabled === false) return { badge: null, label: flash?.text ?? "Whistle off", marker };
+  if (state.enabled === false) {
+    return { badge: null, label: flash?.text ?? "Whistle off", marker };
+  }
   const mode = state.mode === "whistle" ? "whistle" : "type";
   const outline = blocks(world.layout).find((b) => b.shown && b.outline)?.outline;
   if (mode === "whistle" && resize) {
@@ -287,14 +298,15 @@ function bar(state: State | null, published: Published, flash: Flash | null, wor
     return { badge: "VISUAL LINE", color: VISUAL_ACCENT, label, marker };
   }
   const pulls = state.field === "prs" ? world.shared["nix-whistle.pr-view"]?.pulls : undefined;
-  if (mode === "whistle" && (visual || pulls != null)) {
-    const count = pulls ?? selectedRows(visual!).length;
-    const noun = pulls != null ? "PR" : (visual?.kind ?? "session");
+  const pullSelection = typeof pulls === "number";
+  if (mode === "whistle" && (visual || pullSelection)) {
+    const count = pulls ?? (visual ? selectedRows(visual).length : 0);
+    const noun = pullSelection ? "PR" : (visual?.kind ?? "session");
     const label = hints(
       `${count} ${noun}${count === 1 ? "" : "s"}`,
       count ? "" : hint(k?.skip, "restore"),
       hint(noun === "pane" ? [k?.pan, k?.move].filter(Boolean).join("/") : noun === "tab" ? k?.pan : k?.move, "extend"),
-      count && pulls != null ? hint(k?.merge, "merge") : "",
+      count && pullSelection ? hint(k?.merge, "merge") : "",
       count ? hint(k?.close, "close") : "",
       count ? hint(k?.skip, "toggle") : "",
       hint(k?.cancel, "cancel"),
@@ -325,10 +337,13 @@ function flashed(published: Published, state: State | null, world: UiWorld) {
   const seen = world.shared?.[SEEN];
   const from = world.last ?? (Number.isInteger(seen) ? seen : null);
   const { events, last } = eventsSince(published.events, from ?? Infinity, FLASHED);
-  if (from == null) return { last: last === Infinity ? 0 : last, flash: null };
+  if (from === null || from === undefined) {
+    return { last: last === Infinity ? 0 : last, flash: null };
+  }
   const sequence = sequenceOf(state);
-  if (events.length)
+  if (events.length) {
     return { last, flash: { text: events.map((e) => e.text).join(" · "), until: world.now + FLASH_MS, sequence } };
+  }
   const f = world.flash;
   return { last, flash: f && world.now < f.until && f.sequence === sequence ? f : null };
 }
@@ -336,9 +351,13 @@ function flashed(published: Published, state: State | null, world: UiWorld) {
 // The hints box this copy should have open: the lead's, while whistle runs in WHISTLE with hints
 // to show and the block's `hints` isn't false. Docked on the bar, or at the corner.
 function box(published: Published, state: State | null, world: UiWorld): OverlaySpec | null {
-  if (!state || state.inert || state.mode !== "whistle" || !leads(world) || world.props?.hints === false) return null;
+  if (!state || state.inert || state.mode !== "whistle" || !leads(world) || world.props?.hints === false) {
+    return null;
+  }
   const h = hintsOf(published.hints);
-  if (!h) return null;
+  if (!h) {
+    return null;
+  }
   const b = hintsBox(
     h.items,
     world.viewport,
@@ -350,7 +369,7 @@ function box(published: Published, state: State | null, world: UiWorld): Overlay
     frame: "none",
     width: b.width,
     height: b.height,
-    ...(b.at ? { at: b.at } : {}),
+    at: b.at,
     props: { part: "hints", width: b.width },
   };
 }
@@ -371,17 +390,26 @@ export function canResumeTyping({ whistle, config }: Published) {
 }
 
 export function ui(published: Published, world: UiWorld) {
-  const state = readState(published.whistle);
+  const current = readState(published.whistle);
+  const state =
+    current && "utilityInput" in current
+      ? { ...current, entry: published.whistle?.desktop?.entry, cancel: published.whistle?.desktop?.cancel }
+      : current;
   const { last, flash } = flashed(published, state, world);
   const spec = box(published, state, world);
   const sent = spec ? JSON.stringify(spec) : null;
-  const effects: UiEffect[] = [];
+  const effects: Array<UiEffect> = [];
   // Any copy that handled events keeps where it got to, for the next new copy.
-  if (last !== (world.shared?.[SEEN] ?? 0)) effects.push({ seen: last });
+  if (last !== (world.shared?.[SEEN] ?? 0)) {
+    effects.push({ seen: last });
+  }
   // Only the lead closes a box: another copy's close would close the lead's (the shell finds
   // the box open under the name, whichever copy opened it).
-  if (spec && sent !== world.box) effects.push({ openOverlay: HINTS, spec });
-  else if (!spec && world.box !== null && leads(world)) effects.push({ closeOverlay: HINTS });
+  if (spec && sent !== world.box) {
+    effects.push({ openOverlay: HINTS, spec });
+  } else if (!spec && world.box !== null && leads(world)) {
+    effects.push({ closeOverlay: HINTS });
+  }
   return {
     model: {
       bar: isCorner(world.props) ? null : bar(state, published, flash, world),
@@ -395,8 +423,10 @@ export function ui(published: Published, world: UiWorld) {
 
 // Every copy receives settings commands; only the lead opens the dialog. With
 // sticky Normal the native dialog borrows keyboard input without leaving Normal.
-export function command(c: string, published: Published, world: UiWorld): UiEffect[] {
-  if (c !== "settings" || !leads(world)) return [];
+export function command(c: string, published: Published, world: UiWorld): Array<UiEffect> {
+  if (c !== "settings" || !leads(world)) {
+    return [];
+  }
   const dialog: UiEffect = {
     openOverlay: SETTINGS,
     spec: { mod: world.folder, kind: "dialog", width: 640, height: 0.8, props: { part: SETTINGS } },
@@ -408,4 +438,5 @@ export function command(c: string, published: Published, world: UiWorld): UiEffe
 // mappings on or off, and keeping one mod's mapping at a conflicting key sequence (keys: Herdr
 // key names, as whistle.config's conflicts give them in `seq`).
 export const mappingsCommand = (mod: string, on: boolean) => `whistle.mappings-${on ? "on" : "off"}:${mod}`;
-export const keepCommand = (mod: string, keys: string[]) => `whistle.keep-mapping:${JSON.stringify({ mod, keys })}`;
+export const keepCommand = (mod: string, keys: Array<string>) =>
+  `whistle.keep-mapping:${JSON.stringify({ mod, keys })}`;

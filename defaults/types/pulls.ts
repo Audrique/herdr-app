@@ -1,3 +1,5 @@
+import type { Context } from "gpui-kit";
+
 export interface Pull {
   number: number;
   title: string;
@@ -5,7 +7,7 @@ export interface Pull {
   isDraft: boolean;
   headRefName: string;
   baseRefName: string;
-  headRepository?: { nameWithOwner?: string };
+  headRepository?: { nameWithOwner?: string } | null;
   url: string;
 }
 
@@ -70,7 +72,7 @@ export interface Draft {
 }
 export interface Tracking {
   reason?: "Branch" | "Checkout" | "Reported" | "Pinned" | "Hidden";
-  drafts?: Draft[];
+  drafts?: Array<Draft>;
 }
 
 export interface GitHubStack {
@@ -90,7 +92,7 @@ export interface Stack {
   /** Proposed layers above a real GitHub stack, included in preview size. */
   proposed?: number;
   base: string;
-  layers: (Layer & { above: boolean; below: boolean })[];
+  layers: Array<Layer & { above: boolean; below: boolean }>;
 }
 export interface Check {
   name?: string;
@@ -107,8 +109,8 @@ export interface Activity {
   headRefOid: string;
   baseRefOid: string;
   reviewDecision?: string;
-  reviews?: { author?: { login?: string }; state: string; body?: string }[];
-  statusCheckRollup?: Check[];
+  reviews?: Array<{ author?: { login?: string }; state: string; body?: string }>;
+  statusCheckRollup?: Array<Check>;
   checkCount?: number;
   checkState?: string;
   reviewCount?: number;
@@ -121,7 +123,7 @@ export interface PullRow {
   title?: string;
   subtitle?: string | null;
   tag?: string | null;
-  action?: ((cx: import("gpui-kit").Context) => void) | null;
+  action?: ((cx: Context) => void) | null;
   text?: string;
   heading?: string;
   pr?: Detail;
@@ -136,7 +138,7 @@ export interface PullRow {
   code?: string;
   anchor?: Anchor;
   line?: Anchor;
-  threads?: Comment[][];
+  threads?: Array<Array<Comment>>;
   additions?: number;
   deletions?: number;
   oldLine?: number | null;

@@ -466,6 +466,7 @@ If you edit a shipped file anyway, the next start moves it to
 `<name>-edited` (a mod folder or layout JSON; a number is added if taken),
 copies its layout clicks, restores Herdr's version and shows a toast.
 Desktop removes retired defaults only when the installed copies are unchanged.
+Updates and retirements leave your `jsconfig.json` and `.vscode/` in place.
 
 Desktop remembers sizes, visibility, the active child of a stack and floating
 positions in `layouts/.state/` across restarts. Don't edit these files.

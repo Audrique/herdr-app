@@ -421,6 +421,6 @@ capture or permissions. It needs a running window that has drawn a frame;
 
 Inspect `herdr-app status` for local diagnostics. Do not upload logs, screenshots or terminal output without permission.
 Never experiment with pointer/key automation on the person's real display.
-When developing the app on Linux, its `scripts/sandbox` provides an isolated
+When developing the app on Linux, its `scripts/desktop/sandbox` provides an isolated
 home, core and display: `up`, `do`, `status`, `shot`, then `down` when done.
 Never stop a server or session you didn't start.

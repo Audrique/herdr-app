@@ -1,7 +1,10 @@
 //! AppKit and WKWebView own the page, address field and toolbar. GPUI lays out
 //! the whole native view and receives only focus, yield and close signals.
 
-use super::*;
+use super::Event;
+use crate::window::AppWindow;
+use crate::workspace::settings;
+use gpui::*;
 use std::ffi::{CString, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::NonNull;
@@ -72,7 +75,7 @@ impl Host {
             unsafe { herdr_browser_release(native.as_ptr()) };
             "This window cannot host a native browser."
         })?;
-        view.set_background(c("background"), cx);
+        view.set_background(settings::color_or_literal("background"), cx);
         let focus = view.focus_handle(cx);
         let gained = events.clone();
         let subscriptions = [

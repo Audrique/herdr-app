@@ -1,5 +1,5 @@
 # A release of the app: push a tag `v<version>` matching Cargo.toml. Each
-# platform builds and packs the app (scripts/package; no core inside, people
+# platform builds and packs the app (scripts/release/package; no core inside, people
 # get the core's own release); then everything goes to the
 # releases bucket, versioned files first and app/latest.json last, so nobody
 # sees a version whose files aren't there yet.
@@ -9,7 +9,7 @@
 # what the build depends on changes: Cargo.lock, the vendored crates, the
 # toolchain, this workflow. Let that run finish before tagging.
 #
-# The cache is the whole target/, with scripts/ci-sources keeping unchanged
+# The cache is the whole target/, with scripts/ci/sources keeping unchanged
 # files fresh to Cargo: the vendored crates (gpui-kit, taffy, ghostty) are
 # the slow part, and a fresh checkout would otherwise rebuild them all.
 #
@@ -28,18 +28,18 @@ on:
       - Cargo.toml
       - vendor/**
       - crates/**
-      - scripts/package
-      - scripts/notices.*
-      - tests/notices.rs
+      - scripts/release/package
+      - scripts/release/notices.*
+      - tests/workspace.rs
       - about.toml
       - licenses/**
       - LICENSE
       - THIRD-PARTY-NOTICES
-      - scripts/mac-sign
-      - scripts/macos-entitlements.plist
-      - scripts/mac-dmg
+      - scripts/release/macos/sign
+      - scripts/release/macos/entitlements.plist
+      - scripts/release/macos/dmg
       - distribution/macos/dmg/**
-      - scripts/ci-sources
+      - scripts/ci/sources
       - .github/workflows/release.yml
   # Builds only; publishing needs a tag.
   workflow_dispatch:
@@ -111,7 +111,7 @@ jobs:
         # A stuck package mirror fails here in minutes, not at the job's limit.
         timeout-minutes: 10
         run: |
-          scripts/ci-apt \
+          scripts/ci/apt \
             pkg-config clang libclang-dev \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libfontconfig-dev libfreetype-dev
@@ -125,9 +125,9 @@ jobs:
           want="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but Cargo.toml says $want"; exit 1; }
       - name: Keep unchanged sources fresh
-        run: scripts/ci-sources restore
+        run: scripts/ci/sources restore
       - name: Build and pack
-        run: scripts/package ${{ matrix.rust_target }}
+        run: scripts/release/package ${{ matrix.rust_target }}
       - name: Verify Intel macOS binary under Rosetta
         if: matrix.target == 'macos-x86_64'
         run: |
@@ -150,7 +150,7 @@ jobs:
           tar -xOf "$archive" "$prefix/LICENSE" | cmp - LICENSE
       - name: Note the sources the cache was built from
         if: github.ref == 'refs/heads/master'
-        run: scripts/ci-sources record
+        run: scripts/ci/sources record
       - name: Save build cache
         if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -266,7 +266,7 @@ jobs:
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: scripts/mac-sign dist/Herdr.app
+        run: scripts/release/macos/sign dist/Herdr.app
       - run: tar -czf dist/herdr-app-${{ matrix.target }}.tar.gz -C dist Herdr.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -309,7 +309,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           tar -xzf "dist/herdr-app-${{ matrix.target }}.tar.gz" -C dist
-          scripts/mac-dmg dist/Herdr.app "dist/${{ matrix.dmg }}"
+          scripts/release/macos/dmg dist/Herdr.app "dist/${{ matrix.dmg }}"
       - name: Upload website download
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -353,7 +353,7 @@ jobs:
       - name: Install Bun for release media check
         run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
       - name: Check release media before publishing
-        run: ~/.bun/bin/bun scripts/notes-media.ts check "${GITHUB_REF_NAME#v}"
+        run: ~/.bun/bin/bun scripts/notes/media.ts check "${GITHUB_REF_NAME#v}"
       - name: Manifest
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

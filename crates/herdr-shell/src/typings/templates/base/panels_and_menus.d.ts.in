@@ -1,0 +1,182 @@
+  /**
+   * A row of panes with draggable dividers between them. `v_resizable` is the
+   * same thing stacked, and the axis is the constructor: there is no builder to
+   * change it, because every panel inside is laid out from it.
+   *
+   * Children are `resizable_panel()` calls. Anything else is wrapped in a panel
+   * with base's default constraints, which is convenient and lossy — a wrapped
+   * element has no `size`, `size_range` or `visible` — so name the panels
+   * whenever any of the three matters.
+   *
+   * The group has no size of its own: it fills whatever it is put in, exactly as
+   * the Rust does, so give it a height (for `h_resizable`) or a width. Styles
+   * written on it land on that frame.
+   *
+   * Panel sizes are the window's, not the script's. They are kept under the
+   * group's id and survive every repaint, so a drag stays where the user put it
+   * without any state on the view — and the id must therefore be a stable name,
+   * not one built from a loop index.
+   *
+   * ```js
+   * h_resizable("workspace").h(400)
+   *   .child(resizable_panel().size(220).size_range(160, 320).child(sidebar))
+   *   .child(resizable_panel().child(editor));
+   * ```
+   */
+  export function h_resizable(id: string): NativeElement;
+  /** A column of panes with draggable dividers. See `h_resizable`. */
+  export function v_resizable(id: string): NativeElement;
+  /**
+   * One pane of an `h_resizable()` or `v_resizable()`, and only there: a panel
+   * anywhere else throws when it is added, because its size and its drag handle
+   * both belong to the group.
+   *
+   * Two method names mean something else here than they do anywhere else,
+   * because base's panel has inherent builders that shadow the styles of the
+   * same name — this reproduces that shadowing rather than inventing two new
+   * words for it:
+   *
+   * - `size(pixels)` is the panel's initial size along the group's axis, not a
+   *   width and a height. Use `w`/`h` for the cross axis.
+   * - `visible(value)` is whether the panel is drawn at all, not the
+   *   `visibility` style. A hidden panel keeps its place in the group, so its
+   *   siblings' sizes are undisturbed while it is away. Default `true`.
+   */
+  export function resizable_panel(): NativeElement;
+
+  /**
+   * A region whose `content` is materialized and rendered only while `open` is
+   * true.
+   *
+   * That gating is the whole of it. Next to `div()` it adds one thing and
+   * nothing else: no role, no announced expanded state, no chevron, no
+   * animation and no trigger. Ordinary children are always rendered, so the
+   * header goes there; the open state, the control that flips it and any
+   * transition on the content are the script's own.
+   */
+  export const Collapsible: PartType;
+
+  /**
+   * A surface anchored to a trigger and opened by a press.
+   *
+   * It owns the press, the anchoring, the dismissal — outside press, Escape —
+   * and the focus that moves into the surface and back out again. It draws
+   * nothing: the trigger and the content are both elements you build and style,
+   * given to `trigger(...)` and `content(...)`.
+   *
+   * Controlled the way a `Checkbox` is. Read `open(...)` in from your own
+   * state, write it back from `on_open_change(...)`. Left uncontrolled, it
+   * opens and closes itself from `default_open`, and the script never learns
+   * where it got to.
+   *
+   * `track_focus(handle)` names what takes the keyboard when it opens — the
+   * search field of a picker, say — instead of the surface itself.
+   */
+  export const Popover: ComponentType;
+  /**
+   * A surface anchored to a trigger and opened by resting the pointer on it.
+   *
+   * It owns its own open state: there is no `open` to control and no press to
+   * handle, only `open_delay` and `close_delay`. Both delays are milliseconds,
+   * and the closing one is what lets the pointer cross the gap between the
+   * trigger and the card without dismissing it.
+   */
+  export const HoverCard: ComponentType;
+
+  /**
+   * The bare anchored surface underneath `Popover`, for when the open state
+   * already belongs to something else.
+   *
+   * It measures its trigger, pins the chosen corner of the content to it,
+   * paints that content in a layer above the rest of the window and keeps it
+   * clear of the window edges. It owns nothing else — no press handling, no
+   * dismissal, no open state. That is the point: a `Select` already owns those,
+   * and a `Popover` underneath it would be a second control fighting the first
+   * for the same Escape key.
+   *
+   * The trigger is a constructor argument, because the trigger's bounds are
+   * what the content is anchored to. Open and close it by filling the `content`
+   * slot or leaving it empty:
+   *
+   * ```js
+   * Popup.new("options", trigger).anchor("bottom_left")
+   *   .when(this.open, el => el.content(v_flex().children(options)))
+   * ```
+   *
+   * A popup is a real element, unlike `Popover`: styles, state styles, `role`
+   * and `track_focus` all land on it.
+   */
+  export const Popup: {
+    new: (id: string | number, trigger: Element) => NativeElement;
+  };
+
+  /**
+   * A combobox root: the semantics and the keyboard, none of the picture.
+   *
+   * It holds no options and no selected value. What it owns is the combobox
+   * role, the announced expanded state, the controlled `open` state, and the
+   * transfer of the keyboard between the trigger and the list. Everything on
+   * screen is yours — put the trigger and a `Popup` holding the list inside it
+   * as ordinary children.
+   *
+   * Controlled the way a `Checkbox` is: `open(...)` in, `on_open_change(...)`
+   * out. `track_focus(...)` names the trigger's focus handle and
+   * `content_focus_handle(...)` the list's; without the first, nothing on
+   * screen has the keyboard and no key reaches the root at all.
+   *
+   * **Arrow-key navigation of an open list is yours to write.** Base opens the
+   * list on ↑ / ↓ / Enter, moves the keyboard onto the content handle and then
+   * expects whatever is inside to run the highlight from its own key bindings.
+   * Nothing does that for you — but the pieces are here: put `on_key_down` on
+   * the content element the keyboard was moved to and move your own highlight,
+   * or bind ↑ / ↓ to actions under a `key_context` of your own. Out of the box
+   * the pointer works, Escape closes, Enter and ↓ open, and the highlight does
+   * not move; a control shipped that way looks keyboard-operable and is not.
+   *
+   * **The highlighted option marks itself.** GPUI puts the active descendant on
+   * the option element rather than on the container, so the root cannot mark
+   * one for you: call `aria_active_descendant()` on whichever option you drew
+   * as highlighted, and give it a `role`.
+   *
+   * ```js
+   * Select.new("country")
+   *   .accessibility_label("Country")
+   *   .open(this.open)
+   *   .track_focus(this.trigger_focus)
+   *   .content_focus_handle(this.list_focus)
+   *   .on_open_change((open, cx) => { this.open = open; cx.notify(); })
+   *   .child(
+   *     Popup.new("country-list", trigger)
+   *       .when(this.open, el => el.content(list)),
+   *   );
+   * ```
+   */
+  export const Select: ComponentType;
+  /**
+   * The same root, keyed and announced as a combobox whose trigger is an
+   * editable field — a `Select` with a text input in front of it. Base forwards
+   * every builder to `Select` verbatim, so everything above applies here,
+   * including what is missing; the one difference is that it has no
+   * `accessibility_label` of its own, so name it through the input.
+   */
+  export const Combobox: ComponentType;
+  /**
+   * A date-picker root: the combobox role, the announced open state, and the
+   * trigger's place in the Tab order. **It holds no date** — the date lives
+   * wherever you keep it, and the calendar you draw inside it is your own.
+   *
+   * The focus handle is a constructor argument because base requires it: the
+   * picker takes the keyboard through that handle, and there is no builder to
+   * supply one later. `DatePicker.new(id, handle)` throws without a live one.
+   *
+   * **Enter and Escape do not reach it.** Base's picker handles both actions
+   * but sets no key context, and every key binding base installs is scoped to
+   * one — so nothing matches the keystroke and `on_open_change` never fires.
+   * Open and close it from a press on the trigger you drew instead, and treat
+   * `on_open_change` as wired for the day that changes. A `Select` does not
+   * have this problem; if you need the keyboard today, build the picker's
+   * trigger and calendar inside one.
+   */
+  export const DatePicker: {
+    new: (id: string | number, focus_handle: FocusHandle) => NativeElement;
+  };

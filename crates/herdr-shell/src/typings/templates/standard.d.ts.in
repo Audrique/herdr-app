@@ -1,0 +1,133 @@
+
+declare module "buffer" {
+  export class Buffer extends Uint8Array {
+    static from(value: string | ArrayBuffer | ArrayLike<number>, encoding?: string): Buffer;
+    static alloc(size: number): Buffer;
+    toString(encoding?: string): string;
+  }
+}
+declare module "path" {
+  export function join(...parts: string[]): string;
+  export function resolve(...parts: string[]): string;
+  export function dirname(path: string): string;
+  export function basename(path: string, suffix?: string): string;
+  const path: { join: typeof join; resolve: typeof resolve; dirname: typeof dirname; basename: typeof basename };
+  export default path;
+}
+declare module "url" {
+  export const URL: typeof globalThis.URL;
+  export const URLSearchParams: typeof globalThis.URLSearchParams;
+}
+declare module "crypto" {
+  export interface Hash { update(data: string | Uint8Array): Hash; digest(encoding?: string): string | import("buffer").Buffer; }
+  export function createHash(algorithm: string): Hash;
+  export function randomBytes(size: number): import("buffer").Buffer;
+  export function randomUUID(): string;
+  export const webcrypto: Crypto;
+}
+declare module "zlib" {
+  export function deflateSync(data: string | Uint8Array): import("buffer").Buffer;
+  export function inflateSync(data: Uint8Array): import("buffer").Buffer;
+  export function gzipSync(data: string | Uint8Array): import("buffer").Buffer;
+  export function gunzipSync(data: Uint8Array): import("buffer").Buffer;
+}
+interface Console {
+  debug(...values: unknown[]): void;
+  log(...values: unknown[]): void;
+  info(...values: unknown[]): void;
+  warn(...values: unknown[]): void;
+  error(...values: unknown[]): void;
+}
+/**
+ * Diagnostics. A global, as it is in every other JavaScript runtime, and the
+ * only one: the shell used to export the same object a second time as
+ * `gpui.log`, which bought a name and nothing else.
+ *
+ * Needs no capability — a script that runs may say something — and output goes
+ * to `tracing` under the `gpui_shell::script` target.
+ */
+declare const console: Console;
+declare module "console" {
+  const console: Console;
+  export default console;
+}
+declare module "process" {
+  export interface CommandOutput { code: number; stdout: string; stderr: string; }
+  export function run(command: string, args?: string[]): Promise<CommandOutput>;
+  export function exit(code?: number): void;
+  export function nextTick(callback: (...args: unknown[]) => void, ...args: unknown[]): void;
+  export const platform: string;
+  export const arch: string;
+  const process: { run: typeof run; exit: typeof exit; nextTick: typeof nextTick; platform: string; arch: string };
+  export default process;
+}
+declare module "os" {
+  export function platform(): string;
+  export function arch(): string;
+  export const EOL: string;
+  const os: { platform: typeof platform; arch: typeof arch; EOL: string };
+  export default os;
+}
+declare module "fs/promises" {
+  export interface Dirent { name: string; isDirectory(): boolean; }
+  export interface MakeDirectoryOptions { recursive?: boolean; }
+  export function readFile(path: string): Promise<Uint8Array>;
+  export function readFile(path: string, encoding: "utf8" | { encoding: "utf8" }): Promise<string>;
+  export function writeFile(path: string, contents: string | Uint8Array): Promise<void>;
+  export function readdir(path: string): Promise<string[]>;
+  export function readdir(path: string, options: { withFileTypes: true }): Promise<Dirent[]>;
+  export function exists(path: string): Promise<boolean>;
+  export function unlink(path: string): Promise<void>;
+  export function rmdir(path: string): Promise<void>;
+  export function mkdir(path: string, options?: MakeDirectoryOptions): Promise<void>;
+}
+declare module "net" {
+  export interface Socket {
+    write(data: string): Promise<void>;
+    /** Reads raw bytes. Resolves to null after the peer reaches EOF. */
+    read(maxBytes?: number): Promise<Uint8Array | null>;
+    close(): void;
+  }
+  export function connect(host: string, port: number): Promise<Socket>;
+  const net: { connect: typeof connect };
+  export default net;
+}
+declare module "websocket" {
+  export interface WebSocketSocket {
+    /** Waits for the next text or binary message. */
+    read(): Promise<string | Uint8Array>;
+    /** Sends a text or binary message. */
+    write(data: string | Uint8Array): Promise<void>;
+    /** Sends and flushes a close frame. */
+    close(): Promise<void>;
+  }
+  export interface WebSocketConnectOptions {
+    /** Additional protocol headers. Credential and WebSocket control headers are refused. */
+    headers?: Readonly<Record<string, string>>;
+  }
+  export interface WebSocketType {
+    connect(url: string, options?: WebSocketConnectOptions): Promise<WebSocketSocket>;
+  }
+  /** Capability-gated client sockets; not the browser global constructor. */
+  export const WebSocket: WebSocketType;
+}
+interface ShellFetchResponse {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly url: string;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+}
+interface ShellFetchOptions {
+  /**
+   * GET by default. Any HTTP method may be named; which of them may reach a
+   * given host and path is the plugin's `capabilities.network` policy, not
+   * this field.
+   */
+  method?: string;
+  /** Client-managed framing headers such as Host and Content-Length are refused. */
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+}
+declare function fetch(url: string, options?: ShellFetchOptions): Promise<ShellFetchResponse>;
+declare const process: typeof import("process").default;

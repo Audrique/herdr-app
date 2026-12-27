@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.views.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "rootDir": ".",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["scripts/**/*.ts", "tests/**/*.ts", "api/gpui-kit.d.ts", "oxlint.config.ts"]
+}

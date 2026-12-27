@@ -1,33 +1,34 @@
+import { textOption, dismiss } from "./shared/desktop/host-options.js";
 // The bar on top of a peeked agent (an overlay the agents list opens for a
 // sub-agent, or a terminal address link): who it is and how it's doing, ↗ to
 // go to its pane (or, without one, keep it as a tab in a space on its machine:
 // the shown one, else its nearest ancestor's, else the first), ✕ to close.
 // Props: { terminal, overlay }.
 
-import type { AsyncContext, Color } from "gpui-kit";
+import type { Color } from "gpui-kit";
 import type { Theme, Click } from "../../frontend.js";
 import type { Program } from "herdr";
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, run, theme, props, closeOverlay } from "herdr";
+import { agents, terminals, panes, spaces, run, theme } from "herdr";
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 // The icon from the app's program table: a one-color glyph or a picture.
 function icon(p: Program | undefined, size: number, color: Color) {
-  if (!p?.icon) return null;
+  if (!p?.icon) {
+    return null;
+  }
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 const WORDS: Record<string, string> = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
 
 export default class Peek extends View {
-  init(_props: unknown, cx: AsyncContext) {}
-
   term() {
-    return terminals().find((t) => t.address === props()?.terminal);
+    return terminals().find((t) => t.address === textOption("terminal"));
   }
 
   status() {
-    const addr = props()?.terminal;
+    const addr = textOption("terminal");
     return agents().find((a) => a.address === addr)?.status ?? this.term()?.status ?? null;
   }
 
@@ -36,9 +37,13 @@ export default class Peek extends View {
     const machine = terminal?.includes("/") ? terminal.split("/")[0] : null;
     const all = spaces();
     const shown = all.find((s) => s.active) ?? all[0];
-    if ((shown?.machine ?? null) === machine) return shown;
+    if ((shown?.machine ?? null) === machine) {
+      return shown;
+    }
     const there = all.filter((s) => (s.machine ?? null) === machine);
-    if (there.length < 2) return there[0];
+    if (there.length < 2) {
+      return there[0];
+    }
     const allPanes = panes();
     const allTerminals = terminals();
     const seen = new Set<string>();
@@ -46,7 +51,9 @@ export default class Peek extends View {
       seen.add(parent);
       const tab = allPanes.find((p) => p.terminal === parent)?.tab;
       const space = there.find((s) => s.tabs.some((c) => c.id === tab));
-      if (space) return space;
+      if (space) {
+        return space;
+      }
       parent = allTerminals.find((t) => t.address === parent)?.parent;
     }
     return there[0];
@@ -67,9 +74,9 @@ export default class Peek extends View {
 
   render() {
     const t = theme();
-    const { terminal, overlay } = props() ?? {};
+    const terminal = textOption("terminal") ?? "";
     const k = this.term();
-    const st = this.status();
+    const st = this.status() ?? "";
     const pic = icon(k?.program, 14, t.foreground);
     const parent = k?.parent ? terminals().find((p) => p.address === k.parent) : null;
     const home = panes().some((p) => p.terminal === terminal);
@@ -92,7 +99,7 @@ export default class Peek extends View {
           .when(st === "working", (el) => el.frames(SPIN, 90))
           .child(glyph),
       )
-      .when(Boolean(pic), (el) => el.child(pic!))
+      .children(pic ? [pic] : [])
       .child(
         div()
           .truncate()
@@ -105,7 +112,7 @@ export default class Peek extends View {
           div()
             .flex_none()
             .text_color(t[String(st)] ?? t.dim)
-            .child(WORDS[st!] ?? st!),
+            .child(WORDS[st] ?? st),
         ),
       )
       .when(Boolean(parent), (el) =>
@@ -113,19 +120,21 @@ export default class Peek extends View {
           div()
             .truncate()
             .text_color(t.dim)
-            .child(`from ${parent!.name || parent!.address}`),
+            .child(`from ${parent?.name || parent?.address}`),
         ),
       )
       .child(div().flex_1())
       .when(home || Boolean(space), (el) =>
         el.child(
           this.button(t, "keep", home ? "↗ go to" : "↗ keep", () => {
-            if (space && !space.active) run("space.select", { id: space.id });
+            if (space && !space.active) {
+              run("space.select", { id: space.id });
+            }
             run(home ? "pane.focus" : "terminal.keep", { terminal });
-            closeOverlay(overlay);
+            dismiss();
           }),
         ),
       )
-      .child(this.button(t, "close", "✕", () => closeOverlay(overlay)));
+      .child(this.button(t, "close", "✕", () => dismiss()));
   }
 }

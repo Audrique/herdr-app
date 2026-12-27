@@ -1,0 +1,57 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023"
+    ],
+    "types": [],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmitOnError": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "rootDir": "defaults",
+    "outDir": "target/frontend",
+    "paths": {
+      "herdr": [
+        "./api/herdr.d.ts"
+      ]
+    },
+    "rootDirs": [
+      "defaults",
+      "defaults/addons",
+      "defaults/addons/nix-whistle",
+      "defaults/addons/nix-whistle-ui",
+      "defaults/addons/nix-browser",
+      "defaults/frame/history",
+      "defaults/frame/settings",
+      "defaults/frame/welcome",
+      "defaults/mods/artifacts",
+      "defaults/mods/automation-runner",
+      "defaults/mods/automations",
+      "defaults/mods/confirm",
+      "defaults/mods/help",
+      "defaults/mods/machine-add",
+      "defaults/mods/menu",
+      "defaults/mods/new-menu",
+      "defaults/mods/peek",
+      "defaults/mods/picker",
+      "defaults/mods/prompt",
+      "defaults/mods/prs",
+      "defaults/mods/sheet-pane",
+      "defaults/mods/sheet-side",
+      "defaults/mods/sheet-tabs",
+      "defaults/mods/tasks",
+      "defaults/mods/toast",
+      "defaults/mods/worktree"
+    ]
+  },
+  "include": [
+    "api/gpui-kit.d.ts",
+    "defaults/**/*.ts"
+  ]
+}

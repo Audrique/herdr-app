@@ -522,7 +522,7 @@ export default class KitchenSink extends View {
     // Let pending dock edits settle before releasing handles.
     this.closed = true;
     cx.notify();
-    await cx.sleep(1);
+    await cx.sleep(12);
 
     this.input.release();
     this.numberInput.release();

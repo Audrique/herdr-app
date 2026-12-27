@@ -77,7 +77,7 @@ fn validate_graph(data: &[u8], glyph: u32) -> Option<(usize, bool)> {
                 }
                 *nodes += stops;
                 for i in 0..stops {
-                    let stride = if data[at] % 2 == 0 { 6 } else { 10 };
+                    let stride = if data[at].is_multiple_of(2) { 6 } else { 10 };
                     *foreground |= uint(data, line + 3 + i * stride + 2, 2)? == 0xffff;
                 }
             }
@@ -607,6 +607,39 @@ impl ColorPainter for Painter<'_> {
         }
     }
 }
+fn blend_mode(mode: CompositeMode) -> BlendMode {
+    match mode {
+        CompositeMode::Clear => BlendMode::Clear,
+        CompositeMode::Src => BlendMode::Source,
+        CompositeMode::Dest => BlendMode::Destination,
+        CompositeMode::SrcOver => BlendMode::SourceOver,
+        CompositeMode::DestOver => BlendMode::DestinationOver,
+        CompositeMode::SrcIn => BlendMode::SourceIn,
+        CompositeMode::DestIn => BlendMode::DestinationIn,
+        CompositeMode::SrcOut => BlendMode::SourceOut,
+        CompositeMode::DestOut => BlendMode::DestinationOut,
+        CompositeMode::SrcAtop => BlendMode::SourceAtop,
+        CompositeMode::DestAtop => BlendMode::DestinationAtop,
+        CompositeMode::Xor => BlendMode::Xor,
+        CompositeMode::Plus => BlendMode::Plus,
+        CompositeMode::Screen => BlendMode::Screen,
+        CompositeMode::Overlay => BlendMode::Overlay,
+        CompositeMode::Darken => BlendMode::Darken,
+        CompositeMode::Lighten => BlendMode::Lighten,
+        CompositeMode::ColorDodge => BlendMode::ColorDodge,
+        CompositeMode::ColorBurn => BlendMode::ColorBurn,
+        CompositeMode::HardLight => BlendMode::HardLight,
+        CompositeMode::SoftLight => BlendMode::SoftLight,
+        CompositeMode::Difference => BlendMode::Difference,
+        CompositeMode::Exclusion => BlendMode::Exclusion,
+        CompositeMode::Multiply => BlendMode::Multiply,
+        CompositeMode::HslHue => BlendMode::Hue,
+        CompositeMode::HslSaturation => BlendMode::Saturation,
+        CompositeMode::HslColor => BlendMode::Color,
+        CompositeMode::HslLuminosity => BlendMode::Luminosity,
+        _ => BlendMode::SourceOver,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -978,38 +1011,5 @@ mod tests {
         assert_eq!(p, Point::from_xy(4.0, 3.0));
         painter.pop_transform();
         assert_eq!(painter.transform(), Transform::identity());
-    }
-}
-fn blend_mode(mode: CompositeMode) -> BlendMode {
-    match mode {
-        CompositeMode::Clear => BlendMode::Clear,
-        CompositeMode::Src => BlendMode::Source,
-        CompositeMode::Dest => BlendMode::Destination,
-        CompositeMode::SrcOver => BlendMode::SourceOver,
-        CompositeMode::DestOver => BlendMode::DestinationOver,
-        CompositeMode::SrcIn => BlendMode::SourceIn,
-        CompositeMode::DestIn => BlendMode::DestinationIn,
-        CompositeMode::SrcOut => BlendMode::SourceOut,
-        CompositeMode::DestOut => BlendMode::DestinationOut,
-        CompositeMode::SrcAtop => BlendMode::SourceAtop,
-        CompositeMode::DestAtop => BlendMode::DestinationAtop,
-        CompositeMode::Xor => BlendMode::Xor,
-        CompositeMode::Plus => BlendMode::Plus,
-        CompositeMode::Screen => BlendMode::Screen,
-        CompositeMode::Overlay => BlendMode::Overlay,
-        CompositeMode::Darken => BlendMode::Darken,
-        CompositeMode::Lighten => BlendMode::Lighten,
-        CompositeMode::ColorDodge => BlendMode::ColorDodge,
-        CompositeMode::ColorBurn => BlendMode::ColorBurn,
-        CompositeMode::HardLight => BlendMode::HardLight,
-        CompositeMode::SoftLight => BlendMode::SoftLight,
-        CompositeMode::Difference => BlendMode::Difference,
-        CompositeMode::Exclusion => BlendMode::Exclusion,
-        CompositeMode::Multiply => BlendMode::Multiply,
-        CompositeMode::HslHue => BlendMode::Hue,
-        CompositeMode::HslSaturation => BlendMode::Saturation,
-        CompositeMode::HslColor => BlendMode::Color,
-        CompositeMode::HslLuminosity => BlendMode::Luminosity,
-        _ => BlendMode::SourceOver,
     }
 }

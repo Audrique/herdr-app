@@ -1,93 +1,16 @@
+import { dismiss } from "./shared/desktop/host-options.js";
+import { formatShortcut } from "./shared/input/shortcut.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import { View, div, svg, image } from "gpui-kit";
-import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./shared/input/dialog-keys.js";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import {
-  theme,
-  spaces,
-  panes,
-  knownAgents,
-  run,
-  openOverlay,
-  closeOverlay,
-  props,
-  window,
-  keys,
-  shared,
-  setShared,
-} from "herdr";
+import { theme, spaces, panes, knownAgents, run, openOverlay, window, keys, shared, setShared } from "herdr";
 
 type Agent = Awaited<ReturnType<typeof knownAgents>>[number];
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
 const KNOWN = "new-menu.agents";
 const agentId = (agent: Agent) => JSON.stringify([agent.key, agent.run]);
-
-function formatShortcut(keys: string | null | undefined, mac: boolean) {
-  const labels: Record<string, string> = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
-  const modifier = new Map([
-    ["ctrl", "control"],
-    ["alt", "alt"],
-    ["shift", "shift"],
-    ["fn", "function"],
-    ["cmd", "platform"],
-    ["super", "platform"],
-    ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
-  ]);
-  const keyLabels = new Map([
-    ...Object.entries(labels),
-    ["escape", "Esc"],
-    ["pageup", "Page Up"],
-    ["pagedown", "Page Down"],
-  ]);
-  const lowerAscii = (text: string) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-
-  return (keys ?? "")
-    .split(/\p{White_Space}+/u)
-    .filter(Boolean)
-    .map((stroke) => {
-      const parts = stroke.split("-");
-      const held = new Set<string>();
-      let key: string | undefined;
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        const lower = lowerAscii(part);
-        const mod = modifier.get(lower);
-        if (mod) {
-          held.add(mod);
-        } else if (i === parts.length - 1) {
-          if (/^[A-Z]$/.test(part)) held.add("shift");
-          key = lower;
-        } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-          key = "-";
-          break;
-        } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-          key = part;
-          i++;
-        } else {
-          return stroke;
-        }
-      }
-      // A modifier-only stroke presses the first held key in GPUI's priority order.
-      if (key === undefined) {
-        key = ["shift", "control", "alt", "platform", "function"].find((mod) => held.has(mod));
-        if (key === undefined) return stroke;
-        held.delete(key);
-      }
-      const first = [...key][0] ?? "";
-      const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-      return [
-        ...Object.keys(labels)
-          .filter((mod) => held.has(mod))
-          .map((mod) => labels[mod]),
-        label,
-      ].join(mac ? "" : " ");
-    })
-    .join(", ");
-}
 
 function shortcut(name: string) {
   const k = keys().find((b) => b.section === "global" && b.action === name);
@@ -97,7 +20,7 @@ function shortcut(name: string) {
 export default class NewMenu extends View {
   declare space?: string;
   declare machine?: string | null;
-  declare agents: Agent[];
+  declare agents: Array<Agent>;
   declare keys: DialogKeys<string | null>;
   declare scroll: ScrollHandle;
   declare failed: boolean;
@@ -124,20 +47,28 @@ export default class NewMenu extends View {
   // Discovery belongs to the machine and session that opened the popup.
   checkOwner() {
     const space = spaces().find((s) => s.active);
-    if (space?.id === this.space && space?.machine === this.machine) return true;
-    closeOverlay(props().overlay);
+    if (space?.id === this.space && space?.machine === this.machine) {
+      return true;
+    }
+    dismiss();
     return false;
   }
   row(id: string, icon: Element, name: string, action: () => void, hint = "", enabled = true, agent?: Agent) {
     const t = theme();
     const field = agent ? agentId(agent) : id;
     const choose = () => {
-      if (!enabled || !this.checkOwner()) return;
-      if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) return;
-      closeOverlay(props().overlay);
+      if (!enabled || !this.checkOwner()) {
+        return;
+      }
+      if (agent && !this.agents.some((a) => a.installed && agentId(a) === field)) {
+        return;
+      }
+      dismiss();
       action();
     };
-    if (enabled) this.actions.set(field, choose);
+    if (enabled) {
+      this.actions.set(field, choose);
+    }
     return h_flex()
       .id(id)
       .h(31)
@@ -155,7 +86,9 @@ export default class NewMenu extends View {
       .child(div().text_size(11).text_color(t.dim).child(hint));
   }
   render() {
-    if (!this.checkOwner()) return div();
+    if (!this.checkOwner()) {
+      return div();
+    }
     const t = theme();
     const space = this.space;
     const startAgent = (agent: Agent) => run("tab.new", { space, argv: agent.run });
@@ -170,19 +103,25 @@ export default class NewMenu extends View {
           get count() {
             return actions.size;
           },
-          index: () => [...actions.keys()].indexOf(this.keys.field!),
+          index: () => [...actions.keys()].indexOf(this.keys.field ?? ""),
           select: (at: number, cx: Context) => {
-            if (at > 0 && at <= installed.length) this.scroll.scroll_to_item(at - 1);
+            if (at > 0 && at <= installed.length) {
+              this.scroll.scroll_to_item(at - 1);
+            }
             this.keys.move([...actions.keys()][at], cx);
           },
         },
-        activate: () => actions.get(this.keys.field!)?.(),
-        cancel: () => closeOverlay(props().overlay),
+        activate: () => actions.get(this.keys.field ?? "")?.(),
+        cancel: () => dismiss(),
         shortcut: (e) => {
           const at = installed.findIndex((_agent, i) => i < 9 && dialogShortcut(e, "agent-" + (i + 1), String(i + 1)));
-          if (at < 0) return false;
+          if (at < 0) {
+            return false;
+          }
           const agent = installed[at];
-          if (agent && !e.is_held) actions.get(agentId(agent))?.();
+          if (agent && !e.is_held) {
+            actions.get(agentId(agent))?.();
+          }
           return true;
         },
       })
@@ -222,7 +161,11 @@ export default class NewMenu extends View {
             choices.map((a, i) =>
               this.row(
                 a.key,
-                a.tint ? svg(a.icon!).size(14).text_color(t.foreground) : image(a.icon!).size(14),
+                a.icon
+                  ? a.tint
+                    ? svg(a.icon).size(14).text_color(t.foreground)
+                    : image(a.icon).size(14)
+                  : div().size(14),
                 a.name,
                 () => startAgent(a),
                 a.installed ? (i < 9 ? dialogLabel("agent-" + (i + 1)) : "") : "not installed",
@@ -279,7 +222,9 @@ export default class NewMenu extends View {
       );
     // A cached agent can disappear or get a new launch command. Leave the
     // cursor empty until the user moves again, as in the other dynamic lists.
-    if (!actions.has(this.keys.field!)) this.keys.field = null;
+    if (!actions.has(this.keys.field ?? "")) {
+      this.keys.field = null;
+    }
     return this.keys.frame(root, {
       label: [
         ["vertical", "Move"],

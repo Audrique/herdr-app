@@ -1,0 +1,166 @@
+  /** One thumb, or the two ends of a range. */
+  export type SliderValue = number | [number, number];
+
+  /**
+   * Retained slider state, created once and kept on the view.
+   *
+   * Like `InputState.new(...)` this needs a live host call, so it belongs in
+   * `init` or in an event handler — never in `render`.
+   *
+   * It is where a drag writes: the pointer moves, GPUI updates this, and the
+   * next frame reads it back without the script being asked to describe
+   * anything. Which is why the value is read out of the state — `value()` —
+   * rather than held beside it: a copy in the view would be a copy the drag
+   * never updated.
+   */
+  export interface SliderState {
+    /** The current value: a number, or `[start, end]` for a range slider. */
+    value(): SliderValue;
+    set_value(next: SliderValue): void;
+    min_value(): number;
+    max_value(): number;
+    step_value(): number;
+    /**
+     * `change` arrives on every pixel of a drag; `release` arrives once, when
+     * the pointer is let go. Take the first for a live readout and the second
+     * for anything that costs something — a request, a write, an undo entry.
+     */
+    on(event: "change" | "release", handler: (value: SliderValue, cx: Context) => void): boolean;
+    release(): boolean;
+  }
+
+  export const SliderState: {
+    /**
+     * Defaults are `0..100` in steps of 1, starting at `min`.
+     *
+     * A `"logarithmic"` scale needs a `min` above zero — it maps through
+     * `log(value / min)`, which has no answer at or below it.
+     */
+    new: (options?: {
+      min?: number;
+      max?: number;
+      step?: number;
+      scale?: "linear" | "logarithmic";
+      value?: SliderValue;
+    }) => SliderState;
+  };
+
+  /**
+   * A slider, in four parts, none of which draws anything on its own.
+   *
+   * ```js
+   * Slider.new(this.volume).child(
+   *   SliderTrack.new(this.volume).flex().items_center().h(24).w_full().child(
+   *     SliderIndicator.new(this.volume)
+   *       .relative().w_full().h(6).rounded(3).bg(`#e5e7eb`)
+   *       .range_style((fill) => fill.rounded(3).bg(`#2563eb`))
+   *       .child(SliderThumb.new(this.volume).size(16).rounded(8).bg(`#2563eb`).ml(-8)),
+   *   ),
+   * );
+   * ```
+   *
+   * All four are needed and all four take the same state. The root announces
+   * the value and owns the release; the track takes the press and the drag;
+   * the indicator records the box every pointer position is measured against —
+   * **a slider with no `SliderIndicator` cannot be moved at all**, which is
+   * reported in the log rather than drawn; the thumb drags itself.
+   *
+   * The two boxes that depend on the value — the fill and the thumb — are
+   * positioned by the shell, from the state, on every frame. That is not a
+   * convenience: a drag never re-enters the script, so a position the script
+   * computed would be the one the last render saw, and the slider would
+   * announce a value its knob had never moved to. Give the thumb a size and a
+   * look; the shell gives it a place.
+   *
+   * `axis("vertical")` is announced *and* used to place both, and each part is
+   * told separately, as in Rust. A vertical slider grows from the bottom.
+   */
+  export const Slider: { new: (state: SliderState) => NativeElement };
+  /** The press and drag surface. Give it the height a pointer can hit. */
+  export const SliderTrack: { new: (state: SliderState) => NativeElement };
+  /**
+   * The groove, and the part that records the geometry. It must span the whole
+   * travel of the slider: the box it records is what every pointer position is
+   * divided by, so an indicator sized to the value would make the value its own
+   * scale.
+   */
+  export const SliderIndicator: { new: (state: SliderState) => NativeElement };
+  /**
+   * The knob. `start(true)` is the lower thumb of a range slider; the default
+   * is the upper one, which is the only thumb a single-value slider has.
+   *
+   * Unlike the other three it keeps `id(...)`, because two thumbs share one
+   * state and a `transition("left", ...)` needs to know which of them it is
+   * following.
+   */
+  export const SliderThumb: { new: (state: SliderState) => NativeElement };
+
+  /**
+   * Retained one-time-code state, created once and kept on the view.
+   *
+   * Like `InputState.new(...)` this needs a live host call, so it belongs in
+   * `init` or in an event handler — never in `render`.
+   *
+   * The length is fixed when the state is created, because it is what the
+   * state is: the base layer has no setter for it.
+   */
+  export interface OtpState {
+    /** The digits entered so far — shorter than `len()` until the code is complete. */
+    value(): string;
+    /**
+     * Sets the code from the script. Deliberately unfiltered, as in the base
+     * layer: only keystrokes are digits-only. Anything past `len()` is stored
+     * but never drawn.
+     */
+    set_value(next: string): void;
+    /** How many cells there are. Fixed when the state was created. */
+    len(): number;
+    is_masked(): boolean;
+    /** Hides the digits behind a bullet, without changing `value()`. */
+    set_masked(masked: boolean): void;
+    /** Moves the keyboard onto the code. */
+    focus(): void;
+    /**
+     * `change` arrives after each edit; `complete` arrives when the last digit
+     * lands. There is no `submit` — the base layer never emits one for a code
+     * — and there is no event for the blink.
+     */
+    on(event: "change" | "complete" | "focus" | "blur", handler: (event: OtpEvent, cx: Context) => void): boolean;
+    release(): boolean;
+  }
+
+  export const OtpState: {
+    /** `length` is the number of cells: a whole number between 1 and 64. */
+    new: (length: number, options?: { value?: string; masked?: boolean }) => OtpState;
+  };
+
+  /**
+   * A fixed-length code, drawn cell by cell **by the shell**.
+   *
+   * ```js
+   * OtpInput.new(this.code)
+   *   .flex().gap(8)
+   *   .cell_style((cell) =>
+   *     cell.size(40).flex().items_center().justify_center()
+   *       .border_1().border_color(`#d1d5db`).rounded("md"))
+   *   .cell_active_style((cell) => cell.border_color(`#2563eb`))
+   *   .caret_style((caret) => caret.w(2).h(18).bg(`#111111`))
+   * ```
+   *
+   * Alone among the bound components, its cells are not the script's to
+   * describe — only to style. A described cell would be frozen into the
+   * snapshot the last render produced and nothing would ever thaw it: even
+   * though edits emit `change`, the caret blinks on a native timer that raises
+   * no script event at all.
+   *
+   * So the shell reads the state every frame and decides what each cell holds
+   * — a digit, a bullet while the state is masked, the caret, or nothing —
+   * and the three templates say what those look like. Lay the cells out by
+   * styling the element itself: `.flex().gap(8)`.
+   *
+   * Children are allowed and are drawn after the cells, not instead of them.
+   *
+   * Grouping ("123 456") is not offered: the groups would be boxes the shell
+   * invents, with no template to say what they look like.
+   */
+  export const OtpInput: { new: (state: OtpState) => NativeElement };

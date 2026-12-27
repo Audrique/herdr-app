@@ -9,16 +9,32 @@ These are modified sources, not a submodule or a patch application step.
 The `nix-` names are existing installation identities. Changing them would
 strand layout references, key bindings and personal copies. The unprefixed
 `whistle` and `whistle-ui` folders still belong to the user. The bundled
-pair does not supply standalone `keys.json` files. [Desktop](../src/keys.rs)
+pair does not supply standalone `keys.json` files. [Desktop](../src/keys/mod.rs)
 adds the mode switch in memory. The bundled anchor reads `keys.json` for
-[diagnostics](addons/nix-whistle/config.ts), never to claim or rewrite keys.
+[diagnostics](addons/nix-whistle/bindings/composition.ts), never to claim or rewrite keys.
 Its settings edits target only `whistle.json` and must match the last read;
-see the [upgrade check](../scripts/desktop-ui/upgrade.sh).
+see the [upgrade check](../scripts/desktop-ui/workspaces/upgrade.sh).
+
+## Whistle state and effects
+
+[main.ts](addons/nix-whistle/main.ts) samples the host once per input and
+applies effects. [router.ts](addons/nix-whistle/router.ts) owns the transition.
+Keep host calls out of it. [commands.ts](addons/nix-whistle/bindings/commands.ts)
+decodes untrusted command strings, [targets.ts](addons/nix-whistle/focus/targets.ts)
+resolves focus, and [profile.ts](addons/nix-whistle/bindings/profile.ts) rebuilds the
+active bindings. [state.ts](addons/nix-whistle/publication/state.ts) compares
+the last published state and emits changes for views and the native outline.
+
+The driver, sidebar and UI share [one wire protocol](shared/whistle/protocol.ts).
+Change field identity, version checks or event cursors there. The build
+follows imports to install the helpers each mod needs. Run
+`bun test tests/frontend/input/protocol.test.ts scripts/frontend/bundle.test.ts`
+to check the protocol and the installed module graph.
 
 ## Managed interaction targets
 
 The main router resolves an outline or pointer to a concrete target before
-looking up [capabilities](addons/nix-whistle/capabilities.ts). Add the
+looking up [capabilities](addons/nix-whistle/focus/capabilities.ts). Add the
 operation to the target, not a special key branch. `move` determines spatial
 or list travel. `open` activates the item; `enter` selects a nested body
 without activating it. `cancel` goes back one level. `close` is separate
@@ -31,18 +47,18 @@ because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/whistle-actions.ts).
+and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle.test.ts).
 
-Use [Visual Line](shared/visual-lines.ts) to mark inclusive row ranges.
+Use [Visual Line](shared/input/visual-lines.ts) to mark inclusive row ranges.
 Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items
 use `VISUAL_SECONDARY`. Whistle publishes `paneOutlines` with the selection
 so native pane frames can use the same colors without moving terminal focus.
 Pin the IDs of changing lists and cancel if a refresh would retarget the
-selection. Declare the range kind and motion axis in [capabilities](addons/nix-whistle/capabilities.ts).
+selection. Declare the range kind and motion axis in [capabilities](addons/nix-whistle/focus/capabilities.ts).
 The PR utility owns its own cards and diff lines. Publish only the selected
 count, not repository data, and recheck the cards on delivery as well as paint.
-Exercise [short and virtual lists](../scripts/desktop-ui/prs.sh) separately:
-[cardSizes](mods/prs/card-list.ts) keeps small lists on a different renderer,
+Exercise [short and virtual lists](../scripts/desktop-ui/utilities/prs.sh) separately:
+[cardSizes](mods/prs/pages/measurements.ts) keeps small lists on a different renderer,
 so a correct count in the mode bar does not guarantee highlighted rows.
 The [close review](mods/confirm/main.ts) checks the entire batch before
 dispatch. Pin agent trees as in `AppWindow::kill_tree`. Close tabs from the
@@ -51,17 +67,17 @@ session because Desktop promotes the last tab close to a session close.
 Likewise review all panes as one tab. Close partial pane ranges in reverse
 split order because the first terminal can supply the session name.
 Keep the scopes in sync with `AppWindow::ask_close`
-in [the window](../src/window.rs) so native validation and Recently Closed
-still apply to each session. The [keyboard scenario](../scripts/desktop-ui/keyboard.sh)
+in [the window](../src/window/mod.rs) so native validation and Recently Closed
+still apply to each session. The [keyboard scenario](../scripts/desktop-ui/input/keyboard.sh)
 exercises a reversed range and confirms both sessions together. The
-[first session scenario](../scripts/desktop-ui/spaces.sh) scrolls through a
+[first session scenario](../scripts/desktop-ui/workspaces/spaces.sh) scrolls through a
 large review. Keep the inspection cursor independent of the selected button
 and check that the batch leaves sessions in other saved Spaces alone.
 
 On the utility strip, queue a close through the same key navigation path as
 motion and Enter. Recheck both the selected icon and the open panel on
 delivery. A close from inside a panel can still work when its icon is hidden.
-The [tab tests](../scripts/tabs.test.ts) exercise both cases.
+The [tab tests](../tests/frontend/sidebar/tabs.test.ts) exercise both cases.
 
 ## Popup interaction contract
 
@@ -70,21 +86,21 @@ the same Whistle bar as the Space forms. Keep scrolling and padding on
 `body`. Pass `{ fill: true }` for a fixed-height dialog or `{ height }` for
 a window that measures its own height. Short menus grow with their rows.
 Settings registers each enabled control by stable ID on every render so a
-removed control cannot redirect Enter. The [dialog tests](../scripts/popup.test.ts)
-check mode changes and the [desktop suite](../scripts/desktop-ui/dialogs.sh)
+removed control cannot redirect Enter. The [dialog tests](../tests/frontend/input/popup.test.ts)
+check mode changes and the [desktop suite](../scripts/desktop-ui/input/dialogs.sh)
 checks that moving between the sidebar and page keeps input in the dialog.
 
-A [terminal peek](../src/window.rs) contains a live terminal between two
+A [terminal peek](../src/window/mod.rs) contains a live terminal between two
 blocks. The last block uses the Whistle UI's `peek` part to show the mode
-without another key handler. The [input safety test](../scripts/desktop-ui/input-safety.sh)
+without another key handler. The [input safety test](../scripts/desktop-ui/input/safety.sh)
 checks the footer and where Escape goes in each mode.
 
-Use [DialogKeys.popup](shared/dialog-keys.ts) for ordinary controls. Supply
+Use [DialogKeys.popup](shared/input/dialog-keys.ts) for ordinary controls. Supply
 visible `rows` of field IDs or a `list` with `count`, a live `index()` and
 `select(at, cx)`. Supply `activate` and `cancel` separately. Leave
 `overlay.close` to Desktop unless Escape must unwind a nested control first.
 An asynchronous close can swallow the next motion after Escape (see the
-[rapid picker sequence](../scripts/desktop-ui/keyboard.sh)). Native submit
+[rapid picker sequence](../scripts/desktop-ui/input/keyboard.sh)). Native submit
 owns Enter while typing. Register inputs explicitly; `editable` can further
 restrict them while busy. Don't treat every rendered button as activatable.
 
@@ -98,7 +114,7 @@ Use `reconcile` and `chosen` for a changing list whose index could redirect
 an action. `resetList` starts a new selection on intentional query edits.
 More tabs retains its own nearest-tab fallback for selection-only navigation.
 Test focus, key repeats, edge movement and invalidated choices in the
-[popup](../scripts/popup.test.ts) and [picker](../scripts/picker.test.ts) suites.
+[popup](../tests/frontend/input/popup.test.ts) and [picker](../tests/frontend/input/picker.test.ts) suites.
 
 The lower-level `bind` remains appropriate for nested forms, multi-page
 settings and history, worktree approval and scroll-only help.
@@ -108,12 +124,12 @@ decides when Enter can activate it.
 ## Acceptance requirements for shipped utilities
 
 1. Register a stable ID, mod, unique **Shift+U** key, label, icons, hint and
-   platform limits in [utilities.ts](addons/nix-whistle/utilities.ts). Welcome,
+   platform limits in [utilities.ts](shared/whistle/utilities.ts). Welcome,
    the toolbar, the menu and the mode hint use that registry. Keep disabled or
    unsupported entries out of the controls. Preserve installed layout IDs.
 2. Add one `place: "none"`, non-focusable view under `panel-body` in
    [main.json](layouts/main.json), with `bare: true` and `selectionField`
-   matching its block ID. Embed [Utility](shared/utility.ts) and its local
+   matching its block ID. Embed [Utility](shared/desktop/utility.ts) and its local
    imports via [build.rs](../build.rs). This is a private convention, not a
    new Core pane, public mod API or required registration for personal mods.
 3. Use `new Utility(id, cx, move)`, `frame` and `mark`. Enter from the frame
@@ -122,9 +138,9 @@ decides when Enter can activate it.
    motions to a PTY. Esc backs out one level. Whistle routes `p` back to the
    terminal and `x` to the selected open tool. Use `Utility.close()` for a
    close button so a delayed click cannot toggle a replacement panel.
-   For changing lists, use `ListSelection` from [dialog-keys.ts](shared/dialog-keys.ts)
+   For changing lists, use `ListSelection` from [dialog-keys.ts](shared/input/dialog-keys.ts)
    without creating a focus-owning dialog. Reconcile IDs on paint and check
-   the chosen ID before activating it. A [late PR report](../scripts/prs.test.ts)
+   the chosen ID before activating it. A [late PR report](../tests/frontend/pull-requests/session/selection.test.ts)
    can reorder rows between a keypress and delivery.
 4. Keep navigation separate from native focus. Editable controls must call
    `input(true/false)` on focus/blur, including clicks, and use `bindEditor`
@@ -137,13 +153,13 @@ decides when Enter can activate it.
    its visible owner. Retire it on hide, switch or close.
    The [automation runner](mods/automation-runner/main.ts) has a separate
    layout owner so an enabled rule keeps working after either panel closes.
-   Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/automations.sh)
+   Mount the runner once, never in the utility stack. The [restart test](../scripts/desktop-ui/utilities/automations.sh)
    checks that two panels never create two runs.
-   The [Artifacts scenario](../scripts/desktop-ui/artifacts.sh) checks a shared
+   The [Artifacts scenario](../scripts/desktop-ui/utilities/artifacts.sh) checks a shared
    read-only view from both task history and the global archive. Opening the
    global frame alone must not launch its local helper. Only the scheduled
    run in Core owns a report write, so closing the viewer cannot lose it.
-6. Pass [the contract suite](../scripts/utility-contract.test.ts) via
+6. Pass [the contract suite](../tests/frontend/utilities/visibility.test.ts) via
    `bun run test:scripts`. Add view tests and a private Desktop scenario
    covering pointer and keyboard entry, outlines, edge motions, literal input,
    close and terminal safety. Run `just test-ui --utilities --input-safety`
@@ -162,7 +178,7 @@ focus and teardown. An in-process Windows view on the GPUI thread would
 pass page key events through its
 [dead-key handling](../vendor/gpui-pre-windows/src/platform.rs).
 Exercise the shared lifecycle with the Linux
-[private browser scenario](../scripts/desktop-ui/native-browser.sh).
+[private browser scenario](../scripts/desktop-ui/browser/native.sh).
 
 The Linux **Preview** action uses a per-session mailbox. Give each JPEG a unique
 path there and retain only the last six. GPUI caches images by path; reusing
@@ -184,11 +200,13 @@ helper closes unexpected tabs, which would destroy unrelated user work. Use
 only the new target ID, private tmpfs for live frames and input, and fail
 closed if unavailable. See [the trust boundary](../docs/security.md#connecting-your-own-chrome).
 Test with synthetic pages:
-`HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts` and
-[the private Desktop scenario](../scripts/desktop-ui/browser.sh).
+`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts` and
+[the private Desktop scenario](../scripts/desktop-ui/browser/preview.sh).
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
-different actions on one `project-dialog.ts`. The embedded copies need local
-imports: a mod cannot import from a sibling directory. Edit the source here,
-not the files in an installed app home.
+different actions on one [project dialog](addons/project-dialog.ts).
+A mod can only import files inside its installed directory. Keep shared
+imports relative to its root, such as `./shared/input/dialog-keys.js` in
+`main.ts` or `../shared/input/dialog-keys.js` one directory down.
+The [build](../scripts/frontend/bundle.ts) installs just the files it uses.

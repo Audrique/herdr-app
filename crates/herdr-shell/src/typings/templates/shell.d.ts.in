@@ -1,0 +1,56 @@
+  /** A path coordinate in pixels or as a percentage of the painted bounds. */
+  export type PathCoordinate = number | `${number}%`;
+
+  /** The property bag carried across the JavaScript view bridge. */
+  export type Props = Record<string, any>;
+
+  /** Element-local event bounds assembled by the shell. */
+  export interface ElementBounds extends import("gpui-kit").Point {
+    width: number;
+    height: number;
+  }
+
+  export interface DialogOptions {
+    escape_dismissable?: boolean;
+    backdrop_dismissable?: boolean;
+  }
+
+  export interface ToastOptions {
+    title: string;
+    description?: string;
+    level?: "info" | "success" | "warning" | "error";
+    timeout?: number | null;
+    id?: string;
+  }
+
+  export interface TaskOptions {
+    /** Defaults to the running view (in `init`, the view being set up, also
+     * during a reload); `null` outlives every view. */
+    owner?: import("gpui-kit").View | null;
+  }
+
+  export type MotionProperty = "opacity" | "width" | "height" | "left" | "top";
+  export type MotionEasing = "linear" | "ease-in" | "ease-out" | "ease-in-out";
+  export interface TransitionPolicy {
+    /** Duration in milliseconds. */
+    duration: number;
+    /** Delay in milliseconds. */
+    delay?: number;
+    easing?: MotionEasing;
+  }
+  export interface LoopPolicy {
+    from: number;
+    to: number;
+    /** Milliseconds for there and back; default 1000, at least 100. */
+    period?: number;
+    /** Default ease-in-out. */
+    easing?: MotionEasing;
+  }
+  export interface SpringPolicy {
+    /** Approximate response period in milliseconds. */
+    response?: number;
+    /** Damping ratio; 1 has no overshoot. */
+    damping?: number;
+    /** Settling tolerance in the target's units. */
+    epsilon?: number;
+  }

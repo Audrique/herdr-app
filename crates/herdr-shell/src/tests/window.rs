@@ -1,0 +1,45 @@
+use crate::{RenderSnapshot, ScriptView, ShellRuntime};
+use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use std::{ops::Deref, rc::Rc};
+
+pub(crate) struct BlankWindow;
+
+impl gpui::Render for BlankWindow {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+    }
+}
+
+pub(crate) fn isolated_runtime(cx: &mut TestAppContext) -> Rc<ShellRuntime> {
+    cx.update(crate::init);
+    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    cx.update(|cx| runtime.set_global(cx));
+    runtime
+}
+
+pub(crate) fn blank_window(cx: &mut TestAppContext) -> VisualTestContext {
+    let window = cx.add_window(|_, _| BlankWindow);
+    VisualTestContext::from_window(*window.deref(), cx)
+}
+
+pub(crate) fn draw_view(context: &mut VisualTestContext, view: &Entity<ScriptView>) {
+    let view = view.clone();
+    context.draw(
+        gpui::Point::default(),
+        gpui::size(gpui::px(400.), gpui::px(300.)),
+        move |_, _| view.into_any_element(),
+    );
+}
+
+pub(crate) fn snapshot_text(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> String {
+    context.update(|_, cx| {
+        view.read(cx)
+            .snapshot()
+            .map(RenderSnapshot::debug_tree)
+            .unwrap_or_default()
+    })
+}

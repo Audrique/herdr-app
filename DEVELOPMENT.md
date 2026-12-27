@@ -6,16 +6,19 @@ needed. For the other platforms see [the native build instructions](README.md#bu
 
 ## First checkout
 
-Start with Git and Nix (flakes and `nix-command` enabled). Review `flake.nix`
-and `flake.lock` before entering the shell. From the repository root:
+Install Git and Nix with flakes and `nix-command` enabled. Review
+[flake.nix](flake.nix) and [flake.lock](flake.lock) before entering a shell.
+Start at the repository root.
 
 ```sh
 nix develop
-just setup        # initialize pinned Ghostty and install frozen Bun dependencies
-just typecheck    # strict TypeScript check without writing JavaScript
-just build        # target/debug/herdr-app; does not launch or install it
-just test         # typecheck, Bun scripts, Rust app + shell, and Linux gpui-base tests
+just setup        # fetch pinned Ghostty and install frozen Bun dependencies
+just check        # Linux lint, hook fixtures, tests and docs
 ```
+
+For an isolated window, run `nix develop .#ui -c just smoke` after setup.
+[The UI shell](scripts/desktop/ui-tools.nix) adds checksum-pinned Core 0.1.23 and
+Worktrunk 0.85.1 to PATH. It leaves installed copies alone.
 
 For one command use `nix develop -c just build`. With direnv and its shell
 hook installed, review `.envrc` and run `direnv allow` in each trusted checkout
@@ -26,10 +29,15 @@ include an explicit `direnv allow`.
 
 The shell pins Rust 1.95, Zig 0.16 and Bun 1.4.4 to match CI. The first run
 needs network access for Nix, Git submodules, Bun, Cargo and Zig dependencies.
-Allow space and time for two Rust builds: `scripts/test-base` has a separate
-locked workspace and target directory. Linux graphics tests need a Vulkan
-driver (Mesa lavapipe works without a GPU). The shell targets x86-64 and
-Arm64 Linux; the native macOS and Windows jobs remain separate.
+Allow space and time for separate native builds. [GPUI tests](scripts/ci/test-base)
+use their own lockfile and target directory. The interactive build optimizes
+dependencies, while the test profile keeps compilation fast. The shell sets
+up a Mesa lavapipe fallback for Vulkan tests without a GPU. It targets x86-64
+and Arm64 Linux. The native macOS and Windows jobs remain separate.
+If a fixture reports permission denied in a no-exec temporary directory,
+set `HERDR_TEST_TMPDIR` to an existing writable, executable directory.
+For missing tools, check `type -a bun node just biome cargo zig` inside the
+shell. After switching worktrees run `just setup` in the new checkout.
 
 On NixOS the dev shell sets Cargo's native runner to use bubblewrap (requires
 user namespaces). The shell fixtures clear PATH and expect `/bin/bash`,
@@ -51,31 +59,40 @@ the project-local compiler when invoked directly.
 
 | Command | What it checks or produces |
 | --- | --- |
-| `just typecheck` | Runs `bun run typecheck` with locked TypeScript and `--noEmit` for both runtimes. |
+| `just typecheck` | Check QuickJS views, Node helpers, Bun tooling and tests without emitting JavaScript. |
+| `bun run lint` | Run the same type-aware Oxlint command as `just lint` without building Rust. |
 | `just build-frontend` | Runs `bun run build:frontend` to type-check and emit the production modules in `target/frontend/`. |
-| `bun run test:scripts` | Tests routing, views and API compatibility. Focused runs such as `bun test scripts/picker.test.ts` compile their inputs on demand. |
+| `bun run test:scripts` | Tests routing, views and API compatibility. Focused runs such as `bun test tests/frontend/input/picker.test.ts` compile their inputs on demand. |
 | `just build` | Cargo runs the same frontend build in its own `OUT_DIR` and embeds the modules and assets in the app. |
 
-`just test` and `just check` include the type check. CI and release builds
-install the frozen dependencies before compiling Rust. Generated JavaScript
-stays under build output directories. Do not edit or commit it.
+The [locked tools](package.json) use [Cloudflare's default Oxlint preset](oxlint.config.ts)
+with type checking. The [fixture](scripts/quality/oxlint.test.ts) runs that command on
+both valid code and mistakes such as unsafe assertions and floating promises.
+`just test` builds the shipped frontend through Cargo. Use `just check` for
+the repository-wide lint and tests. Generated JavaScript belongs in build output.
 
 ### Writing a view
 
-- Name the view `main.ts` and a link handler `link.ts`. Keep runtime imports
-  local and use the emitted extension, for example `import { DialogKeys } from "./dialog-keys.js"`.
-  [build.rs](build.rs) copies shared helpers into the installed mod directory.
-  When adding a shared import, check both its destination there and the
-  `rootDirs` lookup in [tsconfig.json](tsconfig.json).
+- Name the view `main.ts` and a link handler `link.ts`. Keep view-specific
+  code in that view's directory. Put reusable helpers in [shared](defaults/shared/).
+  Use the emitted extension and the installed path, for example
+  `import { DialogKeys } from "./shared/input/dialog-keys.js"` in `main.ts`.
+  Add each new view root to `rootDirs` in [the view project](tsconfig.views.json).
+  [The bundle planner](scripts/frontend/bundle.ts) follows imports and writes
+  `bundle.json`. [build.rs](build.rs) embeds those files inside each mod,
+  preserving subdirectories. Two features can both have a `state.ts`.
+  A process launched outside the graph needs an entry in `installedModules`.
+  Run `bun test scripts/frontend/bundle.test.ts` to catch unreachable modules,
+  missing imports, name collisions and runtime boundary mistakes.
 - Use `import type` for shared interfaces in [defaults/types](defaults/types/)
   and [the frontend types](defaults/frontend.ts). The strict QuickJS project
-  uses the shipped [Herdr](defaults/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
+  uses the shipped [Herdr](api/herdr.d.ts) and [GPUI](api/gpui-kit.d.ts)
   declarations without DOM or Node globals. It skips checking declaration
-  internals. The [API lock tests](scripts/api-lock.test.ts) separately check
+  internals. The [API lock tests](scripts/api/compatibility.test.ts) separately check
   public compatibility against the released declarations.
-- Browser helpers use `.mts` and a [separate Node project](tsconfig.browser.json).
-  Desktop launches the emitted `preview.mjs` with Node 22+, and it imports
-  `chrome.mjs`.
+- Browser and automation helpers use `.mts` and a [Node project](tsconfig.browser.json).
+  Desktop launches the emitted `preview.mjs` and `artifacts.mjs` with Node 22+.
+  Keep Bun-only APIs in the [tools project](tsconfig.tools.json).
 
 ### JavaScript at runtime
 
@@ -87,12 +104,13 @@ parses its source. Vendored examples follow their own toolchains.
 
 ## Run the candidate
 
-Have a compatible external `hc` on PATH (`hc --version`; tested with Herdr
-Core 0.1.23). From the dev shell after `just setup`:
+Use the UI shell for window checks, or bring a compatible `hc` and `wt`
+on PATH. From the repository root after `just setup` run one of these recipes.
 
 ```sh
-just dev          # visible debug window on your Linux desktop
+nix develop .#ui
 just smoke        # automated, private headless Weston + Xwayland display
+just dev          # manual use on your own display only
 ```
 
 Both build first, clear inherited Core routing, and use a unique `/var/tmp`
@@ -115,9 +133,9 @@ Desktop suites always use their own temporary homes and repositories.
 captures a PNG and checks for reported window errors. It requires a working
 Vulkan driver, not a physical display. It does not check pixel correctness,
 remote connections or installed plugins. It runs separately from `just check`
-so the latter needs no external Core. CI uses the Linux test binary and a
-checksum-pinned, temporary upstream Core. For longer interactive headless
-sessions, the existing `scripts/sandbox up` / `down` commands remain available.
+so the latter needs no external Core. CI uses the Linux test binary and the
+same pinned UI tools. For longer interactive headless
+sessions, the existing `scripts/desktop/sandbox up` / `down` commands remain available.
 
 Keep separate Cargo target directories for different checkouts and archived
 revisions. Reusing one across older source timestamps can leave stale shell
@@ -128,13 +146,13 @@ followed by `just smoke` rebuilds both without touching installed mods.
 
 ### Desktop interaction tests
 
-From the Linux dev shell, with `hc` on PATH, run:
+In `nix develop .#ui`, run the suites that cover the change.
 
 ```sh
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
-HERDR_BROWSER_SMOKE=1 bun test scripts/browser.test.ts  # optional: openssl + headless scratch profiles only
+HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
@@ -150,23 +168,22 @@ keyboard and pointer driver checks the X server and window PIDs before input.
 No physical display or inherited app routing is used. On an interaction failure,
 the driver prints the scenario's file and line, saves the last screenshots,
 window status and Whistle state under `/var/tmp` and prints the path. Delete
-that directory when done. For a test-script-only change, `scripts/test-desktop-ui`
+that directory when done. For a test-script-only change, `scripts/desktop-ui/test`
 accepts the same options and skips the rebuild. The
-Spaces suite also needs a recent external Worktrunk (tested with 0.85.1).
-Run `wt config approvals list --help` to check for JSON approval support.
-If the shell supplies an older `wt`, put the newer binary first on `PATH`
-inside the shell. The suite inspects hooks in a temporary Git repository.
-The [session setup checks](scripts/desktop-ui/session-setup.sh) use real
-`/bin/sh`; the [worktree check](scripts/desktop-ui/spaces.sh) uses a private
+Spaces suite needs JSON approvals from Worktrunk. Outside the UI shell,
+check support with `wt config approvals list --help`. The suite inspects
+hooks in a temporary Git repository.
+The [session setup checks](scripts/desktop-ui/workspaces/session-setup.sh) use real
+`/bin/sh`; the [worktree check](scripts/desktop-ui/workspaces/spaces.sh) uses a private
 stand-in for `direnv`, never a real `.envrc` approval.
 
 For `--native-browser`, follow the [WebKitGTK setup](docs/browser.md#linux-x11).
 Keep WebKit's sandbox on. The driver puts only this suite's runtime
 directory in a private directory under `/tmp`. WebKit maps `/var/tmp` to
 `/tmp` inside the sandbox and needs its D-Bus proxy mount to stay distinct.
-The [synthetic site](scripts/desktop-ui/native-browser.py) binds to loopback
+The [synthetic site](scripts/desktop-ui/browser/page.py) binds to loopback
 and checks an expiring cookie and local storage after a full app restart.
-The [test](scripts/desktop-ui/native-browser.sh) uses a stub Firefox,
+The [test](scripts/desktop-ui/browser/native.sh) uses a stub Firefox,
 checks the focus handoff and compares native pixels with a GPUI snapshot.
 
 This suite covers the X11 host. On Windows the MSVC build links the
@@ -180,7 +197,7 @@ redirects, Find, masking during a dialog, persistence across a full restart,
 clear-data confirmation and the absence of page content in Herdr snapshots.
 Never point the helper at an existing profile or use a debugging port.
 
-`scripts/test-desktop-ui --help` lists the suites. The optional
+`scripts/desktop-ui/test --help` lists the suites. The optional
 `--legacy-whistle=/absolute/path` runs upgrade with a **trusted** unpacked
 `whistle/` and `whistle-ui/` pair (the previous opt-in installer payload,
 not a live home). This executes their JS in the test window. The managed
@@ -232,28 +249,28 @@ failed command there.
 
 ## Validation
 
-```sh
-just format          # writes changed Rust, JS and TS files
-just format-check    # same selection, read-only
-just lint            # Biome + Clippy (workspace, all targets, no dependencies)
-just check           # formatting, lint, local hook tests, just test, docs-check
-```
+| Linux recipe | Scope |
+| --- | --- |
+| `just format` | Write Rustfmt and Biome formatting across owned sources. |
+| `just lint` | Read-only formatting, Cloudflare Oxlint, Biome for the JS fixture, cargo-machete and workspace Clippy. |
+| `just test` | Bun including API and bundle checks, Rust workspace, GPUI base and Python distribution tests. |
+| `just check` | The [Linux CI](.github/workflows/ci.yml) recipe. Runs lint, hook fixtures, tests and the CLI documentation check. |
+| `just smoke` and `just test-ui` | Separate checks with a real, isolated Core. CI also runs smoke on the already-built Linux test binary. |
 
-Formatting checks whole changed files, not just changed lines. The inherited
-sources aren't uniformly formatted; don't rewrite them all. By default the
-comparison is to `HEAD` (including staged and untracked non-ignored files).
-To include commits, use e.g. `FORMAT_BASE=$(git merge-base origin/master HEAD) just check`.
-Use your PR's actual base branch for stacked work. Vendor sources and `.d.ts`
-API snapshots are out of scope. Rustfmt runs in edition 2024 without following
-child modules; Biome covers JS/TS under `defaults`, `scripts` and `tests`.
+Use `just format-check` for formatting alone. [Source selection](scripts/quality/format)
+includes new non-ignored files and is independent of branch history. It omits
+vendor sources and declaration snapshots. Oxlint handles TypeScript. Biome
+lints the plain JavaScript [API fixture](tests/fixtures/kitchen-sink/main.js)
+and formats both languages. Warnings fail lint. [Clippy](Cargo.toml) checks
+all workspace targets without linting dependencies.
 
-Lint errors fail; warnings are visible but non-blocking. The four Biome rules
-set to `warn` in `biome.json` and Clippy's non-octal permissions rule flag
-existing code (including a test's `from_mode(0)`). This avoids editing shipped
-mods or imposing a clean-slate warnings policy.
+For a short loop run one Bun file or `cargo test --locked -p herdr-model`,
+then the [relevant behavior checks](.agents/knowledge/architecture.md).
+Changes to command help need `just docs-generate` and `just docs-check`.
+For a dependency change inspect [the inventory](licenses/inventory.json),
+follow [license setup](licenses/README.md) for cargo-about 0.9.3 and run
+`just notices`. Review the generated notices.
 
-The existing Linux CI job uses the PR merge commit's first parent for
-formatting (previous commit on `master`), runs Clippy with CI's faster build
-profile, and enters the flake for formatting, JS lint and hook tests. The
-native platform matrix and dependency checks remain in `.github/workflows/ci.yml`;
-`just check` doesn't emulate other OSes, packaging or `cargo deny`.
+CI separately runs dependency policy checks and platform tests. A Linux
+pass cannot verify native macOS or Windows behavior. On those systems
+`just check` runs the platform's `just test` recipe.

@@ -7,6 +7,13 @@
   outputs =
     { nixpkgs, ... }:
     let
+      checkTools = pkgs: with pkgs; [
+        biome
+        cargo-machete
+        just
+        lefthook
+        nodejs_24
+      ];
       forLinux = nixpkgs.lib.genAttrs [
         "x86_64-linux"
         "aarch64-linux"
@@ -15,9 +22,21 @@
     {
       # Optional runtime for the persistent X11 browser. Keep the WebKit
       # closure out of the default development shell and ordinary builds.
-      packages = forLinux (system: {
-        browser-runtime = nixpkgs.legacyPackages.${system}.callPackage ./distribution/browser-runtime.nix { };
-      });
+      packages = forLinux (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          browser-runtime = pkgs.callPackage ./distribution/browser-runtime.nix { };
+          # CI keeps its platform compiler, linker and graphics libraries.
+          check-tools = pkgs.buildEnv {
+            name = "herdr-check-tools";
+            paths = checkTools pkgs;
+            pathsToLink = [ "/bin" ];
+          };
+        }
+      );
 
       devShells = forLinux (
         system:
@@ -50,9 +69,12 @@
             }
           );
         in
-        {
+        rec {
+          ui = default.overrideAttrs (prev: {
+            nativeBuildInputs = [ (pkgs.callPackage ./scripts/desktop/ui-tools.nix { }) ] ++ prev.nativeBuildInputs;
+          });
           default = pkgs.mkShell {
-            packages = with pkgs; [
+            packages = with pkgs; checkTools pkgs ++ [
               cargo
               rustc
               rustfmt
@@ -62,12 +84,9 @@
               rustPlatform.bindgenHook
               pkg-config
               ciBun
-              biome
               git
-              just
               jq
               (python3.withPackages (ps: [ ps.xlib ]))
-              lefthook
               direnv
               weston
               xwayland
@@ -87,6 +106,8 @@
               zstd
             ];
             shellHook = ''
+              # Discover lavapipe alongside any hardware drivers for headless tests.
+              export VK_ADD_DRIVER_FILES="''${VK_ADD_DRIVER_FILES:+$VK_ADD_DRIVER_FILES:}${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json"
               if [[ -e /etc/NIXOS ]]; then
                 export CARGO_TARGET_${pkgs.lib.toUpper pkgs.stdenv.hostPlatform.parsed.cpu.name}_UNKNOWN_LINUX_GNU_RUNNER=${testRunner}
               fi

@@ -1,45 +1,26 @@
+import { checkCore, coreData, coreIssue, herdFailure, herdStatus, unsupported } from "./shared/desktop/machines.js";
+import { inviteMember, inviteTicket, loginApproval, serverName, sshTarget } from "./invitations.js";
 import type { Context } from "gpui-kit";
-import type { ControlAction as Click } from "./dialog-keys.js";
+import type { ControlAction as Click } from "./shared/input/dialog-keys.js";
 import type { Theme } from "../../frontend.js";
 import type { Member, HerdStatus } from "../../types/settings.js";
 import type MachineAdd from "./main.js";
-import { div, PathBuilder, svg } from "gpui-kit";
+import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { exec, run, setShared, window } from "herdr";
+import { exec, setShared, window } from "herdr";
 
-interface CoreResponse {
-  error?: { message?: string; kind?: string };
-}
-interface Ticket {
-  id: string;
-  expires_at: number;
-  token: string;
-  qr_svg: string;
-  qr?: ReturnType<typeof qrGeometry>;
-  admin: boolean;
-}
+type Ticket = ReturnType<typeof inviteTicket> & { qr?: ReturnType<typeof qrGeometry> };
+type Approval = ReturnType<typeof loginApproval>;
 interface Ssh {
   name: string;
   target: string;
   existing?: boolean;
 }
-interface Approval {
-  url: string;
-  user_code: string;
+async function core(args: Array<string>, timeout = 15_000) {
+  return coreData(await exec("hc", ["--json", ...args], { timeout }));
 }
 
-async function core<T = unknown>(args: string[], timeout = 15000): Promise<T> {
-  const result = await exec("hc", ["--json", ...args], { timeout });
-  let value: (T & CoreResponse) | undefined;
-  try {
-    value = JSON.parse(result.stdout || result.stderr);
-  } catch {}
-  if (result.code === 0 && value) return value;
-  throw Object.assign(
-    new Error(value?.error?.message ?? (result.stderr || result.stdout || "Herdr core didn't answer.").trim()),
-    { kind: value?.error?.kind },
-  );
-}
+const networkStatus = () => core(["network", "status"]).then(herdStatus);
 
 function text(t: Theme, content: string) {
   return div().text_size(12.5).line_height("18px").text_color(t.muted).child(content);
@@ -108,7 +89,9 @@ function field(owner: MachineAdd, t: Theme, label: string, id: string, state: In
 function qrGeometry(svgSource: string) {
   const size = Number(svgSource?.match(/viewBox="0 0 (\d+) \1"/)?.[1]);
   const modules = svgSource?.match(/fill="black" d="([^"]+)"/)?.[1];
-  if (!size || size > 185 || !modules) return null;
+  if (!size || size > 185 || !modules) {
+    return null;
+  }
   const step = Math.max(1, Math.floor(192 / size));
   const path = PathBuilder.fill();
   for (const [, x, y] of modules.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
@@ -135,7 +118,7 @@ function remaining(expires: number) {
 const cancelInvite = (id: string) => core(["invite", "--cancel", id]);
 const cancelLogin = () => core(["network", "login", "cancel"]);
 const fallbackMessage = "Couldn't connect over SSH automatically — run this command on that machine instead.";
-const quote = (name: string) => (/^[\w.~\-]+$/.test(name) ? name : "'" + name.replace(/'/g, "'\\''") + "'");
+const quote = (name: string) => (/^[\w.~-]+$/.test(name) ? name : "'" + name.replaceAll("'", String.raw`'\''`) + "'");
 
 export class HerdAdd {
   declare owner: MachineAdd;
@@ -152,7 +135,7 @@ export class HerdAdd {
   declare polling: boolean;
   declare joined?: Member | null;
   declare error: string | null;
-  declare closing?: Promise<PromiseSettledResult<unknown>[]>;
+  declare closing?: Promise<Array<PromiseSettledResult<unknown>>>;
   declare loginPending: boolean;
   declare creating?: Promise<Ticket> | null;
   declare tempSsh?: { name: string; added: Promise<unknown>; cleanup?: Promise<void> } | null;
@@ -166,9 +149,9 @@ export class HerdAdd {
   declare sshError?: string | null;
   declare limited: boolean;
 
-  constructor(owner: MachineAdd, options: { herdSsh?: Ssh }, cx: Context) {
+  constructor(owner: MachineAdd, options: { herdSsh?: unknown }, cx: Context) {
     this.owner = owner;
-    this.ssh = options?.herdSsh;
+    this.ssh = sshTarget(options?.herdSsh);
     this.startName = InputState.new();
     this.joinName = InputState.new();
     this.code = InputState.new({ placeholder: "herdr-invite/2:…" });
@@ -178,32 +161,47 @@ export class HerdAdd {
     this.scope = new Set();
     this.expiry = "No end";
     cx.spawn(async (cx) => {
-      const status: HerdStatus = await core<HerdStatus>(["network", "status"]).catch((error) => ({ error }));
-      const server =
+      const status = await networkStatus().catch(herdFailure);
+      const fallbackName =
         !status.error && !status.joined && !status.own_name
-          ? await core<{ core?: { name: string } }>(["server", "status"]).catch(() => null)
+          ? await core(["server", "status"])
+              .then(serverName)
+              .catch(() => null)
           : null;
-      if (this.closed) return;
-      if (status.joined) setShared("herd.discoveryDismissed", true);
-      const name = status.own_name ?? server?.core?.name ?? "";
-      if (!this.startName.value()) this.startName.set_value(name);
-      if (!this.joinName.value()) this.joinName.set_value(name);
+      if (this.closed) {
+        return;
+      }
+      if (status.joined) {
+        setShared("herd.discoveryDismissed", true);
+      }
+      const name = status.own_name ?? fallbackName ?? "";
+      if (!this.startName.value()) {
+        this.startName.set_value(name);
+      }
+      if (!this.joinName.value()) {
+        this.joinName.set_value(name);
+      }
       this.status = status;
       this.scope = new Set(this.machines().map((m) => m.key));
       cx.notify();
-      if (status.joined && status.admin) this.invite(cx, false, this.ssh);
+      if (status.joined && status.admin) {
+        this.invite(cx, false, this.ssh);
+      }
     });
     cx.timer.every(1000, (cx) => {
-      if (!window()?.visible || this.closed || !this.ticket || this.busy || this.polling) return;
+      if (!window()?.visible || this.closed || !this.ticket || this.busy || this.polling) {
+        return;
+      }
+      const ticket = this.ticket;
       this.polling = true;
       cx.spawn(async (cx) => {
-        const ticket = this.ticket!;
         try {
-          const { invites } = await core<{ invites: { id: string; joined?: string }[] }>(["invite", "--list"]);
-          const joined = invites.find((i) => i.id === ticket.id)?.joined;
+          const joined = inviteMember(await core(["invite", "--list"]), ticket.id);
           if (joined) {
-            const status = await core<HerdStatus>(["network", "status"]);
-            if (this.ticket !== ticket) return;
+            const status = await networkStatus();
+            if (this.ticket !== ticket) {
+              return;
+            }
             const member = status.members?.find((m) => m.key === joined);
             if (member) {
               this.joined = member;
@@ -216,7 +214,9 @@ export class HerdAdd {
             this.error = "This invite expired. Create another code to try again.";
           }
         } catch (error) {
-          if (this.ticket === ticket) this.error = (error as Error).message;
+          if (this.ticket === ticket) {
+            this.error = coreIssue(error).message;
+          }
         } finally {
           this.polling = false;
           cx.notify();
@@ -234,19 +234,30 @@ export class HerdAdd {
   }
 
   close() {
-    if (this.closing) return this.closing;
+    if (this.closing) {
+      return this.closing;
+    }
     this.closed = true;
     const calls = [];
-    if (this.loginPending) calls.push(cancelLogin());
-    if (this.ticket) calls.push(cancelInvite(this.ticket.id));
-    else if (this.creating) calls.push(this.creating.then((ticket) => cancelInvite(ticket.id)));
-    if (this.tempSsh) calls.push(this.removeTempSsh());
+    if (this.loginPending) {
+      calls.push(cancelLogin());
+    }
+    if (this.ticket) {
+      calls.push(cancelInvite(this.ticket.id));
+    } else if (this.creating) {
+      calls.push(this.creating.then((ticket) => cancelInvite(ticket.id)));
+    }
+    if (this.tempSsh) {
+      calls.push(this.removeTempSsh());
+    }
     this.closing = Promise.allSettled(calls);
     return this.closing;
   }
 
   login(cx: Context) {
-    if (this.closed || this.busy || this.loginPending) return;
+    if (this.closed || this.busy || this.loginPending) {
+      return;
+    }
     this.loginPending = true;
     const attempt = {};
     this.loginAttempt = attempt;
@@ -255,25 +266,31 @@ export class HerdAdd {
     cx.spawn(async (cx) => {
       try {
         const name = this.startName.value().trim();
-        const approval = await core<Approval>(["network", "login", "start", ...(name ? ["--name", name] : [])]);
-        if (this.loginAttempt !== attempt || this.closed) return;
+        const approval = loginApproval(await core(["network", "login", "start", ...(name ? ["--name", name] : [])]));
+        if (this.loginAttempt !== attempt || this.closed) {
+          return;
+        }
         this.approval = approval;
         cx.open_url(approval.url);
         cx.notify();
-        await core(["network", "login", "wait"], 600000);
+        await core(["network", "login", "wait"], 600_000);
         setShared("herd.discoveryDismissed", true);
-        if (this.loginAttempt !== attempt || this.closed) return;
+        if (this.loginAttempt !== attempt || this.closed) {
+          return;
+        }
         this.loginPending = false;
         this.approval = null;
-        this.status = await core<HerdStatus>(["network", "status"]);
-        if (!this.closed) this.invite(cx);
+        this.status = await networkStatus();
+        if (!this.closed) {
+          this.invite(cx);
+        }
       } catch (error) {
         if (this.loginAttempt === attempt && !this.closed) {
+          const issue = coreIssue(error);
           this.error =
-            (error as Error & { kind: string }).kind === "conflict" &&
-            /already has a herd/i.test((error as Error).message)
+            issue.kind === "conflict" && /already has a herd/i.test(issue.message)
               ? "Your account already has a herd. Use Join an existing herd on this computer."
-              : (error as Error).message;
+              : issue.message;
           this.loginPending = false;
           this.approval = null;
         }
@@ -284,14 +301,16 @@ export class HerdAdd {
   }
 
   cancelApproval(cx: Context) {
-    if (this.cancellingLogin) return;
+    if (this.cancellingLogin) {
+      return;
+    }
     this.cancellingLogin = true;
     this.loginAttempt = null;
     cx.spawn(async (cx) => {
       try {
         await cancelLogin();
       } catch (error) {
-        this.error = (error as Error).message;
+        this.error = coreIssue(error).message;
       } finally {
         this.loginPending = false;
         this.approval = null;
@@ -310,18 +329,20 @@ export class HerdAdd {
       this.error = "Paste the invite code or hc join command from another device.";
       cx.notify();
     }
-    if (!token || this.closed || this.busy || this.loginPending) return;
+    if (!token || this.closed || this.busy || this.loginPending) {
+      return;
+    }
     this.busy = true;
     this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const name = this.joinName.value().trim();
-        await core(["join", ...(name ? ["--name", name] : []), "--", token], 90000);
+        await core(["join", ...(name ? ["--name", name] : []), "--", token], 90_000);
         setShared("herd.discoveryDismissed", true);
         this.owner.dismiss(cx);
       } catch (error) {
-        this.error = (error as Error).message;
+        this.error = coreIssue(error).message;
       } finally {
         this.busy = false;
         cx.notify();
@@ -330,7 +351,9 @@ export class HerdAdd {
   }
 
   invite(cx: Context, limited = false, ssh: Ssh | null | undefined = null) {
-    if (this.closed || this.busy || !this.status?.admin) return;
+    if (this.closed || this.busy || !this.status?.admin) {
+      return;
+    }
     this.inSheet = true;
     this.busy = true;
     this.joined = null;
@@ -344,7 +367,7 @@ export class HerdAdd {
           await cancelInvite(this.ticket.id);
           this.ticket = null;
         }
-        let args = ["invite"];
+        const args = ["invite"];
         if (limited) {
           args.push(
             "--no-admin",
@@ -355,19 +378,25 @@ export class HerdAdd {
                 : [...this.scope].join(",")
               : "off",
           );
-          if (this.expiry !== "No end") args.push("--ttl", this.expiry);
+          if (this.expiry !== "No end") {
+            args.push("--ttl", this.expiry);
+          }
         }
-        if (this.closed) return;
-        this.creating = core<Ticket>(args);
+        if (this.closed) {
+          return;
+        }
+        this.creating = core(args).then(inviteTicket);
         this.ticket = await this.creating;
-        if (this.closed) return;
+        if (this.closed) {
+          return;
+        }
         this.ticket.qr = qrGeometry(this.ticket.qr_svg);
         if (ssh) {
           cx.notify();
-          await this.inviteOverSsh(ssh);
+          await this.inviteOverSsh(ssh, this.ticket);
         }
       } catch (error) {
-        this.error = (error as Error).message;
+        this.error = coreIssue(error).message;
       } finally {
         this.creating = null;
         this.busy = false;
@@ -378,7 +407,9 @@ export class HerdAdd {
 
   removeTempSsh() {
     const temp = this.tempSsh;
-    if (!temp) return;
+    if (!temp) {
+      return;
+    }
     // Bootstrap can finish after dismissal starts. Remove the entry only once
     // the add has returned, even when the add itself reported an error.
     temp.cleanup ??= temp.added
@@ -387,7 +418,9 @@ export class HerdAdd {
         try {
           await core(["machine", "rm", "--ssh", temp.name]);
         } catch (error) {
-          if ((error as Error & { kind: string }).kind !== "machine_unknown") this.error = (error as Error).message;
+          if (coreIssue(error).kind !== "machine_unknown") {
+            this.error = coreIssue(error).message;
+          }
         } finally {
           this.tempSsh = null;
         }
@@ -395,30 +428,25 @@ export class HerdAdd {
     return temp.cleanup;
   }
 
-  async inviteOverSsh(ssh: Ssh) {
+  async inviteOverSsh(ssh: Ssh, ticket: Ticket) {
     this.sshRunning = true;
     try {
-      const machine = ssh.existing ? ssh.name : "herd-setup-" + this.ticket!.id.slice(0, 10);
+      const machine = ssh.existing ? ssh.name : "herd-setup-" + ticket.id.slice(0, 10);
       if (!ssh.existing) {
-        const added = core(["machine", "add", "--temp", "--name", machine, "--", ssh.target], 35000);
+        const added = core(["machine", "add", "--temp", "--name", machine, "--", ssh.target], 35_000);
         this.tempSsh = { name: machine, added };
         await added;
       }
-      if (this.closed) return;
-      const result = await exec("hc", ["--json", "join", this.ticket!.token, "--name", ssh.name], {
-        on: machine,
-        timeout: 30000,
-      });
-      if (result.code !== 0) {
-        let parsed: CoreResponse | undefined;
-        try {
-          parsed = JSON.parse(result.stdout || result.stderr);
-        } catch {}
-        this.sshError = (parsed?.error?.message ?? (result.stderr || result.stdout || "").trim()) || null;
-        this.sshFallback = ssh.name;
+      if (this.closed) {
+        return;
       }
+      const result = await exec("hc", ["--json", "join", ticket.token, "--name", ssh.name], {
+        on: machine,
+        timeout: 30_000,
+      });
+      checkCore(result);
     } catch (error) {
-      this.sshError = (error as Error)?.message || null;
+      this.sshError = coreIssue(error).message;
       this.sshFallback = ssh.name;
     } finally {
       await this.removeTempSsh();
@@ -453,7 +481,13 @@ export class HerdAdd {
             .rounded(6)
             .bg(`${t.blocked}14`)
             .child(text(t, this.approval ? "Waiting for browser approval…" : "Opening Herdr Cloud…").flex_1())
-            .when(Boolean(this.approval), (row) => row.child(div().font_semibold().child(this.approval!.user_code)))
+            .when(Boolean(this.approval), (row) =>
+              row.child(
+                div()
+                  .font_semibold()
+                  .child(this.approval?.user_code ?? ""),
+              ),
+            )
             .child(
               button(this.owner, t, "herd-login-cancel", "Cancel", (_e, cx) => this.cancelApproval(cx), {
                 disabled: this.cancellingLogin,
@@ -499,12 +533,20 @@ export class HerdAdd {
 
   overview(t: Theme) {
     if (this.status?.error) {
-      const unsupported = ["usage", "unknown_method", "method_not_found"].includes(this.status.error.kind);
-      return text(t, unsupported ? "Update herdr-core to set up your herd." : this.status.error.message);
+      return text(
+        t,
+        unsupported(this.status.error.kind) ? "Update herdr-core to set up your herd." : this.status.error.message,
+      );
     }
-    if (!this.status) return text(t, "Reading herd status…");
-    if (!this.status.joined) return this.setup(t);
-    if (!this.status.admin) return text(t, "Limited access — only herd admins can invite devices.");
+    if (!this.status) {
+      return text(t, "Reading herd status…");
+    }
+    if (!this.status.joined) {
+      return this.setup(t);
+    }
+    if (!this.status.admin) {
+      return text(t, "Limited access — only herd admins can invite devices.");
+    }
     return this.inviteSheet(t);
   }
 
@@ -536,10 +578,12 @@ export class HerdAdd {
         );
     }
     const ticket = this.ticket;
-    if (!ticket)
+    if (!ticket) {
       return this.busy
         ? text(t, "Creating an invite…")
         : button(this.owner, t, "herd-retry", "Create invite", (_e, cx) => this.invite(cx), { primary: true });
+    }
+    const { qr } = ticket;
     const command = "hc join " + ticket.token + (this.sshFallback ? " --name " + quote(this.sshFallback) : "");
     return v_flex()
       .gap(12)
@@ -554,14 +598,16 @@ export class HerdAdd {
             .gap(14)
             .items_center()
             .flex_wrap()
-            .when(Boolean(ticket.qr), (row) =>
-              row.child(
-                div()
-                  .size(ticket.qr!.side)
-                  .flex_none()
-                  .bg("#ffffff")
-                  .child(globalThis.window.paint_path(ticket.qr!.path, "#000000").size_full()),
-              ),
+            .children(
+              qr
+                ? [
+                    div()
+                      .size(qr.side)
+                      .flex_none()
+                      .bg("#ffffff")
+                      .child(globalThis.window.paint_path(qr.path, "#000000").size_full()),
+                  ]
+                : [],
             )
             .child(
               v_flex()
@@ -647,7 +693,9 @@ export class HerdAdd {
                         "herd-scope-" + m.key,
                         (this.scope.has(m.key) ? "✓ " : "") + m.name,
                         (_e, cx) => {
-                          if (!this.scope.delete(m.key)) this.scope.add(m.key);
+                          if (!this.scope.delete(m.key)) {
+                            this.scope.add(m.key);
+                          }
                           cx.notify();
                         },
                         { selected: this.scope.has(m.key) },
@@ -693,6 +741,6 @@ export class HerdAdd {
     return v_flex()
       .gap(10)
       .child(this.inSheet ? this.inviteSheet(t) : this.overview(t))
-      .when(Boolean(this.error), (el) => el.child(text(t, this.error!).text_color(t.danger)));
+      .when(Boolean(this.error), (el) => el.child(text(t, this.error ?? "").text_color(t.danger)));
   }
 }

@@ -1,21 +1,20 @@
-// Whistle opens the tab and space picker with `:`. Work that needs
-// attention comes first. Quiet spaces fold into Earlier. Type to filter,
-// press Enter to select a result or Ctrl+D to close the selected tab.
-
+import { liveFamilies } from "./shared/desktop/terminal-tree.js";
+import { spaceAvatar } from "./shared/appearance/avatar.js";
+import { listMachines } from "./shared/desktop/machines.js";
+import { dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { TabInfo, SpaceInfo, Status, AgentInfo } from "herdr";
-import type { Machine } from "../../types/settings.js";
-import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./dialog-keys.js";
+import { DialogKeys, dialogLabel, dialogOutline, dialogShortcut } from "./shared/input/dialog-keys.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay } from "herdr";
+import { agents, spaces, terminals, run, hc, theme, settings } from "herdr";
 
 interface TabRow {
   kind: "ctx";
   w: SpaceInfo;
   ctx: TabInfo;
-  mine: AgentInfo[];
+  mine: Array<AgentInfo>;
   team: number;
 }
 type Row =
@@ -24,15 +23,6 @@ type Row =
   | { kind: "earlier"; count: number; expanded: boolean }
   | { kind: "new" }
   | { kind: "space"; machine: string | null };
-
-// Keep the whole leading emoji in the avatar (same rule in spaces and picker).
-// Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
-// selector, modifier or joiner can signal that we matched only part of a glyph.
-const EMOJI =
-  /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
-function spaceAvatar(name: string) {
-  return EMOJI.exec(name)?.[0] ?? [...name][0]?.toUpperCase() ?? "?";
-}
 
 const rowId = (row: Row) =>
   row.kind === "ctx" ? `tab:${row.ctx.id}` : row.kind === "space" ? `machine:${row.machine ?? ""}` : row.kind;
@@ -45,7 +35,7 @@ export default class Picker extends View {
   declare at: number | null;
   declare scroll: number;
   declare showEarlier: boolean;
-  declare machines: string[];
+  declare machines: Array<string>;
   declare listHeight?: number;
 
   init(_props: unknown, cx: AsyncContext) {
@@ -76,36 +66,25 @@ export default class Picker extends View {
     this.machines = [];
 
     cx.spawn(async (cx) => {
-      try {
-        const r = await hc(["machine", "ls", "--json"]);
-        if (r.code === 0)
-          this.machines = (JSON.parse(r.stdout).machines ?? [])
-            .filter((m: Machine) => m.state === "connected" && !m.temporary)
-            .map((m: Machine) => m.name);
-      } catch {}
+      const machines = await listMachines(hc).catch(() => []);
+      this.machines = machines.flatMap((m) => (m.state === "connected" && !m.temporary ? [m.name] : []));
       cx.notify();
     });
   }
 
   close() {
-    closeOverlay(props().overlay);
+    dismiss();
   }
 
   rows() {
     const f = this.filter.toLowerCase();
     const all = agents();
-    const live = terminals().filter((x) => x.state === "live");
-    const teamOf = (addrs: string[]) => {
-      let n = 0;
-      const walk = (a: string): void => live.filter((x) => x.parent === a).forEach((k) => (n++, walk(k.address)));
-      addrs.forEach(walk);
-      return n;
-    };
+    const descendants = liveFamilies(terminals());
     const groups = spaces().map((w) => {
       const ctxs = w.tabs
         .map((ctx) => {
           const mine = all.filter((a) => a.tab === ctx.id);
-          return { w, ctx, mine, team: teamOf(mine.map((a) => a.address)) };
+          return { w, ctx, mine, team: mine.reduce((sum, a) => sum + descendants(a.address).length, 0) };
         })
         .filter(
           (c) =>
@@ -116,57 +95,79 @@ export default class Picker extends View {
     const busy = groups.filter((p) => p.w.status && p.ctxs.length);
     const quiet = groups.filter((p) => !p.w.status && p.ctxs.length);
     busy.sort((a, b) => Number(b.w.status === "blocked") - Number(a.w.status === "blocked"));
-    const out: Row[] = [];
+    const out: Array<Row> = [];
     const add = (p: (typeof groups)[number]) => {
       out.push({ kind: "head", w: p.w });
-      for (const c of p.ctxs) out.push({ kind: "ctx", ...c });
+      for (const c of p.ctxs) {
+        out.push({ kind: "ctx", ...c });
+      }
     };
     busy.forEach(add);
     if (quiet.length) {
       const expanded = f ? this.showMatches : this.showEarlier;
       out.push({ kind: "earlier", count: quiet.length, expanded });
-      if (expanded) quiet.forEach(add);
+      if (expanded) {
+        quiet.forEach(add);
+      }
     }
     // A search is for existing work. Enter on a miss must not start a shell.
-    if (f) return out;
-    out.push({ kind: "new" });
-    out.push({ kind: "space", machine: null });
-    for (const m of this.machines) out.push({ kind: "space", machine: m });
+    if (f) {
+      return out;
+    }
+    out.push({ kind: "new" }, { kind: "space", machine: null });
+    for (const m of this.machines) {
+      out.push({ kind: "space", machine: m });
+    }
     return out;
   }
 
   selected() {
+    if (this.at === null) {
+      return;
+    }
     return this.keys.chosen(
       this.rows().filter((r) => r.kind !== "head"),
-      this.at!,
+      this.at,
     );
   }
 
-  go(r: Row | undefined, cx?: Context) {
-    if (!r) return;
+  go(r: Row | undefined, cx: Context) {
+    if (!r) {
+      return;
+    }
     if (r.kind === "earlier") {
       this.at = this.rows()
         .filter((r) => r.kind !== "head")
         .findIndex((r) => r.kind === "earlier");
-      if (this.filter) this.showMatches = !this.showMatches;
-      else this.showEarlier = !this.showEarlier;
-      if (this.keys.typing) this.input.focus();
-      cx!.notify();
+      if (this.filter) {
+        this.showMatches = !this.showMatches;
+      } else {
+        this.showEarlier = !this.showEarlier;
+      }
+      if (this.keys.typing) {
+        this.input.focus();
+      }
+      cx.notify();
       return;
     }
     this.close();
-    if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
-    else if (r.kind === "new") run("tab.new");
-    else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
+    if (r.kind === "ctx") {
+      run("tab.select", { id: r.ctx.id });
+    } else if (r.kind === "new") {
+      run("tab.new");
+    } else if (r.kind === "space") {
+      run("space.new", { machine: r.machine ?? "" });
+    }
   }
 
   glyph(t: Theme, st: Status | null) {
-    if (st === "working")
+    if (st === "working") {
       return svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
+    }
     return div()
       .w(12)
       .flex_none()
-      .text_color(t[st!] ?? t.dim)
+      .text_color(st ? (t[st] ?? t.dim) : t.dim)
       .child(st === "idle" ? "○" : st ? "●" : "·");
   }
 
@@ -174,33 +175,35 @@ export default class Picker extends View {
     const t = theme();
     const rows = this.rows();
     const pickable = rows.filter((r) => r.kind !== "head");
-    // Opens on where you are.
-    if (this.at === null)
+    if (this.at === null) {
       this.at = Math.max(
         0,
         pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active),
       );
+    }
     this.at = this.keys.reconcile(pickable, this.at, rowId);
     const sel = pickable[this.at];
-    // One continuous strip: each row (and the group title before it) at a fixed
-    // y. Scrolling moves the strip only as far as it takes to keep the selected
-    // row in view, so the arrows can't run the selection off the list.
     const H = { head: 29, earlier: 35, new: 36, ctx: 32, space: 32 };
-    const tops: number[] = [];
+    type Bounds = { top: number; bottom: number };
+    const selectable: Array<Bounds> = [];
     let y = 0;
-    rows.forEach((r) => {
-      tops.push(y);
-      y += H[r.kind] ?? 32;
+    const bounds = rows.map((r) => {
+      const top = y;
+      y += H[r.kind];
+      const range = { top, bottom: y };
+      if (r.kind !== "head") {
+        selectable.push(range);
+      }
+      return range;
     });
     const total = y;
     const height = Math.min(320, this.listHeight ?? 320);
     const fixed = total > height;
     const maxScroll = Math.max(0, total - height);
     this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
-    const si = rows.indexOf(sel);
-    if (si >= 0) {
-      if (tops[si] < this.scroll) this.scroll = tops[si];
-      if (tops[si] + (H[sel.kind] ?? 32) > this.scroll + height) this.scroll = tops[si] + (H[sel.kind] ?? 32) - height;
+    const selected = selectable[this.at];
+    if (selected) {
+      this.scroll = Math.max(selected.bottom - height, Math.min(this.scroll, selected.top));
     }
     const place = (el: Element, i: number) =>
       fixed
@@ -208,11 +211,10 @@ export default class Picker extends View {
             .absolute()
             .left(0)
             .right(0)
-            .top(tops[i] - this.scroll)
-            .bottom(height - (tops[i] + (H[rows[i].kind] ?? 32) - this.scroll))
+            .top(bounds[i].top - this.scroll)
+            .bottom(height - (bounds[i].bottom - this.scroll))
         : el;
-    const visible = (i: number) =>
-      !fixed || (tops[i] + (H[rows[i].kind] ?? 32) > this.scroll && tops[i] < this.scroll + height);
+    const visible = (i: number) => !fixed || (bounds[i].bottom > this.scroll && bounds[i].top < this.scroll + height);
 
     const row = (r: Row) => {
       if (r.kind === "head") {
@@ -260,7 +262,7 @@ export default class Picker extends View {
           .cursor_pointer()
           .when(on, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
-          .on_click(() => this.go(r))
+          .on_click((_e, cx) => this.go(r, cx))
           .child(div().w(12).child("+"))
           .child(label);
       }
@@ -277,7 +279,7 @@ export default class Picker extends View {
         .cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
-        .on_click(() => this.go(r))
+        .on_click((_e, cx) => this.go(r, cx))
         .child(this.glyph(t, r.ctx.status))
         .child(
           div()
@@ -303,7 +305,7 @@ export default class Picker extends View {
       .popup(v_flex().id("picker"), {
         list: {
           count: pickable.length,
-          index: () => this.at!,
+          index: () => this.at ?? -1,
           select: (at: number) => {
             this.at = at;
           },
@@ -312,8 +314,12 @@ export default class Picker extends View {
         activate: (_at: number, cx: Context) => this.go(this.selected(), cx),
         cancel: () => this.close(),
         shortcut: (e) => {
-          if (!dialogShortcut(e, "close-tab", "ctrl-d")) return false;
-          if (e.is_held) return true;
+          if (!dialogShortcut(e, "close-tab", "ctrl-d")) {
+            return false;
+          }
+          if (e.is_held) {
+            return true;
+          }
           const target = this.selected();
           if (target?.kind === "ctx") {
             this.close();
@@ -376,12 +382,16 @@ export default class Picker extends View {
             el.overflow_hidden().on_scroll_wheel((e, cx) => {
               this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
               // The selection follows the wheel, so the next frame doesn't scroll back to it.
-              while (this.at! < pickable.length - 1 && tops[rows.indexOf(pickable[this.at!])] < this.scroll) this.at!++;
-              while (
-                this.at! > 0 &&
-                tops[rows.indexOf(pickable[this.at!])] + (H[pickable[this.at!].kind] ?? 32) > this.scroll + height
-              )
-                this.at!--;
+              let at = this.at;
+              if (at !== null && selectable[at]) {
+                while (at < selectable.length - 1 && selectable[at].top < this.scroll) {
+                  at++;
+                }
+                while (at > 0 && selectable[at].bottom > this.scroll + height) {
+                  at--;
+                }
+                this.at = at;
+              }
               cx.notify();
             }),
           )
