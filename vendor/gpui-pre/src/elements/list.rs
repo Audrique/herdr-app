@@ -1130,12 +1130,22 @@ impl StateInner {
         // Prepare to start walking upward from the item at the scroll top.
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
 
-        // If the rendered items do not fill the visible region, then adjust
-        // the scroll top upward.
-        if !provisional && rendered_height - scroll_top.offset_in_item < available_height {
+        // HERDR: A negative offset pins a visible item below the top after
+        // an insertion. Measure its new predecessors to fill the gap, using
+        // the same backward pass that fills a short tail. Bound the gap by
+        // the viewport even for a request made before the first layout.
+        let gap = (-scroll_top.offset_in_item).clamp(px(0.), available_height.max(px(0.)));
+        if !provisional
+            && (gap > px(0.) || rendered_height - scroll_top.offset_in_item < available_height)
+        {
+            let fill_to = if gap > px(0.) {
+                available_height.max(rendered_height + gap)
+            } else {
+                available_height
+            };
             let forward_layout_count = item_layouts.len();
             let forward_focused = rendered_focused_item;
-            while rendered_height < available_height {
+            while rendered_height < fill_to {
                 cursor.prev();
                 if let Some(item) = cursor.item() {
                     let item_index = cursor.start().0;
@@ -1167,7 +1177,7 @@ impl StateInner {
             } else {
                 scroll_top = ListOffset {
                     item_ix: cursor.start().0,
-                    offset_in_item: rendered_height - available_height,
+                    offset_in_item: rendered_height - fill_to,
                 };
 
                 match self.alignment {
@@ -1178,7 +1188,7 @@ impl StateInner {
                     ListAlignment::Bottom => {
                         scroll_top = ListOffset {
                             item_ix: cursor.start().0,
-                            offset_in_item: rendered_height - available_height,
+                            offset_in_item: rendered_height - fill_to,
                         };
                         self.set_scroll_anchor(None);
                     }
@@ -1757,6 +1767,22 @@ mod test {
         Pixels, Render, Styled, TestAppContext, VisualTestContext, Window, canvas, div, list,
         point, px, size,
     };
+
+    // HERDR: rows inserted above the bookmark have never been measured.
+    #[gpui::test]
+    fn visible_bookmark_fills_the_gap_above_a_row(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        let state = ListState::new(80, crate::ListAlignment::Top, px(10.));
+        state.scroll_to(list_offset(20, -45.));
+        let paint = |i| div().h(px(if i % 2 == 0 { 36. } else { 28. })).into_any();
+        draw_list(&state, 160., paint, cx);
+        assert_eq!(state.logical_scroll_top(), list_offset(18, 19.));
+        assert_eq!(state.bounds_for_item(20).unwrap().top(), px(45.));
+
+        state.scroll_to(list_offset(1, -60.));
+        draw_list(&state, 160., paint, cx);
+        assert_eq!(state.logical_scroll_top(), list_offset(0, 0.));
+    }
 
     #[gpui::test]
     fn test_autoscroll_above_item_top_renders_items_above(cx: &mut TestAppContext) {
