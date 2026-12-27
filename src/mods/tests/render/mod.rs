@@ -1,7 +1,7 @@
 //! Shipped JS descriptions and native rendering regressions.
 use super::*;
 use crate::layout::Node;
-use crate::workspace::{DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
+use crate::workspace::{DECLARATIONS, DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
 use herdr_shell::DescriptionSession;
 use std::{
     cell::Cell,

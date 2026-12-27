@@ -19,7 +19,7 @@ Read the [mod conventions](../../mod-conventions.md) and apply the
    accept text even when the Whistle field is still selected.
    Check the props it receives and whether other copies share its saved state.
    For terminal links, follow `link_handlers` to `link.ts`.
-2. Trace `herdr` imports to the [mod bridge](../../../src/mods/mod.rs).
+2. Trace `herdr` imports to the [mod bridge](../../../src/mods/host/mod.rs).
    For live reads, follow [snapshot subscriptions](../../../src/mods/snapshots/mod.rs)
    back to the [window](../../../src/window/views/snapshots.rs).
    Trace `gpui-kit` imports to [herdr-shell](../../../crates/herdr-shell/src/).

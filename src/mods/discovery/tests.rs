@@ -157,3 +157,17 @@ fn hidden_mods_are_skipped_before_adding_the_frame_prefix() {
         assert!(scan_dir(root, prefix, &BTreeMap::new()).is_empty());
     }
 }
+
+#[test]
+fn keyboard_focus_is_opt_in() {
+    for (metadata, focusable) in [
+        (r#"{}"#, false),
+        (r#"{"focusable":false}"#, false),
+        (r#"{"focusable":true}"#, true),
+    ] {
+        assert_eq!(
+            serde_json::from_str::<Hint>(metadata).unwrap().focusable,
+            focusable
+        );
+    }
+}

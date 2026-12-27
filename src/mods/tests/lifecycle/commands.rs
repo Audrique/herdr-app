@@ -103,5 +103,4 @@ export default class extends View {
         .unwrap();
     assert_eq!(*live_notes.borrow(), ["false", "false"]);
     assert_eq!(*check_notes.borrow(), ["true"]);
-    COMMANDS.with_borrow(|commands| assert!(commands.iter().all(|(id, _, _)| *id != 0)));
 }

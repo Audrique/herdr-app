@@ -1,8 +1,9 @@
 use super::*;
+use crate::mods::host::{capabilities, disabled_updates};
 use gpui::{Empty, IntoElement, Render, TestAppContext};
-use herdr_shell::{ShellRoot, ShellRuntime};
+use herdr_shell::{Capabilities, HostError, HostModule, Policy, ShellRoot, ShellRuntime};
+use std::{cell::RefCell, path::PathBuf};
 
-mod host;
 mod lifecycle;
 mod render;
 

@@ -72,7 +72,7 @@ terminal input, since a correct-looking hint alone can hide a captured key.
 ## Mod API Lock
 
 Follow the [repository boundaries](../AGENTS.md) before expanding shared APIs.
-Keep the `herdr` exports in [the Rust bridge](../src/mods/mod.rs) in sync with
+Keep the `herdr` exports in [the Rust bridge](../src/mods/host/mod.rs) in sync with
 [the installed declarations](../api/herdr.d.ts). The [kitchen-sink test](../tests/kitchen_sink.rs)
 exercises those exports and [smoke](../scripts/desktop/smoke) checks the installed file.
 

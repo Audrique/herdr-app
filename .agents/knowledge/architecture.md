@@ -52,7 +52,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
   A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
   resolves the entry and reads the optional [manifest](../../crates/herdr-shell/src/application/manifest/mod.rs)
-  once. [Desktop](../../src/mods/mod.rs) passes a [Policy](../../crates/herdr-shell/src/host/policy.rs)
+  once. [Desktop](../../src/mods/host/mod.rs) passes a [Policy](../../crates/herdr-shell/src/host/policy.rs)
   to each [mount](../../crates/herdr-shell/src/application/mount/mod.rs) or check.
   A live copy owns its command route, grants and session across reloads. Copies
   share persistent storage by path. A check uses [local grants](../../src/mods/check/permissions.rs)
@@ -78,11 +78,14 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
 - The [mod bridge](../../src/mods/mod.rs) queues requests back to the window.
+  [Input](../../src/mods/host/input.rs) preserves key order during dispatch.
+  [Command routes](../../src/mods/host/routes.rs) track visible destinations.
   [Snapshots](../../src/mods/snapshots/mod.rs) track each copy’s reads. A selection
   belongs to a particular pane and terminal view. When focus moves, clear the
   old selection before the next frame publishes the new one. [Commands](../../src/core/exec.rs) select
-  local, WSL or remote execution. [Text previews](../../src/mods/files.rs) own
-  file limits and coalesce concurrent reads by machine and path.
+  local, WSL or remote execution. [Workspace text](../../src/workspace/text.rs)
+  owns file limits and rejects stale writes. [Mod previews](../../src/mods/host/previews.rs)
+  coalesce concurrent reads by machine and path.
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
   input to a visible target. A mod owns its cursor, draft and action. Publish
   the selection before repaint. [ListSelection](../../defaults/shared/input/selection.ts)

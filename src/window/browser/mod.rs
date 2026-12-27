@@ -168,7 +168,7 @@ impl AppWindow {
             session.host.focus(window, cx);
             return Ok(());
         }
-        let settings = crate::mods::files::read(&workspace_file("settings.json"))
+        let settings = crate::workspace::text::read(&workspace_file("settings.json"))
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())

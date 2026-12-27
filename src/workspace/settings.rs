@@ -517,7 +517,7 @@ fn validated_person_map(text: &str) -> std::io::Result<serde_json::Map<String, s
 }
 
 pub fn saved_layout_names(home: &std::path::Path) -> Option<std::collections::BTreeSet<String>> {
-    let text = crate::mods::files::read(&home.join("settings.json")).ok()??;
+    let text = crate::workspace::text::read(&home.join("settings.json")).ok()??;
     let settings = validated_person_map(&text).ok()?;
     Some(
         settings
@@ -562,11 +562,11 @@ fn edit_person_file(
 ) -> std::io::Result<()> {
     let mut result = Ok(());
     for _ in 0..3 {
-        let previous = crate::mods::files::read(path).map_err(std::io::Error::other)?;
+        let previous = crate::workspace::text::read(path).map_err(std::io::Error::other)?;
         let Some(text) = edit(previous.as_deref())? else {
             return Ok(());
         };
-        result = crate::mods::files::write(path, &text, previous.as_deref())
+        result = crate::workspace::text::write(path, &text, previous.as_deref())
             .map_err(std::io::Error::other);
         if result.is_ok() {
             break;
