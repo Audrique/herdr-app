@@ -169,7 +169,7 @@ In `nix develop .#ui`, run the suites that cover the change.
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
-HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts  # optional: openssl + headless scratch profiles only
+HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input

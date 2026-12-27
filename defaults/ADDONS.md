@@ -205,7 +205,7 @@ helper closes unexpected tabs, which would destroy unrelated user work. Use
 only the new target ID, private tmpfs for live frames and input, and fail
 closed if unavailable. See [the trust boundary](../docs/security.md#connecting-your-own-chrome).
 Test with synthetic pages:
-`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts` and
+`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/` and
 [the private Desktop scenario](../scripts/desktop-ui/browser/preview.sh).
 
 `shared/` holds the single sources of project startup, worktree approvals,

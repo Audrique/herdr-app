@@ -197,7 +197,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   pass actions into forms and details. Use [readPage](../../defaults/shared/automations/panel/pages.ts)
   for background reads so returning to a page cannot revive an earlier response.
   Test scheduling with
-  [fixtures](../../tests/frontend/utilities/automations.test.ts) and `just test-ui --automations --artifacts`.
+  [fixtures](../../tests/frontend/utilities/automations/fixtures.ts) and `just test-ui --automations --artifacts`.
 
 ## Where state survives
 
