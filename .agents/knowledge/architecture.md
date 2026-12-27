@@ -64,10 +64,15 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 
 - A key, menu, mod or [control request](../../src/cli/control.rs) enters the
   [command catalog](../../src/commands/catalog.rs). The [window](../../src/window/mod.rs)
-  applies it. A [terminal launch](../../src/window/session/launch/mod.rs) captures its Core
-  connection and destination before leaving the UI thread. Recheck both before
-  attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
-  which copies and terminals survive a layout change.
+  applies it. [Slot traversal](../../src/window/views/slots.rs) decides which
+  copies and terminals survive a layout change.
+- A [terminal launch](../../src/window/session/launch/mod.rs) captures its Core
+  connection and destination before leaving the UI thread. [Run](../../src/window/session/launch/run.rs)
+  consumes the command. Recheck the connection and destination before
+  [placing the terminal](../../src/window/session/launch/placement.rs). Only a placed
+  pane can advance a [saved session](../../src/window/session/launch/project.rs).
+  After a partial start, preserve earlier panes and report the failed step.
+  Replaying the whole plan could run a command twice.
 - Recently Closed [captures](../../src/window/session/launch/reopen/capture.rs) a
   nonempty local plan and directory identities before stopping terminals.
   Store it only on successful shutdown. [Reopening](../../src/window/session/launch/reopen/plan.rs)

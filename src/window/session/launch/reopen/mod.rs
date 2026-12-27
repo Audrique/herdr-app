@@ -5,7 +5,7 @@ mod capture;
 mod plan;
 
 pub(in crate::window) use capture::Draft;
-pub(in crate::window) use plan::{Check, Plan};
+pub(super) use plan::{Check, Plan};
 
 use super::{Program, TabSpec};
 use crate::{layout::Axis, window::AppWindow};
@@ -201,14 +201,23 @@ impl AppWindow {
             (Some(s), _) => self.prepare_tab(Some(s.id.clone()), spec, window)?,
             (None, _) => self.prepare_space(&session_name, None, spec, window),
         };
-        if launch.machine.is_some() {
+        if launch.destination.machine.is_some() {
             return Err(STALE.into());
         }
         // One shot: once a launch has been submitted, even an ambiguous error
         // or a partial multi-pane start must not replay it on a second click.
         let (_, entry) = self.closed.entries.remove(index).ok_or(STALE)?;
         let sequence = entry.into_sequence();
-        self.start_launch(launch, name, None, Some(sequence), window, cx);
+        self.start_launch(
+            super::Prepared {
+                launch,
+                sequence: Some(sequence),
+            },
+            name,
+            None,
+            window,
+            cx,
+        );
         Ok(())
     }
 }

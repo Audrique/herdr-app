@@ -30,18 +30,12 @@ fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppConte
     let pane = view.update_in(cx, |this, window, cx| {
         this.core = core;
         this.documents.entry(String::new()).or_default().available = true;
-        let mut launch = this.prepare_space(
-            "one",
-            None,
-            crate::window::session::launch::TabSpec {
-                focus: true,
-                ..Default::default()
-            },
-            window,
-        );
-        launch.size = Some((93, 27));
-        let pane = launch.pane.clone();
-        this.start_launch(launch, "space.new", None, None, window, cx);
+        let mut prepared = this
+            .prepare_launch("space.new", &json!({"name":"one"}), false, window)
+            .unwrap()
+            .unwrap();
+        let pane = prepared.set_initial_size((93, 27));
+        this.start_launch(prepared, "space.new", None, window, cx);
         pane
     });
     cx.run_until_parked();
@@ -71,18 +65,17 @@ fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppConte
         this.seed_terminal(
             json!({"address": "t1", "labels":{"herdr.launch":pane},"cols":85,"rows":25}),
         );
-        let mut launch = this
-            .prepare_tab(
-                None,
-                crate::window::session::launch::TabSpec {
-                    name: "two",
-                    ..Default::default()
-                },
+        let mut prepared = this
+            .prepare_launch(
+                "tab.new",
+                &json!({"name":"two","focus":false}),
+                false,
                 window,
             )
+            .unwrap()
             .unwrap();
-        launch.size = Some((93, 27));
-        this.start_launch(launch, "tab.new", None, None, window, cx);
+        prepared.set_initial_size((93, 27));
+        this.start_launch(prepared, "tab.new", None, window, cx);
     });
     cx.run_until_parked();
     cx.executor()
@@ -95,6 +88,110 @@ fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppConte
         assert_eq!(request["resumed"], resumed);
         assert_eq!(request["cols"], cols);
         assert_eq!(request["rows"], rows);
+    }
+}
+
+fn launch(
+    this: &mut crate::window::AppWindow,
+    name: &str,
+    args: serde_json::Value,
+    window: &mut Window,
+    cx: &mut Context<crate::window::AppWindow>,
+) -> std::sync::mpsc::Receiver<serde_json::Value> {
+    use serde_json::json;
+    let (reply, result) = std::sync::mpsc::channel();
+    this.handle_request(
+        crate::mods::Request::Control {
+            cmd: json!({"do":name,"args":args}),
+            reply,
+        },
+        window,
+        cx,
+    );
+    assert!(matches!(
+        result.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+    result
+}
+
+#[gpui::test]
+fn a_saved_session_advances_only_after_each_terminal_commits(cx: &mut TestAppContext) {
+    use serde_json::json;
+    if !in_private_process(&[]) {
+        return;
+    }
+    let (view, cx) = open_window(
+        cx,
+        "unused",
+        "",
+        json!({"id":"test","type":"row","children":[]}),
+    );
+    for complete in [true, false] {
+        let (sent, received) = std::sync::mpsc::channel();
+        let core = crate::core::with_test_rpc(move |request| {
+            if request["method"] != "terminal.run" {
+                return Some(Ok(json!({})));
+            }
+            let params = &request["params"];
+            sent.send((params["argv"].clone(), params["cwd"].clone()))
+                .unwrap();
+            let program = params["argv"][0].as_str().unwrap();
+            let address = if !complete && program == "split" {
+                String::new()
+            } else {
+                format!("{program}-{complete}")
+            };
+            Some(Ok(json!({"address":address})))
+        });
+        let folder = crate::workspace::app_dir();
+        let reply = view.update_in(cx, |this, window, cx| {
+            this.core = core;
+            this.documents.entry(String::new()).or_default().available = true;
+            launch(
+                this,
+                "space.new",
+                json!({
+                    "project": "fixture",
+                    "folder": folder,
+                    "tabs": [
+                        {"name":"one","panes":[["start","a b","$PWD"],["split"]],"split":"down"},
+                        {"name":"two","panes":[["last"]]}
+                    ]
+                }),
+                window,
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let response = reply.try_recv().unwrap();
+        let mut expected = vec![json!(["start", "a b", "$PWD"]), json!(["split"])];
+        if complete {
+            expected.push(json!(["last"]));
+            assert_eq!(response["terminal"], "start-true", "{response}");
+        } else {
+            assert!(
+                response["error"].as_str().is_some_and(
+                    |s| s.contains("tab 1, pane 2 failed") && s.contains("Earlier panes")
+                ),
+                "{response}"
+            );
+        }
+        assert_eq!(
+            received.try_iter().collect::<Vec<_>>(),
+            expected
+                .into_iter()
+                .map(|argv| (argv, json!(folder)))
+                .collect::<Vec<_>>()
+        );
+        view.update(cx, |this, _| {
+            let space = this.model.active_space().unwrap();
+            assert_eq!(space.rest["nix_project"], "fixture");
+            assert_eq!(space.tabs.len(), if complete { 2 } else { 1 });
+            assert!(this.model.pane_of(&format!("start-{complete}")).is_some());
+            assert!(this.model.pane_of("").is_none());
+            assert!(this.launches.pending.is_empty());
+        });
     }
 }
 
@@ -128,26 +225,6 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
             )),
         }
     });
-    let launch = |this: &mut crate::window::AppWindow,
-                  name: &str,
-                  args,
-                  window: &mut gpui::Window,
-                  cx: &mut gpui::Context<crate::window::AppWindow>| {
-        let (reply, result) = std::sync::mpsc::channel();
-        this.handle_request(
-            crate::mods::Request::Control {
-                cmd: json!({"do":name,"args":args}),
-                reply,
-            },
-            window,
-            cx,
-        );
-        assert!(matches!(
-            result.try_recv(),
-            Err(std::sync::mpsc::TryRecvError::Empty)
-        ));
-        result
-    };
     let split =
         view.update_in(cx, |this, window, cx| {
             this.core = core;

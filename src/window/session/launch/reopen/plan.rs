@@ -20,7 +20,7 @@ impl Captured {
     }
 }
 
-pub(in crate::window) struct Check {
+pub(in super::super) struct Check {
     folders: FolderCheck,
     ended: Vec<String>,
 }
@@ -50,7 +50,7 @@ impl Check {
     }
 }
 
-pub(in crate::window) struct Plan {
+pub(in super::super) struct Plan {
     pub root: String,
     ended: Vec<String>,
     remaining: VecDeque<Step>,
@@ -113,10 +113,10 @@ impl Plan {
             }
             Target::Neighbor { .. } => return Err(STALE.into()),
         };
-        if launch.machine.is_some() {
+        if launch.destination.machine.is_some() {
             return Err(STALE.into());
         }
-        launch.focus = false;
+        launch.destination.focus = false;
         Ok(Some(launch))
     }
 }

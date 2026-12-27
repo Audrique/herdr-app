@@ -9,7 +9,6 @@ use crate::model::Model;
 
 use crate::window::AppWindow;
 use crate::window::input::terminal_block;
-use crate::window::session::launch::LaunchSequence;
 use gpui::*;
 use serde_json::{Value, json};
 
@@ -155,19 +154,7 @@ impl AppWindow {
         }
         match self.prepare_launch(name, &args, person, window) {
             Ok(Some(launch)) => {
-                if let Err(error) = self.require_document(launch.machine.as_deref()) {
-                    return json!({"error": error});
-                }
-                let mut launch = launch;
-                let project = if name == "space.new" {
-                    match LaunchSequence::prepare(&args, &mut launch) {
-                        Ok(project) => project,
-                        Err(error) => return json!({"error": error}),
-                    }
-                } else {
-                    None
-                };
-                self.start_launch(launch, name, reply.take(), project, window, cx);
+                self.start_launch(launch, name, reply.take(), window, cx);
                 return json!({"ok": true});
             }
             Ok(None) => {}

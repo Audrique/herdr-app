@@ -1,6 +1,6 @@
 //! Run saved local session layouts through the same asynchronous path as ordinary
 //! launches. The next pane needs the preceding pane's committed ID and geometry.
-use super::{LaunchTarget, Program, TabSpec, TerminalLaunch};
+use super::{LaunchTarget, Program, TabSpec, TerminalLaunch, placement::Placed, run::Checks};
 use crate::layout::Axis;
 use crate::window::AppWindow;
 use gpui::Window;
@@ -17,11 +17,15 @@ struct StartupTab {
     split: Option<String>,
 }
 
-pub(in crate::window) struct LaunchSequence {
-    pub project: Option<String>,
-    pub reply: Option<Value>,
-    pub position: (usize, usize),
+pub(super) struct LaunchSequence {
+    project: Option<String>,
     plan: Plan,
+    progress: Option<Progress>,
+}
+
+struct Progress {
+    first: Value,
+    position: (usize, usize),
 }
 
 // A reopen must never go through the saved Space's executable startup plan.
@@ -69,8 +73,7 @@ impl LaunchSequence {
     pub fn reopen(plan: super::reopen::Plan, project: Option<String>) -> Self {
         Self {
             project,
-            reply: None,
-            position: (1, 1),
+            progress: None,
             plan: Plan::Reopen(plan),
         }
     }
@@ -86,18 +89,25 @@ impl LaunchSequence {
         }
     }
 
-    pub fn reopen_check(&mut self) -> Option<super::reopen::Check> {
+    pub fn checks(&mut self) -> Checks {
         match &mut self.plan {
-            Plan::Project { .. } => None,
-            Plan::Reopen(plan) => Some(plan.check()),
+            Plan::Project { .. } => Checks::Project,
+            Plan::Reopen(plan) => Checks::Reopen {
+                check: plan.check(),
+                saved: self.project.is_some(),
+            },
         }
+    }
+
+    pub fn position(&self) -> Option<(usize, usize)> {
+        self.progress.as_ref().map(|progress| progress.position)
     }
 
     pub fn prepare(args: &Value, launch: &mut TerminalLaunch) -> Result<Option<Self>, String> {
         if args.get("project").is_none() && args.get("tabs").is_none() {
             return Ok(None);
         }
-        if launch.machine.is_some() {
+        if launch.destination.machine.is_some() {
             return Err("saved projects are local".into());
         }
         let path = AppWindow::string_arg(args, "project")
@@ -112,7 +122,7 @@ impl LaunchSequence {
             .transpose()?
             .unwrap_or_default();
         if let Some(first) = tabs.front_mut() {
-            let LaunchTarget::Space { tab_name, .. } = &mut launch.target else {
+            let LaunchTarget::Space { tab_name, .. } = &mut launch.destination.target else {
                 unreachable!()
             };
             *tab_name = first.name.trim().to_owned();
@@ -121,27 +131,49 @@ impl LaunchSequence {
         Ok(Some(Self {
             project: Some(path),
             plan: Plan::Project { folder, tabs },
-            reply: None,
-            position: (1, 1),
+            progress: None,
         }))
     }
 
-    pub fn next(
+    pub fn advance(
+        &mut self,
+        app: &mut AppWindow,
+        placed: Placed,
+        window: &Window,
+    ) -> Result<(Value, Option<TerminalLaunch>), String> {
+        let progress = self.progress.get_or_insert(Progress {
+            first: placed.reply,
+            position: (1, 1),
+        });
+        let next = self.plan.next(
+            app,
+            &placed.space,
+            placed.pane,
+            window,
+            &mut progress.position,
+        )?;
+        Ok((progress.first.clone(), next))
+    }
+}
+
+impl Plan {
+    fn next(
         &mut self,
         app: &mut AppWindow,
         space: &str,
         pane: String,
         window: &Window,
+        position: &mut (usize, usize),
     ) -> Result<Option<TerminalLaunch>, String> {
-        let (folder, tabs) = match &mut self.plan {
+        let (folder, tabs) = match self {
             Plan::Project { folder, tabs } => (folder, tabs),
-            Plan::Reopen(plan) => return plan.next(app, space, pane, window, &mut self.position),
+            Plan::Reopen(plan) => return plan.next(app, space, pane, window, position),
         };
         let Some(current) = tabs.front_mut() else {
             return Ok(None);
         };
         if let Some(argv) = current.panes.pop_front() {
-            self.position.1 += 1;
+            position.1 += 1;
             let axis = if current.split.as_deref() == Some("down") {
                 Axis::Column
             } else {
@@ -154,14 +186,14 @@ impl LaunchSequence {
                 Some(folder.clone()),
                 window,
             )?;
-            split.focus = false;
+            split.destination.focus = false;
             return Ok(Some(split));
         }
         tabs.pop_front();
         let Some(tab) = tabs.front_mut() else {
             return Ok(None);
         };
-        self.position = (self.position.0 + 1, 1);
+        *position = (position.0 + 1, 1);
         let mut launch = app.prepare_tab(
             Some(space.to_owned()),
             TabSpec {
