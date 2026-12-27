@@ -32,20 +32,19 @@
 //! so `get` and `set` answer from memory; §17.1's requirement that `store.flush`
 //! become awaitable is still open, and is the only synchronous write left.
 
-use std::{path::Path, rc::Rc};
+mod storage;
+
+use std::path::Path;
 
 use gpui::{App, ClipboardItem};
 use rquickjs::{
-    Ctx, Error as JsError, Exception, FromJs, IntoJs, Object, Promise, Result as JsResult,
-    TypedArray, Value,
+    Ctx, Exception, FromJs, IntoJs, Object, Promise, Result as JsResult, TypedArray, Value,
     function::{Func, Opt, Rest},
 };
 use serde_json::Value as Json;
 
 use crate::{
-    application::storage::Storage,
     host::capability::{Access, Capabilities, CapabilityError, Grant, is_openable_url},
-    host::policy::Policy,
     runtime::scope,
 };
 
@@ -81,7 +80,7 @@ pub fn install(_ctx: &Ctx<'_>, module: &Object<'_>) -> JsResult<()> {
 
     // `localStorage` and `sessionStorage` go on `window`, where a browser puts
     // them. The prelude assembles them from these.
-    install_storage(ctx)?;
+    storage::install(ctx)?;
     Ok(())
 }
 
@@ -534,263 +533,6 @@ fn access_key(access: Access) -> &'static str {
     }
 }
 
-/// Drives the store's write queue one step.
-///
-/// One write is in flight at a time and the completion drives the queue again,
-/// so a `set` made while a write was on its way is picked up by the next one
-/// rather than left in memory. That last part is not a refinement: with a
-/// `dirty` flag and no follow-up, a mutation during a write was lost for good
-/// unless another mutation happened to follow it.
-fn drive_store(host: &tasks::Host, policy: &Rc<Policy>) {
-    // Settling is done outside `with_local_storage`, always: a `flush` resolving from
-    // here re-enters script, which may call `localStorage.setItem`.
-    let stalled = policy
-        .with_local_storage(Storage::take_stalled)
-        .unwrap_or_default();
-    for wake in stalled {
-        wake();
-    }
-
-    let Some(pending) = policy.with_local_storage(Storage::begin_write).flatten() else {
-        return;
-    };
-
-    let revision = pending.revision();
-    let (path, body) = pending.into_parts();
-    let policy = policy.clone();
-    let next = host.clone();
-
-    // A failure is logged rather than thrown: nobody asked for this write, so
-    // there is no call to fail. A script that wants to be told awaits `flush`,
-    // which waits for this same write and rejects with it.
-    host.run_blocking(
-        move || herdr_storage::store::persist(&path, &body),
-        move |result| {
-            // The policy that started the write, not whichever one happens to
-            // be in force now. This runs outside any host call, so an ambient
-            // lookup would find the *default* store and leave this one wedged
-            // with a write in flight that never completes.
-            let woken = policy
-                .with_local_storage(|store| store.finish_write(revision, result))
-                .unwrap_or_default();
-            for wake in woken {
-                wake();
-            }
-            drive_store(&next, &policy);
-        },
-    );
-}
-
-/// Kicks the queue from inside a host call.
-fn schedule_persist(ctx: &Ctx<'_>) {
-    let Ok(host) = tasks::Host::capture(ctx, "localStorage") else {
-        return;
-    };
-    drive_store(&host, &scope::policy());
-}
-
-/// Resolves once everything written so far has reached the disk.
-///
-/// A barrier rather than a second writer. It used to start its own write, which
-/// raced the automatic one through the same temporary file with nothing ordering
-/// them — so the older revision could land last and undo the newer.
-fn flush<'js>(ctx: Ctx<'js>) -> JsResult<Promise<'js>> {
-    // `with_local_storage` also enforces the capability, so a denied flush throws here
-    // rather than resolving quietly.
-    let settled = with_local_storage(&ctx, |store| {
-        store
-            .ensure_waiter_capacity()
-            .map_err(|error| fail(&ctx, &error))?;
-        Ok(store.is_settled())
-    })?;
-    let (promise, resolve, reject) = ctx.promise()?;
-    if settled {
-        // Resolve directly inside the active JS context: calling a `tasks::deferred`
-        // setter synchronously from a host call would re-enter `window.update` while
-        // the window is already borrowed and drop the resolution.
-        resolve.call::<_, ()>(())?;
-        return Ok(promise);
-    }
-    let settle = tasks::deferred(&ctx, "localStorage.flush()", resolve, reject)?;
-
-    if let Some(settle) = with_local_storage(&ctx, |store| {
-        store
-            .wait(Box::new(settle))
-            .map_err(|error| fail(&ctx, &error))
-    })? {
-        settle(Ok(()));
-        return Ok(promise);
-    }
-
-    schedule_persist(&ctx);
-    Ok(promise)
-}
-
-/// The Web Storage natives the prelude assembles into `localStorage` and
-/// `sessionStorage`.
-///
-/// Globals rather than a module object: the two storages live on `window`, the
-/// way a browser puts them there, so there is no specifier to import and
-/// nothing for the module resolver to own.
-///
-/// Values are strings. `setItem` converting its argument is the browser's
-/// behaviour, not a shortcut — an application that wants structure reaches for
-/// `JSON.stringify`, exactly as it would on the web.
-fn install_storage(ctx: &Ctx<'_>) -> JsResult<()> {
-    let globals = ctx.globals();
-
-    globals.set(
-        "__storage_get",
-        Func::from(
-            |ctx: Ctx<'_>, session: bool, key: String| -> JsResult<Option<String>> {
-                with_storage(&ctx, session, |store| {
-                    let values = store.values().map_err(|error| fail(&ctx, &error))?;
-                    Ok(values.get(&key).map(text_of))
-                })
-            },
-        ),
-    )?;
-
-    // `setItem` and `removeItem` answer from the cache and mark it dirty; the
-    // write they make necessary happens on a background thread. They stay
-    // synchronous because that is the whole point of a cache — and because the
-    // API they mirror is synchronous.
-    globals.set(
-        "__storage_set",
-        Func::from(
-            |ctx: Ctx<'_>, session: bool, key: String, value: String| -> JsResult<()> {
-                with_storage(&ctx, session, |store| {
-                    store
-                        .set(key, Json::String(value))
-                        .map_err(|error| fail(&ctx, &error))
-                })?;
-                schedule_persist(&ctx);
-                Ok(())
-            },
-        ),
-    )?;
-
-    globals.set(
-        "__storage_remove",
-        Func::from(|ctx: Ctx<'_>, session: bool, key: String| -> JsResult<()> {
-            with_storage(&ctx, session, |store| {
-                store
-                    .values()
-                    .map_err(|error| fail(&ctx, &error))?
-                    .remove(&key);
-                store.touch();
-                Ok(())
-            })?;
-            schedule_persist(&ctx);
-            Ok(())
-        }),
-    )?;
-
-    globals.set(
-        "__storage_clear",
-        Func::from(|ctx: Ctx<'_>, session: bool| -> JsResult<()> {
-            with_storage(&ctx, session, |store| {
-                let values = store.values().map_err(|error| fail(&ctx, &error))?;
-                if values.is_empty() {
-                    return Ok(());
-                }
-                values.clear();
-                store.touch();
-                Ok(())
-            })?;
-            schedule_persist(&ctx);
-            Ok(())
-        }),
-    )?;
-
-    globals.set(
-        "__storage_length",
-        Func::from(|ctx: Ctx<'_>, session: bool| -> JsResult<usize> {
-            with_storage(&ctx, session, |store| {
-                Ok(store.values().map_err(|error| fail(&ctx, &error))?.len())
-            })
-        }),
-    )?;
-
-    // The order is whatever the map iterates in, which is insertion order
-    // here. The specification asks only that it be consistent between calls
-    // and that it change when the set of keys changes, which this is: the same
-    // order a browser gives you, for the same reason — nobody promised sorted.
-    globals.set(
-        "__storage_key",
-        Func::from(
-            |ctx: Ctx<'_>, session: bool, index: usize| -> JsResult<Option<String>> {
-                with_storage(&ctx, session, |store| {
-                    let values = store.values().map_err(|error| fail(&ctx, &error))?;
-                    Ok(values.keys().nth(index).cloned())
-                })
-            },
-        ),
-    )?;
-
-    // The one addition to the Web Storage surface. A browser's `setItem` is
-    // durable by the time it returns; this one hands the write to a background
-    // thread, so a script that must know the bytes landed has something to
-    // await. On `sessionStorage` there is no disk, and it resolves at once.
-    globals.set("__storage_flush", Func::from(flush))?;
-
-    Ok(())
-}
-
-/// A stored value as the Web Storage API sees it: a string.
-///
-/// A file written before this API stored JSON, so a value that is not a string
-/// comes back as its JSON text rather than as an error — the alternative is
-/// refusing to start over data the script itself wrote.
-fn text_of(value: &Json) -> String {
-    match value {
-        Json::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// Routes to one of the two storages, gating only the one that has a file.
-///
-/// `sessionStorage` needs no capability: it never leaves memory, and a script
-/// that runs already holds its own memory. `localStorage` writes a file the
-/// host placed, so it needs both the grant and the placement.
-fn with_storage<R>(
-    ctx: &Ctx<'_>,
-    session: bool,
-    body: impl FnOnce(&mut Storage) -> JsResult<R>,
-) -> JsResult<R> {
-    if session {
-        return scope::policy().with_session_storage(body);
-    }
-    with_local_storage(ctx, body)
-}
-
-/// Gates every `localStorage` entry point on the capability and on the host
-/// having said where the file lives.
-fn with_local_storage<R>(
-    ctx: &Ctx<'_>,
-    body: impl FnOnce(&mut Storage) -> JsResult<R>,
-) -> JsResult<R> {
-    if !capabilities().has_storage() {
-        return Err(Exception::throw_type(
-            ctx,
-            &CapabilityError::StorageDenied.to_string(),
-        ));
-    }
-
-    match scope::policy().with_local_storage(body) {
-        Some(result) => result,
-        None => Err(Exception::throw_message(
-            ctx,
-            "localStorage has no backing file. Set a storage path on the mount policy.",
-        )),
-    }
-}
-
-fn fail(ctx: &Ctx<'_>, message: &str) -> JsError {
-    Exception::throw_message(ctx, message)
-}
-
 /// A cycle in a JS object graph would recurse forever, so depth is capped.
 /// Real configuration data is nowhere near this deep.
 const MAX_JSON_DEPTH: usize = 64;
@@ -1025,7 +767,7 @@ impl<'js> FromJs<'js> for Printable {
 mod tests {
     use crate::tests::TempTree;
 
-    use rquickjs::{Context as JsContext, Runtime as JsRuntime};
+    use rquickjs::{Context as JsContext, Error as JsError, Runtime as JsRuntime};
 
     use super::*;
 

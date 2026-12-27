@@ -14,14 +14,17 @@ impl<T> ActorCompletion<T> {
     }
 }
 
-pub(in crate::quickjs) fn deferred<'js>(
-    ctx: &Ctx<'js>,
-    api: &'static str,
-    resolve: Function<'js>,
-    reject: Function<'js>,
-) -> JsResult<impl FnOnce(Result<(), String>) + use<>> {
-    let pending = PendingPromise::register(ctx, api, resolve, reject)?;
-    Ok(move |outcome| pending.settle(outcome))
+impl Host {
+    pub(in crate::quickjs) fn deferred<'js>(
+        &self,
+        ctx: &Ctx<'js>,
+        api: &'static str,
+        resolve: Function<'js>,
+        reject: Function<'js>,
+    ) -> JsResult<impl FnOnce(Result<(), String>) + use<>> {
+        let pending = PendingPromise::register(self.clone(), ctx, api, resolve, reject)?;
+        Ok(move |outcome| pending.settle(outcome))
+    }
 }
 
 struct PendingPromise {
@@ -32,16 +35,19 @@ struct PendingPromise {
 impl PendingPromise {
     fn new<'js>(ctx: &Ctx<'js>, api: &'static str) -> JsResult<(Promise<'js>, Self)> {
         let (promise, resolve, reject) = ctx.promise()?;
-        Ok((promise, Self::register(ctx, api, resolve, reject)?))
+        Ok((
+            promise,
+            Self::register(Host::capture(ctx, api)?, ctx, api, resolve, reject)?,
+        ))
     }
 
     fn register<'js>(
+        host: Host,
         ctx: &Ctx<'js>,
         api: &'static str,
         resolve: Function<'js>,
         reject: Function<'js>,
     ) -> JsResult<Self> {
-        let host = Host::capture(ctx, api)?;
         let task = Task::for_call(
             ctx,
             api,

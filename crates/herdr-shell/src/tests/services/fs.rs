@@ -326,43 +326,44 @@ fn a_failed_store_write_parks_until_flush_explicitly_retries_it(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn flush_resolves_when_store_is_already_clean(cx: &mut TestAppContext) {
-    const CLEAN_FLUSH_PROBE: &str = r#"
-import { View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class CleanFlush extends View {
-  init(_props, cx) {
-    this.state = "pending";
-    cx.spawn(async (acx) => {
-      await localStorage.flush();
-      this.state = "flushed";
-      acx.notify();
-    });
-  }
-
-  render() {
-    return v_flex().child(this.state);
-  }
-}
-"#;
-
+fn flush_resolves_for_a_clean_file_and_an_unprivileged_session(cx: &mut TestAppContext) {
     let temp = crate::tests::TempTree::new("clean-flush");
-    let directory = temp.path();
-    let file = directory.join("store.json");
-
-    let policy = Policy::new()
+    let file = temp.path().join("store.json");
+    let local = Policy::new()
         .with_capabilities(Capabilities::new().storage(true))
-        .with_storage_path(file);
-
-    let mut script = Probe::new(cx, "clean_flush.js", CLEAN_FLUSH_PROBE, policy);
-
-    script.draw();
-    let settled = script.settle();
-    assert!(
-        settled.contains("flushed"),
-        "localStorage.flush() on a clean store never resolved: {settled}"
-    );
+        .with_storage_path(file.clone());
+    for (name, request, policy) in [
+        ("local", "await localStorage.flush();", local),
+        (
+            "session",
+            r#"sessionStorage.setItem("key","1"); await sessionStorage.flush();"#,
+            Policy::new(),
+        ),
+    ] {
+        let source = r#"
+            import { View } from "gpui-kit";
+            export default class Flush extends View {
+              init(_props, cx) {
+                this.state = "pending";
+                cx.spawn(async (cx) => {
+                  __REQUEST__
+                  this.state = "flushed";
+                  cx.notify();
+                });
+              }
+              render() { return this.state; }
+            }
+        "#
+        .replace("__REQUEST__", request);
+        let mut script = Probe::new(cx, "flush.js", &source, policy);
+        script.draw();
+        let settled = script.settle();
+        assert!(
+            settled.contains("flushed"),
+            "{name}Storage.flush() never resolved: {settled}"
+        );
+        assert!(!file.exists());
+    }
 }
 
 fn first_change_callback(context: &mut VisualTestContext, view: &Entity<ScriptView>) -> CallbackId {

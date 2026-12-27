@@ -38,7 +38,6 @@ pub(in crate::quickjs) use jobs::{
 };
 pub(in crate::quickjs) use promises::{
     ActorCompletion, actor_promise, awaiting, awaiting_cancellable, blocking, blocking_cancellable,
-    deferred,
 };
 pub(in crate::quickjs) use schedule::install;
 

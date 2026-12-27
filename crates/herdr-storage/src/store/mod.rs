@@ -1,6 +1,10 @@
 //! A mod store is a bounded JSON object. Import and live writes use the
 //! same encoding, owner permissions and durable replacement.
+
+mod cache;
+pub use cache::{Cache, PendingWrite};
 use serde_json::Value as Json;
+
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -79,7 +83,7 @@ pub fn persist(path: &Path, body: &[u8]) -> Result<(), String> {
         options.mode(0o600);
     }
     let suffix = format!("tmp.{}", std::process::id());
-    super::with_sibling(path, &suffix, &mut options, |mut file, temporary| {
+    crate::with_sibling(path, &suffix, &mut options, |mut file, temporary| {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -151,9 +155,8 @@ mod tests {
     fn persisted_store_is_private_to_its_owner() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-private-store-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("test directory");
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path();
         let path = directory.join("store.json");
         persist(&path, br#"{"token":"secret"}"#).expect("persist private store");
 
@@ -163,15 +166,13 @@ mod tests {
             .mode()
             & 0o777;
         assert_eq!(mode, 0o600, "store files may contain OAuth tokens");
-
-        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
     fn saving_never_deletes_an_existing_temporary_file() {
         let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("herdr-store-collision-{pid}"));
-        std::fs::create_dir(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("store.json");
         let taken = [
             dir.join(format!("store.json.tmp.{pid}.0")),
@@ -186,14 +187,12 @@ mod tests {
         }
         result.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn persist_replaces_an_existing_store() {
-        let directory =
-            std::env::temp_dir().join(format!("gpui-shell-replace-store-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("test directory");
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path();
         let path = directory.join("store.json");
 
         persist(&path, br#"{"revision":1}"#).expect("first persist");
@@ -203,7 +202,6 @@ mod tests {
             std::fs::read(&path).expect("persisted store"),
             br#"{"revision":2}"#
         );
-        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
@@ -220,8 +218,8 @@ mod tests {
 
     #[test]
     fn concurrent_persists_use_distinct_temporary_paths() {
-        let dir = std::env::temp_dir().join(format!("herdr-store-parallel-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("settings.json");
         let suffix = format!("tmp.{}", std::process::id());
         crate::with_sibling(
@@ -240,7 +238,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"first");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
     }
 }

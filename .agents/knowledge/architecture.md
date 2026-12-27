@@ -140,7 +140,8 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 - [Installation](../../src/workspace/install/mod.rs) reconciles embedded files
   with the app home. Edited defaults, managed add-ons and personal files have
   different ownership. Cover both first run and `just test-ui --upgrade`.
-- [Mod storage](../../crates/herdr-shell/src/application/storage.rs) tracks revisions for
-  copies sharing an identity. [Shared state](../../src/mods/shared_store.rs)
+- [Mod storage](../../crates/herdr-storage/src/store/cache/mod.rs) validates snapshots and tracks
+  revisions for copies sharing an identity. Its [QuickJS adapter](../../crates/herdr-shell/src/quickjs/bindings/host/storage.rs)
+  runs writes and settles flush promises after releasing the cache borrow. [Shared state](../../src/mods/shared_store.rs)
   writes complete snapshots. Only the newest pending snapshot is needed.
   Never coalesce a sequence of actions this way.

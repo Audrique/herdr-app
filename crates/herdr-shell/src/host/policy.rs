@@ -8,24 +8,21 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use crate::{
-    application::storage::Storage,
-    host::capability::Capabilities,
-    host::modules::{HostModule, HostModules},
+use super::{
+    capability::Capabilities,
+    modules::{HostModule, HostModules},
 };
 
-type Store = RefCell<Storage>;
+pub(crate) type ModCache = herdr_storage::store::Cache<Box<dyn FnOnce(Result<(), String>)>>;
+pub(crate) type SharedCache = Rc<RefCell<ModCache>>;
 
 thread_local! {
-    static SHARED_STORES: RefCell<BTreeMap<PathBuf, Weak<Store>>> = const { RefCell::new(BTreeMap::new()) };
+    static SHARED_STORES: RefCell<BTreeMap<PathBuf, Weak<RefCell<ModCache>>>> = const { RefCell::new(BTreeMap::new()) };
     static DEFAULT: RefCell<Rc<Policy>> = RefCell::new(Rc::new(Policy::new()));
 }
 
-fn open_store(path: PathBuf) -> Rc<Store> {
-    let mut store = Storage::new(path);
-    // Warm the cache at mount time. The first script read can be in render.
-    store.warm = Some(store.load());
-    Rc::new(RefCell::new(store))
+fn open_store(path: PathBuf) -> SharedCache {
+    Rc::new(RefCell::new(ModCache::open(path)))
 }
 
 /// Permissions, named imports, dock namespace and storage for a single mount.
@@ -33,8 +30,8 @@ pub struct Policy {
     application: Rc<str>,
     capabilities: Capabilities,
     modules: RefCell<Rc<HostModules>>,
-    store: Option<Rc<Store>>,
-    session: Store,
+    store: Option<SharedCache>,
+    session: SharedCache,
 }
 
 impl Default for Policy {
@@ -51,7 +48,7 @@ impl Policy {
             capabilities: Capabilities::default(),
             modules: RefCell::default(),
             store: None,
-            session: RefCell::new(Storage::in_memory()),
+            session: Rc::new(RefCell::new(ModCache::in_memory())),
         }
     }
 
@@ -110,14 +107,12 @@ impl Policy {
         self.modules.borrow().clone()
     }
 
-    pub(crate) fn with_local_storage<R>(&self, body: impl FnOnce(&mut Storage) -> R) -> Option<R> {
-        self.store
-            .as_ref()
-            .map(|store| body(&mut store.borrow_mut()))
+    pub(crate) fn local_storage(&self) -> Option<SharedCache> {
+        self.store.clone()
     }
 
-    pub(crate) fn with_session_storage<R>(&self, body: impl FnOnce(&mut Storage) -> R) -> R {
-        body(&mut self.session.borrow_mut())
+    pub(crate) fn session_storage(&self) -> SharedCache {
+        self.session.clone()
     }
 }
 
@@ -149,14 +144,24 @@ mod tests {
         let first = Policy::new().with_shared_storage_path(path.clone());
         let second = Policy::new().with_shared_storage_path(path.clone());
         let private = Policy::new().with_storage_path(path);
-        first.with_local_storage(|store| store.touch());
+
+        let shared = first.local_storage().unwrap();
+        shared
+            .borrow_mut()
+            .set("key".into(), serde_json::Value::from("new"))
+            .unwrap();
         assert_eq!(
-            second.with_local_storage(|store| store.is_dirty()),
-            Some(true)
+            second.local_storage().unwrap().borrow().values().unwrap()["key"],
+            "new"
         );
-        assert_eq!(
-            private.with_local_storage(|store| store.is_dirty()),
-            Some(false)
+        assert!(
+            private
+                .local_storage()
+                .unwrap()
+                .borrow()
+                .values()
+                .unwrap()
+                .is_empty()
         );
     }
 }
