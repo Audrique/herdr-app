@@ -25,7 +25,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let file_events = crate::workspace::watch::watch(
+        let file_events = crate::workspace::watch::FileEvents::start(
             &crate::workspace::app_dir(),
             #[cfg(test)]
             cx.background_executor().clone(),

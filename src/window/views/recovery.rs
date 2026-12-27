@@ -5,8 +5,7 @@ use crate::window::{AppWindow, OverlayKind, workspace_file, write_atomic};
 use gpui::*;
 use herdr_shell::ShellRuntime;
 use serde_json::Value;
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -14,7 +13,7 @@ pub(in crate::window) struct Reloads {
     pub(in crate::window) restarting: bool,
     pub(in crate::window) last_recovery: Option<Instant>,
     pub(in crate::window) failed_loads: HashSet<String>,
-    pub(in crate::window) revisions: RefCell<HashMap<String, crate::workspace::watch::ModStamp>>,
+    pub(in crate::window) sources: crate::workspace::watch::ModSources,
 }
 
 /// The share of the script VM's heap ceiling past which a mod edit starts a
@@ -150,10 +149,7 @@ impl AppWindow {
             .collect();
         let added = found.keys().any(|k| !self.folders.contains_key(k));
         let removed = self.folders.keys().any(|k| !found.contains_key(k));
-        self.reload
-            .revisions
-            .borrow_mut()
-            .retain(|name, _| found.contains_key(name));
+        self.reload.sources.retain(|name| found.contains_key(name));
         self.links
             .errors
             .retain(|name, _| found.contains_key(name) && !edited.contains(name));

@@ -77,6 +77,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   and keyboard mode. [Link detection](../../src/terminal/links/detect/mod.rs)
   checks live addresses against that inventory. Send terminal events back to
   the window for overlays. Keep the mod host out of terminal input and drawing.
+- Each window owns its [home watcher](../../src/workspace/watch/mod.rs). Update
+  source revisions on receipt, then apply each distinct path once per burst.
+  [Folder subscriptions](../../src/workspace/watch/folders/mod.rs) share a worker
+  per canonical folder. Start it outside the registry lock and release it
+  when the last waiting caller cancels.
 - [Source polling](../../crates/herdr-shell/src/application/watch.rs) tracks file metadata without a VM.
   [Live reload](../../crates/herdr-shell/src/application/mount/reload.rs)
   and [close](../../crates/herdr-shell/src/quickjs/views/lifecycle.rs) require

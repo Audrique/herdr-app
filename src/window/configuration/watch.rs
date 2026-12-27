@@ -91,19 +91,19 @@ impl AppWindow {
                     .await;
             }
         }));
-        if let Some(events) = self.file_events.clone() {
+        if let Some(events) = &self.file_events {
+            let changes = events.changes.clone();
             self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-                while let Ok(mut changed) = events.changes.recv().await {
+                while changes.recv().await.is_ok() {
                     // An editor's save is several events: take them together.
                     cx.background_executor()
                         .timer(Duration::from_millis(80))
                         .await;
-                    while let Ok(more) = events.changes.try_recv() {
-                        changed.extend(more);
-                    }
                     if this
                         .update_in(cx, |this, window, cx| {
-                            this.files_changed(changed, window, cx)
+                            if let Some(events) = &this.file_events {
+                                this.files_changed(events.take_changes(), window, cx)
+                            }
                         })
                         .is_err()
                     {
@@ -173,25 +173,13 @@ impl AppWindow {
         for path in changed_asset_paths(&crate::workspace::app_dir(), &changed) {
             invalidate_asset(&path, window, cx);
         }
-        let top = |p: &std::path::PathBuf| {
-            p.components()
-                .next()
-                .and_then(|c| c.as_os_str().to_str().map(str::to_owned))
-                .unwrap_or_default()
-        };
-        if changed.iter().any(|p| {
-            matches!(
-                top(p).as_str(),
-                "settings.json"
-                    | "keys.json"
-                    | "keybindings.json"
-                    | "keybindings.toml"
-                    | "programs.json"
-            )
-        }) {
+        if changed
+            .iter()
+            .any(|path| crate::workspace::watch::config_file(path))
+        {
             self.reload_config(window, cx);
         }
-        if changed.iter().any(|p| top(p) == "layouts") {
+        if changed.iter().any(|path| path.starts_with("layouts")) {
             self.check_layout_file(window, cx);
         }
         let changed_mods: BTreeSet<String> = changed
@@ -204,16 +192,7 @@ impl AppWindow {
                 let Some(folder) = self.folders.get(name) else {
                     return true;
                 };
-                let stamp = crate::workspace::watch::mod_stamp(&folder.dir);
-                // An incomplete scan cannot prove that the source is unchanged.
-                stamp.is_none()
-                    || self
-                        .reload
-                        .revisions
-                        .borrow_mut()
-                        .insert(name.clone(), stamp.clone())
-                        .as_ref()
-                        != Some(&stamp)
+                self.reload.sources.changed(name, &folder.dir)
             })
             .collect();
         if edited.is_empty() {
