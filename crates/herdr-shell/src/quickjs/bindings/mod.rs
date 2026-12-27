@@ -3,7 +3,6 @@
 
 mod entities;
 mod host;
-mod overlay;
 mod sandbox;
 mod theme;
 mod window;
@@ -29,8 +28,7 @@ impl ShellRuntime {
             constructors::install(&globals, &runtime)?;
             methods::install(&globals, &runtime)?;
             handles::install(&globals, &runtime)?;
-            overlay::install(ctx, &globals)?;
-            window::install(ctx)?;
+            window::install(&globals)?;
             prelude::install(ctx)?;
             let module: Object = globals.get("__gpui")?;
             host::install(ctx)?;

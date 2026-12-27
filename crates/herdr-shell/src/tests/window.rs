@@ -1,5 +1,5 @@
 use crate::{Policy, RenderSnapshot, ScriptView, ShellRuntime};
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, IntoElement as _, TestAppContext, VisualTestContext};
 use std::{ops::Deref, rc::Rc};
 
 pub(crate) struct BlankWindow;
@@ -22,6 +22,16 @@ pub(crate) fn isolated_runtime(cx: &mut TestAppContext) -> Rc<ShellRuntime> {
 pub(crate) fn blank_window(cx: &mut TestAppContext) -> VisualTestContext {
     let window = cx.add_window(|_, _| BlankWindow);
     VisualTestContext::from_window(*window.deref(), cx)
+}
+
+pub(crate) fn shell_root(
+    cx: &mut TestAppContext,
+) -> (Entity<crate::ShellRoot>, &mut VisualTestContext) {
+    cx.update(crate::init);
+    cx.add_window_view(|window, cx| {
+        let content = cx.new(|_| BlankWindow).into();
+        crate::ShellRoot::new(content, window, cx)
+    })
 }
 
 pub(crate) fn draw_view(context: &mut VisualTestContext, view: &Entity<ScriptView>) {

@@ -3,11 +3,30 @@
 use crate::HostValue;
 use rquickjs::{Array, Ctx, Exception, FromJs, IntoJs, Object, Result as JsResult, Value};
 use serde_json::Value as Json;
+use std::time::{Duration, Instant};
 
 const MAX_HOST_DEPTH: usize = 16;
 const MAX_JSON_DEPTH: usize = 64;
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 pub(in crate::quickjs) const MAX_ARRAY_ITEMS: usize = 10_000;
+
+pub(in crate::quickjs) fn duration(ctx: &Ctx<'_>, api: &str, ms: f64) -> JsResult<Duration> {
+    if !ms.is_finite() || ms < 0.0 {
+        return Err(Exception::throw_type(
+            ctx,
+            &format!("{api} expects a non-negative number of milliseconds, got {ms}"),
+        ));
+    }
+    Duration::try_from_secs_f64(ms / 1000.0)
+        .ok()
+        .filter(|delay| Instant::now().checked_add(*delay).is_some())
+        .ok_or_else(|| {
+            Exception::throw_range(
+                ctx,
+                &format!("{api} milliseconds are outside the supported duration range"),
+            )
+        })
+}
 
 fn checked_length(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
     // Do not use `Array::len`: rquickjs 0.12 asserts that QuickJS returned a

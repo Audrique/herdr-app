@@ -3,6 +3,7 @@ use crate::{
     quickjs::execution::{
         context::context_object,
         errors::{describe, describe_rejection},
+        values::duration,
     },
     runtime::scope,
     view::ScriptView,
@@ -283,22 +284,4 @@ fn owner_from_options<'js>(
              by another view",
         ))
     }
-}
-
-fn duration(ctx: &Ctx<'_>, api: &str, ms: f64) -> JsResult<Duration> {
-    if !ms.is_finite() || ms < 0.0 {
-        return Err(Exception::throw_type(
-            ctx,
-            &format!("{api} expects a non-negative number of milliseconds, got {ms}"),
-        ));
-    }
-    Duration::try_from_secs_f64(ms / 1000.0)
-        .ok()
-        .filter(|delay| Instant::now().checked_add(*delay).is_some())
-        .ok_or_else(|| {
-            Exception::throw_range(
-                ctx,
-                &format!("{api} milliseconds are outside the supported duration range"),
-            )
-        })
 }

@@ -345,28 +345,13 @@ impl std::error::Error for StaleContext {}
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Render, TestAppContext, VisualTestContext};
-
     use super::*;
-
-    struct Empty;
-
-    impl Render for Empty {
-        fn render(
-            &mut self,
-            _: &mut Window,
-            _: &mut gpui::Context<Self>,
-        ) -> impl gpui::IntoElement {
-            gpui::div()
-        }
-    }
+    use gpui::TestAppContext;
 
     #[gpui::test]
     fn host_context_access_cannot_reenter(cx: &mut TestAppContext) {
         let runtime = ShellRuntime::new().unwrap();
-        let window = cx.add_window(|_, _| Empty);
-        let mut context = VisualTestContext::from_window(*window, cx);
-
+        let mut context = crate::tests::window::blank_window(cx);
         context.update(|window, cx| {
             let (_scope, generation) =
                 enter_with_runtime(&runtime, window, cx, ScopePhase::Task, None, Rc::default());

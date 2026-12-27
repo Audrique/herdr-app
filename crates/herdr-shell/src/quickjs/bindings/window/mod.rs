@@ -1,17 +1,8 @@
-//! The window's own measurements and controls.
-//!
-//! `Window` in GPUI answers three things a script has had no way to ask: how
-//! big it is, what the type metrics under it are, and what state the platform
-//! window is in. Every one of them is a method on `Window`, so every one of
-//! them is a member of the `window` global — the same mapping the overlays
-//! already follow.
-//!
-//! The split between the two halves here is the same one `render` enforces
-//! everywhere else. Reading a measurement during a render pass is not only
-//! legal but the point: a view that sizes itself from the viewport has to ask
-//! while it is drawing. Changing the window — the rem size, the focus, the
-//! platform state — is a mutation, and a mutation from inside `render` is a
-//! frame arguing with itself, so those take the same guard the overlays do.
+//! Reads are available while drawing. Commands require a live event or task.
+mod options;
+mod overlays;
+#[cfg(test)]
+mod tests;
 
 use gpui::{Window, WindowAppearance};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
@@ -21,11 +12,9 @@ use crate::runtime::scope::{self, ScopePhase};
 use crate::view::action::ShellAction;
 
 /// Installs the host halves of the `window` measurement and control members.
-pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
-    let globals = ctx.globals();
+pub(super) fn install(globals: &Object<'_>) -> JsResult<()> {
+    overlays::install(globals)?;
 
-    // The reads. Legal from `render`, because a view that sizes itself from
-    // the window has to ask during the pass that draws it.
     globals.set(
         "__window_rem_size",
         Func::from(|ctx: Ctx<'_>| -> JsResult<f32> {
@@ -53,11 +42,6 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
             })
         }),
     )?;
-    // Three host functions rather than one answering three flags. An earlier
-    // shape returned them together on the theory that they are read together;
-    // the prelude then spelled each reader as its own method, so every one of
-    // them paid for all three and for the object carrying them. `Window` has
-    // three methods, the script has three methods, and now so does this.
     globals.set(
         "__window_is_active",
         Func::from(|ctx: Ctx<'_>| -> JsResult<bool> {
@@ -77,9 +61,6 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
         }),
     )?;
 
-    // The mutations. Refused from `render` for the reason `cx.notify()` is:
-    // a frame that changes the window it is drawing into is a frame arguing
-    // with itself.
     globals.set(
         "__window_set_rem_size",
         Func::from(|ctx: Ctx<'_>, size: f32| -> JsResult<()> {
@@ -162,37 +143,12 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     Ok(())
 }
 
-/// Installs key bindings, from a list of `{ keystroke, action, context? }`.
-///
-/// Whole-list rather than one at a time, and validated before any of it is
-/// installed: a keymap half applied because the fourth entry had a typo is a
-/// worse state than one not applied at all, and the script has no way to see
-/// which half made it.
-///
-/// The bindings are the application's, not the element's — `App::bind_keys` is
-/// what this mirrors — so a chord bound here is live in every window. Which
-/// element it reaches is the `context` predicate's job, matched against the
-/// `key_context(...)` an element declares.
 fn bind_keys(ctx: Ctx<'_>, ArrayArg(bindings): ArrayArg<Object<'_>>) -> JsResult<u32> {
-    let phase = scope::current_phase();
-    if !phase.is_some_and(ScopePhase::allows_notify) {
-        return Err(Exception::throw_type(
-            &ctx,
-            &format!(
-                "cx.bind_keys() is not allowed during the `{}` phase; bind keys from \
-                 init(), an event handler or a task",
-                phase.map(ScopePhase::as_str).unwrap_or("none")
-            ),
-        ));
-    }
-
-    let os = scope::with_current_app(|cx| cx.platform_info().os).ok_or_else(|| {
-        Exception::throw_type(
-            &ctx,
-            "cx.bind_keys() needs a live host call; call it from init(), an event \
-             handler or a task",
-        )
-    })?;
+    const API: &str = "cx.bind_keys()";
+    permit_change(&ctx, API)?;
+    // Read getters outside the app borrow. Install only after every entry
+    // has been parsed for this OS with Desktop's unmapped keyboard policy.
+    let os = with_window(&ctx, API, |_, app| app.platform_info().os)?;
     let mut parsed = Vec::with_capacity(bindings.len());
     for (index, binding) in bindings.iter().enumerate() {
         let keystroke: String = binding.get("keystroke").map_err(|_| {
@@ -213,74 +169,48 @@ fn bind_keys(ctx: Ctx<'_>, ArrayArg(bindings): ArrayArg<Object<'_>>) -> JsResult
                 &format!("binding {index} has an empty `action`"),
             ));
         }
-        let context: Option<String> = binding.get("context").ok();
-        // `KeyBinding::new` panics on a bad keystroke or a bad predicate, and a
-        // script typo must not take the process down, so both are parsed here
-        // where the failure is a thrown error naming the entry.
-        for source in keystroke.split_whitespace() {
-            gpui::Keystroke::parse_with_os(source, os).map_err(|error| {
-                Exception::throw_type(
-                    &ctx,
-                    &format!("binding {index} has an unparsable keystroke `{source}`: {error:?}"),
-                )
-            })?;
-        }
-        if keystroke.split_whitespace().next().is_none() {
+        if keystroke.trim().is_empty() {
             return Err(Exception::throw_type(
                 &ctx,
                 &format!("binding {index} has an empty `keystroke`"),
             ));
         }
-        if let Some(context) = context.as_deref() {
-            gpui::KeyBindingContextPredicate::parse(context).map_err(|error| {
-                Exception::throw_type(
-                    &ctx,
-                    &format!("binding {index} has an unparsable `context` `{context}`: {error}"),
-                )
-            })?;
-        }
-        parsed.push((keystroke, action, context));
-    }
-
-    let installed = parsed.len() as u32;
-    scope::with_current(|_, app| {
-        let bindings = parsed
-            .into_iter()
-            .map(|(keystroke, action, context)| {
-                let context = context.as_deref().map(|context| {
-                    gpui::KeyBindingContextPredicate::parse(context)
-                        .expect("binding contexts were validated before installation")
-                        .into()
-                });
-                gpui::KeyBinding::load_with_dummy_mapper(
-                    &keystroke,
-                    Box::new(ShellAction::new(action)),
-                    context,
-                    false,
-                    None,
-                    app.platform_info().os,
-                )
+        let context = binding
+            .get::<_, Option<String>>("context")?
+            .map(|source| {
+                gpui::KeyBindingContextPredicate::parse(&source)
+                    .map(std::rc::Rc::new)
+                    .map_err(|error| {
+                        Exception::throw_type(
+                            &ctx,
+                            &format!(
+                                "binding {index} has an unparsable `context` `{source}`: {error}"
+                            ),
+                        )
+                    })
             })
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        app.bind_keys(bindings);
-        Ok::<_, gpui::InvalidKeystrokeError>(())
-    })
-    .ok_or_else(|| {
-        Exception::throw_type(
-            &ctx,
-            "cx.bind_keys() needs a live host call; call it from init(), an event \
-             handler or a task",
+            .transpose()?;
+        let key = gpui::KeyBinding::load_with_dummy_mapper(
+            &keystroke,
+            Box::new(ShellAction::new(action)),
+            context,
+            false,
+            None,
+            os,
         )
-    })?
-    .map_err(|error| Exception::throw_type(&ctx, &format!("invalid keybinding: {error}")))?;
+        .map_err(|error| {
+            Exception::throw_type(
+                &ctx,
+                &format!("binding {index} has an unparsable keystroke `{keystroke}`: {error}"),
+            )
+        })?;
+        parsed.push(key);
+    }
+    let installed = parsed.len() as u32;
+    with_window(&ctx, API, |_, app| app.bind_keys(parsed))?;
     Ok(installed)
 }
 
-/// The three measurements that answer an object.
-///
-/// Free functions rather than closures because each has to name one `'js` for
-/// both the `Ctx` it takes and the `Object` it answers, and a closure cannot
-/// unify the two.
 fn viewport_size<'js>(ctx: Ctx<'js>) -> JsResult<Object<'js>> {
     let size = read(&ctx, "window.viewport_size()", |window| {
         window.viewport_size()
@@ -328,60 +258,38 @@ fn appearance_name(appearance: WindowAppearance) -> &'static str {
     }
 }
 
-/// A measurement, legal from any host call including `render`.
 fn read<R>(ctx: &Ctx<'_>, api: &str, body: impl FnOnce(&Window) -> R) -> JsResult<R> {
-    scope::with_current(|window, _| body(window)).ok_or_else(|| {
-        Exception::throw_type(
-            ctx,
-            &format!(
-                "{api} needs a live host call; call it from render(), init(), \
-                 an event handler or a task"
-            ),
-        )
-    })
+    with_window(ctx, api, |window, _| body(window))
 }
 
-/// A change to the window, refused during a render pass.
-fn write(ctx: &Ctx<'_>, api: &str, body: impl FnOnce(&mut Window, &mut gpui::App)) -> JsResult<()> {
+fn with_window<R>(
+    ctx: &Ctx<'_>,
+    api: &str,
+    body: impl FnOnce(&mut Window, &mut gpui::App) -> R,
+) -> JsResult<R> {
+    scope::with_current(body)
+        .ok_or_else(|| Exception::throw_type(ctx, &format!("{api} needs a live host call")))
+}
+
+fn permit_change(ctx: &Ctx<'_>, api: &str) -> JsResult<()> {
     let phase = scope::current_phase();
-    if !phase.is_some_and(ScopePhase::allows_notify) {
-        return Err(Exception::throw_type(
-            ctx,
-            &format!(
-                "{api} is not allowed during the `{}` phase; the window may only be \
-                 changed while handling an event or a task",
-                phase.map(ScopePhase::as_str).unwrap_or("none")
-            ),
-        ));
+    if phase.is_some_and(ScopePhase::allows_notify) {
+        return Ok(());
     }
-
-    scope::with_current(|window, app| body(window, app)).ok_or_else(|| {
-        Exception::throw_type(
-            ctx,
-            &format!("{api} needs a live host call; call it from an event handler or a task"),
-        )
-    })
+    Err(Exception::throw_type(
+        ctx,
+        &format!(
+            "{api} is not allowed during the `{}` phase. Change the window from an event handler or a task.",
+            phase.map(ScopePhase::as_str).unwrap_or("none")
+        ),
+    ))
 }
 
-#[cfg(test)]
-mod tests {
-    use gpui::WindowAppearance;
-
-    /// Every appearance reduces, and the vibrant pair reduces the same way as
-    /// the plain pair.
-    #[test]
-    fn every_platform_appearance_reduces_to_light_or_dark() {
-        assert_eq!(super::appearance_name(WindowAppearance::Light), "light");
-        assert_eq!(
-            super::appearance_name(WindowAppearance::VibrantLight),
-            "light",
-            "vibrancy is about what the platform paints behind the window, not about \
-             what the script draws on"
-        );
-        assert_eq!(super::appearance_name(WindowAppearance::Dark), "dark");
-        assert_eq!(
-            super::appearance_name(WindowAppearance::VibrantDark),
-            "dark"
-        );
-    }
+fn write<R>(
+    ctx: &Ctx<'_>,
+    api: &str,
+    body: impl FnOnce(&mut Window, &mut gpui::App) -> R,
+) -> JsResult<R> {
+    permit_change(ctx, api)?;
+    with_window(ctx, api, body)
 }

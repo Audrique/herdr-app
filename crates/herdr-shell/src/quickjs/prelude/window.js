@@ -13,17 +13,6 @@ const storage = (session) => ({
   flush: () => __storage_flush(session),
 });
 
-// Overlays are window-level, not view-level: `cx.notify()` re-renders this
-// view, `window.open_dialog()` changes what the user is looking at. Grouped
-// under `window` because that is where `gpui-component` puts them — the
-// script API reads the same as the Rust it sits beside — and because it is
-// somewhere to grow: `Window` in Rust also answers focus, size and
-// appearance.
-//
-// A global rather than a module export. It names the window the
-// script is already inside, which is not something a file opts into by
-// importing it, and `window` is the one identifier every JavaScript author
-// already reaches for. Nothing collides: this runtime has no DOM.
 globalThis.window = {
   open_dialog: (build, options) => __open_dialog(contentView(build, "window.open_dialog"), options ?? undefined),
   close_dialog: () => __close_dialog(),
@@ -39,20 +28,13 @@ globalThis.window = {
   remove_toast: (id) => __remove_toast(String(id)),
   clear_toasts: () => __clear_toasts(),
 
-  // The Web Storage API, where a browser keeps it. The two differ only in how
-  // long they last: `localStorage` is a file the host placed, `sessionStorage`
-  // is memory that goes with the process.
+  // A mounted copy keeps its session across hot reloads. Only localStorage reaches disk.
   localStorage: storage(false),
   sessionStorage: storage(true),
 
-  // `Window::paint_path` in GPUI, so `window` here. It is the one element
-  // constructor that is not a free function, and it is one because the thing
-  // it mirrors is a method on the window rather than on the app.
   paint_path: paintPath,
 
-  // What the window measures. All legal from `render`: a view that sizes
-  // itself from the viewport, or spaces itself in rems, has to ask during
-  // the pass that draws it.
+  // Measurements are available during render.
   rem_size: () => __window_rem_size(),
   line_height: () => __window_line_height(),
   viewport_size: () => __window_viewport_size(),
@@ -63,12 +45,7 @@ globalThis.window = {
   is_fullscreen: () => __window_is_fullscreen(),
   is_maximized: () => __window_is_maximized(),
 
-  // What the window can be told. Refused from `render` for the reason
-  // `cx.notify()` is: a frame that changes the window it is drawing into is
-  // a frame arguing with itself.
-  // `Window::dispatch_action` in GPUI, so `window` here — it walks the focus
-  // path of *this* window. `cx.bind_keys` is the other half and is on `cx`
-  // for the same reason: the keymap is `App`'s.
+  // Commands run in events and tasks. Action dispatch follows this window's focus path.
   dispatch_action: (action) => __dispatch_action(String(action)),
 
   set_rem_size: (size) => __window_set_rem_size(Number(size)),

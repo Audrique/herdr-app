@@ -1,6 +1,6 @@
 //! One spelling for script validation, command dispatch and declaration output.
 use gpui::Anchor;
-use gpui_base::dock::DockPlacement;
+use gpui_base::{Placement, dock::DockPlacement};
 
 macro_rules! placements {
     ($ty:ident, $names:ident, $parse:ident, $($name:literal => $variant:ident),+ $(,)?) => {
@@ -30,5 +30,12 @@ placements!(DockPlacement, DOCK_PLACEMENTS, dock_placement,
     "center" => Center,
     "left" => Left,
     "right" => Right,
+    "bottom" => Bottom,
+);
+
+placements!(Placement, SHEET_PLACEMENTS, sheet_placement,
+    "left" => Left,
+    "right" => Right,
+    "top" => Top,
     "bottom" => Bottom,
 );
