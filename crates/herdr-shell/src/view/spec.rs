@@ -434,15 +434,7 @@ pub(crate) enum Component {
     /// this stands in for it: `dock_content()` describes the position, and
     /// materialization puts the real element there.
     DockContent,
-    /// A virtualized list: the one component whose description is not the whole
-    /// of what it draws. Its rows come from a callback GPUI runs during layout,
-    /// so this node carries only the list itself. See [`VirtualListSpec`] and
-    /// the exception recorded in [`crate::materialize`].
-    VirtualList(Rc<VirtualListSpec>),
-    /// GPUI's own lazy lists, driven the same way as [`Component::VirtualList`]:
-    /// the items come from a callback run during layout. `list` measures every
-    /// item it draws, so rows need not state a height; `uniform_list` measures
-    /// one and places the rest by it. See [`ListSpec`].
+    /// Rows are described lazily during layout.
     List(Rc<ListSpec>),
 }
 
@@ -488,149 +480,55 @@ impl PartialEq for ChildViewSpec {
     }
 }
 
-/// What a virtualized list is, beyond its styles.
-///
-/// Behind an [`Rc`] in [`Component::VirtualList`] because a component is cloned
-/// once per node per frame and this is the only variant carrying a vector.
-///
-/// That vector is the reason the script API is not a literal mirror of
-/// `v_virtual_list`. Base wants one `Size` per item, and the *length of that
-/// vector is the item count* — so a hundred-thousand-row list would mean a
-/// hundred thousand numbers crossing the language boundary on every script
-/// render. The script gives a count and either one size or one per item
-/// instead, and the vector base wants is built here, once, while the
-/// description is being recorded rather than once per frame.
 #[derive(Clone, Debug, PartialEq)]
-pub struct VirtualListSpec {
-    id: String,
-    axis: gpui::Axis,
-    sizes: Rc<Vec<gpui::Size<gpui::Pixels>>>,
-    get_key: CallbackId,
-    render_items: CallbackId,
+pub(crate) struct ListSpec {
+    pub id: SharedString,
+    pub layout: ListLayout,
+    pub get_key: CallbackId,
+    pub render_items: CallbackId,
 }
 
-impl VirtualListSpec {
-    pub fn new(
-        id: String,
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ListLayout {
+    Measured(usize),
+    Uniform(usize),
+    Virtual {
         axis: gpui::Axis,
         sizes: Rc<Vec<gpui::Size<gpui::Pixels>>>,
-        get_key: CallbackId,
-        render_items: CallbackId,
-    ) -> Self {
-        Self {
-            id,
-            axis,
-            sizes,
-            get_key,
-            render_items,
+    },
+}
+
+impl ListLayout {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Measured(_) => "list",
+            Self::Uniform(_) => "uniform_list",
+            Self::Virtual {
+                axis: gpui::Axis::Vertical,
+                ..
+            } => "v_virtual_list",
+            Self::Virtual {
+                axis: gpui::Axis::Horizontal,
+                ..
+            } => "h_virtual_list",
         }
     }
 
-    /// The name that pairs the list with a `Scrollbar`, and its GPUI identity.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    pub fn axis(&self) -> gpui::Axis {
-        self.axis
-    }
-
-    /// One extent per item. Its length is the item count.
-    pub fn sizes(&self) -> &Rc<Vec<gpui::Size<gpui::Pixels>>> {
-        &self.sizes
-    }
-
-    /// Resolves the stable domain key for one current item index.
-    pub fn get_key(&self) -> CallbackId {
-        self.get_key
-    }
-
-    /// The handler that describes one window of items.
-    pub fn render_items(&self) -> CallbackId {
-        self.render_items
-    }
-}
-
-/// Which of GPUI's lazy lists a [`ListSpec`] describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ListKind {
-    /// `gpui::list`: every drawn item is measured, so heights may differ.
-    Measured,
-    /// `gpui::uniform_list`: one item is measured and every row takes its height.
-    Uniform,
-}
-
-/// The parameters of a `list` or `uniform_list` call, held for the frame.
-///
-/// The same shape as a [`VirtualListSpec`] without the size table: what
-/// distinguishes these lists is that GPUI measures the items itself, so the
-/// script says how many there are and nothing about how tall.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ListSpec {
-    id: String,
-    kind: ListKind,
-    item_count: usize,
-    get_key: CallbackId,
-    render_items: CallbackId,
-}
-
-impl ListSpec {
-    pub fn new(
-        id: String,
-        kind: ListKind,
-        item_count: usize,
-        get_key: CallbackId,
-        render_items: CallbackId,
-    ) -> Self {
-        Self {
-            id,
-            kind,
-            item_count,
-            get_key,
-            render_items,
+    fn item_count(&self) -> usize {
+        match self {
+            Self::Measured(count) | Self::Uniform(count) => *count,
+            Self::Virtual { sizes, .. } => sizes.len(),
         }
-    }
-
-    /// The identity the script gave, also the name a `Scrollbar` pairs with.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    pub fn kind(&self) -> ListKind {
-        self.kind
-    }
-
-    /// How many items the collection has, visible or not.
-    pub fn item_count(&self) -> usize {
-        self.item_count
-    }
-
-    /// Resolves the stable domain key for one current item index.
-    pub fn get_key(&self) -> CallbackId {
-        self.get_key
-    }
-
-    /// The handler that describes one window of items.
-    pub fn render_items(&self) -> CallbackId {
-        self.render_items
     }
 }
 
 impl Component {
-    /// What this node contributes to a [`StructureFingerprint`]: which
-    /// constructor produced it, and nothing it carries.
-    ///
-    /// A `Text`'s string, a `Button`'s id, a `VirtualList`'s item count and a
-    /// `ChildView`'s handle are all *values* as far as a template is concerned.
-    /// The slot each would fill is decided by the constructor; what is in it
-    /// this time is the thing a template would write, so counting it as
-    /// structure would answer the wrong question.
-    ///
-    /// The discriminant is not stable across builds and does not need to be. A
-    /// fingerprint is only ever compared against another taken in the same
-    /// process, from the same view, one render apart.
     fn shape(&self) -> u64 {
-        hashed(&std::mem::discriminant(self))
+        let kind = hashed(&std::mem::discriminant(self));
+        match self {
+            Self::List(spec) => mix(kind, static_name(spec.layout.name())),
+            _ => kind,
+        }
     }
 
     pub fn name(&self) -> &'static str {
@@ -701,16 +599,7 @@ impl Component {
             Component::Select(_) => "Select",
             Component::Combobox(_) => "Combobox",
             Component::DatePicker(..) => "DatePicker",
-            // Named after the constructor, as `Resizable` is: the axis is not
-            // a call a reader of the dump could otherwise see.
-            Component::VirtualList(spec) => match spec.axis() {
-                gpui::Axis::Vertical => "v_virtual_list",
-                gpui::Axis::Horizontal => "h_virtual_list",
-            },
-            Component::List(spec) => match spec.kind() {
-                ListKind::Measured => "list",
-                ListKind::Uniform => "uniform_list",
-            },
+            Component::List(spec) => spec.layout.name(),
         }
     }
 }
@@ -1305,14 +1194,8 @@ impl SpecArena {
             // The path is what an avatar image *is*; without it the dump says
             // an image is there but not which one.
             Component::AvatarImage(path) => out.push_str(&format!(" {path:?}")),
-            // The item count, not the item sizes: a dump of a hundred thousand
-            // extents is not something a test reads, and the count is the part
-            // that says what the list is.
-            Component::VirtualList(spec) => {
-                out.push_str(&format!(" {:?} \u{d7}{}", spec.id(), spec.sizes().len()))
-            }
             Component::List(spec) => {
-                out.push_str(&format!(" {:?} \u{d7}{}", spec.id(), spec.item_count()))
+                out.push_str(&format!(" {:?} \u{d7}{}", &*spec.id, spec.layout.item_count()))
             }
             Component::ChildView(spec) => out.push_str(&format!(" #{}", spec.handle())),
             Component::Slider(handle)

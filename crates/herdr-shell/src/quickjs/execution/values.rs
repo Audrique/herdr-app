@@ -51,11 +51,19 @@ fn checked_length(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
 }
 
 pub(in crate::quickjs) fn array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
+    array_len_named(ctx, array, "array")
+}
+
+pub(in crate::quickjs) fn array_len_named(
+    ctx: &Ctx<'_>,
+    array: &Array<'_>,
+    name: &str,
+) -> JsResult<usize> {
     let length = checked_length(ctx, array)?;
     if length > MAX_ARRAY_ITEMS {
         return Err(Exception::throw_range(
             ctx,
-            &format!("array has {length} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"),
+            &format!("{name} has {length} items, over the {MAX_ARRAY_ITEMS}-item bridge limit"),
         ));
     }
     Ok(length)

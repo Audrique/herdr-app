@@ -2,7 +2,7 @@ use crate::tests::render::lists::{
     assert_a_click_reports_the_row_key, assert_the_visible_window_follows_the_scroll,
     mount_list_source, redraw_and_read, scroll_by,
 };
-use crate::tests::render::{child_window, render_error, render_spec, script_object, script_window};
+use crate::tests::render::{child_window, render_error, render_spec, script_window};
 use crate::tests::window::{isolated_runtime, snapshot_text};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
@@ -427,25 +427,51 @@ export default class Both extends View {
 }
 
 #[gpui::test]
-fn item_sizes_that_disagree_with_the_item_count_are_refused(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_virtual_list } from "gpui-base";
+fn invalid_extents_are_rejected_before_layout(cx: &mut TestAppContext) {
+    for (count, sizes, reason) in [
+        (3, "[10, 20]", "item sizes"),
+        (2147483647, "new Array(2147483647)", "item_sizes"),
+        (2, "1e100", "finite"),
+        (2, "[10, 1e100]", "finite"),
+        (2, "[3e38, 3e38]", "finite"),
+    ] {
+        let message = render_error(
+            cx,
+            "invalid-sizes.js",
+            &format!(
+                r#"
+import {{ View }} from "gpui-kit";
+import {{ v_virtual_list }} from "gpui-base";
+export default class extends View {{
+  render() {{ return v_virtual_list("rows", {count}, {sizes}, String, () => []); }}
+}}
+"#
+            ),
+        );
+        assert!(
+            message.contains(reason),
+            "{sizes} for {count} items: {message}"
+        );
+    }
+}
 
-export default class Mismatched extends View {
+#[gpui::test]
+fn the_native_list_checks_length_before_reading_size_getters(cx: &mut TestAppContext) {
+    let message = render_error(
+        cx,
+        "sizes.js",
+        r#"
+import { View } from "gpui-kit";
+export default class extends View {
   render() {
-    return v_virtual_list("rows", 3, [10, 20], (index) => String(index), () => []);
+    const sizes = [1];
+    Object.defineProperty(sizes, 0, { get() { throw new Error("read rejected input"); } });
+    return __v_virtual_list("rows", 2, sizes, String, () => []);
   }
 }
-"#;
-    let view_type = runtime.load_source("mismatched.js", source).expect("load");
-    let error = render_spec(cx, &runtime, &view_type)
-        .expect_err("two extents for three items must fail where it was written");
-    assert!(
-        error.to_string().contains("item sizes"),
-        "the error must say which argument disagrees: {error}"
+"#,
     );
+    assert!(message.contains("item sizes"), "{message}");
 }
 
 #[gpui::test]
@@ -471,34 +497,5 @@ export default class LargeLists extends View {
         // render, `list` and `uniform_list` included.
         message.contains("lists in one render"),
         "the error must identify the aggregate host allocation boundary: {message}"
-    );
-}
-
-#[gpui::test]
-fn a_virtual_list_rejects_a_sparse_item_size_array_without_allocating_it(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_virtual_list } from "gpui-base";
-
-export default class SparseSizes extends View {
-  render() {
-    return v_virtual_list("rows", 2147483647, new Array(2147483647), (index) => String(index), () => []);
-  }
-}
-"#;
-    let view_type = runtime
-        .load_source("sparse-sizes.js", source)
-        .expect("load");
-    let (object, mut context) = script_object(cx, &runtime, &view_type);
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        context.update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-    }));
-    let result = result.expect("a sparse array must not panic or abort the host");
-    let error = result.expect_err("the sparse size array must be rejected");
-    assert!(
-        error.to_string().contains("item_sizes"),
-        "the error must identify the oversized argument: {error}"
     );
 }

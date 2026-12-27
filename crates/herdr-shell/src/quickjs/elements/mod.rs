@@ -3,7 +3,6 @@ pub(in crate::quickjs) mod methods;
 pub(in crate::quickjs) mod arguments;
 pub(in crate::quickjs) mod constructors;
 pub(in crate::quickjs) mod dispatch;
-pub(in crate::quickjs) mod lists;
 pub(in crate::quickjs) mod recording;
 pub(in crate::quickjs) mod templates;
 use crate::materialize::style;

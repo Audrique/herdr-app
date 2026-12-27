@@ -118,9 +118,6 @@ pub(super) fn materialize_component(
         Component::AvatarFallback => feedback::avatar::orphan("AvatarFallback"),
         Component::DockArea(handle) => layout::dock::dock_area(runtime, handle, parts),
         Component::DockContent => layout::dock::dock_content(parts),
-        Component::VirtualList(spec) => {
-            collections::virtual_list::virtual_list(runtime, &spec, parts, window, cx)
-        }
         Component::List(spec) => collections::list::list(runtime, &spec, parts, window, cx),
         Component::Input(handle) => fields::input(runtime, handle, parts),
         Component::OtpInput(handle) => {

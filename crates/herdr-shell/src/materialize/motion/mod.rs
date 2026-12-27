@@ -99,8 +99,7 @@ pub(super) fn motion_element_id(
         | Component::Resizable(id, _)
         | Component::Scrollbar(id) => gpui::ElementId::Name(id.clone().into()),
         // A paired scrollbar and its list use the same persistent identity.
-        Component::VirtualList(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
-        Component::List(spec) => gpui::ElementId::Name(spec.id().to_owned().into()),
+        Component::List(spec) => gpui::ElementId::Name(spec.id.clone()),
         // One state, four parts, so the handle alone would give all four the
         // same motion channel. `SliderThumb` is left out on purpose: a range
         // slider has two of them on one state, so the thumb keeps the script's

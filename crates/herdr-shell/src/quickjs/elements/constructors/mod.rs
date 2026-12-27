@@ -1,10 +1,10 @@
-use crate::quickjs::elements::lists::{list_constructor, virtual_list_constructor};
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{Component, SpecId};
 use rquickjs::function::Func;
 use rquickjs::{Array, Ctx, Exception, Object, Result as JsResult};
 use std::rc::Weak;
 
+mod lists;
 mod path;
 
 type Constructor = fn() -> Component;
@@ -83,30 +83,7 @@ pub(in crate::quickjs) fn install(
     for &(name, build) in INDEXED {
         indexed_constructor(globals, name, runtime.clone(), build)?;
     }
-    virtual_list_constructor(
-        globals,
-        "__v_virtual_list",
-        runtime.clone(),
-        gpui::Axis::Vertical,
-    )?;
-    virtual_list_constructor(
-        globals,
-        "__h_virtual_list",
-        runtime.clone(),
-        gpui::Axis::Horizontal,
-    )?;
-    list_constructor(
-        globals,
-        "__list",
-        runtime.clone(),
-        crate::view::spec::ListKind::Measured,
-    )?;
-    list_constructor(
-        globals,
-        "__uniform_list",
-        runtime.clone(),
-        crate::view::spec::ListKind::Uniform,
-    )?;
+    lists::install(globals, runtime)?;
     globals.set("__pagination_items", Func::from(pagination_items))?;
     path::install(globals, runtime)?;
     bind_module_component(globals, runtime)?;
