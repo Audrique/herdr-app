@@ -1,4 +1,4 @@
-import { textOption, dismiss } from "./shared/desktop/host-options.js";
+import { herdEnabled, textOption, dismiss } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Section, Member } from "../../types/settings.js";
@@ -10,7 +10,7 @@ import { listIndex, listMotion } from "./shared/input/selection.js";
 import { SettingsUI } from "./ui.js";
 import { surfaces } from "./shared/appearance/surfaces.js";
 import { SettingsStore } from "./store.js";
-import { herdEnabled, HerdPage } from "./pages/herd.js";
+import { HerdPage } from "./pages/herd.js";
 import { alerts } from "./pages/alerts.js";
 
 const sections = (): Array<{ id: Section; title: string; icon: string }> => [

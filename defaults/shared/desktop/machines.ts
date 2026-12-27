@@ -123,3 +123,7 @@ export function herdStatus(data: JsonObject): HerdStatus {
 }
 
 export const herdFailure = (error: unknown): HerdStatus => ({ error: coreIssue(error) });
+
+export function accessLabel(member: Member) {
+  return member.outbound === "everyone" && !member.expires_at ? "Full access" : "Limited access";
+}

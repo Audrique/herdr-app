@@ -1,6 +1,5 @@
-import { listMachines, checkCore, coreIssue } from "./shared/desktop/machines.js";
-import { blockOptions, textOption } from "./shared/desktop/host-options.js";
-// Add a device to your herd or connect a machine over SSH.
+import { connections, shellArg } from "./ssh/connections.js";
+import { herdEnabled, blockOptions, textOption } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { Machine } from "../../types/settings.js";
@@ -8,34 +7,45 @@ import { View, div, svg } from "gpui-kit";
 import { DialogKeys, dialogBorder, dialogOutline } from "./shared/input/dialog-keys.js";
 import { neighbor } from "./shared/input/selection.js";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { closeOverlay, hc, exec, home, readTextFile, shared, theme, run } from "herdr";
+import { closeOverlay, hc, exec, home, readTextFile, theme, run } from "herdr";
 import { surfaces } from "./shared/appearance/surfaces.js";
 import { HerdAdd } from "./herd.js";
 
-import { parseConfig } from "./ssh-config.js";
-import type { Host } from "./ssh-config.js";
+import { parseConfig } from "./ssh/config.js";
+import type { Host } from "./ssh/config.js";
 
 const I = (name: string) => `mods/workspace-chrome/${name}.svg`;
-const shellArg = (target: string) =>
-  /^[a-z0-9_@%+=:,./-]+$/i.test(target) ? target : "'" + target.replaceAll("'", String.raw`'\''`) + "'";
 
-const herdEnabled = () => Boolean(shared("herd.enabled"));
+interface Mac {
+  name: string;
+  core: string;
+  opened?: boolean;
+}
+
+function advice(t: Theme, title: string, detail: string) {
+  return v_flex()
+    .mx(10)
+    .mb(8)
+    .p(12)
+    .gap(8)
+    .rounded(10)
+    .bg(`${t.blocked}14`)
+    .border_1()
+    .border_color(`${t.blocked}40`)
+    .child(div().text_size(12.8).font_semibold().text_color(t.foreground).child(title))
+    .child(div().text_size(12.5).line_height("18px").text_color(t.muted).child(detail));
+}
 
 export default class MachineAdd extends View {
   declare fromSettings: boolean;
   declare herdOn: boolean;
   declare tab: string;
   declare hosts: Array<Host> | null;
-  declare added: Array<Machine>;
-  declare state: Record<string, string>;
-  declare pending: Set<string>;
-  declare refreshing: boolean;
-  declare typed: string;
+  declare connections: ReturnType<typeof connections>;
   declare input: InputState;
   declare keys: DialogKeys;
   declare scroll: ScrollHandle;
-  declare macs: Record<string, { name: string; core: string }>;
-  declare opened: Record<string, boolean>;
+  declare macs: Map<string, Mac>;
   declare herd?: HerdAdd;
   declare copiedCommand?: string;
   declare dismissing: boolean;
@@ -46,21 +56,13 @@ export default class MachineAdd extends View {
     this.herdOn = herdEnabled();
     this.tab = !this.herdOn || options?.tab === "ssh" ? "ssh" : "herd";
     this.hosts = null;
-    this.added = [];
-    this.state = {}; // target -> "adding" | error text
-    this.pending = new Set();
-    this.refreshing = false;
-    this.typed = "";
+    this.connections = connections(hc, (target, machine) => this.connected(target, machine));
     this.input = InputState.new({ placeholder: "user@host" });
-    this.input.on("change", (_e, cx) => {
-      this.typed = this.input.value();
-      cx.notify();
-    });
-    this.input.on("submit", (_e, cx) => this.add(this.typed, cx));
+    this.input.on("change", (_e, cx) => cx.notify());
+    this.input.on("submit", (_e, cx) => this.add(this.input.value(), cx));
     this.keys = new DialogKeys(cx, this.tab === "ssh" ? "target" : "herd", { target: this.input });
     this.scroll = ScrollHandle.new();
-    this.macs = {}; // target -> { name, core } for an added Mac
-    this.opened = {};
+    this.macs = new Map();
     if (this.tab === "herd") {
       this.herd = new HerdAdd(this, options, cx);
     } else {
@@ -68,89 +70,37 @@ export default class MachineAdd extends View {
     }
     cx.spawn(async (cx) => {
       this.hosts = await parseConfig(await readTextFile(`${home()}/.ssh/config`).catch(() => null));
-      await this.refresh();
+      await this.connections.refresh();
       cx.notify();
     });
     cx.timer.every(3000, (cx) => {
-      if ((!this.pending.size && !this.added.length) || this.refreshing) {
+      if (!this.connections.shouldPoll) {
         return;
       }
-      this.refreshing = true;
       cx.spawn(async (cx) => {
-        try {
-          await this.refresh();
-          cx.notify();
-        } finally {
-          this.refreshing = false;
-        }
+        await this.connections.refresh();
+        cx.notify();
       });
     });
   }
 
-  async refresh() {
-    const machines = await listMachines(hc).catch(() => []);
-    this.added = machines.filter((m) => !m.temporary && !m.network);
-    for (const target of this.pending) {
-      if (!this.isAdded(target)) {
-        continue;
-      }
-      this.pending.delete(target);
-      delete this.state[target];
-      if (this.typed.trim() === target) {
-        this.input.set_value("");
-        this.typed = "";
-      }
-      await this.checkMac(target);
-    }
-  }
-
-  isAdded(target: string) {
-    return this.added.some((m) => m.target === target || m.name === target || m.host === target);
-  }
-
   add(target: string, cx: Context) {
-    target = target.trim();
-    if (!target || this.state[target] === "adding") {
+    const connect = this.connections.begin(target.trim());
+    if (!connect) {
       return;
     }
     this.tab = "ssh";
-    this.pending.delete(target);
-    this.state[target] = "adding";
     cx.notify();
     cx.spawn(async (cx) => {
-      let why;
-      try {
-        checkCore(await hc(["machine", "add", target, "--json"]));
-      } catch (error) {
-        why = coreIssue(error);
-      }
-      if (!why) {
-        delete this.state[target];
-        this.input.set_value("");
-        this.typed = "";
-        await this.refresh();
-        await this.checkMac(target);
-      } else if (
-        ["hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why.kind) ||
-        /password|passphrase|host key|permission denied|login/i.test(why.message ?? "")
-      ) {
-        const quoted = shellArg(target);
-        this.pending.add(target);
-        this.state[target] =
-          `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing herdr-core there). Run \`hc machine add ${quoted}\` in a terminal. \`hc machine --help\` shows the options.`;
-      } else {
-        this.state[target] = why.message || "it didn't work";
-      }
-      await this.refresh();
+      await connect();
       cx.notify();
     });
   }
 
-  // macOS asks on its own screen before anything reads Desktop, Documents
-  // or Downloads, and the asking program waits: say so once, with the way
-  // to allow it for good.
-  async checkMac(target: string) {
-    const m = this.added.find((x) => x.target === target || x.name === target);
+  async connected(target: string, m?: Machine) {
+    if (this.input.value().trim() === target) {
+      this.input.set_value("");
+    }
     if (!m) {
       return;
     }
@@ -159,90 +109,52 @@ export default class MachineAdd extends View {
     }).catch(() => null);
     const [os, core] = (r?.stdout ?? "").trim().split("\n");
     if (os === "Darwin") {
-      this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/herdr-core" };
+      this.macs.set(target, { name: m.name, core: core ?? "~/.local/bin/herdr-core" });
     }
   }
 
   logoutCard(t: Theme, m: Machine) {
     const command = `sudo loginctl enable-linger -- ${shellArg(m.logout_linger_user ?? "<user>")}`;
-    return v_flex()
+    return advice(
+      t,
+      `Agents on ${m.name} stop when you disconnect`,
+      "The server ends your programs when your last login closes, for example when your laptop sleeps.",
+    )
       .id(`ma-logout-${m.name}`)
-      .mx(10)
-      .mb(8)
-      .p(12)
-      .gap(8)
-      .rounded(10)
-      .bg(`${t.blocked}14`)
-      .border_1()
-      .border_color(`${t.blocked}40`)
-      .child(
-        div()
-          .text_size(12.8)
-          .font_semibold()
-          .text_color(t.foreground)
-          .child(`Agents on ${m.name} stop when you disconnect`),
-      )
-      .child(
-        div()
-          .text_size(12.5)
-          .line_height("18px")
-          .text_color(t.muted)
-          .child("The server ends your programs when your last login closes, for example when your laptop sleeps."),
-      )
-      .child(div().text_size(12.5).text_color(t.muted).child(`Run this on ${m.name} once:`))
       .child(
         h_flex()
           .gap(8)
           .items_center()
           .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(command))
-          .child(
-            div()
-              .id(`ma-logout-copy-${m.name}`)
-              .px(10)
-              .py(4)
-              .rounded(6)
-              .bg(t.control)
-              .text_color(t.foreground)
-              .text_size(12)
-              .cursor_pointer()
-              .hover((s) => s.bg(t.controlHover))
-              .on_click((_e, cx) => {
-                cx.write_to_clipboard(command);
-                this.copiedCommand = command;
-                cx.notify();
-              })
-              .child(this.copiedCommand === command ? "Copied" : "Copy"),
-          ),
+          .child(this.copyCommand(t, `ma-logout-copy-${m.name}`, command)),
       );
   }
 
-  macCard(t: Theme, target: string) {
-    const mac = this.macs[target];
-    return v_flex()
-      .mx(10)
-      .mb(8)
-      .p(12)
-      .gap(8)
-      .rounded(10)
-      .bg(`${t.blocked}14`)
-      .border_1()
-      .border_color(`${t.blocked}40`)
-      .child(
-        div()
-          .text_size(12.8)
-          .font_semibold()
-          .text_color(t.foreground)
-          .child(`${mac.name} is a Mac: allow its folders once`),
-      )
-      .child(
-        div()
-          .text_size(12.5)
-          .line_height("18px")
-          .text_color(t.muted)
-          .child(
-            "macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:",
-          ),
-      )
+  copyCommand(t: Theme, id: string, command: string) {
+    return div()
+      .id(id)
+      .px(10)
+      .py(4)
+      .rounded(6)
+      .bg(t.control)
+      .text_color(t.foreground)
+      .text_size(12)
+      .cursor_pointer()
+      .hover((s) => s.bg(t.controlHover))
+      .on_click((_e, cx) => {
+        cx.write_to_clipboard(command);
+        this.copiedCommand = command;
+        cx.notify();
+      })
+      .child(this.copiedCommand === command ? "Copied" : "Copy");
+  }
+
+  macCard(t: Theme, target: string, mac: Mac) {
+    return advice(
+      t,
+      `${mac.name} is a Mac: allow its folders once`,
+      "macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:",
+    )
       .child(
         div()
           .px(8)
@@ -277,12 +189,12 @@ export default class MachineAdd extends View {
                 exec("open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"], {
                   on: mac.name,
                 }).catch(() => null);
-                this.opened[target] = true;
+                mac.opened = true;
                 cx.notify();
               })
               .child(`Open the setting on ${mac.name}`),
           )
-          .when(Boolean(this.opened[target]), (el) =>
+          .when(Boolean(mac.opened), (el) =>
             el.child(div().text_size(12).text_color(t.dim).child("It's open on the Mac's screen.")),
           ),
       );
@@ -408,7 +320,7 @@ export default class MachineAdd extends View {
       if (ids.includes(field)) {
         this.add(field.slice(5), cx);
       } else if (field === "target" || field === "add") {
-        this.add(this.typed, cx);
+        this.add(this.input.value(), cx);
       }
       return;
     }
@@ -420,8 +332,12 @@ export default class MachineAdd extends View {
   }
 
   message(t: Theme, target: string) {
-    const text = String(this.state[target]).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    const command = `hc machine add ${shellArg(target)}`;
+    const status = this.connections.status(target);
+    const text = (status?.message ?? "Connecting…")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+    const command = status?.command;
     return v_flex()
       .gap(5)
       .child(
@@ -430,35 +346,14 @@ export default class MachineAdd extends View {
           .text_color(t.danger)
           .child(TextView.html(`ma-message-${target}`, `<span>${text}</span>`).selectable(true)),
       )
-      .when(this.pending.has(target), (el) =>
-        el.child(
-          h_flex().child(
-            div()
-              .id(`ma-copy-${target}`)
-              .px(10)
-              .py(4)
-              .rounded(6)
-              .bg(t.control)
-              .text_color(t.foreground)
-              .text_size(12)
-              .cursor_pointer()
-              .hover((s) => s.bg(t.controlHover))
-              .on_click((_e, cx) => {
-                cx.write_to_clipboard(command);
-                this.copiedCommand = command;
-                cx.notify();
-              })
-              .child(this.copiedCommand === command ? "Copied" : "Copy"),
-          ),
-        ),
-      );
+      .children(command ? [h_flex().child(this.copyCommand(t, `ma-copy-${target}`, command))] : []);
   }
 
   row(t: Theme, target: string, label: string, sub: string) {
-    const st = this.state[target];
-    const done = this.isAdded(target);
-    const machine = this.added.find((m) => m.target === target || m.name === target || m.host === target);
-    const right = done
+    const status = this.connections.status(target);
+    const machine = this.connections.machine(target);
+    const mac = this.macs.get(target);
+    const right = machine
       ? h_flex()
           .gap(5)
           .items_center()
@@ -466,7 +361,7 @@ export default class MachineAdd extends View {
           .text_color(t.ansi2)
           .child(svg(I("circle-check")).size(13))
           .child("Added")
-      : st === "adding"
+      : status && status.kind !== "error"
         ? h_flex()
             .gap(6)
             .items_center()
@@ -490,7 +385,7 @@ export default class MachineAdd extends View {
             .hover((s) => s.bg(t.controlHover))
             .on_click((_e, cx) => this.add(target, cx))
             .child("Add");
-    const idle = !done && !st;
+    const idle = !machine && !status;
     return v_flex()
       .flex_none()
       .child(
@@ -521,14 +416,13 @@ export default class MachineAdd extends View {
           )
           .child(right),
       )
-      .when(typeof st === "string" && st !== "adding", (el) =>
-        el.child(div().px(35).pb(6).child(this.message(t, target))),
-      )
-      .when(Boolean(this.macs[target]), (el) => el.child(this.macCard(t, target)))
+      .when(status?.kind === "error", (el) => el.child(div().px(35).pb(6).child(this.message(t, target))))
+      .children(mac ? [this.macCard(t, target, mac)] : [])
       .children(machine?.keeps_running_after_logout === false ? [this.logoutCard(t, machine)] : []);
   }
 
   ssh(t: Theme, hosts: Array<Host>) {
+    const target = this.input.value().trim();
     return v_flex()
       .min_h(0)
       .child(
@@ -562,14 +456,14 @@ export default class MachineAdd extends View {
                 ),
           ),
       )
-      .when(this.added.length > 0, (el) =>
+      .when(this.connections.added.length > 0, (el) =>
         el.child(
           v_flex()
             .id("ma-added")
             .max_h(280)
             .min_h(0)
             .overflow_y_scroll()
-            .children(this.added.map((m) => this.row(t, m.target, m.name, m.target))),
+            .children(this.connections.added.map((m) => this.row(t, m.target, m.name, m.target))),
         ),
       )
       .child(div().pt(14).pb(6).text_size(11.5).font_medium().text_color(t.dim).child("Or type how ssh reaches it"))
@@ -607,23 +501,21 @@ export default class MachineAdd extends View {
               .text_color(t.accent_foreground)
               .text_size(12.5)
               .font_medium()
-              .when(!this.typed.trim(), (el) => el.opacity(0.4))
+              .when(!target, (el) => el.opacity(0.4))
               .cursor_pointer()
               .hover((s) => s.opacity(0.9))
-              .on_click((_e, cx) => this.add(this.typed, cx))
+              .on_click((_e, cx) => this.add(this.input.value(), cx))
               .child("Add"),
           ),
       )
-      .when(Boolean(this.typed.trim() && this.state[this.typed.trim()]), (el) =>
-        el.child(div().pt(6).child(this.message(t, this.typed.trim()))),
-      );
+      .when(Boolean(this.connections.status(target)), (el) => el.child(div().pt(6).child(this.message(t, target))));
   }
 
   render() {
     const colors = theme();
     const t: Theme = { ...colors, ...surfaces };
     const title = this.tab === "ssh" ? "Add a machine" : (this.herd?.title ?? "Add a machine");
-    const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.isAdded(h.alias)) : [];
+    const hosts = this.tab === "ssh" ? (this.hosts ?? []).filter((h) => !this.connections.machine(h.alias)) : [];
     if (this.keys.field.startsWith("host:") && !hosts.some((h) => `host:${h.alias}` === this.keys.field)) {
       this.keys.field = "target";
     }

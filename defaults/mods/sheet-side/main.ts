@@ -1,5 +1,5 @@
 import { coreData, herdStatus, coreIssue, unsupported } from "./shared/desktop/machines.js";
-import { blockOptions, textOption } from "./shared/desktop/host-options.js";
+import { herdEnabled, blockOptions, textOption } from "./shared/desktop/host-options.js";
 import type { Element, Context, AsyncContext } from "gpui-kit";
 import type { Theme, Click, LayoutNode } from "../../frontend.js";
 import { View, div } from "gpui-kit";
@@ -75,7 +75,7 @@ export default class SheetSide extends View {
           }
         });
       }
-      if (shared("herd.enabled") && persist && !shared("herd.discoveryDismissed")) {
+      if (herdEnabled() && persist && !shared("herd.discoveryDismissed")) {
         const refresh = (cx: Context) => {
           if (!window()?.visible || this.loadingHerd || this.herdUnsupported || shared("herd.discoveryDismissed")) {
             return;

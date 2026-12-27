@@ -1,5 +1,5 @@
 import { listMachines } from "./shared/desktop/machines.js";
-import { dismiss } from "./shared/desktop/host-options.js";
+import { herdEnabled, dismiss } from "./shared/desktop/host-options.js";
 // First-run welcome over the live app; records finished/skipped in frame.welcomed.
 
 import { dialogKey, withDialogBar } from "./shared/input/dialog-keys.js";
@@ -251,7 +251,7 @@ export default class Welcome extends View {
   }
 
   pageTwo(t: Theme) {
-    const herd = Boolean(shared("herd.enabled"));
+    const herd = herdEnabled();
     return v_flex()
       .gap(18)
       .child(

@@ -1,4 +1,5 @@
 import {
+  accessLabel,
   checkCore,
   coreData,
   coreIssue,
@@ -12,20 +13,16 @@ import type { Theme } from "../../../frontend.js";
 import type { Machine, Member, HerdStatus } from "../../../types/settings.js";
 import type { SettingsUI } from "../ui.js";
 import { WslPicker } from "./wsl.js";
-import { dismiss } from "../shared/desktop/host-options.js";
+import { herdEnabled, dismiss } from "../shared/desktop/host-options.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { MONO } from "../ui.js";
 import { dialogBorder, dialogOutline } from "../shared/input/dialog-keys.js";
 import { neighbor } from "../shared/input/selection.js";
-import { hc, run, machines, settings, shared, openOverlay, window } from "herdr";
+import { hc, run, machines, settings, openOverlay, window } from "herdr";
 
 async function herdCommand(args: Array<string>) {
   checkCore(await hc(["--json", ...args]));
-}
-
-function accessLabel(member: Member) {
-  return member.outbound === "everyone" && !member.expires_at ? "Full access" : "Limited access";
 }
 
 function herdAddAction(status: HerdStatus | null | undefined) {
@@ -45,8 +42,6 @@ function herdAddAction(status: HerdStatus | null | undefined) {
   }
   return null;
 }
-
-export const herdEnabled = () => Boolean(shared("herd.enabled"));
 
 interface Navigation {
   open(member: Member, cx: Context): void;

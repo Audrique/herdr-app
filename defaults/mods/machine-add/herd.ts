@@ -1,4 +1,12 @@
-import { checkCore, coreData, coreIssue, herdFailure, herdStatus, unsupported } from "./shared/desktop/machines.js";
+import {
+  accessLabel,
+  checkCore,
+  coreData,
+  coreIssue,
+  herdFailure,
+  herdStatus,
+  unsupported,
+} from "./shared/desktop/machines.js";
 import { inviteMember, inviteTicket, loginApproval, serverName, sshTarget } from "./invitations.js";
 import type { Context } from "gpui-kit";
 import type { ControlAction as Click, DialogKeys } from "./shared/input/dialog-keys.js";
@@ -557,7 +565,6 @@ export class HerdAdd {
   inviteSheet(t: Theme) {
     if (this.joined) {
       const group = this.joined.inbound === "nobody" ? "Other devices" : "Machines";
-      const access = this.joined.outbound === "everyone" && !this.joined.expires_at ? "Full access" : "Limited access";
       return card(t)
         .border_color(`${t.ansi2}55`)
         .child(
@@ -565,7 +572,7 @@ export class HerdAdd {
             .font_semibold()
             .child(this.joined.name + " joined your herd"),
         )
-        .child(text(t, group + " · " + access))
+        .child(text(t, group + " · " + accessLabel(this.joined)))
         .child(
           h_flex()
             .gap(8)

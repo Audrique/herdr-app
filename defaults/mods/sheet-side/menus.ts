@@ -1,4 +1,4 @@
-import { dismiss } from "./shared/desktop/host-options.js";
+import { herdEnabled, dismiss } from "./shared/desktop/host-options.js";
 import { formatShortcut } from "./shared/input/shortcut.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
@@ -15,8 +15,6 @@ interface Options {
   menu: "sort" | "space" | "machines";
   space: string;
 }
-const herdEnabled = () => Boolean(shared("herd.enabled"));
-
 export class SidebarMenu {
   declare options: Options;
   declare at: number;
