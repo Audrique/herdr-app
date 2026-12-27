@@ -17,7 +17,6 @@ use rquickjs::function::This;
 use rquickjs::{
     Ctx, Error as JsError, Exception, Function, Object, Persistent, Result as JsResult, Value,
 };
-use std::cell::Cell;
 use std::rc::Rc;
 
 pub(in crate::quickjs) fn refuse_nested_view_mutation(
@@ -195,12 +194,11 @@ impl ShellRuntime {
                 let class = view_type.value.clone().restore(ctx)?;
                 let construct: Function = ctx.globals().get("__construct")?;
                 let instance: Object = construct.call((class,))?;
-                Ok(ViewObject {
-                    value: Persistent::save(ctx, instance),
-                    module_lease: view_type.module_lease.clone(),
-                    application: view_type.application.clone(),
-                    jit_warm: Rc::new(Cell::new(false)),
-                })
+                Ok(ViewObject::new(
+                    Persistent::save(ctx, instance),
+                    view_type.module_lease.clone(),
+                    view_type.application.clone(),
+                ))
             })
         })
     }

@@ -54,6 +54,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   the script the [view](../../crates/herdr-shell/src/view/mod.rs) owns then.
   Revoke its modules on final release. A frame can outlive the root and retain
   handles captured by host callbacks.
+- [Window bindings](../../crates/herdr-shell/src/quickjs/bindings/window/mod.rs)
+  check the script phase before a command runs. [Dialogs and sheets](../../crates/herdr-shell/src/view/root/modals.rs)
+  inherit their opening copy's generation as nested views. When a generation
+  retires, skip its layers in the focus path and preserve other copies' dialogs.
+  Exercise both successful and failed [reloads](../../crates/herdr-shell/src/application/mount/tests/lifetime.rs).
 - [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The window
   and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
   A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)

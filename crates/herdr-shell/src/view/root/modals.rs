@@ -24,12 +24,18 @@ impl<T> Layer<T> {
         }
     }
 
-    // The overlay builder can close over the opening view's state.
-    fn content(&self, cx: &mut App) -> AnyView {
-        if let Ok(view) = self.content.clone().downcast::<ScriptView>() {
-            view.update(cx, |view, _| view.invalidate());
-        }
-        self.content.clone()
+    fn prepare(&self, cx: &mut App) -> bool {
+        let Ok(view) = self.content.clone().downcast::<ScriptView>() else {
+            return true;
+        };
+        view.update(cx, |view, _| {
+            if view.is_retired() {
+                return false;
+            }
+            // A live overlay can close over changing state in its opening view.
+            view.invalidate();
+            true
+        })
     }
 }
 
@@ -96,6 +102,7 @@ impl ShellRoot {
         cx: &mut Context<Self>,
     ) {
         self.set_sheet(Some(Layer::new(content, placement, cx)), window, cx);
+        cx.notify();
     }
 
     pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -103,6 +110,7 @@ impl ShellRoot {
             return false;
         }
         self.set_sheet(None, window, cx);
+        cx.notify();
         true
     }
 
@@ -132,7 +140,29 @@ impl ShellRoot {
         } else {
             restore_focus(target, window, cx);
         }
-        cx.notify();
+    }
+
+    pub(super) fn prepare_layers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet.as_ref().is_some_and(|sheet| !sheet.prepare(cx)) {
+            self.set_sheet(None, window, cx);
+        }
+
+        // A reload can remove the middle of a stack shared by several copies.
+        // Pass the first removed layer's return path to the next surviving one.
+        let mut removed = None;
+        self.dialogs.retain_mut(|dialog| {
+            if let Some(target) = removed.take() {
+                dialog.restore_focus = target;
+            }
+            if dialog.prepare(cx) {
+                return true;
+            }
+            removed = Some(dialog.restore_focus.take());
+            false
+        });
+        if let Some(target) = removed {
+            restore_focus(target, window, cx);
+        }
     }
 
     pub(super) fn dialog_layer(
@@ -189,7 +219,7 @@ impl ShellRoot {
                                     .border_color(colors.border)
                                     .rounded(radius.lg)
                                     .p(spacing.lg)
-                                    .child(dialog.content(cx)),
+                                    .child(dialog.content.clone()),
                             ),
                     )
             })
@@ -244,7 +274,7 @@ impl ShellRoot {
                         .text_color(colors.surface_foreground)
                         .border_color(colors.border)
                         .p(spacing.lg)
-                        .child(sheet.content(cx)),
+                        .child(sheet.content.clone()),
                 ),
         )
     }

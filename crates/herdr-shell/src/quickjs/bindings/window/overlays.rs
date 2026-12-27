@@ -186,7 +186,7 @@ impl ViewInstance {
             .ok_or_else(|| Exception::throw_type(ctx, "an overlay needs a live script call"))?;
         let policy = scope::policy();
         Ok(cx
-            .new(|_| ScriptView::with_policy(runtime, self.0, policy))
+            .new(|cx| ScriptView::nested(runtime, self.0, policy, cx.entity_id()))
             .into())
     }
 }
@@ -200,6 +200,10 @@ impl<'js> FromJs<'js> for ViewInstance {
                  a function, not an element and not a view class",
             ));
         };
-        Ok(Self(ViewObject::unscoped(Persistent::save(ctx, object))))
+        Ok(Self(ViewObject::new(
+            Persistent::save(ctx, object),
+            None,
+            scope::current_application_generation(),
+        )))
     }
 }

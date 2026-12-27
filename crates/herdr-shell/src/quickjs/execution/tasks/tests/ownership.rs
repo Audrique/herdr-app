@@ -113,10 +113,11 @@ fn reload_ownership_follows_generation_and_policy_not_task_order() {
 
 fn test_object(runtime: &ShellRuntime) -> ViewObject {
     runtime.context.with(|ctx| {
-        ViewObject::unscoped(Persistent::save(
-            &ctx,
-            Object::new(ctx.clone()).expect("object"),
-        ))
+        ViewObject::new(
+            Persistent::save(&ctx, Object::new(ctx.clone()).expect("object")),
+            None,
+            None,
+        )
     })
 }
 

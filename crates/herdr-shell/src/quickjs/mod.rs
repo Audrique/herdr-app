@@ -109,11 +109,15 @@ impl std::fmt::Debug for ViewObject {
 }
 
 impl ViewObject {
-    fn unscoped(value: Persistent<Object<'static>>) -> Self {
+    fn new(
+        value: Persistent<Object<'static>>,
+        module_lease: Option<ApplicationModuleLease>,
+        application: Option<Rc<ApplicationGeneration>>,
+    ) -> Self {
         Self {
             value,
-            module_lease: None,
-            application: None,
+            module_lease,
+            application,
             jit_warm: Rc::new(Cell::new(false)),
         }
     }

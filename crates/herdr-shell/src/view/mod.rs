@@ -264,8 +264,15 @@ impl ScriptView {
         self.object.application_generation()
     }
 
+    fn is_retired(&self) -> bool {
+        self.retired
+            || self
+                .application_generation()
+                .is_some_and(|generation| !generation.is_active())
+    }
+
     pub fn is_dirty(&self) -> bool {
-        !self.retired && self.dirty
+        self.dirty && !self.is_retired()
     }
 
     pub(crate) fn release_root(view: &gpui::Entity<Self>, cx: &mut gpui::App) {
@@ -360,7 +367,7 @@ impl Drop for ScriptView {
 
 impl Render for ScriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.retired {
+        if self.is_retired() {
             return div().into_any_element();
         }
         let theme = crate::materialize::theme_tokens::sync(cx);
@@ -368,7 +375,7 @@ impl Render for ScriptView {
             self.theme = Some(theme);
             self.dirty = true;
         }
-        if self.is_dirty() {
+        if self.dirty {
             self.rebuild(window, cx);
         }
         self.draw(window, cx)

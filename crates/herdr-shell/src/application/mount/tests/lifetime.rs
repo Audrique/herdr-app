@@ -237,3 +237,63 @@ fn shared_code_keeps_the_host_and_session_of_each_mount_on_reload(cx: &mut TestA
         ]
     );
 }
+
+#[gpui::test]
+fn reloading_a_copy_removes_only_its_overlays(cx: &mut TestAppContext) {
+    let runtime = ShellRuntime::new().unwrap();
+    let (host, context) = crate::tests::window::shell_root(cx);
+    let source = TempTree::new("overlay-owners");
+    let write = |init: &str| {
+        source.write(
+            "main.js",
+            format!(
+                r#"import {{ View, div }} from "gpui-kit";
+                export default class extends View {{
+                    init() {{ {init} }}
+                    render() {{ return div(); }}
+                }}"#
+            ),
+        );
+    };
+    let mount = |init: &str, window: &mut Window, cx: &mut App| {
+        write(init);
+        runtime
+            .try_load(source.path(), Policy::new(), window, cx)
+            .unwrap()
+    };
+    let (first, second, before, top) = context.update(|window, cx| {
+        let before = cx.focus_handle();
+        before.focus(window, cx);
+        let first = mount(
+            "window.open_sheet(() => div()); window.open_dialog(() => div())",
+            window,
+            cx,
+        );
+        let second = mount("window.open_dialog(() => div())", window, cx);
+        let top = host.read(cx).topmost_dialog().unwrap().entity_id();
+        assert_eq!(host.read(cx).dialog_count(), 2);
+        (first, second, before, top)
+    });
+    context.update(|window, cx| {
+        write("window.open_dialog(() => div()); throw Error('failed init')");
+        assert!(runtime.reload_now(&first, window, cx).is_err());
+        window.draw(cx).clear(cx);
+        assert!(host.read(cx).sheet().is_some());
+        assert_eq!(host.read(cx).dialog_count(), 2);
+        assert_eq!(host.read(cx).topmost_dialog().unwrap().entity_id(), top);
+
+        write("");
+        runtime.reload_now(&first, window, cx).unwrap();
+        window.draw(cx).clear(cx);
+        let shell = host.read(cx);
+        assert!(shell.sheet().is_none(), "retired sheet survived reload");
+        assert_eq!(shell.dialog_count(), 1);
+        assert_eq!(shell.topmost_dialog().unwrap().entity_id(), top);
+    });
+    context.simulate_keystrokes("escape");
+    context.update(|window, cx| {
+        assert_eq!(window.focused(cx), Some(before));
+        let owner = &second.read(cx).application().unwrap().view;
+        assert!(owner.read(cx).application_generation().unwrap().is_active());
+    });
+}
