@@ -1,56 +1,30 @@
 //! Selection belongs to the script. Set positions describe the complete tab list to screen readers.
 
-use crate::materialize::MaterializeParts;
-use std::rc::Rc;
-
-use gpui::{AnyElement, SharedString};
-use gpui_base::{Tab, Tabs};
-
 use crate::{
-    materialize::{
-        dispatch_click, finish, warn_ignored_key, warn_unhonoured_a11y, with_active_and_focus,
-        with_hover, with_input_handlers,
-    },
+    materialize::{MaterializeParts, dispatch_click},
     quickjs::ShellRuntime,
 };
+use gpui::{AnyElement, SharedString};
+use gpui_base::{Tab, Tabs};
+use std::rc::Rc;
 
-/// The tab list. Its identity comes from `new(id)`, so `id()` is ignored.
 pub(in crate::materialize) fn tab_list(
     runtime: &Rc<ShellRuntime>,
     id: String,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Tabs");
-    warn_unhonoured_a11y(&behavior, "Tabs", &[]);
+    parts.keyed("Tabs", &[]);
     let tabs = Tabs::new(SharedString::from(id)).tab_stop(false);
-    let tabs = with_hover(tabs, &states);
-    let tabs = with_active_and_focus(tabs, &states);
-    let tabs = with_input_handlers(tabs, &behavior, runtime);
-    finish(tabs, refinement, children)
+    let tabs = parts.stateful(tabs);
+    parts.control(runtime, tabs)
 }
 
-/// One tab. Controlled: `selected(...)` in, `on_click(...)` out.
 pub(in crate::materialize) fn tab(
     runtime: &Rc<ShellRuntime>,
     id: String,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Tab");
-    warn_unhonoured_a11y(&behavior, "Tab", &[]);
+    let behavior = parts.keyed("Tab", &[]);
     let mut tab = Tab::new(SharedString::from(id))
         .selected(behavior.selected)
         .disabled(behavior.disabled);
@@ -70,8 +44,6 @@ pub(in crate::materialize) fn tab(
         });
     }
 
-    let tab = with_hover(tab, &states);
-    let tab = with_active_and_focus(tab, &states);
-    let tab = with_input_handlers(tab, &behavior, runtime);
-    finish(tab, refinement, children)
+    let tab = parts.stateful(tab);
+    parts.control(runtime, tab)
 }

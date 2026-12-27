@@ -128,7 +128,7 @@ pub(super) fn materialize_component(
         Component::OtpInput(handle) => {
             fields::otp_input::otp_input(runtime, handle, parts, window, cx)
         }
-        Component::Textarea(handle) => fields::textarea::textarea(runtime, handle, parts),
+        Component::Textarea(handle) => fields::textarea(runtime, handle, parts),
         Component::Editor(handle) => fields::editor::editor(runtime, handle, parts, cx),
         Component::NumberInput(handle) => {
             fields::number_input::number_input(source, handle, parts, window, cx)

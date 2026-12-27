@@ -13,10 +13,7 @@ use gpui::{
 use gpui_base::{Slider, SliderIndicator, SliderThumb, SliderTrack};
 
 use crate::{
-    materialize::{
-        Behavior, Children, StateStyles, finish, warn_ignored_key, warn_unhonoured_a11y,
-        with_active_and_focus, with_hover,
-    },
+    materialize::{Behavior, StateStyles, warn_unhonoured_a11y, with_hover},
     quickjs::ShellRuntime,
     runtime::entities::EntityHandle,
     view::spec::{Component, SpecArena, SpecId},
@@ -47,18 +44,7 @@ pub(in crate::materialize) fn slider(
     handle: EntityHandle,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Slider");
-    // The root builds its own accessibility node — `Role::Slider`, the value,
-    // the bounds of the value, the orientation and the increment and decrement
-    // actions — and has no builder to override any of it.
-    warn_unhonoured_a11y(&behavior, "Slider", &[]);
+    let behavior = parts.keyed("Slider", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
         tracing::error!("slider handle {handle} is no longer live");
         return div().into_any_element();
@@ -68,12 +54,12 @@ pub(in crate::materialize) fn slider(
     // `InteractiveElement` nor `StatefulInteractiveElement`, so a state style
     // here has nowhere to land. As with `Switch`, saying so beats dropping it
     // without a word.
-    warn_unstateful(&states, "Slider", "SliderTrack");
+    warn_unstateful(&parts.states, "Slider", "SliderTrack");
 
     let slider = Slider::new(&state)
-        .axis(axis(&behavior))
+        .axis(axis(behavior))
         .disabled(behavior.disabled);
-    finish(slider, refinement, children)
+    parts.finish(slider)
 }
 
 /// The press and drag surface. It records nothing and draws nothing.
@@ -82,15 +68,7 @@ pub(in crate::materialize) fn slider_track(
     handle: EntityHandle,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "SliderTrack");
-    warn_unhonoured_a11y(&behavior, "SliderTrack", &[]);
+    let behavior = parts.keyed("SliderTrack", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
         tracing::error!("slider handle {handle} is no longer live");
         return div().into_any_element();
@@ -98,7 +76,7 @@ pub(in crate::materialize) fn slider_track(
 
     // `SliderTrack` is interactive but not stateful: hover lands on it, the
     // other two have no element identity to hang on.
-    if states.active.is_some() || states.focus.is_some() {
+    if parts.states.active.is_some() || parts.states.focus.is_some() {
         tracing::warn!(
             "`active` and `focus` styles on a SliderTrack are ignored: it has no stable element \
              identity of its own. Put them on the SliderIndicator inside it"
@@ -106,10 +84,10 @@ pub(in crate::materialize) fn slider_track(
     }
 
     let track = SliderTrack::new(&state)
-        .axis(axis(&behavior))
+        .axis(axis(behavior))
         .disabled(behavior.disabled);
-    let track = with_hover(track, &states);
-    finish(track, refinement, children)
+    let track = with_hover(track, &parts.states);
+    parts.finish(track)
 }
 
 /// The groove, and the one part that records the geometry.
@@ -120,46 +98,29 @@ pub(in crate::materialize) fn slider_track(
 pub(in crate::materialize) fn slider_indicator(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    parts: Box<MaterializeParts>,
+    mut parts: Box<MaterializeParts>,
     cx: &App,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "SliderIndicator");
-    warn_unhonoured_a11y(&behavior, "SliderIndicator", &[]);
+    let behavior = parts.keyed("SliderIndicator", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
         tracing::error!("slider handle {handle} is no longer live");
         return div().into_any_element();
     };
 
     let percentage = state.read(cx).percentage();
-    let indicator = SliderIndicator::new(&state);
-    let indicator = with_hover(indicator, &states);
-    let indicator = with_active_and_focus(indicator, &states);
-
-    // The fill goes in before the ordinary children, so a thumb nested here
-    // paints over it rather than under it. The description cannot say where
-    // among its children the script wanted it, and this is the only order a
-    // slider is ever drawn in.
-    let mut all: Children = Children::new();
+    let indicator = parts.stateful(SliderIndicator::new(&state));
     if let Some(fill) = behavior.range_style.clone() {
         let mut element = div();
         element.style().refine(&fill);
         span(
             element.style(),
-            axis(&behavior),
+            axis(behavior),
             percentage.start,
             percentage.end,
         );
-        all.push(element.into_any_element());
+        parts.children.insert(0, element.into_any_element());
     }
-    all.extend(children);
-    finish(indicator, refinement, all)
+    parts.finish(indicator)
 }
 
 /// The knob. Its position along the axis is written here, from the state.
@@ -170,17 +131,11 @@ pub(in crate::materialize) fn slider_indicator(
 pub(in crate::materialize) fn slider_thumb(
     runtime: &Rc<ShellRuntime>,
     handle: EntityHandle,
-    parts: Box<MaterializeParts>,
+    mut parts: Box<MaterializeParts>,
     cx: &App,
 ) -> AnyElement {
-    let MaterializeParts {
-        mut refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_unhonoured_a11y(&behavior, "SliderThumb", &[]);
+    let behavior = &parts.behavior;
+    warn_unhonoured_a11y(behavior, "SliderThumb", &[]);
     let Some(state) = runtime.entities().slider(handle) else {
         tracing::error!("slider handle {handle} is no longer live");
         return div().into_any_element();
@@ -192,15 +147,14 @@ pub(in crate::materialize) fn slider_thumb(
     } else {
         percentage.end
     };
-    pin(&mut refinement, axis(&behavior), along);
+    pin(&mut parts.refinement, axis(behavior), along);
 
     let thumb = SliderThumb::new(&state)
-        .axis(axis(&behavior))
+        .axis(axis(behavior))
         .start(behavior.start)
         .disabled(behavior.disabled);
-    let thumb = with_hover(thumb, &states);
-    let thumb = with_active_and_focus(thumb, &states);
-    finish(thumb, refinement, children)
+    let thumb = parts.stateful(thumb);
+    parts.finish(thumb)
 }
 
 /// The axis a part was told it is on.
@@ -264,7 +218,7 @@ fn pin(refinement: &mut StyleRefinement, axis: Axis, along: f32) {
 
 /// Reports state styles on a part that cannot carry any.
 fn warn_unstateful(states: &StateStyles, component: &str, instead: &str) {
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !states.is_empty() {
         tracing::warn!(
             "state styles on a {component} are ignored: it is not an interactive element. Put \
              them on the {instead} inside it"

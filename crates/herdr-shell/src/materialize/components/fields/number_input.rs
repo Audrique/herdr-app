@@ -14,8 +14,8 @@ use gpui_base::{Button, NumberInput, StepAction, StyledExt as _, input::Input};
 
 use crate::{
     materialize::{
-        Children, StateStyles, apply_motion, element_id, finish, resolve_ops, warn_ignored_key,
-        warn_unhonoured_a11y, with_active_and_focus, with_hover,
+        Children, StateStyles, apply_motion, element_id, resolve_ops, with_active_and_focus,
+        with_hover,
     },
     runtime::entities::EntityHandle,
     view::spec::{Component, SpecId},
@@ -28,28 +28,20 @@ use crate::{
 pub(in crate::materialize) fn number_input(
     source: RenderNode<'_>,
     handle: EntityHandle,
-    parts: Box<MaterializeParts>,
+    mut parts: Box<MaterializeParts>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        mut slot_specs,
-        children,
-        ..
-    } = *parts;
     let runtime = source.runtime;
-    warn_ignored_key(&behavior, "NumberInput");
-    warn_unhonoured_a11y(&behavior, "NumberInput", &[]);
+    let mut slot_specs = std::mem::take(&mut parts.slot_specs);
+    let behavior = parts.keyed("NumberInput", &[]);
 
     let Some(state) = runtime.entities().input(handle) else {
         tracing::error!("input handle {handle} is no longer live");
         return div().into_any_element();
     };
 
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !parts.states.is_empty() {
         tracing::warn!(
             "state styles on a NumberInput are ignored; put them on the step buttons, which are \
              interactive, or on the row around the control"
@@ -68,11 +60,7 @@ pub(in crate::materialize) fn number_input(
 
     let editor = match editor {
         Some(slot) => source.element(slot, window, cx),
-        // Base supplies no editor of its own, so an unfilled slot would leave a
-        // frame with nothing to type into. The bare editor for the state the
-        // control already holds is the only thing it could mean — and it is the
-        // bare one on purpose: `Input.new(state)` is the *framed* editor, and a
-        // frame inside this frame draws two borders.
+        // The script's framed Input would add a second border inside this frame.
         None => Input::new(&state).into_any_element(),
     };
     let decrement =
@@ -115,7 +103,7 @@ pub(in crate::materialize) fn number_input(
             })
         });
 
-    finish(element, refinement, children)
+    parts.finish(element)
 }
 
 /// A described element, resolved into the parts that can be moved onto a

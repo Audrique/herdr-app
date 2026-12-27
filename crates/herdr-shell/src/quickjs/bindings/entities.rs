@@ -69,10 +69,10 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                       method: String,
                       args: crate::quickjs::components::data::PlainDataArguments|
                       -> JsResult<crate::quickjs::components::data::DataResult> {
-                    if !crate::components::input_tokens::METHODS
-                        .iter()
-                        .any(|(name, _, readonly)| *name == method && *readonly)
-                    {
+                    if !matches!(
+                        method.as_str(),
+                        "value" | "content" | "tokens" | "selected_range"
+                    ) {
                         refuse_mutation_in_render(&ctx, &method)?;
                     }
                     let runtime = alive(&ctx, &token_runtime)?;
@@ -523,10 +523,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
                   method: String,
                   args: crate::quickjs::components::data::PlainDataArguments|
                   -> JsResult<crate::quickjs::components::data::DataResult> {
-                if !crate::components::input_tokens::EDITOR_METHODS
-                    .iter()
-                    .any(|(name, readonly)| *name == method && *readonly)
-                {
+                if method != "selected_range" {
                     refuse_mutation_in_render(&ctx, &method)?;
                 }
                 let state = live_editor(&ctx, &token_editor, handle)?;

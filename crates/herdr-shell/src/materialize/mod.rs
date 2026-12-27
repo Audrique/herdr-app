@@ -156,6 +156,10 @@ struct StateStyles {
 }
 
 impl StateStyles {
+    fn is_empty(&self) -> bool {
+        self.hover.is_none() && !self.needs_identity()
+    }
+
     /// `active` and `focus` need a stable element identity; `hover` does not.
     fn needs_identity(&self) -> bool {
         self.active.is_some() || self.focus.is_some()
@@ -420,6 +424,33 @@ struct MaterializeParts {
     slots: Slots,
     slot_specs: SlotSpecs,
     svg_animation: Option<gpui::TimedTransformation>,
+}
+
+impl MaterializeParts {
+    fn keyed(&self, name: &str, accessibility: &[&str]) -> &Behavior {
+        warn_ignored_key(&self.behavior, name);
+        warn_unhonoured_a11y(&self.behavior, name, accessibility);
+        &self.behavior
+    }
+
+    fn stateful<E: StatefulInteractiveElement>(&self, element: E) -> E {
+        with_active_and_focus(with_hover(element, &self.states), &self.states)
+    }
+
+    fn control<E>(self: Box<Self>, runtime: &Rc<ShellRuntime>, element: E) -> AnyElement
+    where
+        E: Styled + ParentElement + StatefulInteractiveElement + IntoElement + 'static,
+    {
+        let element = with_input_handlers(element, &self.behavior, runtime);
+        self.finish(element)
+    }
+
+    fn finish<E>(self: Box<Self>, element: E) -> AnyElement
+    where
+        E: Styled + ParentElement + IntoElement + 'static,
+    {
+        finish(element, self.refinement, self.children)
+    }
 }
 
 fn finish<E>(mut element: E, refinement: StyleRefinement, children: Children) -> AnyElement

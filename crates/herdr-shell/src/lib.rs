@@ -19,10 +19,6 @@ pub mod view;
 pub use application::mount::DescriptionSession;
 pub use application::watch::application_file_counts;
 pub use application::{ApplicationSource, manifest, set_bundle_id};
-pub use components::input_tokens::{
-    InlineTokenCallbacks, inline_token_click_data, inline_token_context_data,
-    inline_token_hover_data, input_token_state_methods, textarea_token_state_methods,
-};
 pub use host::capability::install as set_capabilities;
 pub use host::modules::{clear_exported_modules, export_module};
 pub use host::{modules as host_modules, policy};
