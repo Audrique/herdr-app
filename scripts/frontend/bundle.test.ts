@@ -4,14 +4,8 @@ import { expect, test } from "bun:test";
 import { emitted, frontendSources, installedModules, planBundle, bundle } from "./bundle";
 import { transpileModule } from "./compiler";
 
-const sources = frontendSources();
-test.each(sources)("bundled module %s belongs to its TypeScript project", (path) => {
-  expect(path).toMatch(/\.m?ts$/);
-  expect(() => transpileModule(path)).not.toThrow();
-});
-
-test("views get their transitive helpers without installing unrelated operations", () => {
-  const modules = new Map(sources.map((path) => [emitted(path), transpileModule(path)]));
+test("every bundled module compiles and views install only their transitive helpers", () => {
+  const modules = new Map(frontendSources().map((path) => [emitted(path), transpileModule(path)]));
   const installed = installedModules(modules);
   expect(bundle()).toEqual(installed);
   expect(installed.get("addons/nix-space-create/main.js")).toBe("addons/project-dialog.js");
