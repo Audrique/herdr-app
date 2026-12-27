@@ -4,7 +4,8 @@
 
 Consult the [component map](knowledge/architecture.md) before choosing a crate.
 
-- Resolve aliases and arguments in [the catalog](../src/commands/mod.rs). Exercise
+- Resolve aliases and arguments in [commands](../src/commands/mod.rs). Declare
+  pane and document requirements in [the catalog](../src/commands/catalog.rs). Exercise
   both the [control socket](../src/commands/control.rs) and the [window](../src/window/mod.rs)
   for a routing change. Regenerate references with `just docs-generate`.
 - In [the mirror](../crates/herdr-model/src/mirror.rs), preserve unknown space

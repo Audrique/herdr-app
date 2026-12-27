@@ -696,20 +696,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("layouts", |_| {
             Ok(to_host(&json!(crate::workspace::SHIPPED)))
         })
-        .function("commands", |_| {
-            let list: Vec<Value> = crate::commands::COMMANDS
-                .iter()
-                .map(|c| {
-                    let args: Vec<Value> = c
-                        .args
-                        .iter()
-                        .map(|a| json!({ "name": a.name, "required": a.required }))
-                        .collect();
-                    json!({ "name": c.name, "args": args, "about": c.about })
-                })
-                .collect();
-            Ok(to_host(&Value::Array(list)))
-        })
+        .function("commands", |_| Ok(to_host(&crate::commands::listing())))
         .function("theme", |_| {
             Ok(to_host(
                 &serde_json::to_value(&*crate::workspace::settings::theme()).unwrap_or(Value::Null),

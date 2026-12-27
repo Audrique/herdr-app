@@ -37,7 +37,7 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 ## Follow an action
 
 - A key, menu, mod or [control request](../../src/commands/control.rs) enters the
-  [command catalog](../../src/commands/mod.rs). The [window](../../src/window/mod.rs)
+  [command catalog](../../src/commands/catalog.rs). The [window](../../src/window/mod.rs)
   applies it. A [terminal launch](../../src/window/session/launch/mod.rs) captures its Core
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
