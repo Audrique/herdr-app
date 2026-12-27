@@ -136,8 +136,14 @@
      * Works on plain overflow_*_scroll and overflow_*_scrollbar elements and on
      * measured `list` rows. Requests are consumed once at layout. A jump across
      * unmeasured rows starts at the target, subject to the end of the list.
+     * On measured lists, pass an explicit offset in script px to put that
+     * point in the target row at the top of the viewport.
      */
-    scroll_to_item(index: number): void;
+    scroll_to_item(index: number, offset?: number): void;
+    /** The requested visible measured row (default first), its offset and height
+     * in script px. A negative offset places the row below the top. Returns
+     * null for hidden rows, plain areas, before layout and in item renderers. */
+    list_position(index?: number): { index: number; offset: number; height: number } | null;
     /** Releases the handle. Using it afterwards throws. */
     release(): boolean;
   }

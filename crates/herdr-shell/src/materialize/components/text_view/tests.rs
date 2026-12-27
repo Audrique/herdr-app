@@ -259,6 +259,29 @@ fn draw_documents(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn markdown_can_display_untrusted_prose_without_fetching_images(cx: &mut TestAppContext) {
+    for document in [
+        "![image](https://images.example/image.png)",
+        "[![image](https://images.example/image.png)](https://images.example/)",
+        "> **![image](https://images.example/image.png)**",
+        "| Image |\n| --- |\n| ![icon][ref] |\n\n[ref]: https://images.example/image.png",
+        r#"<img src="https://images.example/image.png">"#,
+    ] {
+        let mut app = cx.new_app();
+        let (client, requests) = recording_client(|_| png_response());
+        app.update(|cx| cx.set_http_client(client));
+        let script = source("markdown", document, false).replace(
+            ".scrollable(false)",
+            ".scrollable(false).raw_html(false).markdown_images(false)",
+        );
+        let mut context = mount_documents(&mut app, &script, vec![get_grant(&["/image.png"])]);
+        draw_documents(&mut context);
+        assert!(requests.lock().unwrap().is_empty(), "{document}");
+        app.quit();
+    }
+}
+
+#[gpui::test]
 fn text_view_document_images_require_policy(cx: &mut TestAppContext) {
     for (format, document) in [
         ("markdown", "![image](https://images.example/image.png)"),

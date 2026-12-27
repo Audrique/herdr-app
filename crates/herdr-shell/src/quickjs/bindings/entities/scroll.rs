@@ -24,15 +24,46 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
     globals.set(
         "__scroll_to_item",
         Func::from(
-            move |ctx: Ctx<'_>, handle: EntityHandle, index: usize| -> JsResult<()> {
+            move |ctx: Ctx<'_>,
+                  handle: EntityHandle,
+                  index: usize,
+                  offset: Option<f32>|
+                  -> JsResult<()> {
                 let scroll = upgrade(&scroll_to_item, &ctx)?
                     .entities()
                     .scroll(handle)
                     .ok_or_else(|| {
                         Exception::throw_type(&ctx, "this scroll handle has been released")
                     })?;
-                scroll.pending.set(Some(index));
+                if offset.is_some_and(|value| !value.is_finite()) {
+                    return Err(Exception::throw_range(&ctx, "invalid scroll offset"));
+                }
+                scroll.request(index, offset);
                 Ok(())
+            },
+        ),
+    )?;
+
+    let list_position = runtime.clone();
+    globals.set(
+        "__list_position",
+        Func::from(
+            move |ctx: Ctx<'_>, handle: EntityHandle, item: Option<usize>| -> JsResult<Vec<f64>> {
+                let runtime = upgrade(&list_position, &ctx)?;
+                let entities = runtime.entities();
+                let Some(scroll) = entities.scroll(handle) else {
+                    return Err(Exception::throw_type(
+                        &ctx,
+                        "this scroll handle has been released",
+                    ));
+                };
+                let Some((_, scale)) = entities.scroll_geometry(handle) else {
+                    return Ok(Vec::new());
+                };
+                Ok(match scroll.list_position(item, scale.get()) {
+                    Some((index, offset, height)) => vec![index as f64, offset, height],
+                    None => Vec::new(),
+                })
             },
         ),
     )?;

@@ -64,6 +64,7 @@ fn text_view_behaviors_are_not_declared_on_every_element() {
         .expect("end of TextViewElement declaration")
         .0;
     assert!(text_view.contains("raw_html(value?: boolean): this;"));
+    assert!(text_view.contains("markdown_images(value?: boolean): this;"));
     assert!(declarations.contains("html(id: string, html: string): TextViewElement;"));
 }
 

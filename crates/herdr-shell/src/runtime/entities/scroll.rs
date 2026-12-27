@@ -5,16 +5,57 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollRequest {
+    pub(crate) index: usize,
+    /// Explicit script pixel offset into a measured row. Omit for a reveal.
+    pub(crate) offset: Option<f32>,
+}
+
 /// A pending reveal and the position of the last area to use this handle.
 /// Measured lists keep their own GPUI state, shared with the named scrollbar.
 #[derive(Clone, Default)]
 pub(crate) struct PlainScrollHandle {
     pub(crate) handle: gpui::ScrollHandle,
-    pub(crate) pending: Rc<Cell<Option<usize>>>,
+    pub(crate) pending: Rc<Cell<Option<ScrollRequest>>>,
     measured: Rc<RefCell<Option<gpui::ListState>>>,
 }
 
 impl PlainScrollHandle {
+    pub(crate) fn request(&self, index: usize, offset: Option<f32>) {
+        self.pending.set(Some(ScrollRequest { index, offset }));
+    }
+
+    pub(crate) fn list_position(
+        &self,
+        item: Option<usize>,
+        scale: f32,
+    ) -> Option<(usize, f64, f64)> {
+        use crate::runtime::value::script_px;
+
+        // Item callbacks run with GPUI's list state mutably borrowed.
+        if crate::runtime::scope::current_phase() == Some(crate::runtime::scope::ScopePhase::Layout)
+        {
+            return None;
+        }
+        let measured = self.measured.borrow();
+        let state = measured.as_ref()?;
+        let index = item.unwrap_or_else(|| state.logical_scroll_top().item_ix);
+        if index >= state.item_count() {
+            return None;
+        }
+        let bounds = state.bounds_for_item(index)?;
+        let viewport = state.viewport_bounds();
+        if bounds.top() >= viewport.bottom() || bounds.bottom() <= viewport.top() {
+            return None;
+        }
+        Some((
+            index,
+            script_px(viewport.top() - bounds.top(), scale),
+            script_px(bounds.size.height, scale),
+        ))
+    }
+
     fn with_position<R>(&self, read: impl FnOnce(&dyn ScrollbarHandle) -> R) -> R {
         let measured = self.measured.borrow();
         if let Some(state) = measured.as_ref() {
@@ -93,7 +134,11 @@ impl EntityStore {
         }
     }
 
-    pub(crate) fn track_list(&self, id: EntityHandle, state: &gpui::ListState) -> Option<usize> {
+    pub(crate) fn track_list(
+        &self,
+        id: EntityHandle,
+        state: &gpui::ListState,
+    ) -> Option<ScrollRequest> {
         let Some(Record::Scroll {
             handle,
             layout_scale,

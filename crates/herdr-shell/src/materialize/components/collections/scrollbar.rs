@@ -78,11 +78,11 @@ pub(in crate::materialize) fn track_scroll_position<
     }
     let mut element = element;
     let handle = if let Some(owned) = owned {
-        if let Some(index) = owned.pending.take() {
+        if let Some(request) = owned.pending.take() {
             let requested = owned.handle.clone();
             element = element.on_prepaint(move |_, window, _| {
                 window.on_next_frame(move |window, _| {
-                    requested.scroll_to_item(index);
+                    requested.scroll_to_item(request.index);
                     window.refresh();
                 });
             });

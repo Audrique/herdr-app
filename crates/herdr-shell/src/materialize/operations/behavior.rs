@@ -64,6 +64,7 @@ pub(in crate::materialize) fn apply_behavior(
         },
         Property::Scrollable => behavior.text_scrollable = Some(flag),
         Property::RawHtml => behavior.raw_html = Some(flag),
+        Property::MarkdownImages => behavior.markdown_images = Some(flag),
         Property::Selected => behavior.selected = flag,
         Property::Checked => behavior.checked = flag,
         Property::Value => behavior.value = first.and_then(Bridged::finite_number),

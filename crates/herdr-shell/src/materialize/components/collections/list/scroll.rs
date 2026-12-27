@@ -27,10 +27,17 @@ pub(super) fn measured(
     }
     if let Some(handle) = behavior.virtual_scroll
         && !crate::materialize::checking()
-        && let Some(index) = runtime.entities().track_list(handle, &state)
-        && index < count
+        && let Some(request) = runtime.entities().track_list(handle, &state)
+        && request.index < count
     {
-        reveal(&state, index);
+        if let Some(offset) = request.offset {
+            state.scroll_to(ListOffset {
+                item_ix: request.index,
+                offset_in_item: crate::runtime::value::scaled_px(offset),
+            });
+        } else {
+            reveal(&state, request.index);
+        }
     }
     SharedScroll::List(state.clone()).pair(identity, window, cx);
     state

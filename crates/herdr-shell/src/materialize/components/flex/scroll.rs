@@ -123,7 +123,7 @@ where
 
         // The wrapper's area has one content child, while script indices name
         // the content's children. Measure those without changing their layout.
-        let content = if let Some(index) = requested {
+        let content = if let Some(request) = requested {
             let items = ScrollHandle::default();
             let measured = items.clone();
             let area = scroll_handle.clone();
@@ -131,7 +131,7 @@ where
             content
                 .track_scroll(&items)
                 .on_prepaint(move |_, window, _| {
-                    let Some(child) = measured.bounds_for_item(index) else {
+                    let Some(child) = measured.bounds_for_item(request.index) else {
                         return;
                     };
                     let viewport = area.bounds();

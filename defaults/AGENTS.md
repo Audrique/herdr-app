@@ -1345,7 +1345,13 @@ definite height from their container: a `flex_1()` chain with no explicit
 `h(n)` anywhere lays out at zero and draws nothing. For rows of unknown
 heights, give `list` a `ScrollHandle` with `track_scroll`. Jumping over
 unmeasured rows starts at the target, subject to the end of the list.
-The extent grows as rows are measured. Read the geometry after layout.
+The extent grows as rows are measured. `list_position()` gives the first
+visible measured row's index, offset and height in script pixels. Pass a row
+index to read a specific visible row. Negative offsets place the row below the
+viewport top. The method returns
+`null` before layout, inside item renderers and for plain areas. To restore
+a place after rows change, look up the row by key and call
+`scroll_to_item(index, offset)`. Read the geometry after layout.
 It returns zero inside lazy item renderers. Only the virtual-list pair
 uses `VirtualListScrollHandle`. For `uniform_list`, pair a `Scrollbar`
 of the same id.
@@ -1377,7 +1383,8 @@ keyboard with `focus()` and give it back with `blur()`. Herdr then hands the
 keyboard to the dialog or pane, and the field stays usable. `release()` frees
 the state. Text: `TextView.markdown(id, text)` renders Markdown.
 `.raw_html(false)` shows embedded HTML tags and blocks as literal text.
-Markdown autolinks stay clickable. With
+Markdown autolinks stay clickable. For untrusted Markdown, combine it with
+`.markdown_images(false)` to display alternate text without loading images. With
 `.selectable(true)`, `.on_selection_change((s, cx) => …)` gets a settled
 selection or `null` when it clears. `s.text` matches what copying the selected
 text in that view gives you. When `s.range` is present, use

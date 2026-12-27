@@ -48,6 +48,9 @@
      * the HTML stay clickable. Applies to `TextView.markdown`.
      */
     raw_html(value?: boolean): this;
+    /** Show alt text instead of loading Markdown images when false.
+     * Also disable raw_html for documents from untrusted sources. */
+    markdown_images(value?: boolean): this;
   }
   export const TextView: {
     html(id: string, html: string): TextViewElement;

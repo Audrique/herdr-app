@@ -145,6 +145,7 @@ struct Behavior {
     selectable: Option<bool>,
     text_scrollable: Option<bool>,
     raw_html: Option<bool>,
+    markdown_images: Option<bool>,
     on_link_click: Option<CallbackId>,
     on_selection_change: Option<CallbackId>,
     /// Ranges use UTF-16 offsets into the original Markdown.
