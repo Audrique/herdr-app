@@ -31,15 +31,13 @@ export default class Probe extends View {
 }
 "#;
 
-const WITHDRAWN_MODULE_PROBE: &str = r#"
+const OTHER_MOUNT: &str = r#"
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { increment } from "calculator";
-
 export default class Probe extends View {
   render(cx) {
     try {
-      return v_flex().child(`answer:${increment(41)}`);
+      return v_flex().child(`answer:${globalThis.savedIncrement(41)}`);
     } catch (error) {
       return v_flex().child(`refused:${error.message}`);
     }
@@ -80,7 +78,7 @@ import { v_flex } from "gpui-base";
 import { increment } from "calculator";
 
 export default class Probe extends View {
-  init() { this.answer = increment(41); }
+  init() { globalThis.savedIncrement = increment; this.answer = increment(41); }
   render(cx) { return v_flex().child(`answer:${this.answer}`); }
 }
 "#;
@@ -119,12 +117,6 @@ fn calculator() -> Policy {
 }
 
 #[gpui::test]
-fn javascript_imports_a_host_registered_module(cx: &mut TestAppContext) {
-    let rendered = Probe::new(cx, "host_module.js", HOST_MODULE_PROBE, calculator()).draw();
-    assert!(rendered.contains("answer:42"), "{rendered}");
-}
-
-#[gpui::test]
 fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
     let policy = Policy::new()
         .with_host_module(
@@ -159,23 +151,19 @@ fn javascript_awaits_an_asynchronous_host_function(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn withdrawing_a_module_refuses_a_call_through_an_already_imported_name(cx: &mut TestAppContext) {
-    let mut probe = Probe::new(cx, "withdrawn.js", WITHDRAWN_MODULE_PROBE, calculator());
-    assert!(probe.draw().contains("answer:42"));
-    // Redraw the same linked function after the host withdraws the module.
-    probe.context.update(|_, cx| {
-        probe.view.update(cx, |view, cx| {
-            view.policy().revoke_modules();
-            view.refresh(cx);
-        })
-    });
-    let rendered = probe.draw();
+fn an_imported_function_checks_the_calling_mounts_grant(cx: &mut TestAppContext) {
+    let mut owner = Probe::new(cx, "host_module.js", HOST_MODULE_PROBE, calculator());
+    assert!(owner.draw().contains("answer:42"));
+    let rendered = Probe::in_runtime(
+        cx,
+        owner.runtime.clone(),
+        "other.js",
+        OTHER_MOUNT,
+        Policy::new(),
+    )
+    .draw();
     assert!(
-        rendered.contains("refused:"),
-        "the withdrawn module still answered through the imported name: {rendered}"
-    );
-    assert!(
-        rendered.contains("registered none"),
-        "the refusal should say the host has no modules: {rendered}"
+        rendered.contains("refused:") && rendered.contains("registered none"),
+        "another mount used the imported function: {rendered}"
     );
 }

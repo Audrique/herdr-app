@@ -280,6 +280,8 @@ impl ScriptView {
             runtime.release_application_generation(&generation, cx);
         }
         crate::quickjs::cancel_policy_tasks(&policy);
+        // A retained frame can outlive the root and its host handles.
+        policy.revoke_modules();
     }
 
     /// Makes a retained entity inert before its store handle is removed.

@@ -102,7 +102,6 @@ impl Policy {
         Ok(self)
     }
 
-    #[cfg(test)]
     pub(crate) fn revoke_modules(&self) {
         *self.modules.borrow_mut() = Rc::default();
     }
