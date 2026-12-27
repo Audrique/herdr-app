@@ -1,6 +1,6 @@
 use std::{
     io::{Read as _, Write as _},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -563,25 +563,38 @@ fn websocket_redirect_does_not_escape_the_authorized_host(cx: &mut TestAppContex
     );
 }
 
+// The socket actor uses real I/O and delivers replies on the foreground clock.
+fn websocket_result(script: &mut Probe) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let rendered = script.settle();
+        if !rendered.contains("pending") || Instant::now() >= deadline {
+            return rendered;
+        }
+        thread::sleep(Duration::from_millis(5));
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+    }
+}
+
 #[gpui::test]
 fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let address = listener.local_addr().expect("listener address");
-    let (progress, progress_receiver) = mpsc::channel();
-    // Closing rejects a read that has not completed yet, so the server waits to
-    // be told the client has the messages instead of closing straight after
-    // sending them. Without this the test is a race the client loses whenever
-    // the runner is slow enough, and the symptom — a rejected read — looks like
-    // a product failure rather than a starved thread.
+    // A close can reject a pending read. Keep the peer open until both messages arrive.
     let (may_close, close_permission) = mpsc::channel::<()>();
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().expect("WebSocket connection");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bounded read");
         let mut socket = tungstenite::accept(stream).expect("WebSocket handshake");
         assert_eq!(
             socket.read().expect("client text"),
             Message::Text("client text".into())
         );
-        let _ = progress.send(());
         assert_eq!(
             socket.read().expect("client binary"),
             Message::Binary(vec![1, 2, 3].into())
@@ -592,52 +605,14 @@ fn websocket_reads_and_writes_text_and_binary_messages(cx: &mut TestAppContext) 
         socket
             .send(Message::Binary(vec![4, 5, 6].into()))
             .expect("server binary");
-        let _ = progress.send(());
-        let _ = close_permission.recv_timeout(Duration::from_secs(10));
+        let _ = close_permission.recv();
         socket.close(None).expect("server close");
         socket.flush().expect("flush server close");
     });
 
     let source = WEBSOCKET_MESSAGES_PROBE.replace("__URL__", &format!("ws://{address}/messages"));
     let mut script = probe(cx, &source);
-    script.context.run_until_parked();
-    progress_receiver
-        .recv_timeout(Duration::from_millis(500))
-        .expect("first client write");
-    let deadline = std::time::Instant::now() + Duration::from_secs(1);
-    loop {
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(10));
-        script.context.run_until_parked();
-        match progress_receiver.try_recv() {
-            Ok(()) => break,
-            Err(mpsc::TryRecvError::Empty) if std::time::Instant::now() < deadline => {
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("server messages after second client write: {error}"),
-        }
-    }
-    // Poll for the messages rather than pumping a fixed number of times: how
-    // many turns the client needs is the runner's business, not this test's.
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let rendered = loop {
-        let rendered = script.draw();
-        if rendered.contains("server text|true|4,5,6") {
-            break rendered;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "timed out waiting for the server messages: {rendered}"
-        );
-        thread::sleep(Duration::from_millis(10));
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(10));
-        script.context.run_until_parked();
-    };
+    let rendered = websocket_result(&mut script);
     let _ = may_close.send(());
     server.join().expect("WebSocket server");
     assert!(rendered.contains("server text|true|4,5,6"), "{rendered}");
@@ -685,34 +660,8 @@ fn websocket_pending_read_does_not_block_write_or_close(cx: &mut TestAppContext)
     ready_receiver
         .recv_timeout(Duration::from_secs(2))
         .expect("client pong and write while read is pending");
-    // The close leaves through real socket I/O: keep driving the client until
-    // the server has seen it, instead of blocking the client on the join.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !server.is_finished() && std::time::Instant::now() < deadline {
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(10));
-        script.context.run_until_parked();
-        thread::sleep(Duration::from_millis(5));
-    }
+    let rendered = websocket_result(&mut script);
     let server_events = server.join().expect("WebSocket server");
-    // The client actor flushes the close frame before settling the close and
-    // pending-read promises, so keep driving the executor until the view updates.
-    let mut rendered;
-    loop {
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(10));
-        script.context.run_until_parked();
-        script.draw();
-        rendered = script.draw();
-        if !rendered.contains("pending") || std::time::Instant::now() >= deadline {
-            break;
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
     assert_eq!(server_events, (true, true, true));
     assert!(rendered.contains("write-and-close-finished"), "{rendered}");
 }
@@ -748,33 +697,38 @@ fn websocket_answers_ping_while_javascript_has_no_pending_read(cx: &mut TestAppC
     server.join().expect("WebSocket server");
 }
 
-#[gpui::test]
-fn websocket_connect_rejects_when_the_server_stalls_the_handshake(cx: &mut TestAppContext) {
+fn stalled_websocket<T>(
+    cx: &mut TestAppContext,
+    source: &str,
+    open: impl FnOnce(TcpStream) -> T + Send + 'static,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let address = listener.local_addr().expect("listener address");
-    let (accepted, accepted_receiver) = mpsc::channel();
-    let (release, release_receiver) = mpsc::channel();
+    let (accepted, ready) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
     let server = thread::spawn(move || {
-        let (_stream, _) = listener.accept().expect("WebSocket connection");
+        let (stream, _) = listener.accept().expect("WebSocket connection");
+        let _peer = open(stream);
         accepted.send(()).expect("accepted signal");
-        let _ = release_receiver.recv_timeout(Duration::from_secs(1));
+        // A server-side timeout races the client's deadline and can reset the socket.
+        // On a test panic the sender drops, which releases the peer as well.
+        let _ = wait.recv();
     });
-
-    let source = WEBSOCKET_HANDSHAKE_PROBE.replace("__URL__", &format!("ws://{address}/stalled"));
+    let source = source.replace("__URL__", &format!("ws://{address}/stalled"));
     let mut script = probe(cx, &source);
     script.context.run_until_parked();
-    accepted_receiver
-        .recv_timeout(Duration::from_millis(500))
-        .expect("client connected to the stalled server");
-    thread::sleep(Duration::from_millis(200));
-    script
-        .context
-        .executor()
-        .advance_clock(Duration::from_millis(200));
-    let rendered = script.settle();
-
-    let _ = release.send(());
+    ready
+        .recv_timeout(Duration::from_secs(2))
+        .expect("connected to the stalled server");
+    let rendered = websocket_result(&mut script);
+    release.send(()).expect("server held until client result");
     server.join().expect("WebSocket server");
+    rendered
+}
+
+#[gpui::test]
+fn websocket_connect_rejects_when_the_server_stalls_the_handshake(cx: &mut TestAppContext) {
+    let rendered = stalled_websocket(cx, WEBSOCKET_HANDSHAKE_PROBE, |stream| stream);
     assert!(
         rendered.contains("rejected:") && rendered.contains("timed out"),
         "a stalled WebSocket handshake must reject before the server is released: {rendered}"
@@ -787,6 +741,9 @@ fn websocket_rejects_a_second_outstanding_read(cx: &mut TestAppContext) {
     let address = listener.local_addr().expect("listener address");
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().expect("WebSocket connection");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bounded read");
         let mut socket = tungstenite::accept(stream).expect("WebSocket handshake");
         let _ = socket.read();
     });
@@ -794,15 +751,7 @@ fn websocket_rejects_a_second_outstanding_read(cx: &mut TestAppContext) {
     let source =
         WEBSOCKET_CONCURRENT_READ_PROBE.replace("__URL__", &format!("ws://{address}/reads"));
     let mut script = probe(cx, &source);
-    for _ in 0..8 {
-        thread::sleep(Duration::from_millis(10));
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(10));
-        script.context.run_until_parked();
-    }
-    let rendered = script.draw();
+    let rendered = websocket_result(&mut script);
     assert!(
         rendered.contains("rejected:WebSocket.read() already has an outstanding read"),
         "{rendered}"
@@ -812,36 +761,9 @@ fn websocket_rejects_a_second_outstanding_read(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn websocket_write_rejects_when_the_peer_stops_reading(cx: &mut TestAppContext) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
-    let address = listener.local_addr().expect("listener address");
-    let (accepted, accepted_receiver) = mpsc::channel();
-    let (release, release_receiver) = mpsc::channel();
-    let server = thread::spawn(move || {
-        let (stream, _) = listener.accept().expect("WebSocket connection");
-        let _socket = tungstenite::accept(stream).expect("WebSocket handshake");
-        accepted.send(()).expect("accepted signal");
-        let _ = release_receiver.recv_timeout(Duration::from_secs(1));
+    let rendered = stalled_websocket(cx, WEBSOCKET_STALLED_WRITE_PROBE, |stream| {
+        tungstenite::accept(stream).expect("WebSocket handshake")
     });
-
-    let source =
-        WEBSOCKET_STALLED_WRITE_PROBE.replace("__URL__", &format!("ws://{address}/stalled"));
-    let mut script = probe(cx, &source);
-    script.context.run_until_parked();
-    accepted_receiver
-        .recv_timeout(Duration::from_millis(500))
-        .expect("WebSocket handshake completed");
-    for _ in 0..12 {
-        thread::sleep(Duration::from_millis(50));
-        script
-            .context
-            .executor()
-            .advance_clock(Duration::from_millis(50));
-        script.context.run_until_parked();
-    }
-    let rendered = script.draw();
-
-    let _ = release.send(());
-    server.join().expect("WebSocket server");
     assert!(
         rendered.contains("rejected:WebSocket write timed out"),
         "a stalled WebSocket write must reject before the server is released: {rendered}"
@@ -861,14 +783,8 @@ fn websocket_write_rejects_after_the_server_closes(cx: &mut TestAppContext) {
 
     let source = WEBSOCKET_CLOSED_WRITE_PROBE.replace("__URL__", &format!("ws://{address}/closed"));
     let mut script = probe(cx, &source);
-    script.context.run_until_parked();
+    let rendered = websocket_result(&mut script);
     server.join().expect("WebSocket server");
-    thread::sleep(Duration::from_millis(10));
-    script
-        .context
-        .executor()
-        .advance_clock(Duration::from_millis(10));
-    let rendered = script.settle();
     assert!(
         rendered.contains("rejected:WebSocket connection is closed"),
         "{rendered}"
