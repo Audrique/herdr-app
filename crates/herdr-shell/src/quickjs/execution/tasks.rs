@@ -494,33 +494,29 @@ fn js_spawn<'js>(
     body: Function<'js>,
     opts: Opt<Value<'js>>,
 ) -> JsResult<Object<'js>> {
-    let task = register(
-        &ctx,
-        TaskState::new(
-            "cx.spawn(fn)",
-            owner_from_options(&ctx, opts.0.as_ref())?,
-            None,
-        ),
-    )?;
-
-    // An async `cx`, always — including at module top level, where the old
-    // call-scoped one had to be omitted and the body was handed `undefined`.
-    // It names no frame, so there is nothing to be absent.
-    let started = body.call::<_, Value>((context_object(&ctx, task.binding())?,));
-
-    match started {
-        Ok(value) => match value.into_promise() {
-            Some(promise) => adopt(&promise, &task)?,
-            // A plain function, already finished. Nothing to wait for.
-            None => finish(&task),
-        },
+    let state = TaskState::new(
+        "cx.spawn(fn)",
+        owner_from_options(&ctx, opts.0.as_ref())?,
+        None,
+    );
+    let context = context_object(&ctx, state.binding())?;
+    let handle = handle_object(&ctx, state.id)?;
+    let task = register(&ctx, state)?;
+    let pending = match body.call::<_, Value>((context,)) {
+        Ok(value) => value.into_promise(),
         Err(error) => {
             tracing::error!("error in gpui.spawn: {}", describe(&ctx, error));
-            finish(&task);
+            None
         }
+    };
+    if let Some(promise) = pending {
+        // Looking up or invoking 'then' can run user code and throw before
+        // either completion callback is installed.
+        adopt(&promise, &task).inspect_err(|_| finish(&task))?;
+    } else {
+        finish(&task);
     }
-
-    handle_object(&ctx, task.id)
+    Ok(handle)
 }
 
 /// `gpui.timer.after(ms, fn, opts?)`.
@@ -578,17 +574,14 @@ fn schedule<'js>(
 ) -> JsResult<Object<'js>> {
     let delay = duration(&ctx, api, ms)?;
     let host = host(&ctx, api)?;
-    let task = register(
-        &ctx,
-        TaskState::new(
-            api,
-            owner_from_options(&ctx, opts.0.as_ref())?,
-            Some(Persistent::save(&ctx, handler)),
-        ),
-    )?;
-
-    let ticking = task.clone();
-    let binding = task.binding();
+    let state = TaskState::new(
+        api,
+        owner_from_options(&ctx, opts.0.as_ref())?,
+        Some(Persistent::save(&ctx, handler)),
+    );
+    let handle = handle_object(&ctx, state.id)?;
+    let binding = state.binding();
+    let ticking = register(&ctx, state)?;
     host.foreground
         .clone()
         .spawn(async move {
@@ -627,7 +620,7 @@ fn schedule<'js>(
         })
         .detach();
 
-    handle_object(&ctx, task.id)
+    Ok(handle)
 }
 
 /// The script-side task handle: `cancel()` and `is_done()`.
@@ -1562,6 +1555,30 @@ mod tests {
                 ctx.eval::<bool, _>("handle.is_done()").expect("is_done"),
                 "the rejection handler must settle the task"
             );
+        });
+    }
+
+    #[test]
+    fn failed_promise_adoption_releases_the_spawn_slot() {
+        let (_runtime, context) = context();
+        context.with(|ctx| {
+            install_module(&ctx);
+            let before = task_count();
+            let error = ctx
+                .eval::<Value, _>(
+                    r#"
+                __spawn(() => {
+                    const promise = Promise.resolve();
+                    Object.defineProperty(promise, "then", {
+                        get() { throw new Error("cannot adopt"); }
+                    });
+                    return promise;
+                });
+            "#,
+                )
+                .expect_err("reading the promise's then must fail");
+            assert!(describe(&ctx, error).contains("cannot adopt"));
+            assert_eq!(task_count(), before);
         });
     }
 
