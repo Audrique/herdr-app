@@ -144,7 +144,7 @@ fn the_toast_clock_runs_only_while_a_toast_is_up(cx: &mut gpui::TestAppContext) 
     let roots: Vec<_> = view.update(cx, |this, _| {
         this.copies
             .values()
-            .filter_map(|c| c.root.clone())
+            .filter_map(|c| c.root().cloned())
             .collect()
     });
     assert!(!roots.is_empty(), "no mod loaded");

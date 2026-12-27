@@ -1,4 +1,3 @@
-use crate::mods;
 use crate::window::AppWindow;
 use crate::window::views::recovery::{RESTART_MODS_AT, out_of_memory};
 use gpui::*;
@@ -157,7 +156,7 @@ impl AppWindow {
             // Tell mods now: render publishes window() too, but a mod it refreshes
             // waits for another frame, which an idle window that just lost focus
             // may not draw for a long time.
-            if mods::publish_window(self.window_json(window)) {
+            if self.host.snapshots.publish_window(self.window_json(window)) {
                 self.refresh_snapshot_mods(cx);
             }
         }
@@ -206,12 +205,11 @@ impl AppWindow {
         let loaded: BTreeSet<u64> = self
             .copies
             .values()
-            .filter(|c| c.root.is_some())
-            .map(|c| c.id)
+            .filter_map(|c| Some(c.mount.as_ref().ok()?.handle.id))
             .collect();
         let count = self.copies.len();
         self.copies
-            .retain(|_, c| c.root.is_some() || !edited.contains(&c.inst.name));
+            .retain(|_, c| c.mount.is_ok() || !edited.contains(&c.inst.name));
         let retry = self.copies.len() != count;
         self.sync_folders(window, cx);
         if retry {
@@ -224,16 +222,18 @@ impl AppWindow {
         // only with the whole context. Before the window's VM runs out, start a
         // new one, which also loads the saved code.
         if runtime.memory_share() >= RESTART_MODS_AT
-            && self
-                .copies
-                .values()
-                .any(|c| edited.contains(&c.inst.name) && loaded.contains(&c.id))
+            && self.copies.values().any(|c| {
+                edited.contains(&c.inst.name)
+                    && c.mount
+                        .as_ref()
+                        .is_ok_and(|live| loaded.contains(&live.handle.id))
+            })
         {
             if self
                 .reload
                 .last_recovery
                 .is_none_or(|last| last.elapsed() >= Duration::from_secs(60))
-                && self.copies.values().all(|c| c.error.is_none())
+                && self.copies.values().all(|c| c.error().is_none())
             {
                 self.restart_mods(window, cx);
                 return;
@@ -243,14 +243,13 @@ impl AppWindow {
             }
         }
         let mut exhausted = BTreeSet::new();
-        for copy in self
-            .copies
-            .values_mut()
-            .filter(|c| edited.contains(&c.inst.name) && loaded.contains(&c.id))
-        {
-            let Some(root) = &copy.root else { continue };
+        for copy in self.copies.values_mut() {
+            let Ok(live) = &mut copy.mount else { continue };
+            if !edited.contains(&copy.inst.name) || !loaded.contains(&live.handle.id) {
+                continue;
+            }
             let near_limit = runtime.memory_share() >= RESTART_MODS_AT;
-            let error = runtime.reload_now(root, window, cx).err();
+            let error = runtime.reload_now(&live.root, window, cx).err();
             if error.as_ref().is_some_and(|e| {
                 near_limit || out_of_memory(e) || runtime.memory_share() >= RESTART_MODS_AT
             }) {
@@ -260,7 +259,7 @@ impl AppWindow {
             if let Some(e) = &error {
                 tracing::warn!("mod reload failed: {e}");
             }
-            copy.error = error;
+            live.reload_error = error;
         }
         if !exhausted.is_empty() {
             self.recover_mods(&exhausted, window, cx);

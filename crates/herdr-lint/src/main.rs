@@ -36,6 +36,37 @@ fn desktop(file: &Path, targets: &mut BTreeSet<String>) {
     targets.retain(|target| target != owner && level(target).is_some_and(|to| to >= here));
 }
 
+fn mod_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut Vec<String>) {
+    let reads = file.starts_with("mods/snapshots");
+    if (reads || file.starts_with("mods/host")) && imports.thread_local {
+        errors.push(format!(
+            "{} -> pass window or copy state at mount instead of declaring thread_local!",
+            file.display()
+        ));
+    }
+    if reads {
+        for name in &imports.siblings {
+            if matches!(
+                name.as_str(),
+                "host"
+                    | "WindowHost"
+                    | "CopyHandle"
+                    | "requests"
+                    | "Request"
+                    | "WindowRequests"
+                    | "request_channel"
+                    | "set_shared"
+                    | "*"
+            ) {
+                errors.push(format!(
+                    "{} -> mods::{name} (snapshot readers cannot own or queue window effects)",
+                    file.display()
+                ));
+            }
+        }
+    }
+}
+
 fn model(file: &Path, targets: &mut BTreeSet<String>) {
     match owner(file) {
         // Tree editing and layout reconciliation consume only the layout vocabulary.
@@ -89,8 +120,12 @@ fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec
         }
         let depth = file.components().count() - usize::from(file.ends_with("mod.rs"));
         let source = fs::read_to_string(&path).unwrap();
-        let mut modules =
-            imports::modules(&source, depth).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let references = imports::inspect(&source, depth, owner(file))
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        if root == Path::new("src") {
+            mod_boundaries(file, &references, errors);
+        }
+        let mut modules = references.root;
         if modules.contains("*") {
             errors.push(format!("{} -> ambiguous crate root import", path.display()));
         }

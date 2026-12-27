@@ -1,5 +1,5 @@
 use crate::layout::Content;
-use crate::mods;
+
 use crate::window::{AppWindow, MountedTerminal, SWAP};
 use gpui::*;
 use serde_json::json;
@@ -38,7 +38,7 @@ impl AppWindow {
     /// The mod listing agents chooses navigation order; model order is the fallback.
     pub(in crate::window) fn agent_order(&self) -> Vec<String> {
         let m = &self.model;
-        mods::agent_order(
+        self.host.agent_order(
             m.all_addresses()
                 .into_iter()
                 .filter(|a| m.status(a).is_some())

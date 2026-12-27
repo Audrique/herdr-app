@@ -153,7 +153,7 @@ impl AppWindow {
                     let pane = n.id.clone();
                     let el =
                         el.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, _| {
-                            if this.whistle.keyboard.navigating()
+                            if this.host.keyboard.navigating()
                                 && ev.pressed_button.is_none()
                                 && this.whistle_pane_hover.as_ref() != Some(&pane)
                                 && !this.overlays.iter().any(|o| o.kind.modal_keys())
@@ -468,7 +468,7 @@ impl AppWindow {
         let in_pane = self.model.tab_of(slot).is_some();
         match self.copies.get(slot) {
             Some(MountedMod {
-                root: Some(root),
+                mount: Ok(live),
                 inst,
                 ..
             }) => div()
@@ -500,13 +500,20 @@ impl AppWindow {
                 // view that changed, so a spinner step would rebuild the mod).
                 .map(|d| {
                     if in_overlay {
-                        d.h_auto().min_h_0().flex().flex_col().child(root.clone())
+                        d.h_auto()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(live.root.clone())
                     } else {
-                        d.child(root.clone())
+                        d.child(live.root.clone())
                     }
                 })
                 .into_any_element(),
-            Some(MountedMod { error, inst, .. }) => div()
+            Some(MountedMod {
+                mount: Err(error),
+                inst,
+            }) => div()
                 .id(SharedString::from(format!("err-{slot}")))
                 .size_full()
                 .p_2()
@@ -515,8 +522,7 @@ impl AppWindow {
                 .overflow_y_scroll()
                 .child(format!(
                     "{} did not load:\n\n{}\n\nFix the files; Herdr retries on save.",
-                    inst.name,
-                    error.as_deref().unwrap_or("?")
+                    inst.name, error
                 ))
                 .into_any_element(),
             None => div().into_any_element(),

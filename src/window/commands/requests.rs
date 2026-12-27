@@ -107,9 +107,9 @@ impl AppWindow {
                 .iter()
                 .filter_map(|w| std::fs::read_to_string(workspace_file(&format!("{w}.error"))).ok())
                 .chain(
-                    self.copies.values().filter_map(|c| {
-                        Some(format!("mod {}: {}", c.inst.name, c.error.as_ref()?))
-                    }),
+                    self.copies
+                        .values()
+                        .filter_map(|c| Some(format!("mod {}: {}", c.inst.name, c.error()?))),
                 )
                 .chain(self.folders.iter().filter_map(|(id, f)| {
                     Some(format!("mod {id}: {}", f.manifest_error.as_ref()?))

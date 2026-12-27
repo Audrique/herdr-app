@@ -6,32 +6,37 @@ use syn::{
     visit::{self, Visit},
 };
 
-pub(super) fn modules(source: &str, depth: usize) -> syn::Result<BTreeSet<String>> {
+pub(super) fn inspect<'a>(source: &str, depth: usize, owner: &'a str) -> syn::Result<Imports<'a>> {
     let syntax = syn::parse_file(source)?;
     let mut imports = Imports {
         depth,
+        owner,
         ..Default::default()
     };
     imports.visit_file(&syntax);
-    Ok(imports.modules)
+    Ok(imports)
 }
 
 #[derive(Default)]
-struct Imports {
+pub(super) struct Imports<'a> {
     depth: usize,
-    modules: BTreeSet<String>,
+    owner: &'a str,
+    pub root: BTreeSet<String>,
+    pub siblings: BTreeSet<String>,
+    pub thread_local: bool,
 }
 
-impl Imports {
+impl Imports<'_> {
     // Follow only paths rooted at the crate, including super:: chains.
     fn segment(&mut self, depth: usize, ident: &Ident) -> Option<usize> {
         if depth == 0 {
-            self.modules.insert(if ident == "self" {
+            self.root.insert(if ident == "self" {
                 "*".into()
             } else {
                 ident.unraw().to_string()
             });
-            None
+            // Continue one level inside our own top-level module.
+            (ident.unraw() == self.owner).then_some(1)
         } else if ident == "self" {
             Some(depth)
         } else if ident == "crate" {
@@ -39,6 +44,9 @@ impl Imports {
         } else if ident == "super" {
             Some(depth - 1)
         } else {
+            if depth == 1 {
+                self.siblings.insert(ident.unraw().to_string());
+            }
             None
         }
     }
@@ -56,22 +64,33 @@ impl Imports {
                 }
             }
             UseTree::Name(name) => {
-                self.segment(depth, &name.ident);
-            }
-            UseTree::Rename(name) => {
-                if self.segment(depth, &name.ident) == Some(0) {
-                    self.modules.insert("*".into());
+                if let Some(depth) = self.segment(depth, &name.ident) {
+                    self.wildcard(depth);
                 }
             }
-            UseTree::Glob(_) if depth == 0 => {
-                self.modules.insert("*".into());
+            UseTree::Rename(name) => {
+                if let Some(depth) = self.segment(depth, &name.ident) {
+                    self.wildcard(depth);
+                }
             }
-            UseTree::Glob(_) => {}
+            UseTree::Glob(_) => self.wildcard(depth),
+        }
+    }
+
+    fn wildcard(&mut self, depth: usize) {
+        match depth {
+            0 => {
+                self.root.insert("*".into());
+            }
+            1 => {
+                self.siblings.insert("*".into());
+            }
+            _ => {}
         }
     }
 }
 
-impl<'ast> Visit<'ast> for Imports {
+impl<'ast> Visit<'ast> for Imports<'_> {
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
         if item
             .attrs
@@ -93,6 +112,11 @@ impl<'ast> Visit<'ast> for Imports {
     // macro grammars and generated code need compiler support to resolve.
     fn visit_macro(&mut self, invocation: &'ast syn::Macro) {
         use syn::{Expr, Token, punctuated::Punctuated};
+        self.thread_local |= invocation
+            .path
+            .segments
+            .last()
+            .is_some_and(|p| p.ident.unraw() == "thread_local");
         visit::visit_macro(self, invocation);
         if let Ok(args) =
             invocation.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)

@@ -4,7 +4,7 @@ pub(crate) use setup::{connect_configured, open as show_setup};
 use crate::core::Core;
 use crate::model::Model;
 use crate::mods;
-use crate::mods::Request;
+
 use crate::window::configuration::layouts::install_layouts;
 use crate::window::session::launch::Launches;
 use crate::window::session::{history, launch::reopen};
@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime};
 impl AppWindow {
     pub fn new(
         core: Arc<Core>,
-        requests: async_channel::Receiver<Request>,
+        requests: mods::WindowRequests,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -35,7 +35,7 @@ impl AppWindow {
 
     pub(in crate::window) fn with_file_events(
         core: Arc<Core>,
-        requests: async_channel::Receiver<Request>,
+        requests: mods::WindowRequests,
         file_events: Option<crate::workspace::watch::FileEvents>,
         initial_layout: &str,
         window: &mut Window,
@@ -116,7 +116,7 @@ impl AppWindow {
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
-            whistle: Default::default(),
+            host: requests.host,
             whistle_pane_hover: None,
             drag_from: None,
             titlebar_applied: None,
@@ -140,14 +140,14 @@ impl AppWindow {
         };
         w.observe_window(window, cx);
         crate::workspace::programs::install_icons();
-        install_layouts();
+        install_layouts(&w.host);
         w.load_initial_layout(window, cx);
         #[cfg(target_os = "macos")]
         crate::platform::macos::refresh_menus(cx);
         w.publish_snapshot(cx);
         w.publish_layout_options();
         w.watch_workspace(window, cx);
-        w.receive_requests(requests, window, cx);
+        w.receive_requests(requests.incoming, window, cx);
         w.watch_core(window, cx);
         w.reconnect_on_loss(window, cx);
         w.sync_views(window, cx);
@@ -172,7 +172,7 @@ impl AppWindow {
         // A hidden window draws no frames, so publish here rather than in render:
         // a mod's timer can see it and stop work nobody can see.
         self._visibility = Some(cx.observe_window_visibility(window, |this, _, window, cx| {
-            if mods::publish_window(this.window_json(window)) {
+            if this.host.snapshots.publish_window(this.window_json(window)) {
                 this.refresh_snapshot_mods(cx);
             }
         }));

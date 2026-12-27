@@ -9,7 +9,6 @@ pub(in crate::window) use changes::TerminalChanges;
 pub(in crate::window) use folders::Directories;
 
 use crate::layout::Node;
-use crate::mods;
 use crate::terminal::{PaneContext, TerminalView};
 use crate::window::{AppWindow, SWAP};
 use gpui::*;
@@ -57,7 +56,7 @@ impl AppWindow {
             v.pane = PaneContext {
                 cwd,
                 link_handlers: self.links.active.clone(),
-                keyboard: self.whistle.keyboard.clone(),
+                keyboard: self.host.keyboard.clone(),
                 terminals: self.inventory.live.clone(),
                 right_click_to_program: to_program,
             };
@@ -76,7 +75,7 @@ impl AppWindow {
             .closing
             .retain(|addr, completed| !*completed || self.inventory.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
-        let terminals_changed = mods::publish_terminals(list);
+        let terminals_changed = self.host.snapshots.publish_terminals(list);
         self.tend_terminals(true, window, cx);
         if terminals_changed {
             self.refresh_snapshot_mods(cx);

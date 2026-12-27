@@ -51,7 +51,7 @@ impl AppWindow {
         // A saved publication can outlive its mod. Only use it when the layout
         // has a live anchor. A visual range must belong to the active tab.
         let has_anchor = outline.whistle_anchor.as_deref().is_some_and(|id| {
-            self.mod_block_shown(id) && self.copies.get(id).is_some_and(|copy| copy.root.is_some())
+            self.mod_block_shown(id) && self.copies.get(id).is_some_and(|copy| copy.mount.is_ok())
         });
         if has_anchor
             && let Some(mut state) = mods::shared("whistle")
@@ -135,7 +135,7 @@ impl AppWindow {
                 }
             }
         }
-        if mods::publish_program_backgrounds(backgrounds) {
+        if self.host.snapshots.publish_program_backgrounds(backgrounds) {
             self.refresh_snapshot_mods(cx);
         }
     }
@@ -295,14 +295,19 @@ impl AppWindow {
             let app = cx.entity().downgrade();
             let pane = n.id.clone();
             let body_view = terminal.clone();
+            let snapshots = self.host.snapshots.clone();
             body = body.on_children_prepainted(move |_, window, cx| {
                 let color = body_view
                     .read(cx)
                     .program_background()
                     .map(|color| Self::veiled_program_background(color, veil));
-                if mods::publish_pane_program_background(&pane, color) {
+                if snapshots.publish_pane_program_background(&pane, color) {
                     let _ = app.update(cx, |this, cx| {
-                        this.refresh_mods_matching(mods::snapshot_changed, Some(window), cx)
+                        this.refresh_mods_matching(
+                            mods::CopyHandle::snapshot_changed,
+                            Some(window),
+                            cx,
+                        )
                     });
                 }
             });

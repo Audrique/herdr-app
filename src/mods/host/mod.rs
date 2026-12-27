@@ -1,50 +1,111 @@
 //! Desktop supplies the implementation of the "herdr" module at mount time.
-//! Each binding group receives only the per-copy context it uses.
+//! Only a mounted view receives a command inbox. Checks and link handlers share the module surface.
+mod commands;
 mod desktop;
 mod input;
 mod notifications;
 mod pickers;
 mod previews;
-mod routes;
 mod system;
 
+use super::{
+    Instance, Request,
+    snapshots::{Reads, Snapshots},
+};
+use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
+pub use commands::CopyHandle;
 #[cfg(test)]
 pub(super) use desktop::disabled_updates;
-pub use desktop::{agent_order, note_fonts};
-pub use input::{Whistle, final_cleanup};
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub use routes::browser_closed;
-pub use routes::{send_command, send_command_to, set_shown_copies};
-
-use super::{Instance, snapshots};
-use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
+pub use desktop::note_fonts;
 use herdr_shell::{Capabilities, ExecuteGrant, HostModule, HostValue, NetworkGrant, Policy};
 use serde_json::Value;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
-pub(super) enum ModHost {
-    Check,
-    Copy(Instance, u64, Rc<Whistle>),
+pub struct WindowHost {
+    sender: async_channel::Sender<Request>,
+    pub snapshots: Rc<Snapshots>,
+    pub keyboard: Rc<crate::keys::KeyboardMode>,
+    input: input::Dispatch,
+    agent_order: RefCell<Vec<String>>,
 }
 
-impl ModHost {
-    pub(super) fn policy(self) -> Policy {
-        let (name, props, route, whistle) = match self {
-            Self::Check => (String::new(), Value::Null, None, Rc::default()),
-            Self::Copy(inst, id, whistle) => (inst.name, inst.props, Some(id), whistle),
+enum Binding<'a> {
+    Check,
+    Link(&'a Instance),
+    View(&'a Instance, commands::Inbox),
+}
+
+pub(super) fn check_policy() -> Policy {
+    // No live window receives effects from a headless check.
+    WindowHost::channel().0.bind(Binding::Check)
+}
+
+impl WindowHost {
+    pub(super) fn channel() -> (Rc<Self>, async_channel::Receiver<Request>) {
+        let (sender, receiver) = async_channel::unbounded();
+        (
+            Rc::new(Self {
+                sender,
+                snapshots: Rc::default(),
+                keyboard: Rc::default(),
+                input: input::Dispatch::default(),
+                agent_order: RefCell::default(),
+            }),
+            receiver,
+        )
+    }
+
+    pub fn sender(&self) -> async_channel::Sender<Request> {
+        self.sender.clone()
+    }
+
+    pub fn post(&self, effect: Request) {
+        let _ = self.sender.try_send(effect);
+    }
+
+    fn bind(self: &Rc<Self>, binding: Binding<'_>) -> Policy {
+        let (inst, inbox) = match binding {
+            Binding::Check => (None, None),
+            Binding::Link(inst) => (Some(inst), None),
+            Binding::View(inst, inbox) => (Some(inst), Some(inbox)),
         };
+        let name = inst.map(|i| i.name.clone()).unwrap_or_default();
+        let props = inst.map(|i| i.props.clone()).unwrap_or_default();
+        let route = inbox.as_ref().map(|inbox| inbox.id);
+        let reads = inbox
+            .as_ref()
+            .map_or_else(|| Reads::new(&self.snapshots), |inbox| inbox.reads.clone());
         let module = HostModule::new("herdr");
-        let module = snapshots::bind(module, route, &props)
+        let module = reads
+            .bind(module, &props)
             .function("props", move |_| Ok(super::to_host(&props)));
-        let module = system::bind(module, route.is_none());
-        let module = desktop::bind(module);
+        let module = system::bind(module, inst.is_none());
+        let module = desktop::bind(module, self.clone());
         let module = pickers::bind(module);
-        let module = input::bind(module, route, whistle);
-        let module = routes::bind(module, route, &name);
-        let module = notifications::bind(module, name);
+        let module = input::bind(module, route, self.clone());
+        let module = commands::bind(module, inbox);
+        let module = notifications::bind(module, name, self.clone());
         Policy::new()
             .with_host_module(module.declarations(DECLARATIONS))
             .expect("herdr module is valid")
+    }
+
+    pub(super) fn bind_copy(self: &Rc<Self>, inst: &Instance) -> (CopyHandle, Policy) {
+        let (handle, inbox) = commands::channel(Reads::new(&self.snapshots));
+        (handle, self.bind(Binding::View(inst, inbox)))
+    }
+
+    pub fn policy_for_copy(self: &Rc<Self>, inst: &Instance) -> (CopyHandle, Policy) {
+        let (handle, policy) = self.bind_copy(inst);
+        (handle, grant(inst, policy))
+    }
+
+    pub(super) fn link_policy(self: &Rc<Self>, name: &str) -> Policy {
+        let inst = Instance {
+            name: name.to_owned(),
+            props: Value::Null,
+        };
+        grant(&inst, self.bind(Binding::Link(&inst)))
     }
 }
 
@@ -63,24 +124,14 @@ pub(super) fn capabilities() -> Capabilities {
         .clipboard_write(true)
 }
 
-/// Each copy owns a command destination and a host module. Copies of the
-/// same block share persistent storage by path.
-pub fn policy_for_copy(inst: &Instance, whistle: Rc<Whistle>) -> (u64, Policy) {
-    thread_local! {
-        static COPY_SEQ: Cell<u64> = const { Cell::new(0) };
-    }
-    let copy = COPY_SEQ.with(|s| {
-        s.set(s.get() + 1);
-        s.get()
-    });
+// Only storage is shared by instance identity. Commands and subscriptions belong to a mount.
+fn grant(inst: &Instance, policy: Policy) -> Policy {
     let path = crate::workspace::mod_store_path(&app_dir(), &inst.name, &inst.props);
     let _ = std::fs::create_dir_all(path.parent().unwrap());
-    let policy = ModHost::Copy(inst.clone(), copy, whistle)
-        .policy()
+    policy
         .with_application(inst.key())
         .with_capabilities(capabilities())
-        .with_shared_storage_path(path);
-    (copy, policy)
+        .with_shared_storage_path(path)
 }
 
 fn strings(v: Option<&HostValue>) -> Vec<String> {

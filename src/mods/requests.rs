@@ -1,0 +1,70 @@
+use super::{WindowHost, shared_store};
+use serde_json::Value;
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+};
+
+/// What mods ask of the window.
+pub enum Request {
+    Run {
+        name: String,
+        args: Value,
+    },
+    OpenOverlay {
+        id: String,
+        spec: Value,
+    },
+    CloseOverlay {
+        id: String,
+    },
+    /// The OS window's title; `None` restores the default.
+    SetWindowTitle(Option<String>),
+    /// The app icon's badge (the Dock on macOS); `None` clears it.
+    SetBadge(Option<String>),
+    /// A native notification a mod posts; the same tag replaces it.
+    SystemNotify(gpui::SystemNotification),
+    /// Takes down the notification with this system tag.
+    WithdrawSystemNotification(String),
+    /// Copies whose reads changed re-render.
+    Changed,
+    /// From `herdr-app do` / `herdr-app status`; answer on `reply`.
+    Control {
+        cmd: Value,
+        reply: std::sync::mpsc::Sender<Value>,
+    },
+}
+
+pub struct WindowRequests {
+    pub host: Rc<WindowHost>,
+    pub incoming: async_channel::Receiver<Request>,
+}
+
+// Only persisted shared keys fan out across windows on the UI thread.
+thread_local! {
+    static WINDOWS: RefCell<Vec<Weak<WindowHost>>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn request_channel() -> WindowRequests {
+    let (host, incoming) = WindowHost::channel();
+    WINDOWS.with_borrow_mut(|windows| {
+        windows.retain(|window| window.strong_count() > 0);
+        windows.push(Rc::downgrade(&host));
+    });
+    WindowRequests { host, incoming }
+}
+
+pub fn set_shared(key: String, value: Value) {
+    if shared_store::set(key.clone(), value) {
+        WINDOWS.with_borrow_mut(|windows| {
+            windows.retain(|window| {
+                let Some(host) = window.upgrade() else {
+                    return false;
+                };
+                host.snapshots.shared_changed(&key);
+                host.post(Request::Changed);
+                true
+            })
+        });
+    }
+}

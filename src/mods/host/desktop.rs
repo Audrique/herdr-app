@@ -1,27 +1,23 @@
-use super::strings;
+use super::{WindowHost, strings};
 use crate::{
-    mods::{Request, request, to_host},
+    mods::{Request, from_host, set_shared, to_host},
     workspace::{app_dir, home},
 };
 use herdr_shell::{HostArguments, HostError, HostModule, HostValue};
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::{collections::HashSet, rc::Rc};
 
-thread_local! {
-    static AGENT_ORDER: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Navigation order set by the mod that lists agents, with stale entries removed and new agents appended.
-pub fn agent_order(available: Vec<String>) -> Vec<String> {
-    AGENT_ORDER.with(|s| {
-        let mut order = Vec::new();
-        for addr in s.borrow().iter().chain(available.iter()) {
-            if available.contains(addr) && !order.contains(addr) {
-                order.push(addr.clone());
-            }
-        }
-        order
-    })
+impl WindowHost {
+    pub fn agent_order(&self, available: Vec<String>) -> Vec<String> {
+        let mut remaining: HashSet<_> = available.iter().map(String::as_str).collect();
+        self.agent_order
+            .borrow()
+            .iter()
+            .chain(available.iter())
+            .filter(|address| remaining.remove(address.as_str()))
+            .cloned()
+            .collect()
+    }
 }
 
 /// The fonts on this machine (`fonts()`): read when the window opens and
@@ -59,7 +55,9 @@ fn optional_text(a: &HostArguments) -> Result<Option<String>, HostError> {
     }
 }
 
-pub(super) fn bind(module: HostModule) -> HostModule {
+pub(super) fn bind(module: HostModule, host: Rc<WindowHost>) -> HostModule {
+    let order = host.clone();
+    let title = host.clone();
     module
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
         .function("appHome", |_| {
@@ -91,16 +89,20 @@ pub(super) fn bind(module: HostModule) -> HostModule {
             crate::workspace::settings::get().sounds.play(a.string(0)?);
             Ok(HostValue::Null)
         })
-        .function("setAgentOrder", |a| {
-            AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
+            .function("setShared", |a| {
+                set_shared(a.string(0)?.to_owned(), from_host(a.value(1)?));
+                Ok(HostValue::Null)
+            })
+        .function("setAgentOrder", move |a| {
+            *order.agent_order.borrow_mut()=strings(a.get(0));
             Ok(HostValue::Null)
         })
-        .function("setWindowTitle", |a| {
-            request(Request::SetWindowTitle(optional_text(a)?));
+        .function("setWindowTitle", move |a| {
+            title.post(Request::SetWindowTitle(optional_text(a)?));
             Ok(HostValue::Null)
         })
-        .function("setBadge", |a| {
-            request(Request::SetBadge(optional_text(a)?));
+        .function("setBadge", move |a| {
+            host.post(Request::SetBadge(optional_text(a)?));
             Ok(HostValue::Null)
         })
         .function("layouts", |_| {
@@ -133,14 +135,13 @@ mod tests {
     #[test]
     fn navigation_follows_mod_order() {
         let available = || vec!["t1".into(), "t2".into(), "t3".into()];
-        AGENT_ORDER.with(|s| s.borrow_mut().clear());
-        assert_eq!(agent_order(available()), available());
-        AGENT_ORDER
-            .with(|s| *s.borrow_mut() = vec!["t3".into(), "gone".into(), "t1".into(), "t3".into()]);
-        assert_eq!(agent_order(available()), vec!["t3", "t1", "t2"]);
-        assert!(agent_order(Vec::new()).is_empty());
-        AGENT_ORDER.with(|s| *s.borrow_mut() = vec!["t2".into(), "t1".into(), "t3".into()]);
-        assert_eq!(agent_order(available()), vec!["t2", "t1", "t3"]);
-        AGENT_ORDER.with(|s| s.borrow_mut().clear());
+        let a = WindowHost::channel().0;
+        let b = WindowHost::channel().0;
+        assert_eq!(a.agent_order(available()), available());
+        *a.agent_order.borrow_mut() = vec!["t3".into(), "gone".into(), "t1".into(), "t3".into()];
+        *b.agent_order.borrow_mut() = vec!["t2".into(), "t1".into(), "t3".into()];
+        assert_eq!(a.agent_order(available()), ["t3", "t1", "t2"]);
+        assert!(a.agent_order(Vec::new()).is_empty());
+        assert_eq!(b.agent_order(available()), ["t2", "t1", "t3"]);
     }
 }

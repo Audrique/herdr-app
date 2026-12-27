@@ -128,7 +128,9 @@ impl AppWindow {
                     this.links.errors.remove(name);
                     let dir = dir.ok_or_else(|| anyhow::anyhow!("no mod folder {name:?}"))?;
                     let payload = json!({ "link": link, "source": source });
-                    Ok::<_, anyhow::Error>(mods::handle_link(name, &dir, &payload, window, cx))
+                    Ok::<_, anyhow::Error>(mods::handle_link(
+                        &this.host, name, &dir, &payload, window, cx,
+                    ))
                 });
                 async move {
                     let call = call

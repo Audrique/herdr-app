@@ -16,7 +16,7 @@ use crate::core::Core;
 use crate::layout::{Axis, Node};
 use crate::model::Model;
 use crate::mods;
-use crate::mods::{Found, Instance, Request};
+use crate::mods::{Found, Request};
 use crate::terminal::{SWAP, TerminalView};
 use crate::window::input::{movable, pane_drag};
 use crate::window::render::pane_size;
@@ -24,7 +24,7 @@ use crate::window::session::launch::Launches;
 use crate::window::session::{history, launch::reopen};
 use crate::workspace::settings;
 use gpui::*;
-use herdr_shell::{ShellRoot, ShellRuntime, Watcher};
+use herdr_shell::ShellRuntime;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -32,8 +32,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
+use views::copies::MountedMod;
 pub(crate) use views::notifications::follow_notification_clicks;
-pub(crate) fn open(core: Arc<Core>, requests: async_channel::Receiver<Request>, cx: &mut App) {
+pub(crate) fn open(core: Arc<Core>, requests: mods::WindowRequests, cx: &mut App) {
     let (window_bounds, display_id) = placement::initial(cx);
     let options = WindowOptions {
         window_bounds: Some(window_bounds),
@@ -96,9 +97,9 @@ fn write_atomic(path: &std::path::Path, text: &str) -> bool {
     }
 }
 
-pub fn notify_recoveries(recovered: Vec<String>) {
+pub fn notify_recoveries(host: &mods::WindowHost, recovered: Vec<String>) {
     for name in recovered {
-        mods::request(Request::OpenOverlay {
+        host.post(Request::OpenOverlay {
             id: mods::new_overlay_id(),
             spec: json!({ "kind": "toast", "notification": {
                 "title": format!("Your edits are in {name}"),
@@ -136,15 +137,6 @@ enum TerminalChange {
 struct PendingTerminalChange {
     change: TerminalChange,
     reply: std::sync::mpsc::Receiver<Result<(), String>>,
-}
-
-struct MountedMod {
-    inst: Instance,
-    /// The command destination assigned when loading starts.
-    id: u64,
-    root: Option<Entity<ShellRoot>>,
-    _watch: Option<Watcher>,
-    error: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -295,7 +287,7 @@ pub struct AppWindow {
     documents: std::collections::BTreeMap<String, crate::core::sync::Slot>,
     initial_view: Option<crate::mirror::View>,
     pointer: Point<Pixels>,
-    whistle: Rc<crate::mods::Whistle>,
+    host: Rc<mods::WindowHost>,
     whistle_pane_hover: Option<String>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,

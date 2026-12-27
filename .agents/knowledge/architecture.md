@@ -155,10 +155,13 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   the mount. The [native registry](../../crates/herdr-shell/src/view/dock/panels.rs)
   stores a resolver by name, so one copy can never restore another’s class.
   Preserve the saved payload when a class is missing or fails to build.
-- The [mod bridge](../../src/mods/mod.rs) queues requests back to the window.
+- Each window owns its [host](../../src/mods/host/mod.rs), [request queue](../../src/mods/requests.rs)
+  and [snapshots](../../src/mods/snapshots/mod.rs). Shared keys fan out across windows.
   [Input](../../src/mods/host/input.rs) preserves key order during dispatch.
-  [Command routes](../../src/mods/host/routes.rs) track visible destinations.
-  [Snapshots](../../src/mods/snapshots/mod.rs) track each copy’s reads. A selection
+  Only [visible live copies](../../src/window/views/copies.rs) receive named commands.
+  Each [handle](../../src/mods/host/commands.rs) pairs an inbox with the reads that
+  trigger a redraw. A failed reload keeps the last working view and its handle.
+  Keep thread-local state out of host bindings and snapshot readers. A selection
   belongs to a particular pane and terminal view. When focus moves, clear the
   old selection before the next frame publishes the new one. [Commands](../../src/core/exec/mod.rs) select
   local, WSL or remote execution. [Workspace text](../../src/workspace/text.rs)

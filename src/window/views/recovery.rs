@@ -114,19 +114,19 @@ impl AppWindow {
         }
         for (slot, inst, fit) in reopen {
             let copy = self.load_mod_copy(inst, window, cx);
-            if fit && let Some(root) = &copy.root {
+            if fit && let Some(root) = copy.root() {
                 root.update(cx, |r, cx| r.set_fit_content(true, cx));
             }
             self.copies.insert(slot, copy);
         }
         self.sync_views(window, cx);
         self.reload.restarting = false;
-        if self.copies.values().any(|c| c.error.is_some()) {
+        if self.copies.values().any(|c| c.error().is_some()) {
             self.reload.last_recovery = Some(Instant::now());
             self.reload.failed_loads.extend(
                 self.copies
                     .values()
-                    .filter(|c| c.error.is_some())
+                    .filter(|c| c.error().is_some())
                     .map(|c| c.inst.name.clone()),
             );
         }
@@ -165,7 +165,7 @@ impl AppWindow {
         let retry: Vec<String> = self
             .copies
             .iter()
-            .filter(|(_, c)| c.root.is_none() && (edited.contains(&c.inst.name) || added))
+            .filter(|(_, c)| c.mount.is_err() && (edited.contains(&c.inst.name) || added))
             .map(|(s, _)| s.clone())
             .collect();
         for slot in &retry {

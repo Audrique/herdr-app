@@ -18,7 +18,7 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    let (policy, seen) = record_notes(copy_policy("test", 0));
+    let (policy, seen) = record_notes(copy_policy("test").1);
     let (_runtime, _window, _root) = load_fixture(cx, fixture.path(), policy);
     let seen = seen.borrow();
     assert_eq!(seen.len(), 2);
@@ -59,18 +59,17 @@ export default class extends View {
   }
 }"#,
     );
-    let (policy, notes) = record_notes(copy_policy("focus-test", 42));
+    let (target, policy) = copy_policy("focus-test");
+    let (policy, notes) = record_notes(policy);
     let window = script_window(cx, fixture.path(), policy);
     let mut visual = VisualTestContext::from_window(*window.deref(), cx);
     visual.run_until_parked();
-    set_shown_copies([42].into());
-    assert!(send_command_to(42, "focus"));
+    assert!(target.send("focus"));
     visual.run_until_parked();
     visual.update(|window, cx| window.draw(cx).clear(cx));
     visual.simulate_keystrokes("down up");
     visual.run_until_parked();
     assert_eq!(*notes.borrow(), vec!["focus", "down", "up"]);
-    set_shown_copies(Default::default());
 }
 
 #[gpui::test]
@@ -86,9 +85,9 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    let (live, live_notes) = record_notes(copy_policy("test", 1));
+    let (live, live_notes) = record_notes(copy_policy("test").1);
     let (runtime, window, root) = load_fixture(cx, fixture.path(), live);
-    let (check, check_notes) = record_notes(ModHost::Check.policy());
+    let (check, check_notes) = record_notes(crate::mods::host::check_policy());
     let source = herdr_shell::ApplicationSource::open(fixture.path()).unwrap();
     let checking = cx.add_window(|_, _| Empty);
     checking
@@ -125,19 +124,15 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    let whistle = Rc::new(Whistle::default());
-    let owner = ModHost::Copy(
-        Instance {
-            name: "anchor".into(),
-            props: Value::Null,
-        },
-        7,
-        whistle.clone(),
-    );
-    let (policy, notes) = record_notes(owner.policy());
-    whistle.keyboard.select(Some(7));
+    let whistle = WindowHost::channel().0;
+    let (target, policy) = whistle.bind_copy(&Instance {
+        name: "anchor".into(),
+        props: Value::Null,
+    });
+    let (policy, notes) = record_notes(policy);
+    whistle.keyboard.select(Some(target.id));
     let ((runtime, window, root), effects) =
-        whistle.dispatch(7, json!({"pane":"selected"}), || {
+        whistle.dispatch(target.id, json!({"pane":"selected"}), || {
             load_fixture(cx, fixture.path(), policy)
         });
     assert!(matches!(effects.as_slice(), [
@@ -145,9 +140,9 @@ export default class extends View {
         Request::OpenOverlay { id, .. },
         Request::CloseOverlay { id: closed },
     ] if name == "pane.focus" && args["pane"] == "selected" && closed == id));
-    whistle.keyboard.select(Some(7));
+    whistle.keyboard.select(Some(target.id));
     assert!(whistle.keyboard.navigating());
-    whistle.keyboard.select(Some(8));
+    whistle.keyboard.select(Some(target.id + 1));
     window
         .update(cx, |_, window, cx| {
             runtime.reload_now(&root, window, cx).unwrap()

@@ -217,7 +217,7 @@ impl AppWindow {
                 return;
             }
         }
-        if name == "terminal.send_key" && self.whistle.keyboard.navigating() {
+        if name == "terminal.send_key" && self.host.keyboard.navigating() {
             return;
         }
         // Close the dialog holding the keyboard, not the terminal behind it.
@@ -228,7 +228,7 @@ impl AppWindow {
         };
         if implicit_close && self.overlays.iter().any(|o| o.kind.modal_keys()) {
             self.run("overlay.close", json!({}), window, cx);
-        } else if self.whistle.keyboard.managed()
+        } else if self.host.keyboard.managed()
             && self.overlays.iter().any(|o| o.kind.modal_keys())
             && (matches!(
                 name.split_once('.').map(|(prefix, _)| prefix),
@@ -240,7 +240,7 @@ impl AppWindow {
         } else {
             // Native shortcuts bypass Whistle's raw-key handler. As with h/j/k/l,
             // a stationary pointer must not override the next keyboard action.
-            if self.whistle.keyboard.navigating()
+            if self.host.keyboard.navigating()
                 && matches!(name.split_once('.'), Some(("pane" | "tab" | "space", _)))
             {
                 self.whistle_pane_hover = None;
@@ -273,8 +273,12 @@ impl AppWindow {
 
     /// Its copy gets `focus` from `nextCommand()`.
     fn hand_keyboard(&self) {
-        if let Some(copy) = self.focused_block.as_ref().and_then(|b| self.copies.get(b)) {
-            mods::send_command_to(copy.id, "focus");
+        if let Some(target) = self
+            .focused_block
+            .as_ref()
+            .and_then(|b| self.copies.get(b)?.shown())
+        {
+            target.send("focus");
         }
     }
 

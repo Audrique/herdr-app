@@ -46,11 +46,11 @@ enum State {
 struct Setup {
     need: Need,
     state: State,
-    requests: Option<async_channel::Receiver<Request>>,
+    requests: Option<crate::mods::WindowRequests>,
     icon: Arc<Image>,
 }
 
-pub(crate) fn open(need: Need, requests: async_channel::Receiver<Request>, cx: &mut App) {
+pub(crate) fn open(need: Need, requests: crate::mods::WindowRequests, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -105,9 +105,8 @@ impl Setup {
                     Ok((Ok(core), warning)) => {
                         let Some(requests) = this.requests.take() else { return; };
                         window.remove_window();
-                        crate::window::open(core, requests, cx);
                         if let Some(error) = warning {
-                            crate::mods::request(Request::OpenOverlay {
+                            requests.host.post(Request::OpenOverlay {
                                 id: crate::mods::new_overlay_id(),
                                 spec: serde_json::json!({
                                     "kind": "toast",
@@ -119,6 +118,7 @@ impl Setup {
                                 }),
                             });
                         }
+                        crate::window::open(core,requests,cx);
                         return;
                     }
                     Ok((Err(need), warning)) => {

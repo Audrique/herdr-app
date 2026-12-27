@@ -1,8 +1,10 @@
-use crate::mods::{Request, from_host, new_overlay_id, request};
+use crate::mods::{Request, WindowHost, from_host, new_overlay_id};
 use herdr_shell::{HostError, HostModule, HostObject, HostValue};
 use serde_json::{Value, json};
 
-pub(super) fn bind(module: HostModule, name: String) -> HostModule {
+pub(super) fn bind(module: HostModule, name: String, host: std::rc::Rc<WindowHost>) -> HostModule {
+    let notify = host.clone();
+    let withdraw = host.clone();
     let clicks = std::cell::OnceCell::new();
     let (notify_as, withdraw_as) = (name.clone(), name.clone());
     module
@@ -18,7 +20,7 @@ pub(super) fn bind(module: HostModule, name: String) -> HostModule {
             if tag.is_empty() || title.is_empty() {
                 return Err(HostError::new("systemNotify needs { tag, title }"));
             }
-            request(Request::SystemNotify(
+            notify.post(Request::SystemNotify(
                 crate::platform::notifications::notification(
                     &notify_as,
                     &tag,
@@ -29,15 +31,15 @@ pub(super) fn bind(module: HostModule, name: String) -> HostModule {
             Ok(HostValue::Null)
         })
         .function("withdrawSystemNotification", move |a| {
-            request(Request::WithdrawSystemNotification(
+            withdraw.post(Request::WithdrawSystemNotification(
                 crate::platform::notifications::system_tag(&withdraw_as, a.string(0)?),
             ));
             Ok(HostValue::Null)
         })
-        .function("notify", |a| {
+        .function("notify", move |a| {
             let id = new_overlay_id();
             let n = from_host(a.value(0)?);
-            request(Request::OpenOverlay {
+            host.post(Request::OpenOverlay {
                 id: id.clone(),
                 spec: json!({ "kind": "toast", "notification": n }),
             });

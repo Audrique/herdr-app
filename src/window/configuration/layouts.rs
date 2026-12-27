@@ -25,9 +25,9 @@ fn state_text(s: &layout_sync::State) -> String {
     serde_json::to_string_pretty(s).unwrap_or_default() + "\n"
 }
 
-pub(in crate::window) fn install_layouts() {
+pub(in crate::window) fn install_layouts(host: &mods::WindowHost) {
     match crate::workspace::install_layouts() {
-        Ok(recovered) => notify_recoveries(recovered),
+        Ok(recovered) => notify_recoveries(host, recovered),
         Err(error) => tracing::warn!("cannot install layouts: {error}"),
     }
 }

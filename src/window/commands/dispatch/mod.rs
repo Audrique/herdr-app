@@ -32,7 +32,7 @@ impl AppWindow {
                 name,
                 "terminal.paste" | "terminal.paste_image" | "terminal.send_key"
             )
-            && self.whistle.keyboard.managed()
+            && self.host.keyboard.managed()
             && self.whistle_input_yielded(window, cx)
             && !self
                 .terms

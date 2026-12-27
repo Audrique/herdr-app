@@ -198,7 +198,7 @@ impl AppWindow {
                 // In TYPE, Esc must reach the program inside a terminal peek.
                 .when(
                     (o.layout.is_none() && o.kind.modal_keys())
-                        || (o.id == "terminal-peek" && self.whistle.keyboard.navigating()),
+                        || (o.id == "terminal-peek" && self.host.keyboard.navigating()),
                     |d| d.key_context("Overlay"),
                 )
                 .when(sized(o.size.width), |d| d.w(w))

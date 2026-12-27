@@ -10,16 +10,15 @@ impl AppWindow {
         &self,
         cx: &App,
     ) -> Option<(u64, Entity<herdr_shell::ScriptView>)> {
-        let id = self.whistle.keyboard.owner()?;
-        let copy = self.copies.get("whistle-anchor").filter(|c| c.id == id)?;
-        let view = copy
-            .root
-            .as_ref()?
-            .read(cx)
-            .content()
-            .clone()
-            .downcast()
-            .ok()?;
+        let id = self.host.keyboard.owner()?;
+        let copy = self
+            .copies
+            .get("whistle-anchor")?
+            .mount
+            .as_ref()
+            .ok()
+            .filter(|c| c.handle.id == id)?;
+        let view = copy.root.read(cx).content().clone().downcast().ok()?;
         Some((id, view))
     }
 
@@ -102,19 +101,17 @@ impl AppWindow {
         cx: &mut Context<Self>,
         dispatch: impl FnOnce(&mut Window, &mut App) -> R,
     ) -> R {
-        let normal = self.whistle.keyboard.navigating();
+        let normal = self.host.keyboard.navigating();
         let navigation = if normal {
             self.whistle_pane_navigation(window)
         } else {
             Value::Null
         };
-        let (result, effects) = self
-            .whistle
-            .dispatch(id, navigation, || dispatch(window, cx));
+        let (result, effects) = self.host.dispatch(id, navigation, || dispatch(window, cx));
         for effect in effects {
             self.handle_request(effect, window, cx);
         }
-        if normal != self.whistle.keyboard.navigating() {
+        if normal != self.host.keyboard.navigating() {
             window.refresh();
         }
         result

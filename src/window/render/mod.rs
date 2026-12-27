@@ -6,7 +6,6 @@ pub(in crate::window) mod titlebar;
 pub(in crate::window) mod tree;
 
 use crate::layout::{Axis, Node, Size as Span};
-use crate::mods;
 use crate::window::input::{overlay_terminal_block, terminal_block};
 use crate::window::{AppWindow, LayoutPass, SheetFit, key_context};
 use crate::workspace::settings;
@@ -91,7 +90,7 @@ impl Render for AppWindow {
         self.apply_blur(window);
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         self.sync_browser();
-        if mods::publish_window(self.window_json(window)) {
+        if self.host.snapshots.publish_window(self.window_json(window)) {
             self.refresh_snapshot_mods(cx);
         }
         // On these platforms GPUI keeps the last in-window position after pointer exit.
@@ -128,7 +127,7 @@ impl Render for AppWindow {
         let pane_drag = self.pane_drag_layer(cx);
         let mut keys = key_context("Herdr", "layout", &self.layout_name);
         // Keep the managed mod's key section active without focusing its anchor.
-        if self.whistle.keyboard.navigating() && !self.whistle_input_yielded(window, cx) {
+        if self.host.keyboard.navigating() && !self.whistle_input_yielded(window, cx) {
             keys.set("mod", "nix-whistle");
         }
         div()
@@ -199,7 +198,7 @@ impl Render for AppWindow {
                 }
                 // Preserve native shortcuts, but route raw Normal keys independently
                 // of the current native focus. Terminal admissions also guard IME/replay.
-                if this.whistle.keyboard.navigating() && !this.whistle_input_yielded(window, cx) {
+                if this.host.keyboard.navigating() && !this.whistle_input_yielded(window, cx) {
                     if let Some((id, view)) = this.whistle_view(cx) {
                         this.whistle_input(id, window, cx, |window, cx| {
                             herdr_shell::ScriptView::dispatch_root_key_down(&view, ev, window, cx);

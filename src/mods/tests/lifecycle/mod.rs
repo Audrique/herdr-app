@@ -14,16 +14,11 @@ mod drag;
 mod network;
 mod scroll;
 
-fn copy_policy(name: &str, copy: u64) -> Policy {
-    ModHost::Copy(
-        Instance {
-            name: name.into(),
-            props: Value::Null,
-        },
-        copy,
-        Rc::default(),
-    )
-    .policy()
+fn copy_policy(name: &str) -> (CopyHandle, Policy) {
+    WindowHost::channel().0.bind_copy(&Instance {
+        name: name.into(),
+        props: Value::Null,
+    })
 }
 
 fn record_notes(policy: Policy) -> (Policy, Rc<RefCell<Vec<String>>>) {

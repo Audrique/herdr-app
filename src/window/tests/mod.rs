@@ -146,10 +146,10 @@ fn edit_heavy(
     cx.run_until_parked();
     view.update(cx, |this, _| {
         (
-            this.copies.values().filter(|c| c.root.is_some()).count(),
+            this.copies.values().filter(|c| c.mount.is_ok()).count(),
             this.copies
                 .values()
-                .filter_map(|c| c.error.clone())
+                .filter_map(|c| c.error().map(str::to_owned))
                 .collect(),
         )
     })
@@ -170,7 +170,7 @@ fn open_heavy(
         view.update(cx, |this, _| this
             .copies
             .values()
-            .filter(|c| c.root.is_some())
+            .filter(|c| c.mount.is_ok())
             .count()),
         1,
         "the mod loads"

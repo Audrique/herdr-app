@@ -183,7 +183,7 @@ impl AppWindow {
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
         self.watched.keys = None;
-        install_layouts();
+        install_layouts(&self.host);
         self.drop_layout_copies(window, cx);
         self.load_layout("main");
         self.apply_look(window, cx);

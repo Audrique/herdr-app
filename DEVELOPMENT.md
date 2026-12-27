@@ -85,6 +85,9 @@ investigate a reported import path.
   [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change),
   layout isolation in the model and the [shell boundaries](crates/herdr-lint/src/main.rs)
   between inputs, host policy, the VM and rendering.
+  Pass window state to mod bindings at mount. The lint rejects direct
+  thread-local declarations in bindings and snapshot readers. Keep window
+  effects outside the readers so each view subscribes to its own window.
   It reads rooted imports and qualified names, including inactive platform
   branches and macro arguments that parse as expressions. It does not expand macros.
 

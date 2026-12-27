@@ -139,12 +139,15 @@ fn main() {
                 async {}
             })
             .detach();
+            let requests = mods::request_channel();
             #[cfg(target_os = "macos")]
-            macos::init(cx, || {
-                mods::request(mods::Request::Run {
+            let menu = requests.host.sender();
+            #[cfg(target_os = "macos")]
+            macos::init(cx, move || {
+                let _ = menu.try_send(mods::Request::Run {
                     name: "app.settings".into(),
                     args: serde_json::Value::Null,
-                })
+                });
             });
             window::follow_notification_clicks(cx);
             if fresh {
@@ -156,11 +159,8 @@ fn main() {
                     let _ = settings::create_defaults(&settings::path(), zoom);
                 }
             }
-            let requests = mods::request_channel();
-            window::notify_recoveries(recovered);
-            if let Some(tx) = mods::request_sender() {
-                cli::control::listen(tx);
-            }
+            window::notify_recoveries(&requests.host, recovered);
+            cli::control::listen(requests.host.sender());
             match core {
                 Ok(core) => window::open(core, requests, cx),
                 Err(need) => window::startup::show_setup(need, requests, cx),

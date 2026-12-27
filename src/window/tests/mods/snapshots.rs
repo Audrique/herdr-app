@@ -174,7 +174,7 @@ export default class Probe extends View {
     cx.run_until_parked();
 
     let command = |cx: &mut gpui::VisualTestContext, command| {
-        assert!(crate::mods::send_command("row-probe", command));
+        assert!(view.update(cx, |this, _| this.send_mod_command("row-probe", command)));
         cx.run_until_parked();
     };
     let read = |cx: &mut gpui::VisualTestContext| {
@@ -334,7 +334,9 @@ fn the_agent_list_and_workspace_agree_about_split_and_hidden_tabs(cx: &mut gpui:
         this.sync_views(window, cx);
     });
     cx.run_until_parked();
-    assert!(crate::mods::send_command("activity-probe", "read"));
+    assert!(view.update(cx, |this, _| {
+        this.send_mod_command("activity-probe", "read")
+    }));
     cx.run_until_parked();
     let state = crate::mods::shared("probe.workspace").unwrap();
     let space = &state["spaces"][0];

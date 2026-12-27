@@ -105,7 +105,8 @@ export default class extends View {
     let fixture = script_fixture(&source);
     let reading = Rc::new(Cell::new(false));
     let started = reading.clone();
-    let policy = copy_policy("read-test", 44)
+    let (target, policy) = copy_policy("read-test");
+    let policy = policy
         .with_capabilities(capabilities())
         .with_host_module(HostModule::new("fixture").function("noteRead", move |_| {
             started.set(true);
@@ -119,8 +120,7 @@ export default class extends View {
     peer.set_nonblocking(false).unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let peer = std::thread::spawn(move || peer.read(&mut [0]));
-    set_shown_copies([44].into());
-    assert!(send_command_to(44, "read"));
+    assert!(target.send("read"));
     cx.run_until_parked();
     assert!(reading.get());
 
@@ -142,7 +142,7 @@ export default class extends View { render() { return div(); } }
         peer.join().unwrap().expect("the old socket is still open"),
         0
     );
-    set_shown_copies(Default::default());
+
     window
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();

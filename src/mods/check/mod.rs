@@ -1,14 +1,14 @@
 //! One-shot checks use the Desktop host module and an in-memory shared store.
 mod permissions;
 
-use super::{ModHost, discovery, shared_store};
+use super::{discovery, host::check_policy, shared_store};
 use crate::{core::executable, platform::wsl, workspace::settings};
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 use herdr_shell::{AppAssets, ApplicationSource, Policy, ShellRuntime};
 use std::path::Path;
 
 pub(crate) fn write_types(path: &Path) -> anyhow::Result<()> {
-    herdr_shell::write_type_declarations(path, &ModHost::Check.policy())?;
+    herdr_shell::write_type_declarations(path, &check_policy())?;
     Ok(())
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn run(path: &Path, print_spec: bool) -> anyhow::Result<()> {
     }
 
     let source = ApplicationSource::open(dir)?;
-    let policy = permissions::grant(&source, ModHost::Check.policy())?;
+    let policy = permissions::grant(&source, check_policy())?;
     let path = path.to_path_buf();
     gpui_platform::application()
         // Set this before AppKit starts so a check never takes focus or joins the Dock.

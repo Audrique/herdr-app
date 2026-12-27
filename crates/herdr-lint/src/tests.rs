@@ -12,7 +12,7 @@ fn the_checker_follows_nested_imports_and_inactive_targets() {
         #[cfg(test)] mod tests { use crate::terminal::*; }
     "#;
     assert_eq!(
-        imports::modules(source, 1).unwrap(),
+        imports::inspect(source, 1, "window").unwrap().root,
         BTreeSet::from(["bench", "core", "keys", "mods", "workspace"].map(String::from))
     );
 }
@@ -49,7 +49,9 @@ fn only_native_views_can_replay_script_descriptions() {
 fn layout_edits_are_independent_of_workspace_state_and_persistence() {
     let source = "use crate::{layout::Node, Model, mirror::View, layout_sync::State};";
     let check = |file: &str| {
-        let mut targets = imports::modules(source, 2).unwrap();
+        let mut targets = imports::inspect(source, 2, owner(Path::new(file)))
+            .unwrap()
+            .root;
         model(Path::new(file), &mut targets);
         targets.into_iter().collect::<Vec<_>>()
     };
@@ -66,7 +68,9 @@ fn the_host_and_application_inputs_do_not_reach_into_the_current_vm() {
         "application/manifest/mod.rs",
         "application/mount/mod.rs",
     ] {
-        let mut targets = imports::modules(source, 2).unwrap();
+        let mut targets = imports::inspect(source, 2, owner(Path::new(file)))
+            .unwrap()
+            .root;
         shell(Path::new(file), &mut targets);
         if file.starts_with("application/mount") {
             assert!(targets.is_empty());
@@ -77,4 +81,31 @@ fn the_host_and_application_inputs_do_not_reach_into_the_current_vm() {
             );
         }
     }
+}
+
+#[test]
+fn mount_state_is_injected_and_snapshot_readers_are_independent_of_window_effects() {
+    let check = |file: &str, source: &str| {
+        let path = Path::new(file);
+        let depth = path.components().count() - usize::from(path.ends_with("mod.rs"));
+        let imports = imports::inspect(source, depth, owner(path)).unwrap();
+        let mut errors = vec![];
+        mod_boundaries(path, &imports, &mut errors);
+        errors
+    };
+    let globals = "std::thread_local! { static CURRENT: u64 = 1; }";
+    assert_eq!(check("mods/host/commands.rs", globals).len(), 1);
+    let source = r#"
+        use super::{shared_store, host as live};
+        use crate::mods::{WindowHost as App, Request};
+        fn changed() { super::set_shared("event", true); }
+        #[cfg(test)] mod tests {thread_local!{ static SAMPLE:u64=3; }}
+    "#;
+    assert_eq!(check("mods/snapshots/mod.rs", source).len(), 4);
+    assert!(check("mods/host/mod.rs", source).is_empty());
+    assert_eq!(
+        check("mods/snapshots/panes.rs", "use crate::mods;").len(),
+        1
+    );
+    assert!(check("mods/snapshots/panes.rs", "use super::super::shared_store;").is_empty());
 }

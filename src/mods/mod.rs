@@ -1,5 +1,4 @@
-//! Mods: folders of JavaScript under ~/.config/herdr-app/mods that agents write and
-//! Herdr runs live (gpui-shell), plus the `herdr` module they import.
+//! Discover, load and check Desktop mods and supply their native bindings.
 
 pub(crate) mod check;
 mod discovery;
@@ -8,81 +7,22 @@ pub use discovery::{Found, scan};
 mod host;
 use gpui::App;
 use herdr_shell::HostValue;
-use host::ModHost;
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub use host::browser_closed;
-pub use host::{
-    Whistle, agent_order, final_cleanup, note_fonts, policy_for_copy, send_command,
-    send_command_to, set_shown_copies,
-};
+pub use host::{CopyHandle, WindowHost, note_fonts};
+mod requests;
+pub use requests::{Request, WindowRequests, request_channel, set_shared};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::OnceLock;
+
 use std::time::Duration;
 
-mod snapshots;
-pub use snapshots::{
-    panes_scrolled, publish_agents, publish_floats, publish_focused, publish_focused_selection,
-    publish_layout, publish_layout_options, publish_machines, publish_pane_program_background,
-    publish_panes, publish_program_backgrounds, publish_selection, publish_spaces,
-    publish_terminals, publish_window, set_shared, snapshot_changed, track_pane_view,
-    untrack_pane_view,
-};
 mod shared_store;
+mod snapshots;
 pub use shared_store::{finish_shared, shared};
 
 #[cfg(test)]
 mod tests;
-
-/// What mods ask of the window.
-pub enum Request {
-    Run {
-        name: String,
-        args: Value,
-    },
-    OpenOverlay {
-        id: String,
-        spec: Value,
-    },
-    CloseOverlay {
-        id: String,
-    },
-    /// The OS window's title; `None` restores the default.
-    SetWindowTitle(Option<String>),
-    /// The app icon's badge (the Dock on macOS); `None` clears it.
-    SetBadge(Option<String>),
-    /// A native notification a mod posts; the same tag replaces it.
-    SystemNotify(gpui::SystemNotification),
-    /// Takes down the notification with this system tag.
-    WithdrawSystemNotification(String),
-    /// Copies whose reads changed re-render (`snapshot_changed`).
-    Changed,
-    /// From `herdr-app do` / `herdr-app status`; answer on `reply`.
-    Control {
-        cmd: Value,
-        reply: std::sync::mpsc::Sender<Value>,
-    },
-}
-
-static REQUESTS: OnceLock<async_channel::Sender<Request>> = OnceLock::new();
-
-pub fn request_sender() -> Option<async_channel::Sender<Request>> {
-    REQUESTS.get().cloned()
-}
-
-pub fn request(r: Request) {
-    if let Some(tx) = REQUESTS.get() {
-        let _ = tx.try_send(r);
-    }
-}
-
-pub fn request_channel() -> async_channel::Receiver<Request> {
-    let (tx, rx) = async_channel::unbounded();
-    let _ = REQUESTS.set(tx);
-    rx
-}
 
 thread_local! {
     static OVERLAY_SEQ: Cell<u64> = const { Cell::new(0) };
@@ -171,6 +111,7 @@ pub fn apply_theme(cx: &mut App) {
 }
 
 pub fn handle_link(
+    owner: &Rc<WindowHost>,
     name: &str,
     dir: &Path,
     click: &Value,
@@ -182,13 +123,7 @@ pub fn handle_link(
         pin::pin,
         task::Poll,
     };
-    let (_, policy) = policy_for_copy(
-        &Instance {
-            name: name.to_owned(),
-            props: Value::Null,
-        },
-        Rc::default(),
-    );
+    let policy = owner.link_policy(name);
     let call = herdr_shell::ShellRuntime::call_module(
         dir,
         "link.js",

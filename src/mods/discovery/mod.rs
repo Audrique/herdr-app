@@ -166,7 +166,7 @@ pub(super) fn check_link_only(dir: &Path) -> anyhow::Result<bool> {
             dir,
             "link.js",
             "handleLink",
-            super::ModHost::Check.policy(),
+            super::host::check_policy(),
         )?;
     }
     Ok(!found.has_view)

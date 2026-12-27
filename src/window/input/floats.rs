@@ -8,7 +8,6 @@
 //! out on hover. Nothing inside moves; only the cut does.
 
 use crate::layout::{Content, Node};
-use crate::mods;
 use crate::window::{AppWindow, MountedMod, key_context, shown_terminal};
 use crate::workspace::settings;
 use gpui::prelude::FluentBuilder as _;
@@ -177,19 +176,19 @@ impl AppWindow {
             (
                 _,
                 Some(MountedMod {
-                    root: Some(root),
+                    mount: Ok(live),
                     inst,
                     ..
                 }),
                 _,
             ) => div()
                 .key_context(key_context("Mod", "mod", &inst.name))
-                .child(root.clone())
+                .child(live.root.clone())
                 .into_any_element(),
             (
                 _,
                 Some(MountedMod {
-                    error: Some(e),
+                    mount: Err(e),
                     inst,
                     ..
                 }),
@@ -412,7 +411,7 @@ impl AppWindow {
             );
         }
         drop(bounds);
-        if mods::publish_floats(self.float_placements()) {
+        if self.host.snapshots.publish_floats(self.float_placements()) {
             self.refresh_mods(cx);
         }
         cx.notify();
@@ -457,7 +456,9 @@ impl AppWindow {
             self.floating.animations.insert(d.id, a);
         }
         self.save_layout_changes();
-        if mods::publish_layout(&self.chrome) | mods::publish_floats(self.float_placements()) {
+        if self.host.snapshots.publish_layout(&self.chrome)
+            | self.host.snapshots.publish_floats(self.float_placements())
+        {
             self.refresh_mods(cx);
         }
         cx.notify();
@@ -536,7 +537,7 @@ impl AppWindow {
         *seq += 1;
         if hovered {
             if self.floating.hovered.insert(id.to_owned())
-                && mods::publish_floats(self.float_placements())
+                && self.host.snapshots.publish_floats(self.float_placements())
             {
                 self.refresh_mods(cx);
             }
@@ -552,7 +553,7 @@ impl AppWindow {
                 if this.floating.leave_epoch.get(&id) == Some(&mine)
                     && this.floating.hovered.remove(&id)
                 {
-                    if mods::publish_floats(this.float_placements()) {
+                    if this.host.snapshots.publish_floats(this.float_placements()) {
                         this.refresh_mods(cx);
                     }
                     cx.notify();

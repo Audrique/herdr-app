@@ -6,7 +6,7 @@ mod requests;
 use crate::commands::Document;
 use crate::layout::Axis;
 use crate::model::Model;
-use crate::mods;
+
 use crate::window::AppWindow;
 use crate::window::input::terminal_block;
 use crate::window::session::launch::LaunchSequence;
@@ -107,7 +107,7 @@ impl AppWindow {
         use crate::commands::{self, Invocation};
         let (command, mut args) = match commands::invocation(name, args) {
             Ok(Invocation::Desktop(command, args)) => (command, args),
-            Ok(Invocation::Mod(module, method)) if mods::send_command(module, method) => {
+            Ok(Invocation::Mod(module, method)) if self.send_mod_command(module, method) => {
                 return json!({ "ok": true });
             }
             Ok(Invocation::Mod(..)) => {
