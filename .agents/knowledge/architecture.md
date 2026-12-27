@@ -73,7 +73,8 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   and keyboard mode. [Link detection](../../src/terminal/links/detect/mod.rs)
   checks live addresses against that inventory. Send terminal events back to
   the window for overlays. Keep the mod host out of terminal input and drawing.
-- [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs)
+- [Source polling](../../crates/herdr-shell/src/application/watch.rs) tracks file metadata without a VM.
+  [Live reload](../../crates/herdr-shell/src/application/mount/reload.rs)
   and [close](../../crates/herdr-shell/src/quickjs/views/lifecycle.rs) require
   the runtime that mounted the root. Keep the current script and its tasks
   until the replacement initializes. When GPUI releases the root, retire
@@ -122,7 +123,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 - Add a built-in control to its family in the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs).
   [Traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs)
   and leaves [typed slots](../../crates/herdr-shell/src/materialize/slots.rs) to their parent.
-  For an app-specific component, use [HostModule::component](../../crates/herdr-shell/src/host/modules.rs).
+  The [host registry](../../crates/herdr-shell/src/host/modules/registry.rs)
+  accepts only validated modules. The VM resolves the calling mount's policy
+  and passes its registry to the call. Keep VM imports out of the host and
+  [application inputs](../../crates/herdr-shell/src/application/).
+  For an app-specific component, use [HostModule::component](../../crates/herdr-shell/src/host/modules/builder.rs).
   Its builder belongs to the exported module and can be [revoked](../../crates/herdr-shell/src/tests/render/components/modules.rs).
 - [Source checks](../../crates/herdr-shell/src/materialize/check.rs) construct eager elements
   without scheduling future frames. A [snapshot](../../crates/herdr-shell/src/quickjs/elements/recording.rs)

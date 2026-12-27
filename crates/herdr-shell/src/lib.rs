@@ -29,7 +29,7 @@ pub use view::{action, root, snapshot};
 
 pub use anyhow;
 pub use application::assets::AppAssets;
-pub use application::watch::Watcher;
+pub use application::mount::reload::Watcher;
 pub use components::ComponentArgs;
 pub use gpui;
 pub use host::capability::{Capabilities, ExecuteGrant, HttpRequestGrant, NetworkGrant};

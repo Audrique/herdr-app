@@ -93,15 +93,8 @@ fn oversized_entry_and_imported_modules_are_refused(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("module") && error.to_string().contains("limit"));
 }
 
-/// An embedded runtime reloads on a save, with no host doing anything but
-/// asking for it once.
-///
-/// The binary has `--watch` because the person running it is the person
-/// editing. A host that embeds the runtime has no flag to offer, so a debug
-/// build simply *is* the development build — and this is the test that says so,
-/// since the behaviour is otherwise invisible until someone saves a file.
 #[gpui::test]
-fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
+fn the_watcher_reloads_a_changed_source_without_retaining_its_view(cx: &mut TestAppContext) {
     let runtime = isolated_runtime(cx);
 
     let temp = crate::tests::TempTree::new("watch");
@@ -120,13 +113,13 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     let view_type = runtime.load_app(directory, "main.js").expect("load");
     let mut context = blank_window(cx);
 
-    let view = context.update(|window, cx| {
+    let (view, _watch) = context.update(|window, cx| {
         let object = runtime
             .instantiate(&view_type, window, cx)
             .expect("instantiate");
         let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
         // Exercise the watcher itself in both debug and release test builds.
-        let watch = crate::application::watch::Watcher::start(
+        let watch = crate::application::mount::reload::Watcher::start(
             &view,
             directory.to_owned(),
             "main.js",
@@ -134,8 +127,7 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
             cx,
         )
         .expect("watch");
-        watch.forget();
-        view
+        (view, watch)
     });
 
     let description = |context: &mut VisualTestContext| snapshot_text(context, &view);
@@ -143,22 +135,13 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
     draw_view(&mut context, &view);
     assert!(description(&mut context).contains("before"));
 
-    // The watcher compares modification stamps, so the file has to look older
-    // than the write that follows it — a test that runs inside one filesystem
-    // tick would otherwise see nothing change.
-    std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(directory.join("main.js"), source("after")).expect("rewriting main.js");
 
-    // Two polls, with real time in between. The poll interval is on the
-    // executor's clock, which `advance_clock` moves; the debounce is measured
-    // against the wall, because it is absorbing a burst of saves from an editor
-    // rather than counting frames. So the first poll notices the change and the
-    // second one — after the tree has been still for the debounce window —
-    // reports it.
+    // Advance GPUI's polling clock on both sides of the editor debounce.
     let settle = |context: &mut VisualTestContext| {
         context
             .executor()
-            .advance_clock(crate::application::watch::POLL_INTERVAL * 2);
+            .advance_clock(crate::application::mount::reload::POLL_INTERVAL * 2);
         context.run_until_parked();
     };
     settle(&mut context);
@@ -171,6 +154,14 @@ fn an_embedded_runtime_reloads_when_a_source_changes(cx: &mut TestAppContext) {
         description(&mut context).contains("after"),
         "a saved change should have reached the view without anyone asking: {}",
         description(&mut context)
+    );
+
+    let weak = view.downgrade();
+    drop(view);
+    settle(&mut context);
+    assert!(
+        weak.upgrade().is_none(),
+        "the watcher retained the released view"
     );
 }
 
@@ -212,7 +203,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
         .expect("replacement source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&parent, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&parent, directory, "main.js", window, cx)
         })
         .expect("reload");
 
@@ -281,7 +272,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&view, directory, "main.js", window, cx)
         })
         .expect("successful reload");
     assert_eq!(
@@ -299,7 +290,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     .expect("failing source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&view, directory, "main.js", window, cx)
         })
         .expect_err("the replacement must fail");
     assert_eq!(
@@ -319,7 +310,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     .expect("initialization-failing source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&view, directory, "main.js", window, cx)
         })
         .expect_err("initialization failure must roll back the candidate generation");
     assert_eq!(

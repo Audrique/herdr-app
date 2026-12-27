@@ -97,8 +97,7 @@ impl Policy {
 
     /// Validate the script import and its declarations before installing it.
     pub fn with_host_module(mut self, module: HostModule) -> Result<Self, crate::HostError> {
-        module.validate()?;
-        Rc::make_mut(self.modules.get_mut()).insert(module);
+        Rc::make_mut(self.modules.get_mut()).insert(module)?;
         Ok(self)
     }
 

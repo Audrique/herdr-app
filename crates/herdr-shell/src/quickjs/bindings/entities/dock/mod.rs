@@ -282,7 +282,7 @@ fn finite_non_negative(ctx: &Ctx<'_>, value: f32, api: &str) -> JsResult<()> {
 }
 
 fn non_negative_integer(ctx: &Ctx<'_>, value: f64, api: &str) -> JsResult<u64> {
-    crate::runtime::value::safe_integer(value)
+    crate::host::modules::safe_integer(value)
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(|| {
             Exception::throw_type(

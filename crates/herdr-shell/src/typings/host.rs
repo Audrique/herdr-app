@@ -1,39 +1,33 @@
+use crate::host::modules::{ExportKind, HostModules};
 use std::fmt::Write as _;
 
-pub(super) fn declarations(registry: &crate::host::modules::HostModules) -> String {
+pub(super) fn declarations(registry: &HostModules) -> String {
     let mut out = String::new();
-    for name in registry.module_names() {
-        let Ok(module) = registry.get(name) else {
-            continue;
-        };
+    for module in registry.iter() {
+        let name = module.name();
         let _ = writeln!(out, "\ndeclare module \"{name}\" {{");
         match module.declared() {
             Some(declarations) => out.push_str(&reindented(declarations)),
             None => {
-                // `HostValue`, not `any`. The boundary carries exactly what the
-                // Rust type of that name carries, so `any` would be wider than
-                // the runtime: a script passing a function or a Symbol would
-                // type-check and then be refused at the call.
                 out.push_str("  import { NativeElement, HostValue } from \"gpui-kit\";\n\n");
-                for function in module.function_names() {
-                    // Permissive about shape, but not wrong about the one thing
-                    // the caller has to get right: an asynchronous export is
-                    // awaited.
-                    let returns = if module.is_async(function) {
-                        "Promise<HostValue>"
-                    } else {
-                        "HostValue"
+                for (export, kind) in module.exports() {
+                    let _ = match kind {
+                        ExportKind::Component => writeln!(
+                            out,
+                            "  export const {export}: {{ new(id: string, props: HostValue): NativeElement }};"
+                        ),
+                        ExportKind::Function | ExportKind::Async => {
+                            let returns = if kind == ExportKind::Async {
+                                "Promise<HostValue>"
+                            } else {
+                                "HostValue"
+                            };
+                            writeln!(
+                                out,
+                                "  export function {export}(...args: HostValue[]): {returns};"
+                            )
+                        }
                     };
-                    let _ = writeln!(
-                        out,
-                        "  export function {function}(...args: HostValue[]): {returns};"
-                    );
-                }
-                for component in module.component_names() {
-                    let _ = writeln!(
-                        out,
-                        "  export const {component}: {{ new(id: string, props: HostValue): NativeElement }};"
-                    );
                 }
             }
         }

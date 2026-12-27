@@ -75,10 +75,10 @@ export default class Probe extends View {
 const HOST_MODULE_PROBE: &str = r#"
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { increment } from "calculator";
+import { increment, __host_function as initial } from "calculator";
 
 export default class Probe extends View {
-  init() { globalThis.savedIncrement = increment; this.answer = increment(41); }
+  init() { globalThis.savedIncrement = increment; this.answer = increment(initial()); }
   render(cx) { return v_flex().child(`answer:${this.answer}`); }
 }
 "#;
@@ -109,9 +109,11 @@ fn cancelling_a_javascript_timer_prevents_its_callback(cx: &mut TestAppContext) 
 fn calculator() -> Policy {
     Policy::new()
         .with_host_module(
-            HostModule::new("calculator").function("increment", |arguments| {
-                Ok(HostValue::from(arguments.number(0)? + 1.))
-            }),
+            HostModule::new("calculator")
+                .function("__host_function", |_| Ok(HostValue::from(41)))
+                .function("increment", |arguments| {
+                    Ok(HostValue::from(arguments.number(0)? + 1.))
+                }),
         )
         .unwrap()
 }

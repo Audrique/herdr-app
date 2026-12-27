@@ -5,6 +5,7 @@
 //! and colors are explicit hexadecimal values obtained from the theme API or
 //! written as literals.
 
+use crate::host::modules::safe_integer;
 use crate::runtime::error::{Result as ShellResult, ShellError};
 use gpui::{Hsla, Pixels, px, rgba};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -51,11 +52,6 @@ pub enum Bridged {
     Bool(bool),
     Number(f64),
     Str(String),
-}
-
-// Every integer through 2^53 - 1 is exactly representable in JavaScript.
-pub(crate) fn safe_integer(number: f64) -> Option<i64> {
-    (number.fract() == 0. && number.abs() <= 9_007_199_254_740_991.).then_some(number as i64)
 }
 
 impl Bridged {

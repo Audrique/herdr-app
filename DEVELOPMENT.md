@@ -83,7 +83,8 @@ investigate a reported import path.
   crates start independent of GPUI and of other workspace members.
 - `cargo run --quiet --locked --profile test -p herdr-lint` checks
   [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change),
-  layout isolation in the model and the [shell renderer boundary](crates/herdr-lint/src/main.rs).
+  layout isolation in the model and the [shell boundaries](crates/herdr-lint/src/main.rs)
+  between inputs, host policy, the VM and rendering.
   It reads rooted imports and qualified names, including inactive platform
   branches and macro arguments that parse as expressions. It does not expand macros.
 

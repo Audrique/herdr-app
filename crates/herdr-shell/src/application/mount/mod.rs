@@ -1,5 +1,6 @@
 //! Desktop chooses the policy. Each mounted copy gets a distinct task lifetime.
 mod check;
+pub(crate) mod reload;
 #[cfg(feature = "render-test-support")]
 pub use check::DescriptionSession;
 #[cfg(test)]

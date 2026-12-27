@@ -57,3 +57,24 @@ fn layout_edits_are_independent_of_workspace_state_and_persistence() {
     assert_eq!(check("panes/mod.rs"), ["layout_sync", "mirror"]);
     assert!(check("mirror.rs").is_empty());
 }
+
+#[test]
+fn the_host_and_application_inputs_do_not_reach_into_the_current_vm() {
+    let source = "use crate::{runtime::scope, quickjs::ShellRuntime, view::ScriptView, host::policy::Policy};";
+    for file in [
+        "host/modules/mod.rs",
+        "application/manifest/mod.rs",
+        "application/mount/mod.rs",
+    ] {
+        let mut targets = imports::modules(source, 2).unwrap();
+        shell(Path::new(file), &mut targets);
+        if file.starts_with("application/mount") {
+            assert!(targets.is_empty());
+        } else {
+            assert_eq!(
+                targets,
+                BTreeSet::from(["runtime", "quickjs", "view"].map(String::from))
+            );
+        }
+    }
+}

@@ -51,12 +51,15 @@ fn model(file: &Path, targets: &mut BTreeSet<String>) {
 fn shell(file: &Path, targets: &mut BTreeSet<String>) {
     let owner = owner(file);
     let spec = file.starts_with("view/spec") || file == Path::new("view/spec.rs");
-    let paints = owner == "materialize"
-        || file.starts_with("application/mount")
-        || (owner == "view" && !spec);
+    let mounting = file.starts_with("application/mount");
+    let paints = owner == "materialize" || mounting || (owner == "view" && !spec);
+    let inputs = owner == "host" || (owner == "application" && !mounting);
+    let description = owner == "components" || spec;
     targets.retain(|target| match target.as_str() {
         "materialize" => !paints,
-        "quickjs" | "ShellRuntime" | "application" | "typings" => owner == "components" || spec,
+        "quickjs" | "ShellRuntime" | "typings" => inputs || description,
+        "runtime" | "view" | "ScriptView" | "with_current" | "with_current_app" => inputs,
+        "application" => description || owner == "host",
         _ => false,
     });
 }

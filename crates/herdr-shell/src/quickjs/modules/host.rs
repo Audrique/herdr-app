@@ -12,7 +12,7 @@ use rquickjs::{
 };
 
 use crate::{
-    host::modules::{self as host_modules, HostArguments, HostValue},
+    host::modules::{self as host_modules, ExportKind, HostArguments, HostValue},
     runtime::scope,
 };
 
@@ -32,7 +32,6 @@ pub fn install(ctx: &Ctx<'_>) -> JsResult<()> {
     globals.set("__host_async_call", Func::from(host_async_call))
 }
 
-/// One asynchronous call, from the arrow the generated module exports.
 fn host_async_call<'js>(
     ctx: Ctx<'js>,
     module: String,
@@ -40,17 +39,14 @@ fn host_async_call<'js>(
     arguments: Rest<HostValue>,
 ) -> JsResult<Promise<'js>> {
     let arguments = HostArguments::new(arguments.0);
-    // Argument checking happens here, on the main thread and inside the calling
-    // script's scope, so a refusal is a thrown `TypeError` at the call site
-    // rather than a rejected promise the script has to await to hear about.
-    let work = host_modules::dispatch_async(&module, &function, &arguments).map_err(|error| {
-        Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
-    })?;
+    // Throw argument errors synchronously, before returning a promise.
+    let (work, cancelled) = scope::policy()
+        .modules()
+        .begin(&module, &function, &arguments)
+        .map_err(|error| {
+            Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
+        })?;
 
-    let cancelled = host_modules::modules()
-        .get(&module)
-        .map_err(|error| Exception::throw_message(&ctx, error.message()))?
-        .cancellation_value(&function);
     tasks::awaiting_cancellable(
         &ctx,
         ASYNC_API,
@@ -62,23 +58,9 @@ fn host_async_call<'js>(
     )
 }
 
-/// What an asynchronous host call is called in task diagnostics.
-///
-/// One name for all of them, because the scheduler's task label is `&'static
-/// str` and a module's function names are not. The failure a script sees is
-/// unaffected: a rejection carries `module.function` in its message.
 const ASYNC_API: &str = "a HostModule's async function";
 
-/// Resolves and loads the modules a host registered.
-///
-/// Stateless: the registry is read through the calling frame on every resolve,
-/// which is what lets two plugins in one runtime see two different module sets.
-///
-/// A miss is a plain [`JsError::new_resolving`], never a thrown exception. This
-/// resolver is not the last in the chain — the application's own files are —
-/// and a resolver that throws leaves the exception pending on the context, so
-/// the file resolver behind it never gets to answer. `import "./ui.js"` failing
-/// with "not a HostModule" is what that mistake looks like.
+/// A miss must leave the context clear for the application file resolver.
 #[derive(Clone, Default)]
 pub(in crate::quickjs) struct HostModuleLoader {
     linking: Option<Rc<host_modules::HostModules>>,
@@ -93,7 +75,9 @@ impl HostModuleLoader {
     }
 
     fn registry(&self) -> Rc<host_modules::HostModules> {
-        self.linking.clone().unwrap_or_else(host_modules::modules)
+        self.linking
+            .clone()
+            .unwrap_or_else(|| scope::policy().modules())
     }
 
     /// Splits a resolved name back into the module and its export surface.
@@ -111,9 +95,6 @@ impl Resolver for HostModuleLoader {
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<String> {
-        // Only a bare specifier: a relative or rooted path is the application's
-        // own file, and answering for one here would let a registered module
-        // stand in for a file the author is looking straight at.
         if name.starts_with('.') || name.starts_with('/') {
             return Err(JsError::new_resolving(base, name));
         }
@@ -122,7 +103,7 @@ impl Resolver for HostModuleLoader {
         let found = registry
             .get(name)
             .map_err(|_| JsError::new_resolving(base, name))?;
-        Ok(format!("{name}{GENERATION_TAG}{}", surface_key(found)))
+        Ok(format!("{name}{GENERATION_TAG}{}", found.surface_key()))
     }
 }
 
@@ -143,7 +124,7 @@ impl Loader for HostModuleLoader {
         let found = registry
             .get(module)
             .map_err(|error| Exception::throw_message(ctx, error.message()))?;
-        if surface_key(found) != generation {
+        if found.surface_key() != generation {
             return Err(Exception::throw_message(
                 ctx,
                 &format!(
@@ -154,95 +135,36 @@ impl Loader for HostModuleLoader {
         }
 
         let mut source = String::new();
-        for function in found.function_names() {
-            // `function_names` are the keys a host registered from Rust, and a
-            // JavaScript identifier is the one shape that can be exported by
-            // name. Refusing here rather than emitting broken source turns a
-            // host's typo into a sentence naming it.
-            if !is_identifier(function) {
-                return Err(Exception::throw_message(
-                    ctx,
-                    &format!(
-                        "HostModule `{module}` registered `{function}`, which is not a \
-                         JavaScript identifier and so cannot be exported"
-                    ),
-                ));
-            }
-            let _ = if found.is_async(function) {
-                writeln!(
+        // A public name such as __host_function must not shadow the loader's
+        // own bindings, even while the module is initializing.
+        for (index, (export, kind)) in found.exports().enumerate() {
+            let _ = write!(source, "const f{index} = ");
+            let _ = match kind {
+                ExportKind::Function => write!(source, "__host_function({module:?}, {export:?})"),
+                ExportKind::Async => write!(
                     source,
-                    "export const {function} = (...args) => \
-                     __host_async_call({module:?}, {function:?}, ...args);"
-                )
-            } else {
-                writeln!(
+                    "(...args) => __host_async_call({module:?}, {export:?}, ...args)"
+                ),
+                ExportKind::Component => write!(
                     source,
-                    "export const {function} = __host_function({module:?}, {function:?});"
-                )
+                    "globalThis.__gpui.component({module:?}, {export:?})"
+                ),
             };
-        }
-        for component in found.component_names() {
-            if !is_identifier(component) {
-                return Err(Exception::throw_message(
-                    ctx,
-                    &format!(
-                        "HostModule `{module}` component `{component}` is not a JavaScript identifier"
-                    ),
-                ));
-            }
-            let _ = writeln!(
-                source,
-                "export const {component} = globalThis.__gpui.component({module:?}, {component:?});"
-            );
+            let _ = writeln!(source, "; export {{ f{index} as {export} }};");
         }
 
         Module::declare(ctx.clone(), name, source)
     }
 }
 
-fn surface_key(module: &host_modules::HostModule) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    for name in module.function_names() {
-        hash.update([u8::from(module.is_async(name))]);
-        hash.update(name.as_bytes());
-        hash.update([0]);
-    }
-    for name in module.component_names() {
-        hash.update([2]);
-        hash.update(name.as_bytes());
-        hash.update([0]);
-    }
-    format!("{:x}", hash.finalize())
-}
-
 pub(in crate::quickjs) fn link_key() -> String {
-    let registry = host_modules::modules();
-    registry
-        .module_names()
-        .into_iter()
-        .map(|name| {
-            format!(
-                "{name}:{};",
-                surface_key(registry.get(name).expect("registered module"))
-            )
-        })
+    scope::policy()
+        .modules()
+        .iter()
+        .map(|module| format!("{}:{};", module.name(), module.surface_key()))
         .collect()
 }
 
-fn is_identifier(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_' || first == '$')
-        && characters.all(|it| it.is_ascii_alphanumeric() || it == '_' || it == '$')
-}
-
-/// One export, on its way into the generated module.
-///
-/// It holds names rather than a closure for the same reason the registry does:
-/// the function behind a name is looked up per call, so revoking a module
-/// reaches a script that already imported it.
 struct Binding {
     module: String,
     function: String,
@@ -254,11 +176,14 @@ impl<'js> IntoJs<'js> for Binding {
         Func::from(
             move |ctx: Ctx<'_>, arguments: Rest<HostValue>| -> JsResult<HostValue> {
                 let arguments = HostArguments::new(arguments.0);
+                let invoke = || {
+                    scope::policy()
+                        .modules()
+                        .call(&module, &function, &arguments)
+                };
                 let dispatched = match scope::current_runtime() {
-                    Some(runtime) => runtime
-                        .metrics()
-                        .time_native(|| host_modules::dispatch(&module, &function, &arguments)),
-                    None => host_modules::dispatch(&module, &function, &arguments),
+                    Some(runtime) => runtime.metrics().time_native(invoke),
+                    None => invoke(),
                 };
                 dispatched.map_err(|error| {
                     Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
@@ -272,17 +197,6 @@ impl<'js> IntoJs<'js> for Binding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn only_a_javascript_identifier_can_be_exported() {
-        assert!(is_identifier("quotes"));
-        assert!(is_identifier("_watch"));
-        assert!(is_identifier("$0"));
-        assert!(!is_identifier(""));
-        assert!(!is_identifier("2fast"));
-        assert!(!is_identifier("watch all"));
-        assert!(!is_identifier("watch-all"));
-    }
-
     #[test]
     fn the_reserved_names_are_every_specifier_that_resolves_first() {
         let mut resolving_first: Vec<&str> = crate::quickjs::modules::BUILTIN_SPECIFIERS.to_vec();

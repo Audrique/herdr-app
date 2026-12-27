@@ -1,8 +1,6 @@
-use crate::ScriptView;
 use crate::host::policy::Policy;
-use crate::tests::window::{BlankWindow, blank_window, draw_view, isolated_runtime, snapshot_text};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::ops::Deref;
+use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
+use gpui::TestAppContext;
 use std::rc::Rc;
 
 /// Work starts where the context is, which is `init`.
@@ -153,58 +151,4 @@ fn an_exit_request_reaches_only_the_granting_host(cx: &mut TestAppContext) {
         "a second copy used the first host's exit handler"
     );
     assert!(result.contains("no handler"), "{result}");
-}
-
-/// A watcher does not keep its view alive, and stops when the view goes.
-///
-/// The loop polls every quarter second for the life of the window. Holding the
-/// view strongly would mean a panel removed from a dock is never dropped — the
-/// runtime it points at is never dropped either — and the poller goes on stating
-/// a directory for a panel nobody can see. Mount and unmount a few and they
-/// accumulate.
-#[gpui::test]
-fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-
-    let temp = crate::tests::TempTree::new("release");
-    let directory = temp.path();
-    std::fs::write(
-        directory.join("main.js"),
-        "import { View } from \"gpui-kit\";\n\
-         import { v_flex } from \"gpui-base\";\n\
-         export default class Panel extends View { render(cx) { return v_flex(); } }\n",
-    )
-    .expect("writing main.js");
-
-    let view_type = runtime.load_app(directory, "main.js").expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-
-    let weak = context.update(|window, cx| {
-        let object = runtime
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        let watch = crate::application::watch::Watcher::start(
-            &view,
-            directory.to_owned(),
-            "main.js",
-            window,
-            cx,
-        )
-        .expect("watch");
-        watch.forget();
-        view.downgrade()
-    });
-
-    // Nothing else is holding it: the panel it stood for has been removed.
-    context
-        .executor()
-        .advance_clock(crate::application::watch::POLL_INTERVAL * 2);
-    context.run_until_parked();
-
-    assert!(
-        weak.upgrade().is_none(),
-        "the watcher is still holding the view it was watching for"
-    );
 }

@@ -193,7 +193,8 @@ fn bind_module_component(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> 
                         "a component needs a non-empty string id",
                     ));
                 }
-                let registry = crate::host::modules::modules();
+                let policy = crate::runtime::scope::policy();
+                let registry = policy.modules();
                 registry
                     .get(&module)
                     .and_then(|found| found.resolve_component(&name))
@@ -205,7 +206,7 @@ fn bind_module_component(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> 
                             component: name.into(),
                             id: id.into(),
                             props,
-                            policy: crate::runtime::scope::policy(),
+                            policy,
                         },
                     )),
                 )

@@ -50,7 +50,13 @@ impl App {
         self.directory.write("main.js", source);
         self.revision.set(self.revision.get() + 1);
         self.context.update(|window, cx| {
-            crate::application::watch::reload(view, self.directory.path(), "main.js", window, cx)
+            crate::application::mount::reload::reload(
+                view,
+                self.directory.path(),
+                "main.js",
+                window,
+                cx,
+            )
         })
     }
 

@@ -58,7 +58,7 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&view, directory, "main.js", window, cx)
         })
         .expect("reload");
     assert!(
