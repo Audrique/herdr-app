@@ -68,7 +68,7 @@ impl<'a> RenderNode<'a> {
     }
 
     fn component(&self, id: SpecId) -> Option<&'a Component> {
-        self.arena.node(id).and_then(SpecNode::component)
+        self.arena.node(id).map(SpecNode::component)
     }
 
     /// The ordinary path, for every child the parent does not own.
@@ -79,7 +79,7 @@ impl<'a> RenderNode<'a> {
     /// Resolve styling and children for a typed child built by its parent.
     fn parts(&self, id: SpecId, window: &mut Window, cx: &mut App) -> Option<NodeParts> {
         let node = self.arena.node(id)?;
-        let component = node.component()?;
+        let component = node.component();
         let (mut refinement, behavior, states, motions, slots) = resolve_ops(self.arena, node);
         apply_motion(
             motion_element_id(id, behavior.key.clone(), component),
@@ -330,9 +330,7 @@ fn materialize_node(
     let Some(node) = arena.node(id) else {
         return div().into_any_element();
     };
-    let Some(component) = node.component().cloned() else {
-        return div().into_any_element();
-    };
+    let component = node.component().clone();
 
     let (mut refinement, mut behavior, states, motions, slot_specs) = resolve_ops(arena, node);
     let motion_identity = motion_element_id(id, behavior.key.clone(), &component);

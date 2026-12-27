@@ -231,7 +231,7 @@ fn records_bounds(arena: &SpecArena, node: SpecId, handle: EntityHandle) -> bool
     let Some(node) = arena.node(node) else {
         return false;
     };
-    matches!(node.component(), Some(Component::SliderIndicator(found)) if *found == handle)
+    matches!(node.component(), Component::SliderIndicator(found) if *found == handle)
         || node
             .children()
             .iter()

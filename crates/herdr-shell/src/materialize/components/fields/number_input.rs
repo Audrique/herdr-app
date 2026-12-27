@@ -131,9 +131,7 @@ impl Decoration {
         let Some(node) = source.arena.node(slot) else {
             return Self::default();
         };
-        let Some(component) = node.component() else {
-            return Self::default();
-        };
+        let component = node.component();
 
         let (mut refinement, behavior, states, motions, inner) = resolve_ops(source.arena, node);
         // Motion is sampled against an identity the same way every other node's

@@ -1,5 +1,7 @@
 use crate::ScriptView;
-use crate::tests::render::{COUNTER, ENTRY, render_spec, script_object, script_window};
+use crate::tests::render::{
+    COUNTER, ENTRY, render_error, render_spec, script_object, script_window,
+};
 use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
 
@@ -66,30 +68,66 @@ export default class BrandImage extends View {
     draw_view(&mut context, &view);
 }
 
-#[gpui::test]
-fn an_element_cannot_be_added_to_two_parents(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class Broken extends View {
-  render() {
-    const shared = div().child("reused");
-    return v_flex().child(shared).child(shared);
-  }
-}
-"#;
-
-    let view_type = runtime.load_source("broken", source).expect("load");
-
-    let error = render_spec(cx, &runtime, &view_type).expect_err("reusing an element must fail");
-
-    assert!(
-        error.to_string().contains("already added to a parent"),
-        "unexpected error: {error}"
+fn rejected_tree(cx: &mut TestAppContext, body: &str, reason: &str) {
+    let source = format!(
+        r#"
+import {{ div, View }} from "gpui-kit";
+export default class extends View {{
+  render() {{
+    const a = div(), b = div(), c = div();
+    {body}
+  }}
+}}
+"#
     );
+    let error = render_error(cx, "element.js", &source);
+    assert!(error.contains(reason), "{body} — {error}");
+}
+
+#[gpui::test]
+fn an_element_has_one_owner(cx: &mut TestAppContext) {
+    rejected_tree(
+        cx,
+        "return a.child(b).child(b);",
+        "already added to a parent",
+    );
+    rejected_tree(cx, "a.child(b); return b;", "already added to a parent");
+    rejected_tree(cx, "a.content(b); return b;", "named slot");
+}
+
+#[gpui::test]
+fn a_named_slot_cannot_complete_a_cycle(cx: &mut TestAppContext) {
+    // Return an unrelated root so a broken implementation cannot recurse in the debug dump.
+    for body in [
+        "a.content(a); return div();",
+        "a.content(b); b.child(a); return div();",
+        "b.content(c); a.child(b); c.content(a); return div();",
+    ] {
+        rejected_tree(cx, body, "cannot be added to itself");
+    }
+}
+
+#[gpui::test]
+fn a_failing_element_id_getter_is_not_retried(cx: &mut TestAppContext) {
+    rejected_tree(
+        cx,
+        r#"
+        let reads = 0;
+        return { get __id() { if (++reads === 1) throw Error("getter failure"); return a.__id; } };
+    "#,
+        "getter failure",
+    );
+}
+
+#[gpui::test]
+fn fractional_ids_cannot_target_another_element(cx: &mut TestAppContext) {
+    for body in [
+        "return b.content({ __id: 0.5 });",
+        "return b.child({ __id: 0.5 });",
+        "return { __id: 0.5 };",
+    ] {
+        rejected_tree(cx, body, "element");
+    }
 }
 
 #[gpui::test]

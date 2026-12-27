@@ -1,4 +1,3 @@
-use crate::quickjs::elements::element_id;
 use crate::quickjs::elements::recording::{SnapshotRecording, TemporarySpecArena};
 use crate::quickjs::execution::callback::Callback;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
@@ -28,7 +27,7 @@ impl Callback<'_> {
             if value.is_null() || value.is_undefined() {
                 Ok(None)
             } else {
-                element_id(ctx, &value).map(Some)
+                self.runtime.rendered_root(ctx, &value).map(Some)
             }
         })
     }
@@ -140,7 +139,7 @@ impl ShellRuntime {
             values::require_array_len(ctx, &items, range.len())?;
             let mut roots = SmallVec::<[SpecId; 16]>::new();
             for index in 0..range.len() {
-                roots.push(element_id(ctx, &items.get(index)?)?);
+                roots.push(self.rendered_root(ctx, &items.get(index)?)?);
             }
             let mut rows = Vec::new();
             rows.try_reserve_exact(range.len()).map_err(|_| {
@@ -207,7 +206,7 @@ impl ShellRuntime {
                 This(instance),
                 context_object(ctx, ContextBinding::Call(generation))?,
             ))?;
-            element_id(ctx, &produced)
+            self.rendered_root(ctx, &produced)
         })
     }
 }

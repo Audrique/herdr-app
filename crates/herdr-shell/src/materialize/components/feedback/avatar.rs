@@ -87,11 +87,11 @@ fn avatar_image(
     cx: &mut App,
 ) -> Option<AvatarImage> {
     let node = arena.node(slot)?;
-    let Some(Component::AvatarImage(path)) = node.component() else {
+    let Component::AvatarImage(path) = node.component() else {
         tracing::warn!(
             "an Avatar's `image` slot must be an AvatarImage.new(path); a {} there is not \
              rendered at all",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
         return None;
     };
@@ -113,11 +113,11 @@ fn avatar_fallback(
     let Some(node) = source.arena.node(slot) else {
         return fallback;
     };
-    if !matches!(node.component(), Some(Component::AvatarFallback)) {
+    if !matches!(node.component(), Component::AvatarFallback) {
         tracing::warn!(
             "an Avatar's `fallback` slot must be an AvatarFallback.new(); a {} there loses \
              whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
     let (refinement, _, _) = resolve_slot(source.arena, slot, "AvatarFallback", window, cx);

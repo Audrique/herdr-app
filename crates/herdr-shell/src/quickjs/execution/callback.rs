@@ -38,7 +38,7 @@ impl SubscriptionHandler {
 /// The scope belongs to the whole dispatch. Keep it through the event's job
 /// drain or through layout materialization, even after the JS call returns.
 pub(in crate::quickjs) struct Callback<'a> {
-    runtime: &'a Rc<ShellRuntime>,
+    pub(in crate::quickjs) runtime: &'a Rc<ShellRuntime>,
     handler: Handler,
     generation: u64,
     _guard: scope::CallScopeGuard,

@@ -7,9 +7,7 @@ use crate::quickjs::elements::arguments::{Arguments, finite_number};
 use crate::view::spec::{SpecId, SpecOp};
 use rquickjs::{Ctx, Exception, Result as JsResult};
 
-/// The recorded op name for a method that takes one handler and nothing else.
-///
-pub(in crate::quickjs) fn callback_op_name(method: &str) -> Option<&'static str> {
+fn callback_op_name(method: &str) -> Option<&'static str> {
     Some(match method {
         "on_click" => "on_click",
         "on_link_click" => "on_link_click",
@@ -65,24 +63,10 @@ impl ShellRuntime {
         args: Arguments,
     ) -> JsResult<()> {
         match method {
-            "child" => {
-                let child = args
-                    .first_value()
-                    .and_then(|value| value.as_f32().ok())
-                    .ok_or_else(|| {
-                        Exception::throw_type(ctx, "child(element) expects an element")
-                    })? as SpecId;
-                self.attach(ctx, id, child)
-            }
+            "child" => self.attach(ctx, id, args.element(ctx)?),
             "content" | "trigger" | "input" | "decrement_button" | "increment_button" | "image"
             | "fallback" | "header" | "footer" | "panel" => {
-                let element = args
-                    .first_value()
-                    .and_then(|value| value.as_f32().ok())
-                    .ok_or_else(|| {
-                        Exception::throw_type(ctx, &format!("{method}(element) expects an element"))
-                    })? as SpecId;
-                self.fill_slot(ctx, id, method, element)
+                self.fill_slot(ctx, id, method, args.element(ctx)?)
             }
             // The script's own name for an action, plus the handler. It is not
             // a `Callback` op because the name is discovered at run time and a

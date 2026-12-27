@@ -6,51 +6,45 @@ pub(in crate::quickjs) mod dispatch;
 pub(in crate::quickjs) mod recording;
 use crate::materialize::style;
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::elements::arguments::Argument;
 use crate::runtime::value::Bridged;
 use crate::view::spec::{Component, SpecArena, SpecId, SpecOp};
 use anyhow::Result;
+use arguments::{Argument, ElementId};
 use rquickjs::{Ctx, Exception, Result as JsResult, Value};
 use smallvec::SmallVec;
 
-/// The spec a `render` returned.
-///
-/// A retained child view counts, the way an `Entity<V>` is itself renderable in
-/// GPUI: a view whose whole job is to hold one child should be able to say so
-/// by returning it, rather than wrapping it in a container it does not want.
-pub(in crate::quickjs) fn element_id(ctx: &Ctx<'_>, value: &Value<'_>) -> JsResult<SpecId> {
-    // A string is an element, so a view whose whole output is a word may say so
-    // — `render` returns `impl IntoElement` in GPUI, and `&str` implements it.
-    if value.as_string().is_some() {
-        let make: rquickjs::Function = ctx.globals().get("__text")?;
-        return make.call((value.get::<String>()?,));
-    }
-    let Some(object) = value.as_object() else {
-        return Err(Exception::throw_type(
-            ctx,
-            "render(cx) must return an element, an Entity, or a string",
-        ));
-    };
-    if let Ok(id) = object.get::<_, u32>("__id") {
-        return Ok(id as SpecId);
-    }
-    if object.get::<_, bool>("__entity").unwrap_or(false) {
-        let child_view: rquickjs::Function = ctx.globals().get("__child_view")?;
-        let handle: u32 = object.get("__handle")?;
-        return child_view.call((handle,));
-    }
-    value
-        .as_object()
-        .and_then(|object| object.get::<_, u32>("__id").ok())
-        .ok_or_else(|| {
+impl ShellRuntime {
+    pub(in crate::quickjs) fn rendered_root(
+        &self,
+        ctx: &Ctx<'_>,
+        value: &Value<'_>,
+    ) -> JsResult<SpecId> {
+        let invalid = || {
             Exception::throw_type(
                 ctx,
                 "render(cx) must return an element, an Entity, or a string",
             )
-        })
-}
+        };
+        let ElementId(id) = if let Some(text) = value.as_string() {
+            let make: rquickjs::Function = ctx.globals().get("__text")?;
+            make.call((text.to_string()?,))?
+        } else {
+            let object = value.as_object().ok_or_else(invalid)?;
+            let id: Value = object.get("__id")?;
+            if !id.is_undefined() {
+                ElementId::parse(ctx, id.as_number())?
+            } else if object.get::<_, Value>("__entity")?.as_bool() == Some(true) {
+                let child_view: rquickjs::Function = ctx.globals().get("__child_view")?;
+                let handle: u32 = object.get("__handle")?;
+                child_view.call((handle,))?
+            } else {
+                return Err(invalid());
+            }
+        };
+        let result = self.arena.borrow_mut().take_root(id);
+        result.map_err(|error| Exception::throw_type(ctx, &error.to_string()))
+    }
 
-impl ShellRuntime {
     /// Opens a detached node that collects the declarations of one state style.
     pub(in crate::quickjs) fn begin_state(
         &self,
@@ -83,20 +77,10 @@ impl ShellRuntime {
         };
 
         let node = self.arena.borrow_mut().push(Component::Div);
-        self.arena
-            .borrow_mut()
-            .claim(node)
-            .map_err(|error| Exception::throw_type(ctx, &error.to_string()))?;
         self.push_op_checked(ctx, self.push_op(id, SpecOp::StateStyle(interned, node)))?;
         Ok(node)
     }
 
-    /// Fills a named element slot, detaching the element from the tree.
-    ///
-    /// The same `claim` a state style's declarations use: an element a
-    /// component renders in a place of its own must not also be rendered among
-    /// its children, and a script that tries to use it twice gets an error
-    /// rather than a duplicate.
     pub(in crate::quickjs) fn fill_slot(
         &self,
         ctx: &Ctx<'_>,
@@ -127,10 +111,6 @@ impl ShellRuntime {
             }
         };
 
-        self.arena
-            .borrow_mut()
-            .claim(element)
-            .map_err(|error| Exception::throw_type(ctx, &error.to_string()))?;
         self.push_op_checked(ctx, self.push_op(id, SpecOp::Slot(interned, element)))
     }
 
@@ -170,11 +150,7 @@ impl ShellRuntime {
         // did it, rather than at paint time.
         let orphan = {
             let arena = self.arena.borrow();
-            let component = |node| {
-                arena
-                    .node(node)
-                    .and_then(crate::view::spec::SpecNode::component)
-            };
+            let component = |node| arena.node(node).map(crate::view::spec::SpecNode::component);
             matches!(component(child), Some(Component::ResizablePanel))
                 && !matches!(component(id), Some(Component::Resizable(..)))
         };

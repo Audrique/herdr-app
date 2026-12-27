@@ -1,5 +1,6 @@
 use crate::quickjs::execution::values;
 use crate::runtime::value::Bridged;
+use crate::view::spec::SpecId;
 use rquickjs::{
     Ctx, Error as JsError, Exception, FromJs, Function, Persistent, Result as JsResult, Value,
 };
@@ -13,11 +14,25 @@ pub(in crate::quickjs) fn finite_whole_number(value: &Bridged) -> Option<f32> {
     finite_number(value).filter(|number| number.fract() == 0.0)
 }
 
-/// One converted argument.
-///
-/// A JS closure cannot unify the `Ctx<'js>` lifetime with a `Vec<Value<'js>>`
-/// parameter, so conversion happens inside `FromJs`, where both lifetimes are
-/// still the same one. Handlers become `Persistent` here for the same reason.
+pub(super) struct ElementId(pub SpecId);
+
+impl ElementId {
+    pub(super) fn parse(ctx: &Ctx<'_>, number: Option<f64>) -> JsResult<Self> {
+        number
+            .filter(|n| f64::from(*n as SpecId) == *n)
+            .map(|n| Self(n as SpecId))
+            .ok_or_else(|| {
+                Exception::throw_type(ctx, "expected an element with a whole, non-negative ID")
+            })
+    }
+}
+
+impl<'js> FromJs<'js> for ElementId {
+    fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
+        Self::parse(ctx, value.as_number())
+    }
+}
+
 pub(in crate::quickjs) enum Argument {
     Value(Bridged),
     Handler(Persistent<Function<'static>>),
@@ -52,6 +67,14 @@ fn bridge(ctx: &Ctx<'_>, value: &Value<'_>) -> JsResult<Bridged> {
 }
 
 impl Arguments {
+    pub(super) fn element(&self, ctx: &Ctx<'_>) -> JsResult<SpecId> {
+        let number = match self.first_value() {
+            Some(Bridged::Number(number)) => Some(*number),
+            _ => None,
+        };
+        Ok(ElementId::parse(ctx, number)?.0)
+    }
+
     pub(in crate::quickjs) fn values(self, method: &str) -> JsResult<SmallVec<[Bridged; 2]>> {
         self.0
             .into_iter()

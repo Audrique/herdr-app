@@ -98,11 +98,11 @@ fn accordion_header(
     let Some(node) = source.arena.node(slot) else {
         return AccordionHeader::new(placeholder_trigger(slot));
     };
-    if !matches!(node.component(), Some(Component::AccordionHeader)) {
+    if !matches!(node.component(), Component::AccordionHeader) {
         tracing::warn!(
             "an AccordionItem's `header` slot must be an AccordionHeader.new(trigger); a {} \
              there loses whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
 
@@ -140,12 +140,12 @@ fn accordion_trigger(
         return placeholder_trigger(slot);
     };
     let id = match node.component() {
-        Some(Component::AccordionTrigger(id)) => SharedString::from(id.clone()),
+        Component::AccordionTrigger(id) => SharedString::from(id.clone()),
         other => {
             tracing::warn!(
                 "an AccordionHeader's `trigger` must be an AccordionTrigger.new(id); a {} there \
                  is not rendered at all",
-                other.map(Component::name).unwrap_or("(nothing)")
+                other.name()
             );
             placeholder_trigger_id(slot)
         }
@@ -186,11 +186,11 @@ fn accordion_panel(
     let Some(node) = source.arena.node(slot) else {
         return panel;
     };
-    if !matches!(node.component(), Some(Component::AccordionPanel)) {
+    if !matches!(node.component(), Component::AccordionPanel) {
         tracing::warn!(
             "an AccordionItem's `panel` slot must be an AccordionPanel.new(); a {} there loses \
              whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
 

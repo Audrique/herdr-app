@@ -1,4 +1,4 @@
-use crate::ScriptView;
+use super::{change_callback, mounted_child};
 use crate::tests::render::draw_once;
 use crate::tests::window::{draw_view, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
@@ -74,40 +74,7 @@ export default class Parent extends View {
     assert_eq!(runtime.metrics().read().script_renders(), 2);
     let parent_tree = |context: &mut VisualTestContext| snapshot_text(context, &parent);
     assert!(parent_tree(&mut context).contains("parent renders:1"));
-    let child = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("retained child entity")
-    });
-    let change_callback =
-        |context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>, target: &str| {
-            context.update(|_, cx| {
-                let snapshot = view.read(cx).snapshot().expect("view snapshot");
-                (0..snapshot.len() as u32)
-                    .filter_map(|id| snapshot.arena().node(id))
-                    .find(|node| {
-                        matches!(
-                            node.component(),
-                            Some(crate::view::spec::Component::Checkbox(id)) if id == target
-                        )
-                    })
-                    .and_then(|node| {
-                        node.ops().iter().find_map(|op| match op {
-                            crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
-                            _ => None,
-                        })
-                    })
-                    .expect("on_change callback")
-            })
-        };
-
-    // Initial props reached `init`: the child only notifies when its label is
-    // the expected initial value.
+    let child = mounted_child(&mut context, &parent);
     let callback = change_callback(&mut context, &child, "child");
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     draw_view(&mut context, &parent);

@@ -204,21 +204,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
 
     let view_type = runtime.load_app(directory, "main.js").expect("load");
     let (parent, mut context) = draw_once(cx, &runtime, &view_type);
-    let mounted_child = |context: &mut VisualTestContext| {
-        context.update(|_, cx| {
-            let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-            (0..snapshot.len() as u32)
-                .filter_map(|id| snapshot.arena().node(id))
-                .find_map(|node| match node.component() {
-                    Some(crate::view::spec::Component::ChildView(child)) => {
-                        Some(child.view().clone())
-                    }
-                    _ => None,
-                })
-                .expect("mounted child")
-        })
-    };
-    let old_child = mounted_child(&mut context);
+    let old_child = super::super::nested::mounted_child(&mut context, &parent);
     assert_eq!(runtime.entities().len(), 1);
     assert_eq!(runtime.nested_view_alias_count(), 1);
 
@@ -246,7 +232,7 @@ fn hot_reload_keeps_replacement_children_and_retires_old_snapshots_and_aliases(
     );
 
     draw_view(&mut context, &parent);
-    let replacement = mounted_child(&mut context);
+    let replacement = super::super::nested::mounted_child(&mut context, &parent);
     let tree = snapshot_text(&mut context, &replacement);
     assert!(tree.contains("replacement child"), "{tree}");
     let parent_tree = snapshot_text(&mut context, &parent);
