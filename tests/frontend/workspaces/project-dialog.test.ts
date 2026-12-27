@@ -1,3 +1,4 @@
+import { TextInput } from "../fixtures/text-input";
 import { mountInstalled, installedFunctions } from "../fixtures/mount";
 import type ProjectDialog from "../../../defaults/addons/project-dialog.ts";
 import type { Project, validate } from "../../../defaults/shared/projects/configuration.ts";
@@ -47,42 +48,18 @@ function dialog(
     timer: { after: (_delay: number, fn: () => void) => retries.push(fn) },
     spawn: (fn: (context: unknown) => Promise<void>) => tasks.push(fn(cx)),
   };
-  class Input {
-    text = "";
-    range = { start: 0, end: 0 };
-    handlers: Record<string, (event: unknown, context: typeof cx) => void> = {};
-    on(event: string, handler: (event: unknown, context: typeof cx) => void) {
-      this.handlers[event] = handler;
-    }
-    submit() {
-      this.handlers.submit({}, cx);
-    }
-    focus() {
-      focused = this;
-      this.handlers.focus?.({}, cx);
-    }
-    value() {
-      return this.text;
-    }
-    set_value(text: string) {
-      this.text = text;
-      this.range = { start: text.length, end: text.length };
-    }
-    selected_range() {
-      return this.range;
-    }
-    set_selected_range(range: typeof this.range) {
-      this.range = range;
-    }
-  }
+  const input = () =>
+    new TextInput(cx, (field) => {
+      focused = field;
+    });
   const prompt = {
     cwd: "/home/test/alpha",
     commands: [{ phase: "pre-start", template: "just setup", approved: false }],
   };
   const host = {
     View: class {},
-    InputState: { new: () => new Input() },
-    TextareaState: { new: () => new Input() },
+    InputState: { new: input },
+    TextareaState: { new: input },
     ScrollHandle: { new: () => ({}) },
     checking: () => false,
     props: () => (typeof action === "string" ? { action } : action),
@@ -136,7 +113,7 @@ function dialog(
     },
   };
   type Form = Omit<ProjectDialog, "inputs" | "init"> & {
-    inputs: Record<string, Input>;
+    inputs: Record<string, TextInput<typeof cx>>;
     init(props: object, context: typeof cx): void;
   };
   const view = mountInstalled<Form, typeof cx>(path + "main.js", host, {

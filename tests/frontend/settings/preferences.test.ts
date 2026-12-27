@@ -1,3 +1,4 @@
+import { TextInput } from "../fixtures/text-input";
 import { test, expect } from "bun:test";
 import { ok } from "node:assert/strict";
 import { mountInstalled } from "../fixtures/mount";
@@ -9,7 +10,7 @@ import { parseJson } from "../../../defaults/shared/json.ts";
 import type { JsonObject } from "../../../defaults/shared/json.ts";
 import type Settings from "../../../defaults/frame/settings/main.ts";
 import type { SettingsStore } from "../../../defaults/frame/settings/store.ts";
-import type { HerdPage } from "../../../defaults/frame/settings/pages/herd.ts";
+import type { Devices as DeviceSettings } from "../../../defaults/frame/settings/pages/herd/devices.ts";
 import type { WslPicker } from "../../../defaults/frame/settings/pages/wsl.ts";
 import type { HerdStatus } from "../../../defaults/types/settings.ts";
 import type { Element as NativeElement } from "gpui-kit";
@@ -78,7 +79,7 @@ const settingsHost = (herdEnabled: boolean) => ({
   Popup: { new: element },
   Scrollbar: { new: element, vertical: element },
   ScrollHandle: { new: () => ({ release() {} }) },
-  InputState: { new: () => ({ on() {}, focus() {} }) },
+  InputState: { new: () => new TextInput({ notify() {} }) },
   Input: { new: element },
   theme: () => ({ background: "#17191d", foreground: "#eeeeef", border: "#ffffff18", blocked: "#f0705f" }),
   settings: () => ({ zoom: 1 }),
@@ -144,7 +145,7 @@ const settingsHost = (herdEnabled: boolean) => ({
 type Rendered<Panel> = {
   [K in keyof Panel]: Panel[K] extends (...args: infer A) => NativeElement ? (...args: A) => Element : Panel[K];
 };
-type Devices = Rendered<Windowless<Omit<HerdPage, "wsl">, object>> & { wsl: Windowless<WslPicker, object> };
+type Devices = Windowless<Omit<DeviceSettings, "wsl">, object> & { wsl: Windowless<WslPicker, object> };
 type Window = Rendered<Windowless<Omit<Settings, "devices" | "store" | "init">, object>> & {
   init(props: object, cx: object): void;
   devices: Devices;
@@ -155,6 +156,11 @@ function settingsView(herdEnabled = true) {
     methods: ["init", "render", "dismiss"],
   });
   view.init({}, { focus_handle: () => ({ focus() {}, is_focused: () => true }), notify() {}, spawn() {} });
+  return view;
+}
+function machines(enabled = true) {
+  const view = settingsView(enabled);
+  view.section = "machines";
   return view;
 }
 function status(values: Partial<HerdStatus>): HerdStatus {
@@ -348,7 +354,8 @@ test("Settings WSL Restart runs app.restart without requesting an update", () =>
   commands.length = 0;
   platform = "windows";
   try {
-    click(view.devices.machines(surfaces), "st-wsl-restart")({}, {});
+    view.section = "machines";
+    click(view.render({}), "st-wsl-restart")({}, {});
     expect(commands).toEqual(["app.restart"]);
   } finally {
     platform = "linux";
@@ -374,30 +381,20 @@ test("Settings saves Windows as no distro", async () => {
   expect(saved()).toEqual({ font: "Geist" });
 });
 
-test("Your herd keeps the paused cloud link and gates setup and invites by core state", () => {
-  const view = settingsView();
-  const t = { dim: "#aaa", working: "#aa0", border: "#333", background: "#111" } as const;
+test("Your herd explains a paused relay and limited invitation access", () => {
+  const view = machines();
   view.devices.herd = status({ joined: true, admin: true, relay_state: "cut", sync_state: "connected" });
-  let tree = view.devices.herdStatus(t);
-  expect(Array.from(renderedItems(tree))).toContain("Relay access paused");
-  expect(control(tree, "st-herd-cloud")?.calls.on_click?.[0]).toBeDefined();
-  expect(control(view.devices.machineHeaderAction(t), "st-herd-invite")?.calls.on_click?.[0]).toBeDefined();
-
+  const paused = view.render({});
+  expect([...renderedItems(paused)]).toContain("Relay access paused");
+  expect(control(paused, "st-herd-cloud")?.calls.on_click?.[0]).toBeDefined();
   view.devices.herd = status({ joined: true, admin: false, mode: "hosted", sync_state: "connected" });
-  tree = view.devices.herdStatus(t);
-  expect(control(view.devices.machineHeaderAction(t), "st-herd-invite")?.calls.on_click?.[0]).toBeDefined();
-  expect(Array.from(renderedItems(tree))).toContain(
+  expect([...renderedItems(view.render({}))]).toContain(
     "Limited access · only herd admins can invite devices and manage access.",
   );
-
-  view.devices.herd.admin = true;
-  expect(control(view.devices.machineHeaderAction(t), "st-herd-invite")?.calls.on_click?.[0]).toBeDefined();
-  view.devices.herd = status({ joined: false });
-  expect(control(view.devices.machineHeaderAction(t), "st-herd-setup")?.calls.on_click?.[0]).toBeDefined();
 });
 
 test("limited and last-admin devices cannot change the admin toggle", () => {
-  const view = settingsView();
+  const view = machines();
   const desktop = { key: "desktop", name: "Desktop", inbound: "everyone", outbound: "everyone", admin: true };
   const phone = {
     key: "phone",
@@ -407,31 +404,45 @@ test("limited and last-admin devices cannot change the admin toggle", () => {
     expires_at: 4_000_000_000,
     admin: false,
   };
-  const t = { muted: "#ccc", blocked: "#f00", border: "#333", background: "#111" } as const;
   view.devices.herd = status({ admin: true, members: [desktop, phone] });
-  const limited = view.devices.deviceDetail(t, phone);
+  const detail = (member: typeof desktop) => {
+    view.device = member;
+    return view.render({});
+  };
+  const limited = detail(phone);
   expect(control(limited, "st-device-admin")?.calls.on_click?.[0]).toBeUndefined();
   expect(control(limited, "st-device-scope-desktop")?.calls.on_click?.[0]).toBeDefined();
   expect(control(limited, "st-device-extend")?.calls.on_click?.[0]).toBeDefined();
-  expect(control(view.devices.deviceDetail(t, desktop), "st-device-admin")?.calls.on_click?.[0]).toBeUndefined();
+  expect(control(detail(desktop), "st-device-admin")?.calls.on_click?.[0]).toBeUndefined();
 
   phone.outbound = "everyone";
   phone.expires_at = 0;
   const calls: Array<Array<string>> = [];
   view.devices.herdAction = (args: Array<string>) => calls.push(args);
-  click(view.devices.deviceDetail(t, phone), "st-device-admin")();
+  click(detail(phone), "st-device-admin")();
   expect(calls).toEqual([["machine", "access", "phone", "--admin", "on"]]);
 
+  const confirm = () => {
+    click(detail(phone), "st-herd-danger")({}, { notify() {} });
+    return click(detail(phone), "st-herd-confirm-confirm");
+  };
+  const stale = confirm();
   view.devices.herd.admin = false;
-  const readOnly = view.devices.deviceDetail(t, phone);
+  stale({}, { notify() {} });
+  expect(calls).toHaveLength(1);
+  const readOnly = detail(phone);
   expect(control(readOnly, "st-device-admin")?.calls.on_click?.[0]).toBeUndefined();
   expect(control(readOnly, "st-herd-danger")).toBeUndefined();
+  view.devices.herd.admin = true;
+  confirm()({}, { notify() {} });
+  expect(calls.at(-1)).toEqual(["machine", "rm", "phone"]);
 });
 
 test("machine status reflects visible rows and preserves errors in either settings mode", () => {
   for (const enabled of [false, true]) {
-    const { devices } = settingsView(enabled);
-    const labels = () => Array.from(renderedItems(devices.machines(surfaces)));
+    const view = machines(enabled);
+    const { devices } = view;
+    const labels = () => [...renderedItems(view.render({}))];
     expect(labels()).toContain("Reading machines…");
     devices.machineError = "Cannot read machines";
     expect(labels()).toContain("Cannot read machines");
@@ -452,48 +463,68 @@ test("machine status reflects visible rows and preserves errors in either settin
   }
 });
 
-test("Your herd keeps SSH add available when it cannot offer setup or invites", () => {
-  const view = settingsView();
-  view.store.person = {};
-  view.devices.machineList = [];
-  const tabs: Array<string> = [];
-  view.devices.openMachineAdd = (tab) => {
-    if (tab) {
-      tabs.push(tab);
-    }
-  };
-  const t = { working: "#aa0", border: "#333", background: "#111" } as const;
-  for (const state of [
-    undefined,
-    { error: { kind: "usage", message: "Unsupported" } },
-    { joined: true, admin: false, sync_state: "connected" },
-    { joined: true, admin: true, sync_state: "offline" },
-    { joined: true, admin: true, sync_state: "connected", relay_state: "cut" },
-    { joined: true, admin: true, sync_state: "removed" },
-    { joined: true, admin: true, sync_state: "connected", equivocated: true },
-  ]) {
+test("the header offers setup, invites or SSH according to live herd status", () => {
+  const view = machines();
+  const tabs: Array<string | undefined> = [];
+  view.devices.openMachineAdd = (tab) => tabs.push(tab);
+  for (const [state, id, tab] of [
+    [undefined, "invite", "ssh"],
+    [{ error: { kind: "usage", message: "Unsupported" } }, "invite", "ssh"],
+    [{ joined: true, admin: false, sync_state: "connected" }, "invite", "ssh"],
+    [{ joined: true, admin: true, sync_state: "offline" }, "invite", "ssh"],
+    [{ joined: true, admin: true, sync_state: "connected", relay_state: "cut" }, "invite", "ssh"],
+    [{ joined: true, admin: true, sync_state: "removed" }, "invite", "ssh"],
+    [{ joined: true, admin: true, sync_state: "connected", equivocated: true }, "invite", "ssh"],
+    [{ joined: false }, "setup", undefined],
+    [{ joined: true, admin: true, sync_state: "connected" }, "invite", undefined],
+  ] as const) {
     view.devices.herd = state ? status(state) : undefined;
-    const tree = view.devices.machines(t);
-    expect(control(tree, "st-herd-setup")).toBeUndefined();
+    const tree = view.render({});
     expect(control(tree, "st-m-add-ssh")).toBeUndefined();
-    const headerBtn = view.devices.machineHeaderAction(t);
-    expect(headerBtn).toBeDefined();
-    headerBtn.handler("on_click")({}, {});
-  }
-  expect(tabs).toEqual(Array(7).fill("ssh"));
-
-  for (const state of [{ joined: false }, { joined: true, admin: true, sync_state: "connected" }]) {
-    view.devices.herd = state ? status(state) : undefined;
-    expect(control(view.devices.machines(t), "st-m-add-ssh")).toBeUndefined();
+    expect(control(tree, id === "invite" ? "st-herd-setup" : "st-herd-invite")).toBeUndefined();
+    click(tree, "st-herd-" + id)({}, {});
+    expect(tabs.splice(0)).toEqual([tab]);
   }
 });
 
-test("SSH removal switches targets only for a confirmed herd member", async () => {
-  const view = settingsView();
-  const t = { muted: "#ccc", accent: "#abc", border: "#333", background: "#111" } as const;
+test("renaming a machine selects UTF-16 text and submits the latest field value", async () => {
+  const view = machines(false);
+  const name = "lab-研究";
+  view.devices.machineList = [{ name, state: "connected", target: "user@lab" }];
+  click(view.render({}), "st-m-rename-" + name)({}, { notify() {} });
+  expect(view.devices.renameInput.selected_range()).toEqual({ start: 0, end: name.length });
+  view.devices.renameInput.set_value("  studio  ");
+  const calls: Array<Array<string>> = [];
+  herdHc = async (args) => {
+    calls.push(args);
+    return { code: 0, stdout: '{"machines":[]}', stderr: "" };
+  };
+  try {
+    let task: Promise<void> | undefined;
+    const cx = {
+      notify() {},
+      spawn(run: (cx: object) => Promise<void>) {
+        task = run(cx);
+      },
+    };
+    click(view.render({}), "st-m-save-" + name)({}, cx);
+    await task;
+    expect(calls).toEqual([
+      ["machine", "rename", name, "studio"],
+      ["machine", "ls", "--json"],
+    ]);
+  } finally {
+    herdHc = undefined;
+  }
+});
+
+test("SSH removal requires the active confirmation and a matching target", async () => {
+  const view = machines();
   const machine = { name: "lab", target: "user@lab", state: "connected", shadows_network: "lab-peer" };
   const member = { name: "lab-peer", key: "peer", admin: false, inbound: "everyone", outbound: "everyone" };
-  view.devices.loadMachines = async () => {};
+  view.devices.machineList = [machine];
+  const rows = () => view.render({});
+
   let task: Promise<void> | undefined;
   const cx = {
     notify() {},
@@ -503,41 +534,65 @@ test("SSH removal switches targets only for a confirmed herd member", async () =
   };
   const calls: Array<Array<string>> = [];
   herdHc = async (args) => {
+    if (args.includes("ls")) {
+      return { code: 0, stdout: JSON.stringify({ machines: [machine] }), stderr: "" };
+    }
+    if (args.includes("status")) {
+      return { code: 0, stdout: JSON.stringify(view.devices.herd), stderr: "" };
+    }
     calls.push(args);
     return { code: 0, stdout: "{}", stderr: "" };
   };
+  const remove = () => {
+    click(rows(), "st-m-rm-lab")({}, cx);
+    const strip = rows();
+    return { cancel: click(strip, "st-m-rm-lab-strip-cancel"), confirm: click(strip, "st-m-rm-lab-strip-confirm") };
+  };
   try {
     view.devices.herd = status({ joined: false });
-    expect(control(view.devices.machineRow(t, machine), "st-switch-lab")).toBeUndefined();
-    view.devices.machineAction("lab", "rm", cx);
+    expect(control(rows(), "st-switch-lab")).toBeUndefined();
+    const first = remove();
+    first.cancel({}, cx);
+    const next = remove();
+    first.confirm({}, cx);
+    expect(calls).toEqual([]);
+    view.devices.machineList = [{ ...machine, target: "user@other" }];
+    next.confirm({}, cx);
+    expect(calls).toEqual([]);
+
+    view.devices.machineList = [machine];
+    view.dismiss(cx);
+    remove().confirm({}, cx);
     await task;
     expect(calls).toEqual([["machine", "rm", "lab"]]);
 
     view.devices.herd = status({ admin: true, joined: true, members: [member] });
-    const shadowed = view.devices.machineRow(t, machine);
+    const shadowed = rows();
     expect(control(shadowed, "st-m-rm-lab")).toBeUndefined();
     click(shadowed, "st-switch-lab")({}, cx);
     await task;
     expect(calls.at(-1)).toEqual(["--json", "machine", "rm", "--ssh", "lab"]);
+    view.devices.machineList = [{ ...machine, name: "constructor", shadows_network: undefined }];
+    expect(control(rows(), "st-m-rm-constructor")).toBeDefined();
   } finally {
     herdHc = undefined;
   }
 });
 
 test("Escape dismisses the picker, confirm strip, and device page before closing Settings", () => {
-  const view = settingsView();
+  const view = machines();
   const cx = { notify() {} };
   view.device = { key: "desktop", name: "Desktop" };
   view.devices.wsl.open = true;
-  view.devices.herdConfirm = "danger:machine:rm:desktop";
+  view.devices.edit = { action: "confirm", key: "danger:machine:rm:desktop" };
   overlayChanges.length = 0;
 
   view.dismiss(cx);
   expect(view.devices.wsl.open).toBe(false);
-  expect(view.devices.herdConfirm).toBeTruthy();
+  expect(view.devices.edit).toBeTruthy();
   expect(view.device?.key).toBe("desktop");
   view.dismiss(cx);
-  expect(view.devices.herdConfirm).toBeNull();
+  expect(view.devices.edit).toBeNull();
   expect(view.device?.key).toBe("desktop");
   view.dismiss(cx);
   expect(view.device).toBeNull();
@@ -547,12 +602,13 @@ test("Escape dismisses the picker, confirm strip, and device page before closing
 });
 
 test("leaving the herd requires a separate confirmation control", () => {
-  const view = settingsView();
+  const view = machines();
   const cx = { notify() {} };
   const actions: Array<Array<string>> = [];
   const args = ["network", "leave"];
   view.devices.herdAction = (args: Array<string>) => actions.push(args);
-  const render = () => view.devices.herdDanger({ blocked: "#f00" }, "Leave this herd", "Requires a new invite.", args);
+  view.devices.herd = status({ joined: true, admin: true });
+  const render = () => view.render({});
   const first = render();
   expect(control(first, "st-herd-confirm-confirm")).toBeUndefined();
   const trigger = click(first, "st-herd-danger");
@@ -566,6 +622,8 @@ test("leaving the herd requires a separate confirmation control", () => {
   confirm({}, cx);
   expect(actions).toEqual([]);
   trigger({}, cx);
+  confirm({}, cx);
+  expect(actions).toEqual([]);
   click(render(), "st-herd-confirm-confirm")({}, cx);
   expect(actions).toEqual([args]);
 });

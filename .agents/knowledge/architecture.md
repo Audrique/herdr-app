@@ -130,6 +130,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   Core replies with changes made in a terminal. The dialog owns the live input
   and only probes an exact target or machine name. Exercise both completion
   paths in [machine fixtures](../../tests/frontend/workspaces/machine-add.test.ts).
+  In Settings, the [inventory](../../defaults/frame/settings/pages/herd/inventory.ts)
+  determines whether an SSH entry shadows a member. Recheck that identity and
+  the active [edit](../../defaults/frame/settings/pages/herd/devices.ts) before acting.
 - [Automation rules](../../defaults/shared/automations/rules.ts) and
   [calendar calculations](../../defaults/shared/automations/calendar.ts)
   feed the [runner](../../defaults/mods/automation-runner/runner.ts). Preserve

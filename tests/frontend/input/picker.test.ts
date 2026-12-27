@@ -1,3 +1,4 @@
+import { TextInput } from "../fixtures/text-input";
 import type Picker from "../../../defaults/mods/picker/main.ts";
 import type { Windowless } from "../fixtures/mount";
 import { mountInstalled } from "../fixtures/mount";
@@ -5,22 +6,9 @@ import type { Element } from "../fixtures/elements";
 import { element } from "../fixtures/elements";
 import { expect, test } from "bun:test";
 
-type KeyHandler = (event: object, host: typeof cx) => void;
-
-class Input {
-  handlers: Record<string, KeyHandler> = {};
-  on(name: string, handler: KeyHandler) {
-    this.handlers[name] = handler;
-  }
-  value() {
-    return "";
-  }
-  focus() {}
-}
-
 type PickerView = Omit<Picker, "render" | "input" | "keys"> & {
   render(): Element;
-  input: Input;
+  input: TextInput<typeof cx>;
   keys: Windowless<Picker["keys"], typeof cx>;
 };
 
@@ -44,7 +32,7 @@ const values = {
   v_flex: element,
   h_flex: element,
   Input: { new: element },
-  InputState: { new: () => new Input() },
+  InputState: { new: () => new TextInput(cx) },
   agents: () => [],
   spaces: () => testSpaces,
   terminals: () => [],

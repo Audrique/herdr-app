@@ -49,6 +49,8 @@ function independentOfHost(path: string) {
     path === "addons/nix-whistle/router.ts" ||
     path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
+    path === "shared/desktop/machines.ts" ||
+    path === "frame/settings/pages/herd/inventory.ts" ||
     /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
     pullState.test(path) ||
     /^shared\/automations\/(rules|calendar|rule-form|archive|metrics|run-info)\.ts$/.test(path) ||
