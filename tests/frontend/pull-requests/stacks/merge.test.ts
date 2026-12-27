@@ -58,7 +58,7 @@ test("the native stack map offers one atomic merge through the tip for every dir
     ["Rebase and merge…", "rebase"],
     ["Create a merge commit…", "merge"],
   ]) {
-    const { panel, calls, pick, done, cx, queueCalls } = actionPanel((args) => {
+    const { panel, calls, pick, done, cx, queueCalls, previewCalls } = actionPanel((args) => {
       if (args.includes("PUT")) {
         return { status: "merged", details: {} };
       }
@@ -80,6 +80,8 @@ test("the native stack map offers one atomic merge through the tip for every dir
     expect(methods[0].title).toBe("Cancel");
     expect(methods.find((row) => row.title === "Squash and merge…")?.subtitle).toContain("One commit per PR");
     pick(title);
+    expect(previewCalls).toHaveLength(0);
+    expect(panel.rows(currentPage(panel)).some((row) => row.commitField)).toBeFalse();
     expect(calls).toHaveLength(0);
     pick("Merge 2 PRs");
     await done();
@@ -171,4 +173,36 @@ test("native stack merges require every lower layer, show the full impact and po
   expect(calls[2].slice(-6)).toEqual(["--method", "PUT", "-f", "sha=b", "-f", "merge_action=merge_queue"]);
   expect(calls.filter((args) => args.includes("PUT"))).toHaveLength(1);
   expect(refreshed()).toContain("is in the merge queue");
+});
+
+test("one open stack layer accepts a single edited message on the SHA-pinned asynchronous merge", async () => {
+  const { panel, calls, pick, done } = actionPanel(
+    (args) =>
+      args.includes("PUT") ? { status: "merged", details: {} } : { ...rest(baseLayer), stack: baseLayer.stack },
+    undefined,
+    undefined,
+    { ...baseLayer, squashTitle: "Foundation (#10)", squashBody: "" },
+  );
+  panel.session.pulls = [liveTip, baseLayer];
+  place(panel, { kind: "detail", pr: baseLayer });
+  pick("Merge pull request…");
+  await done();
+  pick("Squash and merge…");
+  expect(panel.commitTitle.value()).toBe("Foundation (#10)");
+  panel.commitBody.set_value("First layer only");
+  pick("Confirm squash and merge");
+  await done();
+  expect(calls.map((args) => args[3])).toEqual([`repos/${repo}/pulls/10`, `repos/${repo}/pulls/10/merge-async`]);
+  expect(calls[1].slice(-10)).toEqual([
+    "-f",
+    "sha=a",
+    "-f",
+    "merge_action=direct_merge",
+    "-f",
+    "merge_method=squash",
+    "-f",
+    "commit_title=Foundation (#10)",
+    "-f",
+    "commit_message=First layer only",
+  ]);
 });

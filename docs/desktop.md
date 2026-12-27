@@ -827,10 +827,16 @@ branch's merge queue and [rules](https://docs.github.com/en/repositories/configu
 For stacked PRs it checks the stack’s base. A linear history requirement
 excludes merge commits. When available, GitHub’s preferred method
 is selected among the permitted choices. Open it or choose another.
-Review the destination and revisions. **Cancel** has focus until you
-choose the final confirmation. GitHub supplies the default commit
-message. For a custom message, use **Commit options on GitHub ↗** to
-finish there. Herdr rechecks merge settings before submitting. GitHub
+Review the destination and revisions. **Cancel** starts selected.
+For a single PR, **Squash and merge** and **Create a merge commit**
+show [GitHub’s suggested title and description](images/prs/commit-message.png)
+when available. Click a field or press **i** to edit it. **Enter** in the
+title moves to the description. **Esc** returns to navigation. Cancel
+discards edits. If the preview is unavailable, **Commit options on GitHub ↗**
+opens the PR for editing the message there.
+
+Choose the final confirmation to submit. Herdr rechecks merge settings
+and the revisions you reviewed before sending the request. GitHub
 enforces permissions, required checks and reviews. A queued or pending
 request can still fail. Check GitHub for its final status.
 

@@ -97,6 +97,15 @@ if [[ -n ${number:-} ]]; then
   esac
   pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
   if [[ $4 == graphql ]]; then
+    if [[ $* == *viewerMergeHeadlineText* ]]; then
+      [[ $* == *viewerMergeBodyText* && $* == *"mergeType: MERGE"* && $* == *"mergeType: SQUASH"* ]] || exit 98
+      jq '{data:{repository:{pullRequest:{
+        number,url,headRefOid,baseRefOid,id:"pr-id",
+        mergeTitle:"Merge pull request #\(.number) from example/\(.headRefName)", mergeBody:.title,
+        squashTitle:"\(.title) (#\(.number))", squashBody:"Trim the query before starting a search."
+      }}}}' <<<"$pr"
+      exit
+    fi
     if [[ $* == *timelineItems* ]]; then
       [[ $* == *"ISSUE_COMMENT, PULL_REQUEST_REVIEW"* && $* == *submittedAt* ]] || exit 98
       before=false

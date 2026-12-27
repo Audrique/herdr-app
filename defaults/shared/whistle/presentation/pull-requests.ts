@@ -176,7 +176,11 @@ export function reviewHelp(
   });
   group("Confirmations", page === "confirm" || page === "confirm-action" || page === "deliver", (add) => {
     add(k.move, "Move from Cancel to the action", "move");
-    add(k.pick, "Activate the selected choice", "choose");
+    if (row === "commit") {
+      add(alternatives(k.type, k.pick), "Edit the selected commit field", "edit", k.type || k.pick);
+    } else {
+      add(k.pick, "Activate the selected choice", "choose");
+    }
     add(parent, "Cancel and go back", "cancel", back);
   });
   group("Links and comments", page === "link" || page === "edit" || page === "conversation", (add) => {

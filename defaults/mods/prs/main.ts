@@ -1,9 +1,9 @@
-import type { Anchor, Detail, Draft, PullRow } from "../../types/pulls.js";
+import type { Anchor, Detail, Draft, MergeMessage, PullRow } from "../../types/pulls.js";
 import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
-import { mergeMethods, publishAction, publishBatch } from "./github/mutations.js";
+import { mergeMethods, publishAction, publishBatch, suggestedMessage } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
 import { loadOlder, readPull } from "./pages/pulls/read.js";
 import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
@@ -54,6 +54,10 @@ export default class PullRequests extends View {
 
   declare input: TextareaState;
 
+  declare commitTitle: InputState;
+  declare commitBody: TextareaState;
+  private commitField: keyof MergeMessage = "title";
+
   declare linkInput: InputState;
 
   declare fileInput: InputState;
@@ -78,10 +82,14 @@ export default class PullRequests extends View {
     this.lines = VirtualListScrollHandle.new();
     this.fileScroll = VirtualListScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Write a review note…", rows: 4 });
+    this.commitTitle = InputState.new({ placeholder: "Commit message" });
+    this.commitBody = TextareaState.new({ placeholder: "Add an optional extended description…", rows: 4 });
     this.linkInput = InputState.new({ placeholder: "#42 or a GitHub PR URL" });
     this.fileInput = InputState.new({ placeholder: "Filter paths in this batch" });
     for (const [editor, kind] of [
       [this.input, "edit"],
+      [this.commitTitle, "confirm-action"],
+      [this.commitBody, "confirm-action"],
       [this.linkInput, "link"],
       [this.fileInput, "diff"],
     ] as const) {
@@ -89,16 +97,25 @@ export default class PullRequests extends View {
         if (
           this.page?.kind !== kind ||
           !this.current(this.page) ||
-          (this.page.kind === "diff" && !this.page.browsing)
+          (this.page.kind === "diff" && !this.page.browsing) ||
+          (this.page.kind === "confirm-action" && (this.page.posting || !suggestedMessage(this.page.operation)))
         ) {
           return editor.blur();
+        }
+        if (kind === "confirm-action") {
+          this.commitField = editor === this.commitTitle ? "title" : "body";
+          const at = this.page.selection.indexOf(`commit:${this.commitField}`);
+          if (at >= 0) {
+            this.page.at = at;
+            this.reveal = true;
+          }
         }
         this.typing = true;
         this.nav.input(true);
         cx.notify();
       });
       editor.on("blur", (_e, cx) => {
-        if (this.page?.kind !== kind) {
+        if (this.page?.kind !== kind || (kind === "confirm-action" && this.editor() !== editor)) {
           return;
         }
         this.typing = false;
@@ -106,6 +123,19 @@ export default class PullRequests extends View {
         cx.notify();
       });
     }
+    this.commitTitle.on("change", (_e, cx) => {
+      const page = this.page;
+      if (page?.kind === "confirm-action" && page.warning && this.commitTitle.value().trim()) {
+        page.note = undefined;
+        page.warning = false;
+        cx.notify();
+      }
+    });
+    this.commitTitle.on("submit", () => {
+      if (this.page?.kind === "confirm-action" && this.current(this.page) && this.typing) {
+        this.commitBody.focus();
+      }
+    });
     this.fileInput.on("change", (_e, cx) => {
       const page = this.page;
       if (page?.kind !== "diff" || !page.browsing || !this.current(page)) {
@@ -404,14 +434,27 @@ export default class PullRequests extends View {
     this.input.focus();
   }
 
+  focusCommit(field: keyof MergeMessage) {
+    (field === "title" ? this.commitTitle : this.commitBody).focus();
+  }
+
   editor() {
+    if (this.page?.kind === "confirm-action") {
+      return this.commitField === "title" ? this.commitTitle : this.commitBody;
+    }
     return this.page?.kind === "diff" ? this.fileInput : this.page?.kind === "link" ? this.linkInput : this.input;
   }
 
   leaveInput(cx: Context) {
+    const editor = this.editor();
     this.typing = false;
     this.nav.normal();
-    this.nav.restoreFocus(this.editor());
+    // The form reuses both fields. Release native focus even if the
+    // terminal is unavailable so reopening still starts on Cancel.
+    if (this.page?.kind === "confirm-action") {
+      editor.blur();
+    }
+    this.nav.restoreFocus(editor);
     cx.notify();
   }
 
@@ -653,6 +696,11 @@ export default class PullRequests extends View {
   }
 
   confirmAction(operation: PullAction, cx: Context) {
+    const message = suggestedMessage(operation);
+    if (message) {
+      this.commitTitle.set_value(message.title);
+      this.commitBody.set_value(message.body);
+    }
     this.show(
       {
         kind: "confirm-action",
@@ -670,8 +718,28 @@ export default class PullRequests extends View {
   }
 
   publish(page: PageOf<"confirm-action">, cx: Context) {
+    if (!this.current(page) || page.posting) {
+      return;
+    }
+    let operation = page.operation;
+    const message = suggestedMessage(operation);
+    if (operation.kind === "merge" && message) {
+      const title = this.commitTitle.value();
+      const body = this.commitBody.value();
+      if (!title.trim()) {
+        page.note = "Enter a commit message before merging.";
+        page.warning = true;
+        this.focusCommit("title");
+        return cx.notify();
+      }
+      // Freeze the edits at confirmation, before any asynchronous reads.
+      // An untouched form keeps GitHub's automatic message.
+      if (title !== message.title || body !== message.body) {
+        operation = { ...operation, editedMessage: { title, body } };
+      }
+    }
     this.submit(page, cx, async (_review, cx) => {
-      const note = await publishAction(this.client(page), page.operation, (ms) => cx.sleep(ms));
+      const note = await publishAction(this.client(page), operation, (ms) => cx.sleep(ms));
       if (this.current(page)) {
         this.refresh(cx, false, note);
       }
@@ -846,6 +914,11 @@ export default class PullRequests extends View {
       }
       if (page.kind === "link" || page.kind === "edit") {
         this.editor().focus();
+      } else if (page.kind === "confirm-action") {
+        const field = page.selection.chosen(this.rows(page), page.at)?.commitField;
+        if (field) {
+          this.focusCommit(field);
+        }
       } else if (page.pr && ["detail", "conversation", "files"].includes(page.kind)) {
         this.edit(page.pr, cx, page.anchor);
       }

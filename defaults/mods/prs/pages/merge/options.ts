@@ -47,7 +47,11 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
         },
         cx,
         async (api) => {
-          const options = await mergeOptions(api, pr);
+          const [options, messages] = await Promise.all([
+            mergeOptions(api, pr),
+            statuses.length === 1 && !queue ? api.mergeMessages(pr).catch(() => undefined) : undefined,
+          ]);
+          options.messages = messages;
           const choices = mergeRows(panel, { layers, queueOnly: !!queue, reason, options });
           // Enter on a method only opens confirmation. Keep Cancel
           // focused on the following page, before any write is possible.

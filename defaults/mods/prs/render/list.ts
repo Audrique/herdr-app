@@ -8,7 +8,7 @@ import { rowId } from "../pages/navigation.js";
 import { fieldOutline } from "../shared/input/field-outline.js";
 import { VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY, selectedRows } from "../shared/input/visual-lines.js";
 import type { PanelControls } from "./controls.js";
-import { Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
+import { Input, Scrollbar, Textarea, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { div, list as measuredList } from "gpui-kit";
 
 function renderMeasuredList(
@@ -71,6 +71,35 @@ function renderListRow(
   selected: boolean,
   pinned = false,
 ) {
+  if (item.commitField) {
+    const title = item.commitField === "title";
+    const field = title ? Input.new(panel.commitTitle) : Textarea.new(panel.commitBody);
+    return panel.nav.mark(
+      v_flex()
+        .id(`pr-commit-${item.commitField}`)
+        .flex_none()
+        .p(7)
+        .gap(5)
+        .child(
+          div()
+            .text_size(12)
+            .font_semibold()
+            .child(item.title ?? ""),
+        )
+        .child(
+          div()
+            .h(title ? 36 : panel.short ? 74 : 116)
+            .px(8)
+            .py(6)
+            .bg(t.input)
+            .rounded(6)
+            .border_1()
+            .border_color(selected || (panel.typing && page.at === index) ? t.accent : t.border)
+            .child(field.size_full().text_size(13).text_color(t.foreground)),
+        ),
+      selected,
+    );
+  }
   if (item.tabs && page.pr) {
     const active = page.kind === "files" ? 1 : 0;
     const counts = [page.pr.comments, page.pr.changedFiles];

@@ -27,6 +27,11 @@ export interface Detail extends Pull {
   deletions: number;
 }
 
+export interface MergeMessage {
+  title: string;
+  body: string;
+}
+
 /** GitHub repository settings. Some fields are omitted for read-only users. */
 export interface MergePolicy {
   id: number;
@@ -134,6 +139,7 @@ export interface PullRow {
   activity?: Activity | null;
   post?: Post;
   markdown?: string;
+  commitField?: keyof MergeMessage;
   owner?: string;
   mapLabel?: string;
   thread?: string;

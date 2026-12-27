@@ -346,8 +346,10 @@ those files or the generated guide. The app rewrites them on start.
   conflicts. Press m or choose Merge pull request below the checks to review available methods.
   Press ? in a stack preview, Conversation or a diff for its own shortcuts.
   Merge checks repository methods and the target branch's queue.
-  GitHub’s preferred method is selected when available. GitHub
-  enforces checks, reviews, branch rules and automatic branch deletion.
+  GitHub’s preferred method is selected when available. For a single
+  merge commit or squash, press i on the suggested title or description
+  to edit it. Esc returns to navigation. GitHub enforces checks, reviews,
+  branch rules and automatic branch deletion.
   A merge in a GitHub stack includes all open lower layers. Open the stack
   from the PR list and press m to review the entire stack. Squash creates one commit per PR.
   Check the full list and target branch before confirming. Rebase stack

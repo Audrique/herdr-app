@@ -76,7 +76,7 @@ export interface Shared {
       | "progress"
       | "result";
     hunks?: boolean;
-    row?: "missing" | "back" | "heading" | "thread" | "tabs" | "file";
+    row?: "missing" | "back" | "heading" | "thread" | "tabs" | "file" | "commit";
   };
   keynav: { v: number; active: string | null };
   "nix-whistle.projects": Array<Project>;

@@ -47,6 +47,8 @@ export interface PanelControls {
   readonly fileScroll: VirtualListScrollHandle;
   readonly scroll: ScrollHandle;
   readonly input: TextareaState;
+  readonly commitTitle: InputState;
+  readonly commitBody: TextareaState;
   readonly linkInput: InputState;
   readonly fileInput: InputState;
   reveal: boolean;

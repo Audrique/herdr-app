@@ -534,6 +534,7 @@ test("PR hints follow the current page, file browser and selected diff row", () 
   expect(prLabel("diff", { row: "heading" })).not.toContain("select");
   expect(prLabel("stack", { action: "extend" })).toContain("G Enter add to stack");
   expect(prLabel("confirm-action")).toContain("Esc cancel");
+  expect(prLabel("confirm-action", { row: "commit" })).toContain("i edit");
 });
 
 test("Resize, Visual Line and PR hints honor remaps, fallback aliases and unbinds", () => {

@@ -1,4 +1,4 @@
-import type { Anchor, Detail, Draft } from "../../../types/pulls.js";
+import type { Anchor, Detail, Draft, MergeMessage } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
 import type { PullAction } from "../github/mutations.js";
 import type { Owner } from "../session/links.js";
@@ -54,6 +54,7 @@ export interface RowActions {
   start(page: PageOf<"agents">, agent: Pick<Agent, "run">, cx: Context): void;
   deliver(page: PageOf<"deliver">, cx: Context): void;
   post(page: PageOf<"confirm">, cx: Context): void;
+  focusCommit(field: keyof MergeMessage): void;
   confirmAction(operation: PullAction, cx: Context): void;
   publish(page: PageOf<"confirm-action">, cx: Context): void;
   submitBatch(page: PageOf<"batch">, cx: Context): void;

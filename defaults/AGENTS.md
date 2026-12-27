@@ -390,8 +390,11 @@ refresh instead of a merge. Press `m` or click **Merge pull request** below the 
 review merge options. Press `?` for shortcuts specific to the current
 screen, including stack previews and confirmations. Herdr reads repository
 settings and checks for a merge queue on the target branch. GitHub’s preferred
-method is selected when available. Check the target branch and every listed PR before confirming. Manage automatic remote
-branch deletion in GitHub repository settings, not in the PRs panel.
+method is selected when available. For a single merge or squash, click
+GitHub’s suggested title or description or press `i` to edit the selected
+field. `Esc` returns to navigation. Check the target branch and every
+listed PR before confirming. Manage automatic remote branch deletion
+in GitHub repository settings.
 A GitHub stack merge includes all open lower layers. From the list’s stack view,
 press `m` or choose **Merge stack** to review all linked layers together.
 GitHub offers merge commits, squash (one commit per PR), rebase or a

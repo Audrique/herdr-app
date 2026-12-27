@@ -10,6 +10,7 @@ import type {
   FileChange,
   GitHubStack,
   MergePolicy,
+  MergeMessage,
 } from "../../../types/pulls.js";
 import { urlFor } from "../shared/projects/checkout.js";
 
@@ -212,6 +213,17 @@ export function snapshot(response: Json, repo: string, pr: Detail) {
     throw new Error("The diff changed. Refresh and review it again.");
   }
   return { ...id, headRefOid: pr.headRefOid, baseRefOid: pr.baseRefOid, id: text(node.id), node };
+}
+
+export function messagesOf({ node }: ReturnType<typeof snapshot>) {
+  function read(method: "merge" | "squash"): MergeMessage | undefined {
+    const title = text(node[`${method}Title`]);
+    const body = text(node[`${method}Body`]);
+    return title?.trim() && !/[\r\n\0]/.test(title) && body !== undefined && !body.includes("\0")
+      ? { title, body }
+      : undefined;
+  }
+  return { merge: read("merge"), squash: read("squash") };
 }
 
 export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Activity {

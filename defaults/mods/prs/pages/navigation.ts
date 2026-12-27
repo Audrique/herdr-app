@@ -195,6 +195,9 @@ function pageCommands(page: Page, rows: Array<PullRow>): Shared["nix-whistle.pr-
     const row = selected?.tabs ? "tabs" : selected?.file ? "file" : "heading";
     return { page: "files", lines: 0, row };
   }
+  if (page.kind === "confirm-action" && rows[page.at]?.commitField) {
+    return { page: page.kind, lines: 0, row: "commit" };
+  }
   if (page.kind !== "diff") {
     return { page: page.kind, lines: 0 };
   }

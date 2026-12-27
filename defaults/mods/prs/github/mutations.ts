@@ -1,5 +1,5 @@
 import { mergeReport, stackOrder } from "./responses.js";
-import type { Detail, MergePolicy, Stack } from "../../../types/pulls.js";
+import type { Detail, MergeMessage, MergePolicy, Stack } from "../../../types/pulls.js";
 import type { github } from "./client.js";
 import { mergeStatus } from "./client.js";
 
@@ -14,6 +14,7 @@ export interface MergeOptions {
   policy: MergePolicy;
   queue: boolean | null;
   preferred?: Exclude<keyof typeof mergeMethods, "queue">;
+  messages?: Awaited<ReturnType<Client["mergeMessages"]>>;
 }
 
 function applyRules(policy: MergePolicy, branch: Awaited<ReturnType<Client["mergeRules"]>> | null): MergePolicy {
@@ -62,9 +63,25 @@ export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
 }
 
 export type PullAction =
-  | { kind: "merge"; layers: Array<Detail>; method: keyof typeof mergeMethods; options: MergeOptions }
+  | {
+      kind: "merge";
+      layers: Array<Detail>;
+      method: keyof typeof mergeMethods;
+      options: MergeOptions;
+      editedMessage?: MergeMessage;
+    }
   | { kind: "append"; stack: number; layers: Array<Detail> }
   | { kind: "create"; layers: Array<Detail> };
+
+export function suggestedMessage(action: PullAction) {
+  if (
+    action.kind === "merge" &&
+    (action.method === "squash" || action.method === "merge") &&
+    action.layers.filter((layer) => layer.state === "OPEN").length === 1
+  ) {
+    return action.options.messages?.[action.method];
+  }
+}
 
 // GitHub also merges every open lower layer of a native stack. Require the
 // complete prefix in this session so none can be included without review.
@@ -107,13 +124,16 @@ async function mergeAsync(
   pr: Detail,
   method: keyof typeof mergeMethods,
   sleep: (ms: number) => Promise<void>,
+  fields: Array<string>,
 ) {
   const path = `pulls/${pr.number}/merge-async`;
   const options =
     method === "queue"
       ? ["-f", "merge_action=merge_queue"]
       : ["-f", "merge_action=direct_merge", "-f", `merge_method=${method}`];
-  let result = mergeReport(await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options));
+  let result = mergeReport(
+    await client.pullApi(path, "--method", "PUT", "-f", `sha=${pr.headRefOid}`, ...options, ...fields),
+  );
   // A 202 accepts work but doesn't establish that branch protection passed.
   // Never resend the PUT, even if polling times out.
   if (result.status === "pending") {
@@ -267,14 +287,23 @@ export async function publishAction(client: Client, action: PullAction, sleep: (
   ) {
     throw new Error("Every unmerged layer must be open and ready for review.");
   }
-  if (pr.stack || action.method === "queue") {
-    return mergeAsync(client, pr, action.method, sleep);
+  const fields: Array<string> = [];
+  if (action.editedMessage) {
+    const { title, body } = action.editedMessage;
+    if (!suggestedMessage(action) || !title.trim() || /[\r\n\0]/.test(title) || body.includes("\0")) {
+      throw new Error("Review the single pull request and its commit message again.");
+    }
+    // Raw fields keep leading @, newlines and shell syntax literal.
+    fields.push("-f", `commit_title=${title}`, "-f", `commit_message=${body}`);
   }
-  await mergeDirect(client, pr, action.method);
+  if (pr.stack || action.method === "queue") {
+    return mergeAsync(client, pr, action.method, sleep, fields);
+  }
+  await mergeDirect(client, pr, action.method, fields);
   return `Merged #${pr.number} into ${pr.baseRefName}.`;
 }
 
-async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods) {
+async function mergeDirect(client: Client, pr: Detail, method: keyof typeof mergeMethods, fields: Array<string> = []) {
   const result = await client.pullApi(
     `pulls/${pr.number}/merge`,
     "--method",
@@ -283,6 +312,7 @@ async function mergeDirect(client: Client, pr: Detail, method: keyof typeof merg
     `sha=${pr.headRefOid}`,
     "-f",
     `merge_method=${method}`,
+    ...fields,
   );
   if (result.merged !== true) {
     throw new Error(typeof result.message === "string" ? result.message : "GitHub could not merge this pull request.");

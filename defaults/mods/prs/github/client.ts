@@ -10,6 +10,7 @@ import {
   confirmComment,
   detail,
   filesOf,
+  messagesOf,
   object,
   openPage,
   policyOf,
@@ -52,6 +53,14 @@ const activityFields = `
       }
     }
   } } }`;
+
+// Use GitHub's actual title and description for each method. Repository
+// templates, the number of commits and the viewer can all affect them.
+const messageFields = `
+  mergeTitle: viewerMergeHeadlineText(mergeType: MERGE)
+  mergeBody: viewerMergeBodyText(mergeType: MERGE)
+  squashTitle: viewerMergeHeadlineText(mergeType: SQUASH)
+  squashBody: viewerMergeBodyText(mergeType: SQUASH)`;
 
 // GitHub orders submitted reviews and issue comments together. Fetching
 // each type separately cannot describe the gap between two history pages.
@@ -164,7 +173,7 @@ export function github(exec: Execute, repo: string) {
 
   // Verify both sides just before publication, without requiring permission
   // to read optional status checks.
-  async function verify(pr: Detail, read?: "checks" | { before?: string }) {
+  async function verify(pr: Detail, read?: "checks" | "messages" | { before?: string }) {
     if (!Number.isSafeInteger(pr.number) || pr.number < 1) {
       throw new Error("Invalid PR number.");
     }
@@ -173,7 +182,7 @@ export function github(exec: Execute, repo: string) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
           number url id headRefOid baseRefOid
-          ${timeline ? timelineFields : read === "checks" ? activityFields : ""}
+          ${timeline ? timelineFields : read === "checks" ? activityFields : read === "messages" ? messageFields : ""}
         }
       }
     }`;
@@ -188,6 +197,9 @@ export function github(exec: Execute, repo: string) {
     mergeRules,
     openPulls,
     pull,
+    async mergeMessages(pr: Detail) {
+      return messagesOf(await verify(pr, "messages"));
+    },
     async activity(pr: Detail): Promise<Activity> {
       // Check rollups may require additional permissions. Keep other
       // review tools usable if this optional request fails.

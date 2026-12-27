@@ -684,7 +684,21 @@ TOML
   await outlined merge-header 194 415 200 905 1280 50
   key Return
   await outlined merge-confirm 80 155 200
+  # The title and body are local until the explicit final confirmation.
+  # Enter in the title edits the body. Escape returns to the same field.
+  key j j j
+  await shared_state '."nix-whistle.pr-view".row == "commit"'
+  key i
+  typing
+  text hjklx
   key Return
+  typing
+  text "local changes"
+  key Escape
+  field prs
+  await shared_state '."nix-whistle.pr-view".row == "commit"'
+  [[ ! -f $HOME/merged ]]
+  key g g Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   [[ ! -f $HOME/merged ]]
   key Return

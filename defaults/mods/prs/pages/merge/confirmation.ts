@@ -1,5 +1,5 @@
 import type { PullRow } from "../../../../types/pulls.js";
-import { mergeMethods } from "../../github/mutations.js";
+import { mergeMethods, suggestedMessage } from "../../github/mutations.js";
 import { urlFor } from "../../shared/projects/checkout.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
@@ -51,17 +51,28 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
     ...(!create && operation.method === "squash" && active.length > 1
       ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
       : []),
-    ...(!create && active.length === 1 && (operation.method === "merge" || operation.method === "squash")
-      ? [
-          row(
-            "Commit options on GitHub ↗",
-            (cx) => cx.open_url(urlFor(panel.session.review.repo, target.number)),
-            "Herdr uses GitHub’s default commit message.",
+    ...(suggestedMessage(operation)
+      ? (["title", "body"] as const).map<PullRow>((field) => ({
+          ...row(
+            field === "title" ? "Commit message" : "Extended description",
+            () => panel.focusCommit(field),
             null,
-            `github-options:${target.number}`,
+            null,
+            `commit:${field}`,
           ),
-        ]
-      : []),
+          commitField: field,
+        }))
+      : !create && active.length === 1 && (operation.method === "merge" || operation.method === "squash")
+        ? [
+            row(
+              "Commit options on GitHub ↗",
+              (cx) => cx.open_url(urlFor(panel.session.review.repo, target.number)),
+              "Herdr uses GitHub’s default commit message.",
+              null,
+              `github-options:${target.number}`,
+            ),
+          ]
+        : []),
     {
       ...row(
         title,
