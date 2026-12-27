@@ -68,6 +68,10 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
   which copies and terminals survive a layout change.
+- Recently Closed [captures](../../src/window/session/launch/reopen/capture.rs) a
+  nonempty local plan and directory identities before stopping terminals.
+  Store it only on successful shutdown. [Reopening](../../src/window/session/launch/reopen/plan.rs)
+  checks the original terminals with Core and verifies the folders at each step.
 - The window selects the [keyboard owner](../../src/keys/mode.rs) and supplies
   each [terminal](../../src/terminal/mod.rs) with the current inventory, handlers
   and keyboard mode. [Link detection](../../src/terminal/links/detect/mod.rs)

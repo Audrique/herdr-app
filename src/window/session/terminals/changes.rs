@@ -394,7 +394,7 @@ impl AppWindow {
     pub(in crate::window) fn close_terminals(
         &mut self,
         addresses: Vec<String>,
-        closed: Option<reopen::Entry>,
+        closed: Option<reopen::Draft>,
         cx: &mut Context<Self>,
     ) {
         let legacy =
@@ -406,7 +406,7 @@ impl AppWindow {
     pub(in crate::window) fn kill_terminals(
         &mut self,
         addresses: Vec<String>,
-        closed: Option<reopen::Entry>,
+        closed: Option<reopen::Draft>,
         cx: &mut Context<Self>,
     ) {
         self.terminal_changes
