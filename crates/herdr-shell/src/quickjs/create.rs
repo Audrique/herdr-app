@@ -88,8 +88,6 @@ impl ShellRuntime {
             callbacks: RefCell::new(CallbackArena::default()),
             interactive_inline_layout: Cell::new(false),
             arena: RefCell::new(SpecArena::new()),
-            templates: RefCell::new(Vec::new()),
-            discovery: RefCell::new(None),
             entities: RefCell::new(entities),
             nested: nested::NestedViews::default(),
             initializing_views: RefCell::new(Vec::new()),

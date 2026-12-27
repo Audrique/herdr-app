@@ -42,7 +42,6 @@ impl ShellRuntime {
         self.purge_released_view_aliases(&release);
         release.retire(cx);
         let callbacks = self.cancel_application_tasks(application);
-        self.retire_templates(application);
         self.retire_panels(application);
         callbacks
     }
@@ -60,7 +59,6 @@ impl ShellRuntime {
         self.purge_released_view_aliases(&release);
         release.retire_without_context();
         self.cancel_application_tasks(application);
-        self.retire_templates(application);
         self.retire_panels(application);
     }
 

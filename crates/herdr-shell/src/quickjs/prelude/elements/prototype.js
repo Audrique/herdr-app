@@ -58,10 +58,6 @@ const childId = (child) => {
   if (kind === "string" || kind === "number" || kind === "boolean") {
     return __text(String(child));
   }
-  // A template's sentinel, reached only while a template body is running.
-  // Checked after elements and strings so the ordinary description pays
-  // nothing for it.
-  if (child?.__slot !== undefined) return __text_slot(child.__slot);
   if (child?.__entity) return __child_view(child.__handle);
   throw new TypeError("child(value) expects an element, a string, or an entity from cx.new(Class, props)");
 };

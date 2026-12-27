@@ -9,9 +9,6 @@ use rquickjs::{Ctx, Exception, Result as JsResult};
 
 /// The recorded op name for a method that takes one handler and nothing else.
 ///
-/// The list the `apply` arm matches on, in a form the template path can reach
-/// too: a slot in a handler position has to record the same `SpecOp::Callback`
-/// name the ordinary path would, and two copies of this list would drift.
 pub(in crate::quickjs) fn callback_op_name(method: &str) -> Option<&'static str> {
     Some(match method {
         "on_click" => "on_click",
@@ -67,14 +64,6 @@ impl ShellRuntime {
         method: &str,
         args: Arguments,
     ) -> JsResult<()> {
-        // A sentinel among the arguments means this call is being recorded into
-        // a template rather than into a description, and the position it landed
-        // in is a slot. Checked before the dispatch below because the ordinary
-        // path would reject the sentinel as neither a value nor a function.
-        if let Some((position, argument)) = args.first_slot() {
-            return self.apply_slot(ctx, id, method, position, argument);
-        }
-
         match method {
             "child" => {
                 let child = args

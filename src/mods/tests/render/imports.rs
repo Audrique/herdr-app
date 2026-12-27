@@ -12,7 +12,7 @@ fn mod_copies_share_code_without_sharing_props_state_or_lifetime(cx: &mut TestAp
 import { View, div } from 'gpui-kit';
 import { props, mark, next } from 'copy';
 const evaluation = mark();
-const row = globalThis.__template(value => div().child(value));
+const row = value => div().child(value);
 export default class Panel extends View {
   init(_, cx) {
     if (props() === 'bad') throw Error('bad props');

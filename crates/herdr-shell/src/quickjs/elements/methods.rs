@@ -1,6 +1,5 @@
 use crate::quickjs::elements::arguments::{Argument, Arguments};
 use crate::quickjs::elements::dispatch::unknown_method;
-use crate::quickjs::elements::templates::{instantiate_template_binding, template_owner_binding};
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{SpecId, SpecOp};
 use rquickjs::function::{Func, Opt};
@@ -64,39 +63,6 @@ pub(in crate::quickjs) fn install(
                 runtime.apply(&ctx, id, &name, args)
             },
         ),
-    )?;
-
-    // The JS body runs between begin and end. An exception aborts the recording.
-    globals.set(
-        "__template_owner",
-        Func::from(template_owner_binding(runtime.clone())),
-    )?;
-    let end_runtime = runtime.clone();
-    globals.set(
-        "__template_end",
-        Func::from(move |ctx: Ctx<'_>, root: Option<SpecId>| {
-            upgrade(&end_runtime, &ctx)?.end_template(&ctx, root)
-        }),
-    )?;
-    let abort_runtime = runtime.clone();
-    globals.set(
-        "__template_abort",
-        Func::from(move |ctx: Ctx<'_>| {
-            upgrade(&abort_runtime, &ctx)?.abort_template();
-            JsResult::Ok(())
-        }),
-    )?;
-    let instantiate_runtime = runtime.clone();
-    globals.set(
-        "__template_instantiate",
-        Func::from(instantiate_template_binding(instantiate_runtime)),
-    )?;
-    let text_slot_runtime = runtime.clone();
-    globals.set(
-        "__text_slot",
-        Func::from(move |ctx: Ctx<'_>, argument: u16| {
-            upgrade(&text_slot_runtime, &ctx)?.text_slot(&ctx, argument)
-        }),
     )?;
 
     // Test probes measure argument conversion separately from recording.

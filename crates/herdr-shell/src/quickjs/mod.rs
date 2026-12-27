@@ -12,7 +12,6 @@ mod tests;
 mod views;
 
 use crate::application::dependencies::GitDependencyStore;
-use crate::quickjs::elements::templates;
 use crate::quickjs::execution::{limits, tasks};
 #[cfg(test)]
 use crate::quickjs::modules::standard;
@@ -164,15 +163,6 @@ pub struct ShellRuntime {
     callbacks: RefCell<CallbackArena<Persistent<Function<'static>>>>,
     interactive_inline_layout: Cell<bool>,
     arena: RefCell<SpecArena>,
-    /// Templates the script has defined, indexed by the id its closure keeps.
-    ///
-    /// An entry is emptied when the application that defined it is released —
-    /// a hot reload re-evaluates the module and defines its templates again, so
-    /// without that this would grow by one arena per call site per save. The
-    /// slot itself stays, because the id is the index.
-    templates: RefCell<Vec<Option<Rc<crate::view::spec::Template>>>>,
-    /// The template being discovered, while one is. See [`template`].
-    discovery: RefCell<Option<templates::Discovery>>,
     /// Retained state created by this runtime's scripts, and only this one's.
     /// Declared before `context` for the same reason `callbacks` is: releasing
     /// an entity can run script destructors.

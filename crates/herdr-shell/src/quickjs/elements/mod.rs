@@ -4,7 +4,6 @@ pub(in crate::quickjs) mod arguments;
 pub(in crate::quickjs) mod constructors;
 pub(in crate::quickjs) mod dispatch;
 pub(in crate::quickjs) mod recording;
-pub(in crate::quickjs) mod templates;
 use crate::materialize::style;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::elements::arguments::Argument;
@@ -207,15 +206,6 @@ impl ShellRuntime {
             .ok_or_else(|| Exception::throw_type(ctx, "unknown element method"))?;
         let value = match value {
             Some(Argument::Value(value)) => value,
-            // The value is not known yet, so neither is whether it is valid.
-            // A placeholder is recorded, the position is noted, and the same
-            // `style::apply_param` check runs at instantiation with the real
-            // argument in hand — so a bad colour still reports, one call later.
-            Some(Argument::Slot(argument)) => {
-                let placeholder: SmallVec<[Bridged; 2]> = smallvec::smallvec![Bridged::Nil];
-                self.push_op_checked(ctx, self.push_op(id, SpecOp::ParamStyle(name, placeholder)))?;
-                return self.record_slot_at_last_op(ctx, id, 0, argument);
-            }
             Some(Argument::Handler(_)) => {
                 return Err(Exception::throw_type(
                     ctx,
