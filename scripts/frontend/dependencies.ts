@@ -26,82 +26,114 @@ export function dependencies(path: string, source: string): Array<Edge> {
 
 const owner = (path: string) => /^(?:addons|mods|frame)\/[^/]+/.exec(path)?.[0];
 
-const pullData = /^mods\/prs\/(session|github|review)\//;
-const pullPages = "mods/prs/pages/";
-
-function boundary(from: string, to: string) {
+function directImport(from: string, { to, runtime }: Edge) {
   if (owner(to) && owner(from) !== owner(to)) {
     return "Move the shared contract to defaults/types or the helper to defaults/shared.";
-  }
-  if (from.startsWith("shared/automations/") && to === "shared/automations/panel/view.ts") {
-    return "Pass actions from the panel to the page that needs them.";
   }
   if (to.endsWith("/main.ts")) {
     return "Pass the fields or callbacks needed by the consumer from main.ts.";
   }
-  if (pullData.test(from) && to.startsWith(pullPages)) {
-    return "Return pull data and progress to the page. Keep page state out of the session.";
-  }
-  if ((pullData.test(from) || from.startsWith(pullPages)) && to.startsWith("mods/prs/render/")) {
-    return "Keep page state and measurements independent of rendering.";
-  }
-  if (/^mods\/prs\/(github|review)\//.test(from) && to.startsWith("mods/prs/session/")) {
-    return "Pass checkout data from the session to the operation.";
-  }
-  if (/^addons\/nix-whistle\/(focus|bindings|modes)\//.test(from) && to.startsWith("addons/nix-whistle/publication/")) {
-    return "Derive published labels from focus, modes and bindings.";
+  if (runtime && (from === "frontend.ts" || from.startsWith("types/"))) {
+    return "Keep wire contracts type-only. Put runtime helpers in defaults/shared.";
   }
 }
 
-function isolated(path: string) {
+const whistleDecisions = /^addons\/nix-whistle\/((focus|bindings|modes)\/|model\.ts$)/;
+const pullData = /^mods\/prs\/(session|github|review)\//;
+const pullState = /^mods\/prs\/(session|github|review|pages)\//;
+
+function independentOfHost(path: string) {
   return (
+    whistleDecisions.test(path) ||
+    path.startsWith("addons/nix-whistle/publication/") ||
     path === "addons/nix-whistle/router.ts" ||
     path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
     /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
-    pullData.test(path) ||
-    path.startsWith(pullPages) ||
+    pullState.test(path) ||
     /^shared\/automations\/(rules|calendar|rule-form|archive|metrics|run-info)\.ts$/.test(path) ||
     /^shared\/automations\/panel\/(pages|rule-list|form|details)\.ts$/.test(path)
   );
 }
 
+interface Boundary {
+  from: (path: string) => boolean;
+  avoid: RegExp;
+  fix: string;
+  runtimeOnly?: boolean;
+}
+
+const boundaries: Array<Boundary> = [
+  {
+    from: independentOfHost,
+    avoid: /^(herdr|gpui-)/,
+    fix: "Inject host operations at the entry point.",
+    runtimeOnly: true,
+  },
+  {
+    from: (path) => path.startsWith("shared/automations/"),
+    avoid: /^shared\/automations\/panel\/view\.ts$/,
+    fix: "Pass actions from the panel to the page that needs them.",
+  },
+  {
+    from: (path) => pullData.test(path),
+    avoid: /^mods\/prs\/pages\//,
+    fix: "Return pull data and progress to the page. Keep page state out of the session.",
+  },
+  {
+    from: (path) => pullState.test(path),
+    avoid: /^mods\/prs\/render\//,
+    fix: "Keep page state and measurements independent of rendering.",
+  },
+  {
+    from: (path) => /^mods\/prs\/(github|review)\//.test(path),
+    avoid: /^mods\/prs\/session\//,
+    fix: "Pass checkout data from the session to the operation.",
+  },
+  {
+    from: (path) => whistleDecisions.test(path),
+    avoid: /^addons\/nix-whistle\/publication\//,
+    fix: "Derive published labels from focus, modes and bindings.",
+  },
+];
+
 export function violations(graph: ReadonlyMap<string, Array<Edge>>) {
   const issues: Array<string> = [];
-  const checked = new Set<string>();
-  const chain: Array<string> = [];
-  function visit(path: string, pure: boolean) {
-    const cycle = chain.indexOf(path);
-    if (cycle !== -1) {
-      issues.push("Dependency cycle: " + [...chain.slice(cycle), path].join(" -> "));
-      return;
-    }
-    const key = (pure ? "runtime:" : "source:") + path;
-    if (checked.has(key)) {
-      return;
-    }
-    checked.add(key);
-    chain.push(path);
-    for (const { to, runtime } of graph.get(path) ?? []) {
-      if (pure && !runtime) {
-        continue;
-      }
-      if (pure && /^(herdr|gpui-)/.test(to)) {
-        issues.push([...chain, to].join(" -> ") + ". Inject host operations at the entry point.");
-      } else if (!pure) {
-        const problem = boundary(path, to);
-        if (problem) {
-          issues.push(path + " -> " + to + ". " + problem);
+  // Each boundary follows helpers and re-exports from its own starting set.
+  for (const boundary of [undefined, ...boundaries]) {
+    const checked = new Set<string>();
+    const chain: Array<string> = [];
+    function visit(path: string) {
+      if (checked.has(path)) {
+        const cycle = chain.indexOf(path);
+        if (!boundary && cycle !== -1) {
+          issues.push("Dependency cycle: " + [...chain.slice(cycle), path].join(" -> "));
         }
+        return;
       }
-      visit(to, pure);
+      checked.add(path);
+      chain.push(path);
+      for (const edge of graph.get(path) ?? []) {
+        if (boundary?.runtimeOnly && !edge.runtime) {
+          continue;
+        }
+        if (!boundary) {
+          const problem = directImport(path, edge);
+          if (problem) {
+            issues.push(path + " -> " + edge.to + ". " + problem);
+          }
+        } else if (boundary.avoid.test(edge.to)) {
+          issues.push([...chain, edge.to].join(" -> ") + ". " + boundary.fix);
+          continue;
+        }
+        visit(edge.to);
+      }
+      chain.pop();
     }
-    chain.pop();
-  }
-  for (const path of graph.keys()) {
-    visit(path, false);
-    if (isolated(path)) {
-      visit(path, true);
+    for (const path of graph.keys()) {
+      if (!boundary || boundary.from(path)) {
+        visit(path);
+      }
     }
   }
   return issues;

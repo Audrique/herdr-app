@@ -53,3 +53,22 @@ test("presentation consumes decisions from navigation, focus and bindings", () =
   expect(issues).toContainEqual(expect.stringContaining("pages/text.ts -> herdr."));
   expect(issues).toContainEqual(expect.stringContaining("Derive published labels"));
 });
+
+test("a helper cannot hide a reverse dependency on presentation or the host", () => {
+  const issues = inspect({
+    "addons/nix-whistle/anchor.ts": 'export type { Guide } from "./publication/guide.js";',
+    "addons/nix-whistle/modes/blocks.ts": 'import type { Guide } from "../anchor.js";',
+    "addons/nix-whistle/bindings/commands.ts": 'import { hc } from "herdr";',
+    "mods/prs/pages/controls.ts": 'import type { Box } from "../checkout.js";',
+    "mods/prs/checkout.ts": 'export type { Box } from "./render/diff/geometry.js";',
+    "types/pulls.ts": 'import "../shared/desktop/host-options.js";',
+  });
+  expect(issues).toContainEqual(
+    expect.stringContaining("blocks.ts -> addons/nix-whistle/anchor.ts -> addons/nix-whistle/publication/guide.ts."),
+  );
+  expect(issues).toContainEqual(expect.stringContaining("commands.ts -> herdr."));
+  expect(issues).toContainEqual(
+    expect.stringContaining("controls.ts -> mods/prs/checkout.ts -> mods/prs/render/diff/geometry.ts."),
+  );
+  expect(issues).toContainEqual(expect.stringContaining("types/pulls.ts -> shared/desktop/host-options.ts."));
+});

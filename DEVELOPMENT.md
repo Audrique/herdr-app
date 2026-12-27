@@ -71,12 +71,16 @@ both valid code and mistakes such as unsafe assertions and floating promises.
 `just test` builds the shipped frontend through Cargo. Use `just check` for
 the repository-wide lint and tests. Generated JavaScript belongs in build output.
 
-[The dependency check](scripts/frontend/dependencies.ts) runs in `just lint`.
-It resolves imports through the TypeScript project, including type-only imports.
-Keep shared contracts independent of the views that implement them. Pass
-operations from `main.ts` into a consumer through the smallest interface it uses.
-A cycle in the reported path often points to a decision both ends want to own.
-Run `bun scripts/frontend/dependencies.ts` for just this check.
+Two dependency checks run in `just lint`. Run either command directly to
+investigate a reported import path.
+
+- `bun scripts/frontend/dependencies.ts` follows imports and re-exports,
+  including type-only cycles. Keep wire contracts type-only. Pass host operations
+  from `main.ts` through the smallest interface the consumer uses. The checker
+  uses the emitted JavaScript to tell which imports actually load the host.
+- `bun scripts/quality/crates/dependencies.ts` checks the locked Cargo graph. Wire workspace
+  crates and platform adapters in Desktop. Keep QuickJS in the shell. New
+  crates start independent of GPUI and of other workspace members.
 
 ### Writing a view
 

@@ -37,7 +37,7 @@ a safety property. Keep proposals in [direction](direction.md) until shipped.
 
 Reproduce the mistake at the boundary that can detect it. Prefer an existing
 compiler check, the [bundle planner](../../scripts/frontend/bundle.ts), a
-[workspace dependency test](../../tests/workspace.rs) or a behavior regression.
+[crate dependency check](../../scripts/quality/crates/dependencies.ts) or a behavior regression.
 For a new gate show one accepted case, one rejected case and the command that
 fails. Fix every existing violation before enabling it in [just lint or just test](../../justfile).
 Keep the [published preset](../../oxlint.config.ts) intact. Avoid a second tool

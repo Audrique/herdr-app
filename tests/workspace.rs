@@ -5,12 +5,6 @@ use std::{collections::BTreeSet, fs, path::Path, process::Command};
 struct Package {
     name: String,
     manifest_path: std::path::PathBuf,
-    dependencies: Vec<Dependency>,
-}
-
-#[derive(serde::Deserialize)]
-struct Dependency {
-    name: String,
 }
 
 fn packages() -> &'static [Package] {
@@ -34,17 +28,6 @@ fn packages() -> &'static [Package] {
             .unwrap()
             .packages
     })
-}
-
-fn crosses_boundary(owner: &str, dependency: &str) -> bool {
-    let peer = packages().iter().any(|package| package.name == dependency);
-    match owner {
-        "herdr-app" => false,
-        "herdr-shell" => {
-            (peer && dependency != "herdr-storage") || dependency == "gpui-pre-platform"
-        }
-        _ => peer || dependency == "gpui" || dependency.starts_with("gpui-"),
-    }
 }
 
 #[test]
@@ -74,35 +57,6 @@ fn rust_parent_modules_live_with_their_children() {
     for package in packages() {
         check_directory(&package.manifest_path.parent().unwrap().join("src"));
     }
-}
-
-#[test]
-fn desktop_owns_the_bridges_between_model_shell_and_terminal() {
-    for package in packages() {
-        for dependency in &package.dependencies {
-            assert!(
-                !crosses_boundary(&package.name, &dependency.name),
-                "{} depends on {}. Connect these in herdr-app instead.",
-                package.name,
-                dependency.name
-            );
-        }
-    }
-}
-
-#[test]
-fn model_state_and_platform_bindings_are_independent_of_the_ui() {
-    assert!(!crosses_boundary("herdr-model", "serde_json"));
-    assert!(!crosses_boundary("herdr-shell", "gpui-pre"));
-    assert!(!crosses_boundary("herdr-shell", "herdr-storage"));
-    assert!(crosses_boundary("herdr-model", "herdr-storage"));
-    assert!(crosses_boundary("herdr-storage", "herdr-shell"));
-    assert!(!crosses_boundary("herdr-app", "herdr-model"));
-    assert!(crosses_boundary("herdr-model", "gpui-pre"));
-    assert!(crosses_boundary("herdr-model", "herdr-shell"));
-    assert!(crosses_boundary("herdr-shell", "ghostty-sys"));
-    assert!(crosses_boundary("herdr-shell", "gpui-pre-platform"));
-    assert!(crosses_boundary("ghostty-sys", "herdr-model"));
 }
 
 fn lock_inputs(lock: &str, workspace_names: &BTreeSet<&str>) -> String {

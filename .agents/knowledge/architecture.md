@@ -2,8 +2,8 @@
 
 Herdr Desktop owns the window. Core is an external process that owns running
 terminals. [The app](../../src/main.rs) connects the model, shell and terminal.
-The app and shell share storage. [Workspace tests](../../tests/workspace.rs)
-check the dependency directions below.
+The app and shell share storage. [The crate lint](../../scripts/quality/crates/dependencies.ts)
+checks the dependency directions below, including renamed and platform dependencies.
 
 | Owner | What belongs here | First regression to run |
 | --- | --- | --- |
@@ -47,7 +47,8 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   the runtime that mounted the root. Keep the current script and its tasks
   until the replacement initializes. When GPUI releases the root, retire
   the script the [view](../../crates/herdr-shell/src/view/mod.rs) owns then.
-  A frame may still hold the view after a reload or close.
+  Revoke its modules on final release. A frame can outlive the root and retain
+  handles captured by host callbacks.
 - [Desktop](../../src/commands/cli/mods.rs) parses `check` and `types`. The window
   and the [checker](../../src/mods/check/mod.rs) share [mod discovery](../../src/mods/discovery/mod.rs).
   A link handler can live beside a manifest-selected view. Validate both. [ApplicationSource](../../crates/herdr-shell/src/application/source.rs)
