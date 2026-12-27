@@ -62,7 +62,12 @@ fn reveal(state: &ListState, index: usize) {
             item_ix: index,
             offset_in_item: px(0.),
         });
-    } else {
+    } else if state
+        .bounds_for_item(index)
+        .is_some_and(|bounds| bounds.top() < viewport.top() || bounds.bottom() > viewport.bottom())
+    {
+        // GPUI can align even a visible row to the bottom when the viewport
+        // starts midway through a tall neighbor. Keep it still on focus.
         state.scroll_to_reveal_item(index);
     }
 }

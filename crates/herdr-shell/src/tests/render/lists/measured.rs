@@ -163,6 +163,35 @@ fn measured_list_restores_a_reading_position_after_prepending_rows(cx: &mut Test
 }
 
 #[gpui::test]
+fn measured_list_revealing_an_already_visible_row_keeps_the_tall_row_above(
+    cx: &mut TestAppContext,
+) {
+    let source = measured_list_source()
+        .replace("{ v_flex }", "{ v_flex, ScrollHandle }")
+        .replace(
+            "this.clicked = -1;",
+            "this.scroll = ScrollHandle.new(); this.scroll.scroll_to_item(0, 500);",
+        )
+        .replace("index % 2 === 0 ? 20 : 40", "index === 0 ? 600 : 20")
+        .replace(
+            "}).on_item_click",
+            "}).track_scroll(this.scroll).on_item_click",
+        )
+        .replace("this.clicked = key;", "this.scroll.scroll_to_item(1);")
+        .replace(
+            "clicked ${this.clicked}",
+            "visible ${this.scroll.list_position(1)?.offset}",
+        );
+    let (_runtime, view, mut context) = mount_list_source(cx, &source);
+    let tree = redraw_and_read(&mut context, &view);
+    assert!(tree.contains("visible -100"), "{tree}");
+    context.simulate_click(point(px(150.), px(110.)), Modifiers::default());
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = redraw_and_read(&mut context, &view);
+    assert!(tree.contains("visible -100"), "{tree}");
+}
+
+#[gpui::test]
 fn measured_list_preserves_a_visible_row_below_a_new_page(cx: &mut TestAppContext) {
     let source = measured_list_source()
         .replace("{ v_flex }", "{ v_flex, ScrollHandle }")
