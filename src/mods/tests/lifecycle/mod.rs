@@ -21,6 +21,7 @@ fn copy_policy(name: &str, copy: u64) -> Policy {
             props: Value::Null,
         },
         copy,
+        Rc::default(),
     )
     .policy()
 }

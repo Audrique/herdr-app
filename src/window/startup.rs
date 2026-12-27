@@ -113,6 +113,7 @@ impl AppWindow {
                 .ok()
                 .and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
+            whistle: Default::default(),
             whistle_pane_hover: None,
             drag_from: None,
             titlebar_applied: None,

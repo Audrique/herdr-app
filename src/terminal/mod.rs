@@ -128,6 +128,7 @@ pub struct TerminalView {
     /// The terminal's folder, for links to relative paths.
     pub cwd: Option<PathBuf>,
     pub link_handlers: Rc<RefCell<links::Handlers>>,
+    pub keyboard: Rc<crate::keys::KeyboardMode>,
     link_resolution: LinkResolution,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,

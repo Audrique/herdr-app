@@ -78,6 +78,7 @@ impl TerminalView {
             scrollbar_grab: None,
             cwd: None,
             link_handlers: Rc::default(),
+            keyboard: Rc::default(),
             link_resolution: Default::default(),
             right_click_to_program: false,
             sending: Vec::new(),

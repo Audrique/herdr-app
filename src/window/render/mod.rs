@@ -128,7 +128,7 @@ impl Render for AppWindow {
         let pane_drag = self.pane_drag_layer(cx);
         let mut keys = key_context("Herdr", "layout", &self.layout_name);
         // Keep the managed mod's key section active without focusing its anchor.
-        if mods::whistle_normal() && !self.whistle_input_yielded(window, cx) {
+        if self.whistle.keyboard.navigating() && !self.whistle_input_yielded(window, cx) {
             keys.set("mod", "nix-whistle");
         }
         div()
@@ -199,7 +199,7 @@ impl Render for AppWindow {
                 }
                 // Preserve native shortcuts, but route raw Normal keys independently
                 // of the current native focus. Terminal admissions also guard IME/replay.
-                if mods::whistle_normal() && !this.whistle_input_yielded(window, cx) {
+                if this.whistle.keyboard.navigating() && !this.whistle_input_yielded(window, cx) {
                     if let Some((id, view)) = this.whistle_view(cx) {
                         this.whistle_input(id, window, cx, |window, cx| {
                             herdr_shell::ScriptView::dispatch_root_key_down(&view, ev, window, cx);

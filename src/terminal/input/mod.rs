@@ -14,7 +14,7 @@ use std::time::Instant;
 /// `key_bytes`. The program gets the finished text as it is.
 impl EntityInputHandler for TerminalView {
     fn accepts_text_input(&self, window: &mut Window, _cx: &mut Context<Self>) -> bool {
-        self.focus.is_focused(window) && !crate::mods::whistle_normal()
+        self.focus.is_focused(window) && !self.keyboard.navigating()
     }
 
     fn text_for_range(
@@ -77,7 +77,7 @@ impl EntityInputHandler for TerminalView {
         self.grid.borrow_mut().marked = None;
         // A platform commit can arrive without a key event, using the old
         // frame's handler. Check the current focus and mode at admission.
-        if self.focus.is_focused(window) && !crate::mods::whistle_normal() {
+        if self.focus.is_focused(window) && !self.keyboard.navigating() {
             self.send(text.as_bytes());
         }
         cx.notify();
@@ -91,7 +91,7 @@ impl EntityInputHandler for TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.focus.is_focused(window) || crate::mods::whistle_normal() {
+        if !self.focus.is_focused(window) || self.keyboard.navigating() {
             return;
         }
         self.grid.borrow_mut().marked = (!text.is_empty()).then(|| text.to_owned());
@@ -161,11 +161,7 @@ impl TerminalView {
     ) {
         let find_focused = self.find_field_focused(window, cx);
         if find_focused {
-            if matches!(
-                a.id(),
-                "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
-            ) && crate::mods::whistle_owner().is_some()
-            {
+            if crate::keys::enters_navigation(a.id()) && self.keyboard.managed() {
                 self.find.focus_controls(window, cx);
                 cx.notify();
                 return;
@@ -189,7 +185,7 @@ impl TerminalView {
         }
         // `send:<text>` bindings from keys.json type into this terminal.
         match a.id().strip_prefix("send:") {
-            Some(_) if find_focused || crate::mods::whistle_normal() => cx.stop_propagation(),
+            Some(_) if find_focused || self.keyboard.navigating() => cx.stop_propagation(),
             Some(text) => self.send(text.as_bytes()),
             None => cx.propagate(),
         }

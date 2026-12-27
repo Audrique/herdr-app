@@ -280,7 +280,7 @@ impl TerminalView {
             self.find_key_down(ev, window, cx);
             return;
         }
-        if crate::mods::whistle_normal() || self.send_key_event(ev, false, cx) {
+        if self.keyboard.navigating() || self.send_key_event(ev, false, cx) {
             cx.stop_propagation();
         }
     }

@@ -162,7 +162,7 @@ impl AppWindow {
                 window,
                 move |this, _, ev: &TerminalEvent, window, cx| match ev {
                     TerminalEvent::Clicked => {
-                        if mods::whistle_normal()
+                        if this.whistle.keyboard.navigating()
                             && !this.whistle_input_yielded(window, cx)
                             && let Some((id, view)) = this.whistle_view(cx)
                         {
@@ -365,7 +365,7 @@ impl AppWindow {
             ));
             return copy;
         };
-        let (id, policy) = mods::policy_for_copy(&copy.inst);
+        let (id, policy) = mods::policy_for_copy(&copy.inst, self.whistle.clone());
         copy.id = id;
         self.reload
             .revisions

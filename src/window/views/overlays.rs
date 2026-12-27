@@ -275,7 +275,7 @@ impl AppWindow {
         ];
         // The middle block is a live terminal. Mount the mode bar below it
         // without creating a second key handler or covering terminal rows.
-        if mods::whistle_owner().is_some()
+        if self.whistle.keyboard.managed()
             && let Some(bar) = self.chrome.find("whistle-bar").filter(|bar| !bar.hidden)
             && let Some(Content::Mod { name, .. }) = bar.content()
             && name == "nix-whistle-ui"

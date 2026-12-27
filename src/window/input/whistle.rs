@@ -1,4 +1,3 @@
-use crate::mods;
 use crate::window::render::sheet_fit;
 use crate::window::{AppWindow, OverlayKind};
 use crate::workspace::settings;
@@ -11,7 +10,7 @@ impl AppWindow {
         &self,
         cx: &App,
     ) -> Option<(u64, Entity<herdr_shell::ScriptView>)> {
-        let id = mods::whistle_owner()?;
+        let id = self.whistle.keyboard.owner()?;
         let copy = self.copies.get("whistle-anchor").filter(|c| c.id == id)?;
         let view = copy
             .root
@@ -103,17 +102,19 @@ impl AppWindow {
         cx: &mut Context<Self>,
         dispatch: impl FnOnce(&mut Window, &mut App) -> R,
     ) -> R {
-        let normal = mods::whistle_normal();
+        let normal = self.whistle.keyboard.navigating();
         let navigation = if normal {
             self.whistle_pane_navigation(window)
         } else {
             Value::Null
         };
-        let (result, effects) = mods::whistle_input(id, navigation, || dispatch(window, cx));
+        let (result, effects) = self
+            .whistle
+            .dispatch(id, navigation, || dispatch(window, cx));
         for effect in effects {
             self.handle_request(effect, window, cx);
         }
-        if normal != mods::whistle_normal() {
+        if normal != self.whistle.keyboard.navigating() {
             window.refresh();
         }
         result

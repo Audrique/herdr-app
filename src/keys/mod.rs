@@ -18,6 +18,8 @@
 #[cfg(target_os = "linux")]
 pub(crate) mod browser;
 mod client;
+mod mode;
+pub(crate) use mode::{KeyboardMode, enters_navigation};
 pub(crate) mod dialog;
 pub mod source;
 mod widgets;

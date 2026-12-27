@@ -11,7 +11,7 @@ mod system;
 #[cfg(test)]
 pub(super) use desktop::disabled_updates;
 pub use desktop::{agent_order, note_fonts};
-pub use input::{final_cleanup, set_whistle_owner, whistle_input, whistle_normal, whistle_owner};
+pub use input::{Whistle, final_cleanup};
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub use routes::browser_closed;
 pub use routes::{send_command, send_command_to, set_shown_copies};
@@ -20,18 +20,18 @@ use super::{Instance, snapshots};
 use crate::workspace::{DECLARATIONS, app_dir, home, os_home};
 use herdr_shell::{Capabilities, ExecuteGrant, HostModule, HostValue, NetworkGrant, Policy};
 use serde_json::Value;
-use std::cell::Cell;
+use std::{cell::Cell, rc::Rc};
 
 pub(super) enum ModHost {
     Check,
-    Copy(Instance, u64),
+    Copy(Instance, u64, Rc<Whistle>),
 }
 
 impl ModHost {
     pub(super) fn policy(self) -> Policy {
-        let (name, props, route) = match self {
-            Self::Check => (String::new(), Value::Null, None),
-            Self::Copy(inst, id) => (inst.name, inst.props, Some(id)),
+        let (name, props, route, whistle) = match self {
+            Self::Check => (String::new(), Value::Null, None, Rc::default()),
+            Self::Copy(inst, id, whistle) => (inst.name, inst.props, Some(id), whistle),
         };
         let module = HostModule::new("herdr");
         let module = snapshots::bind(module, route, &props)
@@ -39,7 +39,7 @@ impl ModHost {
         let module = system::bind(module, route.is_none());
         let module = desktop::bind(module);
         let module = pickers::bind(module);
-        let module = input::bind(module, route);
+        let module = input::bind(module, route, whistle);
         let module = routes::bind(module, route, &name);
         let module = notifications::bind(module, name);
         Policy::new()
@@ -65,7 +65,7 @@ pub(super) fn capabilities() -> Capabilities {
 
 /// Each copy owns a command destination and a host module. Copies of the
 /// same block share persistent storage by path.
-pub fn policy_for_copy(inst: &Instance) -> (u64, Policy) {
+pub fn policy_for_copy(inst: &Instance, whistle: Rc<Whistle>) -> (u64, Policy) {
     thread_local! {
         static COPY_SEQ: Cell<u64> = const { Cell::new(0) };
     }
@@ -75,7 +75,7 @@ pub fn policy_for_copy(inst: &Instance) -> (u64, Policy) {
     });
     let path = crate::workspace::mod_store_path(&app_dir(), &inst.name, &inst.props);
     let _ = std::fs::create_dir_all(path.parent().unwrap());
-    let policy = ModHost::Copy(inst.clone(), copy)
+    let policy = ModHost::Copy(inst.clone(), copy, whistle)
         .policy()
         .with_application(inst.key())
         .with_capabilities(capabilities())

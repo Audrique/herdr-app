@@ -84,6 +84,7 @@ impl AppWindow {
         view.update(cx, |v, _| {
             v.cwd = cwd;
             v.link_handlers = self.links.active.clone();
+            v.keyboard = self.whistle.keyboard.clone();
             v.right_click_to_program = to_program;
         });
     }

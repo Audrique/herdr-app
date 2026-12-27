@@ -1,7 +1,6 @@
 use crate::layout::{
     Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Node, Size as Span,
 };
-use crate::mods;
 use crate::window::input::terminal_block;
 use crate::window::render::{corners, pane_size};
 use crate::window::{AppWindow, LayoutPass, MountedMod, key_context, shown_terminal};
@@ -154,7 +153,7 @@ impl AppWindow {
                     let pane = n.id.clone();
                     let el =
                         el.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, _| {
-                            if mods::whistle_normal()
+                            if this.whistle.keyboard.navigating()
                                 && ev.pressed_button.is_none()
                                 && this.whistle_pane_hover.as_ref() != Some(&pane)
                                 && !this.overlays.iter().any(|o| o.kind.modal_keys())

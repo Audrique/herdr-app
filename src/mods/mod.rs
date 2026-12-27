@@ -12,8 +12,8 @@ use host::ModHost;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub use host::browser_closed;
 pub use host::{
-    agent_order, final_cleanup, note_fonts, policy_for_copy, send_command, send_command_to,
-    set_shown_copies, set_whistle_owner, whistle_input, whistle_normal, whistle_owner,
+    Whistle, agent_order, final_cleanup, note_fonts, policy_for_copy, send_command,
+    send_command_to, set_shown_copies,
 };
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -182,10 +182,13 @@ pub fn handle_link(
         pin::pin,
         task::Poll,
     };
-    let (_, policy) = policy_for_copy(&Instance {
-        name: name.to_owned(),
-        props: Value::Null,
-    });
+    let (_, policy) = policy_for_copy(
+        &Instance {
+            name: name.to_owned(),
+            props: Value::Null,
+        },
+        Rc::default(),
+    );
     let call = herdr_shell::ShellRuntime::call_module(
         dir,
         "link.js",

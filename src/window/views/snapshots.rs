@@ -189,7 +189,7 @@ impl AppWindow {
         } else {
             None
         };
-        mods::set_whistle_owner(owner);
+        self.whistle.keyboard.select(owner);
         mods::set_shown_copies(
             shown
                 .iter()

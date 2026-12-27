@@ -1,10 +1,23 @@
 use crate::mods::{Request, from_host, new_overlay_id, request, to_host};
 use herdr_shell::{HostError, HostModule, HostValue};
 use serde_json::Value;
-use std::cell::{Cell, RefCell};
+use std::{cell::RefCell, rc::Rc};
 
 thread_local! {
     static FINAL_KILLS: RefCell<Option<(std::sync::Arc<crate::core::Core>, std::time::Instant)>> = const { RefCell::new(None) };
+}
+
+// Nested calls and early unwinding must restore the surrounding dispatch.
+fn scoped<T, R>(slot: &RefCell<Option<T>>, value: T, body: impl FnOnce() -> R) -> (R, T) {
+    struct Restore<'a, T>(&'a RefCell<Option<T>>, Option<T>);
+    impl<T> Drop for Restore<'_, T> {
+        fn drop(&mut self) {
+            self.0.replace(self.1.take());
+        }
+    }
+    let _restore = Restore(slot, slot.replace(Some(value)));
+    let result = body();
+    (result, slot.take().expect("active dispatch"))
 }
 
 /// The event loop stops before queued commands run at quit. Send final terminal
@@ -14,84 +27,62 @@ pub fn final_cleanup(
     deadline: std::time::Instant,
     body: impl FnOnce(),
 ) {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            FINAL_KILLS.with_borrow_mut(|slot| {
-                slot.take();
-            });
-        }
-    }
-    FINAL_KILLS.with_borrow_mut(|slot| {
-        assert!(slot.is_none(), "nested final cleanup");
-        *slot = Some((core, deadline));
+    FINAL_KILLS.with(|kills| {
+        assert!(kills.borrow().is_none(), "nested final cleanup");
+        scoped(kills, (core, deadline), body);
     });
-    let _reset = Reset;
-    body();
 }
 
-struct WhistleInput {
+#[derive(Default)]
+pub struct Whistle {
+    pub keyboard: Rc<crate::keys::KeyboardMode>,
+    active: RefCell<Option<Keystroke>>,
+}
+
+struct Keystroke {
     copy: u64,
     navigation: Value,
     requests: Vec<Request>,
 }
-thread_local! {
-    static WHISTLE_OWNER: Cell<Option<(u64, bool)>> = const { Cell::new(None) };
-    static WHISTLE_INPUT: RefCell<Option<WhistleInput>> = const { RefCell::new(None) };
-}
 
-pub fn set_whistle_owner(copy: Option<u64>) {
-    WHISTLE_OWNER.with(|owner| {
-        if owner.get().map(|(id, _)| id) != copy {
-            owner.set(copy.map(|id| (id, false)));
-        }
-    });
-}
-
-pub fn whistle_owner() -> Option<u64> {
-    WHISTLE_OWNER.with(|owner| owner.get().map(|(id, _)| id))
-}
-
-pub fn whistle_normal() -> bool {
-    WHISTLE_OWNER.with(|owner| owner.get().is_some_and(|(_, normal)| normal))
-}
-
-// Keep the anchor's commands and overlay changes in physical key order. An
-// editor opened by one keystroke must own the next one, even before a paint.
-// Other copies and asynchronous calls still use the ordinary request queue.
-fn input_request(route: Option<u64>, effect: Request) {
-    WHISTLE_INPUT.with_borrow_mut(|input| {
-        if let Some(input) = input
-            && Some(input.copy) == route
+impl Whistle {
+    // All effects of a physical key must run before the next key, even before
+    // repaint. Asynchronous effects and other copies use the ordinary queue.
+    fn request(&self, route: Option<u64>, effect: Request) {
+        if let Some(active) = self.active.borrow_mut().as_mut()
+            && Some(active.copy) == route
         {
-            input.requests.push(effect);
+            active.requests.push(effect);
         } else {
             request(effect);
         }
-    });
-}
+    }
 
-pub fn whistle_input<R>(
-    copy: u64,
-    navigation: Value,
-    dispatch: impl FnOnce() -> R,
-) -> (R, Vec<Request>) {
-    WHISTLE_INPUT.with_borrow_mut(|input| {
-        *input = Some(WhistleInput {
+    pub fn dispatch<R>(
+        &self,
+        copy: u64,
+        navigation: Value,
+        dispatch: impl FnOnce() -> R,
+    ) -> (R, Vec<Request>) {
+        let key = Keystroke {
             copy,
             navigation,
             requests: Vec::new(),
-        })
-    });
-    let result = dispatch();
-    let input = WHISTLE_INPUT.with_borrow_mut(Option::take).unwrap();
-    (result, input.requests)
+        };
+        let (result, key) = scoped(&self.active, key, dispatch);
+        (result, key.requests)
+    }
 }
 
-pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
+pub(super) fn bind(module: HostModule, route: Option<u64>, whistle: Rc<Whistle>) -> HostModule {
+    let bindings = whistle.keyboard.clone();
+    let mode = whistle.keyboard.clone();
+    let current = whistle.clone();
+    let run = whistle.clone();
+    let open = whistle.clone();
     module
         .function("whistleKeybindings", move |_| {
-            if route.is_none() || whistle_owner() != route {
+            if route.is_none() || bindings.owner() != route {
                 return Ok(HostValue::Null);
             }
             Ok(crate::keys::source::snapshot()
@@ -99,22 +90,21 @@ pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
                 .unwrap_or(HostValue::Null))
         })
         .function("whistleInputMode", move |a| {
-            let mode = WHISTLE_OWNER.with(|owner| {
-                let (id, current) = owner.get().filter(|(id, _)| Some(*id) == route)?;
-                let normal = a.get(0).and_then(HostValue::as_bool).unwrap_or(current);
-                owner.set(Some((id, normal)));
-                Some(if normal { "whistle" } else { "type" })
-            });
-            Ok(mode.map(HostValue::from).unwrap_or(HostValue::Null))
+            let change = a.get(0).and_then(HostValue::as_bool);
+            Ok(match route.and_then(|id| mode.mode_for(id, change)) {
+                Some(true) => HostValue::from("whistle"),
+                Some(false) => HostValue::from("type"),
+                None => HostValue::Null,
+            })
         })
         .function("whistlePaneNavigation", move |_| {
-            Ok(WHISTLE_INPUT.with_borrow(|input| {
-                input
-                    .as_ref()
-                    .filter(|input| Some(input.copy) == route)
-                    .map(|input| to_host(&input.navigation))
-                    .unwrap_or(HostValue::Null)
-            }))
+            Ok(current
+                .active
+                .borrow()
+                .as_ref()
+                .filter(|input| Some(input.copy) == route)
+                .map(|input| to_host(&input.navigation))
+                .unwrap_or(HostValue::Null))
         })
         .function("run", move |a| {
             let name = a.string(0)?.to_owned();
@@ -134,7 +124,7 @@ pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
                     tracing::warn!("final terminal.kill: {error:#}");
                 }
             } else {
-                input_request(route, Request::Run { name, args });
+                run.request(route, Request::Run { name, args });
             }
             Ok(HostValue::Null)
         })
@@ -153,7 +143,7 @@ pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
                 ));
             }
             let id = new_overlay_id();
-            input_request(
+            open.request(
                 route,
                 Request::OpenOverlay {
                     id: id.clone(),
@@ -163,7 +153,7 @@ pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
             Ok(id.into())
         })
         .function("closeOverlay", move |a| {
-            input_request(
+            whistle.request(
                 route,
                 Request::CloseOverlay {
                     id: a.string(0)?.to_owned(),
@@ -177,31 +167,28 @@ pub(super) fn bind(module: HostModule, route: Option<u64>) -> HostModule {
 mod tests {
     use super::*;
 
-    use serde_json::json;
     #[test]
-    fn whistle_dispatch_keeps_overlay_focus_changes_in_command_order() {
-        let (_, effects) = whistle_input(7, Value::Null, || {
-            input_request(
-                Some(7),
-                Request::Run {
-                    name: "pane.focus".into(),
-                    args: Value::Null,
-                },
+    fn nested_key_dispatch_restores_the_original_queue_and_navigation() {
+        let close = |id: &str| Request::CloseOverlay { id: id.to_owned() };
+        let whistle = Whistle::default();
+        let (_, effects) = whistle.dispatch(7, "first".into(), || {
+            whistle.request(Some(7), close("before"));
+            let (_, inner) = whistle.dispatch(9, "second".into(), || {
+                whistle.request(Some(9), close("inner"));
+            });
+            assert!(matches!(inner.as_slice(), [Request::CloseOverlay { id }] if id == "inner"));
+            assert!(
+                whistle
+                    .active
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|active| active.navigation == "first")
             );
-            input_request(
-                Some(7),
-                Request::OpenOverlay {
-                    id: "edit".into(),
-                    spec: json!({"mod": "nix-space-edit"}),
-                },
-            );
-            input_request(Some(7), Request::CloseOverlay { id: "edit".into() });
+            whistle.request(Some(7), close("after"));
         });
         assert!(matches!(effects.as_slice(), [
-        Request::Run { name, .. },
-        Request::OpenOverlay { id, .. },
-        Request::CloseOverlay { id: closed },
-    ] if name == "pane.focus" && id == "edit" && closed == id));
-        assert!(WHISTLE_INPUT.with_borrow(|input| input.is_none()));
+                Request::CloseOverlay { id: first },
+                Request::CloseOverlay { id: last },
+            ] if first == "before" && last == "after"));
     }
 }

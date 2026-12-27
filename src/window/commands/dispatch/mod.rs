@@ -6,7 +6,6 @@ mod spaces;
 mod tabs;
 mod terminals;
 
-use crate::mods;
 use crate::window::AppWindow;
 use gpui::*;
 use serde_json::{Value, json};
@@ -33,7 +32,7 @@ impl AppWindow {
                 name,
                 "terminal.paste" | "terminal.paste_image" | "terminal.send_key"
             )
-            && mods::whistle_owner().is_some()
+            && self.whistle.keyboard.managed()
             && self.whistle_input_yielded(window, cx)
             && !self
                 .terms

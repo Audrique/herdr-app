@@ -295,6 +295,7 @@ pub struct AppWindow {
     documents: std::collections::BTreeMap<String, crate::core::sync::Slot>,
     initial_view: Option<crate::mirror::View>,
     pointer: Point<Pixels>,
+    whistle: Rc<crate::mods::Whistle>,
     whistle_pane_hover: Option<String>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,

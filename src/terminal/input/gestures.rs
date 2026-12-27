@@ -14,7 +14,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.focus.focus(window, cx);
-        if crate::mods::whistle_normal() {
+        if self.keyboard.navigating() {
             cx.emit(TerminalEvent::Clicked);
         }
         self.grid.borrow().request_fit();

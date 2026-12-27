@@ -216,7 +216,7 @@ impl AppWindow {
         let previous_header = (launch.focus
             && (reopening
                 || (!saved_session && matches!(launch.target, LaunchTarget::Space { .. })))
-            && mods::whistle_owner().is_some())
+            && self.whistle.keyboard.managed())
         .then(|| mods::shared("nix-whistle.project"))
         .flatten();
 

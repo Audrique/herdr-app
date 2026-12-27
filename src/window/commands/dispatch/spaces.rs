@@ -115,7 +115,7 @@ impl AppWindow {
                     None => return Err("no such space".into()),
                 }
                 // A failed lookup must not move the outline off a saved header.
-                if person && mods::whistle_owner().is_some() {
+                if person && self.whistle.keyboard.managed() {
                     mods::set_shared("nix-whistle.project".into(), Value::Null);
                 }
             }
@@ -128,7 +128,7 @@ impl AppWindow {
                         (i + n - 1) % n
                     };
                     self.model.active = Some(self.model.spaces[j].id.clone());
-                    if person && mods::whistle_owner().is_some() {
+                    if person && self.whistle.keyboard.managed() {
                         mods::set_shared("nix-whistle.project".into(), Value::Null);
                     }
                 }
