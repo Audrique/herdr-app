@@ -849,10 +849,13 @@ view. This opens the PR in your browser. Use GitHub's [Rebase stack](https://doc
 button if it appears, then refresh in Herdr and review the new revisions.
 This updates the stack without merging it. Herdr does not rewrite your checkout.
 
-To merge part of a stack, open **Conversation** on that layer. Merging it includes
-**every open layer below it**. Link the selected and lower PRs to see them
-before merging. To merge only the bottom PR, open that PR. For a **suggested stack**, each PR
-merges into its own base branch. Herdr checks the displayed revisions again
+To merge part of a stack, open **Conversation** on that layer. The
+[merge box](images/prs/stack-merge.png) marks the current PR in blue.
+Its button counts that PR and **every open layer below it**. Link those PRs
+before merging. To merge only the bottom PR, open that PR.
+
+For a **suggested stack**, each PR merges into its own base branch.
+Herdr checks the displayed revisions again
 before sending the request. Refresh after a push and review any changes.
 
 #### Navigate changed files
@@ -871,12 +874,14 @@ still matches the full path.
 
 Press **f** in Conversation to jump to Files changed. On a
 [long file list](images/prs/changes-long.png), the PR title and tabs stay
-visible as you page through the paths. Click a file or press **Enter** to
-open it. In the diff, `]` takes you from file 100 to 101 and `[` takes
+visible as you page through the paths. The markers match the diff browser.
+For example, **M** means modified, **A** added and **D** deleted. The
+counts under a path show discussion and local drafts for that file.
+Click a file or press **Enter** to open it. In the diff, `]` takes you from file 100 to 101 and `[` takes
 you back without reopening Files changed.
 
-From Files changed or a diff, **f**
-opens the file browser, even in a short window. Use **j/k**,
+From Files changed or a diff, **f** opens the file browser, even in a
+short window. Use **j/k**,
 **gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
 name or directory. The [filter](images/prs/file-filter.png) also matches
 old paths after a rename. Press **Enter** to open a match or **Esc** to
@@ -890,8 +895,8 @@ In a file with several hunks, press `{` or `}`
 or click **↑** or **↓** to jump between them. **Ctrl+D** and **Ctrl+U**
 move the selection by a page of code. Switching files on the same revision
 restores the selected line and its surrounding code. The **← Files**
-button returns to the current file in Files changed. **G** goes to the last row. In Conversation,
-**G** then **Enter** refreshes the PR. On nested pages,
+button returns to the current file in Files changed. **G** goes to the
+last row. In Conversation, **G** then **Enter** refreshes the PR. On nested pages,
 the back arrow takes you to the previous screen. In a narrow panel the
 header shows the filename. Hover for the full path. **←** and **→** in the
 file strip replace the Prev and Next labels. Press **Esc** or **Backspace**
