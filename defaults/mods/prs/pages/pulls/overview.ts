@@ -6,7 +6,7 @@ import { refreshControl, row, tabRow } from "../controls.js";
 import { discussion } from "../review/conversation.js";
 import type { Page, PageOf } from "../navigation.js";
 import { staleNotes } from "../review/drafts.js";
-import { label, prose, summary } from "../text.js";
+import { draftPreview, label, prose, summary } from "../text.js";
 import { mergeBox, stackBanner } from "./stack.js";
 
 export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<PullRow> {
@@ -75,9 +75,11 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
     ...mergeBox(panel, page, pr, stack),
     row("Write a comment", (cx) => panel.edit(pr, cx), "Saved locally until you post"),
     ...(drafts.length ? [{ heading: "Local drafts", tag: String(drafts.length) }] : []),
-    ...drafts.map((draft) =>
-      row(draft.body, (cx) => panel.edit(pr, cx, null, draft), location(draft.anchor), "Edit", `draft:${draft.id}`),
-    ),
+    ...drafts.map<PullRow>((draft) => ({
+      ...draftPreview(draft),
+      title: `Edit · ${location(draft.anchor)}`,
+      action: (cx) => panel.edit(pr, cx, null, draft),
+    })),
     ...(notes.length && !staleNotes(pr, notes)
       ? [row(`Send ${notes.length} to a new agent…`, (cx) => panel.agents(pr, notes, cx))]
       : []),

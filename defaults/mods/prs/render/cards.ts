@@ -253,7 +253,9 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
     return paintPost(line, item.post, item, t);
   }
   if (item.markdown !== undefined) {
-    return line.child(markdown(item.id ?? "draft", item.markdown));
+    return line
+      .when(!!title, (el) => el.child(caption(title ?? "", t.accent).tooltip(title ?? "")))
+      .child(markdown(item.id ?? "draft", item.markdown));
   }
   if (item.thread) {
     return line

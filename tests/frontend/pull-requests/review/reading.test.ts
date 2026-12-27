@@ -30,7 +30,10 @@ test("the opening post is a single document before discussion, checks, merge and
   expect(rows[7].thread).toBe(`${file.filename}:${draft.anchor.line}`);
   expect(rows[9].reply).toBeTrue();
   expect(ids.indexOf("merge-options")).toBeGreaterThan(9);
-  expect(ids.indexOf(`draft:${draft.id}`)).toBeGreaterThan(ids.indexOf("merge-options"));
+  const local = ids.indexOf(`draft:${draft.id}`);
+  expect(local).toBeGreaterThan(ids.indexOf("merge-options"));
+  expect(rows[local].markdown).toBe(draft.body);
+  expect(rows[local].action).toBeFunction();
   expect(panel.session.pulls.map(({ number }) => number)).toEqual([pr.number, parent.number]);
 });
 
