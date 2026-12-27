@@ -46,7 +46,14 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
           reason,
         },
         cx,
-        async (api) => ({ options: await mergeOptions(api, pr) }),
+        async (api) => {
+          const options = await mergeOptions(api, pr);
+          const choices = mergeRows(panel, { layers, queueOnly: !!queue, reason, options });
+          // Enter on a method only opens confirmation. Keep Cancel
+          // focused on the following page, before any write is possible.
+          const at = choices.findIndex((choice) => choice.preferred);
+          return { options, at: Math.max(0, at) };
+        },
       ),
     reason ?? `Choose a method · ${pr.stack?.base.ref ?? pr.baseRefName}`,
     queue ? "Queue only" : null,
@@ -54,7 +61,10 @@ export function mergeControl(panel: RowActions, pr: Detail, stack?: Stack, activ
   );
 }
 
-export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullRow> {
+export function mergeRows(
+  panel: RowActions,
+  page: Pick<PageOf<"merge">, "layers" | "options" | "queueOnly" | "reason">,
+): Array<PullRow> {
   const { options } = page;
   const target = page.layers.at(-1);
   if (!options || !target) {
@@ -63,7 +73,11 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
   const { policy, queue } = options;
   const methods = methodsFor(options, page.queueOnly);
 
-  const preferred = options.preferred && methods.includes(options.preferred) ? options.preferred : methods[0];
+  const preferred = options.preferred
+    ? methods.includes(options.preferred)
+      ? options.preferred
+      : methods[0]
+    : undefined;
   const base = target.stack?.base.ref ?? target.baseRefName;
   const open = page.layers.filter((layer) => layer.state === "OPEN");
   const multiple = open.length > 1;

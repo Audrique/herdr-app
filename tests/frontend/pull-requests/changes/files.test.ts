@@ -51,6 +51,7 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, pr: changed });
   panel.changes.openFile(visiblePage(panel, "files"), files[2], cx);
   const original = visiblePage(panel, "diff");
+  original.parent.resume = { key: "file:dir-2/index.ts", offset: 13 };
   original.at = 4;
   original.pan = 80;
   original.visual = 2;
@@ -71,6 +72,7 @@ test("the diff file browser is a reversible second cursor, even when compact or 
     panel.navigate(key, cx);
   }
   expect(visiblePage(panel, "diff").file).toBe(files[9]);
+  expect(original.parent.resume).toBeUndefined();
   panel.changes.chooseFile(original, files[0].filename, cx);
   expect(visiblePage(panel, "diff").file).toBe(files[9]);
   panel.changes.chooseFile(visiblePage(panel, "diff"), files[2].filename, cx);

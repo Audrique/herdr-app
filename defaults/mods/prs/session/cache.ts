@@ -101,7 +101,7 @@ export class ReviewCache {
     this.details.put(String(pr.number), pr);
   }
 
-  // This adapter is used exclusively for Overview and Changes reads.
+  // This adapter is used exclusively for Conversation and Files changed reads.
   // Publishing, linking and all mutation preflights use the raw client.
   forPage(api: PageReads, current: Current): PageReads {
     return {
@@ -151,7 +151,7 @@ export class ListCache {
     if (!this.verified.has(pr)) {
       this.verified.set(pr, Date.now());
     }
-    // An Overview can discover a new revision or stack between list polls.
+    // An Conversation can discover a new revision or stack between list polls.
     // Keep the newer card without extending the list's deadline.
     if (this.last) {
       const index = this.last.pulls.findIndex((row) => row.number === pr.number);

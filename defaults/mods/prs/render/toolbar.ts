@@ -10,10 +10,10 @@ export function renderToolbar(panel: PanelControls, frame: Frame, t: Theme, refr
   const { page, visit, view, keys, sessionColor } = frame;
   const pr = reviewable(page);
   const parent = page && previousPage(page);
-  const back = parent ? backLabel(parent) : "";
+  const back = page?.kind === "files" ? "Conversation" : parent ? backLabel(parent) : "";
   const reviewCount = pr ? panel.session.review.drafts(pr.number).filter((d) => d.body.trim()).length : 0;
   const title = page?.title ?? "Pull requests";
-  const reading = page?.kind === "detail" && !!page.pr;
+  const reading = (page?.kind === "detail" || page?.kind === "files") && !!page.pr;
   const caption = reading
     ? ""
     : panel.narrow && page?.kind === "diff"

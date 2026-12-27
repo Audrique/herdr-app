@@ -99,7 +99,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
           }
         });
         // Removing a layer invalidates all previews in the history.
-        // Returning to a cached Overview could expose the removed PR.
+        // Returning to a cached Conversation could expose the removed PR.
         let list: Page = page;
         while (list.parent) {
           list = list.parent;

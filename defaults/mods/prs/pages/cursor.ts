@@ -32,15 +32,18 @@ export function restoreTab(page: Page) {
 // One Markdown document can be much taller than the viewport. Read to
 // its edge with the same motions before stepping to the adjacent row.
 export function scrollPost(page: Page, key: string, scroll: Measured) {
-  if (
-    page.measuredFrom === undefined ||
-    page.onBack ||
-    page.at < page.measuredFrom ||
-    !["up", "down", "page-up", "page-down"].includes(key)
-  ) {
+  const start = page.measuredFrom;
+  if (start === undefined || page.onBack || !["up", "down", "page-up", "page-down"].includes(key)) {
     return false;
   }
-  const row = scroll.list_position(page.at - page.measuredFrom);
+  // Paging straight from the pinned tabs should not skip a description
+  // longer than the entire pane. It may follow a stack preview link.
+  const fromTabs = page.at < start && key === "page-down" && page.kind === "detail";
+  const at = fromTabs ? page.selection.indexOf("body") : page.at;
+  if (at < start) {
+    return false;
+  }
+  const row = scroll.list_position(at - start);
   const height = scroll.viewport_size().height;
   if (!row || height <= 0 || row.height <= height) {
     return false;
@@ -51,6 +54,10 @@ export function scrollPost(page: Page, key: string, scroll: Measured) {
     : Math.min(row.height - height, row.offset + delta);
   if (Math.abs(offset - row.offset) < 1) {
     return false;
+  }
+  if (fromTabs) {
+    page.at = at;
+    page.tabFrom = undefined;
   }
   scroll.scroll_to_item(row.index, offset);
   return true;

@@ -74,10 +74,28 @@ export function mergeLayers(pr: Detail, stack?: Stack) {
     return [];
   }
   const lower = stack.layers.filter((layer) => layer.position < native.position).reverse();
-  if (lower.length !== native.position - 1) {
-    return [];
+  const layers = [...lower.map((layer) => layer.pr), pr];
+  return completePrefix(layers, pr) ? layers : [];
+}
+
+// A count alone cannot distinguish the reviewed prefix from a stale or
+// duplicated layer. Use GitHub positions, including already-merged layers.
+function completePrefix(layers: Array<Detail>, target: Detail) {
+  const native = target.stack;
+  if (!native) {
+    return layers.length === 1;
   }
-  return [...lower.map((layer) => layer.pr), pr];
+  return (
+    layers.length === native.position &&
+    new Set(layers.map((pr) => pr.number)).size === layers.length &&
+    layers.every(
+      ({ stack }, i) =>
+        stack?.number === native.number &&
+        stack.position === i + 1 &&
+        stack.size === native.size &&
+        stack.base.ref === native.base.ref,
+    )
+  );
 }
 
 async function mergeAsync(
@@ -121,6 +139,7 @@ function checkPolicy(options: MergeOptions, current: MergeOptions, method: keyof
   if (
     policy.id !== current.policy.id ||
     policy.default_branch !== current.policy.default_branch ||
+    options.queue !== current.queue ||
     !methodsFor(options).includes(method) ||
     !methodsFor(current).includes(method)
   ) {
@@ -152,14 +171,21 @@ function checkPull(pr: Detail, live: Detail) {
 export async function publishAction(client: Client, action: PullAction, sleep: (ms: number) => Promise<void>) {
   const { layers } = action;
   const target = layers.at(-1);
-  if (!target || (action.kind === "merge" && layers.length !== (target.stack?.position ?? 1))) {
+  if (
+    !target ||
+    (action.kind === "merge" &&
+      (!completePrefix(layers, target) ||
+        target.state !== "OPEN" ||
+        target.isDraft ||
+        layers.some((pr) => pr.state !== "MERGED" && (pr.state !== "OPEN" || pr.isDraft))))
+  ) {
     throw new Error("Review all lower layers before merging.");
   }
   if (action.kind === "merge") {
     checkPolicy(action.options, await mergeOptions(client, target), action.method);
   }
   // Check the current tip last when appending, or the target last when
-  // merging. Never use an Overview or list cache for this preflight.
+  // merging. Never use a Conversation or list cache for this preflight.
   const checks = action.kind === "append" ? [...layers.slice(1), layers[0]] : layers;
   for (const pr of checks) {
     const live = await client.pull(pr.number);
@@ -269,14 +295,14 @@ export interface BatchPlan {
 
 function checkIndependent(pr: Detail, merge: boolean) {
   if (pr.state !== "OPEN" || pr.stack) {
-    throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Overview.`);
+    throw new Error(`#${pr.number}: select open, unstacked PRs. Review native stacks in Conversation.`);
   }
   if (!merge) {
     return;
   }
   const status = mergeStatus(pr);
   if (status.methods !== "all" || pr.mergeStateStatus !== "CLEAN") {
-    throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Overview.`);
+    throw new Error(`#${pr.number} · ${status.label}. ${status.reason} Select only clean PRs or use Conversation.`);
   }
 }
 
@@ -304,7 +330,7 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
   const policy = await client.policy();
   for (const branch of bases.keys()) {
     if ((await client.queue(branch)).queue !== false) {
-      throw new Error(`Review the merge queue for ${branch} in Overview.`);
+      throw new Error(`Review the merge queue for ${branch} in Conversation.`);
     }
   }
   const options = { policy, queue: false };

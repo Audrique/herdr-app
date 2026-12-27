@@ -109,7 +109,7 @@ test("a policy change between selection and confirmation stops the write even wi
     await done();
     pick("Squash and merge…");
     confirmed = true;
-    pick("Merge #11");
+    pick("Confirm squash and merge");
     await done();
     expect(policyCalls).toHaveLength(2);
     expect(queueCalls).toHaveLength(2);
@@ -125,7 +125,7 @@ test("the GitHub viewer's default is checked only when the repository and queue 
     ["REBASE", true, false, "method:merge"],
     ["SQUASH", true, true, "method:queue"],
   ] as const) {
-    const { panel, pick, done, queueCalls, calls } = actionPanel(
+    const { panel, pick, done, queueCalls, calls, cx } = actionPanel(
       () => {
         throw Error("unexpected write");
       },
@@ -148,8 +148,15 @@ test("the GitHub viewer's default is checked only when the repository and queue 
     expect(queueCalls[0][5]).toContain("viewerDefaultMergeMethod");
     const rows = panel.rows(currentPage(panel));
     expect(rows.filter((row) => row.preferred).map((row) => row.id)).toEqual([expected]);
+    expect(rows[currentPage(panel).at]?.id).toBe(expected);
     expect(rows.some((row) => row.id === "method:rebase")).toBeFalse();
     expect(rows.some((row) => row.id === "method:squash")).toBe(allowSquash && !queue);
+    const menu = currentPage(panel);
+    menu.selection.reconcile(rows, menu.at);
+    panel.navigate("pick", cx);
+    const confirmation = currentPage(panel);
+    expect(confirmation.kind).toBe("confirm-action");
+    expect(panel.rows(confirmation)[confirmation.at].title).toBe("Cancel");
     expect(calls).toEqual([]);
   }
 });

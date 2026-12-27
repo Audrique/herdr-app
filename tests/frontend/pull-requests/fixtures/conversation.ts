@@ -55,7 +55,9 @@ export async function reader(options: { body?: string | null; older?: string; un
       calls.push(args);
       if (readPull(args)) {
         if (args[5].includes("timelineItems(")) {
-          if (options.unavailable === "timeline") throw Error("No comments");
+          if (options.unavailable === "timeline") {
+            throw Error("No comments");
+          }
           if (args.includes("before=cursor")) {
             return snapshotResult(
               timeline(
@@ -66,11 +68,15 @@ export async function reader(options: { body?: string | null; older?: string; un
           }
           return snapshotResult(timeline(entries, "cursor"));
         }
-        if (args[5].includes("statusCheckRollup") && options.unavailable === "checks") throw Error("No checks");
+        if (args[5].includes("statusCheckRollup") && options.unavailable === "checks") {
+          throw Error("No checks");
+        }
         return snapshotResult({ ...pr, reviewDecision: "APPROVED" });
       }
       if (args[3].includes("/comments?")) {
-        if (options.unavailable === "inline") throw Error("No inline comments");
+        if (options.unavailable === "inline") {
+          throw Error("No inline comments");
+        }
         return result(inline);
       }
       if (args[3].includes("/files?")) {

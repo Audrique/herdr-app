@@ -24,7 +24,7 @@ export function stackBanner(panel: RowActions, stack: Stack, current?: number) {
         key: stack.key,
         member: current ?? stack.layers[0].pr.number,
         current,
-        at: 1 + Math.max(0, index),
+        at: (current && stack.number && !stack.proposed ? 0 : 1) + Math.max(0, index),
       },
       cx,
     );
@@ -65,10 +65,15 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
             .reverse(),
         }
       : null;
+  // The badge in a pull request opens a compact navigator. The stack
+  // card on the session list also carries the tip's merge status.
+  if (page.current && !operation) {
+    return mapLayers(panel, stack, { current: page.current, source: "navigator" });
+  }
   return [
     {
       id: "stack-info",
-      ...(!operation ? { mapHeader: stackStatus(tip, stack) } : {}),
+      ...(!operation ? { mapHeader: stackStatus(tip, stack) } : null),
       heading: stack.proposed
         ? `Add ${stack.proposed} to stack #${stack.number}`
         : stack.number
@@ -76,7 +81,7 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
           : "Suggested stack",
       tag: stackCount(stack, "pull request"),
     },
-    ...mapLayers(panel, stack, page.current),
+    ...mapLayers(panel, stack, { current: page.current, source: "stack" }),
     // Restacking is a separate GitHub merge-box action, not rebase-and-merge.
     // Do not run a local rebase or force-push the session checkout.
     ...(!operation && tip.state === "OPEN" && needsRebase(stack)
@@ -109,7 +114,15 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   ];
 }
 
-function mapLayers(panel: RowActions, stack: Stack, current?: number): Array<PullRow> {
+function mapLayers(
+  panel: RowActions,
+  stack: Stack,
+  {
+    current,
+    source,
+    activity,
+  }: { current?: number; source: "box" | "stack" | "navigator"; activity?: Activity | null },
+): Array<PullRow> {
   const visible = stack.layers.length;
   return [
     ...stack.layers.map(({ pr, position, above, below }, index) => ({
@@ -122,7 +135,9 @@ function mapLayers(panel: RowActions, stack: Stack, current?: number): Array<Pul
       ),
       pr,
       map: true,
-      mapLabel: !index && stack.number && !stack.proposed ? `Stack #${stack.number}` : undefined,
+      compact: source === "navigator",
+      activity: current === pr.number ? activity : undefined,
+      mapLabel: !index && source === "box" && stack.number ? `Stack #${stack.number}` : undefined,
       position,
       above,
       below: below || position === 1,
@@ -162,7 +177,11 @@ function stackStatus(pr: Detail, stack: Stack, activity?: Activity | null) {
 
 function stackMerge(panel: RowActions, pr: Detail, stack: Stack, activity?: Activity | null): PullRow {
   const open = mergeLayers(pr, stack).filter((layer) => layer.state === "OPEN");
-  return { ...mergeControl(panel, pr, stack, activity), map: true, mergeCount: open.length };
+  return {
+    ...mergeControl(panel, pr, stack, activity),
+    map: true,
+    mergeCount: open.length > 1 ? open.length : undefined,
+  };
 }
 
 // The conversation targets the selected layer. Only the dedicated stack
@@ -182,7 +201,7 @@ export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, 
         cx.notify();
       },
     },
-    ...(page.hideStack ? [] : mapLayers(panel, stack, pr.number)),
+    ...(page.hideStack ? [] : mapLayers(panel, stack, { current: pr.number, source: "box", activity: page.activity })),
     ...(needsRebase(stack) && canMerge
       ? [
           row(

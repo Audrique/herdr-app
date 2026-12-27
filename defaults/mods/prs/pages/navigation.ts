@@ -116,7 +116,7 @@ export function backLabel(parent: Page) {
     case "list":
       return "PRs";
     case "detail":
-      return parent.title ?? "Overview";
+      return parent.title ?? "Conversation";
     case "files":
       return "Files";
     case "diff":

@@ -193,7 +193,7 @@ function summary(line: Element, item: PullRow, t: Theme, bounded: boolean) {
 
 function mergeButton(line: Element, item: PullRow, t: Theme) {
   const merge = item.id === "merge-options";
-  const name = merge && item.mergeCount ? "Merge stack" : (item.title ?? "").replace(/…$/, "");
+  const name = merge ? (item.mergeCount ? "Merge stack" : "Merge pull request") : (item.title ?? "");
   const queue = item.tag === "Queue only";
   const color = mergeGreen;
   const button = h_flex()

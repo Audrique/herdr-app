@@ -131,7 +131,7 @@ export class PullSession {
     const pending: Array<number> = [];
     for (const { number, pr } of linked) {
       // Open cards include current membership in the same list request.
-      // They are not full Overviews. Keep the REST readback after a write.
+      // They are not full Conversations. Keep the REST readback after a write.
       if (!warning && !readBack && pr?.stack !== undefined) {
         continue;
       }

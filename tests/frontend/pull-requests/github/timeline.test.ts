@@ -59,7 +59,9 @@ test("checks and inline thread errors do not hide the rest of a conversation", a
 test("the limits on checks and inline history are visible and checks expand from their heading", async () => {
   const { panel, page, cx } = await reader();
   const checks = Array.from({ length: 100 }, (_, i) => ({ id: `run-${i}`, name: `Test ${i}`, conclusion: "SUCCESS" }));
-  if (!page.activity) throw new Error("Missing check rollup");
+  if (!page.activity) {
+    throw new Error("Missing check rollup");
+  }
   page.activity.statusCheckRollup = checks;
   page.activity.checkCount = 106;
   page.groups = Array.from({ length: 100 }, (_, i) => [{ ...inline[1], id: 1000 + i }]);

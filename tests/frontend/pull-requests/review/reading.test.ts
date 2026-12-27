@@ -45,18 +45,22 @@ test("Files changed, Back and prepending older activity preserve the selected co
   for (const pointer of [true, false]) {
     const { panel, page, scroll, cx, dispatch, done, calls } = await reader();
     const id = "post:c2";
-    if (pointer) panel.pick(page, id, cx);
-    else {
+    if (pointer) {
+      panel.pick(page, id, cx);
+    } else {
       panel.navigate("down", cx);
       panel.navigate("page-down", cx);
       panel.navigate("page-down", cx);
-      for (let i = 0; i < 4; i++) panel.navigate("down", cx);
+      for (let i = 0; i < 4; i++) {
+        panel.navigate("down", cx);
+      }
     }
     expect(page.selection.idAt(page.at)).toBe(id);
     const at = page.at;
     scroll.position = { index: at - 2, offset: 12.25, height: 80 };
-    if (pointer) panel.switchTab(page, 1, cx);
-    else {
+    if (pointer) {
+      panel.switchTab(page, 1, cx);
+    } else {
       panel.navigate("right", cx);
       panel.navigate("pick", cx);
     }
@@ -68,8 +72,11 @@ test("Files changed, Back and prepending older activity preserve the selected co
     files.measuredFrom = 2;
     files.at = files.selection.reconcile(rows, 3);
     scroll.position = { index: 0, offset: 12, height: 82 };
-    if (pointer) panel.switchTab(files, 0, cx);
-    else panel.navigate("cancel", cx);
+    if (pointer) {
+      panel.switchTab(files, 0, cx);
+    } else {
+      panel.navigate("cancel", cx);
+    }
     expect(currentPage(panel)).toBe(page);
     expect(page.at).toBe(at);
     expect(page.resume).toEqual({ key: id, offset: 12.25 });
@@ -101,11 +108,25 @@ test("a repeated history cursor and a late page after leaving never overwrite th
     const { panel, page, cx, done, switchSession } = await reader({ older: stale ? undefined : "cursor" });
     const original = page.timeline;
     panel.pick(page, "older", cx);
-    if (stale) switchSession();
+    if (stale) {
+      switchSession();
+    }
     await done();
     expect(page.timeline).toBe(original);
-    if (!stale) expect(page.historyError).toContain("repeated");
+    if (!stale) {
+      expect(page.historyError).toContain("repeated");
+    }
   }
+});
+
+test("page down from the tabs starts reading a tall description", async () => {
+  const { page, scroll, cx, panel } = await reader();
+  page.at = page.selection.indexOf("tabs");
+  scroll.position.offset = 0;
+  panel.navigate("page-down", cx);
+  expect(page.at).toBe(page.selection.indexOf("body"));
+  expect(scroll.position.offset).toBe(328);
+  expect(panel.reveal).toBeFalse();
 });
 
 test("j/k and paging read a tall document to its edge before moving to adjacent rows", async () => {

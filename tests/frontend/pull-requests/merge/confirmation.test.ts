@@ -51,10 +51,15 @@ test("Overview requires method and confirmation, pins the head and preserves dra
   expect(currentPage(panel).at).toBe(0);
   expect(panel.rows(currentPage(panel))[0].title).toBe("Cancel");
   expect(panel.rows(currentPage(panel))[2].text).toContain("topic (b) → parent");
+  const opened: Array<string> = [];
+  cx.open_url = (url: string) => opened.push(url);
+  pick("Commit options on GitHub ↗");
+  expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
+  expect(calls).toHaveLength(0);
   pick("Cancel");
   pick("Squash and merge…");
   expect(calls).toHaveLength(0);
-  pick("Merge #11");
+  pick("Confirm squash and merge");
   panel.publish(visiblePage(panel, "confirm-action"), cx);
   await done();
   expect(calls.map((args) => args.slice(3))).toEqual([
@@ -83,7 +88,7 @@ test("a refused merge stays on the error page and cannot be retried by a late ac
   pick("Merge pull request…");
   await done();
   pick("Create a merge commit…");
-  pick("Merge #10");
+  pick("Confirm merge");
   await done();
   expect(currentPage(panel).error).toContain("Required review missing");
   panel.publish(visiblePage(panel, "confirm-action"), cx);

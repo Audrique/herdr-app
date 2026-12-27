@@ -80,7 +80,13 @@ export class ChangeNavigator {
   }
 
   openFile(parent: PageOf<"files">, file: FileChange, cx: Context) {
-    parent.at = this.panel.rows(parent).findIndex((row) => row.file === file);
+    const at = this.panel.rows(parent).findIndex((row) => row.file === file);
+    // Stepping or filtering in the diff can move outside the viewport
+    // we left. Returning should then reveal the newly chosen file.
+    if (at !== parent.at || (this.panel.page?.kind === "diff" && this.panel.page.parent !== parent)) {
+      parent.resume = undefined;
+    }
+    parent.at = at;
     const { pr } = parent;
     const saved = parent.positions?.get(file.filename);
     const patch = patchView(pr, file, parent.parent.groups ?? []);

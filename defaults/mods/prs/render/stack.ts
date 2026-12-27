@@ -75,7 +75,7 @@ export function mapTitle(line: Element, item: PullRow, state: NonNullable<PullRo
 // layer's blue marker distinct from keyboard focus and the readiness badge.
 export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) {
   const { current, trunk, pr } = item;
-  const status = pr && mergeStatus(pr);
+  const status = pr && mergeStatus(pr, item.activity);
   const color =
     status?.color === "ansi2" ? "#3fb950" : status?.color === "ansi5" ? "#bc8cff" : status ? t[status.color] : t.muted;
   const badge = item.proposed ? "Proposed" : status?.label === "Mergeable" ? "Ready" : (status?.label ?? "Open");
@@ -134,7 +134,7 @@ export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) 
     title.max_h(34).overflow_hidden();
   }
   const glyph =
-    badge === "Ready"
+    badge === "Ready" && !item.compact
       ? div().size(12).rounded(6).bg(color).child(icon("check", t.canvas).size(12))
       : badge === "Merged"
         ? prIcon("merged", color)
@@ -153,12 +153,14 @@ export function layer(line: Element, item: PullRow, t: Theme, bounded: boolean) 
           .child(title)
           .child(caption(`#${pr.number} · ${pr.headRefName}`, t.muted).text_ellipsis_middle()),
       )
-      .child(
-        v_flex()
-          .gap(3)
-          .items_end()
-          .child(caption(badge, color).bg(`${color}18`).px(6).py(1).rounded(10).font_medium())
-          .when(!!item.count, (el) => el.child(caption(`${item.count} local`, t.accent))),
+      .when(!item.compact, (el) =>
+        el.child(
+          v_flex()
+            .gap(3)
+            .items_end()
+            .child(caption(badge, color).bg(`${color}18`).px(6).py(1).rounded(10).font_medium())
+            .when(!!item.count, (el) => el.child(caption(`${item.count} local`, t.accent))),
+        ),
       ),
   );
 }

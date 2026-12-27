@@ -41,7 +41,7 @@ test("a stale or hidden confirmation can't merge or create a stack under a chang
       pick("Merge pull request…");
       await done();
       pick("Rebase and merge…");
-      pick("Merge #10");
+      pick("Confirm rebase and merge");
     }
     await done();
     expect(calls).toHaveLength(1);
