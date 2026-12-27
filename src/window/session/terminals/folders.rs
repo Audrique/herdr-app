@@ -85,7 +85,7 @@ impl AppWindow {
         let home = crate::workspace::home().to_string_lossy().into_owned();
         let mut todo: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
         let mut moved = false;
-        for (addr, rec) in &self.inventory.live {
+        for (addr, rec) in self.inventory.live.iter() {
             // Core's live folder of what runs there (any machine), else the shell's (local).
             let cwd = rec
                 .get("foreground")

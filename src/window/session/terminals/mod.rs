@@ -7,18 +7,19 @@ pub(in crate::window) use folders::Directories;
 
 use crate::layout::Node;
 use crate::mods;
-use crate::terminal::TerminalView;
+use crate::terminal::{PaneContext, TerminalView};
 use crate::window::{AppWindow, SWAP};
 use gpui::*;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(in crate::window) struct Inventory {
     /// Core's terminal records by address.
-    pub(in crate::window) live: HashMap<String, Value>,
+    pub(in crate::window) live: Rc<HashMap<String, Value>>,
     pub(in crate::window) listed_once: bool,
     /// When Herdr started each terminal: a listing already in flight can't know them yet.
     pub(in crate::window) born: RefCell<HashMap<String, Instant>>,
@@ -65,7 +66,7 @@ pub(in crate::window) fn program_of(report: &Value, argv: Option<&Value>) -> Val
 }
 
 impl AppWindow {
-    pub(in crate::window) fn tell_term(
+    pub(in crate::window) fn refresh_pane_context(
         &self,
         view: &Entity<TerminalView>,
         addr: &str,
@@ -82,10 +83,13 @@ impl AppWindow {
             .and_then(Value::as_str)
             == Some("program");
         view.update(cx, |v, _| {
-            v.cwd = cwd;
-            v.link_handlers = self.links.active.clone();
-            v.keyboard = self.whistle.keyboard.clone();
-            v.right_click_to_program = to_program;
+            v.pane = PaneContext {
+                cwd,
+                link_handlers: self.links.active.clone(),
+                keyboard: self.whistle.keyboard.clone(),
+                terminals: self.inventory.live.clone(),
+                right_click_to_program: to_program,
+            };
         });
     }
 
@@ -119,7 +123,7 @@ impl AppWindow {
             }
             obj.remove(crate::core::events::AGENT_SINCE);
         }
-        self.inventory.live = live;
+        self.inventory.live = Rc::new(live);
         self.history.observe(&self.inventory.live);
         self.terminal_changes
             .closing
@@ -147,7 +151,7 @@ impl AppWindow {
         let mut changed = self.reconcile(window, cx);
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
-        for (addr, rec) in &self.inventory.live {
+        for (addr, rec) in self.inventory.live.iter() {
             let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
             let app = rec
                 .get("report")
@@ -200,7 +204,7 @@ impl AppWindow {
                 t.view
                     .update(cx, |v, cx| v.reattach_if_needed(self.core.clone(), cx));
             }
-            self.tell_term(&t.view, &t.address, cx);
+            self.refresh_pane_context(&t.view, &t.address, cx);
         }
         self.inventory.listed_once = true;
         if changed {
@@ -265,18 +269,26 @@ impl AppWindow {
         let core = self.core.clone();
         let address = address.to_owned();
         cx.spawn_in(window, async move |this, cx| {
-        let failure = cx.background_executor().spawn(async move {
-            let record = core.call("terminal.get", json!({"terminal": address})).ok()?;
-            launch_failure(&record, "")?;
-            let output = core.call("terminal.read", json!({"terminal": address, "lines": 5})).unwrap_or(Value::Null);
-            launch_failure(&record, output["text"].as_str().unwrap_or_default())
-        }).await;
-        if let Some(body) = failure {
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Terminal failed to start", "body":body, "level":"error"}}), window, cx);
-            });
-        }
-    }).detach();
+            let failure = cx
+                .background_executor()
+                .spawn(async move {
+                    let record = core
+                        .call("terminal.get", json!({"terminal": address}))
+                        .ok()?;
+                    launch_failure(&record, "")?;
+                    let output = core
+                        .call("terminal.read", json!({"terminal": address, "lines": 5}))
+                        .unwrap_or(Value::Null);
+                    launch_failure(&record, output["text"].as_str().unwrap_or_default())
+                })
+                .await;
+            if let Some(body) = failure {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.error_notice("Terminal failed to start", &body, window, cx);
+                });
+            }
+        })
+        .detach();
     }
 
     /// Ask only whether a missing terminal is closed. Core owns restarting it.

@@ -222,7 +222,7 @@ impl AppWindow {
                 }
                 match result {
                     Err(e) => {
-                        this.layout_notice("Could not change agent", &format!("{e:#}"), window, cx)
+                        this.info_notice("Could not change agent", &format!("{e:#}"), window, cx)
                     }
                     Ok(None) => {}
                     Ok(Some((address, created, before, after))) => {

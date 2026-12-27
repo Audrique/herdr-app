@@ -83,8 +83,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let spec = json!({"kind":"toast", "notification":{"title":format!("{name} failed"),"body":error,"level":"error"}});
-        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+        self.error_notice(&format!("{name} failed"), error, window, cx);
     }
 
     /// Runs a command and says what it made or why not. Scripts and agents

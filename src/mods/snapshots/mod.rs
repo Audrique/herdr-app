@@ -191,17 +191,6 @@ pub fn publish_focused(mut focus: Value) -> bool {
     })
 }
 
-pub fn terminal_address(word: &str, source: &str) -> Option<String> {
-    SNAPSHOT.with_borrow(|s| {
-        let live = s.terminals.as_array()?;
-        crate::terminal::links::terminal_address(
-            word,
-            source,
-            live.iter().filter_map(|t| t["address"].as_str()),
-        )
-    })
-}
-
 #[derive(Default)]
 struct LiveReads(HashMap<String, u64>);
 

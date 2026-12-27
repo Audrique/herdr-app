@@ -21,7 +21,7 @@ impl Render for TerminalView {
             self.find.terminal_focused();
         }
         let search_focused = self.find_field_focused(window, cx);
-        let managed_find = search_focused && self.keyboard.managed();
+        let managed_find = search_focused && self.pane.keyboard.managed();
 
         // The find editor keeps Core focus, but has its own IME handler.
         let focused = terminal_focused || search_focused;

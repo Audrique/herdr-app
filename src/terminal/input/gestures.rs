@@ -14,7 +14,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.focus.focus(window, cx);
-        if self.keyboard.navigating() {
+        if self.pane.keyboard.navigating() {
             cx.emit(TerminalEvent::Clicked);
         }
         self.grid.borrow().request_fit();
@@ -79,7 +79,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if self.right_click_to_program && self.takes_mouse(ev.modifiers) {
+        if self.pane.right_click_to_program && self.takes_mouse(ev.modifiers) {
             self.mouse(
                 GHOSTTY_MOUSE_ACTION_PRESS,
                 Some(ev.button),

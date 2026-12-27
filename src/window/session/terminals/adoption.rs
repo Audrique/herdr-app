@@ -121,7 +121,7 @@ impl AppWindow {
             self.check_closed(missing, window, cx);
         }
         let mut orphans = BTreeMap::<String, Vec<Adoption>>::new();
-        for (addr, record) in &self.inventory.live {
+        for (addr, record) in self.inventory.live.iter() {
             let machine = addr.split_once('/').map(|(m, _)| m);
             let key = machine.unwrap_or("");
             if self.inventory.checking_adoptions.contains(key)

@@ -9,7 +9,8 @@ mod paths;
 mod tests;
 mod uri;
 
-pub use detect::{find, terminal_address, word};
+use detect::terminal_address;
+pub use detect::{find, word};
 pub use handlers::{Click, Handlers, Rule, dispatch};
 pub use open::open;
 use std::path::{Path, PathBuf};

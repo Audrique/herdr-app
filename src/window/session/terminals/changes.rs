@@ -232,7 +232,7 @@ impl AppWindow {
         if let Err(error) = result {
             tracing::error!("terminal change for {address} failed: {error}");
             if !self.draining {
-                self.layout_notice("Could not change terminal pane", &error, window, cx);
+                self.info_notice("Could not change terminal pane", &error, window, cx);
             }
             return;
         }
@@ -263,7 +263,7 @@ impl AppWindow {
                     || layout.restore(&mut self.model).is_err()
                 {
                     if !self.draining {
-                        self.layout_notice(
+                        self.info_notice(
                             "Core placement changed; local layout changed meanwhile",
                             history::STALE,
                             window,

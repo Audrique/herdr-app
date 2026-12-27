@@ -48,9 +48,7 @@ fn a_covered_pane_attaches_without_painting(cx: &mut gpui::TestAppContext) {
             crate::model::Tab::new("tab", "", "a", "probe-a"),
         );
         this.sync_views(window, cx);
-        this.inventory
-            .live
-            .insert("replacement".into(), serde_json::json!({"state": "live"}));
+        this.seed_terminal(serde_json::json!({"address": "replacement", "state": "live"}));
         this.swapped.insert("a".into(), "replacement".into());
         this.sync_views(window, cx);
     });
@@ -80,9 +78,7 @@ fn an_agent_only_layout_fits_its_pane_before_attaching(cx: &mut gpui::TestAppCon
             "/",
             crate::model::Tab::new("tab", "", "a", "probe-a"),
         );
-        this.inventory
-            .live
-            .insert("probe-a".into(), serde_json::json!({"state": "live"}));
+        this.seed_terminal(serde_json::json!({"address": "probe-a", "state": "live"}));
         this.agent = Some("probe-a".into());
         this.sync_views(window, cx);
         assert!(!this.terms["a"].view.read(cx).lost);

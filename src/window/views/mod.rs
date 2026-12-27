@@ -154,7 +154,7 @@ impl AppWindow {
                 }
                 view
             });
-            self.tell_term(&view, &address, cx);
+            self.refresh_pane_context(&view, &address, cx);
             mods::track_pane_view(id.clone(), &view);
             let (block, addr) = (id.clone(), address.clone());
             let sub = cx.subscribe_in(
@@ -194,7 +194,10 @@ impl AppWindow {
                         window,
                         cx,
                     ),
-                    TerminalEvent::Notice { title, body } => {
+                    TerminalEvent::DropUnavailable(body) => {
+                        this.info_notice("File drop unavailable", body, window, cx)
+                    }
+                    TerminalEvent::TransferFailed { title, body } => {
                         this.error_notice(title, body, window, cx)
                     }
                 },

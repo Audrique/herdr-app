@@ -264,11 +264,6 @@ fn handlers_use_the_native_match_and_opener_destination() {
         None,
     );
     check("peer/t7", Some("t7"), false, None, None, None);
-    let at = "peer/t7".len() - 1;
-    assert_eq!(
-        terminal_address(&"peer/t7"[word("peer/t7", at).unwrap()], "t1", ["peer/t7"]).as_deref(),
-        Some("peer/t7")
-    );
 }
 
 #[test]

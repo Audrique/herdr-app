@@ -37,6 +37,13 @@ use gpui::prelude::*;
 
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, point, px, size};
 
+impl super::AppWindow {
+    fn seed_terminal(&mut self, record: serde_json::Value) {
+        let address = record["address"].as_str().expect("terminal address");
+        std::rc::Rc::make_mut(&mut self.inventory.live).insert(address.to_owned(), record);
+    }
+}
+
 // Keep the frame and fallback toast. Installing every shipped mod here lets
 // the real sidebar start hc on PATH even though this window's Core is offline.
 fn open_window<'a>(

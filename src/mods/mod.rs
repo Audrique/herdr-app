@@ -27,8 +27,8 @@ pub use snapshots::{
     panes_scrolled, publish_agents, publish_floats, publish_focused, publish_focused_selection,
     publish_layout, publish_layout_options, publish_machines, publish_pane_program_background,
     publish_panes, publish_program_backgrounds, publish_selection, publish_spaces,
-    publish_terminals, publish_window, set_shared, snapshot_changed, terminal_address,
-    track_pane_view, untrack_pane_view,
+    publish_terminals, publish_window, set_shared, snapshot_changed, track_pane_view,
+    untrack_pane_view,
 };
 mod shared_store;
 pub use shared_store::{finish_shared, shared};

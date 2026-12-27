@@ -102,7 +102,7 @@ pub(in crate::terminal) fn refusal_notice(
 }
 
 impl TerminalView {
-    fn paste_paths(&self, paths: impl IntoIterator<Item = String>) {
+    fn paste_paths(&self, paths: impl IntoIterator<Item = String>, cx: &mut Context<Self>) {
         // Inside WSL the shell is a Unix one, whatever the window runs on.
         let local_windows = cfg!(windows) && crate::platform::wsl::active().is_none();
         match paths::quote_paths(paths, &self.address, local_windows) {
@@ -110,7 +110,7 @@ impl TerminalView {
                 let bytes = self.grid.borrow().vt.paste_bytes(&text);
                 self.send(&bytes);
             }
-            Err(body) => paths::unavailable(body),
+            Err(body) => cx.emit(TerminalEvent::DropUnavailable(body)),
         }
     }
 
@@ -124,12 +124,12 @@ impl TerminalView {
             Ok(same) => {
                 self.focus.focus(window, cx);
                 if same {
-                    self.paste_paths(paths.paths.clone());
+                    self.paste_paths(paths.paths.clone(), cx);
                 } else {
                     self.dropped(paths.paths.iter().map(PathBuf::from).collect(), cx);
                 }
             }
-            Err(body) => paths::unavailable(body),
+            Err(body) => cx.emit(TerminalEvent::DropUnavailable(body)),
         }
     }
 
@@ -144,7 +144,8 @@ impl TerminalView {
         if !self.address.contains('/') {
             let paths = stage_temporary_screenshot(&paths).unwrap_or(paths);
             if crate::platform::wsl::active().is_none() {
-                return self.paste_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()));
+                return self
+                    .paste_paths(paths.iter().map(|p| p.to_string_lossy().into_owned()), cx);
             }
             // Guest paths: the shell is inside the distribution, and wslpath
             // spawns a process, so convert off the UI thread.
@@ -158,8 +159,8 @@ impl TerminalView {
                             .collect::<Result<Vec<_>, _>>()
                     })
                     .await;
-                let _ = this.update(cx, |this, _| match paths {
-                    Ok(paths) => this.paste_paths(paths),
+                let _ = this.update(cx, |this, cx| match paths {
+                    Ok(paths) => this.paste_paths(paths, cx),
                     Err(e) => tracing::warn!("cannot paste dropped paths: {e}"),
                 });
             })
@@ -178,7 +179,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         if let Err(body) = paths::validate_upload(&paths) {
-            return paths::unavailable(body);
+            return cx.emit(TerminalEvent::DropUnavailable(body));
         }
         let addr = self.address.clone();
         static SENDS: AtomicU64 = AtomicU64::new(0);
@@ -252,10 +253,10 @@ impl TerminalView {
                 this.sending.retain(|(s, _)| *s != send);
                 cx.notify();
                 if !there.is_empty() {
-                    this.paste_paths(there);
+                    this.paste_paths(there, cx);
                 }
                 if let Some((title, body)) = refusal_notice(&refused) {
-                    cx.emit(TerminalEvent::Notice { title, body });
+                    cx.emit(TerminalEvent::TransferFailed { title, body });
                 }
             });
         })

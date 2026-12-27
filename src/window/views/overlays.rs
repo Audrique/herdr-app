@@ -48,6 +48,18 @@ impl AppWindow {
         }
     }
 
+    pub(in crate::window) fn info_notice(
+        &mut self,
+        title: &str,
+        body: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let spec =
+            json!({"kind":"toast", "notification":{"title":title,"body":body,"level":"info"}});
+        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+    }
+
     pub(in crate::window) fn error_notice(
         &mut self,
         title: &str,

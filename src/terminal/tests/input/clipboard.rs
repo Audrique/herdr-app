@@ -349,3 +349,39 @@ fn copied_files_paste_as_files_not_their_bare_path_text() {
         None
     );
 }
+
+#[gpui::test]
+fn refused_drops_report_to_the_owning_pane(cx: &mut gpui::TestAppContext) {
+    use crate::terminal::{TerminalEvent, TerminalView};
+    use gpui::AppContext as _;
+    let view =
+        cx.new(|cx| TerminalView::attach(crate::core::offline(), "other/t1".into(), (40, 5), cx));
+    let refused = cx.new(|cx| {
+        cx.subscribe(
+            &view,
+            |seen: &mut Vec<&'static str>, _, event: &TerminalEvent, _| {
+                if let TerminalEvent::DropUnavailable(message) = event {
+                    seen.push(message);
+                }
+            },
+        )
+        .detach();
+        Vec::new()
+    });
+    cx.add_empty_window().update(|window, cx| {
+        view.update(cx, |view, cx| {
+            let paths = herdr_shell::DraggedPaths {
+                paths: vec!["/tmp/item".into()],
+                on: Some("remote".into()),
+            };
+            view.dropped_from_mod(&paths, window, cx);
+            view.put_there(vec!["line\nbreak".into()], false, cx);
+        });
+    });
+    cx.update(|cx| {
+        let notices = refused.read(cx);
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("their own machine"));
+        assert!(notices[1].contains("control characters"));
+    });
+}

@@ -148,9 +148,7 @@ export default class Probe extends View {
                 .add_tab("s1", crate::model::Tab::new("b", "b", "pb", "t2"));
             this.model.select_tab("a");
             for address in ["t1", "t2"] {
-                this.inventory
-                    .live
-                    .insert(address.into(), json!({"address": address}));
+                this.seed_terminal(json!({"address": address}));
             }
             this.sync_views(window, cx);
         })

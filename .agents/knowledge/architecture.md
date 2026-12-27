@@ -42,6 +42,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   connection and destination before leaving the UI thread. Recheck both before
   attaching a late result. [Slot traversal](../../src/window/views/slots.rs) decides
   which copies and terminals survive a layout change.
+- The window selects the [keyboard owner](../../src/keys/mode.rs) and supplies
+  each [terminal](../../src/terminal/mod.rs) with the current inventory, handlers
+  and keyboard mode. [Link detection](../../src/terminal/links/detect/mod.rs)
+  checks live addresses against that inventory. Send terminal events back to
+  the window for overlays. Keep the mod host out of terminal input and drawing.
 - [Watch, reload and refresh](../../crates/herdr-shell/src/application/watch.rs)
   and [close](../../crates/herdr-shell/src/quickjs/views/lifecycle.rs) require
   the runtime that mounted the root. Keep the current script and its tasks

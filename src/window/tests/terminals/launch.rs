@@ -68,9 +68,8 @@ fn only_the_launching_view_claims_terminal_size_once(cx: &mut gpui::TestAppConte
     // The same sync restores an old pane and creates an unpainted tab.
     view.update_in(cx, |this, window, cx| {
         this.terms.remove(&pane);
-        this.inventory.live.insert(
-            "t1".into(),
-            json!({"labels":{"herdr.launch":pane},"cols":85,"rows":25}),
+        this.seed_terminal(
+            json!({"address": "t1", "labels":{"herdr.launch":pane},"cols":85,"rows":25}),
         );
         let mut launch = this
             .prepare_tab(
@@ -166,9 +165,7 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
                 cx,
             );
             let pending = this.launches.pending.iter().next().unwrap();
-            this.inventory.live.insert("t-split".into(), json!({
-            "state":"live", "labels":{"herdr.space":"s1","herdr.tab":"a","herdr.launch":pending}
-        }));
+            this.seed_terminal(json!({"address": "t-split", "state":"live", "labels":{"herdr.space":"s1","herdr.tab":"a","herdr.launch":pending}}));
             this.reconcile(window, cx);
             assert!(
                 !this.inventory.checking_adoptions.contains(""),

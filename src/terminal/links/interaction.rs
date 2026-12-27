@@ -120,7 +120,7 @@ impl TerminalView {
         (
             terminal,
             LinkQuery {
-                cwd: self.cwd.clone(),
+                cwd: self.pane.cwd.clone(),
                 paths,
             },
         )
@@ -136,7 +136,7 @@ impl TerminalView {
         let remote = self.address.contains('/');
         if remote || crate::platform::wsl::active().is_none() {
             return self.link_at_with(pos, |path| {
-                Some(links::resolve(path, self.cwd.as_deref(), remote))
+                Some(links::resolve(path, self.pane.cwd.as_deref(), remote))
             });
         }
         let (terminal, query) = self.link_query(pos);
@@ -167,7 +167,7 @@ impl TerminalView {
                 let _ = this.update(cx, |this, cx| {
                     this.link_resolution.hover = None;
                     if this.link_resolution.generation.load(Ordering::Relaxed) == ticket
-                        && this.cwd == completed.cwd
+                        && this.pane.cwd == completed.cwd
                     {
                         this.link_resolution.cache.complete(&completed, resolved);
                     }
@@ -194,7 +194,7 @@ impl TerminalView {
         let remote = self.address.contains('/');
         if remote || crate::platform::wsl::active().is_none() {
             if let Some((target, _)) = self.link_at_with(pos, |path| {
-                Some(links::resolve(path, self.cwd.as_deref(), remote))
+                Some(links::resolve(path, self.pane.cwd.as_deref(), remote))
             }) {
                 Self::open_link(target, cx);
                 return true;
@@ -276,7 +276,7 @@ impl TerminalView {
         {
             col = logical as u16;
         }
-        let active = self.link_handlers.borrow();
+        let active = self.pane.link_handlers.borrow();
         let mut target = None;
         use vt::LinkScan;
         let hit = g.vt.link_at(col, row, |text, at, scan| {
@@ -300,7 +300,10 @@ impl TerminalView {
                 return None;
             }
             let range = links::word(text, at)?;
-            let address = crate::mods::terminal_address(&text[range.clone()], &self.address)?;
+            let address =
+                links::terminal_address(&text[range.clone()], &self.address, |address| {
+                    self.pane.terminals.contains_key(address)
+                })?;
             target = Some(LinkTarget::Terminal(address));
             Some(range)
         })?;

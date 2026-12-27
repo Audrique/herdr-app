@@ -336,7 +336,7 @@ fn matches_only_live_addresses_relative_to_the_source_machine() {
         ("macbook/t1/extra", "t1", None),
     ] {
         assert_eq!(
-            terminal_address(word, source, live),
+            terminal_address(word, source, |id| live.contains(&id)),
             expected.map(str::to_owned),
             "{word} in {source}"
         );
@@ -349,11 +349,12 @@ fn dotted_machines_never_match_a_different_suffix_machine() {
     let range = word(text, text.find("t1").unwrap()).unwrap();
     assert_eq!(&text[range.clone()], "build.box/t1");
     assert_eq!(
-        terminal_address(&text[range.clone()], "t2", ["box/t1"]),
+        terminal_address(&text[range.clone()], "t2", |id| id == "box/t1"),
         None
     );
     assert_eq!(
-        terminal_address(&text[range], "t2", ["box/t1", "build.box/t1"]),
+        terminal_address(&text[range], "t2", |id| ["box/t1", "build.box/t1"]
+            .contains(&id)),
         Some("build.box/t1".into())
     );
 }
