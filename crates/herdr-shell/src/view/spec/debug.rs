@@ -86,7 +86,7 @@ impl SpecArena {
             match op {
                 SpecOp::NullaryStyle(index) => out.push_str(&format!(
                     " .{}",
-                    crate::materialize::style::nullary_name(*index)
+                    crate::components::style::nullary_name(*index)
                 )),
                 SpecOp::ParamStyle(name, args) => out.push_str(&format!(" .{name}{args:?}")),
                 SpecOp::Method("transition", args) => {
@@ -130,7 +130,7 @@ impl SpecArena {
                                 match op {
                                     SpecOp::NullaryStyle(index) => out.push_str(&format!(
                                         ".{}",
-                                        crate::materialize::style::nullary_name(*index)
+                                        crate::components::style::nullary_name(*index)
                                     )),
                                     SpecOp::ParamStyle(name, args) => {
                                         out.push_str(&format!(".{name}{args:?}"))

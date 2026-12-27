@@ -904,14 +904,14 @@ fn one_recorded_call_is_priced_stage_by_stage(cx: &mut TestAppContext) {
         crate::init(cx);
         // What a script render does on its way in. These stages run outside
         // every call scope, matching normal application render setup.
-        crate::materialize::theme_tokens::sync(cx);
+        crate::runtime::theme_tokens::sync(cx);
     });
     let runtime = ShellRuntime::new().expect("runtime");
-    let (_, nullary) = crate::materialize::style::nullary_styles()
+    let (_, nullary) = crate::components::style::nullary_styles()
         .into_iter()
         .find(|(name, _)| *name == "items_center")
         .unwrap();
-    let parametric = crate::materialize::style::param_styles()
+    let parametric = crate::components::style::param_styles()
         .position(|name| name == "bg")
         .unwrap();
     runtime

@@ -1,12 +1,9 @@
 //! Cache successful descriptions, including null. A cache hit skips JS but
 //! materializes under the callback's current owner and layout restrictions.
+use super::ChromeSlot;
 use crate::{
     ShellRuntime,
-    quickjs::{elements::recording::TemporarySpecArena, execution::values::JsonPayload},
-    view::{
-        dock::{ChromeSlot, DockChrome},
-        spec::{CallbackId, SpecArena, SpecId},
-    },
+    view::spec::{CallbackId, SpecArena, SpecId},
 };
 use gpui::{AnyElement, App, Window};
 use serde_json::Value;
@@ -18,7 +15,7 @@ use std::{
 
 const MAX_CHROME_CACHE_ENTRIES: usize = 4_096;
 
-pub(super) struct ScriptChrome {
+pub(super) struct Descriptions {
     runtime: Weak<ShellRuntime>,
     cache: RefCell<HashMap<ChromeSlot, Rc<Description>>>,
 }
@@ -30,17 +27,15 @@ struct Description {
     root: Option<SpecId>,
 }
 
-impl ScriptChrome {
+impl Descriptions {
     pub(super) fn new(runtime: &Rc<ShellRuntime>) -> Self {
         Self {
             runtime: Rc::downgrade(runtime),
             cache: RefCell::default(),
         }
     }
-}
 
-impl DockChrome for ScriptChrome {
-    fn draw(
+    pub(super) fn draw(
         &self,
         slot: ChromeSlot,
         handler: CallbackId,
@@ -60,21 +55,16 @@ impl DockChrome for ScriptChrome {
         let spec = match cached {
             Some(spec) => spec,
             None => {
-                let spec = runtime.metrics().time_frame_script(|| {
-                    let temporary = TemporarySpecArena::enter(&runtime);
-                    let root = call
-                        .render_element(JsonPayload(&payload))
-                        .inspect_err(|error| {
-                            tracing::error!("error in a dock chrome handler: {error}")
-                        })
-                        .ok()?;
-                    Some(Rc::new(Description {
-                        handler,
-                        payload,
-                        arena: temporary.finish(),
-                        root,
-                    }))
-                })?;
+                let (arena, root) = call
+                    .describe_chrome(&payload)
+                    .inspect_err(|error| tracing::error!("error in a dock chrome handler: {error}"))
+                    .ok()?;
+                let spec = Rc::new(Description {
+                    handler,
+                    payload,
+                    arena,
+                    root,
+                });
                 let mut cache = self.cache.borrow_mut();
                 if cache.len() >= MAX_CHROME_CACHE_ENTRIES && !cache.contains_key(&slot) {
                     cache.clear();

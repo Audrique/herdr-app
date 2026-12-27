@@ -1,6 +1,5 @@
 //! Keep reads and simple properties synchronous. Operations that create
 //! script views run in the same queue as cx.new after the VM unlocks.
-mod chrome;
 mod properties;
 
 use gpui::{App, Context, Entity, Window};
@@ -86,7 +85,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
             move |ctx: Ctx<'_>, id: String, version: Option<f64>| -> JsResult<EntityHandle> {
                 refuse_creation_in_render(&ctx, "DockArea.new(id)")?;
                 let runtime = upgrade(&create, &ctx)?;
-                let skin = ScriptDockSkin::new(chrome::ScriptChrome::new(&runtime));
+                let skin = ScriptDockSkin::new(&runtime);
                 let version = version
                     .map(|value| non_negative_integer(&ctx, value, "DockArea.new version"))
                     .transpose()?

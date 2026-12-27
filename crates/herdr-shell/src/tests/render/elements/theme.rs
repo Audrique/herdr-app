@@ -152,18 +152,18 @@ fn theme_tokens_resolve_outside_a_call_scope(cx: &mut TestAppContext) {
         crate::init(cx);
         gpui_base::Theme::global_mut(cx).tokens.colors.background = gpui::white();
         gpui_base::Theme::global_mut(cx).tokens.colors.primary = gpui::white();
-        crate::materialize::theme_tokens::sync(cx);
+        crate::runtime::theme_tokens::sync(cx);
     });
 
     // Materialization happens after the call scope closes, so a palette that
     // could only be read through the scope resolved every color to `None` and
     // painted an unstyled black window. This is that regression.
     assert!(
-        crate::materialize::theme_tokens::token_color("background").is_some(),
+        crate::runtime::theme_tokens::token_color("background").is_some(),
         "semantic tokens must resolve without an open call scope"
     );
-    assert!(crate::materialize::theme_tokens::token_color("primary").is_some());
-    assert!(crate::materialize::theme_tokens::token_color("not_a_token").is_none());
+    assert!(crate::runtime::theme_tokens::token_color("primary").is_some());
+    assert!(crate::runtime::theme_tokens::token_color("not_a_token").is_none());
 }
 
 #[gpui::test]

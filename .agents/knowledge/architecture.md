@@ -7,6 +7,7 @@ checks the dependency directions below, including renamed and platform dependenc
 
 | Owner | What belongs here | First regression to run |
 | --- | --- | --- |
+| [herdr-lint](../../crates/herdr-lint/src/) | Checks Rust dependency direction without building Desktop. | `cargo test --locked -p herdr-lint` |
 | [herdr-model](../../crates/herdr-model/src/lib.rs) | Spaces, tabs, splits, layout files and per-machine documents. No GPUI, filesystem writes or RPCs. | `cargo test --locked -p herdr-model` |
 | [herdr-shell](../../crates/herdr-shell/src/) | GPUI views, the QuickJS runtime, host capabilities and per-copy lifetimes. | `cargo test --locked -p herdr-shell --lib` |
 | [ghostty-sys](../../crates/ghostty-sys/) | Bindings to the pinned terminal library. [VT](../../src/terminal/vt/mod.rs) owns native handles and [the pane](../../src/terminal/mod.rs) turns snapshots into frames. | `cargo test --locked -p herdr-app --bin herdr-app -- vt:: terminal::` |
@@ -27,7 +28,7 @@ For Rust, keep a parent module in its directory as `mod.rs` and keep leaf
 modules in individual files. The [workspace tests](../../tests/workspace.rs) flag a
 parent split across a sibling file and directory.
 
-[Desktop imports](../../tests/desktop_dependencies.rs) point toward the top of
+[Desktop imports](../../crates/herdr-lint/src/main.rs) point toward the top of
 this table. Peers have separate jobs. Supply data or a callback when a lower
 layer needs a decision from its caller.
 
@@ -39,6 +40,13 @@ layer needs a decision from its caller.
 | [terminal](../../src/terminal/mod.rs) | Pane state and rendering |
 | [mods](../../src/mods/mod.rs) | Script bridge and snapshots |
 | [cli](../../src/cli/mod.rs), [window](../../src/window/mod.rs) | CLI and socket adapters, live window and [setup](../../src/window/startup/setup.rs) |
+
+In the shell, [QuickJS](../../crates/herdr-shell/src/quickjs/views/render.rs)
+records [descriptions](../../crates/herdr-shell/src/view/spec/mod.rs).
+Only native views and the mount check call the [renderer](../../crates/herdr-shell/src/materialize/mod.rs).
+Keep the callback scope alive through replay, including on a dock cache hit.
+Share [style names and roles](../../crates/herdr-shell/src/components/) with type
+generation without calling the renderer.
 
 [View dependencies](../../scripts/frontend/dependencies.ts) flow from entry
 points to consumers and shared contracts. PR pages own measurements used

@@ -2,9 +2,10 @@ mod behavior;
 pub(super) use behavior::apply_behavior;
 
 use super::{Children, SlotSpecs};
+use crate::components::style;
 use crate::materialize::motion::timeline::Loop;
 use crate::materialize::motion::{Motion, MotionPolicy, MotionProperty, set_motion};
-use crate::materialize::{Behavior, StateStyles, style};
+use crate::materialize::{Behavior, StateStyles};
 use crate::runtime::value::{Bridged, checked_milliseconds};
 use crate::view::spec::{SpecArena, SpecId, SpecNode, SpecOp};
 use gpui::{MouseButton, NavigationDirection, StyleRefinement};

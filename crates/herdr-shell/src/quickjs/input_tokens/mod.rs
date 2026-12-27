@@ -4,12 +4,7 @@ pub(in crate::quickjs) mod data;
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    components::input_tokens::Data,
-    quickjs::{ShellRuntime, elements::recording::TemporarySpecArena},
-    view::spec::CallbackId,
-};
-use anyhow::Result;
+use crate::{components::input_tokens::Data, quickjs::ShellRuntime, view::spec::CallbackId};
 use gpui::{App, Window};
 use rquickjs::{Ctx, Exception, Result as JsResult, Value};
 use std::rc::Rc;
@@ -41,36 +36,5 @@ impl ShellRuntime {
         self.dispatch_event(id, "inline token", window, cx, |ctx, handler, context| {
             check_event_result(ctx, handler.call((data, context))?)
         });
-    }
-
-    pub(crate) fn render_token(
-        self: &Rc<Self>,
-        id: CallbackId,
-        data: Data,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<Option<gpui::AnyElement>> {
-        self.metrics.time_frame_script(|| {
-            let call = self.layout_callback(id, window, cx)?;
-            let temporary = TemporarySpecArena::enter(self);
-            let recording = temporary.record_interactive()?;
-            let Some(root) = call.render_element(data)? else {
-                return Ok(None);
-            };
-            let arena = temporary.finish();
-            let snapshot = recording.publish(root, arena);
-            let element =
-                crate::materialize::materialize_subtree(self, snapshot.arena(), root, window, cx);
-            use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _};
-            // The frame's event table holds the lease until the next frame replaces it.
-            Ok(Some(
-                gpui::div()
-                    .child(element)
-                    .on_mouse_move(move |_, _, _| {
-                        let _ = &snapshot;
-                    })
-                    .into_any_element(),
-            ))
-        })
     }
 }

@@ -8,7 +8,7 @@ use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
 use crate::view::snapshot::RenderSnapshot;
-use crate::view::spec::{CallbackId, ItemSpecs, SpecId};
+use crate::view::spec::{CallbackId, ItemSpecs, SpecArena, SpecId};
 use anyhow::Result;
 use gpui::{App, Entity, Window};
 use rquickjs::function::This;
@@ -18,10 +18,30 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 impl Callback<'_> {
-    pub(in crate::quickjs) fn render_element(
+    pub(crate) fn describe_chrome(
         &self,
-        payload: impl for<'js> IntoJs<'js>,
-    ) -> Result<Option<SpecId>> {
+        payload: &serde_json::Value,
+    ) -> Result<(SpecArena, Option<SpecId>)> {
+        self.runtime.metrics().time_frame_script(|| {
+            let temporary = TemporarySpecArena::enter(self.runtime);
+            let root = self.render_element(values::JsonPayload(payload))?;
+            Ok((temporary.finish(), root))
+        })
+    }
+
+    pub(crate) fn describe_token(
+        &self,
+        data: crate::components::input_tokens::Data,
+    ) -> Result<Option<RenderSnapshot>> {
+        let temporary = TemporarySpecArena::enter(self.runtime);
+        let recording = temporary.record_interactive()?;
+        let Some(root) = self.render_element(data)? else {
+            return Ok(None);
+        };
+        Ok(Some(recording.publish(root, temporary.finish())))
+    }
+
+    fn render_element(&self, payload: impl for<'js> IntoJs<'js>) -> Result<Option<SpecId>> {
         self.invoke(|ctx, handler, context| {
             let value: Value = handler.call((payload, context))?;
             if value.is_null() || value.is_undefined() {
@@ -44,7 +64,7 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RenderSnapshot> {
-        crate::materialize::theme_tokens::sync(cx);
+        crate::runtime::theme_tokens::sync(cx);
         self.arena.borrow_mut().reset();
         let recording = SnapshotRecording::begin(self);
         let mut render = || {

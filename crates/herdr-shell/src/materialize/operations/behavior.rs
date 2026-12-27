@@ -227,7 +227,7 @@ pub(in crate::materialize) fn apply_behavior(
             behavior.role = args
                 .first()
                 .and_then(|value| value.as_str().ok())
-                .and_then(crate::materialize::a11y::role_from_name);
+                .and_then(crate::components::a11y::role_from_name);
         }
         "aria_selected" => behavior.aria_selected = Some(flag.unwrap_or(true)),
         "aria_active_descendant" => behavior.aria_active_descendant = true,

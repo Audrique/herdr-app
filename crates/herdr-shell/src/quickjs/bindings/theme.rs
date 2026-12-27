@@ -1,5 +1,5 @@
 //! JavaScript access to gpui-base's current semantic theme.
-use crate::{materialize::theme_tokens, runtime::value::Bridged};
+use crate::{runtime::theme_tokens, runtime::value::Bridged};
 use gpui_base::{Theme, ThemeAppearance};
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, Value, function::Func};
 use serde::Deserialize;

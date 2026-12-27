@@ -1,5 +1,5 @@
 use super::base_declarations;
-use crate::materialize::a11y;
+use crate::components::a11y;
 
 /// The focus and accessibility surface is declared, and the role union is
 /// generated from the table the runtime parses through rather than typed

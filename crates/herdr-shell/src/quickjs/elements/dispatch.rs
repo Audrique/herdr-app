@@ -1,7 +1,7 @@
 use crate::quickjs::elements::arguments::finite_whole_number;
 
+use crate::components::style;
 use crate::host::capability::is_openable_url;
-use crate::materialize::style;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::elements::arguments::{Arguments, finite_number};
 use crate::view::spec::{SpecId, SpecOp};
@@ -391,7 +391,7 @@ impl ShellRuntime {
                             "role(name) expects a string; see the Role type in gpui-kit.d.ts",
                         ));
                     };
-                    if named == crate::materialize::a11y::FILTERED_ROLE {
+                    if named == crate::components::a11y::FILTERED_ROLE {
                         return Err(Exception::throw_type(
                             ctx,
                             "role(\"generic_container\") announces nothing: GPUI filters that \
@@ -399,7 +399,7 @@ impl ShellRuntime {
                              or name the role the element really has",
                         ));
                     }
-                    if crate::materialize::a11y::role_from_name(named).is_none() {
+                    if crate::components::a11y::role_from_name(named).is_none() {
                         return Err(Exception::throw_type(
                             ctx,
                             &format!(

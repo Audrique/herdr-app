@@ -1,7 +1,8 @@
 use super::base_declarations;
 use super::surface::element_methods;
 use crate::{
-    materialize::{style, theme_tokens::color_token_names},
+    components::style,
+    runtime::theme_tokens::color_token_names,
     typings::styles::{Argument, argument_of, style_methods},
 };
 

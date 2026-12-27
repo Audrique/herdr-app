@@ -11,6 +11,7 @@ pub mod metrics;
 pub(crate) mod placement;
 pub(crate) mod scope;
 pub(crate) mod script_callback;
+pub(crate) mod theme_tokens;
 pub(crate) mod value;
 
 use std::{
@@ -785,7 +786,7 @@ fn copy_button(
 /// Semantic token with a fallback, because a failure surface must render even
 /// when the failure is that the theme never got installed.
 fn token(name: &str, fallback: Hsla) -> Hsla {
-    crate::materialize::theme_tokens::token_color(name).unwrap_or(fallback)
+    crate::runtime::theme_tokens::token_color(name).unwrap_or(fallback)
 }
 
 #[cfg(test)]

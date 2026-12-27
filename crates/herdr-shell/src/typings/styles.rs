@@ -2,7 +2,8 @@
 //! handwritten methods on the same path as script calls.
 
 use crate::{
-    materialize::{a11y, style, theme_tokens::color_token_names},
+    components::{a11y, style},
+    runtime::theme_tokens::color_token_names,
     runtime::value::Bridged,
 };
 use gpui::StyleRefinement;

@@ -4,7 +4,7 @@ pub(in crate::quickjs) mod arguments;
 pub(in crate::quickjs) mod constructors;
 pub(in crate::quickjs) mod dispatch;
 pub(in crate::quickjs) mod recording;
-use crate::materialize::style;
+use crate::components::style;
 use crate::quickjs::ShellRuntime;
 use crate::runtime::value::Bridged;
 use crate::view::spec::{Component, SpecArena, SpecId, SpecOp};

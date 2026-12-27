@@ -119,8 +119,7 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
     ]);
     context.update(|window, cx| {
         assert!(
-            runtime
-                .render_token(render, payload, window, cx)
+            crate::materialize::render_token(&runtime, render, payload, window, cx)
                 .unwrap()
                 .is_some()
         );
@@ -129,12 +128,11 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
                 .with_js(|ctx| ctx.eval::<bool, _>("globalThis.renderJob === undefined"))
                 .unwrap()
         );
-        let err = runtime
-            .render_token(notify, Data::Null, window, cx)
+        let err = crate::materialize::render_token(&runtime, notify, Data::Null, window, cx)
             .err()
             .expect("layout cannot notify");
         assert!(err.to_string().contains("layout"), "{err:#}");
-        assert!(runtime.render_token(bad, Data::Null, window, cx).is_err());
+        assert!(crate::materialize::render_token(&runtime, bad, Data::Null, window, cx).is_err());
         runtime.dispatch_token(event, Data::Number(1.), window, cx);
         application.retire();
         runtime.dispatch_token(event, Data::Number(2.), window, cx);
@@ -145,8 +143,7 @@ fn token_layout_is_read_only_and_events_drain_jobs(cx: &mut TestAppContext) {
                 .unwrap()
         );
         runtime.callbacks.borrow_mut().retire(generation);
-        let err = runtime
-            .render_token(render, Data::Null, window, cx)
+        let err = crate::materialize::render_token(&runtime, render, Data::Null, window, cx)
             .err()
             .expect("snapshot retired");
         assert!(err.to_string().contains("superseded render"), "{err:#}");
@@ -187,7 +184,8 @@ fn inline_element_callbacks_retire_with_their_element(cx: &mut TestAppContext) {
             let Some(renderer) = &self.renderer else {
                 return gpui::div().into_any_element();
             };
-            match self.runtime.render_token(*renderer, Data::Null, window, cx) {
+            match crate::materialize::render_token(&self.runtime, *renderer, Data::Null, window, cx)
+            {
                 Ok(Some(element)) => element,
                 result => {
                     self.failed = result.is_err();
@@ -273,7 +271,13 @@ fn token_render_panic_restores_the_interrupted_recording(cx: &mut TestAppContext
     let (id, _) = callback(&runtime, "() => 'still works'", None);
     assert!(
         context
-            .update(|window, cx| runtime.render_token(id, Data::Null, window, cx))
+            .update(|window, cx| crate::materialize::render_token(
+                &runtime,
+                id,
+                Data::Null,
+                window,
+                cx
+            ))
             .unwrap()
             .is_some()
     );

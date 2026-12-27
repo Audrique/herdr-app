@@ -71,7 +71,7 @@ both valid code and mistakes such as unsafe assertions and floating promises.
 `just test` builds the shipped frontend through Cargo. Use `just check` for
 the repository-wide lint and tests. Generated JavaScript belongs in build output.
 
-Two dependency checks run in `just lint`. Run either command directly to
+Run any of the three dependency checks from `just lint` on its own to
 investigate a reported import path.
 
 - `bun scripts/frontend/dependencies.ts` follows imports and re-exports,
@@ -81,12 +81,11 @@ investigate a reported import path.
 - `bun scripts/quality/crates/dependencies.ts` checks the locked Cargo graph. Wire workspace
   crates and platform adapters in Desktop. Keep QuickJS in the shell. New
   crates start independent of GPUI and of other workspace members.
-
-The [Desktop dependency test](tests/desktop_dependencies.rs) runs with `just test`.
-Use `cargo test --locked --test desktop_dependencies` to check the
-[Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change) alone.
-It parses imports and qualified paths in Rust sources, including platform
-branches inactive on your machine. It does not expand macros.
+- `cargo run --quiet --locked --profile test -p herdr-lint` checks
+  [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change)
+  and the [shell renderer boundary](crates/herdr-lint/src/main.rs).
+  It reads rooted imports and qualified names, including inactive platform
+  branches and macro arguments that parse as expressions. It does not expand macros.
 
 ### Writing a view
 
@@ -269,7 +268,7 @@ failed command there.
 | Linux recipe | Scope |
 | --- | --- |
 | `just format` | Write Rustfmt and Biome formatting across owned sources. |
-| `just lint` | Read-only formatting, Cloudflare Oxlint, frontend dependencies, Biome for the JS fixture, cargo-machete and workspace Clippy. |
+| `just lint` | Read-only formatting, Cloudflare Oxlint, frontend and Rust dependency checks, Biome for the JS fixture, cargo-machete and workspace Clippy. |
 | `just test` | Bun including API and bundle checks, Rust workspace, GPUI base and Python distribution tests. |
 | `just check` | The [Linux CI](.github/workflows/ci.yml) recipe. Runs lint, hook fixtures, tests and the CLI documentation check. |
 | `just smoke` and `just test-ui` | Separate checks with a real, isolated Core. CI also runs smoke on the already-built Linux test binary. |

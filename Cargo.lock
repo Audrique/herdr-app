@@ -3597,7 +3597,6 @@ dependencies = [
  "skrifa 0.44.0",
  "smallvec",
  "swash",
- "syn 2.0.119",
  "tempfile",
  "tiny-skia",
  "toml 1.1.5+spec-1.1.0",
@@ -3611,6 +3610,13 @@ dependencies = [
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "winresource",
+]
+
+[[package]]
+name = "herdr-lint"
+version = "0.0.0"
+dependencies = [
+ "syn 2.0.119",
 ]
 
 [[package]]

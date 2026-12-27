@@ -37,7 +37,8 @@ impl SubscriptionHandler {
 
 /// The scope belongs to the whole dispatch. Keep it through the event's job
 /// drain or through layout materialization, even after the JS call returns.
-pub(in crate::quickjs) struct Callback<'a> {
+#[must_use = "keep the callback's owner and permissions active through layout"]
+pub(crate) struct Callback<'a> {
     pub(in crate::quickjs) runtime: &'a Rc<ShellRuntime>,
     handler: Handler,
     generation: u64,
@@ -71,7 +72,7 @@ impl Callback<'_> {
 }
 
 impl ShellRuntime {
-    pub(in crate::quickjs) fn layout_callback(
+    pub(crate) fn layout_callback(
         self: &Rc<Self>,
         id: CallbackId,
         window: &mut Window,

@@ -71,7 +71,7 @@ pub struct ScriptView {
     /// the entity for an older frame, but it must never rebuild after release.
     retired: bool,
     /// The tokens and appearance the current snapshot resolved against.
-    theme: Option<crate::materialize::theme_tokens::ThemeSnapshotKey>,
+    theme: Option<crate::runtime::theme_tokens::ThemeSnapshotKey>,
     /// The failure of the most recent build, if it failed.
     ///
     /// Held rather than re-derived so a script that throws is not re-run on
@@ -357,7 +357,7 @@ impl Render for ScriptView {
         if self.is_retired() {
             return div().into_any_element();
         }
-        let theme = crate::materialize::theme_tokens::sync(cx);
+        let theme = crate::runtime::theme_tokens::sync(cx);
         if self.theme.as_ref() != Some(&theme) {
             self.theme = Some(theme);
             self.dirty = true;

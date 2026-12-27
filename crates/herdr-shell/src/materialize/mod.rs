@@ -8,14 +8,11 @@ mod interaction;
 mod motion;
 mod operations;
 mod slots;
-pub(crate) mod style;
 #[cfg(test)]
 mod tests;
 
 use check::checking;
 use components::materialize_component;
-pub(crate) use interaction::a11y;
-pub(crate) use style::theme_tokens;
 
 use crate::materialize::interaction::dispatch::{
     dispatch_change, dispatch_click, dispatch_resize, dispatch_signal,
@@ -304,6 +301,31 @@ pub(crate) fn check(
     cx: &mut App,
 ) {
     check::run(|| drop(materialize(runtime, snapshot, window, cx)))
+}
+
+pub(crate) fn render_token(
+    runtime: &Rc<ShellRuntime>,
+    id: CallbackId,
+    data: crate::components::input_tokens::Data,
+    window: &mut Window,
+    cx: &mut App,
+) -> anyhow::Result<Option<AnyElement>> {
+    runtime.metrics().time_frame_script(|| {
+        let call = runtime.layout_callback(id, window, cx)?;
+        let Some(snapshot) = call.describe_token(data)? else {
+            return Ok(None);
+        };
+        let element = materialize_subtree(runtime, snapshot.arena(), snapshot.root(), window, cx);
+        // The frame's event table holds the callback lease until the next frame replaces it.
+        Ok(Some(
+            div()
+                .child(element)
+                .on_mouse_move(move |_, _, _| {
+                    let _ = &snapshot;
+                })
+                .into_any_element(),
+        ))
+    })
 }
 
 /// The caller times lazy script execution and this temporary arena together.

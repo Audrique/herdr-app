@@ -3,7 +3,7 @@
 
 use rquickjs::{Ctx, Function, Object, Result};
 
-use crate::materialize::style;
+use crate::components::style;
 
 const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[
     ("anchor", crate::runtime::placement::ANCHOR_NAMES),

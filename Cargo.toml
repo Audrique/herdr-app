@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ghostty-sys", "crates/herdr-model", "crates/herdr-shell", "crates/herdr-storage"]
+members = ["crates/ghostty-sys", "crates/herdr-lint", "crates/herdr-model", "crates/herdr-shell", "crates/herdr-storage"]
 exclude = ["crates/herdr-shell/rquickjs-compat", "vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
@@ -57,7 +57,6 @@ path = "tests/shot_pixels.rs"
 harness = false
 
 [dev-dependencies]
-syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }
 sha2 = "0.10"
 tempfile = "3"
 url = "2"

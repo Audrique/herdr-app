@@ -20,7 +20,7 @@ pub(super) fn renderer<M: InputModeKind>(
     move |token, window, cx| {
         if let (Some(state), Some(runtime)) = (owner.upgrade(), runtime.upgrade()) {
             let data = input_tokens::context_data(token, state.read(cx).text());
-            match runtime.render_token(id, data, window, cx) {
+            match crate::materialize::render_token(&runtime, id, data, window, cx) {
                 Ok(Some(element)) => return element,
                 Ok(None) => {}
                 Err(error) => tracing::error!("inline token renderer failed: {error:#}"),

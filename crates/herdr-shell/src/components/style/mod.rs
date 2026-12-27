@@ -1,46 +1,7 @@
-//! The styling engine behind the script's fluent chain.
-//!
-//! The script writes exactly what Rust writes — `v_flex():size_full():bg("surface"):p(12)`
-//! — so this module has to answer one question for any method name a script
-//! calls: is it a style method, and if so how is it applied to a
-//! [`StyleRefinement`]?
-//!
-//! There are two answers, and they exist for different reasons:
-//!
-//! * **No-argument methods** come from GPUI's inspector reflection
-//!   (`gpui_base::styled_ext_reflection_methods` and
-//!   `gpui::styled_reflection::methods`). `FunctionReflection::invoke` only
-//!   takes a receiver, so reflection covers precisely the `fn(self) -> Self`
-//!   style methods — hundreds of names (`flex_col`, `items_center`, `gap_2`,
-//!   `rounded_md`, `text_sm`, `size_full`, …) obtained with zero maintenance.
-//!   When upstream GPUI adds one, the script gets it for free. They are addressed by a
-//!   `u16` index so the spec arena can record a style call in two bytes instead
-//!   of a string.
-//! * **Methods that take arguments** cannot be reflected and are bound by hand
-//!   in [`apply_param`]. This is the only hand-maintained list in the module,
-//!   and it is deliberately small: about forty names.
-//!
-//! Both halves feed [`suggest`], because a mistyped style name must be visible
-//! at the call site rather than as a silently ignored no-op — see §13.2 of
-//! `docs/gpui-shell.md`.
-//!
-//! # Availability
-//!
-//! Reflection lives behind `#[cfg(any(feature = "inspector", debug_assertions))]`
-//! in both `gpui-base` and `gpui`. `crates/shell` enables `gpui-base/inspector`
-//! (which forwards to `gpui/inspector`), so the table is populated in release
-//! builds too. [`tests::the_reflection_table_is_populated`] is the assertion
-//! that keeps it that way; run it with `--release` in CI.
-//!
-//! # Storage
-//!
-//! `FunctionReflection<StyleRefinement>` is `Copy` and holds only a `&'static
-//! str`, a plain `fn` pointer and a `PhantomData`, so it is `Send + Sync` and a
-//! `static OnceLock` works — no thread-local fallback is needed. That matters
-//! because `nullary_name` is called from `SpecArena::debug_tree`, which runs in
-//! tests without a GPUI `App`.
+//! Reflection supplies no-argument methods even in release builds via the inspector feature.
+//! Parametric methods need explicit argument conversion. Both tables feed script completion,
+//! recording and replay, so a recorded index has the same meaning without a live App.
 
-pub(crate) mod theme_tokens;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 

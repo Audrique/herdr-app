@@ -54,5 +54,5 @@ pub fn init(cx: &mut App) {
     gpui_base::init(cx);
     // Keep controls and arrow keys consistent across locales. Paragraphs choose their own direction.
     gpui_base::LayoutDirection::Ltr.set_global(cx);
-    materialize::style::init();
+    components::style::init();
 }

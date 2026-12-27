@@ -1,6 +1,8 @@
-//! Rust elements exported by a host module for scripts to place as opaque leaves.
+//! Component descriptions shared by script recording, type generation and native rendering.
 
+pub(crate) mod a11y;
 pub(crate) mod input_tokens;
+pub(crate) mod style;
 pub(crate) mod syntax;
 
 use std::{fmt, rc::Rc};

@@ -1,34 +1,23 @@
+mod descriptions;
 use super::{
     DockContexts,
     state::{dock_data, drop_indicator_data, tab_group_data},
 };
 use crate::view::spec::CallbackId;
+use descriptions::Descriptions;
 use gpui::{
     AnyElement, AnyView, App, Empty, IntoElement, ParentElement as _, Styled as _, Window, div,
 };
 use gpui_base::dock::{
     DockAreaRenderer, DockContext, DockPlacement, DropIndicator, TabGroupContext, TabGroupRenderer,
 };
-use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
 
-/// Only the native renderer knows about GPUI's dock and group contexts.
-pub(crate) trait DockChrome {
-    fn draw(
-        &self,
-        slot: ChromeSlot,
-        handler: CallbackId,
-        payload: Value,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<AnyElement>;
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum ChromeSlot {
+enum ChromeSlot {
     TabBar(u64),
     EmptyGroup(u64),
     // Only the group under the pointer paints a drop indicator.
@@ -87,15 +76,15 @@ pub(crate) fn take_dock_content() -> Option<AnyElement> {
 /// The area and its groups share callback slots and the last drawn contexts.
 #[derive(Clone)]
 pub(crate) struct ScriptDockSkin {
-    chrome: Rc<dyn DockChrome>,
+    chrome: Rc<Descriptions>,
     contexts: Rc<DockContexts>,
     slots: Rc<DockChromeSlots>,
 }
 
 impl ScriptDockSkin {
-    pub(crate) fn new(chrome: impl DockChrome + 'static) -> Self {
+    pub(crate) fn new(runtime: &Rc<crate::ShellRuntime>) -> Self {
         Self {
-            chrome: Rc::new(chrome),
+            chrome: Rc::new(Descriptions::new(runtime)),
             contexts: Rc::default(),
             slots: Rc::default(),
         }
