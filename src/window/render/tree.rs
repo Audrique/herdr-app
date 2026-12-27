@@ -1,7 +1,6 @@
 use crate::layout::{
     Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Node, Size as Span,
 };
-use crate::mods;
 use crate::window::input::terminal_block;
 use crate::window::render::{corners, pane_size};
 use crate::window::{AppWindow, LayoutPass, MountedMod, key_context, shown_terminal};
@@ -154,7 +153,7 @@ impl AppWindow {
                     let pane = n.id.clone();
                     let el =
                         el.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, _| {
-                            if mods::whistle_normal()
+                            if this.host.keyboard.navigating()
                                 && ev.pressed_button.is_none()
                                 && this.whistle_pane_hover.as_ref() != Some(&pane)
                                 && !this.overlays.iter().any(|o| o.kind.modal_keys())
@@ -336,9 +335,8 @@ impl AppWindow {
                             .and_then(pane_size::TabFrame::selection_outline)
                             .and_then(|style| self.selection_outline(&n.id, style, Some(tab)));
                         let selected = outline.as_ref().and_then(|_| tab.focused_pane());
-                        let frame = frame.map(|frame| {
-                            frame.with_selection(selected.as_deref().zip(outline.as_ref()))
-                        });
+                        let frame =
+                            frame.map(|frame| frame.with_selection(selected.zip(outline.as_ref())));
                         let tab_scope = match (pane.as_deref(), style) {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => {
                                 scope.for_tab(n, &tab.root, style)
@@ -356,12 +354,15 @@ impl AppWindow {
                     }
                     None => {
                         let main = self.layout_name == "main";
-                        let shortcut = crate::keys::listing()
-                            .into_iter()
+                        let shortcut = self
+                            .host
+                            .shortcuts
+                            .listing()
+                            .iter()
                             .find(|(section, _, action)| {
                                 section == "global" && action == "space.new"
                             })
-                            .map(|(_, key, _)| crate::keys::shortcut_label(&key));
+                            .map(|(_, key, _)| crate::keys::shortcut_label(key));
                         let hint = match (main, shortcut) {
                             (true, Some(key)) => format!(
                                 "Press {key} to open a session, or use + beside Spaces to save a project folder."
@@ -470,7 +471,7 @@ impl AppWindow {
         let in_pane = self.model.tab_of(slot).is_some();
         match self.copies.get(slot) {
             Some(MountedMod {
-                root: Some(root),
+                mount: Ok(live),
                 inst,
                 ..
             }) => div()
@@ -502,13 +503,20 @@ impl AppWindow {
                 // view that changed, so a spinner step would rebuild the mod).
                 .map(|d| {
                     if in_overlay {
-                        d.h_auto().min_h_0().flex().flex_col().child(root.clone())
+                        d.h_auto()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(live.root.clone())
                     } else {
-                        d.child(root.clone())
+                        d.child(live.root.clone())
                     }
                 })
                 .into_any_element(),
-            Some(MountedMod { error, inst, .. }) => div()
+            Some(MountedMod {
+                mount: Err(error),
+                inst,
+            }) => div()
                 .id(SharedString::from(format!("err-{slot}")))
                 .size_full()
                 .p_2()
@@ -517,8 +525,7 @@ impl AppWindow {
                 .overflow_y_scroll()
                 .child(format!(
                     "{} did not load:\n\n{}\n\nFix the files; Herdr retries on save.",
-                    inst.name,
-                    error.as_deref().unwrap_or("?")
+                    inst.name, error
                 ))
                 .into_any_element(),
             None => div().into_any_element(),

@@ -1,8 +1,6 @@
-use crate::tests::render::RootedScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use crate::tests::render::{child_window, draw_once};
+use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
+use gpui::{Modifiers, TestAppContext, point, px};
 
 #[gpui::test]
 fn a_released_nested_view_cannot_be_mounted_again(cx: &mut TestAppContext) {
@@ -97,7 +95,7 @@ export default class Parent extends View {
   render(cx) { return "parent"; }
 }
 "#;
-    let tasks = crate::quickjs::task_count();
+    let tasks = runtime.task_count();
     let view_type = runtime
         .load_source("nested-public-constructor-failure.js", source)
         .expect("load");
@@ -111,7 +109,7 @@ export default class Parent extends View {
     );
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::quickjs::task_count(), tasks);
+    assert_eq!(runtime.task_count(), tasks);
 }
 
 #[gpui::test]
@@ -211,19 +209,8 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-view-layout-phase.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let parent = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate parent");
-        RootedScriptView(parent)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (parent, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let parent = window
-        .root(&mut context)
-        .expect("parent view")
-        .read_with(&context, |root, _| root.0.clone());
     context.simulate_click(point(px(20.), px(20.)), Modifiers::default());
     context.run_until_parked();
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -238,11 +225,7 @@ export default class Parent extends View {
 fn nested_view_build_error(cx: &mut TestAppContext, name: &str, source: &str) -> String {
     let runtime = isolated_runtime(cx);
     let view_type = runtime.load_source(name, source).expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     context.update(|_, cx| {
         parent
             .read(cx)

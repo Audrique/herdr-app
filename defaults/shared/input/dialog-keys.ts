@@ -1,15 +1,17 @@
-import { listMotion, listIndex, neighbor, ListSelection } from "./selection.js";
+import { listMotion, listIndex, neighbor } from "./selection.js";
 import type { Context, Element, KeyEvent, FocusHandle, ClickEvent } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { renderBar } from "../whistle/bar.js";
+import { renderBar } from "../whistle/presentation/bar.js";
 import { dialogMode } from "./field-outline.js";
 import { keyLabel, keyName } from "../whistle/keys.js";
 
 // Pointer and keyboard activation share the same action. Keyboard selection has no click event.
 export type ControlAction = (event: ClickEvent | undefined, cx: Context) => void;
+
+export type DialogScroll = (key: "up" | "down" | "pageup" | "pagedown", cx: Context) => void;
 
 type Inputs = Record<string, InputState | TextareaState>;
 type OnKey = (key: string | undefined, cx: Context, event?: KeyEvent) => void;
@@ -27,7 +29,7 @@ type Popup<Field extends string | null> = (
   cancel?: (cx: Context) => void;
   // Read-only content above an action row can scroll without changing which
   // button Enter activates. Keep gg, G, Tab and horizontal motion on buttons.
-  scroll?: (key: "up" | "down" | "pageup" | "pagedown", cx: Context) => void;
+  scroll?: DialogScroll;
   editable?: (field: Field) => boolean;
   shortcut?: (event: KeyEvent, cx: Context) => boolean;
 };
@@ -216,7 +218,7 @@ export function dialogKey(
 
 // Keep the anchor's mode, selection and Resize target untouched. The focused
 // dialog handles the actual layout action, not a second copy of keys.json.
-export class DialogKeys<Initial extends string | null = string, Item = never> extends ListSelection<Item> {
+export class DialogKeys<Initial extends string | null = string> {
   field: string | Initial;
   readonly handle: FocusHandle;
   readonly inputs: Inputs = {};
@@ -225,7 +227,6 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
-    super();
     this.handle = cx.focus_handle();
     this.field = field;
     this.typing = field !== null && Boolean(inputs[field]);

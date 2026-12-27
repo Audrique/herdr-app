@@ -10,7 +10,7 @@
 - **Keep the model independent of I/O.** Passing data across a crate boundary
   costs some conversion code. In return, model tests can exercise reconnects
   and layout merges without a display or Core. Connect platform services in
-  the app. A new workspace edge needs a concrete reason and a [boundary test](../../tests/workspace.rs).
+  the app. A new workspace edge needs a concrete reason and a [boundary test](../../scripts/quality/crates/dependencies.test.ts).
 - **Share source, install locally.** [The bundler](../../scripts/frontend/bundle.ts)
   follows actual imports and writes a helper to each consumer's directory.
   The extra copies let QuickJS load a mod without traversing another mod's

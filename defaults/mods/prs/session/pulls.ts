@@ -1,0 +1,171 @@
+import type { exec, SpaceInfo } from "herdr";
+import type { Storage } from "gpui-kit";
+import type { Detail } from "../../../types/pulls.js";
+import { ListCache, POLL_INTERVAL, ReviewCache } from "./cache.js";
+import { discoverCheckout } from "../shared/projects/checkout.js";
+import { github } from "../github/client.js";
+import { Review, checkoutPulls } from "../review/drafts.js";
+
+export interface Visit {
+  key: string;
+  space: SpaceInfo;
+  cwd: string;
+}
+
+export type ListWarning = "incomplete" | { error: string };
+
+interface ListRequest {
+  readBack: boolean;
+  onRepositoryChange: () => void;
+  automatic: boolean;
+  opening: boolean;
+  active: () => Visit | undefined;
+  notify: (warning?: ListWarning) => void;
+  reportsFor: (space: SpaceInfo, repo: string) => Set<number>;
+  exec: typeof exec;
+  storage: Storage;
+}
+
+export class PullSession {
+  checkout: Review | null = null;
+  cache = new ReviewCache();
+  private lists = new ListCache();
+  pulls: Array<Detail> = [];
+  readonly folded = new Set<"session" | "repository">();
+
+  get review() {
+    if (!this.checkout) {
+      throw new Error("Open a checkout before reviewing a pull request.");
+    }
+    return this.checkout;
+  }
+
+  reset() {
+    // Only the keyed list snapshot can be resumed on a later visit.
+    this.cache = new ReviewCache();
+    this.checkout = null;
+    this.pulls = [];
+    this.folded.clear();
+  }
+
+  remember(pr: Detail, verified = true) {
+    if (verified) {
+      this.lists.mark(pr);
+    }
+    this.pulls = [...this.pulls.filter((p) => p.number !== pr.number), pr];
+  }
+
+  invalidateReads() {
+    this.cache = new ReviewCache();
+    this.lists = new ListCache();
+  }
+
+  async refresh(visit: Visit, host: ListRequest) {
+    // Guard every command, including branch discovery and pagination, even
+    // if the user visits a child and returns to this same list mid-request.
+    const { active, exec, notify, storage, reportsFor, automatic, opening, readBack } = host;
+    const run = (...args: Parameters<typeof exec>) => {
+      if (!active()) {
+        throw new Error("List refresh cancelled.");
+      }
+      return exec(...args);
+    };
+    const { repo, branch } = await discoverCheckout(run, visit.cwd);
+    const current = active();
+    if (!current) {
+      return;
+    }
+    if (!automatic || this.checkout?.repo !== repo) {
+      this.cache = new ReviewCache();
+    } else {
+      this.cache.reset();
+    }
+    if (this.checkout?.repo !== repo) {
+      this.pulls = [];
+      this.folded.clear();
+      host.onRepositoryChange();
+    }
+    const review = new Review(storage, visit.space.id, repo);
+    this.checkout = review;
+    const linkedReports = reportsFor(current.space, repo);
+    review.associate(linkedReports);
+    const reports = JSON.stringify([...linkedReports]);
+    const signature = () =>
+      JSON.stringify([
+        visit.key,
+        repo,
+        branch,
+        visit.space.status,
+        reports,
+        review.rows([]).map(({ number }) => number),
+      ]);
+    const recent = opening && this.lists.resume(signature());
+    if (recent) {
+      this.pulls = recent.pulls;
+      if (Date.now() < recent.expires) {
+        return { reports, nextRefresh: recent.expires, recent: true };
+      }
+    }
+    this.lists.clear();
+    notify();
+
+    const api = github(run, repo);
+    const cached = new Map(this.pulls.map((pr) => [pr.number, pr]));
+    let warning: ListWarning | undefined;
+    try {
+      const open = await api.openPulls();
+      if (!active()) {
+        return;
+      }
+      review.associate(checkoutPulls(branch, open, repo), "Checkout");
+      this.pulls = open;
+    } catch (error) {
+      if (!active()) {
+        return;
+      }
+      warning = { error: String(error) };
+    }
+    const linked = review.rows(this.pulls);
+    const pending: Array<number> = [];
+    for (const { number, pr } of linked) {
+      // Open cards include current membership in the same list request.
+      // They are not full Overviews. Keep the REST readback after a write.
+      if (!warning && !readBack && pr?.stack !== undefined) {
+        continue;
+      }
+      const old = cached.get(number);
+      // Keep native stack metadata and avoid fetching every historical
+      // PR on each poll. An open PR disappearing needs its final state.
+      if ((automatic || recent) && !warning && old && this.lists.reusable(old, pr)) {
+        this.remember(old, false);
+      } else {
+        if (!pr && old) {
+          this.remember(old, false);
+        }
+        pending.push(number);
+      }
+    }
+    notify(warning);
+    for (const number of pending.reverse()) {
+      try {
+        const pr = await api.pull(number);
+        if (!active()) {
+          return;
+        }
+        this.cache.remember(pr);
+        this.remember(pr);
+      } catch {
+        if (!active()) {
+          return;
+        }
+        warning ??= "incomplete";
+      }
+      notify(warning);
+    }
+    const completed = Date.now();
+    if (!warning && active()) {
+      this.lists.save(signature(), this.pulls, completed);
+    }
+    return { reports, nextRefresh: completed + POLL_INTERVAL };
+  }
+}

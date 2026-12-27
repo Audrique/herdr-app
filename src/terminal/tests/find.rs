@@ -1,10 +1,65 @@
-#[gpui::test]
-fn each_terminal_keeps_its_find_bar_inside_its_own_pane(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
+use crate::terminal::TerminalView;
+use gpui::{
+    ClipboardItem, Empty, Entity, EntityInputHandler, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, Window, div, prelude::*, px,
+};
 
+struct SearchPane(Entity<TerminalView>);
+
+impl Render for SearchPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .key_context("Herdr")
+            .size_full()
+            .on_action(cx.listener(
+                |this, action: &herdr_shell::action::ShellAction, window, cx| match action.id() {
+                    "terminal.search" => this.0.update(cx, |t, cx| t.open_search(None, window, cx)),
+                    "terminal.paste" => this.0.update(cx, |t, cx| t.paste(cx)),
+                    "terminal.copy" => {
+                        this.0.update(cx, |t, cx| t.copy(cx));
+                    }
+                    _ => cx.propagate(),
+                },
+            ))
+            .child(self.0.clone())
+    }
+}
+
+fn search_pane<'a>(
+    cx: &'a mut TestAppContext,
+    rows: u16,
+    text: &[u8],
+) -> (Entity<TerminalView>, &'a mut VisualTestContext) {
+    let (root, cx) = cx.add_window_view(|_, cx| {
+        SearchPane(cx.new(|cx| {
+            let terminal =
+                TerminalView::attach(crate::core::offline(), "t1".into(), (40, rows), cx);
+            terminal.grid.borrow_mut().vt.write(text);
+            terminal
+        }))
+    });
+    let terminal = root.read_with(cx, |pane, _| pane.0.clone());
+    (terminal, cx)
+}
+
+fn shipped_bindings(cx: &mut TestAppContext) -> (Entity<TerminalView>, &mut VisualTestContext) {
+    cx.update(gpui_base::init);
+    cx.update(crate::keys::install_defaults);
+    search_pane(cx, 6, b"")
+}
+
+fn open_find(cx: &mut VisualTestContext, terminal: &Entity<TerminalView>) {
+    cx.update(|window, app| {
+        terminal.update(app, |terminal, cx| terminal.open_search(None, window, cx));
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn each_terminal_keeps_its_find_bar_inside_its_own_pane(cx: &mut TestAppContext) {
     struct Root {
-        first: Entity<crate::terminal::TerminalView>,
-        second: Entity<crate::terminal::TerminalView>,
+        first: Entity<TerminalView>,
+        second: Entity<TerminalView>,
     }
     impl Render for Root {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -19,22 +74,12 @@ fn each_terminal_keeps_its_find_bar_inside_its_own_pane(cx: &mut gpui::TestAppCo
     cx.update(gpui_base::init);
     let (root, cx) = cx.add_window_view(|_, cx| Root {
         first: cx.new(|cx| {
-            let terminal = crate::terminal::TerminalView::attach(
-                crate::core::offline(),
-                "t1".into(),
-                (32, 6),
-                cx,
-            );
+            let terminal = TerminalView::attach(crate::core::offline(), "t1".into(), (32, 6), cx);
             terminal.grid.borrow_mut().vt.write(b"alpha result");
             terminal
         }),
         second: cx.new(|cx| {
-            let terminal = crate::terminal::TerminalView::attach(
-                crate::core::offline(),
-                "t2".into(),
-                (32, 6),
-                cx,
-            );
+            let terminal = TerminalView::attach(crate::core::offline(), "t2".into(), (32, 6), cx);
             terminal.grid.borrow_mut().vt.write(b"beta result");
             terminal
         }),
@@ -76,42 +121,14 @@ fn each_terminal_keeps_its_find_bar_inside_its_own_pane(cx: &mut gpui::TestAppCo
 }
 
 #[gpui::test]
-fn find_input_does_not_type_into_terminal_and_escape_closes_it(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.0.clone())
-        }
-    }
-
+fn find_input_does_not_type_into_terminal_and_escape_closes_it(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            let terminal = crate::terminal::TerminalView::attach(
-                crate::core::offline(),
-                "t1".into(),
-                (40, 6),
-                cx,
-            );
-            terminal.grid.borrow_mut().vt.write(b"needle appears here");
-            terminal
-        }))
-    });
-    cx.run_until_parked();
+    let (terminal, cx) = search_pane(cx, 6, b"needle appears here");
 
-    cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-        });
-    });
-    cx.run_until_parked();
+    open_find(cx, &terminal);
     cx.simulate_keystrokes("n e e d l e enter");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert_eq!(terminal.find.query, "needle");
         let frame = terminal.grid.borrow_mut().vt.frame();
         let text: String = frame.rows[0]
@@ -126,19 +143,15 @@ fn find_input_does_not_type_into_terminal_and_escape_closes_it(cx: &mut gpui::Te
 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| assert!(!root.0.read(cx).find.is_open()));
+    terminal.read_with(cx, |terminal, _| assert!(!terminal.find.is_open()));
 }
 
 #[gpui::test]
-fn closing_find_discards_queued_input_before_it_can_restart_highlights(
-    cx: &mut gpui::TestAppContext,
-) {
-    use gpui::*;
+fn closing_find_discards_queued_input_before_it_can_restart_highlights(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let terminal = cx.new(|cx| {
-        crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-    });
-    let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+    let terminal =
+        cx.new(|cx| TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx));
+    let (_, cx) = cx.add_window_view(|_, _| Empty);
     cx.update(|window, app| {
         terminal.update(app, |view, cx| {
             view.grid.borrow_mut().vt.write(b"needle in viewport");
@@ -162,14 +175,11 @@ fn closing_find_discards_queued_input_before_it_can_restart_highlights(
 }
 
 #[gpui::test]
-fn reconnect_keeps_find_searching_the_new_terminal(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
+fn reconnect_keeps_find_searching_the_new_terminal(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let terminal = cx.new(|cx| {
-        crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-    });
-    let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
+    let terminal =
+        cx.new(|cx| TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx));
+    let (_, cx) = cx.add_window_view(|_, _| Empty);
     cx.update(|window, app| {
         terminal.update(app, |terminal, cx| {
             terminal.open_search(None, window, cx);
@@ -203,43 +213,8 @@ fn reconnect_keeps_find_searching_the_new_terminal(cx: &mut gpui::TestAppContext
 }
 
 #[gpui::test]
-fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .key_context("Herdr")
-                .size_full()
-                .on_action(
-                    cx.listener(|this, action: &herdr_shell::action::ShellAction, _, cx| {
-                        match action.id() {
-                            "terminal.paste" => {
-                                this.0.update(cx, |terminal, cx| terminal.paste(cx))
-                            }
-                            "terminal.copy" => {
-                                this.0.update(cx, |terminal, cx| terminal.copy(cx));
-                            }
-                            _ => cx.propagate(),
-                        }
-                    }),
-                )
-                .child(self.0.clone())
-        }
-    }
-
-    cx.update(gpui_base::init);
-    let bindings = cx
-        .read(|app| crate::keys::parse(crate::keys::DEFAULTS, app))
-        .expect("shipped keys parse");
-    cx.update(|app| crate::keys::install(bindings, app));
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-        }))
-    });
-    cx.run_until_parked();
+fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut TestAppContext) {
+    let (terminal, cx) = shipped_bindings(cx);
     let aliases: &[(&str, &str)] = if cfg!(target_os = "macos") {
         &[("cmd-v", "cmd-c")]
     } else {
@@ -250,17 +225,14 @@ fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::Tes
     };
     for &(paste, copy) in aliases {
         cx.update(|window, app| {
-            root.update(app, |root, app| {
-                root.0
-                    .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-            });
+            terminal.update(app, |terminal, cx| terminal.open_search(None, window, cx));
+
             app.write_to_clipboard(ClipboardItem::new_string("needle".into()));
         });
         cx.run_until_parked();
         cx.simulate_keystrokes(paste);
         cx.run_until_parked();
-        root.read_with(cx, |root, cx| {
-            let terminal = root.0.read(cx);
+        terminal.read_with(cx, |terminal, _| {
             assert_eq!(terminal.find.query, "needle", "{paste}");
             assert!(
                 terminal.typed_at.get().is_none(),
@@ -282,9 +254,9 @@ fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::Tes
                 "{copy}"
             )
         });
-        root.read_with(cx, |root, cx| {
+        terminal.read_with(cx, |terminal, _| {
             assert!(
-                root.0.read(cx).typed_at.get().is_none(),
+                terminal.typed_at.get().is_none(),
                 "{copy} sent terminal input"
             )
         });
@@ -292,59 +264,23 @@ fn shipped_clipboard_aliases_edit_find_without_terminal_input(cx: &mut gpui::Tes
 }
 
 #[gpui::test]
-fn reopening_the_find_bar_selects_the_kept_query(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.0.clone())
-        }
-    }
-
+fn reopening_the_find_bar_selects_the_kept_query(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            let terminal = crate::terminal::TerminalView::attach(
-                crate::core::offline(),
-                "t1".into(),
-                (40, 6),
-                cx,
-            );
-            terminal.grid.borrow_mut().vt.write(b"needle appears here");
-            terminal
-        }))
-    });
-    cx.run_until_parked();
+    let (terminal, cx) = search_pane(cx, 6, b"needle appears here");
 
-    cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-        });
-    });
-    cx.run_until_parked();
+    open_find(cx, &terminal);
     cx.simulate_keystrokes("n e e d l e");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        assert_eq!(root.0.read(cx).find.query, "needle")
-    });
+    terminal.read_with(cx, |terminal, _| assert_eq!(terminal.find.query, "needle"));
 
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| assert!(!root.0.read(cx).find.is_open()));
+    terminal.read_with(cx, |terminal, _| assert!(!terminal.find.is_open()));
 
     // The kept query comes back selected, so typing replaces it instead
     // of appending to the stale needle.
-    cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-        });
-    });
-    cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    open_find(cx, &terminal);
+    terminal.read_with(cx, |terminal, cx| {
         assert!(terminal.find.is_open());
         assert_eq!(terminal.find.query, "needle");
         let input = terminal.find.input.as_ref().unwrap().read(cx);
@@ -352,50 +288,19 @@ fn reopening_the_find_bar_selects_the_kept_query(cx: &mut gpui::TestAppContext) 
     });
     cx.simulate_keystrokes("x y z");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| assert_eq!(root.0.read(cx).find.query, "xyz"));
+    terminal.read_with(cx, |terminal, _| assert_eq!(terminal.find.query, "xyz"));
 }
 
 #[gpui::test]
-fn find_bar_chevrons_step_older_up_and_newer_down(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.0.clone())
-        }
-    }
-
+fn find_bar_chevrons_step_older_up_and_newer_down(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            let terminal = crate::terminal::TerminalView::attach(
-                crate::core::offline(),
-                "t1".into(),
-                (40, 5),
-                cx,
-            );
-            terminal
-                .grid
-                .borrow_mut()
-                .vt
-                .write(b"old alpha\r\nbetween\r\nnew alpha");
-            terminal
-        }))
-    });
-    cx.run_until_parked();
+    let (terminal, cx) = search_pane(cx, 5, b"old alpha\r\nbetween\r\nnew alpha");
 
-    cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-        });
-    });
-    cx.run_until_parked();
+    open_find(cx, &terminal);
     cx.simulate_keystrokes("a l p h a");
     cx.run_until_parked();
 
-    let click = |cx: &mut gpui::VisualTestContext, selector: &'static str| {
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
         let at = cx
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("{selector} is laid out"))
@@ -405,10 +310,9 @@ fn find_bar_chevrons_step_older_up_and_newer_down(cx: &mut gpui::TestAppContext)
         cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
     };
-    let selected_row = |cx: &mut gpui::VisualTestContext| {
-        root.read_with(cx, |root, cx| {
-            root.0
-                .read(cx)
+    let selected_row = |cx: &mut VisualTestContext| {
+        terminal.read_with(cx, |terminal, _| {
+            terminal
                 .grid
                 .borrow_mut()
                 .vt
@@ -438,37 +342,20 @@ fn find_bar_chevrons_step_older_up_and_newer_down(cx: &mut gpui::TestAppContext)
 }
 
 #[gpui::test]
-fn input_methods_follow_keyboard_focus_while_the_find_bar_is_open(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.0.clone())
-        }
-    }
-
+fn input_methods_follow_keyboard_focus_while_the_find_bar_is_open(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-        }))
-    });
-    cx.run_until_parked();
+    let (terminal, cx) = search_pane(cx, 6, b"");
 
     cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0.update(app, |terminal, cx| {
-                terminal.open_search(None, window, cx);
-                gpui::EntityInputHandler::replace_text_in_range(terminal, None, "leak", window, cx);
-                gpui::EntityInputHandler::replace_and_mark_text_in_range(
-                    terminal, None, "leak", None, window, cx,
-                );
-            });
+        terminal.update(app, |terminal, cx| {
+            terminal.open_search(None, window, cx);
+            EntityInputHandler::replace_text_in_range(terminal, None, "leak", window, cx);
+            EntityInputHandler::replace_and_mark_text_in_range(
+                terminal, None, "leak", None, window, cx,
+            );
         });
     });
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert!(
             terminal.typed_at.get().is_none(),
             "text reached the program while the find field held the keys"
@@ -483,17 +370,12 @@ fn input_methods_follow_keyboard_focus_while_the_find_bar_is_open(cx: &mut gpui:
     // field) owns keyboard focus, so text input methods reach the program
     // while the bar stays open.
     cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0.update(app, |terminal, cx| {
-                terminal.focus.focus(window, cx);
-                gpui::EntityInputHandler::replace_text_in_range(
-                    terminal, None, "typed", window, cx,
-                );
-            });
+        terminal.update(app, |terminal, cx| {
+            terminal.focus.focus(window, cx);
+            EntityInputHandler::replace_text_in_range(terminal, None, "typed", window, cx);
         });
     });
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert!(terminal.find.is_open());
         assert!(
             terminal.typed_at.get().is_some(),
@@ -503,35 +385,14 @@ fn input_methods_follow_keyboard_focus_while_the_find_bar_is_open(cx: &mut gpui:
 }
 
 #[gpui::test]
-fn typing_reaches_the_program_while_the_find_bar_is_open(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.0.clone())
-        }
-    }
-
+fn typing_reaches_the_program_while_the_find_bar_is_open(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-        }))
-    });
-    cx.run_until_parked();
+    let (terminal, cx) = search_pane(cx, 6, b"");
 
-    cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.open_search(None, window, cx));
-        });
-    });
-    cx.run_until_parked();
+    open_find(cx, &terminal);
     cx.simulate_keystrokes("l s");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert_eq!(terminal.find.query, "ls");
         assert!(
             terminal.typed_at.get().is_none(),
@@ -540,16 +401,12 @@ fn typing_reaches_the_program_while_the_find_bar_is_open(cx: &mut gpui::TestAppC
     });
 
     cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.focus.focus(window, cx));
-        });
+        terminal.update(app, |terminal, cx| terminal.focus.focus(window, cx));
     });
     cx.run_until_parked();
     cx.simulate_keystrokes("l s");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert!(terminal.find.is_open());
         assert!(
             terminal.typed_at.get().is_some(),
@@ -558,15 +415,11 @@ fn typing_reaches_the_program_while_the_find_bar_is_open(cx: &mut gpui::TestAppC
     });
 
     cx.update(|_, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, _| terminal.typed_at.set(None));
-        })
+        terminal.update(app, |terminal, _| terminal.typed_at.set(None));
     });
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert!(
             terminal.find.is_open(),
             "terminal Escape must not close Find"
@@ -579,51 +432,15 @@ fn typing_reaches_the_program_while_the_find_bar_is_open(cx: &mut gpui::TestAppC
 }
 
 #[gpui::test]
-fn shipped_find_binding_opens_search_but_ctrl_f_reaches_the_program(cx: &mut gpui::TestAppContext) {
-    use gpui::*;
-
-    struct Root(Entity<crate::terminal::TerminalView>);
-    impl Render for Root {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .key_context("Herdr")
-                .size_full()
-                .on_action(cx.listener(
-                    |this, action: &herdr_shell::action::ShellAction, window, cx| {
-                        if action.id() == "terminal.search" {
-                            this.0
-                                .update(cx, |terminal, cx| terminal.open_search(None, window, cx));
-                        } else {
-                            cx.propagate();
-                        }
-                    },
-                ))
-                .child(self.0.clone())
-        }
-    }
-
-    cx.update(gpui_base::init);
-    let bindings = cx
-        .read(|app| crate::keys::parse(crate::keys::DEFAULTS, app))
-        .expect("shipped keys parse");
-    cx.update(|app| crate::keys::install(bindings, app));
-    let (root, cx) = cx.add_window_view(|_, cx| {
-        Root(cx.new(|cx| {
-            crate::terminal::TerminalView::attach(crate::core::offline(), "t1".into(), (40, 6), cx)
-        }))
-    });
-    cx.run_until_parked();
+fn shipped_find_binding_opens_search_but_ctrl_f_reaches_the_program(cx: &mut TestAppContext) {
+    let (terminal, cx) = shipped_bindings(cx);
     cx.update(|window, app| {
-        root.update(app, |root, app| {
-            root.0
-                .update(app, |terminal, cx| terminal.focus.focus(window, cx));
-        });
+        terminal.update(app, |terminal, cx| terminal.focus.focus(window, cx));
     });
 
     cx.simulate_keystrokes("ctrl-f");
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| {
-        let terminal = root.0.read(cx);
+    terminal.read_with(cx, |terminal, _| {
         assert!(!terminal.find.is_open());
         assert!(
             terminal.typed_at.get().is_some(),
@@ -636,6 +453,6 @@ fn shipped_find_binding_opens_search_but_ctrl_f_reaches_the_program(cx: &mut gpu
         "ctrl-shift-f"
     });
     cx.run_until_parked();
-    root.read_with(cx, |root, cx| assert!(root.0.read(cx).find.is_open()));
+    terminal.read_with(cx, |terminal, _| assert!(terminal.find.is_open()));
     assert!(cx.debug_bounds("find-bar").is_some());
 }

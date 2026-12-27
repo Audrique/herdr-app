@@ -1,5 +1,7 @@
+use super::{change_callback, mounted_child};
 use crate::ScriptView;
 use crate::host::policy::Policy;
+use crate::tests::render::draw_once;
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use gpui::{TestAppContext, VisualTestContext};
 use std::rc::Rc;
@@ -64,16 +66,7 @@ export default class Attacker extends View {
         })
         .expect("instantiate victim");
     draw_view(&mut context, &victim);
-    let victim_child = context.update(|_, cx| {
-        let snapshot = victim.read(cx).snapshot().expect("victim snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("victim child")
-    });
+    let victim_child = mounted_child(&mut context, &victim);
     let attacker = context
         .update(|window, cx| {
             runtime.instantiate_view_with_policy(
@@ -134,63 +127,24 @@ export default class Parent extends View {
   }
 }
 "#;
-    let baseline_tasks = crate::quickjs::task_count();
+    let baseline_tasks = runtime.task_count();
     let view_type = runtime
         .load_source("nested-public-release-cleanup.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
-    let child = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("child")
-    });
-    let grandchild = context.update(|_, cx| {
-        let snapshot = child.read(cx).snapshot().expect("child snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("grandchild")
-    });
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
+    let child = mounted_child(&mut context, &parent);
+    let grandchild = mounted_child(&mut context, &child);
     assert_eq!(runtime.entities().len(), 4);
     assert_eq!(runtime.nested_view_alias_count(), 2);
-    assert_eq!(crate::quickjs::task_count(), baseline_tasks + 2);
+    assert_eq!(runtime.task_count(), baseline_tasks + 2);
     assert_eq!(runtime.live_callbacks(), 3);
 
-    let release = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find(|node| {
-                matches!(
-                    node.component(),
-                    Some(crate::view::spec::Component::Checkbox(id)) if id == "release-subtree"
-                )
-            })
-            .and_then(|node| {
-                node.ops().iter().find_map(|op| match op {
-                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
-                    _ => None,
-                })
-            })
-            .expect("release callback")
-    });
+    let release = change_callback(&mut context, &parent, "release-subtree");
     context.update(|window, cx| runtime.dispatch_change(release, true, window, cx));
 
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::quickjs::task_count(), baseline_tasks);
+    assert_eq!(runtime.task_count(), baseline_tasks);
     assert_eq!(
         runtime.live_callbacks(),
         1,
@@ -229,40 +183,10 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-child-render-failure.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
-    let child = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("child")
-    });
-    let previous = context.update(|_, cx| {
-        child
-            .read(cx)
-            .snapshot()
-            .expect("good child snapshot")
-            .debug_tree()
-    });
-    let callback = context.update(|_, cx| {
-        let snapshot = child.read(cx).snapshot().expect("child snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| {
-                node.ops().iter().find_map(|op| match op {
-                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
-                    _ => None,
-                })
-            })
-            .expect("child callback")
-    });
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
+    let child = mounted_child(&mut context, &parent);
+    let previous = snapshot_text(&mut context, &child);
+    let callback = change_callback(&mut context, &child, "break-child");
     context.update(|window, cx| runtime.dispatch_change(callback, true, window, cx));
     draw_view(&mut context, &parent);
 

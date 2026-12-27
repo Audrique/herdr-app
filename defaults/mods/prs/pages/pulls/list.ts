@@ -3,9 +3,24 @@ import { sessionStacks, trackedBy } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
 import { refreshControl, row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { rowId } from "../navigation.js";
+import type { ListWarning } from "../../session/pulls.js";
 import { editHint, prose } from "../text.js";
 import { stackBanner } from "./stack.js";
+
+export function updateList(page: PageOf<"list">, hasResults: boolean, warning?: ListWarning) {
+  page.loading = false;
+  page.refreshing = true;
+  if (!warning) {
+    return;
+  }
+  page.warning = true;
+  if (warning === "incomplete") {
+    page.note ??= "Some session details unavailable. Open a PR to retry.";
+  } else {
+    const prefix = hasResults ? "Showing previous results. " : "";
+    page.note = prefix + "Cannot update open PRs. Check gh auth status. " + warning.error;
+  }
+}
 
 export function listRows(panel: RowActions): Array<PullRow> {
   const linked = panel.session.review.rows(panel.session.pulls);
@@ -46,7 +61,7 @@ export function listRows(panel: RowActions): Array<PullRow> {
         }
         // Another key can arrive before paint. Only an explicit fold changes
         // this snapshot early. Background updates still resolve by painted ID.
-        page.at = page.selection.reconcile(listRows(panel), page.at, rowId);
+        page.at = page.selection.reconcile(listRows(panel), page.at);
         cx.notify();
       },
     });
@@ -92,7 +107,7 @@ export function listRows(panel: RowActions): Array<PullRow> {
   return [...rows, row("Link a pull request", (cx) => panel.linkForm(cx)), refreshControl(panel)];
 }
 
-export function linkRows(panel: RowActions, page: PageOf<"link">): Array<PullRow> {
+export function linkRows(panel: RowActions, page: PageOf<"link">, editKey?: string): Array<PullRow> {
   const saved = Object.entries(panel.session.review.read()).flatMap(([number, item]) => {
     if (trackedBy(item) || !item.drafts?.length) {
       return [];
@@ -101,7 +116,7 @@ export function linkRows(panel: RowActions, page: PageOf<"link">): Array<PullRow
   });
 
   return [
-    row("Link to this session", (cx) => panel.link(page, cx), editHint("Enter a number or URL")),
+    row("Link to this session", (cx) => panel.link(page, cx), editHint("Enter a number or URL", editKey)),
     ...(saved.length ? [{ heading: "Unlinked drafts" }] : []),
     ...saved,
   ];

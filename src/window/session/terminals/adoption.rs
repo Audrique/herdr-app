@@ -121,7 +121,7 @@ impl AppWindow {
             self.check_closed(missing, window, cx);
         }
         let mut orphans = BTreeMap::<String, Vec<Adoption>>::new();
-        for (addr, record) in &self.inventory.live {
+        for (addr, record) in self.inventory.live.iter() {
             let machine = addr.split_once('/').map(|(m, _)| m);
             let key = machine.unwrap_or("");
             if self.inventory.checking_adoptions.contains(key)
@@ -280,11 +280,15 @@ mod tests {
         let mut models = [Model::default(), Model::default()];
         for model in &mut models {
             let mut tab = Tab::new("tab", "", "p1", "t1");
-            tab.root = Node::container("tab", Axis::Column, vec![model::pane("p1", "t1")]);
+            tab.root = Node::container(
+                "tab",
+                Axis::Column,
+                vec![model::pane("p1", "t1"), model::pane("previous", "t0")],
+            );
             model.add_space("space", "", "/work", tab);
+            assert!(model.focus_pane("previous"));
         }
-        models[0].tab_mut("tab").unwrap().zoomed = Some("p1".into());
-        models[0].tab_mut("tab").unwrap().before = vec!["previous".into()];
+        assert!(models[0].toggle_zoom("p1"));
         for model in &mut models {
             super::adopt_layout(model, "t2", "space", Some("tab"), || "/work".into());
         }
@@ -293,9 +297,9 @@ mod tests {
             Document::capture(&models[1], None)
         );
         let tab = models[0].tab("tab").unwrap();
-        assert_eq!(tab.focused.as_deref(), Some("p1"));
-        assert_eq!(tab.zoomed.as_deref(), Some("p1"));
-        assert_eq!(tab.before, ["previous"]);
+        assert_eq!(tab.zoomed_pane(), Some("p1"));
+        models[0].remove_pane("p1");
+        assert_eq!(models[0].focused_pane().as_deref(), Some("previous"));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use rquickjs::{
     function::{Func, Opt},
 };
 
-use crate::quickjs::{bindings::host, execution::tasks};
+use crate::{quickjs::execution::tasks, runtime::scope};
 
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 10;
@@ -19,7 +19,7 @@ fn fetch<'js>(ctx: Ctx<'js>, url: String, options: Opt<FetchOptions>) -> Result<
     let initial = reqwest::Url::parse(&url)
         .map_err(|error| Exception::throw_type(&ctx, &format!("invalid fetch URL: {error}")))?;
     let options = options.0.unwrap_or_default();
-    let capabilities = host::capabilities();
+    let capabilities = scope::policy().capabilities().clone();
     authorize_request(&capabilities, &options.method, &initial)
         .map_err(|error| Exception::throw_type(&ctx, &error))?;
 

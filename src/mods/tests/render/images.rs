@@ -39,7 +39,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
     cx.update(|cx| cx.set_http_client(client));
     let staged = Staged::new();
     for explicit in [false, true] {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let url = format!("https://images.example/animation-{explicit}.gif");
         let source = format!(
             "import {{ View, image }} from 'gpui-kit'; export default class Demo extends View {{ render() {{ return image('{url}'){}.size(20); }} }}",
@@ -47,8 +47,11 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
         );
         std::fs::write(staged.path().join("main.js"), source).unwrap();
         let context = cx.add_empty_window();
-        let application =
-            context.update(|window, cx| runtime.try_load(staged.path(), window, cx).unwrap());
+        let application = context.update(|window, cx| {
+            runtime
+                .try_load(staged.path(), Policy::new(), window, cx)
+                .unwrap()
+        });
         struct AnimationRoot(gpui::Entity<herdr_shell::ShellRoot>);
         impl gpui::Render for AnimationRoot {
             fn render(

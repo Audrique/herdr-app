@@ -1,4 +1,3 @@
-use crate::model::Model;
 use crate::mods;
 use crate::window::views::overlays::{mod_overlay, terminal_menu_spec};
 use crate::window::{AppWindow, home};
@@ -95,7 +94,7 @@ impl AppWindow {
         let space = space.expect("validated close target");
         let mut detail = self.model.space_name(space, &home());
         if let Some(tab) = tab {
-            detail.push_str(&format!(" · tab {}", Model::tab_name(space, tab)));
+            detail.push_str(&format!(" · tab {}", space.tab_name(tab)));
         } else {
             detail.push_str(&format!(" · tabs: {}", space.tabs.len()));
         }

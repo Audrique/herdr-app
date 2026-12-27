@@ -1,4 +1,5 @@
 use crate::ScriptView;
+use crate::tests::render::script_object;
 use crate::tests::window::{blank_window, draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
 
@@ -98,10 +99,7 @@ export default class Volume extends View {
 }
 "#;
     let view_type = runtime.load_source("slider", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -188,10 +186,7 @@ export default class Quantity extends View {
 }
 "#;
     let view_type = runtime.load_source("quantity", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))

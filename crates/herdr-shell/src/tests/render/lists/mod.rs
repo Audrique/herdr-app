@@ -1,11 +1,10 @@
 mod measured;
 mod virtualized;
 
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::child_window;
 use crate::tests::window::{isolated_runtime, snapshot_text};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
 use std::rc::Rc;
 
 /// Rebuilds the description so that what the item renderer recorded during the
@@ -57,7 +56,7 @@ pub(super) fn scroll_by(context: &mut VisualTestContext, dy: f32) {
 /// A 200px box of 20px rows shows about ten of them, and scrolling moves which
 /// ten the script is asked for. Shared by the two lists that take a range.
 pub(super) fn assert_the_visible_window_follows_the_scroll(cx: &mut TestAppContext, source: &str) {
-    let (_runtime, _window, view, mut context) = mount_list_source(cx, source);
+    let (_runtime, view, mut context) = mount_list_source(cx, source);
 
     let (start, end) = reported_range(&redraw_and_read(&mut context, &view));
     assert_eq!(start, 0, "an unscrolled list starts at its first item");
@@ -86,7 +85,7 @@ pub(super) fn assert_the_visible_window_follows_the_scroll(cx: &mut TestAppConte
 /// Rows are twenty pixels tall and the list starts at the top of the window, so
 /// the third one covers 40..60 and its stable key is `2`.
 pub(super) fn assert_a_click_reports_the_row_key(cx: &mut TestAppContext, source: &str, y: f32) {
-    let (_runtime, _window, view, mut context) = mount_list_source(cx, source);
+    let (_runtime, view, mut context) = mount_list_source(cx, source);
 
     context.simulate_click(point(px(150.), px(y)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -98,36 +97,18 @@ pub(super) fn assert_a_click_reports_the_row_key(cx: &mut TestAppContext, source
     );
 }
 
-/// Loads one script source as the window's own root view and draws it once.
-///
-/// The view has to be the window's own root. A helper that drew it once into a
-/// throwaway element would leave every later frame going to the real root
-/// instead, and a lazy list only says anything once it has been laid out more
-/// than once.
 pub(super) fn mount_list_source(
     cx: &mut TestAppContext,
     source: &str,
 ) -> (
     Rc<ShellRuntime>,
-    gpui::WindowHandle<RootedScriptView>,
     gpui::Entity<ScriptView>,
     VisualTestContext,
 ) {
     let runtime = isolated_runtime(cx);
     let view_type = runtime.load_source("rows.js", source).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
-    (runtime, window, view, context)
+    (runtime, view, context)
 }

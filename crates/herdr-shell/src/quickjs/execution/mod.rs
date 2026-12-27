@@ -1,9 +1,11 @@
+pub(in crate::quickjs) mod callback;
 pub(in crate::quickjs) mod context;
 pub(in crate::quickjs) mod errors;
 pub(in crate::quickjs) mod events;
 pub(in crate::quickjs) mod jit;
 pub(in crate::quickjs) mod limits;
 pub(in crate::quickjs) mod tasks;
+pub(in crate::quickjs) mod values;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::errors::{CodeError, describe};
 use anyhow::{Result, anyhow};
@@ -24,7 +26,7 @@ impl ShellRuntime {
             .to_owned();
         if self.terminal_job_error.borrow().is_none() {
             *self.terminal_job_error.borrow_mut() = Some(message.clone());
-            tasks::shutdown(self);
+            self.tasks.shutdown();
         }
         anyhow!(message)
     }

@@ -70,3 +70,17 @@ fn describe_exception(value: &Value<'_>) -> String {
 pub(in crate::quickjs) fn js_setup_error(error: JsError) -> anyhow::Error {
     anyhow!("failed to start the JavaScript runtime: {error}")
 }
+
+pub(super) fn describe_rejection<'js>(ctx: &Ctx<'js>, value: &Value<'js>) -> String {
+    if value.as_exception().is_some() {
+        return describe_exception(value);
+    }
+    if let Some(text) = value.as_string().and_then(|text| text.to_string().ok()) {
+        return text;
+    }
+
+    match ctx.json_stringify(value.clone()) {
+        Ok(Some(text)) => text.to_string().unwrap_or_else(|_| format!("{value:?}")),
+        _ => format!("{value:?}"),
+    }
+}

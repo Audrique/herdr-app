@@ -1,34 +1,23 @@
-use crate::materialize::motion::MotionProperty;
-use crate::materialize::operations::checked_milliseconds;
 use crate::materialize::{Behavior, checking};
+use crate::runtime::value::checked_milliseconds;
+use crate::view::spec::motion::{Curve, MotionProperty};
 use gpui::{App, StyleRefinement, Window};
-use gpui_base::animation::{ease_in_cubic, ease_in_out_cubic, ease_out_cubic};
-use std::cell::RefCell;
-use std::time::Duration;
-
-// Loops that cannot run in the scene sample their values during a native
-// redraw. The view requests its next redraw when the loop needs another step.
-pub(in crate::materialize) struct Loop {
-    pub(in crate::materialize) property: MotionProperty,
-    pub(in crate::materialize) from: f32,
-    pub(in crate::materialize) to: f32,
-    pub(in crate::materialize) period: f64,
-    pub(in crate::materialize) easing: String,
-}
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// Shared phase for loops that sample their values during materialization.
 fn loop_clock_ms() -> f64 {
-    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    EPOCH
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_secs_f64()
-        * 1000.0
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
-thread_local! {
-    static LOOP_WAKES: RefCell<std::collections::HashMap<gpui::EntityId, std::time::Instant>> =
-        RefCell::new(std::collections::HashMap::new());
+#[derive(Default)]
+struct Wakes(HashMap<gpui::EntityId, Wake>);
+impl gpui::Global for Wakes {}
+
+struct Wake {
+    at: Instant,
+    _task: gpui::Task<()>,
 }
 
 pub(in crate::materialize) fn svg_animation(
@@ -40,7 +29,7 @@ pub(in crate::materialize) fn svg_animation(
     if checking() {
         return None;
     }
-    if let Some(period) = behavior.spin.and_then(checked_milliseconds) {
+    if let Some(period) = behavior.spin {
         let rotation = TimedTransformation::rotation(period, Transformation::default());
         return Some(rotation.with_max_fps(10.0));
     }
@@ -62,11 +51,11 @@ pub(in crate::materialize) fn svg_animation(
         return None;
     }
 
-    let easing = match fade.easing.as_str() {
-        "linear" => Easing::Linear,
-        "ease-in" => Easing::EaseInCubic,
-        "ease-out" => Easing::EaseOutCubic,
-        _ => Easing::EaseInOutCubic,
+    let easing = match fade.easing {
+        Curve::Linear => Easing::Linear,
+        Curve::EaseIn => Easing::EaseInCubic,
+        Curve::EaseOut => Easing::EaseOutCubic,
+        Curve::EaseInOut => Easing::EaseInOutCubic,
     };
     let animation = TimedTransformation::new(checked_milliseconds(fade.period)?)
         .from(Transformation::alpha(fade.from))
@@ -81,37 +70,32 @@ pub(in crate::materialize) fn svg_animation(
 
 /// Draws the view being rendered again after `delay`, once, however many of
 /// its elements ask.
-fn wake_view_after(delay: Duration, window: &Window, cx: &mut App) {
+fn wake_view_after(delay: Duration, view: gpui::EntityId, cx: &mut App) {
     if checking() {
         return;
     }
-    let view = window.current_view();
-    let now = std::time::Instant::now();
-    let at = now + delay;
-    let schedule = LOOP_WAKES.with(|wakes| {
-        let mut wakes = wakes.borrow_mut();
-        match wakes.get(&view) {
-            Some(pending) if *pending > now && *pending <= at => false,
-            _ => {
-                wakes.insert(view, at);
-                true
-            }
-        }
-    });
-    if !schedule {
+    let Some(at) = Instant::now().checked_add(delay) else {
+        return;
+    };
+    if cx
+        .default_global::<Wakes>()
+        .0
+        .get(&view)
+        .is_some_and(|pending| pending.at <= at)
+    {
         return;
     }
-    cx.spawn(async move |cx| {
+    let task = cx.spawn(async move |cx| {
         cx.background_executor().timer(delay).await;
-        LOOP_WAKES.with(|wakes| {
-            let mut wakes = wakes.borrow_mut();
-            if wakes.get(&view) == Some(&at) {
-                wakes.remove(&view);
-            }
+        cx.update(|app| {
+            app.global_mut::<Wakes>().0.remove(&view);
+            app.notify(view);
         });
-        cx.update(|cx| cx.notify(view));
-    })
-    .detach();
+    });
+    // Replacing a later timer drops its task, so it cannot redraw the view twice.
+    cx.global_mut::<Wakes>()
+        .0
+        .insert(view, Wake { at, _task: task });
 }
 
 /// Applies `loop`s to the refinement; with `frames`, returns the frames and
@@ -130,7 +114,7 @@ pub(in crate::materialize) fn apply_loops<'a>(
     let text = behavior.frames.as_ref().map(|(ms, list)| {
         let step = (now / ms).floor();
         next = next.min((step + 1.0) * ms - now);
-        ((step as usize) % list.len(), list.as_slice())
+        ((step as usize) % list.len(), list.as_ref())
     });
     for l in &behavior.loops {
         let phase = (now % l.period) / l.period;
@@ -139,13 +123,10 @@ pub(in crate::materialize) fn apply_loops<'a>(
         } else {
             2.0 - phase * 2.0
         } as f32;
-        let eased = match l.easing.as_str() {
-            "linear" => x,
-            "ease-in" => ease_in_cubic(x),
-            "ease-out" => ease_out_cubic(x),
-            _ => ease_in_out_cubic(x),
-        };
-        let value = l.from + (l.to - l.from) * eased;
+        let eased = super::easing(l.easing)(x);
+        // Opposite finite endpoints can overflow a single-precision subtraction.
+        let from = f64::from(l.from);
+        let value = (from + (f64::from(l.to) - from) * f64::from(eased)) as f32;
         match l.property {
             MotionProperty::Opacity => refinement.opacity = Some(value.clamp(0.0, 1.0)),
             MotionProperty::Width => refinement.size.width = Some(gpui::px(value).into()),
@@ -155,6 +136,38 @@ pub(in crate::materialize) fn apply_loops<'a>(
         }
         next = next.min(1000.0 / 30.0);
     }
-    wake_view_after(Duration::from_secs_f64(next.max(1.0) / 1000.0), window, cx);
+    if let Some(delay) = checked_milliseconds(next.max(1.0)) {
+        wake_view_after(delay, window.current_view(), cx);
+    }
     text
+}
+
+#[gpui::test]
+fn each_app_wakes_its_own_view_once_at_the_earliest_deadline(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext;
+    use std::{cell::Cell, rc::Rc};
+    let other = cx.new_app();
+    let observe = |app: &mut App| {
+        let entity = app.new(|_| ());
+        let count = Rc::new(Cell::new(0));
+        let calls = count.clone();
+        let observer = app.observe(&entity, move |_, _| calls.set(calls.get() + 1));
+        (entity, count, observer)
+    };
+    let (a, first, _a) = cx.update(observe);
+    let (b, second, _b) = other.update(observe);
+    assert_eq!(a.entity_id(), b.entity_id());
+    let slow = Duration::from_secs(60);
+    cx.update(|app| {
+        wake_view_after(slow, a.entity_id(), app);
+        wake_view_after(Duration::from_secs(10), a.entity_id(), app);
+    });
+    other.update(|app| wake_view_after(slow, b.entity_id(), app));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(11));
+    cx.run_until_parked();
+    assert_eq!((first.get(), second.get()), (1, 0));
+    cx.executor().advance_clock(slow);
+    cx.run_until_parked();
+    assert_eq!((first.get(), second.get()), (1, 1));
 }

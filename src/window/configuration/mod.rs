@@ -111,27 +111,15 @@ impl AppWindow {
         let k_time = modified_at(&crate::keys::path());
         let client = crate::keys::source::read();
         if k_time.is_none() || k_time != self.watched.keys || client != self.watched.client_keys {
-            let mut document = crate::keys::source::prepare(client.as_ref());
-            let loaded = crate::keys::load(cx, document.as_mut());
-            crate::keys::source::publish(document.as_ref());
-            match loaded {
-                Ok(bindings) => {
-                    crate::keys::install(bindings, cx);
+            match self.host.shortcuts.reload(cx, client.as_ref()) {
+                Ok(()) => {
                     #[cfg(target_os = "linux")]
                     if let Some(session) = &self.browser {
                         session.sync_keys(cx);
                     }
                     let _ = std::fs::remove_file(workspace_file("keys.error"));
                 }
-                Err(e) => {
-                    self.report_config_error("keys", &e);
-                    if self.watched.keys.is_none() {
-                        // A bad client file on first launch must not disable
-                        // existing terminal shortcuts or entry into Whistle.
-                        let fallback = crate::keys::load(cx, None).unwrap_or_default();
-                        crate::keys::install(fallback, cx);
-                    }
-                }
+                Err(error) => self.report_config_error("keys", &error),
             }
             self.watched.keys = modified_at(&crate::keys::path());
             self.watched.client_keys = client;
@@ -183,7 +171,7 @@ impl AppWindow {
         }
         let _ = std::fs::remove_file(state_path(&self.layout_name));
         self.watched.keys = None;
-        install_layouts();
+        install_layouts(&self.host);
         self.drop_layout_copies(window, cx);
         self.load_layout("main");
         self.apply_look(window, cx);

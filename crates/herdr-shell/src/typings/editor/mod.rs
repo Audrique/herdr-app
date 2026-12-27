@@ -1,5 +1,5 @@
 use super::type_declarations;
-use crate::{FrozenComponentRegistry, quickjs::modules::BUILTIN_SPECIFIERS};
+use crate::quickjs::modules::BUILTIN_SPECIFIERS;
 use std::{
     fs,
     io::{self, Write as _},
@@ -15,12 +15,9 @@ const TYPESCRIPT_CONFIG_FILE_NAME: &str = "tsconfig.json";
 
 /// Generate types once for the root and every nested directory importing builtins.
 /// Continue after a failed write and report the first error.
-pub fn write_type_declarations(
-    root: &Path,
-    components: &FrozenComponentRegistry,
-) -> io::Result<Vec<PathBuf>> {
+pub fn write_type_declarations(root: &Path, policy: &crate::Policy) -> io::Result<Vec<PathBuf>> {
     fs::create_dir_all(root)?;
-    let declarations = type_declarations(components);
+    let declarations = type_declarations(policy);
     let mut written = Vec::new();
     let mut first_error = None;
     let mut record = |result| match result {

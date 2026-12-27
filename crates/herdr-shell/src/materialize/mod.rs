@@ -2,23 +2,18 @@
 //! temporary arena and charge script work to the current frame budget.
 //! Their factories cannot retain state, register callbacks or request a render.
 
-mod build;
+mod check;
 mod components;
 mod interaction;
 mod motion;
 mod operations;
 mod slots;
-pub(crate) mod style;
 #[cfg(test)]
 mod tests;
 
-use build::checking;
+use check::checking;
 use components::materialize_component;
-pub(crate) use interaction::a11y;
-pub(crate) use operations::placement::{ANCHOR_NAMES, anchor_from_name, dock_placement};
-pub(crate) use style::theme_tokens;
 
-use crate::components::registry::{Children, SlotSpecs, Slots};
 use crate::materialize::interaction::dispatch::{
     dispatch_change, dispatch_click, dispatch_resize, dispatch_signal,
 };
@@ -26,12 +21,13 @@ use crate::materialize::interaction::focus::{
     content_focus, tracked_focus, warn_unhonoured_a11y, with_aria, with_gpui_focus,
 };
 use crate::materialize::interaction::with_input_handlers;
-use crate::materialize::motion::timeline::{Loop, apply_loops, svg_animation};
+use crate::materialize::motion::timeline::{apply_loops, svg_animation};
 use crate::materialize::motion::{apply_motion, motion_element_id};
 use crate::materialize::operations::{resolve_ops, warn_unsupported, warn_without_surface};
-use crate::materialize::slots::{resolve_slot, take_slot, take_slot_spec, warn_unread_slots};
+use crate::materialize::slots::{resolve_slot, take_slot, warn_unread_slots};
 use crate::quickjs::ShellRuntime;
 use crate::view::snapshot::RenderSnapshot;
+use crate::view::spec::motion::Loop;
 use crate::view::spec::{CallbackId, Component, SpecArena, SpecId, SpecNode};
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
@@ -42,33 +38,15 @@ use smallvec::SmallVec;
 use std::rc::Rc;
 use std::time::Duration;
 
-fn materialize_factory_subtree(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: &RenderSnapshot,
-    root: SpecId,
-    inherited: gpui::Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::subtree(|| {
-        materialize_node(
-            runtime,
-            Some(snapshot),
-            snapshot.arena(),
-            root,
-            inherited,
-            window,
-            cx,
-        )
-    })
-}
+type Children = SmallVec<[AnyElement; 8]>;
+type Slots<T = AnyElement> = SmallVec<[(crate::view::spec::methods::Slot, T); 2]>;
+type SlotSpecs = Slots<SpecId>;
 
 /// The description and inherited color used to render a node and its typed slots.
 /// A resizable panel must keep its size constraints until its group constructs it.
 #[derive(Clone, Copy)]
 struct RenderNode<'a> {
     runtime: &'a Rc<ShellRuntime>,
-    snapshot: Option<&'a RenderSnapshot>,
     arena: &'a SpecArena,
     id: SpecId,
     node: &'a SpecNode,
@@ -88,26 +66,18 @@ impl<'a> RenderNode<'a> {
     }
 
     fn component(&self, id: SpecId) -> Option<&'a Component> {
-        self.arena.node(id).and_then(SpecNode::component)
+        self.arena.node(id).map(SpecNode::component)
     }
 
     /// The ordinary path, for every child the parent does not own.
     fn element(&self, id: SpecId, window: &mut Window, cx: &mut App) -> AnyElement {
-        materialize_node(
-            self.runtime,
-            self.snapshot,
-            self.arena,
-            id,
-            self.inherited,
-            window,
-            cx,
-        )
+        materialize_node(self.runtime, self.arena, id, self.inherited, window, cx)
     }
 
     /// Resolve styling and children for a typed child built by its parent.
     fn parts(&self, id: SpecId, window: &mut Window, cx: &mut App) -> Option<NodeParts> {
         let node = self.arena.node(id)?;
-        let component = node.component()?;
+        let component = node.component();
         let (mut refinement, behavior, states, motions, slots) = resolve_ops(self.arena, node);
         apply_motion(
             motion_element_id(id, behavior.key.clone(), component),
@@ -156,6 +126,10 @@ struct StateStyles {
 }
 
 impl StateStyles {
+    fn is_empty(&self) -> bool {
+        self.hover.is_none() && !self.needs_identity()
+    }
+
     /// `active` and `focus` need a stable element identity; `hover` does not.
     fn needs_identity(&self) -> bool {
         self.active.is_some() || self.focus.is_some()
@@ -164,9 +138,9 @@ impl StateStyles {
 
 #[derive(Default)]
 struct Behavior {
-    frames: Option<(f64, Vec<String>)>,
+    frames: Option<(f64, Rc<[String]>)>,
     loops: SmallVec<[Loop; 1]>,
-    spin: Option<f64>,
+    spin: Option<Duration>,
     disabled: bool,
     selectable: Option<bool>,
     text_scrollable: Option<bool>,
@@ -228,7 +202,7 @@ struct Behavior {
     on_item_click: Option<CallbackId>,
     on_item_secondary_click: Option<CallbackId>,
     item_to_measure_index: Option<usize>,
-    dock_commands: SmallVec<[crate::view::dock::DockAction; 2]>,
+    dock_commands: SmallVec<[crate::view::spec::DockAction; 2]>,
     dock_chrome: crate::view::dock::DockChromeHooks,
     virtual_scroll: Option<crate::runtime::entities::EntityHandle>,
     position_in_set: Option<(usize, usize)>,
@@ -311,7 +285,6 @@ pub fn materialize(
     metrics.time_materialize(|| {
         materialize_node(
             runtime,
-            Some(snapshot),
             snapshot.arena(),
             snapshot.root(),
             ambient,
@@ -321,16 +294,39 @@ pub fn materialize(
     })
 }
 
-/// Builds the same eager element tree as a view render, preserving registered
-/// component failures for a source check instead of only showing a fallback.
-/// Deferred slots, nested views, and layout callbacks are not driven here.
-pub(crate) fn try_materialize(
+/// Build the eager tree once without scheduling follow-up frames.
+pub(crate) fn check(
     runtime: &Rc<ShellRuntime>,
     snapshot: &RenderSnapshot,
     window: &mut Window,
     cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::check(|| materialize(runtime, snapshot, window, cx))
+) {
+    check::run(|| drop(materialize(runtime, snapshot, window, cx)))
+}
+
+pub(crate) fn render_token(
+    runtime: &Rc<ShellRuntime>,
+    id: CallbackId,
+    data: crate::components::input_tokens::Data,
+    window: &mut Window,
+    cx: &mut App,
+) -> anyhow::Result<Option<AnyElement>> {
+    runtime.metrics().time_frame_script(|| {
+        let call = runtime.layout_callback(id, window, cx)?;
+        let Some(snapshot) = call.describe_token(data)? else {
+            return Ok(None);
+        };
+        let element = materialize_subtree(runtime, snapshot.arena(), snapshot.root(), window, cx);
+        // The frame's event table holds the callback lease until the next frame replaces it.
+        Ok(Some(
+            div()
+                .child(element)
+                .on_mouse_move(move |_, _, _| {
+                    let _ = &snapshot;
+                })
+                .into_any_element(),
+        ))
+    })
 }
 
 /// The caller times lazy script execution and this temporary arena together.
@@ -342,23 +338,12 @@ pub(crate) fn materialize_subtree(
     cx: &mut App,
 ) -> AnyElement {
     let ambient = window.text_style().color;
-    materialize_node(runtime, None, arena, root, ambient, window, cx)
-}
-
-pub(crate) fn try_materialize_subtree(
-    runtime: &Rc<ShellRuntime>,
-    arena: &SpecArena,
-    root: SpecId,
-    window: &mut Window,
-    cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::subtree(|| materialize_subtree(runtime, arena, root, window, cx))
+    materialize_node(runtime, arena, root, ambient, window, cx)
 }
 
 // Carry text color down the tree before GPUI resolves styles so icons inherit it.
 fn materialize_node(
     runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
     arena: &SpecArena,
     id: SpecId,
     inherited: gpui::Hsla,
@@ -368,9 +353,7 @@ fn materialize_node(
     let Some(node) = arena.node(id) else {
         return div().into_any_element();
     };
-    let Some(component) = node.component().cloned() else {
-        return div().into_any_element();
-    };
+    let component = node.component().clone();
 
     let (mut refinement, mut behavior, states, motions, slot_specs) = resolve_ops(arena, node);
     let motion_identity = motion_element_id(id, behavior.key.clone(), &component);
@@ -385,7 +368,6 @@ fn materialize_node(
 
     let source = RenderNode {
         runtime,
-        snapshot,
         arena,
         node,
         id,
@@ -393,7 +375,7 @@ fn materialize_node(
     };
     let children: Children = if let Some((current, list)) = frame_text {
         smallvec::smallvec![SharedString::from(list[current].clone()).into_any_element()]
-    } else if takes_typed_children(&component) || matches!(component, Component::Registered(_)) {
+    } else if takes_typed_children(&component) {
         Children::new()
     } else {
         source.children(node, window, cx)
@@ -420,6 +402,33 @@ struct MaterializeParts {
     slots: Slots,
     slot_specs: SlotSpecs,
     svg_animation: Option<gpui::TimedTransformation>,
+}
+
+impl MaterializeParts {
+    fn keyed(&self, name: &str, accessibility: &[&str]) -> &Behavior {
+        warn_ignored_key(&self.behavior, name);
+        warn_unhonoured_a11y(&self.behavior, name, accessibility);
+        &self.behavior
+    }
+
+    fn stateful<E: StatefulInteractiveElement>(&self, element: E) -> E {
+        with_active_and_focus(with_hover(element, &self.states), &self.states)
+    }
+
+    fn control<E>(self: Box<Self>, runtime: &Rc<ShellRuntime>, element: E) -> AnyElement
+    where
+        E: Styled + ParentElement + StatefulInteractiveElement + IntoElement + 'static,
+    {
+        let element = with_input_handlers(element, &self.behavior, runtime);
+        self.finish(element)
+    }
+
+    fn finish<E>(self: Box<Self>, element: E) -> AnyElement
+    where
+        E: Styled + ParentElement + IntoElement + 'static,
+    {
+        finish(element, self.refinement, self.children)
+    }
 }
 
 fn finish<E>(mut element: E, refinement: StyleRefinement, children: Children) -> AnyElement

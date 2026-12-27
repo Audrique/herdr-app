@@ -214,6 +214,22 @@ export default class Worktree extends View {
     );
   }
 
+  branchInput(t: Theme, selected = true) {
+    return dialogBorder(
+      Input.new(this.input)
+        .h(32)
+        .px(10)
+        .items_center()
+        .rounded(6)
+        .border(1)
+        .border_color(this.keys.typing ? t.accent : t.input)
+        .bg(t.background)
+        .text_color(t.foreground),
+      this.keys.typing,
+      selected,
+    );
+  }
+
   renderOpen(t: Theme) {
     const r = this.repo;
     const rows = this.shown();
@@ -297,40 +313,24 @@ export default class Worktree extends View {
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .when(Boolean(r && this.list), (el) =>
-        el
-          .child(
-            dialogBorder(
-              Input.new(this.input)
-                .h(32)
-                .px(10)
-                .items_center()
-                .rounded(6)
-                .border(1)
-                .border_color(this.keys.typing ? t.accent : t.input)
-                .bg(t.background)
-                .text_color(t.foreground),
-              this.keys.typing,
-              this.keys.typing || !rows.length,
-            ),
-          )
-          .child(
-            div()
-              .relative()
-              .flex_1()
-              .min_h(0)
-              .child(
-                v_flex()
-                  .id("wt-list")
-                  .size_full()
-                  .overflow_y_scroll()
-                  .track_scroll(this.scroll)
-                  .children(rows.map(row))
-                  .when(rows.length === 0, (el) =>
-                    el.child(div().p(10).text_color(t.dim).child("No matching worktrees.")),
-                  ),
-              )
-              .child(Scrollbar.vertical("wt-list").absolute().inset_0()),
-          ),
+        el.child(this.branchInput(t, this.keys.typing || !rows.length)).child(
+          div()
+            .relative()
+            .flex_1()
+            .min_h(0)
+            .child(
+              v_flex()
+                .id("wt-list")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(this.scroll)
+                .children(rows.map(row))
+                .when(rows.length === 0, (el) =>
+                  el.child(div().p(10).text_color(t.dim).child("No matching worktrees.")),
+                ),
+            )
+            .child(Scrollbar.vertical("wt-list").absolute().inset_0()),
+        ),
       )
       .child(
         h_flex()
@@ -389,22 +389,7 @@ export default class Worktree extends View {
             .child(`Submodule ${unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`),
         ),
       )
-      .when(!remove && !blocked, (el) =>
-        el.child(
-          dialogBorder(
-            Input.new(this.input)
-              .h(32)
-              .px(10)
-              .items_center()
-              .rounded(6)
-              .border(1)
-              .border_color(this.keys.typing ? t.accent : t.input)
-              .bg(t.background)
-              .text_color(t.foreground),
-            this.keys.typing,
-          ),
-        ),
-      )
+      .when(!remove && !blocked, (el) => el.child(this.branchInput(t)))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .child(div().flex_1())
       .child(

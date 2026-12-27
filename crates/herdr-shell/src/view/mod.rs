@@ -23,8 +23,9 @@
 //! rate.
 
 pub mod action;
-pub mod dock;
+pub(crate) mod dock;
 pub(crate) mod drag_paths;
+pub(crate) mod failure;
 pub mod root;
 pub mod snapshot;
 pub(crate) mod spec;
@@ -40,7 +41,7 @@ use crate::{
     host::policy::Policy,
     materialize::materialize,
     quickjs::{ShellRuntime, ViewObject},
-    runtime::{error_banner, error_overlay},
+    view::failure::{error_banner, error_overlay},
     view::snapshot::RenderSnapshot,
 };
 
@@ -71,7 +72,7 @@ pub struct ScriptView {
     /// the entity for an older frame, but it must never rebuild after release.
     retired: bool,
     /// The tokens and appearance the current snapshot resolved against.
-    theme: Option<crate::materialize::theme_tokens::ThemeSnapshotKey>,
+    theme_revision: Option<u32>,
     /// The failure of the most recent build, if it failed.
     ///
     /// Held rather than re-derived so a script that throws is not re-run on
@@ -134,7 +135,7 @@ impl ScriptView {
             dirty: true,
             retired: false,
             policy,
-            theme: None,
+            theme_revision: None,
             error: None,
             ownership,
             runtime,
@@ -214,7 +215,9 @@ impl ScriptView {
         cx: &mut gpui::App,
     ) {
         if let Some((runtime, id)) = view.read(cx).root_callback(|op| match op {
-            crate::view::spec::SpecOp::Callback("on_key_down", id) => Some(*id),
+            crate::view::spec::SpecOp::Callback(crate::view::spec::methods::Event::KeyDown, id) => {
+                Some(*id)
+            }
             _ => None,
         }) {
             runtime.dispatch_key(id, &event.keystroke, Some(event.is_held), window, cx);
@@ -264,8 +267,15 @@ impl ScriptView {
         self.object.application_generation()
     }
 
+    fn is_retired(&self) -> bool {
+        self.retired
+            || self
+                .application_generation()
+                .is_some_and(|generation| !generation.is_active())
+    }
+
     pub fn is_dirty(&self) -> bool {
-        !self.retired && self.dirty
+        self.dirty && !self.is_retired()
     }
 
     pub(crate) fn release_root(view: &gpui::Entity<Self>, cx: &mut gpui::App) {
@@ -279,7 +289,9 @@ impl ScriptView {
         {
             runtime.release_application_generation(&generation, cx);
         }
-        crate::quickjs::cancel_policy_tasks(&policy);
+        runtime.cancel_policy_tasks(&policy);
+        // A retained frame can outlive the root and its host handles.
+        policy.revoke_host();
     }
 
     /// Makes a retained entity inert before its store handle is removed.
@@ -312,19 +324,6 @@ impl ScriptView {
 
         match runtime.build_snapshot(&object, Some(entity), policy, window, cx) {
             Ok(snapshot) => {
-                // Measured here rather than anywhere else because this is the
-                // only place two consecutive descriptions of one view exist at
-                // the same time. Nothing acts on the answer: it counts how often
-                // a rebuild produced the shape it replaced, which is what a
-                // template cache would have to be able to fill instead of
-                // rebuild (§20.7 of `docs/gpui-shell.md`). A first build has no
-                // predecessor and is not a data point either way.
-                if let Some(current) = self.current.as_ref() {
-                    runtime
-                        .metrics()
-                        .record_structure(current.structure() == snapshot.structure());
-                }
-
                 // Assigning through `previous` is what retires the snapshot
                 // before last: dropping it releases its callbacks.
                 self.previous = self.current.replace(snapshot);
@@ -350,7 +349,7 @@ impl Drop for ScriptView {
                 // Child-owned retained records are removed by EntityStore in
                 // the same operation that removes the child handle. Reaching
                 // back into that RefCell here would re-enter its mutable borrow.
-                crate::quickjs::cancel_view_tasks(&self.runtime, entity_id);
+                self.runtime.cancel_view_tasks(entity_id);
             }
         }
     }
@@ -358,15 +357,15 @@ impl Drop for ScriptView {
 
 impl Render for ScriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.retired {
+        if self.is_retired() {
             return div().into_any_element();
         }
-        let theme = crate::materialize::theme_tokens::sync(cx);
-        if self.theme.as_ref() != Some(&theme) {
-            self.theme = Some(theme);
+        let revision = crate::runtime::theme_tokens::sync(cx);
+        if self.theme_revision != Some(revision) {
+            self.theme_revision = Some(revision);
             self.dirty = true;
         }
-        if self.is_dirty() {
+        if self.dirty {
             self.rebuild(window, cx);
         }
         self.draw(window, cx)

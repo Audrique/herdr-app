@@ -44,3 +44,5 @@ export function cardStep(sizes: Array<number>, at: number, height: number, direc
   }
   return index - at || direction;
 }
+
+export const FILE_HEIGHT = 24;

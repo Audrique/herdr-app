@@ -1,5 +1,6 @@
 //! Desktop chooses the policy. Each mounted copy gets a distinct task lifetime.
 mod check;
+pub(crate) mod reload;
 #[cfg(feature = "render-test-support")]
 pub use check::DescriptionSession;
 #[cfg(test)]
@@ -22,25 +23,35 @@ use std::{path::Path, rc::Rc};
 fn load_view_with_policy(
     runtime: &Rc<ShellRuntime>,
     source: &ApplicationSource,
-    policy: Rc<Policy>,
+    policy: Policy,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Entity<ScriptView>> {
-    let loaded = {
-        let (_scope, _) =
-            scope::enter_with_runtime(runtime, window, cx, ScopePhase::Task, None, policy.clone());
-        runtime.load_view_source(source).and_then(|view_type| {
-            runtime.instantiate_view_with_policy(&view_type, policy.clone(), window, cx)
-        })
-    };
-
-    if loaded.is_err() {
-        crate::quickjs::cancel_policy_tasks(&policy);
-    }
-    loaded
+    runtime.load_view(policy, window, cx, || runtime.load_view_source(source))
 }
 
 impl ShellRuntime {
+    pub(crate) fn load_view(
+        self: &Rc<Self>,
+        policy: Policy,
+        window: &mut Window,
+        cx: &mut App,
+        load: impl FnOnce() -> Result<crate::quickjs::ViewType>,
+    ) -> Result<Entity<ScriptView>> {
+        let policy = Rc::new(policy);
+        let loaded = {
+            let (_scope, _) =
+                scope::enter_with_runtime(self, window, cx, ScopePhase::Task, None, policy.clone());
+            load().and_then(|view_type| {
+                self.instantiate_view_with_policy(&view_type, policy.clone(), window, cx)
+            })
+        };
+        if loaded.is_err() {
+            self.cancel_policy_tasks(&policy);
+        }
+        loaded
+    }
+
     pub(crate) fn mounted_application<'a>(
         &self,
         root: &Entity<ShellRoot>,
@@ -61,19 +72,20 @@ impl ShellRuntime {
     pub fn try_load(
         self: &Rc<Self>,
         root: impl AsRef<Path>,
+        policy: Policy,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<ShellRoot>> {
-        self.mount(ApplicationSource::open(root.as_ref())?, window, cx)
+        self.mount(ApplicationSource::open(root.as_ref())?, policy, window, cx)
     }
 
     fn mount(
         self: &Rc<Self>,
         source: ApplicationSource,
+        policy: Policy,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<ShellRoot>> {
-        let policy = Rc::new(crate::host::policy::default().duplicate());
         let view = load_view_with_policy(self, &source, policy, window, cx)?;
         Ok(cx.new(|cx| ShellRoot::with_application(view, source.root, source.entry, window, cx)))
     }

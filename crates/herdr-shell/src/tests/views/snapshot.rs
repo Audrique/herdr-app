@@ -398,8 +398,7 @@ fn a_script_notify_causes_exactly_one_rebuild(cx: &mut TestAppContext) {
 #[gpui::test]
 fn notify_from_an_input_subscription_rebuilds_its_own_view(cx: &mut TestAppContext) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = runtime
         .load_source("input-subscription.js", INPUT_SUBSCRIPTION)
         .expect("load");
@@ -702,7 +701,7 @@ fn first_change_callback(snapshot: &RenderSnapshot) -> Option<CallbackId> {
         .filter_map(|id| snapshot.arena().node(id))
         .flat_map(|node| node.ops())
         .find_map(|op| match op {
-            SpecOp::Callback("on_change", id) => Some(*id),
+            SpecOp::Callback(crate::view::spec::methods::Event::Change, id) => Some(*id),
             _ => None,
         })
 }
@@ -749,8 +748,7 @@ fn script_view(
 ) {
     cx.update(crate::init);
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let runtime = ShellRuntime::new().expect("runtime");
 
     let view_type = runtime.load_source(ENTRY, source).expect("load");
 
@@ -764,4 +762,21 @@ fn script_view(
     });
 
     (runtime, context, view)
+}
+
+#[gpui::test]
+fn an_unrepresentable_frame_interval_cannot_panic_native_layout(cx: &mut TestAppContext) {
+    let source = r#"
+        import { View, div } from "gpui-kit";
+        export default class extends View {
+            render() {
+                const label = div().child("still visible");
+                __apply(label.__id, "frames", [1e100, "a", "b"]);
+                return label;
+            }
+        }
+    "#;
+    let (_, mut context, view) = script_view(cx, source);
+    draw_view(&mut context, &view);
+    assert!(snapshot_text(&mut context, &view).contains("still visible"));
 }

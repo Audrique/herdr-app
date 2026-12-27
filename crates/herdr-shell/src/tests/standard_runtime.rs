@@ -1,10 +1,5 @@
-use crate::tests::window::BlankWindow;
-
-use std::ops::Deref;
-
-use gpui::{IntoElement as _, TestAppContext, VisualTestContext};
-
-use crate::ShellRuntime;
+use crate::{Policy, ShellRuntime, tests::window::Probe};
+use gpui::TestAppContext;
 
 const PURE_MODULES: &str = r#"
 import { div, View } from "gpui-kit";
@@ -35,31 +30,7 @@ export default class Probe extends View {
 
 #[gpui::test]
 fn llrt_pure_modules_execute_inside_the_shell_runtime(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("standard-runtime.js", PURE_MODULES)
-        .expect("load LLRT imports");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate probe");
-
-    let view_to_draw = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view_to_draw.into_any_element(),
-    );
-
-    let rendered = context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    });
+    let rendered = Probe::new(cx, "standard-runtime.js", PURE_MODULES, Policy::new()).draw();
     let joined_path = format!("a{}b", std::path::MAIN_SEPARATOR);
     let expected = format!(
         "7368656c6c|{joined_path}|example.com|shell|\
@@ -72,27 +43,33 @@ fn llrt_pure_modules_execute_inside_the_shell_runtime(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn node_prefixed_modules_are_not_part_of_the_shell_contract() {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    let error = runtime
-        .load_source(
+fn standard_modules_keep_their_own_import_paths() {
+    let runtime = ShellRuntime::new().expect("runtime");
+    for (name, source, reason) in [
+        (
             "node-prefix.js",
             r#"import { Buffer } from "node:buffer"; export default Buffer;"#,
-        )
-        .expect_err("the shell must not advertise Node.js module names");
-    assert!(error.to_string().contains("node:buffer"), "{error:#}");
-}
-
-#[test]
-fn callback_style_fs_module_is_not_part_of_the_shell_contract() {
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    let error = runtime
-        .load_source(
+            "node:buffer",
+        ),
+        (
             "callback-fs.js",
             r#"import fs from "fs"; export default fs;"#,
-        )
-        .expect_err("Promise-only filesystem calls belong to fs/promises");
-    assert!(error.to_string().contains("fs"), "{error:#}");
+            "fs",
+        ),
+        (
+            "old-host-exports.js",
+            r#"import { div, fs, process } from "gpui-kit"; export default fs || process;"#,
+            "not find",
+        ),
+    ] {
+        let error = runtime
+            .load_source(name, source)
+            .expect_err("unsupported import");
+        assert!(
+            error.to_string().to_ascii_lowercase().contains(reason),
+            "{name}: {error:#}"
+        );
+    }
 }
 
 #[gpui::test]
@@ -101,13 +78,17 @@ fn safe_host_standard_modules_replace_the_old_gpui_exports(cx: &mut TestAppConte
 import { div, View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import console from "console";
-import os from "os";
-import process from "process";
+import fs, { readFile } from "fs/promises";
+import net, { connect } from "net";
+import os, { arch } from "os";
+import process, { nextTick } from "process";
 
 export default class Probe extends View {
   render(cx) {
     console.log("standard runtime", os.platform());
     return v_flex().child([
+      fs.readFile === readFile && net.connect === connect &&
+        os.arch === arch && process.nextTick === nextTick,
       typeof process.run,
       typeof process.cwd,
       typeof process.env,
@@ -118,44 +99,28 @@ export default class Probe extends View {
 }
 
 "#;
-    cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("host-standard.js", source)
-        .expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    let view_to_draw = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view_to_draw.into_any_element(),
-    );
-    let rendered = context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    });
+    let rendered = Probe::new(cx, "host-standard.js", source, Policy::new()).draw();
     assert!(
-        rendered.contains("function|undefined|undefined|undefined|undefined"),
+        rendered.contains("true|function|undefined|undefined|undefined|undefined"),
         "{rendered}"
     );
+}
 
-    let error = runtime
-        .load_source(
-            "old-host-exports.js",
-            r#"import { div, fs, process } from "gpui-kit"; export default fs || process;"#,
-        )
-        .expect_err("the old gpui.fs/process exports must be removed");
-    assert!(
-        error.to_string().to_ascii_lowercase().contains("not find"),
-        "{error:#}"
-    );
+#[gpui::test]
+fn oversized_native_arguments_fail_before_reading_any_elements(cx: &mut TestAppContext) {
+    let source = r#"
+import { div, View } from "gpui-kit";
+export default class Probe extends View {
+  init(_, cx) {
+    const keys = new Array(10001);
+    Object.defineProperty(keys, "0", { get() { throw new Error("read key"); } });
+    try { cx.bind_keys(keys); } catch (error) { this.error = error.message; }
+  }
+  render() { return div().child(this.error); }
+}
+"#;
+    let rendered = Probe::new(cx, "oversized-keys.js", source, Policy::new()).draw();
+    assert!(rendered.contains("10000-item bridge limit"), "{rendered}");
 }
 
 #[gpui::test]
@@ -179,29 +144,7 @@ export default class Probe extends View {
   render(cx) { return v_flex().child(this.state); }
 }
 "#;
-    cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime
-        .load_source("host-task-limit.js", source)
-        .expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    let view = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate");
-    let view_to_draw = view.clone();
-    context.draw(
-        gpui::Point::default(),
-        gpui::size(gpui::px(400.), gpui::px(300.)),
-        move |_, _| view_to_draw.into_any_element(),
-    );
-    let rendered = context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(crate::RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    });
+    let rendered = Probe::new(cx, "host-task-limit.js", source, Policy::new()).draw();
     assert!(
         rendered.contains("limited:") && rendered.contains("outstanding host task limit"),
         "synchronous calls must be stopped by a per-runtime hard limit: {rendered}"

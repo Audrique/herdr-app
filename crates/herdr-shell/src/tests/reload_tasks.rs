@@ -4,10 +4,13 @@
 //! on every save. Work started by a copy belongs to that copy, and work started
 //! by a replaced build ends with it.
 
-use super::TempTree;
-use crate::{HostModule, HostValue, ScriptView, ShellRuntime};
-use gpui::{Entity, IntoElement as _, TestAppContext, VisualTestContext};
-use std::{cell::Cell, ops::Deref as _, rc::Rc, time::Duration};
+use super::{
+    TempTree,
+    window::{blank_window, draw_view, isolated_runtime, snapshot_text},
+};
+use crate::{HostModule, HostValue, Policy, ScriptView, ShellRuntime};
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 struct App {
     runtime: Rc<ShellRuntime>,
@@ -18,16 +21,13 @@ struct App {
 
 impl App {
     fn new(cx: &mut TestAppContext, name: &str, source: &str) -> Self {
-        cx.update(crate::init);
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = isolated_runtime(cx);
         let revision = Rc::new(Cell::new(0));
         let provider = revision.clone();
         runtime.set_source_revision_provider(move |_| Some(provider.get()));
-        cx.update(|cx| runtime.set_global(cx));
         let directory = TempTree::new(name);
         directory.write("main.js", source);
-        let window = cx.add_window(|_, _| gpui::Empty);
-        let context = VisualTestContext::from_window(*window.deref(), cx);
+        let context = blank_window(cx);
         Self {
             runtime,
             context,
@@ -36,20 +36,13 @@ impl App {
         }
     }
 
-    /// Copies of one loaded application, like one mod shown in several blocks.
-    fn copies(&mut self, count: usize) -> Vec<Entity<ScriptView>> {
-        let runtime = &self.runtime;
+    fn mount(&mut self, policy: Policy) -> Entity<ScriptView> {
         self.context.update(|window, cx| {
-            (0..count)
-                .map(|_| {
-                    let view_type = runtime
-                        .load_app(self.directory.path(), "main.js")
-                        .expect("load");
-                    runtime
-                        .instantiate_view(&view_type, window, cx)
-                        .expect("instantiate")
+            self.runtime
+                .load_view(policy, window, cx, || {
+                    self.runtime.load_app(self.directory.path(), "main.js")
                 })
-                .collect()
+                .expect("mount")
         })
     }
 
@@ -57,7 +50,13 @@ impl App {
         self.directory.write("main.js", source);
         self.revision.set(self.revision.get() + 1);
         self.context.update(|window, cx| {
-            crate::application::watch::reload(view, self.directory.path(), "main.js", window, cx)
+            crate::application::mount::reload::reload(
+                view,
+                self.directory.path(),
+                "main.js",
+                window,
+                cx,
+            )
         })
     }
 
@@ -69,18 +68,8 @@ impl App {
     }
 
     fn text(&mut self, view: &Entity<ScriptView>) -> String {
-        let drawn = view.clone();
-        self.context.draw(
-            gpui::Point::default(),
-            gpui::size(gpui::px(400.), gpui::px(300.)),
-            move |_, _| drawn.into_any_element(),
-        );
-        self.context.update(|_, cx| {
-            view.read(cx)
-                .snapshot()
-                .map(crate::RenderSnapshot::debug_tree)
-                .unwrap_or_default()
-        })
+        draw_view(&mut self.context, view);
+        snapshot_text(&mut self.context, view)
     }
 
     fn dirty(&mut self, view: &Entity<ScriptView>) -> bool {
@@ -117,7 +106,7 @@ fn waiting_loop(build: u32) -> String {
 #[gpui::test]
 fn a_replaced_builds_loop_stops_at_its_next_cx_call(cx: &mut TestAppContext) {
     let mut app = App::new(cx, "replaced-loop", &waiting_loop(1));
-    let view = app.copies(1).remove(0);
+    let view = app.mount(Policy::new());
     app.save(&view, &waiting_loop(2)).expect("reload");
     app.settle();
 
@@ -146,20 +135,20 @@ fn a_task_redraws_the_copy_that_started_it(cx: &mut TestAppContext) {
          }}\n"
     );
     let mut app = App::new(cx, "owner-notify", &source);
-    let copies = app.copies(2);
-    let (first, second) = (&copies[0], &copies[1]);
-    app.text(first);
-    app.text(second);
-    assert!(!app.dirty(first) && !app.dirty(second));
+    let first = app.mount(Policy::new());
+    let second = app.mount(Policy::new());
+    app.text(&first);
+    app.text(&second);
+    assert!(!app.dirty(&first) && !app.dirty(&second));
 
     app.settle();
 
     assert!(
-        app.dirty(first),
+        app.dirty(&first),
         "the copy whose task called cx.notify() must redraw"
     );
     assert!(
-        !app.dirty(second),
+        !app.dirty(&second),
         "the copy that happened to wake the task must not"
     );
 }
@@ -175,7 +164,7 @@ fn a_timer_that_stops_itself_still_redraws(cx: &mut TestAppContext) {
            render() { return `ticks:${this.ticks}`; }\n\
          }\n";
     let mut app = App::new(cx, "self-cancel", source);
-    let view = app.copies(1).remove(0);
+    let view = app.mount(Policy::new());
     app.text(&view);
     app.settle();
     assert!(
@@ -200,7 +189,7 @@ fn owner_this_is_the_view_during_a_reloads_init(cx: &mut TestAppContext) {
         )
     };
     let mut app = App::new(cx, "owner-this", &source("first"));
-    let view = app.copies(1).remove(0);
+    let view = app.mount(Policy::new());
     app.save(&view, &source("second"))
         .expect("{ owner: this } must name the view being reloaded");
     assert!(app.text(&view).contains("second"));
@@ -209,17 +198,18 @@ fn owner_this_is_the_view_during_a_reloads_init(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_command_after_a_reload_reaches_the_new_build(cx: &mut TestAppContext) {
     let (send, inbox) = async_channel::unbounded::<String>();
-    crate::export_module(HostModule::new("inbox").async_function("next", move |_| {
-        let inbox = inbox.clone();
-        Ok(async move {
-            inbox
-                .recv()
-                .await
-                .map(HostValue::Str)
-                .map_err(|e| crate::HostError::new(e.to_string()))
-        })
-    }))
-    .expect("`inbox` is free");
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("inbox").async_function("next", move |_| {
+            let inbox = inbox.clone();
+            Ok(async move {
+                inbox
+                    .recv()
+                    .await
+                    .map(HostValue::Str)
+                    .map_err(|e| crate::HostError::new(e.to_string()))
+            })
+        }))
+        .expect("`inbox` is free");
 
     let source = |build: u32| {
         format!(
@@ -235,7 +225,7 @@ fn the_first_command_after_a_reload_reaches_the_new_build(cx: &mut TestAppContex
         )
     };
     let mut app = App::new(cx, "first-command", &source(1));
-    let view = app.copies(1).remove(0);
+    let view = app.mount(policy);
     app.settle();
     app.save(&view, &source(2)).expect("reload");
     app.settle();
@@ -244,7 +234,6 @@ fn the_first_command_after_a_reload_reaches_the_new_build(cx: &mut TestAppContex
     app.settle();
 
     let text = app.text(&view);
-    crate::clear_exported_modules();
     assert!(
         text.contains("got:build2:ping"),
         "the first command was lost: {text}"

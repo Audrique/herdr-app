@@ -30,29 +30,33 @@ fn legacy_terminal_core(
 fn kill_targets(
     mut doomed: Vec<String>,
     model: &Model,
-    live: &HashMap<String, Value>,
+    live: &crate::core::events::TerminalRecords,
     include_placed: bool,
     walk: impl Fn(&str) -> bool,
 ) -> Vec<String> {
+    let children = super::children_by_parent(live);
+    let mut visited: HashSet<_> = doomed
+        .iter()
+        .filter_map(|addr| live.get_key_value(addr).map(|(key, _)| key.as_str()))
+        .collect();
     let mut i = 0;
     while i < doomed.len() {
-        let parent = doomed[i].clone();
+        let parent = &doomed[i];
         i += 1;
-        if !walk(&parent) {
+        if !walk(parent) {
             continue;
         }
-        for (addr, rec) in live {
-            if rec["parent"].as_str() == Some(parent.as_str())
+        for &addr in children.get(parent.as_str()).into_iter().flatten() {
+            if visited.insert(addr)
                 && walk(addr)
-                && !doomed.contains(addr)
                 && (include_placed
-                    || (model.pane_of(addr).is_none()
-                        && rec
+                    || (model.terminal_location(addr).is_none()
+                        && live[addr]
                             .pointer("/labels/herdr.space")
                             .and_then(Value::as_str)
-                            .is_none_or(|space| space.is_empty())))
+                            .is_none_or(str::is_empty)))
             {
-                doomed.push(addr.clone());
+                doomed.push(addr.to_owned());
             }
         }
     }
@@ -96,8 +100,8 @@ impl AppWindow {
             .as_deref()
             .and_then(|p| self.model.tab_of(p))
             .map(|t| t.id.clone())
-            .unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
-        let pane = self.model.fresh_id_on("p", machine.as_deref());
+            .unwrap_or_else(|| crate::model::fresh_id("tb", machine.as_deref()));
+        let pane = crate::model::fresh_id("p", machine.as_deref());
         let name = self
             .inventory
             .live
@@ -107,8 +111,7 @@ impl AppWindow {
             .map(str::to_owned)
             .or_else(|| {
                 self.model
-                    .agents
-                    .get(addr)
+                    .agent(addr)
                     .and_then(|a| a.app.as_deref())
                     .map(crate::workspace::programs::name)
             })
@@ -232,7 +235,7 @@ impl AppWindow {
         if let Err(error) = result {
             tracing::error!("terminal change for {address} failed: {error}");
             if !self.draining {
-                self.layout_notice("Could not change terminal pane", &error, window, cx);
+                self.info_notice("Could not change terminal pane", &error, window, cx);
             }
             return;
         }
@@ -263,7 +266,7 @@ impl AppWindow {
                     || layout.restore(&mut self.model).is_err()
                 {
                     if !self.draining {
-                        self.layout_notice(
+                        self.info_notice(
                             "Core placement changed; local layout changed meanwhile",
                             history::STALE,
                             window,
@@ -391,7 +394,7 @@ impl AppWindow {
     pub(in crate::window) fn close_terminals(
         &mut self,
         addresses: Vec<String>,
-        closed: Option<reopen::Entry>,
+        closed: Option<reopen::Draft>,
         cx: &mut Context<Self>,
     ) {
         let legacy =
@@ -403,7 +406,7 @@ impl AppWindow {
     pub(in crate::window) fn kill_terminals(
         &mut self,
         addresses: Vec<String>,
-        closed: Option<reopen::Entry>,
+        closed: Option<reopen::Draft>,
         cx: &mut Context<Self>,
     ) {
         self.terminal_changes

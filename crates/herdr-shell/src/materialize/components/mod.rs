@@ -5,7 +5,6 @@ mod fields;
 mod flex;
 mod layout;
 mod media;
-mod registered;
 mod text;
 mod text_view;
 
@@ -41,7 +40,6 @@ pub(super) fn materialize_component(
     warn_unhonoured_input(&component, &parts.behavior);
 
     match component {
-        Component::Registered(spec) => registered::build(source, spec, parts, window, cx),
         Component::ChildView(child) => child.view().clone().into_any_element(),
         Component::Div => flex::build(runtime, id, div(), parts, window, cx),
         Component::HFlex => flex::build(runtime, id, h_flex(), parts, window, cx),
@@ -120,15 +118,12 @@ pub(super) fn materialize_component(
         Component::AvatarFallback => feedback::avatar::orphan("AvatarFallback"),
         Component::DockArea(handle) => layout::dock::dock_area(runtime, handle, parts),
         Component::DockContent => layout::dock::dock_content(parts),
-        Component::VirtualList(spec) => {
-            collections::virtual_list::virtual_list(runtime, &spec, parts, window, cx)
-        }
         Component::List(spec) => collections::list::list(runtime, &spec, parts, window, cx),
         Component::Input(handle) => fields::input(runtime, handle, parts),
         Component::OtpInput(handle) => {
             fields::otp_input::otp_input(runtime, handle, parts, window, cx)
         }
-        Component::Textarea(handle) => fields::textarea::textarea(runtime, handle, parts),
+        Component::Textarea(handle) => fields::textarea(runtime, handle, parts),
         Component::Editor(handle) => fields::editor::editor(runtime, handle, parts, cx),
         Component::NumberInput(handle) => {
             fields::number_input::number_input(source, handle, parts, window, cx)

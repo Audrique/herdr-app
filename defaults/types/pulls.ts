@@ -131,7 +131,6 @@ export interface PullRow {
   file?: FileChange;
   status?: "Passed" | "Skipped" | "Failed" | "Pending";
   compact?: boolean;
-  mono?: string;
   summary?: string;
   reply?: boolean;
   author?: string;

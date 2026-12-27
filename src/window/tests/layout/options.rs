@@ -96,7 +96,9 @@ export default class Probe extends View {
             cx.run_until_parked();
         };
     let send = |cx: &mut gpui::VisualTestContext, command: &str| {
-        assert!(crate::mods::send_command("roundtrip-probe", command));
+        assert!(view.update(cx, |this, _| {
+            this.send_mod_command("roundtrip-probe", command)
+        }));
         cx.run_until_parked();
         let input = crate::mods::shared("roundtrip.input").unwrap();
         assert_eq!(input["children"][0]["content"]["pane"]["gap"], 1.0);
@@ -326,7 +328,7 @@ export default class Probe extends View {
     );
     let read = |cx: &mut gpui::VisualTestContext| {
         cx.run_until_parked();
-        assert!(crate::mods::send_command("probe", "read"));
+        assert!(view.update(cx, |this, _| this.send_mod_command("probe", "read")));
         cx.run_until_parked();
         crate::mods::shared("probe.options").unwrap()
     };
@@ -363,7 +365,7 @@ export default class Probe extends View {
 
     let round_trip = |cx: &mut gpui::VisualTestContext| {
         cx.run_until_parked();
-        assert!(crate::mods::send_command("probe", "round-trip"));
+        assert!(view.update(cx, |this, _| this.send_mod_command("probe", "round-trip")));
         cx.run_until_parked();
         assert_eq!(
             crate::mods::shared("probe.keys").unwrap(),
@@ -393,7 +395,7 @@ export default class Probe extends View {
     std::fs::write(&path, written.to_string()).unwrap();
     cx.update(|window, cx| view.update(cx, |this, cx| this.check_layout_file(window, cx)));
     cx.run_until_parked();
-    assert!(crate::mods::send_command("probe", "keys"));
+    assert!(view.update(cx, |this, _| this.send_mod_command("probe", "keys")));
     cx.run_until_parked();
     assert_eq!(
         crate::mods::shared("probe.keys").unwrap(),

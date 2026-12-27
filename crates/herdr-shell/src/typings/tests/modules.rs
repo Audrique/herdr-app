@@ -5,32 +5,34 @@ use gpui::IntoElement as _;
 /// generated from the registry instead of hand-written beside the script.
 #[test]
 fn a_registered_host_module_is_declared_from_the_registry() {
-    crate::export_module(
-        crate::HostModule::new("market")
-            .function("quotes", |_| Ok(crate::HostValue::Null))
-            .declarations(
-                "
+    let policy = crate::Policy::new()
+        .with_host_module(
+            crate::HostModule::new("market")
+                .function("quotes", |_| Ok(crate::HostValue::Null))
+                .declarations(
+                    "
                 export interface Quote {
                   symbol: string;
                 }
 
                 export function quotes(): Quote[];
                 ",
-            ),
-    )
-    .expect("`market` is not reserved");
+                ),
+        )
+        .expect("`market` is not reserved");
     // No TypeScript face, so it gets permissive signatures — which still
     // check the module name and the export name, and still say which
     // exports have to be awaited.
-    crate::export_module(
-        crate::HostModule::new("audit")
-            .function("observe", |_| Ok(crate::HostValue::Null))
-            .async_function("drain", |_| Ok(async { Ok(crate::HostValue::Null) }))
-            .component("AuditPanel", |_, _, _| gpui::div().into_any_element()),
-    )
-    .expect("`audit` is not reserved");
+    let policy = policy
+        .with_host_module(
+            crate::HostModule::new("audit")
+                .function("observe", |_| Ok(crate::HostValue::Null))
+                .async_function("drain", |_| Ok(async { Ok(crate::HostValue::Null) }))
+                .component("AuditPanel", |_, _, _| gpui::div().into_any_element()),
+        )
+        .expect("`audit` is not reserved");
 
-    let declarations = base_declarations();
+    let declarations = crate::type_declarations(&policy);
     // The point of the whole change: these names come from the registry,
     // not from a file someone maintains beside the script.
     assert!(
@@ -66,7 +68,6 @@ fn a_registered_host_module_is_declared_from_the_registry() {
         "  export const AuditPanel: { new(id: string, props: HostValue): NativeElement };"
     ));
 
-    crate::clear_exported_modules();
     assert!(
         !base_declarations().contains("declare module \"market\""),
         "declarations are read from the registry at write time, so a \

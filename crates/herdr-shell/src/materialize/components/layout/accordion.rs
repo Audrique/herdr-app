@@ -2,6 +2,7 @@
 //! here so the item's open state reaches both the trigger and the panel.
 
 use crate::materialize::{MaterializeParts, RenderNode};
+use crate::view::spec::methods::Slot;
 use std::rc::Rc;
 
 use gpui::{
@@ -10,7 +11,7 @@ use gpui::{
 };
 use gpui_base::{Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger};
 
-use crate::materialize::{resolve_slot, take_slot_spec, warn_unhonoured_a11y};
+use crate::materialize::{resolve_slot, take_slot, warn_unhonoured_a11y};
 use crate::view::spec::{Component, SpecId};
 
 /// The accordion root: a group holding items, and nothing else.
@@ -46,7 +47,7 @@ pub(in crate::materialize) fn accordion_item(
         ..
     } = *parts;
     warn_unhonoured_a11y(&behavior, "AccordionItem", &[]);
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !states.is_empty() {
         tracing::warn!(
             "state styles on an AccordionItem are ignored; put them on the trigger, which is \
              the interactive part"
@@ -56,8 +57,8 @@ pub(in crate::materialize) fn accordion_item(
     // An item with no `open` is a closed one: base has no uncontrolled mode,
     // and the script owns which item is showing.
     let open = behavior.open.unwrap_or(false);
-    let header = take_slot_spec(&mut slot_specs, "header");
-    let panel = take_slot_spec(&mut slot_specs, "panel");
+    let header = take_slot(&mut slot_specs, Slot::Header);
+    let panel = take_slot(&mut slot_specs, Slot::Panel);
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "AccordionItem has no `{name}` slot, so the element given to it is not rendered \
@@ -98,17 +99,17 @@ fn accordion_header(
     let Some(node) = source.arena.node(slot) else {
         return AccordionHeader::new(placeholder_trigger(slot));
     };
-    if !matches!(node.component(), Some(Component::AccordionHeader)) {
+    if !matches!(node.component(), Component::AccordionHeader) {
         tracing::warn!(
             "an AccordionItem's `header` slot must be an AccordionHeader.new(trigger); a {} \
              there loses whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
 
     let (refinement, behavior, mut slots) =
         resolve_slot(source.arena, slot, "AccordionHeader", window, cx);
-    let trigger = take_slot_spec(&mut slots, "trigger")
+    let trigger = take_slot(&mut slots, Slot::Trigger)
         .map(|slot| accordion_trigger(source, slot, window, cx))
         // `AccordionHeader::new` takes a trigger and there is no way not to
         // give it one, so a header built without one gets an empty button
@@ -140,12 +141,12 @@ fn accordion_trigger(
         return placeholder_trigger(slot);
     };
     let id = match node.component() {
-        Some(Component::AccordionTrigger(id)) => SharedString::from(id.clone()),
+        Component::AccordionTrigger(id) => SharedString::from(id.clone()),
         other => {
             tracing::warn!(
                 "an AccordionHeader's `trigger` must be an AccordionTrigger.new(id); a {} there \
                  is not rendered at all",
-                other.map(Component::name).unwrap_or("(nothing)")
+                other.name()
             );
             placeholder_trigger_id(slot)
         }
@@ -186,11 +187,11 @@ fn accordion_panel(
     let Some(node) = source.arena.node(slot) else {
         return panel;
     };
-    if !matches!(node.component(), Some(Component::AccordionPanel)) {
+    if !matches!(node.component(), Component::AccordionPanel) {
         tracing::warn!(
             "an AccordionItem's `panel` slot must be an AccordionPanel.new(); a {} there loses \
              whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
 

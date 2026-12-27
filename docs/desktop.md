@@ -303,7 +303,10 @@ merge-options = []
 A symlink to a dotfile works too. Save the target to change the running
 app. If `keybindings.toml` is absent, Desktop reads `keybindings.json`
 with the same sections and action names. A broken TOML file keeps its
-priority until repaired or removed.
+priority until repaired or removed. Each shortcut file must be a regular
+file of at most 1 MiB. On first launch, if the native shortcuts cannot
+load, Desktop tries your `keys.json` alone, then uses the shipped keys
+in memory. You can repair the file while Desktop is open.
 
 Use uppercase letters for Shift, the character for punctuation, and names
 like `ctrl-j`, `shift-tab`, `enter`, `space` and `f1`. Each alias is one

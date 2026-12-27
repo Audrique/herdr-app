@@ -1,14 +1,13 @@
-use crate::materialize::{ANCHOR_NAMES, anchor_from_name};
+use crate::runtime::placement::{ANCHOR_NAMES, anchor_from_name};
 
 use crate::materialize::Behavior;
 use crate::materialize::interaction::focus::{with_aria, with_gpui_focus};
 use crate::materialize::interaction::should_dispatch_hover;
-use crate::materialize::motion::{
-    Motion, MotionPolicy, MotionProperty, motion_element_id, set_motion,
-};
+use crate::materialize::motion::{motion_element_id, set_motion};
 use crate::materialize::operations::apply_behavior;
 use crate::runtime::value::Bridged;
-use crate::view::spec::Component;
+use crate::view::spec::motion::{Curve, Motion, MotionProperty};
+use crate::view::spec::{Component, methods::Property};
 use gpui::{Bounds, InteractiveElement, div};
 use smallvec::SmallVec;
 use std::time::Duration;
@@ -62,29 +61,25 @@ fn the_last_motion_policy_for_a_property_wins() {
     let mut motions = SmallVec::new();
     set_motion(
         &mut motions,
-        Motion {
+        Motion::Transition {
             property: MotionProperty::Left,
-            policy: MotionPolicy::Transition {
-                duration: Duration::from_millis(100),
-                delay: Duration::ZERO,
-                easing: "linear".to_owned(),
-            },
+            duration: Duration::from_millis(100),
+            delay: Duration::ZERO,
+            easing: Curve::Linear,
         },
     );
     set_motion(
         &mut motions,
-        Motion {
+        Motion::Spring {
             property: MotionProperty::Left,
-            policy: MotionPolicy::Spring {
-                response: Duration::from_millis(300),
-                damping: 0.8,
-                epsilon: 0.001,
-            },
+            response: Duration::from_millis(300),
+            damping: 0.8,
+            epsilon: 0.001,
         },
     );
 
     assert_eq!(motions.len(), 1);
-    assert!(matches!(motions[0].policy, MotionPolicy::Spring { .. }));
+    assert!(matches!(motions[0], Motion::Spring { .. }));
 }
 
 /// The accessibility calls land on the fields GPUI reads them back from.
@@ -101,11 +96,15 @@ fn accessibility_calls_land_where_gpui_reads_them() {
     let mut behavior = Behavior::default();
     apply_behavior(
         &mut behavior,
-        "role",
+        Property::Role,
         &[Bridged::Str("list_box_option".to_owned())],
     );
-    apply_behavior(&mut behavior, "aria_selected", &[Bridged::Bool(true)]);
-    apply_behavior(&mut behavior, "aria_active_descendant", &[]);
+    apply_behavior(
+        &mut behavior,
+        Property::AriaSelected,
+        &[Bridged::Bool(true)],
+    );
+    apply_behavior(&mut behavior, Property::AriaActiveDescendant, &[]);
 
     let element = with_aria(div().id("option"), &behavior);
     assert_eq!(element.a11y_role(), Some(gpui::Role::ListBoxOption));
@@ -122,7 +121,7 @@ fn a_tracked_handle_carries_the_tab_order_the_element_would_have(cx: &mut gpui::
     let handle = cx.update(|cx| cx.focus_handle());
 
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
+    apply_behavior(&mut behavior, Property::TabIndex, &[Bridged::Number(3.0)]);
     let _ = with_gpui_focus(div().id("custom"), &behavior, Some(&handle));
     // Cloning re-reads the window's focus map, which is where the builders
     // write and where the tab order is read from.
@@ -134,8 +133,8 @@ fn a_tracked_handle_carries_the_tab_order_the_element_would_have(cx: &mut gpui::
 
     // And an explicit refusal still wins over that implication.
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "tab_index", &[Bridged::Number(3.0)]);
-    apply_behavior(&mut behavior, "tab_stop", &[Bridged::Bool(false)]);
+    apply_behavior(&mut behavior, Property::TabIndex, &[Bridged::Number(3.0)]);
+    apply_behavior(&mut behavior, Property::TabStop, &[Bridged::Bool(false)]);
     let _ = with_gpui_focus(div().id("custom"), &behavior, Some(&handle));
     assert!(!handle.clone().tab_stop);
 }
@@ -169,20 +168,29 @@ fn an_unsaid_open_state_is_not_a_closed_one() {
     let mut behavior = Behavior::default();
     assert_eq!(behavior.open, None);
 
-    apply_behavior(&mut behavior, "open", &[Bridged::Bool(false)]);
+    apply_behavior(&mut behavior, Property::Open, &[Bridged::Bool(false)]);
     assert_eq!(behavior.open, Some(false));
 }
 
 #[test]
 fn a_delay_crosses_the_bridge_in_milliseconds() {
     let mut behavior = Behavior::default();
-    apply_behavior(&mut behavior, "open_delay", &[Bridged::Number(250.0)]);
+    apply_behavior(
+        &mut behavior,
+        Property::OpenDelay,
+        &[Bridged::Number(250.0)],
+    );
     assert_eq!(behavior.open_delay, Some(Duration::from_millis(250)));
 
-    // A negative delay is a number the script computed wrongly, not a
-    // request to open before the pointer arrives.
-    apply_behavior(&mut behavior, "close_delay", &[Bridged::Number(-5.0)]);
-    assert_eq!(behavior.close_delay, Some(Duration::ZERO));
+    for (ms, expected) in [
+        (-5.0, Some(Duration::ZERO)),
+        (f64::NEG_INFINITY, None),
+        (f64::NAN, None),
+        (1e100, None),
+    ] {
+        apply_behavior(&mut behavior, Property::CloseDelay, &[Bridged::Number(ms)]);
+        assert_eq!(behavior.close_delay, expected, "{ms}");
+    }
 }
 
 #[test]
@@ -195,7 +203,7 @@ fn boolean_behaviors_use_javascript_truthiness() {
         Bridged::Str(String::new()),
     ] {
         let mut behavior = Behavior::default();
-        apply_behavior(&mut behavior, "disabled", &[falsy]);
+        apply_behavior(&mut behavior, Property::Disabled, &[falsy]);
         assert!(!behavior.disabled);
     }
 
@@ -205,7 +213,7 @@ fn boolean_behaviors_use_javascript_truthiness() {
         Bridged::Str("false".to_owned()),
     ] {
         let mut behavior = Behavior::default();
-        apply_behavior(&mut behavior, "disabled", &[truthy]);
+        apply_behavior(&mut behavior, Property::Disabled, &[truthy]);
         assert!(behavior.disabled);
     }
 }

@@ -1,0 +1,13 @@
+[package]
+name = "herdr-lint"
+version = "0.0.0"
+description = "Source dependency checks for Desktop, workspace state and the script shell"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }

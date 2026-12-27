@@ -1,5 +1,3 @@
-use crate::quickjs::cancel_application_tasks;
-
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::tasks;
 use crate::runtime::ApplicationGeneration;
@@ -40,13 +38,11 @@ impl ShellRuntime {
         application: &Rc<ApplicationGeneration>,
         cx: &mut impl gpui::AppContext,
     ) -> BTreeMap<&'static str, usize> {
-        self.component_app_effects.retire(application, cx);
-        self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
-        let callbacks = cancel_application_tasks(application);
-        self.retire_templates(application);
+        let callbacks = self.cancel_application_tasks(application);
+        self.retire_panels(application);
         callbacks
     }
 
@@ -59,12 +55,11 @@ impl ShellRuntime {
         &self,
         application: &Rc<ApplicationGeneration>,
     ) {
-        self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire_without_context();
-        cancel_application_tasks(application);
-        self.retire_templates(application);
+        self.cancel_application_tasks(application);
+        self.retire_panels(application);
     }
 
     pub(in crate::quickjs) fn rollback_retained_since(
@@ -73,32 +68,16 @@ impl ShellRuntime {
         tasks: tasks::TaskCheckpoint,
         cx: &mut impl gpui::AppContext,
     ) {
-        tasks::rollback_runtime_tasks(tasks);
+        self.tasks.rollback(tasks);
         let release = { self.entities().rollback(entities) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
     }
 
-    /// Releases the handlers registered while one snapshot was built.
-    ///
-    /// Called by [`RenderSnapshot`] as it drops, which is what ties handler
-    /// lifetime to snapshot lifetime rather than to a frame.
-    pub(crate) fn retire_callbacks(&self, generation: u64) {
-        self.callbacks.borrow_mut().retire(generation);
-    }
-
-    /// Retires every callback registered by one retained view, including
-    /// generations still held by a rendered frame.
     pub(crate) fn retire_view_callbacks(&self, entity_id: gpui::EntityId) {
-        self.callbacks.borrow_mut().retain(|entry| {
-            entry
-                .view
-                .as_ref()
-                .is_none_or(|owner| owner.entity_id() != entity_id)
-        });
+        self.callbacks.borrow_mut().remove_view(entity_id);
     }
 
-    /// How many handlers are callable right now. See [`CallbackArena::len`].
     #[cfg(test)]
     pub(crate) fn live_callbacks(&self) -> usize {
         self.callbacks.borrow().len()

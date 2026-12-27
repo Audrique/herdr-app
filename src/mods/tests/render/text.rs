@@ -110,8 +110,8 @@ fn a_mod_reads_a_text_view_selection_once_it_settles(cx: &mut TestAppContext) {
     };
 
     cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    std::fs::write(staged.path().join("main.js"), r#"
+    let fixture = script_fixture(
+        r#"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -129,10 +129,9 @@ export default class Demo extends View {
       .child(div().child(`log=${this.log.join(" ")}`));
   }
 }
-"#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(staged.path(), window, cx).unwrap()));
+"#,
+    );
+    let window = script_window(cx, fixture.path(), Policy::new());
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window
@@ -227,8 +226,8 @@ fn a_mod_can_show_literal_html_in_a_markdown_text_view(cx: &mut TestAppContext) 
     use gpui_base::TextSelection;
 
     cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    std::fs::write(staged.path().join("main.js"), r#"
+    let fixture = script_fixture(
+        r#"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -245,10 +244,9 @@ export default class Demo extends View {
       .child(text);
   }
 }
-"#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(staged.path(), window, cx).unwrap()));
+"#,
+    );
+    let window = script_window(cx, fixture.path(), Policy::new());
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let click = |context: &mut VisualTestContext, y| {
         let position = point(px(8.), px(y));
@@ -286,9 +284,7 @@ fn a_mod_highlights_a_markdown_source_range(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
 
     cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    std::fs::write(
-        staged.path().join("main.js"),
+    let fixture = script_fixture(
         r##"
 import { View, div } from "gpui-kit";
 import { TextView, v_flex } from "gpui-base";
@@ -309,11 +305,8 @@ export default class Demo extends View {
   }
 }
 "##,
-    )
-    .unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(staged.path(), window, cx).unwrap()));
+    );
+    let window = script_window(cx, fixture.path(), Policy::new());
     let mut context = VisualTestContext::from_window(window.into(), cx);
     let painted = |context: &mut VisualTestContext| {
         context.run_until_parked();

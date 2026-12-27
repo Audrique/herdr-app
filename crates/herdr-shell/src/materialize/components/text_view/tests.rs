@@ -227,8 +227,7 @@ fn mount_documents(
     capabilities: Vec<Capabilities>,
 ) -> VisualTestContext {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
+    let runtime = ShellRuntime::new().expect("runtime");
     let view_type = runtime
         .load_source("document-images.js", source)
         .expect("source");

@@ -1,4 +1,3 @@
-pub(crate) mod a11y;
 pub(super) mod dispatch;
 pub(super) mod focus;
 pub(super) mod size;

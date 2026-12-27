@@ -1,7 +1,7 @@
 //! Shipped JS descriptions and native rendering regressions.
 use super::*;
 use crate::layout::Node;
-use crate::workspace::{DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
+use crate::workspace::{DECLARATIONS, DEFAULT_ADDONS, DEFAULT_MODS, FRAME_MODS};
 use herdr_shell::DescriptionSession;
 use std::{
     cell::Cell,
@@ -79,7 +79,9 @@ impl Staged {
 }
 
 #[derive(Default)]
-struct Calls {
+struct HostState {
+    listed_machines: Vec<Value>,
+    rules_file: Option<String>,
     unexpected: Vec<String>,
     effects: Vec<(String, Vec<Value>)>,
     shared: BTreeMap<String, Value>,
@@ -95,9 +97,9 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("layout".into(), serde_json::from_str(crate::workspace::MAIN_JSON).unwrap()),
         ("layoutOptions".into(), json!({})),
         ("layouts".into(), json!(crate::workspace::SHIPPED)),
-        ("theme".into(), serde_json::to_value(&*crate::workspace::settings::theme()).unwrap()),
+        ("theme".into(), serde_json::to_value(crate::workspace::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::workspace::settings::Settings::default()).unwrap()),
-        ("themes".into(), json!([{"name":crate::workspace::settings::THEME, "light":false, "colors": &*crate::workspace::settings::theme()}])),
+        ("themes".into(), json!([{"name":crate::workspace::settings::THEME, "light":false, "colors": crate::workspace::settings::theme()}])),
         ("fonts".into(), json!(["Monospace", "Sans"])),
         ("updates".into(), disabled_updates()),
         ("telemetry".into(), Value::Null),
@@ -108,7 +110,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("whistleKeybindings".into(), Value::Null),
         ("whistleInputMode".into(), Value::Null), ("whistlePaneNavigation".into(), Value::Null),
         ("keys".into(), Value::Array(serde_json::from_str::<BTreeMap<String, BTreeMap<String, String>>>(DESKTOP_KEYS).unwrap().into_iter().flat_map(|(section, bindings)| bindings.into_iter().map(move |(keys, action)| json!({"section":section,"keys":keys,"action":action}))).collect())),
-        ("commands".into(), Value::Array(crate::commands::COMMANDS.iter().map(|c| json!({"name":c.name,"about":c.about,"args":c.args.iter().map(|a| json!({"name":a.name,"required":a.required})).collect::<Vec<_>>()})).collect())),
+        ("commands".into(), crate::commands::listing()),
     ]);
     if populated {
         values.insert("spaces".into(), json!([
@@ -126,7 +128,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
     values
 }
 
-fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostModule {
+fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<HostState>>) -> HostModule {
     let mut module = HostModule::new("herdr");
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
@@ -217,6 +219,7 @@ fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) ->
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
                 "readTextFile" if matches!(first.as_str(), Some("/fixture/app/settings.json" | "/fixture/.ssh/config" | "/fixture/app/spaces.json" | "/fixture/.pi/agent/settings.json" | "/fixture/app/whistle.json" | "/fixture/app/keybindings.json" | "/fixture/app/keys.json" | "/fixture/app/keys.error")) => Some(Value::Null),
+                "readTextFile" if first == "/fixture/app/data/automations/rules.json" => calls.borrow().rules_file.clone().map(Value::String),
                 "readTextFile" if first == "/fixture/app/mods/nix-whistle/mappings.json" => Some(json!(include_str!("../../../../defaults/addons/nix-whistle/mappings.json"))),
                 "writeTextFile" if first == "/fixture/app/settings.json" => Some(Value::Null),
                 "readTextFile" => first
@@ -226,7 +229,8 @@ fn fixture_module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) ->
                     .filter(|n| crate::workspace::SHIPPED.contains(n))
                     .map(|_| json!("{}")),
                 "hc" if first == json!(["machine", "ls", "--json"]) => {
-                    Some(json!({"code":0,"stdout":"{\"machines\":[{\"name\":\"remote\",\"state\":\"online\"}]}","stderr":""}))
+                    let reply = json!({"machines": calls.borrow().listed_machines});
+                    Some(json!({"code":0,"stdout":reply.to_string(),"stderr":""}))
                 }
                 "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
@@ -291,7 +295,7 @@ fn describe_with_values(
     values: BTreeMap<String, Value>,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
-    let calls = Rc::new(RefCell::new(Calls::default()));
+    let calls = Rc::new(RefCell::new(HostState::default()));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.path().join(format!(
@@ -304,7 +308,7 @@ fn describe_with_values(
                 .read_roots([staged.path().to_owned()]),
         )
         .with_host_module(fixture_module(values, calls.clone()))?;
-    let runtime = ShellRuntime::new_isolated()?;
+    let runtime = ShellRuntime::new()?;
     let root = setup
         .map(|s| staged.wrapper(entry, s))
         .unwrap_or_else(|| staged.path().join(entry));
@@ -331,6 +335,45 @@ fn describe_with_values(
     result
 }
 
+fn settled_description(
+    cx: &mut TestAppContext,
+    root: PathBuf,
+    values: BTreeMap<String, Value>,
+    host: HostState,
+) -> (String, HostState) {
+    let calls = Rc::new(RefCell::new(host));
+    let policy = Policy::new()
+        .with_host_module(fixture_module(values, calls.clone()))
+        .unwrap();
+    let window = cx.add_window(|_, _| Empty);
+    let mut session = window
+        .update(cx, |_, window, cx| {
+            DescriptionSession::load(ShellRuntime::new().unwrap(), root, policy, window, cx)
+                .unwrap()
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let tree = window
+        .update(cx, |_, window, cx| {
+            let tree = session.describe(window, cx).unwrap();
+            window.remove_window();
+            tree
+        })
+        .unwrap();
+    assert!(
+        calls.borrow().unexpected.is_empty(),
+        "{:?}",
+        calls.borrow().unexpected
+    );
+    (tree, calls.take())
+}
+
 fn props() -> Value {
-    json!({"overlay":"o1","pane":"p1","terminal":"t1","space":"s1","tab":"pane","target":{"pane":"p1","terminal":"t1","id":"s1","space":"s1"},"title":"Fixture","value":"Name","message":"A prefilled message","command":{"name":"space.rename","args":{"id":"s1"}},"notification":{"title":"Finished","body":"Build done","action":{"name":"app.help"}},"action":"new"})
+    json!({
+        "overlay": "o1", "pane": "p1", "terminal": "t1", "space": "s1", "tab": "pane",
+        "target": {"pane":"p1","terminal":"t1","id":"s1","space":"s1"},
+        "title":"Fixture", "value":"Name", "message":"A prefilled message",
+        "command":{"name":"space.rename","args":{"id":"s1"}},
+        "notification":{"title":"Finished","body":"Build done","action":{"name":"app.help"}}
+    })
 }

@@ -1,8 +1,6 @@
-use crate::ScriptView;
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
+use crate::tests::render::{render_spec, script_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
 
 /// The source the popover tests render, with the open state substituted in.
 ///
@@ -58,14 +56,7 @@ fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
     let source = POPOVER.replace("OPEN", if open { "true" } else { "false" });
     let view_type = runtime.load_source("menu.js", &source).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     // Twice: a popup measures its trigger while painting and only places the
     // surface on the frame after it knows where the trigger is.
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -73,7 +64,6 @@ fn popover_tree(cx: &mut TestAppContext, open: bool) -> String {
     context.simulate_click(inside_the_surface(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    let view = window.root(&mut context).expect("view");
     snapshot_text(&mut context, &view)
 }
 
@@ -133,24 +123,12 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
     let source = POPOVER.replace("OPEN", "false");
     let view_type = runtime.load_source("menu.js", &source).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let tree = |context: &mut VisualTestContext| {
-        let view = window.root(context).expect("view");
-        snapshot_text(context, &view)
-    };
 
     context.simulate_click(on_the_trigger(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let opened = tree(&mut context);
+    let opened = snapshot_text(&mut context, &view);
     assert!(
         opened.contains(":open[Bool(true)]"),
         "pressing the trigger must report the new open state to the script: {opened}"
@@ -158,7 +136,7 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
 
     context.simulate_click(inside_the_surface(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let clicked = tree(&mut context);
+    let clicked = snapshot_text(&mut context, &view);
     assert!(
         clicked.contains("text \"Body: 1\""),
         "the content the script re-rendered must be on screen and clickable: {clicked}"
@@ -168,7 +146,7 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
     // else.
     context.simulate_click(point(px(300.), px(380.)), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let dismissed = tree(&mut context);
+    let dismissed = snapshot_text(&mut context, &view);
     assert!(
         dismissed.contains(":open[Bool(false)]"),
         "pressing outside must report the surface closed: {dismissed}"
@@ -176,7 +154,7 @@ fn a_popover_reports_the_open_state_the_pointer_changed(cx: &mut TestAppContext)
 
     context.simulate_click(inside_the_surface(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let after = tree(&mut context);
+    let after = snapshot_text(&mut context, &view);
     assert!(
         after.contains("text \"Body: 1\""),
         "a dismissed popover draws nothing, so the second click must not land: {after}"
@@ -197,17 +175,11 @@ export default class BadAnchor extends View {
 }
 "#;
     let view_type = runtime.load_source("bad-anchor", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("an unknown anchor must fail at the script call site");
 
     let message = error.to_string();
-    for name in crate::materialize::ANCHOR_NAMES {
+    for name in crate::runtime::placement::ANCHOR_NAMES {
         assert!(
             message.contains(name),
             "the error must list every legal corner, and `{name}` is missing: {message}"
@@ -252,20 +224,9 @@ export default class Card extends View {
 "#;
     let view_type = runtime.load_source("card.js", source).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
-    let tree = |context: &mut VisualTestContext| {
-        let view = window.root(context).expect("view");
-        snapshot_text(context, &view)
-    };
     let settle = |context: &mut VisualTestContext| {
         context
             .executor()
@@ -280,7 +241,7 @@ export default class Card extends View {
 
     context.simulate_click(inside_the_surface(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let opened = tree(&mut context);
+    let opened = snapshot_text(&mut context, &view);
     assert!(
         opened.contains("HoverCard \"card\""),
         "missing hover card: {opened}"
@@ -296,7 +257,7 @@ export default class Card extends View {
 
     context.simulate_click(inside_the_surface(), Modifiers::default());
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let closed = tree(&mut context);
+    let closed = snapshot_text(&mut context, &view);
     assert!(
         closed.contains("text \"Body: 1\""),
         "the card closes once the pointer leaves, so the second click must not land: {closed}"

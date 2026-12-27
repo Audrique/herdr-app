@@ -3,9 +3,10 @@
 mod tests;
 mod undo;
 
+use crate::core::events::TerminalRecords;
 use crate::model::{Model, Space, Tab, addresses};
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 const LIMIT: usize = 32;
 pub const STALE: &str = "The target changed or disappeared. Reopen Recent actions.";
@@ -87,7 +88,7 @@ fn same(a: &Tab, b: &Tab) -> bool {
         && a.name == b.name
         && a.root == b.root
         && a.settled == b.settled
-        && a.zoomed == b.zoomed
+        && a.is_zoomed() == b.is_zoomed()
         && a.rest == b.rest
 }
 impl Layout {
@@ -130,18 +131,9 @@ impl Layout {
                 && self
                     .after
                     .as_ref()
-                    .is_some_and(|t| t.focused != now.focused)
-                && now
-                    .focused
-                    .as_ref()
-                    .is_some_and(|id| old.root.find(id).is_some())
+                    .is_some_and(|t| t.focused_pane() != now.focused_pane())
             {
-                old.focused = now.focused;
-                old.before = now
-                    .before
-                    .into_iter()
-                    .filter(|id| old.root.find(id).is_some())
-                    .collect();
+                old.keep_focus_from(&now);
             }
             let index = if self.order.is_some() {
                 self.index
@@ -230,7 +222,7 @@ impl History {
         self.entries.clear();
     }
     // New sessions are returned by address before the first live listing arrives.
-    pub fn observe(&mut self, live: &HashMap<String, Value>) {
+    pub fn observe(&mut self, live: &TerminalRecords) {
         for entry in &mut self.entries {
             if let Some(Undo::Layout(l)) = &mut entry.undo
                 && let Some(p) = &mut l.placement
@@ -246,7 +238,7 @@ impl History {
         old: Space,
         m: &Model,
         target: Option<&str>,
-        live: &HashMap<String, Value>,
+        live: &TerminalRecords,
     ) {
         let Some(new) = m.space(&old.id) else {
             self.push(format!("{action} · {} (space closed)", old.id), None);

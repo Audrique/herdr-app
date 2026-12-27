@@ -47,6 +47,9 @@ export class Element {
               next(proxy);
             }
           } else {
+            if ((key === "on_mouse_down" || key === "on_mouse_up") && typeof first === "string") {
+              target.calls[key + ":" + first] = [next];
+            }
             target.calls[key] = args;
           }
           return proxy;

@@ -37,6 +37,13 @@ use gpui::prelude::*;
 
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, point, px, size};
 
+impl super::AppWindow {
+    fn seed_terminal(&mut self, record: serde_json::Value) {
+        let address = record["address"].as_str().expect("terminal address");
+        std::rc::Rc::make_mut(&mut self.inventory.live).insert(address.to_owned(), record);
+    }
+}
+
 // Keep the frame and fallback toast. Installing every shipped mod here lets
 // the real sidebar start hc on PATH even though this window's Core is offline.
 fn open_window<'a>(
@@ -69,7 +76,7 @@ fn open_window<'a>(
     std::fs::create_dir_all(home.join("layouts")).unwrap();
     std::fs::write(home.join("layouts/test.json"), layout.to_string()).unwrap();
     cx.update(crate::mods::init);
-    let requests = crate::mods::install_policy();
+    let requests = crate::mods::request_channel(cx.update(crate::keys::Shortcuts::for_app));
     crate::mods::set_shared("layout".into(), json!("test"));
     crate::mods::set_shared("frame.welcomed".into(), json!("test"));
     let (view, cx) = cx.add_window_view(|window, cx| {
@@ -84,6 +91,21 @@ fn open_window<'a>(
     });
     assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
     (view, cx)
+}
+
+fn open_active_tab<'a>(
+    cx: &'a mut TestAppContext,
+    id: &str,
+) -> (
+    gpui::Entity<super::AppWindow>,
+    &'a mut gpui::VisualTestContext,
+) {
+    open_window(
+        cx,
+        "unused",
+        "",
+        serde_json::json!({"id": id, "type":"block", "content":{"tab":"active"}}),
+    )
 }
 
 // Reload hand-authored test fixtures without exposing a layout switch
@@ -139,10 +161,10 @@ fn edit_heavy(
     cx.run_until_parked();
     view.update(cx, |this, _| {
         (
-            this.copies.values().filter(|c| c.root.is_some()).count(),
+            this.copies.values().filter(|c| c.mount.is_ok()).count(),
             this.copies
                 .values()
-                .filter_map(|c| c.error.clone())
+                .filter_map(|c| c.error().map(str::to_owned))
                 .collect(),
         )
     })
@@ -163,7 +185,7 @@ fn open_heavy(
         view.update(cx, |this, _| this
             .copies
             .values()
-            .filter(|c| c.root.is_some())
+            .filter(|c| c.mount.is_ok())
             .count()),
         1,
         "the mod loads"

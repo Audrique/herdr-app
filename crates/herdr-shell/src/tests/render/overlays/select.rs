@@ -1,9 +1,7 @@
 use crate::ScriptView;
-use crate::tests::render::render_error;
+use crate::tests::render::{render_error, script_window};
 use crate::tests::window::{isolated_runtime, snapshot_text};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
 
 /// The source the combobox tests render.
 ///
@@ -100,19 +98,11 @@ fn select_harness(cx: &mut TestAppContext) -> (VisualTestContext, gpui::Entity<S
     let runtime = isolated_runtime(cx);
     let view_type = runtime.load_source("picker.js", SELECT).expect("load");
 
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     // Twice: a popup measures itself while painting and only places the surface
     // on the frame after it knows where it is.
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window.root(&mut context).expect("view");
     (context, view)
 }
 
@@ -269,7 +259,7 @@ export default class BadAnchor extends View {
 }
 "#,
     );
-    for name in crate::materialize::ANCHOR_NAMES {
+    for name in crate::runtime::placement::ANCHOR_NAMES {
         assert!(
             message.contains(name),
             "the error must list every legal corner, and `{name}` is missing: {message}"

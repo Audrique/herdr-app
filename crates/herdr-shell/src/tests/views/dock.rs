@@ -1,81 +1,50 @@
-//! End-to-end tests for the dock binding.
-//!
-//! Every one of these runs a real script in a real window. A dock is a retained
-//! entity whose contents are other views, its chrome is drawn from inside
-//! GPUI's layout pass, and its commands arrive through GPUI's event pass — so
-//! none of it can be asserted from a description alone.
-//!
-//! What the assertions read is the script's *own* view of the layout:
-//! `panels()` after the fact, printed into the description. That is deliberate.
-//! A test that reached into `DockArea`'s internals would pass while the binding
-//! that a script actually uses was broken.
-
-use std::{ops::Deref as _, rc::Rc};
-
-use gpui::{
-    Context, IntoElement, Modifiers, ParentElement as _, Render, Styled as _, TestAppContext,
-    VisualTestContext, Window, div, point, px, size,
+//! Exercise dock scripts in a mounted window. Read the script's own report
+//! after GPUI has processed the frame, including commands on cached elements.
+use crate::{
+    Policy,
+    tests::window::{Probe, RootedScriptView, isolated_runtime, snapshot_text},
 };
+use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px, size};
+use std::time::Duration;
 
-use crate::{RenderSnapshot, ScriptView, ShellRuntime};
-
-/// A window root that draws one script view at full size.
-struct Host(gpui::Entity<ScriptView>);
-
-impl Render for Host {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.0.clone())
+fn workspace(cx: &mut TestAppContext, source: &str) -> Probe {
+    let runtime = isolated_runtime(cx);
+    let window = cx.add_window(|window, cx| {
+        let view = runtime
+            .load_view(Policy::new(), window, cx, || {
+                runtime.load_source("dock.js", source)
+            })
+            .expect("mount dock");
+        RootedScriptView(view)
+    });
+    let view = cx.update(|cx| window.root(cx).unwrap().read(cx).0.clone());
+    let context = VisualTestContext::from_window(window.into(), cx);
+    context.simulate_resize(size(px(800.), px(600.)));
+    Probe {
+        runtime,
+        view,
+        context,
     }
 }
 
-/// Boots a runtime with one application loaded, drawn in a real window.
-fn run(cx: &mut TestAppContext, source: &str) -> (gpui::Entity<ScriptView>, gpui::AnyWindowHandle) {
-    let (_runtime, view, window) = run_with_runtime(cx, source);
-    (view, window)
+fn frame(probe: &mut Probe) -> String {
+    probe.context.run_until_parked();
+    probe.context.update(|window, cx| window.draw(cx).clear(cx));
+    snapshot_text(&mut probe.context, &probe.view)
 }
 
-/// The same, for a test that reads the runtime's own metrics back.
-fn run_with_runtime(
-    cx: &mut TestAppContext,
-    source: &str,
-) -> (
-    Rc<ShellRuntime>,
-    gpui::Entity<ScriptView>,
-    gpui::AnyWindowHandle,
-) {
-    cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
-    let view_type = runtime.load_source("dock.js", source).expect("load");
-
-    let builder = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = builder
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        Host(view)
-    });
-    let view = cx.update(|cx| window.root(cx).expect("root").read(cx).0.clone());
-    (runtime, view, window.into())
+fn after_restore(probe: &mut Probe) -> String {
+    probe.context.run_until_parked();
+    probe
+        .context
+        .executor()
+        .advance_clock(Duration::from_millis(10));
+    frame(probe);
+    frame(probe)
 }
 
-/// What the script last described, which is where these tests read the layout
-/// back out of.
-fn described(context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>) -> String {
-    context.update(|_, cx| {
-        view.read(cx)
-            .snapshot()
-            .map(RenderSnapshot::debug_tree)
-            .unwrap_or_default()
-    })
-}
-
-/// One application, two panels in one group, and a tab bar drawn from the
-/// group's own state.
-///
-/// The report line is what the assertions read: the script prints its own
-/// `panels()` into the description, so a test sees exactly what a script sees.
-const WORKSPACE: &str = r#"
+fn tabs(cx: &mut TestAppContext, empty: bool) -> Probe {
+    const WORKSPACE: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, DockArea, dock_area } from "gpui-base";
 
@@ -109,7 +78,7 @@ export default class Workspace extends View {
       .child(
         dock_area(this.dock)
           .flex_1()
-          .tab_bar((group) =>
+          .tab_bar((group) => empty ? null :
             h_flex()
               .h(30)
               .children(
@@ -127,18 +96,13 @@ export default class Workspace extends View {
   }
 }
 "#;
+    workspace(cx, &format!("const empty = {empty};\n{WORKSPACE}"))
+}
 
-/// The area is described as one node with the chrome handler on it, and the
-/// panels the script added are in the layout it can read back.
 #[gpui::test]
 fn a_script_dock_holds_the_panels_it_was_given(cx: &mut TestAppContext) {
-    let (view, window) = run(cx, WORKSPACE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-
-    let tree = described(&mut context, &view);
+    let mut probe = tabs(cx, false);
+    let tree = frame(&mut probe);
     assert!(
         tree.contains("dock_area"),
         "the area is one described node: {tree}"
@@ -153,35 +117,23 @@ fn a_script_dock_holds_the_panels_it_was_given(cx: &mut TestAppContext) {
     );
 }
 
-/// The whole point of a command: a click on an element the *chrome* drew
-/// reaches base, without a script callback ever being registered from inside
-/// GPUI's layout pass.
 #[gpui::test]
 fn clicking_a_tab_the_chrome_drew_selects_it(cx: &mut TestAppContext) {
-    let (runtime, view, window) = run_with_runtime(cx, WORKSPACE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    let before_change = runtime.read_metrics().frame_script_calls();
-
-    // Adding a panel displays it, so the second tab starts active. The first
-    // is the first 80px slot of the bar base drew at the top of the area, which
-    // begins below the ten-pixel report line.
-    let before = described(&mut context, &view);
+    let mut probe = tabs(cx, false);
+    frame(&mut probe);
+    let before = frame(&mut probe);
+    let before_change = probe.runtime.read_metrics().frame_script_calls();
     assert!(
         before.contains("panels: shell:app/inbox@0,shell:app/inbox@1*"),
         "the second tab starts displayed: {before}"
     );
 
-    context.simulate_click(point(px(40.), px(20.)), Modifiers::default());
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let tree = described(&mut context, &view);
+    probe
+        .context
+        .simulate_click(point(px(40.), px(20.)), Modifiers::default());
+    let tree = frame(&mut probe);
     assert!(
-        runtime.read_metrics().frame_script_calls() > before_change,
+        probe.runtime.read_metrics().frame_script_calls() > before_change,
         "changing the active tab invalidates the cached tab-bar payload"
     );
     assert!(
@@ -191,75 +143,23 @@ fn clicking_a_tab_the_chrome_drew_selects_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn unchanged_dock_chrome_does_not_reenter_quickjs(cx: &mut TestAppContext) {
-    let (runtime, _view, window) = run_with_runtime(cx, WORKSPACE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    let after_first = runtime.read_metrics().frame_script_calls();
-    assert!(
-        after_first > 0,
-        "the first chrome description must run its handler"
-    );
-
-    for _ in 0..5 {
-        context.update(|window, cx| window.draw(cx).clear(cx));
+fn unchanged_dock_chrome_caches_both_an_element_and_null(cx: &mut TestAppContext) {
+    for empty in [true, false] {
+        let mut probe = tabs(cx, empty);
+        frame(&mut probe);
+        let calls = probe.runtime.read_metrics().frame_script_calls();
+        assert!(calls > 0, "the handler must be called on the first frame");
+        for _ in 0..5 {
+            frame(&mut probe);
+        }
+        assert_eq!(
+            probe.runtime.read_metrics().frame_script_calls(),
+            calls,
+            "a successful empty answer is cached too"
+        );
     }
-    assert_eq!(
-        runtime.read_metrics().frame_script_calls(),
-        after_first,
-        "unchanged dock chrome must replay its cached spec without entering QuickJS"
-    );
 }
 
-/// A handler that returns `null` drew nothing, which is a description like any
-/// other: the hook is optional and `null` is its answer. Only a handler that
-/// *threw* is worth asking again, so the empty answer is cached and the next
-/// frame does not re-enter the VM to be told the same thing.
-#[gpui::test]
-fn a_null_chrome_description_is_cached_rather_than_retried(cx: &mut TestAppContext) {
-    const SOURCE: &str = r#"
-import { View, div } from "gpui-kit";
-import { DockArea, dock_area } from "gpui-base";
-
-class Inbox extends View {
-  render() { return div().child("panel"); }
-}
-
-export default class Workspace extends View {
-  init(_props, cx) {
-    this.dock = DockArea.new("workspace");
-    this.dock.add_panel(cx.new(Inbox), { name: "inbox" });
-  }
-
-  render() { return dock_area(this.dock).size_full().tab_bar(() => null); }
-}
-"#;
-    let (runtime, _view, window) = run_with_runtime(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    let after_first = runtime.read_metrics().frame_script_calls();
-    assert!(
-        after_first > 0,
-        "the handler that answers null must be consulted once"
-    );
-
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    assert_eq!(
-        runtime.read_metrics().frame_script_calls(),
-        after_first,
-        "a successful null is an empty cached description, not an error to retry"
-    );
-}
-
-/// The retained-entity limit is the store's, not each constructor's.
-///
-/// The store is filled through one constructor and the refusal is read back
-/// through another: whatever a future constructor is, it inherits the limit by
-/// going through `push`, and the script sees the same `RangeError` either way.
 #[gpui::test]
 fn a_dock_area_obeys_the_retained_entity_limit(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -285,11 +185,8 @@ export default class Probe extends View {
   render() { return div().child("filled:" + this.filled + " thrown:" + this.thrown); }
 }
 "#;
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    let tree = frame(&mut probe);
     assert!(
         tree.contains("filled:RangeError"),
         "filling the store has to refuse rather than grow: {tree}"
@@ -300,22 +197,12 @@ export default class Probe extends View {
     );
 }
 
-/// A saved layout carries the panel's name, its position and its own
-/// `serialize()` payload; loading it back rebuilds the panel through the
-/// registry and hands that payload to `deserialize(data)`.
-///
-/// The whole round trip runs inside the script, because that is where a
-/// restart's two halves meet: one instance wrote the payload, another one that
-/// the registry built reads it.
 #[gpui::test]
 fn a_layout_round_trips_through_the_registry(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
 import { View, div } from "gpui-kit";
 import { v_flex, DockArea, dock_area } from "gpui-base";
 
-// What `deserialize` was handed, in the order it arrived. Module scope, because
-// a rebuilt panel is not the instance that saved it and the two have nothing
-// else in common.
 const restored = [];
 
 class Inbox extends View {
@@ -334,22 +221,15 @@ export default class Workspace extends View {
     this.dock = DockArea.new("workspace");
     this.dock.add_panel(cx.new(Inbox, { label: "saved" }), { name: "inbox" });
     this.saved = "";
-    this.reloaded = false;
-    // Every edit is applied once the call that made it has returned, so the
-    // layout is read here rather than beside the `add_panel` above — and the
-    // reload is guarded, because loading one is itself an edit.
     this.trouble = "";
-    this.dock.on("layout_changed", (cx) => {
+    this.dock.on("layout_changed", (cx) => cx.notify());
+    cx.timer.after(10, () => {
       try {
-        if (!this.saved) this.saved = JSON.stringify(this.dock.dump());
-        if (!this.reloaded) {
-          this.reloaded = true;
-          this.dock.load(JSON.parse(this.saved));
-        }
+        this.saved = JSON.stringify(this.dock.dump());
+        this.dock.load(JSON.parse(this.saved));
       } catch (error) {
         this.trouble = String(error);
       }
-      cx.notify();
     });
   }
 
@@ -359,19 +239,35 @@ export default class Workspace extends View {
       .child(div().h(10).child("saved: " + this.saved))
       .child(div().h(10).child("count: " + this.dock.panels().length))
       .child(div().h(10).child("restored: " + restored.join(",")))
+      .child(div().child("resaved: " + (restored.length && JSON.stringify(this.dock.dump()) === this.saved)))
       .child(div().h(10).child("trouble: " + this.trouble))
       .child(dock_area(this.dock).flex_1());
   }
 }
 "#;
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    // Both mounts call their panel "inbox". A later registration must not
+    // intercept a saved layout while the first mount is still active.
+    let _other = Probe::in_runtime(
+        cx,
+        probe.runtime.clone(),
+        "other-dock.js",
+        r#"
+          import { View } from "gpui-kit";
+          import { DockArea } from "gpui-base";
+          export default class Other extends View {
+            init() {
+              DockArea.register_panel("inbox", class OtherPanel extends View {
+                deserialize() { throw new Error("received another copy's data"); }
+                render() { return "other"; }
+              });
+            }
+            render() { return "registered"; }
+          }
+        "#,
+        crate::Policy::new(),
+    );
+    let tree = after_restore(&mut probe);
     assert!(
         tree.contains("shell:app/inbox"),
         "the panel is filed under its namespaced name: {tree}"
@@ -385,19 +281,15 @@ export default class Workspace extends View {
         "the reload replaced the panel rather than adding a second: {tree}"
     );
     assert!(
-        tree.contains("restored: saved"),
+        tree.contains(r#"text "restored: saved""#) && tree.contains("resaved: true"),
         "the rebuilt panel was handed exactly what serialize() wrote: {tree}"
     );
-    // Reported rather than only asserted around: a load that threw would
-    // otherwise show up as an empty `restored` and say nothing about why.
     assert!(
         tree.contains(r#"text "trouble: ""#),
         "the round trip raised nothing: {tree}"
     );
 }
 
-/// A panel added under a name nothing registered still docks; it simply has no
-/// way back after a restart, which is the layout's problem and not the frame's.
 #[gpui::test]
 fn a_panel_with_no_registered_class_still_docks(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -411,32 +303,26 @@ class Scratch extends View {
 export default class Workspace extends View {
   init(_props, cx) {
     this.dock = DockArea.new("workspace");
-    this.dock.add_panel(cx.new(Scratch), { name: "scratch", placement: "bottom", size: 120 });
+    this.dock.add_panel(cx.new(Scratch), { name: "scratch", placement: "bottom", size: 120, closable: false, zoomable: false, visible: false });
   }
 
   render() {
     return v_flex()
       .size_full()
       .child(div().h(10).child("bottom: " + this.dock.has_dock("bottom") + " open: " + this.dock.is_dock_open("bottom")))
+      .child(div().child("flags: " + this.dock.panels().map(p => [p.closable,p.zoomable,p.visible].join("/"))))
       .child(dock_area(this.dock).flex_1());
   }
 }
 "#;
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    let tree = frame(&mut probe);
     assert!(
-        tree.contains("bottom: true open: true"),
+        tree.contains("bottom: true open: true") && tree.contains("flags: false/false/false"),
         "a panel placed in a dock creates it, open: {tree}"
     );
 }
 
-/// The dock hook is the only one handed an element, and `dock_content()` is
-/// where the script puts it. A chrome that draws around it still shows it.
 #[gpui::test]
 fn a_dock_chrome_places_the_content_it_was_given(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -471,13 +357,8 @@ export default class Workspace extends View {
   }
 }
 "#;
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.simulate_resize(size(px(800.), px(600.)));
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    let tree = frame(&mut probe);
     assert!(
         tree.contains("size: 200 open: true"),
         "the dock kept the size it was given: {tree}"
@@ -487,26 +368,18 @@ export default class Workspace extends View {
         "the dock chrome handler is recorded: {tree}"
     );
 
-    // Nothing changed, so this frame replays the cached description rather than
-    // asking the handler again. The command the cached element carries still
-    // has to resolve — against the contexts *this* frame recorded, not the ones
-    // standing when the description was made.
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    // The collapse control the chrome drew sits at the top of the left dock.
-    context.simulate_click(point(px(60.), px(20.)), Modifiers::default());
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    let closed = described(&mut context, &view);
+    // A cached element must resolve its command against this frame's context.
+    frame(&mut probe);
+    probe
+        .context
+        .simulate_click(point(px(60.), px(20.)), Modifiers::default());
+    let closed = frame(&mut probe);
     assert!(
         closed.contains("open: false"),
         "a command replayed from the cached chrome has to reach base: {closed}"
     );
 }
 
-/// The one thing a description must never do: mutate the layout it is
-/// describing.
 #[gpui::test]
 fn changing_the_layout_from_render_is_refused(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -521,21 +394,18 @@ export default class Workspace extends View {
   }
 }
 "#;
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    context.run_until_parked();
-
-    let failure = context.update(|_, cx| view.read(cx).build_error().map(str::to_owned));
+    let mut probe = workspace(cx, SOURCE);
+    frame(&mut probe);
+    let failure = probe
+        .context
+        .update(|_, cx| probe.view.read(cx).build_error().map(str::to_owned));
     assert!(
-        failure.is_some_and(|message| message.contains("cannot be called while one is being")),
+        failure.is_some_and(|message| message.contains("set_locked")
+            && message.contains("cannot run during render")),
         "a layout change from render is refused where it was written"
     );
-    let _ = view.deref();
 }
 
-/// Numeric narrowing at the host boundary must never turn malformed script
-/// input into a different, apparently valid layout edit.
 #[gpui::test]
 fn dock_arguments_are_validated_before_narrowing(cx: &mut TestAppContext) {
     const SOURCE: &str = r#"
@@ -570,10 +440,8 @@ export default class Probe extends View {
 }
 "#;
 
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    let tree = frame(&mut probe);
     for expected in [
         "version:TypeError",
         "panel-id:TypeError",
@@ -621,13 +489,66 @@ export default class Probe extends View {
 }
 "#;
 
-    let (view, window) = run(cx, SOURCE);
-    let mut context = VisualTestContext::from_window(window, cx);
-    context.run_until_parked();
-    context.update(|window, cx| window.draw(cx).clear(cx));
-    let tree = described(&mut context, &view);
+    let mut probe = workspace(cx, SOURCE);
+    let tree = frame(&mut probe);
     assert!(
         tree.contains("events:2 size:333"),
         "the size edit must emit the event persistence listens to: {tree}"
+    );
+}
+
+#[gpui::test]
+fn loading_preserves_a_failed_panel_and_a_panel_without_serialize(cx: &mut TestAppContext) {
+    let mut probe = workspace(
+        cx,
+        r#"
+import { View, div } from "gpui-kit";
+import { DockArea, dock_area } from "gpui-base";
+
+let restored = 0, failed = 0;
+class Drafts extends View {
+  serialize() { return { filter: "all", sort: 2 }; }
+  render() { return div(); }
+}
+class Unavailable extends View {
+  init() { failed++; throw new Error("offline"); }
+}
+class Status extends View {
+  deserialize() { restored++; }
+  render() { return div(); }
+}
+
+export default class Workspace extends View {
+  init(_,cx) {
+    DockArea.register_panel("drafts",Drafts);
+    DockArea.register_panel("status",Status);
+    this.dock = DockArea.new("mail");
+    this.dock.on("layout_changed", cx => cx.notify());
+    this.dock.add_panel(cx.new(Drafts), { name:"drafts" });
+    this.dock.add_panel(cx.new(Status), { name:"status", placement:"bottom" });
+    cx.timer.after(10, () => {
+      DockArea.register_panel("drafts",Unavailable);
+      this.dock.load(this.dock.dump());
+    });
+  }
+  render() {
+    const positions = this.dock.panels().map(p => p.name + "@" + p.placement).join(",");
+    return div().child("failed:" + failed + ",restored:" + restored)
+      .child(positions)
+      .child(JSON.stringify(this.dock.dump()))
+      .child(dock_area(this.dock));
+  }
+}
+"#,
+    );
+    let tree = after_restore(&mut probe);
+    assert!(tree.contains("failed:1,restored:0"), "{tree}");
+    assert!(
+        tree.contains("shell:app/drafts@center,shell:app/status@bottom"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("filter") && tree.contains("all") && tree.contains("sort"),
+        "{tree}"
     );
 }

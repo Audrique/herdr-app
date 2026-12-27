@@ -1,15 +1,10 @@
-//! LLRT-backed, authority-free Standard Runtime modules.
-//!
-//! Privileged modules live behind Shell adapters; this module only registers
-//! implementations that cannot bypass the active [`crate::Policy`].
-//!
-//! So the upstream crates behind `fs`, `net`, `os`, `console` and `fetch` are
-//! not dependencies at all. Registering one directly would grant ambient
-//! filesystem, process or network authority — the thing [`crate::Capabilities`]
-//! exists to prevent — so Shell writes those five itself and depends only on
-//! the ones it actually serves: `buffer`, `crypto`, `path`, `url` and `zlib`.
-
-use rquickjs::{Ctx, Result, loader::BuiltinResolver, loader::ModuleLoader};
+//! Keep native I/O behind the calling policy. Only capability-free
+//! implementations come directly from the QuickJS standard library.
+use rquickjs::{
+    Ctx, Object, Result, Value,
+    loader::{BuiltinResolver, ModuleLoader},
+    module::{Declarations, Exports, ModuleDef},
+};
 
 mod connect;
 mod console;
@@ -26,41 +21,60 @@ pub(in crate::quickjs) fn direct_test_http_client()
     fetch::direct_test_client()
 }
 
-pub(in crate::quickjs) const NAMES: &[&str] = &[
-    "buffer",
-    "console",
-    "crypto",
-    "fs/promises",
-    "net",
-    "os",
-    "path",
-    "process",
-    "url",
-    "websocket",
-    "zlib",
-];
-
-pub(in crate::quickjs) fn resolver() -> BuiltinResolver {
-    NAMES
-        .iter()
-        .fold(BuiltinResolver::default(), |resolver, name| {
-            resolver.with_module(*name)
-        })
+/// Default and named imports share the same methods.
+trait Namespace {
+    const NAMED: &'static [&'static str];
+    fn object<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>>;
 }
 
-pub(in crate::quickjs) fn loader() -> ModuleLoader {
-    ModuleLoader::default()
-        .with_module("buffer", quickjs_jit_stdlib::buffer::BufferModule)
-        .with_module("console", console::ConsoleModule)
-        .with_module("crypto", quickjs_jit_stdlib::crypto::CryptoModule)
-        .with_module("fs/promises", fs::FsModule)
-        .with_module("net", net::NetModule)
-        .with_module("os", os::OsModule)
-        .with_module("path", quickjs_jit_stdlib::path::PathModule)
-        .with_module("process", process::ProcessModule)
-        .with_module("url", quickjs_jit_stdlib::url::UrlModule)
-        .with_module("websocket", websocket::WebSocketModule)
-        .with_module("zlib", quickjs_jit_stdlib::zlib::ZlibModule)
+struct DefaultModule<T>(T);
+
+impl<T: Namespace> ModuleDef for DefaultModule<T> {
+    fn declare(declarations: &Declarations) -> Result<()> {
+        declarations.declare("default")?;
+        for name in T::NAMED {
+            declarations.declare(*name)?;
+        }
+        Ok(())
+    }
+
+    fn evaluate<'js>(ctx: &Ctx<'js>, exports: &Exports<'js>) -> Result<()> {
+        let object = T::object(ctx)?;
+        for name in T::NAMED {
+            exports.export(*name, object.get::<_, Value>(*name)?)?;
+        }
+        exports.export("default", object.into_value())?;
+        Ok(())
+    }
+}
+
+macro_rules! modules {
+    ($($name:literal => $module:expr),+ $(,)?) => {
+        #[cfg(test)]
+        pub(super) const NAMES: &[&str] = &[$($name),+];
+
+        pub(in crate::quickjs) fn resolver() -> BuiltinResolver {
+            BuiltinResolver::default()$(.with_module($name))+
+        }
+
+        pub(in crate::quickjs) fn loader() -> ModuleLoader {
+            ModuleLoader::default()$(.with_module($name, $module))+
+        }
+    };
+}
+
+modules! {
+    "buffer" => quickjs_jit_stdlib::buffer::BufferModule,
+    "console" => DefaultModule(console::Console),
+    "crypto" => quickjs_jit_stdlib::crypto::CryptoModule,
+    "fs/promises" => DefaultModule(fs::Files),
+    "net" => DefaultModule(net::Net),
+    "os" => DefaultModule(os::Os),
+    "path" => quickjs_jit_stdlib::path::PathModule,
+    "process" => DefaultModule(process::Process),
+    "url" => quickjs_jit_stdlib::url::UrlModule,
+    "websocket" => websocket::WebSocketModule,
+    "zlib" => quickjs_jit_stdlib::zlib::ZlibModule,
 }
 
 pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> Result<()> {
@@ -68,7 +82,7 @@ pub(in crate::quickjs) fn install(ctx: &Ctx<'_>) -> Result<()> {
     // classes installed by the first initializer.
     quickjs_jit_stdlib::init(ctx)?;
     console::install(ctx)?;
-    crate::quickjs::bindings::process::install(ctx)?;
+    process::install(ctx)?;
     fetch::install(ctx)?;
     Ok(())
 }

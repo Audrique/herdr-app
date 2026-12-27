@@ -1,6 +1,7 @@
-use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
-use gpui::{TestAppContext, VisualTestContext};
+use super::{change_callback, mounted_child};
+use crate::tests::render::draw_once;
+use crate::tests::window::{draw_view, isolated_runtime, snapshot_text};
+use gpui::TestAppContext;
 
 /// A generic `with_js` nested inside child construction must not recursively
 /// consume the operations that follow that construction. The first update is
@@ -47,35 +48,13 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-view-fifo.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("the queued creates and update must apply in source order");
-
-    draw_view(&mut context, &parent);
-    let children = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .filter_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-    });
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
+    let children = super::mounted_children(&mut context, &parent);
     assert_eq!(children.len(), 2);
-    let trees = context.update(|_, cx| {
-        children
-            .iter()
-            .map(|child| {
-                child
-                    .read(cx)
-                    .snapshot()
-                    .map(crate::RenderSnapshot::debug_tree)
-                    .unwrap_or_default()
-            })
-            .collect::<Vec<_>>()
-    });
+    let trees: Vec<_> = children
+        .iter()
+        .map(|view| snapshot_text(&mut context, view))
+        .collect();
     assert!(trees[0].contains("updated"), "first child: {}", trees[0]);
     assert!(trees[1].contains("second"), "second child: {}", trees[1]);
     assert_eq!(
@@ -84,24 +63,7 @@ export default class Parent extends View {
         "two children and their two owned grandchildren must be retained"
     );
 
-    let release = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find(|node| {
-                matches!(
-                    node.component(),
-                    Some(crate::view::spec::Component::Checkbox(id)) if id == "release-first"
-                )
-            })
-            .and_then(|node| {
-                node.ops().iter().find_map(|op| match op {
-                    crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
-                    _ => None,
-                })
-            })
-            .expect("release callback")
-    });
+    let release = change_callback(&mut context, &parent, "release-first");
     context.update(|window, cx| runtime.dispatch_change(release, true, window, cx));
     assert_eq!(
         runtime.entities().len(),
@@ -133,12 +95,7 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-view-in-flight-release.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-
-    draw_view(&mut context, &parent);
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
     let tree = snapshot_text(&mut context, &parent);
     assert!(tree.contains("released:true"), "{tree}");
     assert!(runtime.entities().is_empty(), "the candidate remained live");
@@ -192,54 +149,20 @@ export default class Parent extends View {
     let view_type = runtime
         .load_source("nested-update-rollback.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let parent = context
-        .update(|window, cx| runtime.instantiate_view(&view_type, window, cx))
-        .expect("instantiate parent");
-    draw_view(&mut context, &parent);
-    let child = context.update(|_, cx| {
-        let snapshot = parent.read(cx).snapshot().expect("parent snapshot");
-        (0..snapshot.len() as u32)
-            .filter_map(|id| snapshot.arena().node(id))
-            .find_map(|node| match node.component() {
-                Some(crate::view::spec::Component::ChildView(child)) => Some(child.view().clone()),
-                _ => None,
-            })
-            .expect("child")
-    });
-    let change =
-        |context: &mut VisualTestContext, view: &gpui::Entity<ScriptView>, target: &str| {
-            context.update(|_, cx| {
-                let snapshot = view.read(cx).snapshot().expect("snapshot");
-                (0..snapshot.len() as u32)
-                    .filter_map(|id| snapshot.arena().node(id))
-                    .find(|node| {
-                        matches!(
-                            node.component(),
-                            Some(crate::view::spec::Component::Checkbox(id)) if id == target
-                        )
-                    })
-                    .and_then(|node| {
-                        node.ops().iter().find_map(|op| match op {
-                            crate::view::spec::SpecOp::Callback("on_change", id) => Some(*id),
-                            _ => None,
-                        })
-                    })
-                    .expect("change callback")
-            })
-        };
+    let (parent, mut context) = draw_once(cx, &runtime, &view_type);
+    let child = mounted_child(&mut context, &parent);
     let retained_before = runtime.entities().len();
     let aliases_before = runtime.nested_view_alias_count();
-    let tasks_before = crate::quickjs::task_count();
-    let fail = change(&mut context, &parent, "fail-update");
+    let tasks_before = runtime.task_count();
+    let fail = change_callback(&mut context, &parent, "fail-update");
     context.update(|window, cx| runtime.dispatch_change(fail, true, window, cx));
     assert_eq!(runtime.entities().len(), retained_before);
     assert_eq!(runtime.nested_view_alias_count(), aliases_before);
-    assert_eq!(crate::quickjs::task_count(), tasks_before);
+    assert_eq!(runtime.task_count(), tasks_before);
 
     // Force a fresh child build through its pre-update callback. If `update`
     // touched the live object this would expose "half committed" here.
-    let refresh = change(&mut context, &child, "child-after-failure");
+    let refresh = change_callback(&mut context, &child, "child-after-failure");
     context.update(|window, cx| runtime.dispatch_change(refresh, true, window, cx));
     draw_view(&mut context, &parent);
     let tree = snapshot_text(&mut context, &child);

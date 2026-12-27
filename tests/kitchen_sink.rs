@@ -11,12 +11,12 @@
 //! Coverage split (kept explicit):
 //! - Static coverage (every non-style `NativeElement` method, interface method,
 //!   value export, default export, object type alias, and `View` method) is
-//!   enforced by the TypeScript compiler in `scripts/api/compatibility.test.ts`.
+//!   enforced by the TypeScript compiler in `scripts/api/coverage.test.ts`.
 //! - Runtime execution here verifies zero JS/render/shell-WARN diagnostics,
 //!   exact event payloads in the rendered `events:...` line, bounded completion
 //!   of the async `herdr` chain and timers, and execution of every exported
 //!   function in `api/herdr.d.ts` (against deterministic in-memory stubs;
-//!   real `src/mods/mod.rs` handlers are tested separately).
+//!   real `src/mods/host/` handlers are tested separately).
 
 use gpui::{
     Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
@@ -24,8 +24,8 @@ use gpui::{
     WindowBounds, WindowOptions, bounds, point, px, size,
 };
 use herdr_shell::{
-    Capabilities, HostModule, HostValue, RenderSnapshot, ScriptView, ShellRoot, ShellRuntime,
-    policy::Policy,
+    Capabilities, HostModule, HostValue, Policy, RenderSnapshot, ScriptView, ShellRoot,
+    ShellRuntime,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -132,7 +132,7 @@ struct StubState {
 /// Deterministic in-memory stub for the `herdr` host module, validated against
 /// `api/herdr.d.ts` via `HostModule::declarations`. This exercises the
 /// JS -> host binding path without spawning real processes or touching disk;
-/// production `src/mods/mod.rs` handlers are tested separately by unit tests.
+/// production `src/mods/host/` handlers are tested separately by unit tests.
 fn build_herdr_stub(state: Rc<RefCell<StubState>>) -> HostModule {
     let declarations = include_str!("../api/herdr.d.ts");
     let program = json!({
@@ -476,7 +476,6 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         .with_shared_storage_path(scratch.path().join("store.json"))
         .with_host_module(build_herdr_stub(stub_state.clone()))
         .expect("herdr stub matches api/herdr.d.ts");
-    herdr_shell::policy::set_default(policy);
 
     let fixture_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kitchen-sink");
     // Stage into a scratch directory so ShellRuntime::try_load does not write
@@ -490,7 +489,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         }
     }
 
-    let runtime = ShellRuntime::new_isolated().expect("isolated shell runtime");
+    let runtime = ShellRuntime::new().expect("isolated shell runtime");
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds(
             point(px(0.), px(0.)),
@@ -502,7 +501,7 @@ fn kitchen_sink_mod_loads_renders_and_handles_events(cx: &mut TestAppContext) {
         .update(|cx| {
             cx.open_window(window_options, |window, cx| {
                 runtime
-                    .try_load(&fixture_dir, window, cx)
+                    .try_load(&fixture_dir, policy, window, cx)
                     .expect("kitchen-sink mod failed to load")
             })
         })
@@ -734,7 +733,6 @@ fn close_js_error_is_captured_by_harness(cx: &mut TestAppContext) {
         .with_application("kitchen-sink-close-err")
         .with_host_module(build_herdr_stub(stub_state.clone()))
         .expect("herdr stub valid");
-    herdr_shell::policy::set_default(policy);
 
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -753,11 +751,13 @@ export default class BrokenClose extends View {
     )
     .unwrap();
 
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let window = cx
         .update(|cx| {
             cx.open_window(WindowOptions::default(), |window, cx| {
-                runtime.try_load(scratch.path(), window, cx).expect("load")
+                runtime
+                    .try_load(scratch.path(), policy, window, cx)
+                    .expect("load")
             })
         })
         .expect("open window");

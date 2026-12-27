@@ -1,10 +1,10 @@
-use super::{ApplicationSource, ShellRuntime};
-use anyhow::{Context as _, Result};
+use super::{ApplicationSource, Policy, ShellRuntime};
+use anyhow::Result;
 use gpui::{App, Context, IntoElement, Render, Window};
 use std::rc::Rc;
 #[cfg(feature = "render-test-support")]
 use {
-    super::{Entity, Policy, ScriptView, load_view_with_policy},
+    super::{Entity, ScriptView, load_view_with_policy},
     std::path::Path,
 };
 
@@ -26,7 +26,7 @@ impl DescriptionSession {
         cx: &mut App,
     ) -> Result<Self> {
         let source = ApplicationSource::open(root.as_ref())?;
-        let view = load_view_with_policy(&runtime, &source, Rc::new(policy), window, cx)?;
+        let view = load_view_with_policy(&runtime, &source, policy, window, cx)?;
         Ok(Self {
             runtime,
             view,
@@ -52,10 +52,11 @@ impl ShellRuntime {
     pub fn check(
         self: &Rc<Self>,
         source: ApplicationSource,
+        policy: Policy,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<String> {
-        let root = self.mount(source, window, cx)?;
+        let root = self.mount(source, policy, window, cx)?;
         let view = root
             .read(cx)
             .application()
@@ -70,15 +71,11 @@ impl ShellRuntime {
         struct CheckView {
             runtime: Rc<ShellRuntime>,
             snapshot: Option<crate::RenderSnapshot>,
-            result: Option<Result<()>>,
         }
         impl Render for CheckView {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 if let Some(snapshot) = self.snapshot.take() {
-                    self.result = Some(
-                        crate::materialize::try_materialize(&self.runtime, &snapshot, window, cx)
-                            .map(drop),
-                    );
+                    crate::materialize::check(&self.runtime, &snapshot, window, cx);
                 }
                 gpui::Empty
             }
@@ -87,12 +84,12 @@ impl ShellRuntime {
         let check = window.replace_root(cx, |_, _| CheckView {
             runtime: self.clone(),
             snapshot: Some(snapshot),
-            result: None,
         });
         window.draw(cx).clear(cx);
-        check
-            .update(cx, |check, _| check.result.take())
-            .context("check view was not rendered")??;
+        anyhow::ensure!(
+            check.read(cx).snapshot.is_none(),
+            "check view was not rendered"
+        );
         Ok(description)
     }
 }

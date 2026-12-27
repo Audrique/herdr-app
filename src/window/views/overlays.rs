@@ -48,6 +48,18 @@ impl AppWindow {
         }
     }
 
+    pub(in crate::window) fn info_notice(
+        &mut self,
+        title: &str,
+        body: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let spec =
+            json!({"kind":"toast", "notification":{"title":title,"body":body,"level":"info"}});
+        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+    }
+
     pub(in crate::window) fn error_notice(
         &mut self,
         title: &str,
@@ -205,7 +217,7 @@ impl AppWindow {
         if layout.is_none() {
             let copy = self.load_mod_copy(Instance { name, props }, window, cx);
             // Popups (menus) are as tall as what's in them; `height` is the most.
-            if fit && let Some(root) = &copy.root {
+            if fit && let Some(root) = copy.root() {
                 root.update(cx, |r, cx| r.set_fit_content(true, cx));
             }
             self.copies.insert(slot.clone(), copy);
@@ -275,7 +287,7 @@ impl AppWindow {
         ];
         // The middle block is a live terminal. Mount the mode bar below it
         // without creating a second key handler or covering terminal rows.
-        if mods::whistle_owner().is_some()
+        if self.host.keyboard.managed()
             && let Some(bar) = self.chrome.find("whistle-bar").filter(|bar| !bar.hidden)
             && let Some(Content::Mod { name, .. }) = bar.content()
             && name == "nix-whistle-ui"

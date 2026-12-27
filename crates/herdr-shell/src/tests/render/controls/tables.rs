@@ -1,4 +1,5 @@
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::{draw_view, isolated_runtime};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{AppContext as _, TestAppContext};
 
@@ -41,10 +42,7 @@ export default class Positions extends View {
 }
 "#;
     let view_type = runtime.load_source("table", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -105,13 +103,7 @@ export default class BadTable extends View {
 
 "#;
     let view_type = runtime.load_source("bad-table", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a zero column index must fail at the script call site");
 
     assert!(
@@ -141,6 +133,26 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
             "set_position",
         ),
         (
+            "position-f32-rounding",
+            "Tab.new('tab').set_position(16777217, 16777216)",
+            "set_position",
+        ),
+        (
+            "row-f32-rounding",
+            "Table.new('table').row_count(1.00000001)",
+            "row_count",
+        ),
+        (
+            "column-unsafe",
+            "Table.new('table').column_count(9007199254740992)",
+            "column_count",
+        ),
+        (
+            "tab-index-f32-rounding",
+            "Tab.new('tab').tab_index(-1.00000001)",
+            "tab_index",
+        ),
+        (
             "row-negative",
             "Table.new('table').row_count(-1)",
             "row_count",
@@ -156,18 +168,12 @@ fn accessibility_counts_and_positions_reject_invalid_numbers(cx: &mut TestAppCon
             "value",
         ),
     ] {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let source = format!(
             "import {{ View }} from 'gpui-kit'; import {{ Tab, Table, Progress }} from 'gpui-base'; export default class Bad extends View {{ render() {{ return {expression}; }} }}"
         );
         let view_type = runtime.load_source(name, &source).expect("load");
-        let mut context = blank_window(cx);
-        let object = context
-            .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-            .expect("instantiate");
-
-        let error = context
-            .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+        let error = render_spec(cx, &runtime, &view_type)
             .expect_err("an invalid accessibility number must fail at its call site");
         assert!(
             error.to_string().contains(expected),

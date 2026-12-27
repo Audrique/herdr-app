@@ -1,13 +1,25 @@
-import { checkCore, coreData, coreIssue, herdFailure, herdStatus, unsupported } from "./shared/desktop/machines.js";
+import {
+  accessLabel,
+  checkCore,
+  coreData,
+  coreIssue,
+  herdFailure,
+  herdStatus,
+  unsupported,
+} from "./shared/desktop/machines.js";
 import { inviteMember, inviteTicket, loginApproval, serverName, sshTarget } from "./invitations.js";
 import type { Context } from "gpui-kit";
-import type { ControlAction as Click } from "./shared/input/dialog-keys.js";
+import type { ControlAction as Click, DialogKeys } from "./shared/input/dialog-keys.js";
 import type { Theme } from "../../frontend.js";
 import type { Member, HerdStatus } from "../../types/settings.js";
-import type MachineAdd from "./main.js";
 import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { exec, setShared, window } from "herdr";
+
+interface HerdDialog {
+  readonly keys: Pick<DialogKeys, "control" | "registerInputs">;
+  dismiss(cx: Context): void;
+}
 
 type Ticket = ReturnType<typeof inviteTicket> & { qr?: ReturnType<typeof qrGeometry> };
 type Approval = ReturnType<typeof loginApproval>;
@@ -27,7 +39,7 @@ function text(t: Theme, content: string) {
 }
 
 function button(
-  owner: MachineAdd,
+  owner: HerdDialog,
   t: Theme,
   id: string,
   label: string,
@@ -62,7 +74,7 @@ function card(t: Theme) {
   return v_flex().gap(8).p(12).rounded(9).border_1().border_color(t.border).bg(t.card);
 }
 
-function field(owner: MachineAdd, t: Theme, label: string, id: string, state: InputState) {
+function field(owner: HerdDialog, t: Theme, label: string, id: string, state: InputState) {
   return v_flex()
     .flex_1()
     .min_w(0)
@@ -121,7 +133,7 @@ const fallbackMessage = "Couldn't connect over SSH automatically — run this co
 const quote = (name: string) => (/^[\w.~-]+$/.test(name) ? name : "'" + name.replaceAll("'", String.raw`'\''`) + "'");
 
 export class HerdAdd {
-  declare owner: MachineAdd;
+  declare owner: HerdDialog;
   declare ssh?: Ssh;
   declare startName: InputState;
   declare joinName: InputState;
@@ -149,7 +161,7 @@ export class HerdAdd {
   declare sshError?: string | null;
   declare limited: boolean;
 
-  constructor(owner: MachineAdd, options: { herdSsh?: unknown }, cx: Context) {
+  constructor(owner: HerdDialog, options: { herdSsh?: unknown }, cx: Context) {
     this.owner = owner;
     this.ssh = sshTarget(options?.herdSsh);
     this.startName = InputState.new();
@@ -553,7 +565,6 @@ export class HerdAdd {
   inviteSheet(t: Theme) {
     if (this.joined) {
       const group = this.joined.inbound === "nobody" ? "Other devices" : "Machines";
-      const access = this.joined.outbound === "everyone" && !this.joined.expires_at ? "Full access" : "Limited access";
       return card(t)
         .border_color(`${t.ansi2}55`)
         .child(
@@ -561,7 +572,7 @@ export class HerdAdd {
             .font_semibold()
             .child(this.joined.name + " joined your herd"),
         )
-        .child(text(t, group + " · " + access))
+        .child(text(t, group + " · " + accessLabel(this.joined)))
         .child(
           h_flex()
             .gap(8)

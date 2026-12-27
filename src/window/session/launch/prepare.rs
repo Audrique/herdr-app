@@ -1,12 +1,14 @@
-use super::{LaunchTarget, Program, TabSpec, TerminalLaunch};
-use crate::layout::{Axis, Content, Node};
+use super::{
+    Destination, LaunchSequence, LaunchTarget, Prepared, Program, TabSpec, TerminalLaunch,
+};
+use crate::layout::Axis;
 use crate::model::Tab;
 use crate::window::{AppWindow, home};
 use gpui::Window;
 use serde_json::Value;
 
 impl AppWindow {
-    pub(in crate::window) fn prepare_space(
+    pub(super) fn prepare_space(
         &mut self,
         name: &str,
         machine: Option<String>,
@@ -17,11 +19,11 @@ impl AppWindow {
             name: name.trim().to_owned(),
             tab_name: spec.name.trim().to_owned(),
         };
-        let space = self.model.fresh_id_on("sp", machine.as_deref());
+        let space = crate::model::fresh_id("sp", machine.as_deref());
         self.first_pane(target, space, machine, spec, window)
     }
 
-    pub(in crate::window) fn prepare_tab(
+    pub(super) fn prepare_tab(
         &mut self,
         space: Option<String>,
         spec: TabSpec<'_>,
@@ -57,20 +59,22 @@ impl AppWindow {
                 .and_then(|a| self.directories.cwds.get(&a).cloned())
                 .unwrap_or_else(|| if on.is_some() { String::new() } else { home() })
         });
-        let tab = self.model.fresh_id_on("tb", on);
-        let pane = self.model.fresh_id_on("p", on);
+        let tab = crate::model::fresh_id("tb", on);
+        let pane = crate::model::fresh_id("p", on);
         let size = self.initial_size(&Tab::new(&tab, "", &pane, "").root, &pane, window);
         TerminalLaunch {
-            target,
             program: Program::agent(spec.argv, spec.task, on.is_some()),
-            machine,
-            space,
-            tab,
-            pane,
-            focus: spec.focus,
+            destination: Destination {
+                target,
+                machine,
+                space,
+                tab,
+                pane,
+                focus: spec.focus,
+                size,
+            },
             cwd,
             follow,
-            size,
         }
     }
 
@@ -85,49 +89,45 @@ impl AppWindow {
         let target = pane
             .or_else(|| self.model.focused_pane())
             .ok_or("no pane to split")?;
-        let (Some(p), Some(c)) = (self.model.space_of(&target), self.model.tab_of(&target)) else {
+        let Some((owner, tab, node)) = self.model.pane_location(&target) else {
             return Err(format!("no pane {target:?}"));
         };
-        let (space, ctx, fallback) = (p.id.clone(), c.id.clone(), p.folder.clone());
-        let target_addr = self.model.address_of(&target);
         let follow = folder.is_none();
         let cwd = folder.unwrap_or_else(|| {
-            target_addr
-                .as_ref()
-                .and_then(|a| self.directories.cwds.get(a).cloned())
-                .unwrap_or(fallback)
+            node.terminal()
+                .and_then(|a| self.directories.cwds.get(a))
+                .unwrap_or(&owner.folder)
+                .clone()
         });
-        // A split stays on the machine of the pane it splits (else its space's).
-        let on = self.split_machine(target_addr.as_deref(), &space);
-        let new = self.model.fresh_id_on("p", on.as_deref());
-        let mut root = self.model.tab(&ctx).expect("target tab").root.clone();
-        root.split(
-            &target,
-            axis,
-            Node::block(
-                new.clone(),
-                Content::Terminal {
-                    terminal: String::new(),
-                },
-            ),
-            "initial-size".into(),
-        );
+        let on = self.split_machine(node.terminal(), &owner.id);
+        let new = crate::model::fresh_id("p", on.as_deref());
         let size = self
             .model
             .active_tab()
-            .filter(|tab| tab.id == ctx)
-            .and_then(|_| self.initial_size(&root, &new, window));
+            .filter(|t| t.id == tab.id)
+            .and_then(|active| {
+                let mut root = active.root.clone();
+                root.split(
+                    &target,
+                    axis,
+                    crate::model::pane(&new, ""),
+                    "initial-size".into(),
+                );
+                self.initial_size(&root, &new, window)
+            });
         Ok(TerminalLaunch {
-            target: LaunchTarget::Split { target, axis },
-            machine: on,
-            space,
-            tab: ctx,
-            pane: new,
-            focus: true,
+            destination: Destination {
+                target: LaunchTarget::Split { target, axis },
+                machine: on,
+                space: owner.id.clone(),
+                tab: tab.id.clone(),
+                pane: new,
+                focus: true,
+                size,
+            },
             program,
             cwd,
             follow,
-            size,
         })
     }
 
@@ -137,7 +137,7 @@ impl AppWindow {
         args: &Value,
         person: bool,
         window: &Window,
-    ) -> Result<Option<TerminalLaunch>, String> {
+    ) -> Result<Option<Prepared>, String> {
         let title = Self::text_arg(args, "name").unwrap_or_default();
         let tab_spec = |tab| -> Result<TabSpec<'_>, String> {
             Ok(TabSpec {
@@ -149,7 +149,7 @@ impl AppWindow {
                     .ok_or_else(|| format!("{name} focus is true or false"))?,
             })
         };
-        let launch = match name {
+        let mut launch = match name {
             "space.new" => {
                 let machine = Self::string_arg(args, "machine").filter(|m| !m.is_empty());
                 self.prepare_space(
@@ -213,6 +213,12 @@ impl AppWindow {
             }
             _ => return Ok(None),
         };
-        Ok(Some(launch))
+        self.require_document(launch.destination.machine.as_deref())?;
+        let sequence = if name == "space.new" {
+            LaunchSequence::prepare(args, &mut launch)?
+        } else {
+            None
+        };
+        Ok(Some(Prepared { launch, sequence }))
     }
 }

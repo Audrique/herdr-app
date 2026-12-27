@@ -69,13 +69,6 @@ pub(super) fn quote_paths(
     Ok(out)
 }
 
-pub(super) fn unavailable(body: &str) {
-    crate::mods::request(crate::mods::Request::OpenOverlay {
-        id: crate::mods::new_overlay_id(),
-        spec: serde_json::json!({"kind":"toast", "notification":{"title":"File drop unavailable", "body":body, "level":"info"}}),
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

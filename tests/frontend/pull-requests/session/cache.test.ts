@@ -1,4 +1,4 @@
-import { ReviewCache } from "../../../../defaults/mods/prs/cache.ts";
+import { ReviewCache } from "../../../../defaults/mods/prs/session/cache.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { readPull, result, snapshotResult } from "../fixtures/github";
 import { currentPage, fakeClient, pickAction, required, tasks, view, visiblePage } from "../fixtures/panel";

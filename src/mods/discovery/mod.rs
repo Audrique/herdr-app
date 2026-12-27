@@ -162,7 +162,12 @@ pub(super) fn check_link_only(dir: &Path) -> anyhow::Result<bool> {
         anyhow::bail!(error);
     }
     if !found.has_view || !found.link_rules.is_empty() {
-        herdr_shell::ShellRuntime::check_module(dir, "link.js", "handleLink")?;
+        herdr_shell::ShellRuntime::check_module(
+            dir,
+            "link.js",
+            "handleLink",
+            super::host::check_policy(),
+        )?;
     }
     Ok(!found.has_view)
 }

@@ -1,4 +1,4 @@
-import { rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
 import { repo, rest } from "../fixtures/pulls";
@@ -71,7 +71,7 @@ test("the native stack map offers one atomic merge through the tip for every dir
     const rows = panel.rows(map);
     expect(rows.at(-1)?.title).toBe("Merge entire stack…");
     expect(viewContext(map, rows).action).toBe("merge");
-    map.selection.reconcile(rows, 1, rowId);
+    map.selection.reconcile(rows, 1);
     panel.navigate("merge-options", cx);
     await done();
     const methods = panel.rows(currentPage(panel));
@@ -108,7 +108,7 @@ test("restacking opens the linked PR on GitHub without merging or changing the c
   expect(currentPage(panel)).toBe(map);
   expect(opened).toEqual([`https://github.com/${repo}/pull/11`]);
   switchSession();
-  panel.pick(map, map.at, cx, "rebase-stack:11");
+  panel.pick(map, "rebase-stack:11", cx);
   expect(opened).toHaveLength(1);
   expect(calls).toHaveLength(0);
   expect(policyCalls).toHaveLength(0);

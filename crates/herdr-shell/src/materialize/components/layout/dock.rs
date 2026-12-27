@@ -17,7 +17,10 @@ use crate::{
     materialize::{Behavior, warn_ignored_key, warn_unhonoured_a11y},
     quickjs::ShellRuntime,
     runtime::entities::EntityHandle,
-    view::dock::{DockCommand, DockContexts, ResizingDock},
+    view::{
+        dock::{DockContexts, ResizingDock},
+        spec::DockCommand,
+    },
 };
 
 /// The area itself: a retained entity, mounted as an ordinary child.
@@ -45,7 +48,7 @@ pub(in crate::materialize) fn dock_area(
              which are added with add_panel(...) rather than described"
         );
     }
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !states.is_empty() {
         tracing::warn!(
             "state styles are ignored on a dock_area: it has no interactive state of its own. \
              Put them on the chrome you draw for it, or on an element around the area"
@@ -129,15 +132,15 @@ pub(in crate::materialize) fn with_commands(
 ) -> Stateful<Div> {
     let mut element = element;
     for action in behavior.dock_commands.iter() {
-        let contexts = { runtime.entities().dock_contexts(action.dock()) };
+        let contexts = { runtime.entities().dock_contexts(action.dock) };
         let Some(contexts) = contexts else {
             tracing::error!(
                 "a dock command names dock area {}, which is no longer live",
-                action.dock()
+                action.dock
             );
             continue;
         };
-        element = wire(element, contexts, action.command(), cx);
+        element = wire(element, contexts, action.command, cx);
     }
     element
 }

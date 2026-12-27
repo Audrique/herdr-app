@@ -15,23 +15,8 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    let seen = Rc::new(RefCell::new(Vec::new()));
-    let calls = seen.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").function("note", move |a| {
-                calls.borrow_mut().push(a.string(0)?.to_owned());
-                Ok(HostValue::Null)
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
-        .unwrap();
+    let (policy, seen) = record_notes(Policy::new());
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     window
         .update(cx, |_, window, cx| {
             let deadline = Instant::now() + Duration::from_millis(250);
@@ -60,24 +45,16 @@ export default class extends View {
     );
     let started = Rc::new(Cell::new(false));
     let call = started.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(
-                HostModule::new("fixture").async_function("start", move |_| {
-                    call.set(true);
-                    // Starting native work must not depend on its promise settling.
-                    Ok(std::future::pending::<herdr_shell::HostResult>())
-                }),
-            )
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
+    let policy = Policy::new()
+        .with_host_module(
+            HostModule::new("fixture").async_function("start", move |_| {
+                call.set(true);
+                // Starting native work must not depend on its promise settling.
+                Ok(std::future::pending::<herdr_shell::HostResult>())
+            }),
+        )
         .unwrap();
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     window
         .update(cx, |_, window, cx| {
             runtime
@@ -112,30 +89,22 @@ export default class extends View {
     );
     let completed = Rc::new(Cell::new(0));
     let calls = completed.clone();
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(
-                HostModule::new("fixture")
-                    .async_function("wait", |_| {
-                        Ok(async {
-                            std::thread::sleep(Duration::from_millis(10));
-                            Ok(HostValue::Null)
-                        })
-                    })
-                    .function("note", move |_| {
-                        calls.set(calls.get() + 1);
+    let policy = Policy::new()
+        .with_host_module(
+            HostModule::new("fixture")
+                .async_function("wait", |_| {
+                    Ok(async {
+                        std::thread::sleep(Duration::from_millis(10));
                         Ok(HostValue::Null)
-                    }),
-            )
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
+                    })
+                })
+                .function("note", move |_| {
+                    calls.set(calls.get() + 1);
+                    Ok(HostValue::Null)
+                }),
+        )
         .unwrap();
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     window
         .update(cx, |_, window, cx| {
             // Each native await runs on its own thread; on a loaded runner that took up to 205ms for the
@@ -163,20 +132,12 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    herdr_shell::policy::set_default(
-        Policy::new()
-            .with_host_module(HostModule::new("fixture").async_function("wait", |_| {
-                Ok(std::future::pending::<herdr_shell::HostResult>())
-            }))
-            .unwrap(),
-    );
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
+    let policy = Policy::new()
+        .with_host_module(HostModule::new("fixture").async_function("wait", |_| {
+            Ok(std::future::pending::<herdr_shell::HostResult>())
+        }))
         .unwrap();
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     let start = Instant::now();
     window
         .update(cx, |_, window, cx| {
@@ -198,14 +159,8 @@ export default class extends View {
   render() { return div(); }
 }"#,
     );
-    herdr_shell::policy::set_default(Policy::new());
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window = cx.add_window(|_, _| Empty);
-    let root = window
-        .update(cx, |_, window, cx| {
-            runtime.try_load(fixture.path(), window, cx).unwrap()
-        })
-        .unwrap();
+    let policy = Policy::new();
+    let (runtime, window, root) = load_fixture(cx, fixture.path(), policy);
     let start = Instant::now();
     window
         .update(cx, |_, window, cx| {

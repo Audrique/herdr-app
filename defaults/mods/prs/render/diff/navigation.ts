@@ -51,7 +51,7 @@ export function renderFileStrip(panel: PanelControls, page: PageOf<"diff">, t: T
             panel,
             "pr-prev-hunk",
             shortcut(keys?.before, "↑") || "↑",
-            (cx) => panel.stepHunk(page, -1, cx),
+            (cx) => panel.changes.stepHunk(page, -1, cx),
             t,
           ).tooltip(tooltip("Previous hunk", keys?.before)),
         )
@@ -60,7 +60,7 @@ export function renderFileStrip(panel: PanelControls, page: PageOf<"diff">, t: T
             panel,
             "pr-next-hunk",
             keys?.after ? `↓ ${keys.after}` : "↓",
-            (cx) => panel.stepHunk(page, 1, cx),
+            (cx) => panel.changes.stepHunk(page, 1, cx),
             t,
           ).tooltip(tooltip("Next hunk", keys?.after)),
         ),

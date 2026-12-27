@@ -1,6 +1,6 @@
 // Render published Whistle state and apply UI effects after drawing.
 import type { Context, AsyncContext, Size } from "gpui-kit";
-import type { UiEffect, Kept, UiWorld } from "../../types/whistle.js";
+import type { UiEffect, Kept, UiWorld } from "./ui.js";
 import { View, div } from "gpui-kit";
 import {
   checking,
@@ -18,7 +18,7 @@ import {
 import { blockOptions } from "./shared/desktop/host-options.js";
 import { ui, command, SEEN, canResumeTyping } from "./ui.js";
 import { hintsOf, configOf } from "./shared/whistle/protocol.js";
-import { renderBar } from "./shared/whistle/bar.js";
+import { renderBar } from "./shared/whistle/presentation/bar.js";
 import { renderHints } from "./hints.js";
 import { renderSettings } from "./settings.js";
 import { DialogKeys, dialogHints } from "./shared/input/dialog-keys.js";
@@ -87,16 +87,6 @@ export default class WhistleUi extends View {
 
   // Herdr as the core sees it.
   world(): UiWorld {
-    const keynav = shared("keynav") ?? null;
-    const entry = typeof keynav?.active === "string" ? (`keynav.field:${keynav.active}` as const) : null;
-    const current: UiWorld["shared"] = {
-      keynav,
-      [SEEN]: shared(SEEN),
-      "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
-    };
-    if (entry) {
-      current[entry] = shared(entry);
-    }
     return {
       folder: FOLDER,
       props: blockOptions(),
@@ -106,7 +96,10 @@ export default class WhistleUi extends View {
       focused: focused(),
       panes: panes(),
       now: Date.now(),
-      shared: current,
+      shared: {
+        [SEEN]: shared(SEEN),
+        "nix-whistle.pr-view": shared("nix-whistle.pr-view"),
+      },
       ...this.kept,
     };
   }

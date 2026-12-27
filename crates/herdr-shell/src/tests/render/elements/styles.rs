@@ -1,6 +1,40 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
+
+#[gpui::test]
+fn invalid_style_values_fail_before_layout(cx: &mut TestAppContext) {
+    let runtime = isolated_runtime(cx);
+    let source = r#"
+import { View, div } from "gpui-kit";
+export default class Invalid extends View {
+  render() {
+    const accepted = [];
+    for (const [name, value] of [
+      ["w", Infinity], ["h", 1e100], ["p", "NaNpx"], ["max_w", "1e100%"],
+      ["border", "Infinityrem"], ["line_height", NaN], ["flex_grow", -Infinity]
+    ]) {
+      try { div()[name](value); accepted.push(name); }
+      catch (error) {
+        if (!(error instanceof TypeError) || !error.message.includes(name)) throw error;
+      }
+    }
+    try { div().p(); accepted.push("missing padding"); }
+    catch (error) {
+      if (!(error instanceof TypeError) || !error.message.includes("p")) throw error;
+    }
+    return accepted.join(", ") || "rejected all";
+  }
+}
+"#;
+    let view_type = runtime.load_source("invalid-style.js", source).unwrap();
+    let tree = render_spec(cx, &runtime, &view_type).unwrap();
+    assert!(
+        tree.contains("rejected all"),
+        "accepted invalid styles: {tree}"
+    );
+}
 
 #[gpui::test]
 fn an_unknown_style_method_suggests_the_closest_name(cx: &mut TestAppContext) {
@@ -18,14 +52,7 @@ export default class Typo extends View {
 
     let view_type = runtime.load_source("typo", source).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("a typo must fail");
+    let error = render_spec(cx, &runtime, &view_type).expect_err("a typo must fail");
 
     assert!(
         error.to_string().contains("items_center"),
@@ -58,16 +85,7 @@ export default class Styled extends View {
 
     let view_type = runtime.load_source("styled", source).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.contains(":hover(.bg"), "hover not recorded: {tree}");
     assert!(
@@ -99,10 +117,7 @@ export default class ScrollableQuotes extends View {
 "#;
 
     let view_type = runtime.load_source("scroll-y", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -153,10 +168,7 @@ export default class Watchlist extends View {
 }
 "#;
     let view_type = runtime.load_source("scrollbar", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))

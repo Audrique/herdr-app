@@ -1,9 +1,7 @@
 use crate::ScriptView;
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::{child_window, script_object, shell_window};
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
-use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
-use std::rc::Rc;
+use gpui::{AppContext as _, Modifiers, TestAppContext, point, px};
 
 /// A code of no cells accepts no keystroke and shows nothing, and a mistyped
 /// length is a window laying out a hundred thousand boxes. Base refuses
@@ -66,10 +64,7 @@ export default class Code extends View {
 }
 "#;
     let view_type = runtime.load_source("otp", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
         .expect("OtpInput must be a supported component");
@@ -137,14 +132,7 @@ export default class Code extends View {
 }
 "#;
     let view_type = runtime.load_source("otp-keys", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (_root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (_root, context) = shell_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     let state = runtime
@@ -198,19 +186,8 @@ export default class Code extends View {
 }
 "#;
     let view_type = runtime.load_source("otp-events.js", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
     let state = runtime.entities().first_otp().expect("OTP state");
     context.update(|window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
     context.update(|window, cx| window.draw(cx).clear(cx));
@@ -270,19 +247,8 @@ export default class Code extends View {
     let view_type = runtime
         .load_source("otp-controlled.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
     let state = runtime.entities().first_otp().expect("OTP state");
     context.update(|window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
     context.update(|window, cx| window.draw(cx).clear(cx));

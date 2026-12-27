@@ -1,11 +1,10 @@
-import { dismiss } from "./shared/desktop/host-options.js";
+import { herdEnabled, dismiss } from "./shared/desktop/host-options.js";
 import { formatShortcut } from "./shared/input/shortcut.js";
 import type { Context } from "gpui-kit";
 import type { Theme } from "../../frontend.js";
 import type { SpaceInfo } from "herdr";
-import { DialogKeys } from "./shared/input/dialog-keys.js";
 import type { MenuItem } from "./shared/input/popup-menu.js";
-import { popupMenu } from "./shared/input/popup-menu.js";
+import { PopupList, popupMenu } from "./shared/input/popup-menu.js";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { keys, machines, openOverlay, panes, run, shared, setShared, spaces, window } from "herdr";
 import { coreMachines } from "./spaces/list.js";
@@ -15,26 +14,21 @@ interface Options {
   menu: "sort" | "space" | "machines";
   space: string;
 }
-const herdEnabled = () => Boolean(shared("herd.enabled"));
-
 export class SidebarMenu {
   declare options: Options;
-  declare at: number;
-  declare keys: DialogKeys<string, MenuItem>;
-  declare scroll?: ScrollHandle;
+  declare list: PopupList<MenuItem>;
   declare coreMachines?: Array<{ name: string }>;
   declare git?: string;
 
   constructor(options: Options, cx: Context) {
     this.options = options;
-    this.at = 0;
-    this.keys = new DialogKeys(cx, "menu");
+    this.list = new PopupList(cx, "menu");
     if (options.menu === "sort") {
-      this.at = shared("agents.sort") === "grouped" ? 1 : 0;
+      this.list.at = shared("agents.sort") === "grouped" ? 1 : 0;
       return;
     }
     if (options.menu === "machines") {
-      this.scroll = ScrollHandle.new();
+      this.list.scroll = ScrollHandle.new();
       cx.spawn(async (cx) => {
         await coreMachines()
           .then((list) => {
@@ -195,7 +189,7 @@ export class SidebarMenu {
 
   render(t: Theme) {
     const root = v_flex().id("sheet-side-menu").on_action("overlay.close", dismiss);
-    return popupMenu(this, root, t, () => this.items(), this.options.menu === "sort" ? "Sort agents" : undefined);
+    return popupMenu(this.list, root, t, () => this.items(), this.options.menu === "sort" ? "Sort agents" : undefined);
   }
 }
 

@@ -1,6 +1,6 @@
 use crate::quickjs::views::nested::Mutation;
 use crate::quickjs::views::refuse_nested_view_mutation;
-use crate::quickjs::{NestedViewClass, NestedViewProps, ShellRuntime, upgrade};
+use crate::quickjs::{NestedViewProps, ShellRuntime, ViewClass, upgrade};
 use crate::view::spec::{ChildViewSpec, SpecId};
 use rquickjs::function::Func;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult};
@@ -14,7 +14,7 @@ pub(in crate::quickjs) fn install(
     globals.set(
         "__view_new",
         Func::from(
-            move |ctx: Ctx<'_>, class: NestedViewClass, props: NestedViewProps| {
+            move |ctx: Ctx<'_>, class: ViewClass, props: NestedViewProps| {
                 refuse_nested_view_mutation(&ctx, "cx.new(Class, props)", "create")?;
                 let runtime = upgrade(&create_view, &ctx)?;
                 runtime.queue_nested_view_creation(&ctx, class.0, props.0)

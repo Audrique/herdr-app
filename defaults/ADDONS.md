@@ -33,28 +33,33 @@ to check the protocol and the installed module graph.
 
 ## Managed interaction targets
 
-The main router resolves an outline or pointer to a concrete target before
-looking up [capabilities](addons/nix-whistle/focus/capabilities.ts). Add the
-operation to the target, not a special key branch. `move` determines spatial
-or list travel. `open` activates the item; `enter` selects a nested body
-without activating it. `cancel` goes back one level. `close` is separate
-from both. `input` names a terminal handoff or a request to the view that
-owns editable controls. `resize` names a container, not permission to move
-an arbitrary divider. Pin its identity and recheck visibility on each input.
+Declare a [block](addons/nix-whistle/modes/blocks.ts) with `whistle(motion, actions)`.
+Add `.insert("terminal")` to return to a pane or `.insert("owner")` to edit
+inside the view. Add `.resize("sidebar")` or `.resize("pane")` only for a
+[divider](addons/nix-whistle/modes/resize.ts) the block can move. Finish with
+`.visualLine(...)` for a [pinned range](addons/nix-whistle/modes/range.ts).
+Resolve keys and aliases in [one place](addons/nix-whistle/bindings/sequences.ts)
+for dispatch, the [guide](addons/nix-whistle/publication/guide.ts) and the
+[bar](addons/nix-whistle/publication/shortcuts.ts). Keep the live cursor
+and any operation that needs it with the list owner.
+
+[Movement](addons/nix-whistle/focus/movement.ts) follows the outline. Actions
+can follow a hover in the same field. A [menu](addons/nix-whistle/bindings/menu.ts)
+retains its original target. Recheck visibility on each input.
 A missing operation does nothing. Publish a moved cursor before the next
 paint and recheck the original row on delivery. Check `panes()` for docking
 because `agents()` omits terminals without a status report. Only synchronous
 keys have pane geometry. Explicit `key-*` commands can still verify the
 selected pane against the focused tab. Closing a terminal must still go
 through native confirmation. Exercise direct keys, menus, invalidated rows
-and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle.test.ts).
+and custom or unbound mappings in [the router tests](../tests/frontend/input/whistle/).
 
 Use [Visual Line](shared/input/visual-lines.ts) to mark inclusive row ranges.
 Paint the cursor with `VISUAL_ACCENT` even if skipped. Other included items
 use `VISUAL_SECONDARY`. Whistle publishes `paneOutlines` with the selection
 so native pane frames can use the same colors without moving terminal focus.
 Pin the IDs of changing lists and cancel if a refresh would retarget the
-selection. Declare the range kind and motion axis in [capabilities](addons/nix-whistle/focus/capabilities.ts).
+selection. Declare the range kind and motion axis in the block.
 The PR utility owns its own cards and diff lines. Publish only the selected
 count, not repository data, and recheck the cards on delivery as well as paint.
 Exercise [short and virtual lists](../scripts/desktop-ui/utilities/prs.sh) separately:
@@ -200,12 +205,15 @@ helper closes unexpected tabs, which would destroy unrelated user work. Use
 only the new target ID, private tmpfs for live frames and input, and fail
 closed if unavailable. See [the trust boundary](../docs/security.md#connecting-your-own-chrome).
 Test with synthetic pages:
-`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts` and
+`HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/` and
 [the private Desktop scenario](../scripts/desktop-ui/browser/preview.sh).
 
 `shared/` holds the single sources of project startup, worktree approvals,
 field outlines and dialog input. The four `nix-space-*` manifests select
 different actions on one [project dialog](addons/project-dialog.ts).
+The [editor](shared/projects/dialog/editor.ts) owns input and review state.
+[Submission](shared/projects/dialog/submit.ts) receives the captured draft and
+rechecks the project or session before starting it.
 A mod can only import files inside its installed directory. Keep shared
 imports relative to its root, such as `./shared/input/dialog-keys.js` in
 `main.ts` or `../shared/input/dialog-keys.js` one directory down.

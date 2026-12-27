@@ -1,4 +1,5 @@
-import { isObject, isArray, parseJson } from "../../defaults/shared/json";
+import { workspaceCrates } from "../quality/crates/workspace";
+import { isObject, isArray } from "../../defaults/shared/json";
 import assert from "node:assert/strict";
 import inventory from "../../licenses/inventory.json";
 import { createHash } from "node:crypto";
@@ -9,23 +10,7 @@ const inputs = [
   ...new Set([...inventory.inputs, ...inventory.components.flatMap((component) => component.files)]),
 ].sort();
 
-const metadata = Bun.spawnSync(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]);
-if (metadata.exitCode !== 0) {
-  throw new Error(metadata.stderr.toString());
-}
-const workspace = parseJson(metadata.stdout.toString());
-assert(
-  isObject(workspace) && isArray(workspace.packages) && isArray(workspace.workspace_members),
-  "invalid Cargo metadata",
-);
-const members = new Set(workspace.workspace_members);
-const workspaceNames = new Set<string>();
-for (const pkg of workspace.packages) {
-  assert(isObject(pkg) && typeof pkg.id === "string" && typeof pkg.name === "string", "invalid Cargo package");
-  if (members.has(pkg.id)) {
-    workspaceNames.add(pkg.name);
-  }
-}
+const workspace = workspaceCrates();
 
 function lockInputs(content: string): string {
   const lock: unknown = Bun.TOML.parse(content);
@@ -41,7 +26,7 @@ function lockInputs(content: string): string {
         (checksum === undefined || typeof checksum === "string"),
       "invalid lockfile metadata",
     );
-    if (source !== undefined || !workspaceNames.has(name)) {
+    if (source !== undefined || !workspace.has(name)) {
       entries.push([name, version, source ?? "", checksum ?? ""].join("\t"));
     }
   }

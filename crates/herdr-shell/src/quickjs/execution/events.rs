@@ -1,174 +1,15 @@
-//! A rendered handler is owned by a snapshot. A subscription belongs to a
-//! retained entity, so only its application and captured grant control it.
-use crate::quickjs::ShellRuntime;
-use crate::quickjs::bindings::entities;
-use crate::quickjs::execution::context::{ContextBinding, context_object, script_keystroke};
-use crate::quickjs::execution::tasks;
-use crate::quickjs::modules::host as host_modules;
+//! Translate GPUI events into arguments for the script handler.
+use super::{callback::SubscriptionHandler, context::script_keystroke};
 use crate::{
     host::modules::HostValue,
-    host::policy::Policy,
-    quickjs::ButtonEvent,
-    runtime::scope::{self, ScopePhase},
-    runtime::{ApplicationGeneration, CallbackEntry},
-    view::ScriptView,
+    quickjs::{ButtonEvent, ShellRuntime},
     view::spec::CallbackId,
 };
-use anyhow::{Result, anyhow};
-use gpui::{App, ClickEvent, WeakEntity, Window};
-use rquickjs::{Ctx, Function, Object, Persistent, Result as JsResult};
+use gpui::{App, ClickEvent, Window};
+use rquickjs::{Ctx, Object, Result as JsResult};
 use std::rc::Rc;
 
-type Handler = Persistent<Function<'static>>;
-
-pub(in crate::quickjs) struct SubscriptionHandler {
-    handler: Handler,
-    policy: Rc<Policy>,
-    application: Option<Rc<ApplicationGeneration>>,
-    view: Option<WeakEntity<ScriptView>>,
-}
-
-impl SubscriptionHandler {
-    pub(in crate::quickjs) fn capture(handler: Handler) -> Self {
-        Self {
-            handler,
-            policy: scope::policy(),
-            application: scope::current_application_generation(),
-            view: scope::current_view().map(|view| view.downgrade()),
-        }
-    }
-}
-
-pub(in crate::quickjs) struct RenderCall {
-    pub(in crate::quickjs) entry: CallbackEntry<Handler>,
-    pub(in crate::quickjs) generation: u64,
-    pub(in crate::quickjs) _guard: scope::CallScopeGuard,
-}
-
 impl ShellRuntime {
-    pub(in crate::quickjs) fn enter_callback(
-        self: &Rc<Self>,
-        id: CallbackId,
-        phase: ScopePhase,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<RenderCall> {
-        let entry = self
-            .callbacks
-            .borrow()
-            .get(id)
-            .ok_or_else(|| anyhow!("component callback {id} belongs to a superseded render"))?;
-        anyhow::ensure!(
-            entry.application.as_ref().is_none_or(|app| app.is_active()),
-            "component callback {id} belongs to a retired application"
-        );
-        let view = entry
-            .live_view()
-            .ok_or_else(|| anyhow!("component callback {id} owner has been released"))?;
-        let policy = view
-            .as_ref()
-            .map(|view| view.read(cx).policy())
-            .unwrap_or_else(crate::host::policy::default);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            phase,
-            view,
-            policy,
-            entry.application.clone(),
-        );
-        // A renderer may close over its registering render's cx. Ordinary events
-        // get a new context and must reject a retained render context.
-        if phase == ScopePhase::Layout {
-            scope::adopt(entry.registered_in);
-        }
-        Ok(RenderCall {
-            entry,
-            generation,
-            _guard,
-        })
-    }
-
-    fn dispatch_event(
-        self: &Rc<Self>,
-        id: CallbackId,
-        what: &str,
-        window: &mut Window,
-        cx: &mut App,
-        call: impl for<'js> FnOnce(&Ctx<'js>, Function<'js>, Object<'js>) -> JsResult<()>,
-    ) {
-        let RenderCall {
-            entry,
-            generation,
-            _guard,
-        } = match self.enter_callback(id, ScopePhase::Event, window, cx) {
-            Ok(call) => call,
-            Err(error) => {
-                tracing::debug!("ignored {what} event: {error}");
-                return;
-            }
-        };
-        self.call_event(entry.value, generation, what, window, cx, call);
-    }
-
-    fn dispatch_subscription(
-        self: &Rc<Self>,
-        subscription: &SubscriptionHandler,
-        what: &str,
-        window: &mut Window,
-        cx: &mut App,
-        call: impl for<'js> FnOnce(&Ctx<'js>, Function<'js>, Object<'js>) -> JsResult<()>,
-    ) {
-        if subscription
-            .application
-            .as_ref()
-            .is_some_and(|app| !app.is_active())
-        {
-            tracing::debug!("{what} callback belongs to a retired application");
-            return;
-        }
-        // A retained input can outlive its view. It still delivers events under
-        // its original policy, with no view for notify() to invalidate.
-        let view = subscription.view.as_ref().and_then(WeakEntity::upgrade);
-        let (_guard, generation) = scope::enter_with_application(
-            self,
-            window,
-            cx,
-            ScopePhase::Event,
-            view,
-            subscription.policy.clone(),
-            subscription.application.clone(),
-        );
-        self.call_event(
-            subscription.handler.clone(),
-            generation,
-            what,
-            window,
-            cx,
-            call,
-        );
-    }
-
-    fn call_event(
-        self: &Rc<Self>,
-        handler: Handler,
-        generation: u64,
-        what: &str,
-        window: &mut Window,
-        cx: &mut App,
-        call: impl for<'js> FnOnce(&Ctx<'js>, Function<'js>, Object<'js>) -> JsResult<()>,
-    ) {
-        let result = self.with_js(|ctx| {
-            let handler = handler.restore(ctx)?;
-            let context = context_object(ctx, ContextBinding::Call(generation))?;
-            call(ctx, handler, context)
-        });
-        if let Err(error) = result {
-            tracing::error!("error in {what} handler: {error}");
-        }
-        tasks::drain_runtime_jobs(self, window, cx);
-    }
     /// Dock subscriptions read the layout through dump(). Only cx is delivered.
     pub(in crate::quickjs) fn dispatch_dock_event(
         self: &Rc<Self>,
@@ -275,23 +116,19 @@ impl ShellRuntime {
         );
     }
 
-    /// Use the same two-slot array as the calendar's value() method.
     pub(in crate::quickjs) fn dispatch_calendar_event(
         self: &Rc<Self>,
         subscription: &SubscriptionHandler,
-        date: gpui_base::Date,
+        date: Vec<Option<String>>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        use rquickjs::IntoJs as _;
         self.dispatch_subscription(
             subscription,
             "calendar",
             window,
             cx,
-            |ctx, handler, context| {
-                handler.call::<_, ()>((entities::date_to_parts(date).into_js(ctx)?, context))
-            },
+            |_, handler, context| handler.call::<_, ()>((date, context)),
         );
     }
 
@@ -578,8 +415,7 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.dispatch_event(id, "host component", window, cx, |ctx, handler, context| {
-            let payload = host_modules::into_js(ctx, payload)?;
+        self.dispatch_event(id, "host component", window, cx, |_, handler, context| {
             handler.call::<_, ()>((payload, context))
         });
     }
@@ -632,16 +468,7 @@ fn mouse_button_payload<'js>(
         modifiers,
     } = event;
     let payload = Object::new(ctx.clone())?;
-    payload.set(
-        "button",
-        match button {
-            gpui::MouseButton::Right => "right",
-            gpui::MouseButton::Middle => "middle",
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Back) => "back",
-            gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward) => "forward",
-            _ => "left",
-        },
-    )?;
+    payload.set("button", crate::components::mouse::name(button))?;
     payload.set("click_count", click_count as u32)?;
     set_pointer_geometry(ctx, &payload, position, bounds)?;
     payload.set("modifiers", modifiers_object(ctx, modifiers)?)?;

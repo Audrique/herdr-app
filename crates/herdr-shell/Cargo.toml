@@ -36,7 +36,7 @@ jiff = "1.0"
 cap-std = "4.0.3"
 async-channel = "2.5"
 sha2 = "0.10"
-wait-timeout = "0.2"
+tempfile = "3"
 reqwest = { version = "=0.12.15", default-features = false, features = [
     "charset",
     "http2",
@@ -70,7 +70,6 @@ usvg = { version = "0.46", default-features = false }
 tracing = "0.1.41"
 
 [dev-dependencies]
-tempfile = "3"
 gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]

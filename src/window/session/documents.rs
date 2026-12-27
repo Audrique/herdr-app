@@ -1,7 +1,6 @@
-use crate::mods;
 use crate::window::{AppWindow, QUITTING};
 use gpui::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -67,18 +66,6 @@ impl AppWindow {
             })
             .detach();
         }
-    }
-
-    pub(in crate::window) fn layout_notice(
-        &mut self,
-        title: &str,
-        body: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let spec =
-            json!({"kind":"toast", "notification":{"title":title,"body":body,"level":"info"}});
-        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
     }
 
     /// Finish the accepted edit and any newer projection before the window goes.
@@ -220,7 +207,7 @@ impl AppWindow {
                     if notify {
                         tracing::warn!("layout on {machine:?} unavailable: {error}");
                         slot.notified_error = Some(error.clone());
-                        self.layout_notice(
+                        self.info_notice(
                             "Layout unavailable",
                             &format!(
                                 "{}: {error}",
@@ -254,7 +241,7 @@ impl AppWindow {
                 changed = true;
             }
             if conflict {
-                self.layout_notice(
+                self.info_notice(
                     "Layout changed elsewhere",
                     "The other screen's layout is shown.",
                     window,

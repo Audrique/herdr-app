@@ -2,7 +2,7 @@ import { mountInstalled } from "../fixtures/mount";
 import type { SpaceList } from "../../../defaults/mods/sheet-side/spaces/list.ts";
 import type { AgentHistory } from "../../../defaults/mods/sheet-side/agents/history.ts";
 import type { AgentPins } from "../../../defaults/mods/sheet-side/agents/pins.ts";
-import type Tabs from "../../../defaults/mods/sheet-tabs/main.ts";
+import type { SessionPanels } from "../../../defaults/mods/sheet-tabs/panels/sessions.ts";
 import { parseJson } from "../../../defaults/shared/json.ts";
 import { test, expect } from "bun:test";
 
@@ -19,8 +19,12 @@ function storage(values: Record<string, string>) {
   };
   return {
     saved: (key: string) => parseJson(data.get(key) ?? "null"),
-    tabs: () =>
-      mountInstalled<Tabs>("mods/sheet-tabs/main.js", { ...host, checking: () => false }, { methods: ["savePanel"] }),
+    panels: () =>
+      mountInstalled<SessionPanels>(
+        "mods/sheet-tabs/panels/sessions.js",
+        { ...host, checking: () => false },
+        { name: "SessionPanels", methods: ["save"] },
+      ),
     spaces: () =>
       mountInstalled<SpaceList>("mods/sheet-side/spaces/list.js", host, {
         name: "SpaceList",
@@ -46,8 +50,8 @@ for (const raw of ["{{{not json", "null", "42", '"old shape"', "[]"]) {
   });
   test(`tabs recover invalid panel map: ${raw}`, () => {
     const state = storage({ panels: raw });
-    const view = state.tabs();
-    view.savePanel("s1", null);
+    const view = state.panels();
+    view.save("s1", null);
     expect(state.saved("panels")).toEqual({ s1: null });
   });
 }
@@ -86,8 +90,8 @@ test("valid saved state is retained and reconnects are ready to retry", () => {
   });
   expect([...spaces.folded]).toEqual(["cloud"]);
   const state = storage({ panels: '{"s1":"tasks"}' });
-  const tabs = state.tabs();
-  tabs.savePanel("s2", "prs");
+  const tabs = state.panels();
+  tabs.save("s2", "prs");
   expect(state.saved("panels")).toEqual({ s1: "tasks", s2: "prs" });
 });
 

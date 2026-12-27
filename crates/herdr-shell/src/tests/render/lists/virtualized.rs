@@ -2,11 +2,10 @@ use crate::tests::render::lists::{
     assert_a_click_reports_the_row_key, assert_the_visible_window_follows_the_scroll,
     mount_list_source, redraw_and_read, scroll_by,
 };
-use crate::tests::render::{RootedScriptView, render_error};
-use crate::tests::window::{blank_window, isolated_runtime, snapshot_text};
+use crate::tests::render::{child_window, render_error, render_spec, script_window};
+use crate::tests::window::{isolated_runtime, snapshot_text};
 use crate::{ScriptView, ShellRuntime};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
-use std::ops::Deref;
 use std::rc::Rc;
 
 /// The script every virtual list test below renders, parameterized by what the
@@ -106,20 +105,9 @@ export default class Rows extends View {
     let view_type = runtime
         .load_source("pressed-list.js", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
 
     // The second row spans 40..80; press ten pixels into it.
     context.simulate_mouse_move(
@@ -149,11 +137,25 @@ fn mount_virtual_list(
     extra: &str,
 ) -> (
     Rc<ShellRuntime>,
-    gpui::WindowHandle<RootedScriptView>,
     gpui::Entity<ScriptView>,
     VisualTestContext,
 ) {
     mount_list_source(cx, &virtual_list_source(extra))
+}
+
+#[gpui::test]
+fn an_invalid_batch_length_is_rejected_before_visiting_rows(cx: &mut TestAppContext) {
+    let (_runtime, view, mut context) = mount_virtual_list(
+        cx,
+        r#"
+          this.refused = "invalid batch";
+          return Object.defineProperty(new Array(range.end - range.start + 1), "0", {
+            get: () => { this.refused = "read row"; return row; }
+          });
+        "#,
+    );
+    let tree = redraw_and_read(&mut context, &view);
+    assert!(tree.contains("refused invalid batch"), "{tree}");
 }
 
 #[gpui::test]
@@ -165,7 +167,7 @@ fn a_virtual_list_describes_only_the_visible_window_and_follows_the_scroll(
 
 #[gpui::test]
 fn a_virtual_lists_handlers_do_not_accumulate_while_it_is_scrolled(cx: &mut TestAppContext) {
-    let (runtime, _window, view, mut context) = mount_virtual_list(cx, "");
+    let (runtime, view, mut context) = mount_virtual_list(cx, "");
 
     let settled = runtime.live_callbacks();
     assert!(
@@ -204,7 +206,7 @@ fn a_virtual_lists_handlers_do_not_accumulate_while_it_is_scrolled(cx: &mut Test
 
 #[gpui::test]
 fn a_row_cannot_register_a_handler_of_its_own(cx: &mut TestAppContext) {
-    let (_runtime, _window, view, mut context) = mount_virtual_list(
+    let (_runtime, view, mut context) = mount_virtual_list(
         cx,
         "try { row.on_click(() => {}); } catch (error) { this.refused = String(error.message); }",
     );
@@ -230,7 +232,7 @@ fn a_row_cannot_register_a_handler_of_its_own(cx: &mut TestAppContext) {
 /// has in hand, even though GPUI calls it from a layout pass of its own.
 #[gpui::test]
 fn an_item_renderer_may_use_the_cx_of_the_render_that_registered_it(cx: &mut TestAppContext) {
-    let (_runtime, _window, view, mut context) = mount_virtual_list(
+    let (_runtime, view, mut context) = mount_virtual_list(
         cx,
         "try { row.text_color(cx.theme().colors.foreground); this.refused = \"none\"; } \
          catch (error) { this.refused = String(error.message); }",
@@ -290,19 +292,8 @@ export default class Rows extends View {
 }
 "#;
     let view_type = runtime.load_source("stale-rows.js", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("view")
-        .read_with(&context, |root, _| root.0.clone());
 
     // The first pass has no earlier render to reach for; the second does, and
     // the third is what shows what the second decided.
@@ -362,16 +353,8 @@ export default class Rows extends View {
 }
 "#;
     let view_type = runtime.load_source("stable-list.js", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = script_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window.root(&mut context).expect("view");
 
     let old_callback = context.update(|_, cx| {
         let snapshot = view.read(cx).snapshot().expect("initial snapshot");
@@ -388,9 +371,10 @@ export default class Rows extends View {
                     .ops()
                     .iter()
                     .find_map(|op| match op {
-                        crate::view::spec::SpecOp::Callback("on_item_click", callback) => {
-                            Some(*callback)
-                        }
+                        crate::view::spec::SpecOp::Callback(
+                            crate::view::spec::methods::Event::ItemClick,
+                            callback,
+                        ) => Some(*callback),
                         _ => None,
                     })
             })
@@ -427,15 +411,7 @@ export default class Both extends View {
 }
 "#;
     let view_type = runtime.load_source("both.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     // One number and three numbers describe the same three items: the count is
     // the list's own argument either way, which is what keeps a hundred
@@ -452,31 +428,51 @@ export default class Both extends View {
 }
 
 #[gpui::test]
-fn item_sizes_that_disagree_with_the_item_count_are_refused(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_virtual_list } from "gpui-base";
+fn invalid_extents_are_rejected_before_layout(cx: &mut TestAppContext) {
+    for (count, sizes, reason) in [
+        (3, "[10, 20]", "item sizes"),
+        (2147483647, "new Array(2147483647)", "item_sizes"),
+        (2, "1e100", "finite"),
+        (2, "[10, 1e100]", "finite"),
+        (2, "[3e38, 3e38]", "finite"),
+    ] {
+        let message = render_error(
+            cx,
+            "invalid-sizes.js",
+            &format!(
+                r#"
+import {{ View }} from "gpui-kit";
+import {{ v_virtual_list }} from "gpui-base";
+export default class extends View {{
+  render() {{ return v_virtual_list("rows", {count}, {sizes}, String, () => []); }}
+}}
+"#
+            ),
+        );
+        assert!(
+            message.contains(reason),
+            "{sizes} for {count} items: {message}"
+        );
+    }
+}
 
-export default class Mismatched extends View {
+#[gpui::test]
+fn the_native_list_checks_length_before_reading_size_getters(cx: &mut TestAppContext) {
+    let message = render_error(
+        cx,
+        "sizes.js",
+        r#"
+import { View } from "gpui-kit";
+export default class extends View {
   render() {
-    return v_virtual_list("rows", 3, [10, 20], (index) => String(index), () => []);
+    const sizes = [1];
+    Object.defineProperty(sizes, 0, { get() { throw new Error("read rejected input"); } });
+    return __v_virtual_list("rows", 2, sizes, String, () => []);
   }
 }
-"#;
-    let view_type = runtime.load_source("mismatched.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("two extents for three items must fail where it was written");
-    assert!(
-        error.to_string().contains("item sizes"),
-        "the error must say which argument disagrees: {error}"
+"#,
     );
+    assert!(message.contains("item sizes"), "{message}");
 }
 
 #[gpui::test]
@@ -502,37 +498,5 @@ export default class LargeLists extends View {
         // render, `list` and `uniform_list` included.
         message.contains("lists in one render"),
         "the error must identify the aggregate host allocation boundary: {message}"
-    );
-}
-
-#[gpui::test]
-fn a_virtual_list_rejects_a_sparse_item_size_array_without_allocating_it(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_virtual_list } from "gpui-base";
-
-export default class SparseSizes extends View {
-  render() {
-    return v_virtual_list("rows", 2147483647, new Array(2147483647), (index) => String(index), () => []);
-  }
-}
-"#;
-    let view_type = runtime
-        .load_source("sparse-sizes.js", source)
-        .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        context.update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-    }));
-    let result = result.expect("a sparse array must not panic or abort the host");
-    let error = result.expect_err("the sparse size array must be rejected");
-    assert!(
-        error.to_string().contains("item_sizes"),
-        "the error must identify the oversized argument: {error}"
     );
 }

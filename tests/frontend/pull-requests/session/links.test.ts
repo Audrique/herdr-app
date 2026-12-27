@@ -1,4 +1,3 @@
-import { rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { feed, result } from "../fixtures/github";
 import { listing } from "../fixtures/listing";
@@ -56,7 +55,7 @@ test("a repository card can be linked directly from Overview without losing a dr
   const detail = visiblePage(panel, "detail");
   const rows = panel.rows(detail);
   const at = rows.findIndex((r) => r.title === "Link to session");
-  detail.selection.reconcile(rows, at, rowId);
+  detail.selection.reconcile(rows, at);
   panel.pick(detail, at, cx);
   expect(currentPage(panel)).toBe(list);
   expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);

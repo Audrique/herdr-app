@@ -71,6 +71,29 @@ both valid code and mistakes such as unsafe assertions and floating promises.
 `just test` builds the shipped frontend through Cargo. Use `just check` for
 the repository-wide lint and tests. Generated JavaScript belongs in build output.
 
+Run any of the three dependency checks from `just lint` on its own to
+investigate a reported import path.
+
+- `bun scripts/frontend/dependencies.ts` follows imports and re-exports,
+  including type-only cycles. Keep wire contracts type-only. Pass host operations
+  from `main.ts` through the smallest interface the consumer uses. The checker
+  uses the emitted JavaScript to tell which imports actually load the host.
+- `bun scripts/quality/crates/dependencies.ts` checks the locked Cargo graph. Wire workspace
+  crates and platform adapters in Desktop. Keep QuickJS in the shell. New
+  crates start independent of GPUI and of other workspace members.
+- `cargo run --quiet --locked --profile test -p herdr-lint` checks
+  [Desktop layers](.agents/knowledge/architecture.md#where-to-put-a-change),
+  layout isolation in the model and the [shell boundaries](crates/herdr-lint/src/main.rs)
+  between inputs, host policy, the VM and rendering.
+  Pass window state to mod bindings at mount. The lint rejects direct
+  thread-local declarations in bindings and snapshot readers. Keep window
+  effects outside the readers so each view subscribes to its own window.
+  Keep keymaps on the app. Shortcut parsers cannot import installation
+  code, and the lint flags static locks in `src/keys`.
+  It follows rooted paths and named crate-root imports across both Rust file
+  layouts, including inactive platform branches and expression arguments to
+  macros. It does not expand macros or resolve wildcard re-exports.
+
 ### Writing a view
 
 - Name the view `main.ts` and a link handler `link.ts`. Keep view-specific
@@ -152,7 +175,7 @@ In `nix develop .#ui`, run the suites that cover the change.
 just test-ui                              # rebuild and run the default suites
 just test-ui --browser                    # optional: Bun, Node 22+, sandboxed google-chrome, fake approval peer
 just test-ui --native-browser             # optional: WebKitGTK, synthetic form, restart, clear and stub external browser
-HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser.test.ts  # optional: openssl + headless scratch profiles only
+HERDR_BROWSER_SMOKE=1 bun test tests/frontend/utilities/browser/  # optional: openssl + headless scratch profiles only
 just test-ui --first-session              # Welcome through the first split
 just test-ui --automations                 # fixture agent, fake gh, restart and catch-up
 just test-ui --artifacts                   # per-task and global Briefs with keyboard and pointer input
@@ -252,7 +275,7 @@ failed command there.
 | Linux recipe | Scope |
 | --- | --- |
 | `just format` | Write Rustfmt and Biome formatting across owned sources. |
-| `just lint` | Read-only formatting, Cloudflare Oxlint, Biome for the JS fixture, cargo-machete and workspace Clippy. |
+| `just lint` | Read-only formatting, Cloudflare Oxlint, frontend and Rust dependency checks, Biome for the JS fixture, cargo-machete and workspace Clippy. |
 | `just test` | Bun including API and bundle checks, Rust workspace, GPUI base and Python distribution tests. |
 | `just check` | The [Linux CI](.github/workflows/ci.yml) recipe. Runs lint, hook fixtures, tests and the CLI documentation check. |
 | `just smoke` and `just test-ui` | Separate checks with a real, isolated Core. CI also runs smoke on the already-built Linux test binary. |

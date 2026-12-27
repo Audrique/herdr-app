@@ -1,43 +1,6 @@
-//! What the runtime is actually spending, in numbers a test can assert on.
-//!
-//! The central claim of this runtime is that script cost follows application
-//! activity rather than frame rate (`snapshot.rs`). A claim that cannot be
-//! observed cannot be regression-tested, so it is a counter rather than a
-//! comment: `tests/snapshot.rs` renders a clean view repeatedly and asserts that
-//! [`RuntimeMetrics::script_renders`] has not moved, and the shell story shows
-//! both counters live while a feed drives the view.
-//!
-//! Two counters, and the gap between them is the whole point. The window root
-//! caches a clean view's GPUI subtree, so neither counter follows frames that
-//! have no dirty script view:
-//!
-//! ```text
-//! script_renders    ── follows cx.notify(), reloads, theme changes
-//! materializations  ── follows dirty script-view renders
-//! ```
-//!
-//! # What a `VirtualList` does to the two
-//!
-//! A virtualized list is the one component that enters the VM from inside a
-//! frame: GPUI decides which rows exist while it is laying the list out, so the
-//! item renderer is called from layout rather than from a script render. That
-//! changes how these counters read, and the change is deliberate rather than
-//! incidental:
-//!
-//! * **`script_renders` does not move.** It counts entries into the script's
-//!   `render` — snapshot builds — and an item renderer is not one. The claim it
-//!   backs, that script cost follows application activity rather than frame
-//!   rate, is still exactly what it measures.
-//! * **`materialize_time` does move, and now includes VM time.** Describing a
-//!   window of rows and turning it into elements are timed together and added
-//!   here, because both are spent on the frame's budget, which is the question
-//!   this total answers. `materializations` deliberately does not move with
-//!   them: a frame with a list in it materializes one snapshot and renders two
-//!   or more windows of rows.
-//!
-//! So on a view containing a virtual list, `mean_materialize` is no longer pure
-//! Rust, and `script_render_time` is no longer all of the script's cost. Both
-//! remain the right number for the question each asks.
+//! Snapshot builds follow dirty views. Materialization covers GPUI frame work,
+//! including scripts called during layout to describe visible list rows.
+//! Those calls get their own counter and do not increment script_renders.
 
 use std::{
     cell::Cell,
@@ -58,8 +21,6 @@ pub struct RuntimeMetrics {
     frame_script_calls: u64,
     materializations: u64,
     materialize_time: Duration,
-    structure_repeats: u64,
-    structure_changes: u64,
 }
 
 impl RuntimeMetrics {
@@ -140,43 +101,6 @@ impl RuntimeMetrics {
         mean(self.materialize_time, self.materializations)
     }
 
-    /// Rebuilds that produced the same *shape* as the description they
-    /// replaced — the same components, the same builder methods, the same tree
-    /// — differing only in the values inside it.
-    ///
-    /// This is the measurement a template cache rests on, and it is reported
-    /// rather than acted on: nothing in the runtime skips work when a shape
-    /// repeats. §20.7 of `docs/gpui-shell.md` explains why the number has to
-    /// come first, and what it does and does not license.
-    ///
-    /// A view's first build has no predecessor and is counted in neither this
-    /// nor [`structure_changes`], so the two sum to the rebuilds that had one
-    /// rather than to [`script_renders`].
-    ///
-    /// [`structure_changes`]: Self::structure_changes
-    /// [`script_renders`]: Self::script_renders
-    pub fn structure_repeats(&self) -> u64 {
-        self.structure_repeats
-    }
-
-    /// Rebuilds whose shape differed from the description they replaced: a
-    /// branch taken differently, a row added, a style method that was not
-    /// called last time.
-    pub fn structure_changes(&self) -> u64 {
-        self.structure_changes
-    }
-
-    /// What fraction of rebuilds with a predecessor repeated its shape, in the
-    /// range `0.0..=1.0`, or `None` when no rebuild has had one yet.
-    ///
-    /// The ceiling on what a template cache could reach, not a prediction of
-    /// what it would save: §20.7's third problem is that a repeated shape still
-    /// has to mint this render's handlers.
-    pub fn structure_repeat_rate(&self) -> Option<f64> {
-        let compared = self.structure_repeats + self.structure_changes;
-        (compared > 0).then(|| self.structure_repeats as f64 / compared as f64)
-    }
-
     /// What this reading gained over an earlier one.
     ///
     /// Rates are what a live readout wants — "script renders in the last
@@ -202,12 +126,6 @@ impl RuntimeMetrics {
             materialize_time: self
                 .materialize_time
                 .saturating_sub(earlier.materialize_time),
-            structure_repeats: self
-                .structure_repeats
-                .saturating_sub(earlier.structure_repeats),
-            structure_changes: self
-                .structure_changes
-                .saturating_sub(earlier.structure_changes),
         }
     }
 }
@@ -233,8 +151,6 @@ pub(crate) struct Metrics {
     frame_script_calls: Cell<u64>,
     materializations: Cell<u64>,
     materialize_nanos: Cell<u64>,
-    structure_repeats: Cell<u64>,
-    structure_changes: Cell<u64>,
 }
 
 impl Metrics {
@@ -298,20 +214,6 @@ impl Metrics {
         result
     }
 
-    /// Records that a rebuild either repeated the shape of the description it
-    /// replaced or did not.
-    ///
-    /// Called only when there *was* a predecessor. A view's first build is not
-    /// a data point about whether structure repeats.
-    pub fn record_structure(&self, repeated: bool) {
-        let counter = if repeated {
-            &self.structure_repeats
-        } else {
-            &self.structure_changes
-        };
-        counter.set(counter.get() + 1);
-    }
-
     pub fn read(&self) -> RuntimeMetrics {
         RuntimeMetrics {
             script_renders: self.script_renders.get(),
@@ -321,8 +223,6 @@ impl Metrics {
             frame_script_calls: self.frame_script_calls.get(),
             materializations: self.materializations.get(),
             materialize_time: Duration::from_nanos(self.materialize_nanos.get()),
-            structure_repeats: self.structure_repeats.get(),
-            structure_changes: self.structure_changes.get(),
         }
     }
 }

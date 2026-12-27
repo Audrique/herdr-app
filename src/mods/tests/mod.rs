@@ -1,16 +1,25 @@
 use super::*;
-use gpui::{IntoElement, Render, TestAppContext};
-use herdr_shell::{ShellRoot, ShellRuntime, policy::Policy};
+use crate::mods::host::{capabilities, disabled_updates};
+use gpui::{Empty, IntoElement, Render, TestAppContext};
+use herdr_shell::{Capabilities, HostError, HostModule, Policy, ShellRoot, ShellRuntime};
+use std::{cell::RefCell, path::PathBuf};
 
-mod host;
 mod lifecycle;
 mod render;
 
-struct Empty;
-impl Render for Empty {
-    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        gpui::div()
-    }
+fn script_fixture(source: &str) -> tempfile::TempDir {
+    let dir = crate::test_home();
+    std::fs::write(dir.path().join("main.js"), source).unwrap();
+    dir
+}
+
+fn script_window(
+    cx: &mut TestAppContext,
+    path: &Path,
+    policy: Policy,
+) -> gpui::WindowHandle<Mounted> {
+    let runtime = ShellRuntime::new().unwrap();
+    cx.add_window(|window, cx| Mounted(runtime.try_load(path, policy, window, cx).unwrap()))
 }
 
 struct Mounted(gpui::Entity<ShellRoot>);

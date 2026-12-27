@@ -1,9 +1,10 @@
-use crate::model::Model;
 use crate::mods::Request;
+use crate::window::session::terminals::children_by_parent;
 use crate::window::{AppWindow, home, workspace_file};
 use crate::workspace::settings;
 use gpui::*;
 use serde_json::{Value, json};
+use std::io::Write as _;
 
 impl AppWindow {
     pub(in crate::window) fn receive_requests(
@@ -21,7 +22,7 @@ impl AppWindow {
                                 break;
                             }
                             (**cx).update(crate::terminal::flush_output_clock);
-                            let body = match crate::commands::control::save_shot(
+                            let body = match save_shot(
                                 cx.window_handle(),
                                 cx,
                                 std::path::Path::new(path),
@@ -106,9 +107,9 @@ impl AppWindow {
                 .iter()
                 .filter_map(|w| std::fs::read_to_string(workspace_file(&format!("{w}.error"))).ok())
                 .chain(
-                    self.copies.values().filter_map(|c| {
-                        Some(format!("mod {}: {}", c.inst.name, c.error.as_ref()?))
-                    }),
+                    self.copies
+                        .values()
+                        .filter_map(|c| Some(format!("mod {}: {}", c.inst.name, c.error()?))),
                 )
                 .chain(self.folders.iter().filter_map(|(id, f)| {
                     Some(format!("mod {id}: {}", f.manifest_error.as_ref()?))
@@ -149,42 +150,61 @@ impl AppWindow {
     /// under the terminal that started them.
     fn list_spaces(&self) -> Value {
         let m = &self.model;
-        let children = |addr: &str| -> Vec<String> {
-            let mut out: Vec<String> = self
-                .inventory
-                .live
-                .iter()
-                .filter(|(_, r)| r.get("parent").and_then(Value::as_str) == Some(addr))
-                .map(|(a, _)| a.clone())
-                .collect();
-            out.sort();
-            out
-        };
+        let children = children_by_parent(&self.inventory.live);
         let terminal = |pane: &str, addr: &str| {
-            let rec = self.inventory.live.get(addr);
+            let agent = m.agent(addr);
             json!({
-                "terminal": addr, "pane": pane, "status": m.status(addr),
-                "app": m.agents.get(addr).and_then(|a| a.app.clone()),
-                "name": rec.and_then(|r| r.get("name")).cloned(),
-                "sub_agents": children(addr),
+                "terminal": addr, "pane": pane, "status": agent.and_then(|a| a.status()),
+                "app": agent.and_then(|a| a.app.as_deref()),
+                "name": self.inventory.live.get(addr).and_then(|r| r.get("name")),
+                "sub_agents": children.get(addr).map(Vec::as_slice).unwrap_or_default(),
             })
         };
-        let spaces: Vec<Value> = m
-        .spaces
-        .iter()
-        .map(|p| {
-            let active = p.active_tab().map(|c| c.id.clone());
-            let tabs: Vec<Value> = p
-                .tabs
-                .iter()
-                .map(|c| {
-                    let terms: Vec<Value> = c.root.terminals().iter().filter_map(|n| Some(terminal(&n.id, n.terminal()?))).collect();
-                    json!({ "id": c.id, "name": Model::tab_name(p, c), "active": Some(&c.id) == active.as_ref(), "settled": c.settled.is_some(), "terminals": terms })
-                })
-                .collect();
-            json!({ "id": p.id, "name": m.space_name(p, &home()), "folder": p.folder, "machine": p.machine, "active": m.active.as_deref() == Some(&p.id), "tabs": tabs })
-        })
-        .collect();
+        let home = home();
+        let active = m.active_index();
+        let mut spaces = Vec::with_capacity(m.spaces.len());
+        for (i, space) in m.spaces.iter().enumerate() {
+            let selected = space.active_tab().map(|t| &t.id);
+            let mut tabs = Vec::with_capacity(space.tabs.len());
+            for (index, tab) in space.tabs.iter().enumerate() {
+                let terms: Vec<_> = tab
+                    .root
+                    .terminals()
+                    .into_iter()
+                    .filter_map(|n| Some(terminal(&n.id, n.terminal()?)))
+                    .collect();
+                tabs.push(json!({
+                    "id": tab.id, "name": tab.display_name(index), "active": Some(&tab.id) == selected,
+                    "settled": tab.settled.is_some(), "terminals": terms
+                }));
+            }
+            spaces.push(json!({
+                "id": space.id, "name": m.space_name(space, &home),
+                "folder": space.folder, "machine": space.machine, "active": active == Some(i), "tabs": tabs
+            }));
+        }
         json!({ "spaces": spaces, "recent": m.recent })
     }
+}
+
+/// Encode in memory so GPU errors leave an existing image untouched.
+fn save_shot<C: gpui::AppContext>(
+    window: gpui::AnyWindowHandle,
+    cx: &mut C,
+    path: &std::path::Path,
+) -> anyhow::Result<()> {
+    let image = window.render_current_to_image(cx)?;
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        encoder.write_header()?.write_image_data(image.as_raw())?;
+    }
+    herdr_storage::replace_file(path, |file| {
+        file.write_all(&bytes)?;
+        file.sync_all()
+    })?;
+    Ok(())
 }

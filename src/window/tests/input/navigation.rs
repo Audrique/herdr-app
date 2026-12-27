@@ -106,14 +106,7 @@ fn tab_move_by_steps_the_active_tab(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "context", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "context");
     let order = |this: &crate::window::AppWindow| {
         this.model
             .active_space()
@@ -165,14 +158,7 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "context", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "context");
     let mut tab = crate::model::Tab::new("tab", "", "a", "term-a");
     tab.root.split(
         "a",
@@ -186,8 +172,7 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
         pane("c", "term-c"),
         "column".into(),
     );
-    tab.focus("c");
-    tab.zoomed = Some("c".into());
+    assert!(tab.toggle_zoom("c"));
     view.update_in(cx, |this, window, cx| {
         this.model.add_space("space", "test", "/", tab);
         this.sync_views(window, cx);
@@ -213,8 +198,8 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
         cx.update(|window, cx| window.draw(cx).clear(cx));
         view.update_in(cx, |this, window, _| {
             let tab = this.model.active_tab().unwrap();
-            assert_eq!(tab.zoomed.as_deref(), Some(expected), "{direction}");
-            assert_eq!(tab.focused.as_deref(), Some(expected));
+            assert_eq!(tab.zoomed_pane(), Some(expected), "{direction}");
+            assert_eq!(tab.focused_pane(), Some(expected));
             assert_eq!(tab.shown().id, expected);
             assert!(this.terms[expected].focus.is_focused(window));
         });
@@ -228,10 +213,7 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
     cx.simulate_keystrokes(left);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     view.update_in(cx, |this, window, cx| {
-        assert_eq!(
-            this.model.active_tab().unwrap().zoomed.as_deref(),
-            Some("a")
-        );
+        assert_eq!(this.model.active_tab().unwrap().zoomed_pane(), Some("a"));
         assert!(this.terms["a"].focus.is_focused(window));
         this.run("pane.zoom", json!({}), window, cx);
     });
@@ -240,8 +222,8 @@ fn directional_navigation_moves_zoom_and_keyboard_focus(cx: &mut gpui::TestAppCo
     cx.update(|window, cx| window.draw(cx).clear(cx));
     view.update_in(cx, |this, window, _| {
         let tab = this.model.active_tab().unwrap();
-        assert_eq!(tab.zoomed, None);
-        assert_eq!(tab.focused.as_deref(), Some("c"));
+        assert_eq!(tab.zoomed_pane(), None);
+        assert_eq!(tab.focused_pane(), Some("c"));
         assert!(this.terms["c"].focus.is_focused(window));
     });
 }

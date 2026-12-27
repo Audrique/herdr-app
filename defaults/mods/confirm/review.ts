@@ -1,4 +1,4 @@
-import type { WhistleState } from "../../frontend.js";
+import type { WhistleState } from "../../types/whistle.js";
 import type { JsonObject } from "./shared/json.js";
 import { isObject } from "./shared/json.js";
 import { strings } from "./shared/desktop/options.js";

@@ -1,7 +1,7 @@
 import { isObject, isArray } from "../../../defaults/shared/json";
 import layout from "../../../defaults/layouts/main.json";
 import { readFileSync } from "node:fs";
-import type { World } from "../../../defaults/types/whistle";
+import type { World } from "../../../defaults/addons/nix-whistle/model";
 import type { LayoutNode } from "../../../defaults/frontend";
 
 export const defaults = readFileSync(

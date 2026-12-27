@@ -1,4 +1,4 @@
-import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { preparePage, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import type { result } from "../fixtures/github";
 import { snapshotResult } from "../fixtures/github";
@@ -19,21 +19,23 @@ test("a failed publish keeps the draft and never retries on a second activation"
   });
   panel.page = page;
   const pending = Promise.withResolvers<void>();
-  const work: Array<Promise<void>> = [];
-  const cx = {
-    notify() {},
-    spawn(fn: (c: unknown) => Promise<void>) {
-      work.push(fn(cx));
-    },
-  };
+  const { cx, done, pending: requests } = tasks();
   panel.client = () => fakeClient({ post: () => pending.promise });
-  panel.post(page, cx);
-  panel.post(page, cx);
-  expect(work).toHaveLength(1);
+  pickAction(panel, "Post to #11", cx);
+  panel.navigate("pick", cx);
+  expect(requests).toHaveLength(1);
   pending.reject(new Error("offline"));
-  await Promise.all(work);
+  await done();
   expect(currentPage(panel).error).toContain("offline");
-  expect(panel.rows(page).map((r) => r.title)).toEqual(["Go back"]);
+  const rows = panel.rows(page);
+  page.at = page.selection.reconcile(rows, page.at);
+  expect(rows.map((r) => r.title)).toEqual(["Go back"]);
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(page);
+  expect(viewContext(page, rows).row).toBe("missing");
+  panel.navigate("down", cx);
+  panel.navigate("pick", cx);
+  expect(currentPage(panel)).toBe(page.parent);
   expect(panel.session.review.drafts(pr.number)).toEqual([draft]);
 });
 
@@ -97,13 +99,7 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
 
     panel.session.checkout = new Review(store(), "s", repo);
     panel.session.review.save(pr.number, draft);
-    const tasks: Array<Promise<void>> = [];
-    const cx = {
-      notify() {},
-      spawn(fn: (cx: unknown) => Promise<void>) {
-        tasks.push(fn(cx));
-      },
-    };
+    const { cx, done, pending: requests } = tasks();
     place(panel, { kind: "detail", pr });
     panel.navigate("review", cx);
     const tray = currentPage(panel);
@@ -115,14 +111,14 @@ test("GitHub batch retains all drafts on failure and newer edits on success", as
     panel.client = () => fakeClient({ postReview: () => pending.promise });
     panel.deliver(page, cx);
     panel.deliver(page, cx);
-    expect(tasks).toHaveLength(1);
+    expect(requests).toHaveLength(1);
     if (failed) {
       pending.reject(new Error("network"));
     } else {
       panel.session.review.save(pr.number, { ...draft, body: "edited" });
       pending.resolve();
     }
-    await Promise.all(tasks);
+    await done();
     if (failed) {
       expect(page.error).toContain("network");
     } else {

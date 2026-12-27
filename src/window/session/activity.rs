@@ -1,17 +1,16 @@
 use crate::layout::Content;
-use crate::model::Model;
-use crate::window::{AppWindow, MountedTerminal, SWAP, home};
-use crate::{model, mods};
+
+use crate::window::{AppWindow, MountedTerminal, SWAP};
 use gpui::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(in crate::window) struct AgentActivity {
     /// The `where` label last written per terminal address.
-    pub(in crate::window) written_where: HashMap<String, String>,
+    written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
-    pub(in crate::window) written_seen: HashMap<String, u64>,
+    pub(super) written_seen: HashMap<String, u64>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     pub(in crate::window) looked: HashMap<String, u64>,
 }
@@ -39,7 +38,7 @@ impl AppWindow {
     /// The mod listing agents chooses navigation order; model order is the fallback.
     pub(in crate::window) fn agent_order(&self) -> Vec<String> {
         let m = &self.model;
-        mods::agent_order(
+        self.host.agent_order(
             m.all_addresses()
                 .into_iter()
                 .filter(|a| m.status(a).is_some())
@@ -50,14 +49,14 @@ impl AppWindow {
     /// The agent an agent block shows: the chosen one while it lives, else the
     /// focused pane if it's an agent, else the first agent.
     pub(in crate::window) fn shown_agent(&self) -> Option<String> {
-        let focused = self
-            .model
-            .focused_pane()
-            .and_then(|p| self.model.address_of(&p));
         self.agent
-            .clone()
-            .filter(|a| self.inventory.live.contains_key(a))
-            .or_else(|| focused.filter(|a| self.model.status(a).is_some()))
+            .as_ref()
+            .filter(|a| self.inventory.live.contains_key(*a))
+            .cloned()
+            .or_else(|| {
+                let address = self.model.active_tab()?.focused_node()?.terminal()?;
+                self.model.status(address).map(|_| address.to_owned())
+            })
             .or_else(|| self.agent_order().into_iter().next())
     }
 
@@ -84,53 +83,51 @@ impl AppWindow {
 
     /// The parent chain's top: the agent a sub-agent belongs to in the agent order.
     pub(in crate::window) fn root_agent(&self, addr: &str) -> String {
-        let mut cur = addr.to_owned();
-        for _ in 0..32 {
-            let parent = self
-                .inventory
-                .live
-                .get(&cur)
-                .and_then(|r| r.get("parent"))
-                .and_then(Value::as_str);
-            match parent {
-                Some(p) if self.inventory.live.contains_key(p) => cur = p.to_owned(),
-                _ => break,
-            }
+        self.inventory
+            .parents(addr)
+            .take_while(|a| self.inventory.live.contains_key(*a))
+            .last()
+            .unwrap_or(addr)
+            .to_owned()
+    }
+
+    pub(in crate::window) fn watched_addresses(&self) -> HashSet<String> {
+        if self.window_active {
+            self.visible_addresses()
+        } else {
+            HashSet::new()
         }
-        cur
     }
 
     /// Shares what the person looks at as `herdr.seen` (docs/labels.md): an
     /// agent on screen in the active window, once per turn while it stays
     /// there, so a phone marking it unread isn't undone by a screen nobody
     /// watches. Only ever raises it. True when a status changed.
-    pub(in crate::window) fn share_seen(&mut self, cx: &mut Context<Self>) -> bool {
-        let looking: HashSet<String> = if self.window_active {
-            self.visible_addresses().into_iter().collect()
-        } else {
-            HashSet::new()
-        };
+    pub(in crate::window) fn share_seen(
+        &mut self,
+        looking: HashSet<String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.shared_activity
             .looked
             .retain(|a, _| looking.contains(a));
         let mut changed = false;
         for addr in looking {
-            let Some(a) = self.model.agents.get(&addr) else {
+            self.model.mark_seen(&addr);
+            let Some(agent) = self.model.agent(&addr) else {
                 continue;
             };
-            let turn = a.turn;
-            if a.word.is_none()
+            if agent.status().is_none()
                 || !self.inventory.live.contains_key(&addr)
-                || self.shared_activity.looked.get(&addr) == Some(&turn)
+                || self.shared_activity.looked.get(&addr) == Some(&agent.turn)
             {
                 continue;
             }
-            self.shared_activity.looked.insert(addr.clone(), turn);
-            if a.seen_turn.is_some_and(|s| s >= turn) {
+            self.shared_activity.looked.insert(addr.clone(), agent.turn);
+            let Some(turn) = self.model.share_seen_turn(&addr) else {
                 continue;
-            }
-            // Shown as seen now, not after the core's round trip.
-            changed |= self.model.set_turn(&addr, turn, Some(turn));
+            };
+            changed = true;
             self.shared_activity.written_seen.insert(addr.clone(), turn);
             let core = self.core.clone();
             cx.spawn(async move |this, cx| {
@@ -164,43 +161,17 @@ impl AppWindow {
             .or_else(|| self.terms.get(pane))
     }
 
-    /// Tells the core where each terminal lives, in words: the `where` label,
-    /// `<space> / <tab>`, which hc shows in its picker and `ls`.
-    /// Sub-agents get their parent's. The ids (`herdr.space`,
-    /// `herdr.tab`) are what the app groups by; only this follows renames
-    /// and moves. Written only when it changes.
-    pub(in crate::window) fn write_where(&mut self, cx: &mut Context<Self>) {
-        let m = &self.model;
-        let home = home();
-        let mut want: HashMap<String, String> = HashMap::new();
-        for p in &m.spaces {
-            let name = m.space_name(p, &home);
-            for c in &p.tabs {
-                for a in model::addresses(&c.root) {
-                    want.insert(a, format!("{name} / {}", Model::tab_name(p, c)));
-                }
-            }
-        }
+    /// Sub-agents without a pane inherit the closest placed parent's label.
+    pub(in crate::window) fn write_where(
+        &mut self,
+        mut want: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
         for addr in self.inventory.live.keys() {
-            if want.contains_key(addr) {
-                continue;
-            }
-            let mut cur = addr.clone();
-            for _ in 0..32 {
-                let Some(p) = self
-                    .inventory
-                    .live
-                    .get(&cur)
-                    .and_then(|r| r.get("parent"))
-                    .and_then(Value::as_str)
-                else {
-                    break;
-                };
-                if let Some(place) = want.get(p).cloned() {
-                    want.insert(addr.clone(), place);
-                    break;
-                }
-                cur = p.to_owned();
+            if !want.contains_key(addr)
+                && let Some(place) = self.inventory.parents(addr).find_map(|p| want.get(p))
+            {
+                want.insert(addr.clone(), place.clone());
             }
         }
         self.shared_activity

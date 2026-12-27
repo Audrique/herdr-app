@@ -1,5 +1,6 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{render_spec, script_object};
+use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
 
 /// A grouping container carries the group semantics and nothing else: the state
@@ -39,10 +40,7 @@ export default class Preferences extends View {
 }
 "#;
     let view_type = runtime.load_source("groups", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -87,13 +85,7 @@ export default class BadAxis extends View {
 }
 "#;
     let view_type = runtime.load_source("bad-axis", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("an unknown axis must fail at the script call site");
 
     assert!(
@@ -130,10 +122,7 @@ export default class Options extends View {
 }
 "#;
     let view_type = runtime.load_source("options", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -172,13 +161,7 @@ export default class Wrong extends View {
 }
 "#;
     let view_type = runtime.load_source("wrong-role", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
+    let error = render_spec(cx, &runtime, &view_type)
         .expect_err("a name that is not a role must fail at the script call site");
 
     assert!(

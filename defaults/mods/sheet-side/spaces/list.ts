@@ -1,3 +1,4 @@
+import { headerKey } from "../shared/projects/selection.js";
 import { CheckoutCache } from "./checkouts.js";
 import { spaceLocations } from "../shared/projects/locations.js";
 import { readFolded, readRepairs } from "./machines.js";
@@ -14,14 +15,12 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, hc, shared, setShared, window, checking } from "herdr";
 import { fieldOutline, rowHover } from "../shared/input/field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "../shared/input/visual-lines.js";
-import { loadProjects, STANDALONE } from "../shared/projects/configuration.js";
+import { loadProjects } from "../shared/projects/configuration.js";
 import { groupSessions, projectHeader } from "./groups.js";
 
 interface Row extends Session {
   tree: boolean;
 }
-
-const headerKey = (group: { path: string | null }) => group.path ?? STANDALONE;
 
 const RAIL_CELL = 32;
 const railCell = (el: Element) => h_flex().flex_none().justify_center().child(el);

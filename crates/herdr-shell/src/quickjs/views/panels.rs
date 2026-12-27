@@ -1,73 +1,136 @@
-use crate::quickjs::bindings::{dock, host};
-use crate::quickjs::{ShellRuntime, ViewObject, ViewType};
-use crate::runtime::scope;
-use crate::runtime::scope::ScopePhase;
-use crate::view::ScriptView;
-use gpui::{App, Entity, Window};
-use rquickjs::function::This;
-use rquickjs::{Ctx, Exception, Function, Result as JsResult, Value};
-use std::rc::Rc;
+//! The GPUI registry stores a name and a resolver. The runtime owns the
+//! classes, so loading a saved layout cannot pick another copy's script.
+use super::owner::Owner;
+use crate::{
+    quickjs::{
+        ShellRuntime, ViewObject, ViewType,
+        execution::values::{JsonPayload, to_json},
+    },
+    runtime::{
+        ApplicationGeneration,
+        entities::EntityHandle,
+        scope::{self, ScopePhase},
+    },
+    view::{
+        ScriptView,
+        dock::{self, PanelScript},
+    },
+};
+use gpui::{App, Entity, EntityId, Window};
+use rquickjs::{Ctx, Exception, Function, Result as JsResult, Value, function::This};
+use serde_json::Value as Json;
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::{Rc, Weak},
+};
+
+pub(in crate::quickjs) type PanelClasses = HashMap<&'static str, Vec<Rc<ScriptPanelClass>>>;
+
+pub(in crate::quickjs) struct ScriptPanelClass {
+    runtime: Weak<ShellRuntime>,
+    view_type: RefCell<ViewType>,
+    owner: Owner,
+    // Restored panels have no JS handle to release when removed.
+    built: RefCell<HashMap<EntityId, EntityHandle>>,
+}
+
+impl PanelScript for ScriptPanelClass {
+    fn restore(
+        &self,
+        data: Option<&Json>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<ScriptView>> {
+        let runtime = self.runtime.upgrade()?;
+        let view_type = self.view_type.borrow().clone();
+        let handle = runtime
+            .instantiate_nested_view(&view_type, self.owner.policy.clone(), None, window, cx)
+            .map_err(|error| tracing::error!("a dock panel's script could not be built: {error}"))
+            .ok()?;
+        let view = runtime.entities().view(handle)?;
+        self.built.borrow_mut().insert(view.entity_id(), handle);
+        if let Some(data) = data {
+            runtime.call_panel_deserialize(&view, data, window, cx);
+        }
+        Some(view)
+    }
+
+    // A layout dump only has shared access to App. No event scope can
+    // be opened for serialize(), so it cannot call back into the host.
+    fn serialize(&self, view: &Entity<ScriptView>, cx: &App) -> Option<Json> {
+        let runtime = self.runtime.upgrade()?;
+        let object = view.read(cx).object().clone();
+        runtime.call_panel_serialize(&object)
+    }
+
+    fn release(&self, view: &Entity<ScriptView>, cx: &mut App) {
+        let handle = self.built.borrow_mut().remove(&view.entity_id());
+        if let (Some(handle), Some(runtime)) = (handle, self.runtime.upgrade()) {
+            runtime.release_view_handle(handle, cx);
+        }
+    }
+}
+
+fn resolve_panel(name: &'static str) -> Option<Rc<dyn PanelScript>> {
+    scope::current_runtime()?.panel_script(name)
+}
 
 impl ShellRuntime {
-    /// Teaches the panel registry to rebuild `panel` from `class`, and answers
-    /// with the interned name it registered under.
-    pub(crate) fn register_panel_class(
+    pub(in crate::quickjs) fn register_panel_class(
         self: &Rc<Self>,
         ctx: &Ctx<'_>,
         panel: &str,
         view_type: ViewType,
     ) -> JsResult<String> {
-        let policy = scope::current_policy().ok_or_else(|| {
+        let missing_call = || {
             Exception::throw_type(
                 ctx,
                 "DockArea.register_panel(name, Class) needs a live host call; call it from init() or an event handler",
             )
-        })?;
-        let application = policy.application().to_owned();
-        let script = Rc::new(dock::ScriptPanelClass::new(
-            Rc::downgrade(self),
-            view_type,
-            policy,
-        ));
-
-        let name = scope::with_current_app(|cx| {
-            crate::view::dock::register_panel(&application, panel, script.clone(), cx)
-        })
-        .ok_or_else(|| {
-            Exception::throw_type(
-                ctx,
-                "DockArea.register_panel(name, Class) needs a live host call; call it from init() or an event handler",
-            )
-        })?;
-
-        self.panel_scripts
-            .borrow_mut()
-            .insert(name.to_owned(), script);
+        };
+        let owner = Owner::current().ok_or_else(missing_call)?;
+        let name = dock::panel_name(owner.policy.application(), panel);
+        scope::with_current_app(|cx| dock::register_panel(name, resolve_panel, cx))
+            .ok_or_else(missing_call)?;
+        let mut registry = self.panel_scripts.borrow_mut();
+        let classes = registry.entry(name).or_default();
+        if let Some(class) = classes.iter().find(|class| class.owner.same_as(&owner)) {
+            class.view_type.replace(view_type);
+        } else {
+            classes.push(Rc::new(ScriptPanelClass {
+                runtime: Rc::downgrade(self),
+                view_type: RefCell::new(view_type),
+                owner,
+                built: RefCell::default(),
+            }));
+        }
         Ok(name.to_owned())
     }
 
-    /// The script behind an already-registered panel name.
-    ///
-    /// A panel the script *adds* gets the same `serialize`/`deserialize` hooks
-    /// a restored one does — otherwise a layout would round-trip only after a
-    /// restart, which is the one time nobody is watching.
-    pub(crate) fn panel_script(
-        &self,
-        name: &str,
-    ) -> Option<Rc<dyn crate::view::dock::PanelScript>> {
+    pub(crate) fn panel_script(&self, name: &str) -> Option<Rc<dyn PanelScript>> {
         self.panel_scripts
             .borrow()
-            .get(name)
-            .map(|script| script.clone() as Rc<dyn crate::view::dock::PanelScript>)
+            .get(name)?
+            .iter()
+            .find(|class| class.owner.is_current())
+            .map(|class| class.clone() as Rc<dyn PanelScript>)
     }
 
-    /// One panel's `serialize()`, or `None` for a panel that has none.
-    ///
-    /// No scope is opened, and none can be: `Panel::dump` is a read, so there
-    /// is no `&mut Window` to open one with. A `serialize()` that calls back
-    /// into the host therefore fails the way any host call outside a scope
-    /// does, which is the contract this method's caller documents.
-    pub(crate) fn call_panel_serialize(&self, object: &ViewObject) -> Option<serde_json::Value> {
+    pub(super) fn retire_panels(&self, application: &Rc<ApplicationGeneration>) {
+        self.panel_scripts.borrow_mut().retain(|_, classes| {
+            classes.retain(|class| {
+                !class
+                    .owner
+                    .application
+                    .as_ref()
+                    .is_some_and(|app| Rc::ptr_eq(app, application))
+            });
+            !classes.is_empty()
+        });
+    }
+
+    fn call_panel_serialize(&self, object: &ViewObject) -> Option<Json> {
         let produced = self.with_js_nested(|ctx| {
             let instance = object.value.clone().restore(ctx)?;
             let Some(serialize) = instance.get::<_, Option<Function>>("serialize")? else {
@@ -77,7 +140,7 @@ impl ShellRuntime {
             if produced.is_null() || produced.is_undefined() {
                 return Ok(None);
             }
-            host::to_json(ctx, &produced, 0).map(Some)
+            to_json(ctx, &produced).map(Some)
         });
 
         match produced {
@@ -90,10 +153,10 @@ impl ShellRuntime {
     }
 
     /// Hands a persisted payload to one panel's `deserialize(data)`.
-    pub(crate) fn call_panel_deserialize(
+    fn call_panel_deserialize(
         self: &Rc<Self>,
         view: &Entity<ScriptView>,
-        data: &serde_json::Value,
+        data: &Json,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -121,7 +184,7 @@ impl ShellRuntime {
             let Some(deserialize) = instance.get::<_, Option<Function>>("deserialize")? else {
                 return Ok(());
             };
-            deserialize.call::<_, ()>((This(instance), dock::to_js(ctx, data)?))
+            deserialize.call::<_, ()>((This(instance), JsonPayload(data)))
         });
         if let Err(error) = result {
             tracing::error!("error in a dock panel's deserialize(data): {error}");

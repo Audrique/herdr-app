@@ -1,17 +1,17 @@
 import type { Anchor, Detail, FileChange, PullRow } from "../../../../types/pulls.js";
-import type { PageReads } from "../../cache.js";
+import type { PageReads } from "../../session/cache.js";
 import { availableFiles, FILES_PER_BATCH, fileBatches, fileOffset } from "../../github/files.js";
-import { FILE_HEIGHT } from "../../render/diff/geometry.js";
+import { FILE_HEIGHT } from "../measurements.js";
 import { patchView } from "../../review/patch.js";
 import { ListSelection, listIndex } from "../../shared/input/selection.js";
-import type { PageUpdate } from "../controls.js";
-import type { NewPage, Page, PageOf } from "../navigation.js";
-import { preparePage } from "../navigation.js";
+import type { NewPage, Page, PageOf, PageUpdate } from "../navigation.js";
+import { preparePage, rowId } from "../navigation.js";
 import { FileBrowser } from "./browser.js";
 import type { InputState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
 
 interface ChangeHost {
+  reveal?: boolean;
   readonly page: Page | null;
   readonly short?: boolean;
   readonly typing?: boolean;
@@ -174,13 +174,36 @@ export class ChangeNavigator {
     }
     const list =
       browser && browser.n !== page.parent.n
-        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>() }
+        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>(rowId) }
         : page.parent;
     this.openFile(list, next, cx);
   }
 
   // Keep the file list as the single Back destination. Even across a
   // GitHub page boundary, reveal the file currently being read on return.
+  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    if (!this.panel.current(page)) {
+      return;
+    }
+    if (this.panel.typing) {
+      this.panel.leaveInput(cx);
+    }
+    const here = page.hunks.filter((start) => start <= page.at).length - 1;
+    const start = page.hunks[here + by];
+    if (start === undefined) {
+      return;
+    }
+    this.panel.nav.select();
+    page.onBack = false;
+    page.visual = undefined;
+    page.note = undefined;
+    page.at = start + 1;
+    page.browsing = undefined;
+    page.top = start;
+    this.panel.reveal = true;
+    cx.notify();
+  }
+
   stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
     if (!this.panel.current(page)) {
       return;

@@ -58,8 +58,8 @@ pub enum TerminalEvent {
     Ended,
     /// Right-click where the program doesn't take the mouse: the pane menu.
     ContextMenu(Point<Pixels>),
-    /// Something the person asked for failed: an error toast.
-    Notice {
+    DropUnavailable(&'static str),
+    TransferFailed {
         title: String,
         body: String,
     },
@@ -115,6 +115,17 @@ struct Grid {
     painted: Option<PaintedRows>,
 }
 
+/// The window supplies one snapshot for the pane. Live controls such as the
+/// keyboard can change between paints, before Core sends another listing.
+#[derive(Default)]
+pub struct PaneContext {
+    pub cwd: Option<PathBuf>,
+    pub link_handlers: Rc<RefCell<links::Handlers>>,
+    pub keyboard: Rc<crate::keys::KeyboardMode>,
+    pub terminals: Rc<crate::core::events::TerminalRecords>,
+    pub right_click_to_program: bool,
+}
+
 pub struct TerminalView {
     pub address: String,
     pub title: String,
@@ -125,12 +136,8 @@ pub struct TerminalView {
     published_selection: Option<vt::SelectionPositions>,
     /// A scroll thumb drag is: the px into the thumb it was grabbed at.
     scrollbar_grab: Option<f32>,
-    /// The terminal's folder, for links to relative paths.
-    pub cwd: Option<PathBuf>,
-    pub link_handlers: Rc<RefCell<links::Handlers>>,
+    pub pane: PaneContext,
     link_resolution: LinkResolution,
-    /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
-    pub right_click_to_program: bool,
     /// Files on their way to this terminal's machine for over a second: what
     /// the pane says meanwhile, by send.
     sending: Vec<(u64, &'static str)>,

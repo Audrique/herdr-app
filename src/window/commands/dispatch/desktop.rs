@@ -1,5 +1,5 @@
 use super::Update;
-use crate::mods;
+
 use crate::window::AppWindow;
 use crate::window::views::overlays::mod_overlay;
 use crate::workspace::settings;
@@ -77,10 +77,12 @@ impl AppWindow {
                 let section = Self::string_arg(args, "section");
                 if self.overlays.iter().any(|o| o.id == "settings") {
                     self.raise_window("settings", cx);
-                    if let Some(copy) = self.copies.get("overlay:settings") {
+                    if let Some(target) =
+                        self.copies.get("overlay:settings").and_then(|c| c.shown())
+                    {
                         let command = section
                             .map_or_else(|| "focus".into(), |section| format!("section:{section}"));
-                        mods::send_command_to(copy.id, &command);
+                        target.send(&command);
                     }
                 } else {
                     let width = (f32::from(window.viewport_size().width) / settings::zoom() - 24.0)

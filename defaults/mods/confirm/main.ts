@@ -1,7 +1,7 @@
 import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
-import type { AsyncContext, Color } from "gpui-kit";
-import type { Click } from "../../frontend.js";
-import { DialogKeys, dialogHints, dialogOutline } from "./shared/input/dialog-keys.js";
+import type { AsyncContext } from "gpui-kit";
+import { decisionDialog } from "./shared/input/decision-dialog.js";
+import { DialogKeys, dialogHints } from "./shared/input/dialog-keys.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND } from "./shared/input/visual-lines.js";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -142,56 +142,28 @@ export default class Confirm extends View {
     const { review, scroll } = this;
     const canConfirm = !this.invalid && (!this.selection || !!review);
     const noun = `${this.noun}${this.count === 1 ? "" : "s"}`;
-    const button = (id: string, label: string, bg: Color, fg: Color, onClick: Click) =>
-      h_flex()
-        .id(id)
-        .h(32)
-        .px(14)
-        .items_center()
-        .rounded(8)
-        .border_1()
-        .border_color(id === "no" ? t.input : bg)
-        .bg(bg)
-        .text_color(fg)
-        .when(this.keys.field === id, (el) => dialogOutline(el.bg(t.selected).text_color(t.foreground)))
-        .cursor_pointer()
-        .hover((s) => s.opacity(0.88))
-        .on_click(onClick)
-        .child(label);
-    const body = this.keys
-      .popup(v_flex().id("confirm"), {
-        rows: [canConfirm ? ["no", "yes"] : ["no"]],
-        scroll:
-          review && scroll
-            ? (key, cx) => {
-                const delta = { up: -1, down: 1, pageup: -5, pagedown: 5 }[key];
-                this.at = Math.max(0, Math.min(review.rows.length - 1, this.at + delta));
-                scroll.scroll_to_item(this.at);
-                cx.notify();
-              }
-            : undefined,
-        activate: (field) => (field === "yes" ? this.yes() : dismiss()),
-        cancel: dismiss,
-      })
+    const { body, footer } = decisionDialog(this.keys, t, {
+      id: "confirm",
+      title: this.selection ? `Close ${this.count} ${noun}?` : (textOption("title") ?? "Are you sure?"),
+      cancel: "no",
+      accept: canConfirm
+        ? { id: "yes", label: this.selection ? `Close ${noun}` : "Confirm", run: () => this.yes() }
+        : undefined,
+      scroll:
+        review && scroll
+          ? (key, cx) => {
+              const delta = { up: -1, down: 1, pageup: -5, pagedown: 5 }[key];
+              this.at = Math.max(0, Math.min(review.rows.length - 1, this.at + delta));
+              scroll.scroll_to_item(this.at);
+              cx.notify();
+            }
+          : undefined,
+    });
+    const content = body
       .size_full()
-      .min_h(0)
-      .p(18)
       .gap(12)
       .rounded(8)
-      .bg(t.popover)
       .text_size(13)
-      .child(
-        h_flex()
-          .items_center()
-          .child(
-            div()
-              .flex_1()
-              .text_size(15)
-              .font_semibold()
-              .text_color(t.foreground)
-              .child(this.selection ? `Close ${this.count} ${noun}?` : (textOption("title") ?? "Are you sure?")),
-          ),
-      )
       .child(
         review && scroll
           ? this.sessionTable(review, scroll)
@@ -208,22 +180,9 @@ export default class Confirm extends View {
                     : (textOption("detail") ?? ""),
               ),
       )
-      .child(
-        h_flex()
-          .justify_end()
-          .gap(8)
-          .text_size(12)
-          .child(button("no", "Cancel", t.raised, t.foreground, dismiss))
-          .when(canConfirm, (el) =>
-            el.child(
-              button("yes", this.selection ? `Close ${noun}` : "Confirm", t.solid, t.solid_foreground, () =>
-                this.yes(),
-              ),
-            ),
-          ),
-      );
+      .child(footer.text_size(12));
     const buttons = dialogHints(["horizontal", "Move"], ["pick", "Select"], ["cancel", "Cancel"]);
     const label = [this.review && dialogHints(["vertical", "Review"]), buttons].filter(Boolean).join(" · ");
-    return this.keys.frame(body, { fill: true, label });
+    return this.keys.frame(content, { fill: true, label });
   }
 }

@@ -1,52 +1,33 @@
 //! Remap the toolkit actions registered on this platform. Preserve each
 //! action's payload, predicate and priority, including text input semantics.
-use super::client::{Aliases, stroke};
+use super::client::{Widgets, stroke};
 use super::dialog::safe_in_text;
 use gpui::{App, KeyBinding, OperatingSystem};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) type Widgets = BTreeMap<String, Aliases>;
+struct Stock(Vec<KeyBinding>);
+impl gpui::Global for Stock {}
 
-pub(super) struct KitKeys {
-    original: Vec<KeyBinding>,
-    active: Vec<KeyBinding>,
-}
-impl gpui::Global for KitKeys {}
-
-impl KitKeys {
-    pub(super) fn get(cx: &mut App) -> &mut Self {
-        if !cx.has_global::<Self>() {
-            let original: Vec<_> = cx.key_bindings().borrow().bindings().cloned().collect();
-            cx.set_global(Self {
-                active: original.clone(),
-                original,
-            });
-        }
-        cx.global_mut::<Self>()
+pub(super) fn compile(
+    cx: &mut App,
+    overrides: &Widgets,
+    listing: &mut super::Listing,
+) -> Result<Vec<KeyBinding>, String> {
+    // Always start from the toolkit bindings captured before the first installation.
+    if !cx.has_global::<Stock>() {
+        let original = cx.key_bindings().borrow().bindings().cloned().collect();
+        cx.set_global(Stock(original));
     }
-
-    pub(super) fn active(&self) -> Vec<KeyBinding> {
-        self.active.clone()
-    }
-
-    pub(super) fn apply(
-        &mut self,
-        overrides: &Widgets,
-        os: OperatingSystem,
-        listing: &mut super::Listing,
-    ) -> Result<(), String> {
-        let (bindings, keys) = remap(&self.original, overrides, os)?;
-        for (context, group) in keys {
-            let section = format!("widgets.{context}");
-            for (name, aliases) in group {
-                for key in aliases {
-                    listing.push((section.clone(), key, name.clone()));
-                }
+    let (bindings, keys) = remap(&cx.global::<Stock>().0, overrides, cx.platform_info().os)?;
+    for (context, group) in keys {
+        let section = format!("widgets.{context}");
+        for (name, aliases) in group {
+            for key in aliases {
+                listing.push((section.clone(), key, name.clone()));
             }
         }
-        self.active = bindings;
-        Ok(())
     }
+    Ok(bindings)
 }
 
 fn name(s: &str) -> String {
@@ -210,16 +191,19 @@ mod tests {
     fn invalid_widget_aliases_never_partially_replace_a_working_map(cx: &mut gpui::TestAppContext) {
         cx.update(gpui_base::init);
         cx.update(|cx| {
-            let os = cx.platform_info().os;
-            let kit = KitKeys::get(cx);
             let mut rows = Vec::new();
-            kit.apply(
-                &serde_json::from_value(json!({"input":{"submit":["f8"]}})).unwrap(),
-                os,
-                &mut rows,
-            )
-            .unwrap();
+            let valid = serde_json::from_value(json!({"input":{"submit":["f8"]}})).unwrap();
+            let bindings = compile(cx, &valid, &mut rows).unwrap();
+            cx.clear_key_bindings();
+            cx.bind_keys(bindings);
             let size = rows.len();
+            let submitted = |cx: &App| {
+                cx.key_bindings()
+                    .borrow()
+                    .bindings()
+                    .any(|b| b.keystrokes()[0].inner().key == "f8")
+            };
+            assert!(submitted(cx));
             for value in [
                 json!({"unknown":{"copy":["f5"]}}),
                 json!({"input":{"unknown":[]}}),
@@ -229,20 +213,12 @@ mod tests {
                 json!({"input":{"copy":["bad name"]}}),
             ] {
                 let bad = serde_json::from_value(value).unwrap();
-                assert!(kit.apply(&bad, os, &mut rows).is_err());
+                assert!(compile(cx, &bad, &mut rows).is_err());
                 assert_eq!(rows.len(), size);
-                assert!(
-                    kit.active()
-                        .iter()
-                        .any(|b| b.keystrokes()[0].inner().key == "f8")
-                );
+                assert!(submitted(cx));
             }
-            kit.apply(&Widgets::default(), os, &mut rows).unwrap();
-            assert!(
-                !kit.active()
-                    .iter()
-                    .any(|b| b.keystrokes()[0].inner().key == "f8")
-            );
+            let reset = compile(cx, &Widgets::default(), &mut rows).unwrap();
+            assert!(!reset.iter().any(|b| b.keystrokes()[0].inner().key == "f8"));
         });
     }
 

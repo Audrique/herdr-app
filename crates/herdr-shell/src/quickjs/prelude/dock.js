@@ -1,6 +1,6 @@
 const dockPlacement = (value, api) => {
   const name = String(value ?? "center");
-  if (!["center", "left", "right", "bottom"].includes(name)) {
+  if (!dockPlacements.includes(name)) {
     throw new TypeError(api + ' expects "center", "left", "right" or "bottom"');
   }
   return name;
@@ -114,7 +114,6 @@ methods.resize_dock = function (dock) {
   __apply(this.__id, "resize_dock", [dockTarget(dock, api), dockPlacement(dock?.placement, api)]);
   return this;
 };
-const DOCK_CHROME = ["tab_bar", "empty_group", "drop_indicator", "dock"];
 
 // The four hooks are own properties of the one element that has them, rather
 // than prototype methods: every other element in the tree would otherwise
@@ -125,7 +124,7 @@ const dockAreaElement = (area) => {
     throw new TypeError("dock_area(area) expects a DockArea from DockArea.new(id)");
   }
   const object = element(__dock_area_element(handle));
-  for (const hook of DOCK_CHROME) {
+  for (const hook of bindings.chrome) {
     object[hook] = function (handler) {
       if (typeof handler !== "function") {
         throw new TypeError(hook + "(handler) expects a function returning an element");
@@ -144,7 +143,7 @@ const dockAreaElement = (area) => {
 
 const dockArea = (handle) => ({
   __dock: handle,
-  __handle: handle,
+  ...retained(handle),
   add_panel: (view, options) => {
     if (typeof view?.__handle !== "number" || !view.__entity) {
       throw new TypeError(
@@ -202,5 +201,4 @@ const dockArea = (handle) => ({
   is_zoomed: () => __dock_is_zoomed(handle),
   zoom_out: () => __dock_zoom_out(handle),
   on: (event, handler) => __dock_on(handle, String(event), handler),
-  release: () => __dock_release(handle),
 });

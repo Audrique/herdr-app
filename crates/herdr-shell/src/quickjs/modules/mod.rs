@@ -325,8 +325,11 @@ pub(in crate::quickjs) fn read_module_source(path: &Path) -> Result<String> {
 
 impl ShellRuntime {
     /// Compiles a module and checks a named export without evaluating the module.
-    pub fn check_module(directory: &Path, entry: &str, export: &str) -> Result<()> {
-        let runtime = Self::new_isolated()?;
+    pub fn check_module(directory: &Path, entry: &str, export: &str, policy: Policy) -> Result<()> {
+        let runtime = Self::interpreter(
+            GitDependencyStore::for_user()?,
+            host::HostModuleLoader::for_check(&policy),
+        )?;
         let (root, dependencies) = prepare_module(&runtime.dependency_store, directory, entry)?;
         let lease = runtime
             .app_modules
@@ -387,7 +390,7 @@ impl ShellRuntime {
             let (root, dependencies) = prepare.await?;
             let argument = argument?;
             let call = window.update(&mut app, |_, window, cx| {
-                let runtime = Self::new_isolated()?;
+                let runtime = Self::new()?;
                 let lease = runtime
                     .app_modules
                     .register_with_dependencies(root, dependencies);
@@ -491,14 +494,14 @@ impl ModuleCall {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppModules, ShellRuntime};
+    use super::{AppModules, Policy, ShellRuntime, host};
+    use crate::application::dependencies::fixture::GitFixture;
     use crate::application::dependencies::{GitDependencyStore, MaterializedDependency};
     use std::collections::BTreeMap;
-    use std::process::Command;
 
     #[test]
     fn gpui_module_exports_div() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         runtime
             .load_source(
                 "gpui-import.js",
@@ -536,7 +539,7 @@ export default class Panel extends View { render() { return div(); } }
         let directory = crate::tests::TempTree::new("shell?v=app");
         directory.write("main.js", "export { start } from './feature.js';");
         directory.write("feature.js", "export function start() {}");
-        ShellRuntime::check_module(directory.path(), "main.js", "start").unwrap();
+        ShellRuntime::check_module(directory.path(), "main.js", "start", Policy::new()).unwrap();
     }
 
     #[test]
@@ -568,7 +571,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn an_older_same_root_class_keeps_its_import_generation() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("same-root-generation");
         let root = temp.path();
         std::fs::write(
@@ -610,7 +613,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_failed_load_releases_its_module_registration() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("failed-module-generation");
         let root = temp.path();
         std::fs::write(
@@ -627,7 +630,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_bare_dependency_import_loads_its_entry_and_relative_modules() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("third-party-module");
         let root = temp.path();
         let application = root.join("application");
@@ -680,7 +683,7 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn a_dependency_relative_import_cannot_escape_its_checkout() {
-        let runtime = ShellRuntime::new_isolated().expect("runtime");
+        let runtime = ShellRuntime::new().expect("runtime");
         let temp = crate::tests::TempTree::new("third-party-escape");
         let root = temp.path();
         let application = root.join("application");
@@ -723,66 +726,37 @@ export default class Panel extends View { render() { return div(); } }
 
     #[test]
     fn loading_an_application_fetches_its_manifest_git_dependencies() {
-        let temp = crate::tests::TempTree::new("fetch-module");
-        let root = temp.path();
-        let application = root.join("application");
-        let remote = root.join("remote");
-        let cache = root.join("cache");
-        std::fs::create_dir_all(&application).expect("application directory");
-        std::fs::create_dir_all(&remote).expect("remote directory");
-        let git = |arguments: &[&str]| {
-            let output = Command::new("git")
-                .args(arguments)
-                .current_dir(&remote)
-                .output()
-                .expect("git fixture command");
-            assert!(
-                output.status.success(),
-                "git {} failed: {}",
-                arguments.join(" "),
-                String::from_utf8_lossy(&output.stderr)
-            );
-        };
-        git(&["init", "--initial-branch=main"]);
-        git(&["config", "user.name", "gpui-shell test"]);
-        git(&["config", "user.email", "gpui-shell@example.invalid"]);
-        std::fs::create_dir_all(remote.join("dist")).expect("dependency dist directory");
-        std::fs::write(
-            remote.join("dist/public.js"),
+        let fixture = GitFixture::new();
+        let application = fixture.cache.with_file_name("application");
+        std::fs::create_dir(&application).unwrap();
+        fixture.write(
+            "dist/public.js",
             "export const label = 'downloaded from package main';",
-        )
-        .expect("dependency source");
-        std::fs::write(
-            remote.join("package.json"),
-            r#"{ "main": "dist/public.js" }"#,
-        )
-        .expect("dependency package manifest");
-        git(&["add", "."]);
-        git(&["commit", "-m", "dependency"]);
-
+        );
+        fixture.write("package.json", r#"{ "main": "dist/public.js" }"#);
+        fixture.commit_all("dependency");
+        let manifest = serde_json::json!({
+            "id":"com.example.fetch",
+            "name":"Fetch",
+            "entry":"main.js",
+            "dependencies":{"omarchy-ui":format!("file://{}#main",fixture.remote.display())}
+        });
         std::fs::write(
             application.join(crate::application::manifest::MANIFEST_FILE),
-            format!(
-                r#"{{
-                    "id": "com.example.fetch",
-                    "name": "Fetch",
-                    "entry": "main.js",
-                    "dependencies": {{ "omarchy-ui": {} }}
-                }}"#,
-                serde_json::to_string(&format!("file://{}#main", remote.display()))
-                    .expect("remote URL")
-            ),
+            manifest.to_string(),
         )
-        .expect("application manifest");
+        .unwrap();
         std::fs::write(
             application.join("main.js"),
             "import { label } from 'omarchy-ui'; export default class Panel { static label() { return label; } }",
         )
         .expect("application source");
 
-        let runtime =
-            ShellRuntime::new_isolated_with_dependency_store(GitDependencyStore::new(cache))
-                .expect("runtime");
+        let runtime = ShellRuntime::interpreter(
+            GitDependencyStore::new(fixture.cache.clone()),
+            host::HostModuleLoader::default(),
+        )
+        .expect("runtime");
         let view_type = runtime
             .load_app(&application, "main.js")
             .expect("application load");

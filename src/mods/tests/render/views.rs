@@ -46,19 +46,32 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 fn scheduled_tasks_and_automations_filter_the_same_rules(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let setup = r#"
-        this.rules = [
-          {id:"clock",name:"Compare prices",enabled:false,
-           trigger:{kind:"days",every:2,start:"2026-01-01",time:"09:00"}},
-          {id:"pr",name:"Review changes",enabled:true,
-           trigger:{kind:"pr",space:"s1",repo:"example/project",branch:"topic"}}
-        ];
-    "#;
+    let rule = |id, name, enabled, trigger| {
+        json!({
+            "id": id, "name": name, "enabled": enabled, "trigger": trigger,
+            "revision": "r1", "since": 0, "history": [], "cwd": "/fixture/project",
+            "agent": "codex", "prompt": "Review", "model": "", "effort": "", "command": "", "stop": ""
+        })
+    };
+    let file = json!({"version": 1, "rules": [
+        rule("clock", "Compare prices", false, json!({"kind":"days","every":2,"start":"2026-01-01","time":"09:00"})),
+        rule("pr", "Review changes", true, json!({"kind":"pr","space":"s1","repo":"example/project","branch":"topic"}))
+    ]});
     for (id, all) in [("tasks", false), ("automations", true)] {
         let mut values = fixture(true, json!({"bare":true,"selectionField":id}));
-        values.insert("checking".into(), json!(true));
-        let tree =
-            describe_with_values(cx, &staged, &format!("mods/{id}"), values, Some(setup)).unwrap();
+        values.insert(
+            "layout".into(),
+            json!({"id": id, "type": "block", "content": {"mod": id}}),
+        );
+        let (tree, _) = settled_description(
+            cx,
+            staged.path().join("mods").join(id),
+            values,
+            HostState {
+                rules_file: Some(file.to_string()),
+                ..HostState::default()
+            },
+        );
         for label in [
             "New scheduled task",
             "Compare prices",
@@ -111,12 +124,13 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         std::fs::write(staged.path().join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new().unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window
             .update(cx, |_, window, cx| {
                 runtime.check(
                     herdr_shell::ApplicationSource::open(staged.path()).unwrap(),
+                    Policy::new(),
                     window,
                     cx,
                 )
@@ -175,6 +189,10 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         ),
         ("mods/peek", json!({"terminal":"t1"})),
         ("mods/peek", json!({"terminal":"missing"})),
+        (
+            "mods/nix-space-create",
+            json!({"action":"New session","target":"@standalone"}),
+        ),
         ("mods/worktree", json!({"space":"s1","action":"new"})),
         ("mods/worktree", json!({"space":"s1","action":"remove"})),
     ];

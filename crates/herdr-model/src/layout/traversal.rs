@@ -30,11 +30,19 @@ impl Node {
         nodes
     }
 
-    pub fn find(&self, id: &str) -> Option<&Node> {
-        if self.id == id {
+    pub(crate) fn find_by(&self, matches: impl Fn(&Node) -> bool + Copy) -> Option<&Node> {
+        if matches(self) {
             return Some(self);
         }
-        self.children().iter().find_map(|c| c.find(id))
+        self.children().iter().find_map(|c| c.find_by(matches))
+    }
+
+    pub fn find(&self, id: &str) -> Option<&Node> {
+        self.find_by(|n| n.id == id)
+    }
+
+    pub(crate) fn find_pane(&self, id: &str) -> Option<&Node> {
+        self.find(id).filter(|n| n.is_pane())
     }
 
     pub fn find_mut(&mut self, id: &str) -> Option<&mut Node> {
@@ -88,15 +96,22 @@ impl Node {
 
     /// Terminal blocks in tree order.
     pub fn terminals(&self) -> Vec<&Node> {
-        self.walk()
-            .into_iter()
-            .filter(|n| n.terminal().is_some())
-            .collect()
+        self.matching(|n| n.terminal().is_some())
     }
 
     /// Pane blocks in tree order.
     pub fn panes(&self) -> Vec<&Node> {
-        self.walk().into_iter().filter(|n| n.is_pane()).collect()
+        self.matching(Node::is_pane)
+    }
+
+    fn matching(&self, matches: impl Fn(&Node) -> bool) -> Vec<&Node> {
+        let mut nodes = Vec::new();
+        self.visit(false, &mut |node| {
+            if matches(node) {
+                nodes.push(node);
+            }
+        });
+        nodes
     }
 
     /// Visible blocks (hidden nodes and inactive stack children skipped).

@@ -5,9 +5,18 @@
 //! and colors are explicit hexadecimal values obtained from the theme API or
 //! written as literals.
 
+use crate::host::modules::safe_integer;
 use crate::runtime::error::{Result as ShellResult, ShellError};
 use gpui::{Hsla, Pixels, px, rgba};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+pub(crate) fn checked_milliseconds(ms: f64) -> Option<Duration> {
+    if !ms.is_finite() {
+        return None;
+    }
+    Duration::try_from_secs_f64(ms.max(0.0) / 1000.0).ok()
+}
 
 // HERDR: one app-wide zoom applied to every pixel length a script writes, so
 // zooming the host app zooms every script view with it.
@@ -46,6 +55,31 @@ pub enum Bridged {
 }
 
 impl Bridged {
+    pub(crate) fn finite_number(&self) -> Option<f32> {
+        let Self::Number(n) = self else { return None };
+        let number = *n as f32;
+        number.is_finite().then_some(number)
+    }
+
+    pub(crate) fn integer(&self) -> Option<i64> {
+        match self {
+            Self::Number(n) => safe_integer(*n),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn unsigned(&self) -> Option<u64> {
+        self.integer()?.try_into().ok()
+    }
+
+    pub(crate) fn count(&self) -> Option<usize> {
+        self.integer()?.try_into().ok()
+    }
+
+    pub(crate) fn tab_index(&self) -> Option<isize> {
+        self.integer()?.try_into().ok()
+    }
+
     pub fn as_f32(&self) -> ShellResult<f32> {
         match self {
             Bridged::Number(n) => Ok(*n as f32),
@@ -130,17 +164,6 @@ fn parse_hex(hex: &str) -> Option<Hsla> {
     };
 
     Some(rgba(rgba_value).into())
-}
-
-/// Reads the positional arguments of a bound method.
-pub fn arg(args: &[Bridged], index: usize, method: &str) -> ShellResult<Bridged> {
-    args.get(index).cloned().ok_or_else(|| {
-        ShellError::runtime(format!(
-            "`{method}` expects at least {} argument(s), got {}",
-            index + 1,
-            args.len()
-        ))
-    })
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 // Equal props make two anchors indistinguishable, so neither should run.
 import type { JsonObject } from "../shared/json.js";
 import type { LayoutNode } from "../../../frontend.js";
-import type { Nav, UserConfig } from "../../../types/whistle.js";
+import type { Nav, UserConfig } from "../model.js";
 import { fieldKey, eachNode } from "./fields.js";
 import { isObject } from "../shared/json.js";
 export const WHISTLE = "nix-whistle";

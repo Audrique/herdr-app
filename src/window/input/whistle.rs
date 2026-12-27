@@ -1,4 +1,3 @@
-use crate::mods;
 use crate::window::render::sheet_fit;
 use crate::window::{AppWindow, OverlayKind};
 use crate::workspace::settings;
@@ -11,16 +10,15 @@ impl AppWindow {
         &self,
         cx: &App,
     ) -> Option<(u64, Entity<herdr_shell::ScriptView>)> {
-        let id = mods::whistle_owner()?;
-        let copy = self.copies.get("whistle-anchor").filter(|c| c.id == id)?;
-        let view = copy
-            .root
-            .as_ref()?
-            .read(cx)
-            .content()
-            .clone()
-            .downcast()
-            .ok()?;
+        let id = self.host.keyboard.owner()?;
+        let copy = self
+            .copies
+            .get("whistle-anchor")?
+            .mount
+            .as_ref()
+            .ok()
+            .filter(|c| c.handle.id == id)?;
+        let view = copy.root.read(cx).content().clone().downcast().ok()?;
         Some((id, view))
     }
 
@@ -45,7 +43,7 @@ impl AppWindow {
         let Some(tab) = self.model.active_tab() else {
             return Value::Null;
         };
-        let focused = tab.focused_pane();
+        let focused = tab.focused_node().map(|n| &n.id);
         // Prefer the selection, falling back to split order if hidden or zoomed away.
         let visible: Vec<_> = tab
             .shown()
@@ -57,13 +55,13 @@ impl AppWindow {
         let pane = visible
             .iter()
             .copied()
-            .min_by_key(|id| Some(*id) != focused.as_ref());
+            .min_by_key(|id| Some(*id) != focused);
         let edges = focused
-            .filter(|pane| self.bounds.borrow().contains_key(pane))
+            .filter(|pane| self.bounds.borrow().contains_key(*pane))
             .map(|from| {
                 json!({
-                    "left": self.go_target(&from, "left").is_none(),
-                    "up": self.go_target(&from, "up").is_none(),
+                    "left": self.go_target(from, "left").is_none(),
+                    "up": self.go_target(from, "up").is_none(),
                 })
             });
         // Layout mods see the saved row, not the narrow-window stack or the
@@ -103,17 +101,17 @@ impl AppWindow {
         cx: &mut Context<Self>,
         dispatch: impl FnOnce(&mut Window, &mut App) -> R,
     ) -> R {
-        let normal = mods::whistle_normal();
+        let normal = self.host.keyboard.navigating();
         let navigation = if normal {
             self.whistle_pane_navigation(window)
         } else {
             Value::Null
         };
-        let (result, effects) = mods::whistle_input(id, navigation, || dispatch(window, cx));
+        let (result, effects) = self.host.dispatch(id, navigation, || dispatch(window, cx));
         for effect in effects {
             self.handle_request(effect, window, cx);
         }
-        if normal != mods::whistle_normal() {
+        if normal != self.host.keyboard.navigating() {
             window.refresh();
         }
         result

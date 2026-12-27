@@ -20,7 +20,7 @@ function selectedPulls(response: (args: Array<string>, number: number, card: Ret
   panel.session.pulls = cards;
   const list = visiblePage(panel, "list");
   const rows = panel.rows(list);
-  list.at = list.selection.reconcile(rows, 0, (row) => row.id ?? `text:${row.text}`);
+  list.at = list.selection.reconcile(rows, 0);
   const key = (key: string) => panel.navigate(key, cx);
   key("visual");
   key("last");

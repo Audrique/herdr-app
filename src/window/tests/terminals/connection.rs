@@ -101,9 +101,7 @@ fn layout_terminals_survive_stream_loss_until_confirmed_closed(cx: &mut gpui::Te
                 original,
                 "saving while disconnected must retain the slot"
             );
-            this.inventory
-                .live
-                .insert("t1".into(), json!({"pid": 1, "state": "live"}));
+            this.seed_terminal(json!({"address": "t1", "pid": 1, "state": "live"}));
             this.tend_terminals(false, window, cx);
             assert!(
                 this.terms["terminal"].view.read(cx).ended.is_none(),

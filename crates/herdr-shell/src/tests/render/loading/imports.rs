@@ -1,28 +1,28 @@
 use crate::host::capability::Capabilities;
-use crate::tests::render::RootedScriptView;
+use crate::tests::render::{child_window, render_spec};
 use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
 use crate::{HostModule, HostValue, ShellRuntime};
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::TestAppContext;
 use std::cell::Cell;
-use std::ops::Deref;
 use std::rc::Rc;
 
 #[gpui::test]
 fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestAppContext) {
     cx.update(crate::init);
     let observed = Rc::new(Cell::new(false));
-    crate::export_module(HostModule::new("audit").function("observe", {
-        let observed = observed.clone();
-        move |_| {
-            observed.set(
-                crate::runtime::scope::policy()
-                    .capabilities()
-                    .has_read_access(),
-            );
-            Ok(HostValue::from(true))
-        }
-    }))
-    .expect("`audit` is not a reserved name");
+    let policy = crate::Policy::new()
+        .with_host_module(HostModule::new("audit").function("observe", {
+            let observed = observed.clone();
+            move |_| {
+                observed.set(
+                    crate::runtime::scope::policy()
+                        .capabilities()
+                        .has_read_access(),
+                );
+                Ok(HostValue::from(true))
+            }
+        }))
+        .expect("`audit` is not a reserved name");
 
     let temp = crate::tests::TempTree::new("reload-policy");
     let directory = temp.path();
@@ -38,36 +38,39 @@ fn reload_evaluates_modules_under_the_views_frozen_capabilities(cx: &mut TestApp
     };
     std::fs::write(directory.join("main.js"), source("first")).expect("initial source");
 
-    crate::set_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let policy = policy.with_capabilities(Capabilities::new().read_roots([directory.to_owned()]));
+    let runtime = ShellRuntime::new().expect("runtime");
     let mut context = blank_window(cx);
     let view = context.update(|window, cx| {
-        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate")
+            .load_view(policy, window, cx, || {
+                runtime.load_app(directory, "main.js")
+            })
+            .expect("initial view")
     });
-
-    crate::set_capabilities(Capabilities::new());
+    assert!(observed.get());
+    assert!(
+        !crate::runtime::scope::policy()
+            .capabilities()
+            .has_read_access()
+    );
     observed.set(false);
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
         .update(|window, cx| {
-            crate::application::watch::reload(&view, directory, "main.js", window, cx)
+            crate::application::mount::reload::reload(&view, directory, "main.js", window, cx)
         })
         .expect("reload");
     assert!(
         observed.get(),
         "module evaluation must keep the view's frozen capability grant"
     );
-
-    crate::clear_exported_modules();
 }
 
 #[gpui::test]
 fn loading_a_second_application_keeps_the_first_dynamic_import_root(cx: &mut TestAppContext) {
     cx.update(crate::init);
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
+    let runtime = ShellRuntime::new().expect("runtime");
     let temp = crate::tests::TempTree::new("multi-root");
     let base = temp.path();
     let first = base.join("first");
@@ -192,13 +195,7 @@ export default class Wrong extends View {
         )
         .expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("a focus handle is not a child");
+    let error = render_spec(cx, &runtime, &view_type).expect_err("a focus handle is not a child");
     let message = error.to_string();
     assert!(
         message.contains("element, a string, or an entity"),
@@ -318,19 +315,8 @@ export default class Surface extends View {
 }
 "#;
     let view_type = runtime.load_source("smoke", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let window = cx.add_window(move |window, cx| {
-        let view = runtime_for_view
-            .instantiate_view(&view_type, window, cx)
-            .expect("instantiate");
-        RootedScriptView(view)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (view, mut context) = child_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
-    let view = window
-        .root(&mut context)
-        .expect("root view")
-        .read_with(&context, |root, _| root.0.clone());
 
     let tree = snapshot_text(&mut context, &view);
     assert!(

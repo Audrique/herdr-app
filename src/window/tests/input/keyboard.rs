@@ -1,5 +1,97 @@
 use crate::window::tests::*;
 
+#[gpui::test]
+fn a_broken_native_file_on_first_launch_preserves_terminal_shortcuts(cx: &mut TestAppContext) {
+    use serde_json::json;
+    if !in_private_process(&[]) {
+        return;
+    }
+    std::fs::create_dir_all(crate::workspace::app_dir()).unwrap();
+    let path = crate::keys::path();
+    std::fs::write(&path, "{").unwrap();
+    let (_, cx) = open_window(
+        cx,
+        "fixture",
+        "",
+        json!({"id":"root","type":"block","content":{"tab":"active"}}),
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+    assert!(crate::workspace::app_dir().join("keys.error").exists());
+    cx.update(|_, cx| {
+        let has_search = cx.key_bindings().borrow().bindings().any(|binding| {
+            binding
+                .action()
+                .as_any()
+                .downcast_ref::<herdr_shell::action::ShellAction>()
+                .is_some_and(|action| action.id() == "terminal.search")
+        });
+        assert!(has_search, "Find must work while the file is repaired");
+    });
+}
+
+#[gpui::test]
+fn shortcut_guides_follow_their_app_during_partial_live_reloads(cx: &mut TestAppContext) {
+    use crate::keys::{Shortcuts, path, source};
+    if !in_private_process(&[]) {
+        return;
+    }
+    let home = crate::workspace::app_dir();
+    std::fs::create_dir_all(&home).unwrap();
+    let other = cx.new_app();
+    cx.update(gpui_base::init);
+    other.update(gpui_base::init);
+    let first = cx.update(Shortcuts::for_app);
+    let second = other.update(Shortcuts::for_app);
+    let help_action = |app: &Shortcuts| {
+        app.listing()
+            .iter()
+            .find(|(section, key, _)| section == "global" && key == "f11")
+            .unwrap()
+            .2
+            .clone()
+    };
+    std::fs::write(path(), r#"{"global":{"f11":"app.help"}}"#).unwrap();
+    cx.update(|app| first.reload(app, None)).unwrap();
+    std::fs::write(path(), r#"{"global":{"f11":"app.settings"}}"#).unwrap();
+    other.update(|app| second.reload(app, None)).unwrap();
+    assert_eq!(help_action(&first), "app.help");
+    assert_eq!(help_action(&second), "app.settings");
+
+    let edit = home.join("keybindings.json");
+    let raw = r#"{"widgets":{"unknown":{"submit":["f8"]}},"review":{"next-file":["."]}}"#;
+    std::fs::write(&edit, raw).unwrap();
+    let error = cx
+        .update(|app| first.reload(app, source::read().as_ref()))
+        .unwrap_err();
+    assert!(error.contains("unknown widget"), "{error}");
+    assert_eq!(help_action(&first), "app.help");
+    assert_eq!(first.client().unwrap()["text"], raw);
+    assert!(second.client().is_none());
+
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::create_dir_all(crate::workspace::mods_dir().join("nix-whistle")).unwrap();
+        std::fs::write(
+            edit,
+            r#"{"terminal":{"search":["f4"]},"movement":{"type":["f4"]}}"#,
+        )
+        .unwrap();
+        let error = cx
+            .update(|app| first.reload(app, source::read().as_ref()))
+            .unwrap_err();
+        assert!(error.contains("movement.type"), "{error}");
+        let client = first.client().unwrap();
+        assert!(client.get("text").is_none());
+        assert!(
+            client["problem"]
+                .as_str()
+                .unwrap()
+                .contains("movement.type")
+        );
+        assert_eq!(help_action(&first), "app.help");
+    }
+}
+
 /// A home page in a stack beside the tab: a space made while it shows
 /// gets the keyboard once `layout.select` shows the tab again.
 #[gpui::test]
@@ -67,14 +159,7 @@ fn close_keys_dismiss_the_top_dialog_without_closing_the_tab(cx: &mut gpui::Test
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(
@@ -121,14 +206,7 @@ fn a_second_rename_press_closes_the_prompt(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(
@@ -186,10 +264,17 @@ fn agent_select_uses_the_list_order(cx: &mut gpui::TestAppContext) {
                 "split".into(),
             );
             this.model.add_space("sp1", "", "/tmp", tab);
-            this.model
-                .set_word("t1", Some("idle".into()), Some("claude".into()), false);
-            this.model
-                .set_word("t2", Some("idle".into()), Some("codex".into()), false);
+            for (addr, app) in [("t1", "claude"), ("t2", "codex")] {
+                this.model.observe_agent(
+                    addr,
+                    crate::model::AgentReport {
+                        word: Some("idle"),
+                        app: Some(app),
+                        ..Default::default()
+                    },
+                    false,
+                );
+            }
         })
     });
     cx.run_until_parked();
@@ -315,14 +400,7 @@ fn find_focus_survives_tab_and_space_switches(cx: &mut gpui::TestAppContext) {
         return;
     }
     cx.update(gpui_base::init);
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "main", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "main");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(

@@ -1,7 +1,8 @@
+use crate::quickjs::execution::values::ArrayArg;
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{Component, SpecId};
 use rquickjs::function::Func;
-use rquickjs::{Array, Ctx, Exception, Object, Result as JsResult};
+use rquickjs::{Ctx, Exception, Object, Result as JsResult};
 use std::rc::Weak;
 
 pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsResult<()> {
@@ -12,7 +13,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
             move |ctx: Ctx<'_>,
                   fill: bool,
                   kind: String,
-                  values: Array<'_>,
+                  ArrayArg(value_strings): ArrayArg<String>,
                   opacity: f64,
                   color_space: String,
                   width: f64|
@@ -28,14 +29,6 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
                         &ctx,
                         "path background opacity must be finite and non-negative",
                     ));
-                }
-                let value_count = crate::quickjs::modules::host::bridge_array_len(&ctx, &values)?;
-                let mut value_strings = Vec::new();
-                value_strings.try_reserve_exact(value_count).map_err(|_| {
-                    Exception::throw_range(&ctx, "path background values are too large")
-                })?;
-                for index in 0..value_count {
-                    value_strings.push(values.get::<String>(index)?);
                 }
                 let number = |index: usize, name: &str| -> JsResult<f32> {
                     value_strings

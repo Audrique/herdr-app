@@ -1,5 +1,5 @@
 use crate::ScriptView;
-use crate::tests::render::render_error;
+use crate::tests::render::{render_error, shell_window};
 use crate::tests::window::isolated_runtime;
 use gpui::{
     AppContext as _, Modifiers, ParentElement as _, TestAppContext, VisualTestContext, point, px,
@@ -39,14 +39,7 @@ export default class Toolbar extends View {
 }
 "#;
     let view_type = runtime.load_source("toolbar.js", source).expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (root, context) = shell_window(cx, &runtime, &view_type);
     context.update(|window, cx| window.draw(cx).clear(cx));
 
     let tree = context.update(|_, cx| {

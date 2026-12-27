@@ -47,8 +47,9 @@ fn link_runtimes_and_the_live_view_share_one_store(cx: &mut gpui::TestAppContext
 
     let completed = Rc::new(RefCell::new(Vec::new()));
     let start = |key, delay, cx: &mut gpui::VisualTestContext| {
-        let call = view.update_in(cx, |_, window, cx| {
+        let call = view.update_in(cx, |this, window, cx| {
             crate::mods::handle_link(
+                &this.host,
                 "viewer",
                 &folder,
                 &json!({ "key": key, "delay": delay }),

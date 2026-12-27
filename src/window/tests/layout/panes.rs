@@ -115,14 +115,7 @@ fn terminal_viewports_track_visible_splits(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "main", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "main");
     let (left, right) = cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(
@@ -133,9 +126,7 @@ fn terminal_viewports_track_visible_splits(cx: &mut gpui::TestAppContext) {
             );
             assert!(this.model.split("pa", crate::layout::Axis::Row, "pb", "t2"));
             for addr in ["t1", "t2"] {
-                this.inventory
-                    .live
-                    .insert(addr.into(), json!({"address": addr}));
+                this.seed_terminal(json!({"address": addr}));
             }
             this.sync_views(window, cx);
             (this.terms["pa"].view.clone(), this.terms["pb"].view.clone())
@@ -194,9 +185,7 @@ export default class Probe extends View {
                 "",
                 crate::model::Tab::new("a", "a", "pa", "t1"),
             );
-            this.inventory
-                .live
-                .insert("t1".into(), json!({"address": "t1"}));
+            this.seed_terminal(json!({"address": "t1"}));
             this.sync_views(window, cx);
             this.terms["pa"].view.clone()
         })

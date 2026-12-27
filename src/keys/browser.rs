@@ -44,10 +44,8 @@ impl BrowserKeys {
                 if !matches!(
                     section.as_str(),
                     "global" | "layout:main" | "mod:nix-whistle"
-                ) || !matches!(
-                    action.as_str(),
-                    "nix-whistle.mode:whistle" | "nix-whistle.switch-mode"
-                ) || !stroke(key, os).is_ok_and(|s| safe_in_text(&s))
+                ) || !super::enters_navigation(action)
+                    || !stroke(key, os).is_ok_and(|s| safe_in_text(&s))
                 {
                     return None;
                 }

@@ -122,7 +122,7 @@ export default class Probe extends View { render() { return div().child("probe")
         let mounted: Vec<&str> = this
             .copies
             .iter()
-            .filter(|(_, c)| c.inst.name == name && c.root.is_some())
+            .filter(|(_, c)| c.inst.name == name && c.mount.is_ok())
             .map(|(slot, _)| slot.as_str())
             .collect();
         assert_eq!(mounted.len(), 3, "block, float and popup: {mounted:?}");

@@ -1,6 +1,7 @@
 //! Installed Desktop assets and their locations. User data lives outside the checkout.
 pub(crate) mod programs;
 pub(crate) mod settings;
+pub(crate) mod text;
 pub(crate) mod watch;
 
 use crate::layout::Node;

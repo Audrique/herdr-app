@@ -16,6 +16,7 @@
 // of its file still counts.
 
 import type { Json, JsonObject } from "../shared/json.js";
+import type { Problem } from "../../../types/whistle.js";
 import type {
   Args,
   Mapping,
@@ -26,9 +27,8 @@ import type {
   Config,
   Conflict,
   Commands,
-  Problem,
   Override,
-} from "../../../types/whistle.js";
+} from "../model.js";
 
 interface Layer {
   source: string;
@@ -82,25 +82,6 @@ export const ACTIONS: Record<
   pick: { kind: "pick", label: "Pick (in a terminal: type there)" },
   type: { kind: "type", label: "Back to TYPE" },
   cancel: { kind: "cancel", label: "Cancel a key sequence" },
-};
-
-// The own keys built into whistle's code, for when there are no defaults at all (mappings.json
-// missing or broken, with no last good version): WHISTLE never traps the keyboard.
-export const SAFETY = {
-  keys: {
-    "field-left": ["ctrl-h"],
-    "field-down": ["ctrl-j"],
-    "field-up": ["ctrl-k"],
-    "field-right": ["ctrl-l"],
-    left: ["h", "left"],
-    down: ["j", "down"],
-    up: ["k", "up"],
-    right: ["l", "right"],
-    pick: ["enter"],
-    type: ["i"],
-    cancel: ["escape"],
-  },
-  map: {},
 };
 
 export const DEFAULTS = "mappings.json";

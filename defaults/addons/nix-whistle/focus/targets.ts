@@ -1,10 +1,10 @@
 // Resolve targets from a single layout snapshot. Navigation follows the outline,
 // while actions may follow a newer hover in the same field.
-import type { Field, SpaceGroup, Target, Model, World } from "../../../types/whistle.js";
+import type { Field, Target, World } from "../model.js";
 import { fieldAt, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
-import { STANDALONE } from "./capabilities.js";
-import type { ListKind } from "./capabilities.js";
-import { spaceHeader } from "../publication/guide.js";
+import { headerKey } from "../shared/projects/selection.js";
+import { blockFor } from "../modes/blocks.js";
+import type { ListKind } from "../modes/blocks.js";
 
 // Only synchronous keys get geometry. Ticks and explicit key-* bindings
 // still have the native snapshot of the active tab and selected pane.
@@ -19,10 +19,6 @@ export function selectedPane(world: World) {
 }
 
 export const entryPane = (world: World) => world.paneNavigation?.pane ?? selectedPane(world)?.pane;
-
-// Matches the sidebar's selection/fold key. The group itself keeps path: null;
-// never send the key to space.select or a saved Space editor.
-export const headerKey = (group: SpaceGroup) => group.path ?? STANDALONE;
 
 export function visibleSpaces(world: World) {
   const open = new Set(world.spaces?.flatMap((space) => (space.tabs.length ? [space.id] : [])));
@@ -81,13 +77,6 @@ export function rangeRows(world: World, kind: ListKind, project?: string) {
     case "agent":
       return world.visibleAgents ?? [];
   }
-}
-
-export function headerFor(model: Model, field: Field | null, world: World) {
-  if (!world.sticky || !world.project || field?.block !== "spaces" || !model.config || model.visual || model.resize) {
-    return;
-  }
-  return spaceHeader(model.config, world, visibleSessions(world, world.project).length);
 }
 
 // The shipped tab bar renders in model order. Normal, like tab.next/prev,
@@ -223,4 +212,16 @@ export function menuTarget(prefix: string, field: Field | null, world: World): T
     return { kind: "agents", id: target?.kind === "agents" ? target.id : null, space };
   }
   return target;
+}
+// Undefined means perpendicular motion. A missing item is a boundary, not
+// permission to wrap. Only the layout router knows the next adjacent field.
+export function listStep(target: Target, direction: string) {
+  const delta = blockFor(target)?.motion[direction];
+  const { items, index } = target;
+  if (!delta || !items || index === undefined) {
+    return;
+  }
+  const forward = delta > 0;
+  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + delta];
+  return { id, exit: forward && index >= 0 && !id };
 }

@@ -185,7 +185,8 @@ impl Core {
         let r = self.call("terminal.run", params)?;
         r.get("address")
             .and_then(Value::as_str)
+            .filter(|address| !address.trim().is_empty())
             .map(str::to_owned)
-            .ok_or_else(|| anyhow!("terminal.run returned no address: {r}"))
+            .ok_or_else(|| anyhow!("terminal.run returned no address"))
     }
 }

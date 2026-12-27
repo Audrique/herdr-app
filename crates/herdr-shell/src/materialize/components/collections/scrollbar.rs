@@ -3,15 +3,14 @@
 
 use crate::materialize::MaterializeParts;
 use gpui::{
-    AnyElement, App, Bounds, ElementId, IntoElement, ListState, ParentElement, Pixels, Point,
-    Refineable as _, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled,
-    UniformListScrollHandle, Window, div, px,
+    AnyElement, App, ElementId, IntoElement, ListState, ParentElement, Pixels, Refineable as _,
+    ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled, UniformListScrollHandle,
+    Window, div, px,
 };
 use gpui_base::{ElementExt as _, Scrollbar, ScrollbarAxis, ScrollbarHandle};
 
 use crate::materialize::{warn_ignored_key, warn_unhonoured_a11y};
 
-/// The bar. Its identity comes from `new(id)`, so `id()` is ignored.
 pub(in crate::materialize) fn scrollbar(
     id: String,
     parts: Box<MaterializeParts>,
@@ -26,17 +25,11 @@ pub(in crate::materialize) fn scrollbar(
         ..
     } = *parts;
     warn_ignored_key(&behavior, "Scrollbar");
-    // `Scrollbar` is a painted element, not a control: it has no focus handle,
-    // no role and no `Interactivity` for one to be set on.
     warn_unhonoured_a11y(&behavior, "Scrollbar", &[]);
-    // Checks have no scroll area.
     if crate::materialize::checking() {
         return div().into_any_element();
     }
-    // Its colors come from the theme's scrollbar tokens and the element around
-    // it is a positioning box, so a state style here has nowhere to land.
-    // Saying so beats dropping it without a word.
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !states.is_empty() {
         tracing::warn!(
             "state styles on a Scrollbar are ignored; the bar's own colors come from the \
              theme's scrollbar tokens, and the element around it only positions it"
@@ -44,22 +37,14 @@ pub(in crate::materialize) fn scrollbar(
     }
 
     let target = SharedString::from(id);
-    let handle = shared_scroll_position(&ElementId::Name(target.clone()), window, cx)
+    let (bar, viewport) = shared_scroll_position(&ElementId::Name(target.clone()), window, cx)
         .read(cx)
-        .clone();
-    warn_if_unclaimed(&target, &handle, window, cx);
-
-    // `new(...)` is both axes, and `Scrollbar.horizontal`/`.vertical` narrow it
-    // through the same `axis` a radio group uses — one spelling of orientation
-    // in the script API rather than two.
+        .bar();
+    warn_if_unclaimed(&target, viewport, window, cx);
     let axis = behavior
         .axis
         .map_or(ScrollbarAxis::Both, ScrollbarAxis::from);
-    let mut bar = Scrollbar::new(&handle)
-        // Left alone, the id is `Scrollbar::new`'s call site — this line — which
-        // every scrollbar in the application would then share, along with its
-        // hover, drag and fade state. The axis is part of the id because one
-        // scroll area can carry a horizontal and a vertical bar at once.
+    let mut bar = bar
         .id((ElementId::Name(target), axis_name(axis)))
         .axis(axis);
 
@@ -73,21 +58,12 @@ pub(in crate::materialize) fn scrollbar(
         bar = bar.viewport_from_layout();
     }
 
-    // `Scrollbar` lays itself out absolutely at the full size of its parent and
-    // implements no `Styled` of its own, so where the bar goes and how wide its
-    // lane is are styles on the box around it. Children go in the same box: it
-    // is an ordinary element, and a bar drawn over a corner button should be
-    // able to hold the button.
     let mut frame = div();
     frame.style().refine(&refinement);
     frame.extend(children);
     frame.child(bar).into_any_element()
 }
 
-/// Gives a scroll area the position an explicit [`Scrollbar`] reads.
-///
-/// Called from `flex_element` for every `overflow_*_scroll` element, which is
-/// what turns `id("watchlist")` into a name a bar elsewhere can address.
 pub(in crate::materialize) fn track_scroll_position<
     E: StatefulInteractiveElement + ParentElement,
 >(
@@ -97,7 +73,6 @@ pub(in crate::materialize) fn track_scroll_position<
     window: &mut Window,
     cx: &mut App,
 ) -> E {
-    // Checks have no window element state.
     if crate::materialize::checking() {
         return element;
     }
@@ -105,7 +80,6 @@ pub(in crate::materialize) fn track_scroll_position<
     let handle = if let Some(owned) = owned {
         if let Some(index) = owned.pending.take() {
             let requested = owned.handle.clone();
-            // Native scrolling needs the viewport and overflow from a completed layout.
             element = element.on_prepaint(move |_, window, _| {
                 window.on_next_frame(move |window, _| {
                     requested.scroll_to_item(index);
@@ -113,9 +87,7 @@ pub(in crate::materialize) fn track_scroll_position<
                 });
             });
         }
-        shared_scroll_position(identity, window, cx).update(cx, |shared, _| {
-            *shared = SharedScroll::Handle(owned.handle.clone());
-        });
+        SharedScroll::Handle(owned.handle.clone()).pair(identity, window, cx);
         owned.handle
     } else {
         scroll_position(identity, window, cx)
@@ -123,17 +95,7 @@ pub(in crate::materialize) fn track_scroll_position<
     element.track_scroll(&handle)
 }
 
-/// The scroll position shared by a scroll area and the bars driving it.
-///
-/// Keyed by the element's own identity rather than by anything the description
-/// carries: without a script-owned handle, window element state is the one
-/// place both sides of the pairing can reach with nothing but a name.
 fn scroll_position(identity: &ElementId, window: &mut Window, cx: &mut App) -> ScrollHandle {
-    // The area keeps its position under a key of its own rather than in the
-    // shared slot. A lazy list of the same name overwrites that slot on every
-    // frame, and an area that read its handle back out of it would be handed a
-    // fresh, unscrolled one every frame -- it would stop scrolling entirely
-    // rather than merely lose the bar.
     let handle = window
         .use_keyed_state((identity.clone(), "scroll-area"), cx, |_, _| {
             ScrollHandle::default()
@@ -144,19 +106,12 @@ fn scroll_position(identity: &ElementId, window: &mut Window, cx: &mut App) -> S
     if !matches!(shared.read(cx), SharedScroll::Handle(_)) {
         warn_about_two_scrollers(identity, window, cx);
     }
-    // Last one described wins the bar, which is what two scroll areas sharing
-    // a name have always done.
     shared.update(cx, |shared, _| {
         *shared = SharedScroll::Handle(handle.clone())
     });
     handle
 }
 
-/// Reports one name claimed by two things that cannot share a position.
-///
-/// Once per name, not once per frame: both claimants rewrite the shared slot
-/// every time they are materialized, so the condition is true for as long as
-/// the description stands.
 fn warn_about_two_scrollers(identity: &ElementId, window: &mut Window, cx: &mut App) {
     let reported =
         window.use_keyed_state((identity.clone(), "scroll-name-collision"), cx, |_, _| {
@@ -173,14 +128,7 @@ fn warn_about_two_scrollers(identity: &ElementId, window: &mut Window, cx: &mut 
     );
 }
 
-/// The scroll position one name can carry.
-///
-/// A scroll area and a virtual list scroll through a [`ScrollHandle`]; GPUI's
-/// own lazy lists keep their position in a handle of their own. A `Scrollbar`
-/// pairs by name and does not know which it was given, so the shared slot
-/// holds any of them and answers as the bar's handle itself.
-#[derive(Clone)]
-pub(in crate::materialize) enum SharedScroll {
+pub(super) enum SharedScroll {
     Handle(ScrollHandle),
     Uniform(UniformListScrollHandle),
     List(ListState),
@@ -193,53 +141,23 @@ impl Default for SharedScroll {
 }
 
 impl SharedScroll {
-    /// The handle this name carries, as the bar's own trait.
-    ///
-    /// Base's `Scrollbar` erases its handle to `Rc<dyn ScrollbarHandle>`
-    /// anyway; the enum exists so a scroll area can still get its concrete
-    /// `ScrollHandle` back, and one match is the whole of what the bar needs.
-    fn inner(&self) -> &dyn ScrollbarHandle {
+    pub(super) fn pair(self, identity: &ElementId, window: &mut Window, cx: &mut App) {
+        shared_scroll_position(identity, window, cx).update(cx, |shared, _| *shared = self);
+    }
+
+    fn bar(&self) -> (Scrollbar, Size<Pixels>) {
+        fn build(handle: &(impl ScrollbarHandle + Clone)) -> (Scrollbar, Size<Pixels>) {
+            (Scrollbar::new(handle), handle.viewport_bounds().size)
+        }
         match self {
-            Self::Handle(handle) => handle,
-            Self::Uniform(handle) => handle,
-            Self::List(state) => state,
+            Self::Handle(handle) => build(handle),
+            Self::Uniform(handle) => build(handle),
+            Self::List(state) => build(state),
         }
     }
 }
 
-impl ScrollbarHandle for SharedScroll {
-    fn viewport_bounds(&self) -> Bounds<Pixels> {
-        self.inner().viewport_bounds()
-    }
-
-    fn offset(&self) -> Point<Pixels> {
-        self.inner().offset()
-    }
-
-    fn set_offset(&self, offset: Point<Pixels>) {
-        self.inner().set_offset(offset)
-    }
-
-    fn content_size(&self) -> Size<Pixels> {
-        self.inner().content_size()
-    }
-
-    fn start_drag(&self) {
-        self.inner().start_drag()
-    }
-
-    fn end_drag(&self) {
-        self.inner().end_drag()
-    }
-}
-
-/// The slot itself, for the one caller that has to *write* it.
-///
-/// A `VirtualList` brings its own retained handle — base's own type, carrying
-/// the pending `scroll_to_item` alongside the offset — so the pairing works the
-/// other way round there: the list puts its position in the slot rather than
-/// taking one out of it. Everything else only ever reads.
-pub(in crate::materialize) fn shared_scroll_position(
+fn shared_scroll_position(
     identity: &ElementId,
     window: &mut Window,
     cx: &mut App,
@@ -247,8 +165,6 @@ pub(in crate::materialize) fn shared_scroll_position(
     window.use_keyed_state(identity.clone(), cx, |_, _| SharedScroll::default())
 }
 
-/// Distinguishes the bars over one scroll area. They share a scroll position,
-/// but a drag on one is not a drag on the other.
 fn axis_name(axis: ScrollbarAxis) -> &'static str {
     match axis {
         ScrollbarAxis::Vertical => "vertical",
@@ -257,34 +173,18 @@ fn axis_name(axis: ScrollbarAxis) -> &'static str {
     }
 }
 
-/// Whether a bar has been through a frame, and whether it has already
-/// complained about the scroll area it never found.
 #[derive(Default)]
 struct ScrollTarget {
-    /// The first frame proves nothing: no element has been laid out yet, so the
-    /// shared position is empty whether or not a scroll area claims this name.
     rendered_once: bool,
     reported: bool,
 }
 
-/// Reports a scrollbar whose named scroll area never turned up.
-///
-/// Nothing enforces the pairing, so the failure mode is a bar that is laid out,
-/// painted and hit-tested and yet completely inert — which reads as a broken
-/// scrollbar rather than as a misspelt name. The viewport is the evidence:
-/// `track_scroll` fills it in during layout, so from the second frame onwards an
-/// empty one means nothing is scrolling under this name. A scroll area that is
-/// genuinely collapsed to nothing reports here too, and it should: a bar over a
-/// zero-sized viewport cannot move either.
-///
-/// Reported once. A warning repeated every frame is a warning nobody reads.
 fn warn_if_unclaimed(
     target: &SharedString,
-    handle: &SharedScroll,
+    viewport: Size<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let viewport = handle.viewport_bounds().size;
     let unclaimed = viewport.width <= px(0.) || viewport.height <= px(0.);
     let state = window.use_keyed_state(
         (ElementId::Name(target.clone()), "scroll-target"),

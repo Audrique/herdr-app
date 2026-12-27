@@ -6,7 +6,7 @@ import { fileBatches } from "../../github/files.js";
 import { fieldOutline } from "../../shared/input/field-outline.js";
 import type { Navigation, PanelControls } from "../controls.js";
 import { actionButton, shortcut } from "../controls.js";
-import { FILE_HEIGHT } from "./geometry.js";
+import { FILE_HEIGHT } from "../../pages/measurements.js";
 import { renderPatch } from "./patch.js";
 import { Input, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { div } from "gpui-kit";

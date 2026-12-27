@@ -149,7 +149,7 @@ impl Document {
                         root,
                         focused: None,
                         before: vec![],
-                        zoomed: None,
+                        zoomed: false,
                         settled: None,
                         rest: t.rest.clone(),
                     }
@@ -181,7 +181,7 @@ impl View {
                         TabView {
                             focused: t.focused.clone(),
                             before: t.before.clone(),
-                            zoomed: t.zoomed.clone(),
+                            zoomed: t.zoomed_pane().map(str::to_owned),
                             settled: t.settled,
                         },
                     )
@@ -279,22 +279,10 @@ impl View {
                 .or_else(|| s.tabs.first().map(|t| t.id.clone()));
             for t in &mut s.tabs {
                 if let Some(v) = self.tabs.get(&t.id) {
-                    t.focused = v.focused.clone().filter(|id| t.root.find(id).is_some());
-                    t.zoomed = v
-                        .zoomed
-                        .as_ref()
-                        .filter(|id| t.root.panes().len() >= 2 && t.root.find(id).is_some())
-                        .cloned();
-                    t.before = v
-                        .before
-                        .iter()
-                        .filter(|id| t.root.find(id).is_some())
-                        .cloned()
-                        .collect();
+                    t.restore_focus(v.focused.as_deref(), v.zoomed.as_deref(), &v.before);
                     t.settled = v.settled;
-                }
-                if t.focused.is_none() {
-                    t.focused = t.root.panes().first().map(|n| n.id.clone());
+                } else if t.focused.is_none() {
+                    t.restore_focus(None, None, &[]);
                 }
             }
         }
@@ -334,11 +322,33 @@ mod tests {
         let view = View::capture(&m);
         let mut other = Model::default();
         before.replace(&mut other, None);
-        assert_eq!(other.tab("t").unwrap().zoomed, None);
+        assert_eq!(other.tab("t").unwrap().zoomed_pane(), None);
         view.apply(&mut other);
-        assert_eq!(other.tab("t").unwrap().zoomed.as_deref(), Some("p"));
+        assert_eq!(other.tab("t").unwrap().zoomed_pane(), Some("p"));
         assert_eq!(other.tab("t").unwrap().settled, Some(12));
     }
+    #[test]
+    fn restored_focus_history_and_zoom_only_target_live_panes() {
+        let mut m = model();
+        m.split("p", Axis::Row, "p2", "t2");
+        let mut view = View::capture(&m);
+        let t = view.tabs.get_mut("t").unwrap();
+        t.focused = Some("t".into());
+        t.zoomed = t.focused.clone();
+        t.before = vec![
+            "p2".into(),
+            "closed".into(),
+            "t".into(),
+            "p".into(),
+            "p2".into(),
+        ];
+        view.apply(&mut m);
+        let t = m.tab("t").unwrap();
+        assert_eq!(t.focused.as_deref(), Some("p"));
+        assert_eq!(t.zoomed_pane(), None);
+        assert_eq!(t.before, ["p2"]);
+    }
+
     #[test]
     fn a_single_pane_does_not_restore_zoom() {
         let mut m = model();
@@ -347,10 +357,10 @@ mod tests {
         let saved = View::capture(&m);
 
         Document::capture(&model(), None).replace(&mut m, None);
-        assert_eq!(m.tab("t").unwrap().zoomed, None);
+        assert_eq!(m.tab("t").unwrap().zoomed_pane(), None);
 
         saved.apply_machine(&mut m, None);
-        assert_eq!(m.tab("t").unwrap().zoomed, None);
+        assert_eq!(m.tab("t").unwrap().zoomed_pane(), None);
     }
     #[test]
     fn remote_roundtrip_qualifies_only_identity_not_mod_props() {
@@ -401,21 +411,27 @@ mod tests {
         doc.replace(&mut m, Some("mac"));
         saved.apply_machine(&mut m, Some("mac"));
         assert_eq!(m.tab("t").unwrap().settled, Some(42));
-        assert_eq!(m.tab("mac/t").unwrap().zoomed.as_deref(), Some("mac/p"));
+        assert_eq!(m.tab("mac/t").unwrap().zoomed_pane(), Some("mac/p"));
         assert_eq!(m.active.as_deref(), Some("mac/s"));
     }
     #[test]
     fn seen_attention_survives_a_screen_restart_but_not_a_new_word() {
         let mut m = model();
-        m.set_word("t1", Some("done".into()), None, false);
-        m.agents.get_mut("t1").unwrap().seen = false;
+        use crate::{AgentReport, Status};
+        let report = |word| AgentReport {
+            word: Some(word),
+            ..Default::default()
+        };
+        m.observe_agent("t1", report("working"), false);
+        m.observe_agent("t1", report("done"), false);
         let saved = View::capture(&m);
-        m.agents.clear();
-        saved.apply_machine(&mut m, None);
-        assert!(!m.agents["t1"].seen);
-        m.set_word("t1", Some("working".into()), None, false);
-        saved.apply_machine(&mut m, None);
-        assert!(m.agents["t1"].seen);
+        let mut other = model();
+        saved.apply_machine(&mut other, None);
+        assert_eq!(other.status("t1"), Some(Status::Done));
+        other.observe_agent("t1", report("working"), true);
+        other.observe_agent("t1", report("idle"), true);
+        saved.apply_machine(&mut other, None);
+        assert_eq!(other.status("t1"), Some(Status::Idle));
     }
     /// A newer build may add fields to a space or tab (#718's `floating`): this
     /// build writes them back as they were, so a mixed-version machine keeps them.
@@ -495,9 +511,6 @@ mod tests {
     }
     #[test]
     fn fresh_ids_are_not_a_per_screen_counter() {
-        assert_ne!(
-            Model::default().fresh_id("p"),
-            Model::default().fresh_id("p")
-        );
+        assert_ne!(crate::fresh_id("p", None), crate::fresh_id("p", None));
     }
 }

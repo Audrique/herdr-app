@@ -6,14 +6,7 @@ fn panes_resize_from_the_keyboard(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(600.0)));
     let mut split = crate::model::Tab::new("tb1", "", "p1", "t1");
     split.root.split(
@@ -175,14 +168,7 @@ fn panes_take_names(cx: &mut gpui::TestAppContext) {
     if !in_private_process(&[]) {
         return;
     }
-    let (view, cx) = open_window(
-        cx,
-        "unused",
-        "",
-        json!({
-            "id": "root", "type": "block", "content": { "tab": "active" }
-        }),
-    );
+    let (view, cx) = open_active_tab(cx, "root");
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.model.add_space(

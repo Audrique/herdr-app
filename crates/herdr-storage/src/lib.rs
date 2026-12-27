@@ -115,8 +115,8 @@ mod tests {
 
     #[test]
     fn atomic_write_skips_temporary_files_it_did_not_create() {
-        let dir = std::env::temp_dir().join(format!("herdr-reservation-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("shared.json");
         let taken = dir.join(format!("shared.json.tmp.{}", std::process::id()));
         std::fs::write(&taken, "unsaved").unwrap();
@@ -125,14 +125,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&taken).unwrap(), "unsaved");
         result.unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), "new");
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
-        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 2);
     }
 
     #[test]
     fn backup_preserves_existing_copies_and_dangling_links() {
-        let dir = std::env::temp_dir().join(format!("herdr-backup-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("keys.json");
         let taken = dir.join("keys.json.reset-1");
         symlink("gone", &taken).unwrap();
@@ -155,14 +154,13 @@ mod tests {
             move_aside(&path, "reset").unwrap_err().kind(),
             ErrorKind::NotFound
         );
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 3);
     }
 
     #[test]
     fn failed_write_leaves_the_previous_file_and_no_temporary_copy() {
-        let dir = std::env::temp_dir().join(format!("herdr-failed-write-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
         let path = dir.join("shot.png");
         fs::write(&path, "previous").unwrap();
         let result = replace_file(&path, |file| {
@@ -171,25 +169,18 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
         let link = dir.join("linked.png");
         symlink(&path, &link).unwrap();
         replace_file(&link, |file| file.write_all(b"new")).unwrap();
         assert_eq!(fs::read_to_string(&link).unwrap(), "new");
         assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn atomic_write_preserves_symlink_chains_and_dangling_targets() {
-        let root = std::env::temp_dir().join(format!(
-            "herdr-persist-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let links = root.join("links");
         std::fs::create_dir_all(&links).unwrap();
         let target = root.join("settings.json");
@@ -208,15 +199,13 @@ mod tests {
                     .is_symlink()
             );
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn atomic_write_keeps_the_files_permissions() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("herdr-persist-mode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let file = root.join("settings.json");
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         write_atomic(&file, "created").unwrap();
@@ -237,15 +226,14 @@ mod tests {
         let new = root.join("new.json");
         write_atomic(&new, "new").unwrap();
         assert_eq!(mode(&new), fresh);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn atomic_write_rejects_symlink_cycles() {
-        let link = std::env::temp_dir().join(format!("herdr-persist-cycle-{}", std::process::id()));
+        let temp = tempfile::tempdir().unwrap();
+        let link = temp.path().join("link");
         symlink(&link, &link).unwrap();
         assert!(write_atomic(&link, "ignored").is_err());
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
-        std::fs::remove_file(link).unwrap();
     }
 }

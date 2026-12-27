@@ -13,7 +13,9 @@ metadata:
 2. Trace the affected action to its [state owner](../../knowledge/architecture.md)
    and back to the screen. Check a second entry point such as a key and the
    control socket. Look for an action that can reach a stale row, a new Core
-   or another window after a delay.
+   or another window after a delay. For a [Rust transition](../../rust-conventions.md#builders-and-typestate),
+   check whether a caller can skip verification, publish twice or lose cleanup
+   by abandoning a partially built value.
 3. For [mods or defaults](../../mod-conventions.md), compare a fresh home with
    an upgrade. Inspect saved props, personal edits and recovery on write failure.
    Check the regression at that boundary and use [isolated evidence](../herdr-ui-check/SKILL.md)

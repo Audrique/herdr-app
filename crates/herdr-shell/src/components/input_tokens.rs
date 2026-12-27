@@ -1,12 +1,21 @@
-//! Shared token data conversion for built-in and registered input state bindings.
-use crate::{ComponentDataValue as Data, StateMethodDescriptor};
+//! UTF-16 data and state operations for script text fields.
 use anyhow::{Result, anyhow, bail};
 use gpui::{App, Entity, Window};
 use gpui_base::input::{
     EditorState, InlineToken, InlineTokenClickEvent, InlineTokenContext, InlineTokenError,
     InlineTokenHoverEvent, InputContent, InputState, Rope, RopeExt as _, TextareaState,
 };
-use std::rc::Rc;
+
+/// The text bridge only accepts plain values. Shell handles never cross it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Data {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<Data>),
+    Object(Vec<(String, Data)>),
+}
 
 fn object(fields: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
     Data::Object(
@@ -144,7 +153,7 @@ fn rope_range_data(text: &Rope, range: std::ops::Range<usize>) -> Data {
 }
 
 /// Plain JS renderer context. Range coordinates follow JavaScript strings.
-pub fn inline_token_context_data(token: &InlineTokenContext, text: &Rope) -> Data {
+pub(crate) fn context_data(token: &InlineTokenContext, text: &Rope) -> Data {
     object([
         ("token", token_data(token.token())),
         ("range", rope_range_data(text, token.range())),
@@ -161,22 +170,22 @@ pub fn inline_token_context_data(token: &InlineTokenContext, text: &Rope) -> Dat
         ),
     ])
 }
+fn bounds_data(bounds: gpui::Bounds<gpui::Pixels>) -> Data {
+    object([
+        ("x", Data::Number(f32::from(bounds.origin.x) as f64)),
+        ("y", Data::Number(f32::from(bounds.origin.y) as f64)),
+        ("width", Data::Number(f32::from(bounds.size.width) as f64)),
+        ("height", Data::Number(f32::from(bounds.size.height) as f64)),
+    ])
+}
+
 /// Plain JS activation event, with current token identity and pointer modifiers.
-pub fn inline_token_click_data(event: &InlineTokenClickEvent, text: &Rope) -> Data {
+pub(crate) fn click_data(event: &InlineTokenClickEvent, text: &Rope) -> Data {
     let modifiers = event.click().modifiers();
-    let bounds = event.bounds();
     object([
         ("token", token_data(event.token())),
         ("range", rope_range_data(text, event.range())),
-        (
-            "bounds",
-            object([
-                ("x", Data::Number(f32::from(bounds.origin.x) as f64)),
-                ("y", Data::Number(f32::from(bounds.origin.y) as f64)),
-                ("width", Data::Number(f32::from(bounds.size.width) as f64)),
-                ("height", Data::Number(f32::from(bounds.size.height) as f64)),
-            ]),
-        ),
+        ("bounds", bounds_data(event.bounds())),
         (
             "modifiers",
             object([
@@ -192,7 +201,7 @@ pub fn inline_token_click_data(event: &InlineTokenClickEvent, text: &Rope) -> Da
 /// Plain JS hover event, with current token identity and presence. Entry
 /// coordinates come from the current text; an exit delivered after the text
 /// changed reuses the UTF-16 coordinates captured at entry.
-pub fn inline_token_hover_data(event: &InlineTokenHoverEvent, text: &Rope) -> Data {
+pub(crate) fn hover_data(event: &InlineTokenHoverEvent, text: &Rope) -> Data {
     let range = if event.is_hovered() {
         rope_range_data(text, event.range())
     } else {
@@ -202,41 +211,16 @@ pub fn inline_token_hover_data(event: &InlineTokenHoverEvent, text: &Rope) -> Da
             ("end", Data::Number(end as f64)),
         ])
     };
-    let bounds = event.bounds();
     object([
         ("token", token_data(event.token())),
         ("range", range),
         ("hovered", Data::Boolean(event.is_hovered())),
-        (
-            "bounds",
-            object([
-                ("x", Data::Number(f32::from(bounds.origin.x) as f64)),
-                ("y", Data::Number(f32::from(bounds.origin.y) as f64)),
-                ("width", Data::Number(f32::from(bounds.size.width) as f64)),
-                ("height", Data::Number(f32::from(bounds.size.height) as f64)),
-            ]),
-        ),
+        ("bounds", bounds_data(event.bounds())),
     ])
 }
 
-pub(crate) const METHODS: &[(&str, &str, bool)] = &[
-    ("value", "(): string", true),
-    ("set_value", "(value: string | InputContent): void", false),
-    ("content", "(): InputContent", true),
-    ("tokens", "(): InlineTokenSpan[]", true),
-    ("replace_with_token", "(token: InlineToken): void", false),
-    (
-        "replace_range_with_token",
-        "(range: InputRange, token: InlineToken): void",
-        false,
-    ),
-    ("set_selected_range", "(range: InputRange): void", false),
-    ("selected_range", "(): InputRange", true),
-    ("replace", "(text: string): void", false),
-];
-
 macro_rules! state_binding {
-    ($state:ty, $invoke:ident, $methods:ident) => {
+    ($state:ty, $invoke:ident) => {
         pub(crate) fn $invoke(
             entity: &Entity<$state>,
             name: &str,
@@ -288,31 +272,12 @@ macro_rules! state_binding {
                 _ => bail!("invalid arguments for input state operation `{name}`"),
             }
         }
-        /// Retained input operations for component adapters. All ranges use UTF-16.
-        pub fn $methods() -> Vec<StateMethodDescriptor> {
-            METHODS
-                .iter()
-                .map(|&(name, signature, readonly)| {
-                    StateMethodDescriptor::new::<Entity<$state>>(
-                        name,
-                        signature,
-                        move |entity, args, window, cx| $invoke(entity, name, args, window, cx),
-                    )
-                    .with_readonly(readonly)
-                })
-                .collect()
-        }
     };
 }
-state_binding!(InputState, invoke_input, input_token_state_methods);
-state_binding!(TextareaState, invoke_textarea, textarea_token_state_methods);
-/// HERDR: the selection operations of a source editor, so scripts can format
-/// the selection. Editors have no inline tokens.
-pub(crate) const EDITOR_METHODS: &[(&str, bool)] = &[
-    ("selected_range", true),
-    ("set_selected_range", false),
-    ("replace", false),
-];
+
+state_binding!(InputState, invoke_input);
+state_binding!(TextareaState, invoke_textarea);
+
 pub(crate) fn invoke_editor(
     entity: &Entity<EditorState>,
     name: &str,
@@ -336,114 +301,5 @@ pub(crate) fn invoke_editor(
             Ok(Data::Null)
         }
         _ => bail!("invalid arguments for editor state operation `{name}`"),
-    }
-}
-
-/// Script callbacks for one input's tokens, adapted to the native
-/// `token` / `on_token_click` builders of any Input or Textarea element.
-/// Hover uses the separate [`Self::with_hover`] / [`Self::apply_hover`] pair
-/// so the original signatures keep compiling for existing callers.
-pub struct InlineTokenCallbacks {
-    renderer: Option<gpui_base::input::InlineTokenRenderer>,
-    listener: Option<gpui_base::input::InlineTokenClickListener>,
-    hover_listener: Option<gpui_base::input::InlineTokenHoverListener>,
-}
-impl InlineTokenCallbacks {
-    /// Bind generation-scoped script callbacks to the text of `state`, whose
-    /// UTF-16 offsets the payloads carry.
-    pub fn new<M: gpui_base::input::InputModeKind>(
-        state: &Entity<gpui_base::input::InputBaseState<M>>,
-        renderer: Option<crate::ComponentElementCallback>,
-        listener: Option<crate::ComponentCallback>,
-    ) -> Self {
-        use gpui::{IntoElement as _, ParentElement as _};
-        let renderer = renderer.map(|renderer| {
-            let state = state.clone();
-            let render: gpui_base::input::InlineTokenRenderer =
-                Rc::new(move |token, window, cx| {
-                    let data = inline_token_context_data(token, state.read(cx).text());
-                    match renderer.build_interactive_data_with(&[data], window, cx) {
-                        Ok(Some(element)) => element,
-                        result => {
-                            if let Err(error) = result {
-                                tracing::error!("inline token renderer failed: {error:#}");
-                            }
-                            gpui::div()
-                                .child(token.token().label().clone())
-                                .into_any_element()
-                        }
-                    }
-                });
-            render
-        });
-        let listener = listener.map(|listener| {
-            let state = state.clone();
-            let listen: gpui_base::input::InlineTokenClickListener =
-                Rc::new(move |event, window, cx| {
-                    let data = inline_token_click_data(event, state.read(cx).text());
-                    if let Err(error) = listener.invoke_data_with(&[data], window, cx) {
-                        tracing::error!("inline token activation failed: {error:#}");
-                    }
-                });
-            listen
-        });
-        Self {
-            renderer,
-            listener,
-            hover_listener: None,
-        }
-    }
-    /// Bind a hover listener without changing [`Self::new`]. The closure keeps
-    /// only a weak handle to the state: removing a script input that uses just
-    /// `on_token_hover` must still release its state, and a missing entity is
-    /// a normal lifecycle outcome.
-    pub fn with_hover<M: gpui_base::input::InputModeKind>(
-        mut self,
-        state: &Entity<gpui_base::input::InputBaseState<M>>,
-        hover_listener: Option<crate::ComponentCallback>,
-    ) -> Self {
-        self.hover_listener = hover_listener.map(|listener| {
-            let weak = state.downgrade();
-            let listen: gpui_base::input::InlineTokenHoverListener =
-                Rc::new(move |event, window, cx| {
-                    let Some(state) = weak.upgrade() else {
-                        return;
-                    };
-                    let data = inline_token_hover_data(event, state.read(cx).text());
-                    if let Err(error) = listener.invoke_data_with(&[data], window, cx) {
-                        tracing::error!("inline token hover failed: {error:#}");
-                    }
-                });
-            listen
-        });
-        self
-    }
-    /// Install the callbacks on an element through its own builders.
-    pub fn apply<E>(
-        &self,
-        element: E,
-        token: impl FnOnce(E, gpui_base::input::InlineTokenRenderer) -> E,
-        on_token_click: impl FnOnce(E, gpui_base::input::InlineTokenClickListener) -> E,
-    ) -> E {
-        let element = match &self.renderer {
-            Some(renderer) => token(element, renderer.clone()),
-            None => element,
-        };
-        match &self.listener {
-            Some(listener) => on_token_click(element, listener.clone()),
-            None => element,
-        }
-    }
-    /// Install the hover listener from [`Self::with_hover`] on an element
-    /// through its own builder.
-    pub fn apply_hover<E>(
-        &self,
-        element: E,
-        on_token_hover: impl FnOnce(E, gpui_base::input::InlineTokenHoverListener) -> E,
-    ) -> E {
-        match &self.hover_listener {
-            Some(listener) => on_token_hover(element, listener.clone()),
-            None => element,
-        }
     }
 }

@@ -125,61 +125,6 @@ impl Drop for CallScopeGuard {
     }
 }
 
-/// Opens a scope. The returned generation is what the script-side `cx` carries.
-pub fn enter(
-    window: &mut Window,
-    app: &mut App,
-    phase: ScopePhase,
-    view: Option<Entity<ScriptView>>,
-) -> (CallScopeGuard, u64) {
-    // A view carries the policy its script runs under; without one — loading a
-    // module, constructing a view — the call inherits whatever the enclosing
-    // frame was running under, and the outermost such call falls back to the
-    // host's default.
-    let policy = view
-        .as_ref()
-        .and_then(|view| with_current_app(|cx| view.read(cx).policy()))
-        .or_else(current_policy)
-        .unwrap_or_else(crate::host::policy::default);
-
-    let runtime = view
-        .as_ref()
-        .and_then(|view| with_current_app(|cx| view.read(cx).runtime()))
-        .or_else(current_runtime)
-        .or_else(|| ShellRuntime::global(app));
-
-    let application = view
-        .as_ref()
-        .and_then(|view| with_current_app(|cx| view.read(cx).application_generation()))
-        .flatten()
-        .or_else(current_application_generation);
-    enter_with_runtime_opt(
-        window,
-        app,
-        phase,
-        view,
-        policy,
-        runtime.as_ref(),
-        application,
-    )
-}
-
-/// Opens a scope for a runtime that the caller already knows.
-pub fn enter_runtime(
-    runtime: &Rc<ShellRuntime>,
-    window: &mut Window,
-    app: &mut App,
-    phase: ScopePhase,
-    view: Option<Entity<ScriptView>>,
-) -> (CallScopeGuard, u64) {
-    let policy = view
-        .as_ref()
-        .map(|view| view.read(app).policy())
-        .or_else(current_policy)
-        .unwrap_or_else(crate::host::policy::default);
-    enter_with_runtime(runtime, window, app, phase, view, policy)
-}
-
 /// Opens a scope under a policy the caller names.
 ///
 /// The entry points with no view yet use this: "under whose authority is this
@@ -196,7 +141,7 @@ pub fn enter_with_runtime(
         .as_ref()
         .and_then(|view| view.read(app).application_generation())
         .or_else(current_application_generation);
-    enter_with_runtime_opt(window, app, phase, view, policy, Some(runtime), application)
+    enter_with_application(runtime, window, app, phase, view, policy, application)
 }
 
 /// Opens a scope owned by an explicitly selected application incarnation.
@@ -209,78 +154,52 @@ pub(crate) fn enter_with_application(
     policy: Rc<Policy>,
     application: Option<Rc<ApplicationGeneration>>,
 ) -> (CallScopeGuard, u64) {
-    enter_with_runtime_opt(window, app, phase, view, policy, Some(runtime), application)
+    push(Frame {
+        window,
+        app,
+        phase,
+        generation: next_generation(),
+        adopted: None,
+        view,
+        policy,
+        application,
+        runtime: Rc::downgrade(runtime),
+    })
 }
 
-/// Rebinds the current host call to a newly evaluated application.
-///
-/// Module evaluation happens below an already-open host scope but before a
-/// view exists. Duplicating the frame with no view prevents new top-level work
-/// from inheriting the old view during reload.
+/// Top-level code on reload inherits the host call but never the old view.
 pub(crate) fn enter_application(
     application: Rc<ApplicationGeneration>,
 ) -> Option<(CallScopeGuard, u64)> {
     let frame = STACK.with(|stack| {
         let stack = stack.borrow();
-        let frame = stack.last()?;
-        Some((
-            frame.window,
-            frame.app,
-            frame.phase,
-            frame.policy.clone(),
-            frame.runtime.clone(),
-        ))
-    })?;
-    let generation = NEXT_GENERATION.with(|next| {
-        let value = next.get();
-        next.set(value + 1);
-        value
-    });
-    STACK.with(|stack| {
-        stack.borrow_mut().push(Frame {
-            window: frame.0,
-            app: frame.1,
-            phase: frame.2,
-            generation,
+        let outer = stack.last()?;
+        Some(Frame {
+            window: outer.window,
+            app: outer.app,
+            phase: outer.phase,
+            generation: next_generation(),
             adopted: None,
             view: None,
-            policy: frame.3,
+            policy: outer.policy.clone(),
             application: Some(application),
-            runtime: frame.4,
-        });
-    });
-    Some((CallScopeGuard { _private: () }, generation))
+            runtime: outer.runtime.clone(),
+        })
+    })?;
+    Some(push(frame))
 }
 
-fn enter_with_runtime_opt(
-    window: &mut Window,
-    app: &mut App,
-    phase: ScopePhase,
-    view: Option<Entity<ScriptView>>,
-    policy: Rc<Policy>,
-    runtime: Option<&Rc<ShellRuntime>>,
-    application: Option<Rc<ApplicationGeneration>>,
-) -> (CallScopeGuard, u64) {
-    let generation = NEXT_GENERATION.with(|next| {
+fn next_generation() -> u64 {
+    NEXT_GENERATION.with(|next| {
         let value = next.get();
         next.set(value + 1);
         value
-    });
+    })
+}
 
-    STACK.with(|stack| {
-        stack.borrow_mut().push(Frame {
-            window: window as *mut Window,
-            app: app as *mut App,
-            phase,
-            generation,
-            adopted: None,
-            view,
-            policy,
-            application,
-            runtime: runtime.map_or_else(Weak::new, Rc::downgrade),
-        })
-    });
-
+fn push(frame: Frame) -> (CallScopeGuard, u64) {
+    let generation = frame.generation;
+    STACK.with(|stack| stack.borrow_mut().push(frame));
     (CallScopeGuard { _private: () }, generation)
 }
 
@@ -426,29 +345,16 @@ impl std::error::Error for StaleContext {}
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Render, TestAppContext, VisualTestContext};
-
     use super::*;
-
-    struct Empty;
-
-    impl Render for Empty {
-        fn render(
-            &mut self,
-            _: &mut Window,
-            _: &mut gpui::Context<Self>,
-        ) -> impl gpui::IntoElement {
-            gpui::div()
-        }
-    }
+    use gpui::TestAppContext;
 
     #[gpui::test]
     fn host_context_access_cannot_reenter(cx: &mut TestAppContext) {
-        let window = cx.add_window(|_, _| Empty);
-        let mut context = VisualTestContext::from_window(*window, cx);
-
+        let runtime = ShellRuntime::new().unwrap();
+        let mut context = crate::tests::window::blank_window(cx);
         context.update(|window, cx| {
-            let (_scope, generation) = enter(window, cx, ScopePhase::Task, None);
+            let (_scope, generation) =
+                enter_with_runtime(&runtime, window, cx, ScopePhase::Task, None, Rc::default());
             let nested = with_current(|_, _| {
                 (
                     with_current_app(|_| ()),

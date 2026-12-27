@@ -3,26 +3,14 @@ mod dispatch;
 mod mod_panes;
 mod requests;
 
-use crate::layout::{Axis, Node};
+use crate::commands::Document;
+use crate::layout::Axis;
 use crate::model::Model;
-use crate::mods;
+
 use crate::window::AppWindow;
 use crate::window::input::terminal_block;
-use crate::window::session::launch::LaunchSequence;
 use gpui::*;
 use serde_json::{Value, json};
-
-pub(in crate::window) fn needs_model_pane(name: &str, args: &Value) -> bool {
-    match name {
-        "pane.split" | "pane.close" | "pane.zoom" | "pane.swap" | "pane.rename" | "pane.resize"
-        | "terminal.show" => AppWindow::text_arg(args, "pane").is_none(),
-        "pane.go" => true,
-        "terminal.open" | "terminal.keep" => {
-            matches!(AppWindow::text_arg(args, "place"), Some("right" | "down"))
-        }
-        _ => false,
-    }
-}
 
 pub(in crate::window) fn new_space_machine(
     args: &Value,
@@ -40,10 +28,6 @@ pub(in crate::window) fn new_space_machine(
         })
         .filter(|m| !m.is_empty())
         .map(str::to_owned)
-}
-
-pub(in crate::window) fn fill_ids(n: &mut Node, m: &mut Model) {
-    n.fill_ids(&mut || m.fresh_id("n"));
 }
 
 impl AppWindow {
@@ -94,8 +78,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let spec = json!({"kind":"toast", "notification":{"title":format!("{name} failed"),"body":error,"level":"error"}});
-        self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+        self.error_notice(&format!("{name} failed"), error, window, cx);
     }
 
     /// Runs a command and says what it made or why not. Scripts and agents
@@ -123,7 +106,7 @@ impl AppWindow {
         use crate::commands::{self, Invocation};
         let (command, mut args) = match commands::invocation(name, args) {
             Ok(Invocation::Desktop(command, args)) => (command, args),
-            Ok(Invocation::Mod(module, method)) if mods::send_command(module, method) => {
+            Ok(Invocation::Mod(module, method)) if self.send_mod_command(module, method) => {
                 return json!({ "ok": true });
             }
             Ok(Invocation::Mod(..)) => {
@@ -133,10 +116,8 @@ impl AppWindow {
             Err(error) => return json!({ "error": error }),
         };
         let name = command.name;
-        // pane.go from a mod block starts at the block, not at the terminal block focused before it.
         if terminal_block(self.shown_chrome(), self.focused_pane.as_deref()).is_some()
-            && needs_model_pane(name, &args)
-            && !(name == "pane.go" && self.focused_block.is_some())
+            && command.needs_model_pane(&args, self.focused_block.is_some())
         {
             return json!({ "error": "a terminal layout block is focused, not a pane; focus a pane or pass an explicit pane id" });
         }
@@ -166,62 +147,14 @@ impl AppWindow {
             }
             args["machine"] = json!(machine);
         }
-        if matches!(
-            name,
-            "space.new"
-                | "space.close"
-                | "space.rename"
-                | "space.move"
-                | "tab.new"
-                | "tab.close"
-                | "tab.rename"
-                | "tab.move"
-                | "pane.split"
-                | "pane.close"
-                | "pane.swap"
-                | "pane.rename"
-                | "pane.resize"
-                | "terminal.keep"
-                | "terminal.park"
-        ) {
-            let node = ["id", "space", "pane"]
-                .into_iter()
-                .find_map(|k| Self::text_arg(&args, k));
-            let target = node
-                .and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id)))
-                .or_else(|| self.model.active_space());
-            let machine = if name == "space.new" {
-                Self::text_arg(&args, "machine")
-            } else if name == "terminal.park" {
-                Self::text_arg(&args, "terminal").and_then(|a| a.split_once('/').map(|(m, _)| m))
-            } else {
-                target.and_then(|s| s.machine.as_deref())
-            };
-            if let Err(error) = self.require_document(machine) {
-                return json!({"error":error});
-            }
-        }
-        if name == "layout.resize"
-            && let Some(space) = Self::text_arg(&args, "id").and_then(|id| self.model.space_of(id))
-            && let Err(error) = self.require_document(space.machine.as_deref())
+        if let Some(target) = command.document
+            && let Err(error) = self.check_document_target(target, &args)
         {
             return json!({"error":error});
         }
         match self.prepare_launch(name, &args, person, window) {
             Ok(Some(launch)) => {
-                if let Err(error) = self.require_document(launch.machine.as_deref()) {
-                    return json!({"error": error});
-                }
-                let mut launch = launch;
-                let project = if name == "space.new" {
-                    match LaunchSequence::prepare(&args, &mut launch) {
-                        Ok(project) => project,
-                        Err(error) => return json!({"error": error}),
-                    }
-                } else {
-                    None
-                };
-                self.start_launch(launch, name, reply.take(), project, window, cx);
+                self.start_launch(launch, name, reply.take(), window, cx);
                 return json!({"ok": true});
             }
             Ok(None) => {}
@@ -233,6 +166,28 @@ impl AppWindow {
             tracing::warn!("{error}");
             json!({ "error": error })
         })
+    }
+
+    fn check_document_target(&self, target: Document, args: &Value) -> Result<(), String> {
+        let machine = match target {
+            Document::NewSpace => Self::text_arg(args, "machine"),
+            Document::ParkedTerminal => Self::text_arg(args, "terminal")
+                .and_then(|address| address.split_once('/').map(|(machine, _)| machine)),
+            Document::TargetSpace => ["id", "space", "pane"]
+                .into_iter()
+                .find_map(|key| Self::text_arg(args, key))
+                .and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id)))
+                .or_else(|| self.model.active_space())
+                .and_then(|space| space.machine.as_deref()),
+            Document::LayoutNode => {
+                let Some(space) = Self::text_arg(args, "id").and_then(|id| self.model.space_of(id))
+                else {
+                    return Ok(());
+                };
+                space.machine.as_deref()
+            }
+        };
+        self.require_document(machine)
     }
 
     pub(in crate::window) fn split_axis(args: &Value) -> Result<Axis, String> {

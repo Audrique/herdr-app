@@ -1,17 +1,10 @@
-use crate::{components::registry::ELEMENT_METHOD_VALUES, quickjs::ShellRuntime};
+use super::checked_methods;
+use crate::quickjs::ShellRuntime;
 use rquickjs::Function;
 
 #[test]
-fn declarations_withhold_the_behaviors_the_engine_gates() {
-    assert_eq!(
-        crate::components::registry::REGISTERED_COMMON_BEHAVIORS,
-        ["disabled", "selected", "on_click"]
-    );
-}
-
-#[test]
 fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     runtime.with_js(|ctx| {
         let probe: Function = ctx.eval(r#"
             (name, value) => {
@@ -35,9 +28,9 @@ fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
                 }
             }
         "#)?;
-        for &(name, values) in ELEMENT_METHOD_VALUES {
+        for (name, values) in checked_methods() {
             for value in values {
-                let result: String = probe.call((name, *value))?;
+                let result: String = probe.call((name, value))?;
                 assert_eq!(result, "accepted", "{name}({value})");
             }
             let result: String = probe.call((name, "unknown"))?;
@@ -49,7 +42,7 @@ fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {
 
 #[test]
 fn setup_tables_are_private_to_the_installed_methods() {
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new().unwrap();
     let exposed: Vec<String> = runtime
         .with_js(|ctx| {
             ctx.eval(
@@ -61,4 +54,39 @@ fn setup_tables_are_private_to_the_installed_methods() {
         })
         .unwrap();
     assert!(exposed.is_empty(), "leaked startup tables: {exposed:?}");
+}
+
+#[test]
+fn the_shared_prototype_matches_the_declared_native_and_text_view_methods() {
+    let runtime = ShellRuntime::new().unwrap();
+    let installed: String = runtime
+        .with_js(|ctx| {
+            ctx.eval(
+                r#"
+        Object.getOwnPropertyNames(Object.getPrototypeOf(__gpui.__element(1)))
+          .sort().join("\n")
+    "#,
+            )
+        })
+        .unwrap();
+
+    let api = crate::type_declarations(&crate::Policy::new());
+    let mut declared = Vec::new();
+    for interface in ["NativeElement", "TextViewElement extends NativeElement"] {
+        let start = format!("  export interface {interface} {{");
+        declared.extend(
+            api.lines()
+                .skip_while(|line| *line != start)
+                .skip(1)
+                .take_while(|line| !line.starts_with("  }"))
+                .filter_map(|line| {
+                    let (name, _) = line.trim_start().split_once(['(', '<'])?;
+                    name.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        .then_some(name)
+                }),
+        );
+    }
+    declared.sort_unstable();
+    assert_eq!(declared, installed.lines().collect::<Vec<_>>());
 }

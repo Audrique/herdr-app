@@ -1,6 +1,5 @@
-use crate::quickjs::elements::arguments::{Arguments, StyleArgument};
+use crate::quickjs::elements::arguments::{Argument, Arguments, ElementId};
 use crate::quickjs::elements::dispatch::unknown_method;
-use crate::quickjs::elements::templates::{instantiate_template_binding, template_owner_binding};
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{SpecId, SpecOp};
 use rquickjs::function::{Func, Opt};
@@ -15,7 +14,7 @@ pub(in crate::quickjs) fn install(
     globals.set(
         "__state",
         Func::from(
-            move |ctx: Ctx<'_>, id: u32, name: String| -> JsResult<SpecId> {
+            move |ctx: Ctx<'_>, ElementId(id): ElementId, name: String| -> JsResult<SpecId> {
                 upgrade(&state_runtime, &ctx)?.begin_state(&ctx, id, &name)
             },
         ),
@@ -30,27 +29,37 @@ pub(in crate::quickjs) fn install(
     let attach_runtime = runtime.clone();
     globals.set(
         "__attach",
-        Func::from(move |ctx: Ctx<'_>, id: u32, child: u32| -> JsResult<()> {
-            upgrade(&attach_runtime, &ctx)?.attach(&ctx, id, child)
-        }),
+        Func::from(
+            move |ctx: Ctx<'_>,
+                  ElementId(id): ElementId,
+                  ElementId(child): ElementId|
+                  -> JsResult<()> {
+                upgrade(&attach_runtime, &ctx)?.attach(&ctx, id, child)
+            },
+        ),
     )?;
 
     let nullary_style_runtime = runtime.clone();
     globals.set(
         "__applyNullaryStyle",
-        Func::from(move |ctx: Ctx<'_>, id: u32, index: u16| -> JsResult<()> {
-            let runtime = upgrade(&nullary_style_runtime, &ctx)?;
-            runtime.push_op_checked(&ctx, runtime.push_op(id, SpecOp::NullaryStyle(index)))
-        }),
+        Func::from(
+            move |ctx: Ctx<'_>, ElementId(id): ElementId, index: u16| -> JsResult<()> {
+                let runtime = upgrade(&nullary_style_runtime, &ctx)?;
+                runtime.record_op(&ctx, id, SpecOp::NullaryStyle(index))
+            },
+        ),
     )?;
 
     let param_style_runtime = runtime.clone();
     globals.set(
         "__applyParamStyle",
         Func::from(
-            move |ctx: Ctx<'_>, id: u32, index: usize, value: Opt<StyleArgument>| {
+            move |ctx: Ctx<'_>, ElementId(id): ElementId, index: usize, value: Opt<Argument>| {
                 let runtime = upgrade(&param_style_runtime, &ctx)?;
-                runtime.apply_param_style(&ctx, id, index, value.0)
+                let parameter = crate::components::style::PARAMETERS
+                    .get(index)
+                    .ok_or_else(|| Exception::throw_type(&ctx, "unknown element method"))?;
+                runtime.record_param_style(&ctx, id, parameter, value.0)
             },
         ),
     )?;
@@ -59,44 +68,11 @@ pub(in crate::quickjs) fn install(
     globals.set(
         "__apply",
         Func::from(
-            move |ctx: Ctx<'_>, id: u32, name: String, args: Arguments| {
+            move |ctx: Ctx<'_>, ElementId(id): ElementId, name: String, args: Arguments| {
                 let runtime = upgrade(&apply_runtime, &ctx)?;
                 runtime.apply(&ctx, id, &name, args)
             },
         ),
-    )?;
-
-    // The JS body runs between begin and end. An exception aborts the recording.
-    globals.set(
-        "__template_owner",
-        Func::from(template_owner_binding(runtime.clone())),
-    )?;
-    let end_runtime = runtime.clone();
-    globals.set(
-        "__template_end",
-        Func::from(move |ctx: Ctx<'_>, root: Option<SpecId>| {
-            upgrade(&end_runtime, &ctx)?.end_template(&ctx, root)
-        }),
-    )?;
-    let abort_runtime = runtime.clone();
-    globals.set(
-        "__template_abort",
-        Func::from(move |ctx: Ctx<'_>| {
-            upgrade(&abort_runtime, &ctx)?.abort_template();
-            JsResult::Ok(())
-        }),
-    )?;
-    let instantiate_runtime = runtime.clone();
-    globals.set(
-        "__template_instantiate",
-        Func::from(instantiate_template_binding(instantiate_runtime)),
-    )?;
-    let text_slot_runtime = runtime.clone();
-    globals.set(
-        "__text_slot",
-        Func::from(move |ctx: Ctx<'_>, argument: u16| {
-            upgrade(&text_slot_runtime, &ctx)?.text_slot(&ctx, argument)
-        }),
     )?;
 
     // Test probes measure argument conversion separately from recording.

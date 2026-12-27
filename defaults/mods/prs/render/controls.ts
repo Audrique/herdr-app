@@ -3,7 +3,7 @@ import type { PullRow } from "../../../types/pulls.js";
 import type { ChangeNavigator } from "../pages/changes/navigation.js";
 import type { Action } from "../pages/controls.js";
 import type { NewPage, Page, PageOf } from "../pages/navigation.js";
-import type { PullSession, Visit } from "../session.js";
+import type { PullSession, Visit } from "../session/pulls.js";
 import type { Utility } from "../shared/desktop/utility.js";
 import type { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { Context } from "gpui-kit";
@@ -51,16 +51,14 @@ export interface PanelControls {
   current(page: NewPage | null): boolean;
   back(cx: Context): void;
   leaveInput(cx: Context): void;
-  pick(page: Page, index: number, cx: Context, clickedId?: string): void;
+  pick(page: Page, target: string | number, cx: Context): void;
   reviewPage(page: Page, cx: Context): void;
   switchTab(page: Page, tab: number, cx: Context): void;
   readonly changes: Pick<
     ChangeNavigator,
-    "browse" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"
+    "browse" | "stepHunk" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"
   >;
-  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context): void;
   pan(page: PageOf<"diff">, x: number, cx: Context): void;
-  panLimit(page: PageOf<"diff">): number;
   visual(page: PageOf<"diff">, key: string, cx: Context): void;
 }
 
@@ -68,6 +66,7 @@ export interface Frame {
   page: Page | null;
   visit?: Visit;
   rows: Array<PullRow>;
+  view: Shared["nix-whistle.pr-view"] | null;
   sessionColor?: string;
   previous?: number;
   keys: Navigation;

@@ -1,6 +1,5 @@
 import { preparePage, rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
-import { ListSelection } from "../../../../defaults/shared/input/selection.ts";
 import { currentPage, place, view, visiblePage } from "../fixtures/panel";
 import { draft, repo, store } from "../fixtures/pulls";
 import { middle, stackMembers } from "../fixtures/stacks";
@@ -14,9 +13,8 @@ test("preview is local, follows keyboard selection through regrouping and reject
   panel.session.review.associate([10, 11]);
   panel.session.pulls = stackMembers;
 
-  const id = rowId;
   const before = panel.rows(page);
-  expect(before.map(id)).toEqual([
+  expect(before.map(rowId)).toEqual([
     "session",
     expect.stringContaining("stack:"),
     "pr:11",
@@ -26,11 +24,11 @@ test("preview is local, follows keyboard selection through regrouping and reject
     "action:Link a pull request",
     "refresh",
   ]);
-  page.at = page.selection.reconcile(before, 2, id);
+  page.at = page.selection.reconcile(before, 2);
   panel.session.review.associate([12]);
-  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  page.at = page.selection.reconcile(panel.rows(page), page.at);
   expect(page.at).toBe(3);
-  panel.pick(page, 1, cx, before[1].id);
+  panel.pick(page, rowId(before[1]), cx);
   expect(currentPage(panel)).toBe(page);
   panel.navigate("first", cx);
   panel.navigate("down", cx);
@@ -39,7 +37,7 @@ test("preview is local, follows keyboard selection through regrouping and reject
   const map = visiblePage(panel, "stack");
   const layers = panel.rows(map);
   expect(layers.flatMap((r) => (r.pr ? [r.pr.number] : []))).toEqual([12, 11, 10]);
-  map.at = map.selection.reconcile(layers, 1, id);
+  map.at = map.selection.reconcile(layers, 1);
   panel.session.review.update(12, (e) => {
     e.reason = "Hidden";
   });
@@ -61,14 +59,13 @@ test("a stack preview from Overview starts on the current layer and Back preserv
     kind: "detail",
     pr: middle,
     parent: currentPage(panel),
-    selection: new ListSelection(),
     at: 1,
     tab: 0,
   });
   panel.page = detail;
   const rows = panel.rows(detail);
   expect(rows[2]).toMatchObject({ title: "Preview stack", tag: "2 of 3" });
-  detail.selection.reconcile(rows, 1, rowId);
+  detail.selection.reconcile(rows, 1);
   panel.navigate("down", cx);
   panel.navigate("pick", cx);
   expect(currentPage(panel).kind).toBe("stack");
@@ -93,7 +90,7 @@ test("a partial GitHub stack keeps the real layer number and hides unlinked PRs,
   const rows = panel.rows(page);
   expect(rows[1]).toMatchObject({ title: "View stack", tag: "1 of 3 loaded" });
   expect(rows[2]).toMatchObject({ number: 11, position: 2, above: false, below: false });
-  page.at = page.selection.reconcile(rows, 1, rowId);
+  page.at = page.selection.reconcile(rows, 1);
   panel.navigate("pick", cx);
   expect(currentPage(panel).title).toBe("Stack #31");
   const map = panel.rows(currentPage(panel));
@@ -121,7 +118,7 @@ test("unlinking from a nested preview retires the old map and preserves the loca
 
   const rows = panel.rows(page);
   const index = rows.findIndex((r) => r.title === "Unlink from session");
-  page.selection.reconcile(rows, index, rowId);
+  page.selection.reconcile(rows, index);
   panel.pick(page, index, { notify() {} });
   expect(currentPage(panel)).toBe(list);
   const ids = panel.rows(list).map((r) => r.id);

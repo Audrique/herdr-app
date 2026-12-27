@@ -4,14 +4,8 @@ import { expect, test } from "bun:test";
 import { emitted, frontendSources, installedModules, planBundle, bundle } from "./bundle";
 import { transpileModule } from "./compiler";
 
-const sources = frontendSources();
-test.each(sources)("bundled module %s belongs to its TypeScript project", (path) => {
-  expect(path).toMatch(/\.m?ts$/);
-  expect(() => transpileModule(path)).not.toThrow();
-});
-
-test("views get their transitive helpers without installing unrelated operations", () => {
-  const modules = new Map(sources.map((path) => [emitted(path), transpileModule(path)]));
+test("every bundled module compiles and views install only their transitive helpers", () => {
+  const modules = new Map(frontendSources().map((path) => [emitted(path), transpileModule(path)]));
   const installed = installedModules(modules);
   expect(bundle()).toEqual(installed);
   expect(installed.get("addons/nix-space-create/main.js")).toBe("addons/project-dialog.js");
@@ -22,7 +16,7 @@ test("views get their transitive helpers without installing unrelated operations
   expect(installed.get("addons/nix-whistle-ui/shared/whistle/protocol.js")).toBe("shared/whistle/protocol.js");
   expect(installed.has("mods/automation-runner/github/client.js")).toBe(false);
   expect(installed.get("addons/nix-browser/panel.js")).toBe("addons/nix-browser/panel.js");
-  expect(installed.get("mods/tasks/shared/automations/panel.js")).toBe("shared/automations/panel.js");
+  expect(installed.get("mods/tasks/shared/automations/panel/view.js")).toBe("shared/automations/panel/view.js");
   modules.set("mods/prs/unreachable.js", "");
   expect(() => installedModules(modules)).toThrow("Unused bundled module mods/prs/unreachable.js");
   modules.delete("mods/prs/unreachable.js");

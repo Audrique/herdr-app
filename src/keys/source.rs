@@ -2,7 +2,6 @@
 //! symlink may change contents without changing its mtime or link target.
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::RwLock;
 
 const TOML: &str = "keybindings.toml";
 const JSON: &str = "keybindings.json";
@@ -13,17 +12,9 @@ pub struct Source {
     contents: Result<String, String>,
 }
 
-pub struct Document {
+pub(super) struct Document {
     pub(super) name: &'static str,
     pub(super) json: Result<String, String>,
-}
-
-// Only the managed anchor reads this snapshot. Never persist the source
-// in shared.json or expose it in the public shortcut guide.
-static CURRENT: RwLock<Option<Value>> = RwLock::new(None);
-
-pub fn snapshot() -> Option<Value> {
-    CURRENT.read().unwrap().clone()
 }
 
 pub fn read() -> Option<Source> {
@@ -33,9 +24,11 @@ pub fn read() -> Option<Source> {
 fn read_in(home: &Path) -> Option<Source> {
     for name in [TOML, JSON] {
         let path = home.join(name);
-        let contents = match std::fs::read_to_string(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => continue,
-            result => result.map_err(|error| error.to_string()),
+        let contents = match crate::workspace::text::read(&path) {
+            Ok(None) if !path.is_symlink() => continue,
+            Ok(None) => Err("The shortcut symlink target is missing".into()),
+            Ok(Some(text)) => Ok(text),
+            Err(error) => Err(error),
         };
         return Some(Source { name, contents });
     }
@@ -64,19 +57,23 @@ fn decode(source: &Source) -> Result<String, String> {
     Ok(parsed.to_string())
 }
 
-pub fn prepare(source: Option<&Source>) -> Option<Document> {
-    source.map(|source| Document {
-        name: source.name,
-        json: decode(source),
-    })
+impl Source {
+    pub(super) fn prepare(&self) -> Document {
+        Document {
+            name: self.name,
+            json: decode(self),
+        }
+    }
 }
 
-// Publish only after checking for conflicts that affect both layers.
-pub fn publish(document: Option<&Document>) {
-    *CURRENT.write().unwrap() = document.map(|doc| match &doc.json {
-        Ok(text) => json!({"file": doc.name, "text": text}),
-        Err(problem) => json!({"file": doc.name, "problem": problem}),
-    });
+impl Document {
+    // A cross-layer conflict replaces the text with its diagnostic before publication.
+    pub(super) fn for_whistle(self) -> Value {
+        match self.json {
+            Ok(text) => json!({"file":self.name,"text":text}),
+            Err(problem) => json!({"file":self.name,"problem":problem}),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -96,6 +93,20 @@ mod tests {
         );
         let error = decode(&source("[desktop]\nwhistle = private-value")).unwrap_err();
         assert_eq!(error, "invalid TOML at line 2");
+    }
+
+    #[test]
+    fn an_oversized_client_file_never_enters_the_whistle_snapshot() {
+        let scratch = crate::test_home();
+        let home = scratch.path();
+        std::fs::write(home.join(JSON), "{}").unwrap();
+        std::fs::File::create(home.join(TOML))
+            .unwrap()
+            .set_len(crate::workspace::text::LIMIT + 1)
+            .unwrap();
+        let selected = read_in(home).unwrap();
+        assert_eq!(selected.name, TOML);
+        assert!(selected.contents.is_err());
     }
 
     #[test]

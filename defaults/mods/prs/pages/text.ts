@@ -1,5 +1,4 @@
 import type { Detail, Stack } from "../../../types/pulls.js";
-import { shared } from "herdr";
 
 export const prose = (text: string) => ({ text });
 
@@ -27,8 +26,7 @@ export const summary = (pr: Detail) => `${pr.headRefName} → ${pr.baseRefName} 
 
 export const label = (pr: Detail) => `#${pr.number}  ${pr.title}`;
 
-export function editHint(text: string) {
-  const key = shared("whistle")?.welcome?.type ?? "i";
+export function editHint(text: string, key = "i") {
   return key ? `${text} · ${key} to edit` : text;
 }
 

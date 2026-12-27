@@ -8,10 +8,10 @@ mod tests;
 use crate::host::capability::Capabilities;
 use capabilities::CapabilitiesFile;
 pub use dependency::GitDependency;
-use dependency::validate_dependencies;
 pub use error::{ManifestError, ManifestProblem};
 use schemars::JsonSchema;
 use semver::Version;
+use serde::Deserialize as _;
 use std::{collections::BTreeMap, path::Path};
 
 pub const SHELL_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -95,16 +95,11 @@ impl Manifest {
         };
         let entry = string_field(&fields, "entry")?;
         validate_entry(&entry)?;
-        let dependencies = match fields.get("dependencies") {
-            None | Some(serde_json::Value::Null) => BTreeMap::new(),
-            Some(value) => serde_json::from_value::<BTreeMap<String, GitDependency>>(value.clone())
-                .map_err(|error| ManifestProblem::Dependencies(error.to_string()))?,
-        };
-        validate_dependencies(&dependencies)?;
+        let dependencies = dependency::parse_dependencies(fields.get("dependencies"))?;
 
         let capabilities = match fields.get("capabilities") {
             None | Some(serde_json::Value::Null) => CapabilitiesFile::default(),
-            Some(value) => serde_json::from_value(value.clone())
+            Some(value) => CapabilitiesFile::deserialize(value)
                 .map_err(|error| ManifestProblem::Capabilities(error.to_string()))?,
         };
         capabilities.validate_placeholders()?;
@@ -223,9 +218,10 @@ fn validate_shell_version(version: &str) -> Result<(), ManifestProblem> {
     }
 }
 
-fn validate_entry(entry: &str) -> Result<(), ManifestProblem> {
+pub(super) fn validate_entry(entry: &str) -> Result<(), ManifestProblem> {
     let path = Path::new(entry);
-    let escapes = path.is_absolute()
+    let escapes = entry.is_empty()
+        || path.is_absolute()
         || path
             .components()
             .any(|component| matches!(component, std::path::Component::ParentDir))

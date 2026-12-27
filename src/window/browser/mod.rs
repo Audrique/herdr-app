@@ -39,7 +39,7 @@ enum Event {
 struct Owner {
     layout: String,
     space: String,
-    copy: u64,
+    copy: mods::CopyHandle,
 }
 
 pub(super) struct Session {
@@ -50,7 +50,8 @@ pub(super) struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        mods::browser_closed(self.owner.copy);
+        // The same copy can be retained while hidden. Release its editor guard too.
+        self.owner.copy.send("native-closed");
     }
 }
 
@@ -123,7 +124,8 @@ impl AppWindow {
     fn browser_owner(&self) -> Option<Owner> {
         let space = self.model.active_space()?;
         let copy = self.copies.get("browser")?;
-        if space.machine.is_some() || copy.root.is_none() || copy.inst.name != "nix-browser" {
+        let handle = copy.shown()?;
+        if space.machine.is_some() || copy.inst.name != "nix-browser" {
             return None;
         }
         self.shown_chrome()
@@ -134,7 +136,7 @@ impl AppWindow {
             .then(|| Owner {
                 layout: self.layout_name.clone(),
                 space: space.id.clone(),
-                copy: copy.id,
+                copy:handle.clone(),
             })
     }
 
@@ -168,7 +170,7 @@ impl AppWindow {
             session.host.focus(window, cx);
             return Ok(());
         }
-        let settings = crate::mods::files::read(&workspace_file("settings.json"))
+        let settings = crate::workspace::text::read(&workspace_file("settings.json"))
             .ok()
             .flatten()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -181,7 +183,7 @@ impl AppWindow {
         let host = Host::new(&home, external, sender, window, cx)?;
         #[cfg(target_os = "linux")]
         host.set_keys(cx);
-        mods::send_command_to(owner.copy, "native-shown");
+        owner.copy.send("native-shown");
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this
@@ -189,10 +191,11 @@ impl AppWindow {
                         let Some(session) = &this.browser else { return };
                         match event {
                             Event::Focus(focus) => {
-                                mods::send_command_to(
-                                    session.owner.copy,
-                                    if focus { "native-focus" } else { "native-blur" },
-                                );
+                                session.owner.copy.send(if focus {
+                                    "native-focus"
+                                } else {
+                                    "native-blur"
+                                });
                             }
                             Event::Close => this.close_browser(window, cx),
                             #[cfg(target_os = "macos")]

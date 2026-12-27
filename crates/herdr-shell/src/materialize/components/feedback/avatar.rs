@@ -2,6 +2,7 @@
 //! also contain ordinary children. GPUI chooses which slot to display.
 
 use crate::materialize::{MaterializeParts, RenderNode};
+use crate::view::spec::methods::Slot;
 
 use gpui::{
     AnyElement, App, IntoElement as _, ParentElement as _, Refineable as _, Styled as _, Window,
@@ -9,7 +10,7 @@ use gpui::{
 };
 use gpui_base::{Avatar, AvatarFallback, AvatarImage};
 
-use crate::materialize::{resolve_slot, take_slot_spec, warn_unhonoured_a11y};
+use crate::materialize::{resolve_slot, take_slot, warn_unhonoured_a11y};
 use crate::view::spec::{Component, SpecArena, SpecId};
 
 /// The avatar root.
@@ -33,12 +34,12 @@ pub(in crate::materialize) fn avatar(
     // `Avatar` is `Styled` and `InteractiveElement` but not stateful, so a
     // hover or active style has no element state to key off. Said rather than
     // dropped, as everywhere else.
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    if !states.is_empty() {
         tracing::warn!("state styles on an Avatar are ignored; put them on the element around it");
     }
 
-    let image = take_slot_spec(&mut slot_specs, "image");
-    let fallback = take_slot_spec(&mut slot_specs, "fallback");
+    let image = take_slot(&mut slot_specs, Slot::Image);
+    let fallback = take_slot(&mut slot_specs, Slot::Fallback);
     for (name, _) in slot_specs.iter() {
         tracing::warn!(
             "Avatar has no `{name}` slot, so the element given to it is not rendered at all: \
@@ -87,11 +88,11 @@ fn avatar_image(
     cx: &mut App,
 ) -> Option<AvatarImage> {
     let node = arena.node(slot)?;
-    let Some(Component::AvatarImage(path)) = node.component() else {
+    let Component::AvatarImage(path) = node.component() else {
         tracing::warn!(
             "an Avatar's `image` slot must be an AvatarImage.new(path); a {} there is not \
              rendered at all",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
         return None;
     };
@@ -113,11 +114,11 @@ fn avatar_fallback(
     let Some(node) = source.arena.node(slot) else {
         return fallback;
     };
-    if !matches!(node.component(), Some(Component::AvatarFallback)) {
+    if !matches!(node.component(), Component::AvatarFallback) {
         tracing::warn!(
             "an Avatar's `fallback` slot must be an AvatarFallback.new(); a {} there loses \
              whatever it draws itself",
-            node.component().map(Component::name).unwrap_or("(nothing)")
+            node.component().name()
         );
     }
     let (refinement, _, _) = resolve_slot(source.arena, slot, "AvatarFallback", window, cx);

@@ -1,8 +1,6 @@
 use crate::host::policy::Policy;
-use crate::tests::window::{BlankWindow, blank_window, draw_view, isolated_runtime, snapshot_text};
-use crate::{ScriptView, ShellRuntime};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::ops::Deref;
+use crate::tests::window::{blank_window, draw_view, isolated_runtime, snapshot_text};
+use gpui::TestAppContext;
 use std::rc::Rc;
 
 /// Work starts where the context is, which is `init`.
@@ -33,26 +31,18 @@ export default class Panel extends View {
     )
     .expect("main.js");
 
-    let before = crate::quickjs::task_count();
+    let before = runtime.task_count();
     let mut context = blank_window(cx);
     context.update(|window, cx| {
-        let policy = Rc::new(Policy::default());
-        let (_scope, _) = crate::runtime::scope::enter_with_runtime(
-            &runtime,
-            window,
-            cx,
-            crate::runtime::scope::ScopePhase::Task,
-            None,
-            policy.clone(),
-        );
-        let view_type = runtime.load_app(directory, "main.js").expect("load");
         runtime
-            .instantiate_view_with_policy(&view_type, policy, window, cx)
+            .load_view(Policy::new(), window, cx, || {
+                runtime.load_app(directory, "main.js")
+            })
             .expect("instantiate")
     });
 
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         before + 1,
         "work started from init must reach the scheduler"
     );
@@ -119,105 +109,38 @@ export default class Panel extends View {
     );
 }
 
-/// A granted `process.exit` reaches the host, with the code the script asked
-/// for.
-///
-/// The request used to be written into a cell no production code read: the
-/// script got a success and the window stayed open. So the test is not "the
-/// flag was set" but "the host was told", which is the only version of this
-/// that can go wrong quietly.
 #[gpui::test]
-fn a_granted_exit_reaches_the_host(cx: &mut TestAppContext) {
-    cx.update(crate::init);
-    crate::set_capabilities(crate::Capabilities::new().exit(true));
-
-    let asked: std::rc::Rc<std::cell::Cell<Option<i32>>> = Default::default();
+fn an_exit_request_reaches_only_the_granting_host(cx: &mut TestAppContext) {
+    use crate::tests::window::Probe;
+    let asked: Rc<std::cell::Cell<Option<i32>>> = Default::default();
     let recorded = asked.clone();
-    crate::on_exit_request(move |request, _, _| recorded.set(Some(request.code())));
-
-    let runtime = ShellRuntime::new_isolated().expect("runtime");
-    cx.update(|cx| runtime.set_global(cx));
 
     let source = r#"
-import { div, View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class Quitter extends View {
-  init() {
-    process.exit(7);
-  }
-
-  render(cx) {
-    return v_flex().child("still here");
-  }
-}
-"#;
-    let view_type = runtime.load_source("quitter.js", source).expect("load");
-
-    let mut context = blank_window(cx);
-    context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
+        import { div, View } from "gpui-kit";
+        export default class Quitter extends View {
+            init() {
+                this.status = "sent";
+                try { process.exit(7); }
+                catch (error) { this.status = String(error); }
+            }
+            render() { return div().child(this.status); }
+        }
+    "#;
+    let grant = || Policy::new().with_capabilities(crate::Capabilities::new().exit(true));
+    let mut first = Probe::new(
+        cx,
+        "first.js",
+        source,
+        grant().with_exit_handler(move |code, _, _| recorded.set(Some(code))),
+    );
+    assert!(first.draw().contains("sent"));
+    assert_eq!(asked.take(), Some(7));
+    let mut second = Probe::in_runtime(cx, first.runtime.clone(), "other.js", source, grant());
+    let result = second.draw();
     assert_eq!(
         asked.get(),
-        Some(7),
-        "the host was never told the script asked to exit"
+        None,
+        "a second copy used the first host's exit handler"
     );
-
-    crate::clear_exit_handler();
-}
-
-/// A watcher does not keep its view alive, and stops when the view goes.
-///
-/// The loop polls every quarter second for the life of the window. Holding the
-/// view strongly would mean a panel removed from a dock is never dropped — the
-/// runtime it points at is never dropped either — and the poller goes on stating
-/// a directory for a panel nobody can see. Mount and unmount a few and they
-/// accumulate.
-#[gpui::test]
-fn a_watcher_releases_its_view(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-
-    let temp = crate::tests::TempTree::new("release");
-    let directory = temp.path();
-    std::fs::write(
-        directory.join("main.js"),
-        "import { View } from \"gpui-kit\";\n\
-         import { v_flex } from \"gpui-base\";\n\
-         export default class Panel extends View { render(cx) { return v_flex(); } }\n",
-    )
-    .expect("writing main.js");
-
-    let view_type = runtime.load_app(directory, "main.js").expect("load");
-    let window = cx.add_window(|_, _| BlankWindow);
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-
-    let weak = context.update(|window, cx| {
-        let object = runtime
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime.clone(), object));
-        let watch = crate::application::watch::Watcher::start(
-            &view,
-            directory.to_owned(),
-            "main.js",
-            window,
-            cx,
-        )
-        .expect("watch");
-        watch.forget();
-        view.downgrade()
-    });
-
-    // Nothing else is holding it: the panel it stood for has been removed.
-    context
-        .executor()
-        .advance_clock(crate::application::watch::POLL_INTERVAL * 2);
-    context.run_until_parked();
-
-    assert!(
-        weak.upgrade().is_none(),
-        "the watcher is still holding the view it was watching for"
-    );
+    assert!(result.contains("no handler"), "{result}");
 }

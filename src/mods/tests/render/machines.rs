@@ -50,18 +50,19 @@ fn machine_logout_warning_tracks_current_remote_state(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
     for state in ["false", "true", "null", "undefined"] {
-        let setup = format!(
-            "this.tab = 'ssh'; this.hosts = []; this.added = [{{name:'cloud', target:'host', keeps_running_after_logout:{state}, logout_linger_user:'-alice'}}];"
-        );
-        let tree = describe(
+        let mut machine = json!({"name":"cloud", "target":"host", "logout_linger_user":"-alice"});
+        if state != "undefined" {
+            machine["keeps_running_after_logout"] = serde_json::from_str(state).unwrap();
+        }
+        let (tree, _) = settled_description(
             cx,
-            &staged,
-            "mods/machine-add",
-            false,
-            props(),
-            Some(&setup),
-        )
-        .unwrap();
+            staged.path().join("mods/machine-add"),
+            fixture(false, props()),
+            HostState {
+                listed_machines: vec![machine],
+                ..Default::default()
+            },
+        );
         assert_eq!(
             tree.contains("Agents on cloud stop when you disconnect"),
             state == "false",
@@ -119,39 +120,15 @@ fn machine_picker_keeps_long_lists_scrollable(cx: &mut TestAppContext) {
 fn machine_add_needing_input_keeps_the_picker_and_shows_instructions(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    let calls = Rc::new(RefCell::new(Calls::default()));
-    let policy = Policy::new()
-        .with_host_module(fixture_module(fixture(false, props()), calls.clone()))
-        .unwrap();
     let root = staged.wrapper(
         "mods/machine-add",
-        "this.typed = 'host'; this.add('host', cx);",
+        "this.input.set_value('host'); this.add(this.input.value(), cx);",
     );
-    let window = cx.add_window(|_, _| Empty);
-    let mut session = window
-        .update(cx, |_, window, cx| {
-            DescriptionSession::load(
-                ShellRuntime::new_isolated().unwrap(),
-                root,
-                policy,
-                window,
-                cx,
-            )
-            .unwrap()
-        })
-        .unwrap();
-    cx.run_until_parked();
-    window
-        .update(cx, |_, window, cx| {
-            let tree = session.describe(window, cx).unwrap();
-            assert!(tree.contains("machine-add"), "{tree}");
-            assert!(tree.contains("ma-message-host"), "{tree}");
-            assert!(tree.contains("hc machine add host"), "{tree}");
-            window.remove_window();
-        })
-        .unwrap();
-    let calls = calls.borrow();
-    assert!(calls.unexpected.is_empty(), "{:?}", calls.unexpected);
+    let (tree, calls) =
+        settled_description(cx, root, fixture(false, props()), HostState::default());
+    assert!(tree.contains("machine-add"), "{tree}");
+    assert!(tree.contains("ma-message-host"), "{tree}");
+    assert!(tree.contains("hc machine add host"), "{tree}");
     assert!(
         !calls
             .effects

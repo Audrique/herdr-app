@@ -4,6 +4,7 @@
 use herdr_model::{self as model, layout, layout_sync, mirror};
 
 mod bench;
+mod cli;
 mod commands;
 mod core;
 mod keys;
@@ -13,8 +14,6 @@ mod terminal;
 mod window;
 mod workspace;
 
-use commands::control;
-use core::setup;
 #[cfg(target_os = "macos")]
 use platform::macos;
 use platform::wsl;
@@ -70,7 +69,7 @@ fn main() {
     if args.len() > 1 {
         attach_console();
     }
-    match commands::cli::run(&args) {
+    match cli::run(&args) {
         Some(0) => return,
         Some(code) => std::process::exit(code),
         None => {}
@@ -91,7 +90,7 @@ fn main() {
     // The core people installed; without one, the setup screen installs it.
     let choices = settings::load_connection_choices().unwrap_or_default();
     wsl::init(choices.wsl);
-    let core = setup::connect_configured(choices.core.as_deref());
+    let core = window::startup::connect_configured(choices.core.as_deref());
     #[cfg(target_os = "macos")]
     core::executable::install_cli_link();
     bench::start();
@@ -140,8 +139,16 @@ fn main() {
                 async {}
             })
             .detach();
+            let requests = mods::request_channel(keys::Shortcuts::for_app(cx));
             #[cfg(target_os = "macos")]
-            macos::init(cx);
+            let menu = requests.host.sender();
+            #[cfg(target_os = "macos")]
+            macos::init(cx, move || {
+                let _ = menu.try_send(mods::Request::Run {
+                    name: "app.settings".into(),
+                    args: serde_json::Value::Null,
+                });
+            });
             window::follow_notification_clicks(cx);
             if fresh {
                 let width = cx
@@ -149,20 +156,14 @@ fn main() {
                     .map(|d| f32::from(d.bounds().size.width));
                 let zoom = settings::first_zoom(width);
                 if zoom != 1.0 {
-                    let _ = settings::write_person(&settings::Person {
-                        zoom,
-                        ..Default::default()
-                    });
+                    let _ = settings::create_defaults(&settings::path(), zoom);
                 }
             }
-            let requests = mods::install_policy();
-            window::notify_recoveries(recovered);
-            if let Some(tx) = mods::request_sender() {
-                control::listen(tx);
-            }
+            window::notify_recoveries(&requests.host, recovered);
+            cli::control::listen(requests.host.sender());
             match core {
                 Ok(core) => window::open(core, requests, cx),
-                Err(need) => setup::open(need, requests, cx),
+                Err(need) => window::startup::show_setup(need, requests, cx),
             }
         });
 }

@@ -1,21 +1,16 @@
-//! The application catalog, native style probes and host registry supply the
-//! dynamic parts. Templates are partial declarations in emission order.
+//! Emit the mod declarations from the built-in styles and exported host modules.
 
-mod components;
 mod editor;
 mod host;
 mod styles;
 #[cfg(test)]
 mod tests;
 
-use crate::{FrozenComponentRegistry, runtime::scope::ScopePhase};
+use crate::runtime::scope::ScopePhase;
 pub use editor::write_type_declarations;
 use std::fmt::Write as _;
 
-/// Emit deterministic declarations for the application’s frozen component catalog.
-pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
-    let (nullary, parametric) = styles::style_methods();
-
+pub fn type_declarations(policy: &crate::Policy) -> String {
     let mut out = String::with_capacity(160 * 1024);
     out.push_str(
         &concat!(include_str!("templates/header.d.ts.in"), "\n")
@@ -27,16 +22,7 @@ pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
     out.push_str(&styles::role_type());
     out.push_str(&styles::anchor_type());
     out.push_str(include_str!("templates/kit/views.d.ts.in"));
-    // The union permits registered children with their own signatures for native methods.
-    out.push_str("  export type Element = NativeElement");
-    for descriptor in components.descriptors() {
-        let _ = write!(
-            out,
-            " | import(\"gpui-component\").{}Element",
-            descriptor.name()
-        );
-    }
-    out.push_str(";\n\n");
+    out.push_str("  export type Element = NativeElement;\n\n");
     out.push_str("  /** The fluent builder returned by native and Base element factories. */\n");
     out.push_str("  export interface NativeElement {\n");
     out.push_str(concat!(
@@ -46,8 +32,8 @@ pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
         include_str!("templates/methods/behavior.d.ts.in"),
         include_str!("templates/methods/controls.d.ts.in"),
     ));
-    out.push_str(&styles::parametric_styles(&parametric));
-    out.push_str(&styles::nullary_styles(&nullary));
+    out.push_str(&styles::parametric_styles());
+    out.push_str(&styles::nullary_styles());
     out.push_str("  }\n");
     out.push_str(concat!(
         include_str!("templates/kit/elements.d.ts.in"),
@@ -85,7 +71,6 @@ pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
     out.push_str("declare module \"gpui-component\" {\n");
     out.push_str("  import { ClickEvent, Context, Element, NativeElement } from \"gpui-kit\";\n");
     out.push_str(include_str!("templates/inline_tokens.d.ts.in"));
-    components::append(&mut out, components);
     out.push_str("}\n\n");
     out.push_str("declare module \"gpui-shell\" {\n");
     out.push_str(&shell_types());
@@ -94,7 +79,7 @@ pub fn type_declarations(components: &FrozenComponentRegistry) -> String {
     out.push_str(include_str!("templates/fps.d.ts.in"));
     out.push_str("}\n");
     out.push_str(include_str!("templates/standard.d.ts.in"));
-    out.push_str(&host::declarations());
+    out.push_str(&host::declarations(&policy.modules()));
     out.push_str(include_str!("templates/globals.d.ts.in"));
     out
 }

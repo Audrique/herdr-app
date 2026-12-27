@@ -5,8 +5,7 @@ use crate::window::{AppWindow, OverlayKind, workspace_file, write_atomic};
 use gpui::*;
 use herdr_shell::ShellRuntime;
 use serde_json::Value;
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -14,7 +13,7 @@ pub(in crate::window) struct Reloads {
     pub(in crate::window) restarting: bool,
     pub(in crate::window) last_recovery: Option<Instant>,
     pub(in crate::window) failed_loads: HashSet<String>,
-    pub(in crate::window) revisions: RefCell<HashMap<String, crate::workspace::watch::ModStamp>>,
+    pub(in crate::window) sources: crate::workspace::watch::ModSources,
 }
 
 /// The share of the script VM's heap ceiling past which a mod edit starts a
@@ -63,7 +62,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let fresh = match ShellRuntime::replace_default(cx) {
+        let fresh = match ShellRuntime::new() {
             Ok(fresh) => fresh,
             Err(e) => {
                 tracing::error!("could not start a new script runtime: {e:#}");
@@ -115,19 +114,19 @@ impl AppWindow {
         }
         for (slot, inst, fit) in reopen {
             let copy = self.load_mod_copy(inst, window, cx);
-            if fit && let Some(root) = &copy.root {
+            if fit && let Some(root) = copy.root() {
                 root.update(cx, |r, cx| r.set_fit_content(true, cx));
             }
             self.copies.insert(slot, copy);
         }
         self.sync_views(window, cx);
         self.reload.restarting = false;
-        if self.copies.values().any(|c| c.error.is_some()) {
+        if self.copies.values().any(|c| c.error().is_some()) {
             self.reload.last_recovery = Some(Instant::now());
             self.reload.failed_loads.extend(
                 self.copies
                     .values()
-                    .filter(|c| c.error.is_some())
+                    .filter(|c| c.error().is_some())
                     .map(|c| c.inst.name.clone()),
             );
         }
@@ -150,10 +149,7 @@ impl AppWindow {
             .collect();
         let added = found.keys().any(|k| !self.folders.contains_key(k));
         let removed = self.folders.keys().any(|k| !found.contains_key(k));
-        self.reload
-            .revisions
-            .borrow_mut()
-            .retain(|name, _| found.contains_key(name));
+        self.reload.sources.retain(|name| found.contains_key(name));
         self.links
             .errors
             .retain(|name, _| found.contains_key(name) && !edited.contains(name));
@@ -169,7 +165,7 @@ impl AppWindow {
         let retry: Vec<String> = self
             .copies
             .iter()
-            .filter(|(_, c)| c.root.is_none() && (edited.contains(&c.inst.name) || added))
+            .filter(|(_, c)| c.mount.is_err() && (edited.contains(&c.inst.name) || added))
             .map(|(s, _)| s.clone())
             .collect();
         for slot in &retry {
@@ -194,7 +190,7 @@ impl AppWindow {
                 .any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == id));
             if !shown {
                 let mut block = Node::block(
-                    self.model.fresh_id("b"),
+                    crate::model::fresh_id("b", None),
                     Content::Mod {
                         name: id.clone(),
                         props: Value::Null,
@@ -203,7 +199,7 @@ impl AppWindow {
                 block.size = Some(Span::Px {
                     px: f.hint.size.unwrap_or(320.0),
                 });
-                let wrapper = self.model.fresh_id("r");
+                let wrapper = crate::model::fresh_id("r", None);
                 self.chrome.dock(block, edge, wrapper);
                 layout_changed = true;
             }

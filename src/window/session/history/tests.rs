@@ -8,7 +8,7 @@ fn setup() -> (Model, History) {
 fn capture(h: &mut History, m: &mut Model, action: &str, change: impl FnOnce(&mut Model)) {
     let old = m.space("s").unwrap().clone();
     change(m);
-    h.record(action, old, m, Some("a"), &HashMap::new());
+    h.record(action, old, m, Some("a"), &TerminalRecords::new());
 }
 fn last(h: &History) -> Box<Layout> {
     let Undo::Layout(layout) = h.get(h.serial).unwrap() else {
@@ -55,6 +55,22 @@ fn undo_targets_the_recorded_tab_and_rejects_newer_edits() {
     assert_eq!(order(m.space("s").unwrap()), ["a", "b"]);
 }
 #[test]
+fn undo_keeps_navigation_inside_a_zoomed_tab() {
+    let (mut m, mut h) = setup();
+    m.split("p", Axis::Row, "q", "t2");
+    assert!(m.toggle_zoom("p"));
+    capture(&mut h, &mut m, "tab.rename", |m| {
+        m.tab_mut("a").unwrap().name = "new".into();
+    });
+    m.focus_pane("q");
+    last(&h).restore(&mut m).unwrap();
+    let restored = m.active_tab().unwrap();
+    assert_eq!(restored.name, "");
+    assert_eq!(restored.shown().id, "q");
+    assert_eq!(restored.focused_pane(), Some("q"));
+}
+
+#[test]
 fn undo_mod_close_and_creation_never_replaces_added_work() {
     let (mut m, mut h) = setup();
     let block = Node::block(
@@ -90,7 +106,7 @@ fn live_placement_requires_confirmation_identity_and_labels() {
     });
     let mut live = json!({"state":"live","created_ms":41,"keep":true,"labels":{"herdr.space":"s","herdr.tab":"a"}});
     assert!(!last(&h).matches_core(&live));
-    h.observe(&HashMap::from([("t2".into(), live.clone())]));
+    h.observe(&TerminalRecords::from_iter([("t2".into(), live.clone())]));
     let create = last(&h);
     assert!(create.warning.is_some() && create.matches_core(&live));
     live["labels"]["herdr.tab"] = json!("other");

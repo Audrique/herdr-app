@@ -1,11 +1,10 @@
-use crate::quickjs::elements::lists::{list_constructor, virtual_list_constructor};
-use crate::quickjs::modules::host as host_modules;
 use crate::quickjs::{ShellRuntime, upgrade};
 use crate::view::spec::{Component, SpecId};
 use rquickjs::function::Func;
 use rquickjs::{Array, Ctx, Exception, Object, Result as JsResult};
 use std::rc::Weak;
 
+mod lists;
 mod path;
 
 type Constructor = fn() -> Component;
@@ -84,30 +83,7 @@ pub(in crate::quickjs) fn install(
     for &(name, build) in INDEXED {
         indexed_constructor(globals, name, runtime.clone(), build)?;
     }
-    virtual_list_constructor(
-        globals,
-        "__v_virtual_list",
-        runtime.clone(),
-        gpui::Axis::Vertical,
-    )?;
-    virtual_list_constructor(
-        globals,
-        "__h_virtual_list",
-        runtime.clone(),
-        gpui::Axis::Horizontal,
-    )?;
-    list_constructor(
-        globals,
-        "__list",
-        runtime.clone(),
-        crate::view::spec::ListKind::Measured,
-    )?;
-    list_constructor(
-        globals,
-        "__uniform_list",
-        runtime.clone(),
-        crate::view::spec::ListKind::Uniform,
-    )?;
+    lists::install(globals, runtime)?;
     globals.set("__pagination_items", Func::from(pagination_items))?;
     path::install(globals, runtime)?;
     bind_module_component(globals, runtime)?;
@@ -209,16 +185,16 @@ fn bind_module_component(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> 
                   module: String,
                   name: String,
                   id: String,
-                  props: host_modules::Argument|
+                  props: crate::HostValue|
                   -> JsResult<SpecId> {
-                let props = props.0;
                 if id.is_empty() {
                     return Err(Exception::throw_type(
                         &ctx,
                         "a component needs a non-empty string id",
                     ));
                 }
-                let registry = crate::host::modules::modules();
+                let policy = crate::runtime::scope::policy();
+                let registry = policy.modules();
                 registry
                     .get(&module)
                     .and_then(|found| found.resolve_component(&name))
@@ -230,7 +206,7 @@ fn bind_module_component(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> 
                             component: name.into(),
                             id: id.into(),
                             props,
-                            policy: crate::runtime::scope::policy(),
+                            policy,
                         },
                     )),
                 )

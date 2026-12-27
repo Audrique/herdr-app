@@ -1,8 +1,9 @@
 use crate::ScriptView;
-use crate::tests::render::{COUNTER, ENTRY};
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
-use std::ops::Deref;
+use crate::tests::render::{
+    COUNTER, ENTRY, render_error, render_spec, script_object, script_window,
+};
+use crate::tests::window::{draw_view, isolated_runtime};
+use gpui::{AppContext as _, TestAppContext};
 
 #[gpui::test]
 fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
@@ -10,16 +11,7 @@ fn a_script_view_produces_an_element_description(cx: &mut TestAppContext) {
 
     let view_type = runtime.load_source(ENTRY, COUNTER).expect("load");
 
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.starts_with("v_flex"), "unexpected root: {tree}");
     assert!(tree.contains("text \"Count: 0\""), "missing label: {tree}");
@@ -47,13 +39,7 @@ export default class MappedElement extends View {
     let view_type = runtime
         .load_source("mapped-element.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect("render");
+    let tree = render_spec(cx, &runtime, &view_type).expect("render");
 
     assert!(tree.contains("mapped-root"), "missing mapped root: {tree}");
     assert!(
@@ -72,10 +58,7 @@ export default class BrandImage extends View {
 }
 "#;
     let view_type = runtime.load_source("brand-image.js", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
         .expect("render");
@@ -85,37 +68,66 @@ export default class BrandImage extends View {
     draw_view(&mut context, &view);
 }
 
-#[gpui::test]
-fn an_element_cannot_be_added_to_two_parents(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-
-    let source = r#"
-import { div, View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-
-export default class Broken extends View {
-  render() {
-    const shared = div().child("reused");
-    return v_flex().child(shared).child(shared);
-  }
-}
-"#;
-
-    let view_type = runtime.load_source("broken", source).expect("load");
-
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-
-    let error = context
-        .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
-        .expect_err("reusing an element must fail");
-
-    assert!(
-        error.to_string().contains("already added to a parent"),
-        "unexpected error: {error}"
+fn rejected_tree(cx: &mut TestAppContext, body: &str, reason: &str) {
+    let source = format!(
+        r#"
+import {{ div, View }} from "gpui-kit";
+export default class extends View {{
+  render() {{
+    const a = div(), b = div(), c = div();
+    {body}
+  }}
+}}
+"#
     );
+    let error = render_error(cx, "element.js", &source);
+    assert!(error.contains(reason), "{body} — {error}");
+}
+
+#[gpui::test]
+fn an_element_has_one_owner(cx: &mut TestAppContext) {
+    rejected_tree(
+        cx,
+        "return a.child(b).child(b);",
+        "already added to a parent",
+    );
+    rejected_tree(cx, "a.child(b); return b;", "already added to a parent");
+    rejected_tree(cx, "a.content(b); return b;", "named slot");
+}
+
+#[gpui::test]
+fn a_named_slot_cannot_complete_a_cycle(cx: &mut TestAppContext) {
+    // Return an unrelated root so a broken implementation cannot recurse in the debug dump.
+    for body in [
+        "a.content(a); return div();",
+        "a.content(b); b.child(a); return div();",
+        "b.content(c); a.child(b); c.content(a); return div();",
+    ] {
+        rejected_tree(cx, body, "cannot be added to itself");
+    }
+}
+
+#[gpui::test]
+fn a_failing_element_id_getter_is_not_retried(cx: &mut TestAppContext) {
+    rejected_tree(
+        cx,
+        r#"
+        let reads = 0;
+        return { get __id() { if (++reads === 1) throw Error("getter failure"); return a.__id; } };
+    "#,
+        "getter failure",
+    );
+}
+
+#[gpui::test]
+fn fractional_ids_cannot_target_another_element(cx: &mut TestAppContext) {
+    for body in [
+        "return b.content({ __id: 0.5 });",
+        "return b.child({ __id: 0.5 });",
+        "return { __id: 0.5 };",
+    ] {
+        rejected_tree(cx, body, "element");
+    }
 }
 
 #[gpui::test]
@@ -126,14 +138,7 @@ fn a_view_renders_through_gpui(cx: &mut TestAppContext) {
 
     // The view is constructed inside the window builder, because `init` may
     // create retained state and that needs a live `Window`.
-    let runtime_for_view = runtime.clone();
-    let window = cx.add_window(|window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        ScriptView::new(runtime_for_view.clone(), object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
+    let (_, mut context) = script_window(cx, &runtime, &view_type);
 
     // A real paint must not panic: it exercises materialize, not just the
     // description.

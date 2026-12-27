@@ -1,20 +1,17 @@
 //! QuickJS ownership and the lifetime of values retained by Desktop.
 
-pub(crate) mod bindings;
-mod components;
+mod bindings;
 mod create;
 mod elements;
 mod execution;
+pub(crate) mod input_tokens;
 pub(crate) mod modules;
 mod prelude;
 #[cfg(test)]
 mod tests;
 mod views;
 
-use crate::FrozenComponentRegistry;
 use crate::application::dependencies::GitDependencyStore;
-use crate::quickjs::bindings::dock;
-use crate::quickjs::elements::templates;
 use crate::quickjs::execution::{limits, tasks};
 #[cfg(test)]
 use crate::quickjs::modules::standard;
@@ -22,23 +19,17 @@ use crate::quickjs::modules::{AppModules, ApplicationModuleLease, cache};
 use crate::quickjs::views::nested;
 use crate::runtime::entities::EntityStore;
 use crate::runtime::metrics::Metrics;
-use crate::runtime::{ApplicationGeneration, CallbackArena, scope};
+use crate::runtime::{ApplicationGeneration, scope};
 use crate::view::spec::SpecArena;
-use anyhow::Result;
-#[cfg(test)]
-pub(crate) use execution::tasks::task_count;
-pub(crate) use execution::tasks::{
-    cancel_application_generation as cancel_application_tasks,
-    cancel_policy as cancel_policy_tasks, cancel_view as cancel_view_tasks,
-};
-use gpui::{App, Global};
+use execution::callback::CallbackArena;
+pub(crate) use execution::callback::SnapshotHandlers;
 use rquickjs::{
     Context as JsContext, Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult,
     Value,
 };
 use rquickjs_jit::JitRuntime;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -77,19 +68,6 @@ pub struct ViewType {
     value: Persistent<Object<'static>>,
     module_lease: Option<ApplicationModuleLease>,
     application: Option<Rc<ApplicationGeneration>>,
-}
-
-/// An application entry loaded by one [`ShellRuntime`].
-///
-/// The JavaScript class stays opaque so hosts cannot bypass initialization,
-/// policy, task ownership, or application-generation cleanup. It is a
-/// single-mount handle: the owning runtime consumes it on its first mount
-/// attempt, including an attempt whose construction or initialization fails.
-/// A foreign runtime is rejected before that consumption.
-pub struct LoadedApplication {
-    runtime: Weak<ShellRuntime>,
-    view_type: ViewType,
-    mounted: Cell<bool>,
 }
 
 impl ViewType {
@@ -132,11 +110,15 @@ impl std::fmt::Debug for ViewObject {
 }
 
 impl ViewObject {
-    fn unscoped(value: Persistent<Object<'static>>) -> Self {
+    fn new(
+        value: Persistent<Object<'static>>,
+        module_lease: Option<ApplicationModuleLease>,
+        application: Option<Rc<ApplicationGeneration>>,
+    ) -> Self {
         Self {
             value,
-            module_lease: None,
-            application: None,
+            module_lease,
+            application,
             jit_warm: Rc::new(Cell::new(false)),
         }
     }
@@ -152,13 +134,13 @@ impl ViewObject {
 
 /// A class or props value captured by a host function without leaking the
 /// active QuickJS lifetime into the Rust callback type.
-struct NestedViewClass(Persistent<Object<'static>>);
+struct ViewClass(Persistent<Object<'static>>);
 
-impl<'js> FromJs<'js> for NestedViewClass {
+impl<'js> FromJs<'js> for ViewClass {
     fn from_js(ctx: &Ctx<'js>, value: Value<'js>) -> JsResult<Self> {
-        let class = value.as_object().ok_or_else(|| {
-            Exception::throw_type(ctx, "cx.new(Class, props) expects a View subclass")
-        })?;
+        let class = value
+            .as_object()
+            .ok_or_else(|| Exception::throw_type(ctx, "this operation expects a View subclass"))?;
         Ok(Self(Persistent::save(ctx, class.clone())))
     }
 }
@@ -176,27 +158,13 @@ struct ViewStateCheckpoint(Persistent<Function<'static>>);
 type SourceRevision = dyn Fn(&Path) -> Option<u64>;
 
 pub struct ShellRuntime {
+    tasks: tasks::Registry,
     /// Declared first because fields drop in declaration order and every
     /// `Persistent` handle must be released while the context still exists.
     /// QuickJS aborts the process if a value outlives its runtime.
-    callbacks: RefCell<CallbackArena<Persistent<Function<'static>>>>,
-    components: FrozenComponentRegistry,
-    component_state_proof: String,
+    callbacks: RefCell<CallbackArena>,
     interactive_inline_layout: Cell<bool>,
-    component_states: RefCell<crate::components::registry::RetainedStateStore>,
-    pending_component_state_releases: RefCell<Vec<Rc<ApplicationGeneration>>>,
-    pub(crate) component_app_effects: crate::components::registry::AppEffects,
-    warned_deprecated_exports: RefCell<HashSet<&'static str>>,
     arena: RefCell<SpecArena>,
-    /// Templates the script has defined, indexed by the id its closure keeps.
-    ///
-    /// An entry is emptied when the application that defined it is released —
-    /// a hot reload re-evaluates the module and defines its templates again, so
-    /// without that this would grow by one arena per call site per save. The
-    /// slot itself stays, because the id is the index.
-    templates: RefCell<Vec<Option<Rc<crate::view::spec::Template>>>>,
-    /// The template being discovered, while one is. See [`template`].
-    discovery: RefCell<Option<templates::Discovery>>,
     /// Retained state created by this runtime's scripts, and only this one's.
     /// Declared before `context` for the same reason `callbacks` is: releasing
     /// an entity can run script destructors.
@@ -206,15 +174,8 @@ pub struct ShellRuntime {
     /// declared before `context` because it owns persistent JS values.
     nested: nested::NestedViews,
     initializing_views: RefCell<Vec<ViewObject>>,
-    /// The panel builders this runtime registered, by their interned name.
-    ///
-    /// Declared here rather than only in the process-wide
-    /// [`PanelRegistry`](gpui_base::dock::PanelRegistry) because a panel the
-    /// script *adds* needs the same `serialize`/`deserialize` hooks a restored
-    /// one gets, and the registry hands out builders rather than the script
-    /// behind them. Each holds a `Persistent` class, so this drops before
-    /// `context` like every other field that does.
-    panel_scripts: RefCell<HashMap<String, Rc<dock::ScriptPanelClass>>>,
+    // Holds JS classes, so it must drop before context.
+    panel_scripts: RefCell<views::panels::PanelClasses>,
     /// A runtime whose opaque QuickJS job queue could not reach an ownership
     /// boundary safely is never entered again. QuickJS exposes no selective
     /// pending-job removal, so terminal quarantine is the only way to prevent
@@ -261,18 +222,9 @@ pub struct ShellRuntime {
 
 impl Drop for ShellRuntime {
     fn drop(&mut self) {
-        self.flush_component_state_releases();
-        // Both hold `Persistent` script values, and a persistent handle
-        // released after its runtime aborts the process.
-        tasks::shutdown(self);
-        self.callbacks.borrow_mut().clear();
-        // Each holds a `Persistent` view class, which must be released while
-        // the context is still alive — and the panel registry keeps a second
-        // reference to every one of them in an `App` global that outlives this,
-        // so clearing the map is not enough on its own.
-        for script in self.panel_scripts.borrow().values() {
-            script.retire();
-        }
+        // All persistent handles must drop before the JS runtime.
+        self.tasks.shutdown();
+        *self.callbacks.get_mut() = CallbackArena::default();
         self.panel_scripts.borrow_mut().clear();
         // Retained entities are owned by GPUI but reachable only through this
         // runtime's handles; leaving them registered outlives the app that owns
@@ -281,14 +233,6 @@ impl Drop for ShellRuntime {
     }
 }
 
-/// The App can find its default runtime without becoming its owner.
-///
-/// Shell views and host state own runtime lifetime. Once they are gone,
-/// `ShellRuntime::new` can replace this expired registration naturally.
-struct RuntimeGlobal(Weak<ShellRuntime>);
-
-impl Global for RuntimeGlobal {}
-
 fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRuntime>> {
     runtime
         .upgrade()
@@ -296,54 +240,12 @@ fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRunt
 }
 
 impl ShellRuntime {
-    pub fn component_registry(&self) -> &FrozenComponentRegistry {
-        &self.components
-    }
-
-    pub fn type_declarations(&self) -> String {
-        crate::typings::type_declarations(&self.components)
-    }
-
-    pub fn write_type_declarations(&self, root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
-        crate::typings::write_type_declarations(root, &self.components)
-    }
-
-    pub(crate) fn set_global(self: &Rc<Self>, cx: &mut App) {
-        cx.set_global(RuntimeGlobal(Rc::downgrade(self)));
-    }
-
-    /// HERDR: a new VM that becomes the application's default runtime, for a
-    /// host replacing one whose copies are still closing. [`Self::new`] refuses
-    /// while the previous runtime is alive. Its copies keep it until they finish
-    /// closing, and it is freed when the last of them drops it.
-    pub fn replace_default(cx: &mut App) -> Result<Rc<Self>> {
-        let runtime = Self::new_isolated_with_components(FrozenComponentRegistry::default())?;
-        runtime.set_global(cx);
-        Ok(runtime)
-    }
-
-    /// HERDR: how much of its heap ceiling this VM holds, from 0 to 1.
-    ///
-    /// Each reload evaluates the application again in the same context, and
-    /// QuickJS frees evaluated modules only with the context, so this grows
-    /// with every reload. A host can start a new runtime before reaching the
-    /// limit.
+    /// Fraction of this runtime's configured heap currently allocated.
     pub fn memory_share(&self) -> f64 {
         let used = self.js_runtime.memory_usage().malloc_size.max(0) as f64;
         used / limits::HEAP_BYTES as f64
     }
 
-    pub(crate) fn global(cx: &App) -> Option<Rc<Self>> {
-        cx.try_global::<RuntimeGlobal>()
-            .and_then(|global| global.0.upgrade())
-    }
-
-    /// What the runtime is spending: script renders and materializations, with
-    /// the time each took.
-    ///
-    /// The two counters follow different things — application activity and
-    /// frame count — and the gap between them is what the snapshot lifecycle
-    /// exists to produce. See [`crate::runtime::metrics`].
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.metrics
     }
@@ -369,7 +271,7 @@ impl ShellRuntime {
     /// `render()` cannot express that loop without the surrounding element
     /// construction being part of the measurement.
     #[cfg(test)]
-    pub(crate) fn eval_for_benchmark(&self, source: &str) -> Result<()> {
+    pub(crate) fn eval_for_benchmark(&self, source: &str) -> anyhow::Result<()> {
         self.with_js(|ctx| ctx.eval::<(), _>(source))
     }
 

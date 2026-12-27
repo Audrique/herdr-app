@@ -23,16 +23,9 @@ impl AppWindow {
                 let Some(name) = Self::text_arg(args, "name") else {
                     return Err("pane.rename needs name (empty: unnamed)".into());
                 };
-                let tab = self.model.tab_of(&pane).map(|c| c.id.clone());
-                let Some(node) = tab
-                    .and_then(|t| self.model.tab_mut(&t))
-                    .and_then(|c| c.root.find_mut(&pane))
-                    .filter(|n| n.is_pane())
-                else {
+                if !self.model.rename_pane(&pane, name) {
                     return Err(format!("no pane {pane:?}"));
-                };
-                let name = name.trim();
-                node.title = (!name.is_empty()).then(|| name.to_owned());
+                }
             }
             "pane.split" => {
                 let axis = Self::split_axis(args)?;
@@ -53,14 +46,10 @@ impl AppWindow {
                 else {
                     return Err("no pane to close".into());
                 };
-                let Some(c) = self.model.tab_of(&pane) else {
+                let Some((_, c, node)) = self.model.pane_location(&pane) else {
                     return Err(format!("no pane {pane:?}"));
                 };
-                if !c
-                    .root
-                    .find(&pane)
-                    .is_some_and(|n| n.is_pane() && n.closable())
-                {
+                if !node.closable() {
                     return Ok(Update::Handled);
                 }
                 if c.root.panes().len() == 1 {
@@ -112,11 +101,10 @@ impl AppWindow {
                 let pane = Self::string_arg(args, "pane").or_else(|| {
                     Self::text_arg(args, "terminal").and_then(|t| self.model.pane_of(t))
                 });
-                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else {
+                let Some(p) = pane.filter(|p| self.model.focus_pane(p)) else {
                     return Err("no such pane".into());
                 };
                 self.focused_block = None;
-                self.model.focus_pane(&p);
                 self.focused_pane = None;
                 self.agent = self.model.address_of(&p);
                 self.swapped.remove(&p);

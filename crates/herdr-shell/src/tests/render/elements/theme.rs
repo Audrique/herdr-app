@@ -1,7 +1,7 @@
-use crate::ScriptView;
-use crate::tests::window::{blank_window, isolated_runtime};
-use gpui::{TestAppContext, VisualTestContext};
-use std::ops::Deref;
+use crate::tests::render::{draw_once, render_spec, script_object};
+use crate::tests::window::isolated_runtime;
+use gpui::TestAppContext;
+use gpui_base::{Theme, ThemeAppearance, TypographyTokens};
 
 #[gpui::test]
 fn render_context_exposes_base_aligned_theme_tokens(cx: &mut TestAppContext) {
@@ -22,15 +22,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
-    let tree = context.update(|window, cx| {
-        runtime
-            .render_to_spec(&object, None, window, cx)
-            .expect("render with cx.theme()")
-    });
+    let tree = render_spec(cx, &runtime, &view_type).expect("render with cx.theme()");
     assert!(
         tree.contains("text_color[Str(\"#"),
         "theme color was not resolved: {tree}"
@@ -66,10 +58,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("cached-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let first = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -109,7 +98,9 @@ export default class Themed extends View {
     if (!Object.isFrozen(theme)
         || !Object.isFrozen(theme.colors)
         || !Object.isFrozen(theme.spacing)
-        || !Object.isFrozen(theme.radius)) {
+        || !Object.isFrozen(theme.radius)
+        || !Object.isFrozen(theme.typography)
+        || !Object.values(theme.typography).every(Object.isFrozen)) {
       throw new Error("theme snapshot must be deeply frozen");
     }
     return "semantic";
@@ -119,14 +110,36 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("read-only-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
         .expect("all nested theme token groups must be read-only");
+}
+
+#[gpui::test]
+fn theme_family_names_survive_the_script_snapshot(cx: &mut TestAppContext) {
+    let runtime = isolated_runtime(cx);
+    let source = r#"
+import { View } from "gpui-kit";
+export default class TypeScale extends View {
+  render(cx) {
+    const { sans, mono } = cx.theme().typography;
+    return sans === 'a"\t\\b\nc' && mono === "d\re" ? "round trip" : "corrupted";
+  }
+}
+"#;
+    let view_type = runtime.load_source("family-name.js", source).unwrap();
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
+    let tree = context
+        .update(|window, cx| {
+            let fonts = &mut gpui_base::Theme::global_mut(cx).tokens.typography;
+            fonts.sans = "a\"\t\\b\nc".into();
+            fonts.mono = "d\re".into();
+            runtime.render_to_spec(&object, None, window, cx)
+        })
+        .expect("read the active theme");
+    assert!(tree.contains("round trip"), "{tree}");
 }
 
 #[gpui::test]
@@ -145,10 +158,7 @@ export default class Themed extends View {
     let view_type = runtime
         .load_source("stale-context-theme.js", source)
         .expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -168,175 +178,81 @@ fn theme_tokens_resolve_outside_a_call_scope(cx: &mut TestAppContext) {
         crate::init(cx);
         gpui_base::Theme::global_mut(cx).tokens.colors.background = gpui::white();
         gpui_base::Theme::global_mut(cx).tokens.colors.primary = gpui::white();
-        crate::materialize::theme_tokens::sync(cx);
+        crate::runtime::theme_tokens::sync(cx);
     });
 
-    // Materialization happens after the call scope closes, so a palette that
-    // could only be read through the scope resolved every color to `None` and
-    // painted an unstyled black window. This is that regression.
     assert!(
-        crate::materialize::theme_tokens::token_color("background").is_some(),
+        crate::runtime::theme_tokens::token_color("background").is_some(),
         "semantic tokens must resolve without an open call scope"
     );
-    assert!(crate::materialize::theme_tokens::token_color("primary").is_some());
-    assert!(crate::materialize::theme_tokens::token_color("not_a_token").is_none());
+    assert!(crate::runtime::theme_tokens::token_color("primary").is_some());
+    assert!(crate::runtime::theme_tokens::token_color("not_a_token").is_none());
 }
 
-#[gpui::test]
-fn javascript_can_replace_the_active_gpui_base_theme(cx: &mut TestAppContext) {
+fn draw_theme_change(cx: &mut TestAppContext, change: &str) -> (String, Theme) {
     let runtime = isolated_runtime(cx);
     let source = r##"
-import { View, div } from "gpui-kit";
-import { set_theme } from "gpui-base";
-export default class ThemeSwitch extends View {
-  init() {
-    const color = "#111111";
-    set_theme({ appearance: "dark", tokens: {
-      colors: {
-        background: color, foreground: color, surface: color, surface_foreground: color,
-        primary: color, primary_foreground: color, secondary: color, secondary_foreground: color,
-        muted: color, muted_foreground: color, accent: color, accent_foreground: color,
-        destructive: color, destructive_foreground: color, border: color, input: color, ring: color,
-        selection: color,
-      },
-      spacing: { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
-      radius: { none: 0, sm: 3, md: 6, lg: 8, xl: 12, full: 9999 },
-    }});
-  }
-  render(cx) { return div(); }
-}
-"##;
-    let view_type = runtime.load_source("theme-switch", source).expect("load");
-    let loaded = runtime.clone();
-    let window = cx.add_window(move |window, cx| {
-        let object = loaded.instantiate(&view_type, window, cx).unwrap();
-        ScriptView::new(loaded, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
-    context.update(|_, cx| {
-        assert_eq!(
-            gpui_base::Theme::global(cx).appearance,
-            gpui_base::ThemeAppearance::Dark
-        );
-    });
-}
-
-/// A script states its type scale, and the chrome the shell draws follows it.
-///
-/// The regression this guards is a dense application with oversized
-/// notifications: everything `ShellRoot` draws for itself states no text size
-/// and inherited GPUI's 16px default, while the components an application
-/// builds set their own — so a window drawn at 12px got 16px toasts over it.
-/// `md` is the base, and it is an override: a theme that says nothing about
-/// type keeps the scale it was given.
-#[gpui::test]
-fn javascript_can_state_the_type_scale(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r##"
-import { View, div } from "gpui-kit";
+import { View } from "gpui-kit";
 import { set_theme } from "gpui-base";
 const color = "#111111";
-const base = {
+const tokens = {
   colors: {
     background: color, foreground: color, surface: color, surface_foreground: color,
     primary: color, primary_foreground: color, secondary: color, secondary_foreground: color,
     muted: color, muted_foreground: color, accent: color, accent_foreground: color,
-    destructive: color, destructive_foreground: color, border: color, input: color, ring: color,
-    selection: color,
+    destructive: color, destructive_foreground: color, border: color, input: color,
+    ring: color, selection: color,
   },
   spacing: { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
   radius: { none: 0, sm: 3, md: 6, lg: 8, xl: 12, full: 9999 },
 };
-export default class TypeScale extends View {
+export default class ThemeSwitch extends View {
   init() {
-    // Only what this application has an opinion about. The line height, the
-    // weight and both font families are left as they are.
-    set_theme({ appearance: "light", tokens: { ...base, typography: { md: { size: 12 } } } });
+    CHANGE
+    try { set_theme({ appearance: "dark", tokens }); }
+    catch (error) { this.error = String(error); }
   }
-  render(cx) { return div(); }
+  render(cx) {
+    const t = cx.theme();
+    return this.error || [t.appearance, t.is_dark, t.surface, t.colors.surface,
+      t.typography.md.size, t.spacing.sm, t.radius.md].join("|");
+  }
 }
-"##;
-    let view_type = runtime.load_source("type-scale", source).expect("load");
-    let loaded = runtime.clone();
-    let window = cx.add_window(move |window, cx| {
-        let object = loaded.instantiate(&view_type, window, cx).unwrap();
-        ScriptView::new(loaded, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
-
+"##
+    .replace("CHANGE", change);
+    let view_type = runtime.load_source("theme-switch", &source).expect("load");
+    let (view, mut context) = draw_once(cx, &runtime, &view_type);
     context.update(|_, cx| {
-        let typography = gpui_base::Theme::global(cx).tokens.typography.clone();
-        assert_eq!(
-            typography.md.size,
-            gpui::px(12.),
-            "the size the script stated is the one the theme carries"
-        );
-        assert_eq!(
-            typography.md.line_height,
-            gpui_base::TypographyTokens::default().md.line_height,
-            "and an entry it left out keeps the value it had"
-        );
-        assert_eq!(
-            typography.sans,
-            gpui_base::TypographyTokens::default().sans,
-            "including the font families, which it never mentioned"
-        );
-        assert_eq!(
-            typography.sm.size,
-            gpui_base::TypographyTokens::default().sm.size,
-            "and the steps beside the one it named"
-        );
-    });
+        let snapshot = view.read(cx).snapshot().expect("theme view");
+        (snapshot.debug_tree(), Theme::global(cx))
+    })
 }
 
-/// A size that cannot be drawn is refused rather than applied.
 #[gpui::test]
-fn a_type_scale_of_zero_is_refused(cx: &mut TestAppContext) {
-    let runtime = isolated_runtime(cx);
-    let source = r##"
-import { View, div } from "gpui-kit";
-import { set_theme } from "gpui-base";
-const color = "#111111";
-export default class ZeroScale extends View {
-  init() {
-    this.refused = "";
-    try {
-      set_theme({ appearance: "light", tokens: {
-        colors: {
-          background: color, foreground: color, surface: color, surface_foreground: color,
-          primary: color, primary_foreground: color, secondary: color, secondary_foreground: color,
-          muted: color, muted_foreground: color, accent: color, accent_foreground: color,
-          destructive: color, destructive_foreground: color, border: color, input: color,
-          ring: color, selection: color,
-        },
-        spacing: { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
-        radius: { none: 0, sm: 3, md: 6, lg: 8, xl: 12, full: 9999 },
-        typography: { md: { size: 0 } },
-      }});
-    } catch (error) {
-      this.refused = String(error && error.message ? error.message : error);
-    }
-  }
-  render(cx) { return div().child(this.refused || "applied"); }
-}
-"##;
-    let view_type = runtime.load_source("zero-scale", source).expect("load");
-    let loaded = runtime.clone();
-    let window = cx.add_window(move |window, cx| {
-        let object = loaded.instantiate(&view_type, window, cx).unwrap();
-        ScriptView::new(loaded, object)
-    });
-    let mut context = VisualTestContext::from_window(*window.deref(), cx);
-    context.update(|window, cx| window.draw(cx).clear(cx));
+fn javascript_replaces_the_palette_and_can_override_one_text_size(cx: &mut TestAppContext) {
+    let (read, theme) = draw_theme_change(cx, "");
+    assert!(read.contains("dark|true|#111111|#111111|16|8|6"), "{read}");
+    assert_eq!(theme.appearance, ThemeAppearance::Dark);
+    let mut expected = TypographyTokens::default();
+    assert_eq!(theme.tokens.typography, expected);
 
-    context.update(|_, cx| {
-        assert_eq!(
-            gpui_base::Theme::global(cx).tokens.typography.md.size,
-            gpui_base::TypographyTokens::default().md.size,
-            "a refused scale leaves the one that was working alone"
-        );
-    });
+    let (read, theme) = draw_theme_change(cx, "tokens.typography = { md: { size: 12 } };");
+    assert!(read.contains("dark|true|#111111|#111111|12|8|6"), "{read}");
+    expected.md.size = gpui::px(12.);
+    assert_eq!(theme.tokens.typography, expected);
+}
+
+#[gpui::test]
+fn invalid_scales_leave_the_active_theme_untouched(cx: &mut TestAppContext) {
+    for (change, why) in [
+        ("tokens.typography = { md: { size: 0 } };", "above zero"),
+        ("tokens.radius.lg = -2;", "non-negative"),
+        ("delete tokens.spacing.md;", "missing field"),
+        ("delete tokens.colors.ring;", "missing field"),
+    ] {
+        let (read, theme) = draw_theme_change(cx, change);
+        assert!(read.contains(why), "{change}: {read}");
+        assert_eq!(theme.appearance, ThemeAppearance::Light);
+        assert_eq!(theme.tokens, gpui_base::SemanticThemeTokens::default());
+    }
 }

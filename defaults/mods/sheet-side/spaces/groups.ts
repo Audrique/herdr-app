@@ -1,3 +1,4 @@
+import { STANDALONE } from "../shared/projects/selection.js";
 import { spaceAvatar } from "../shared/appearance/avatar.js";
 import type { SpaceInfo } from "herdr";
 import type { Theme } from "../../../frontend.js";
@@ -5,7 +6,7 @@ import type { Project } from "../shared/projects/configuration.js";
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { openOverlay, setShared, shared } from "herdr";
-import { directory, STANDALONE } from "../shared/projects/configuration.js";
+import { directory } from "../shared/projects/configuration.js";
 
 interface Group<Row> {
   path: string | null;

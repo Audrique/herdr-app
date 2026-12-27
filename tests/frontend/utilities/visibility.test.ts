@@ -2,11 +2,14 @@ import { mountInstalled } from "../fixtures/mount";
 import { mainLayout as layout, baseWorld, defaults as mappings } from "../fixtures/whistle";
 import type { LayoutNode } from "../../../defaults/frontend";
 import type { Utility } from "../../../defaults/shared/desktop/utility";
-import type { Model, Step, World, Kept } from "../../../defaults/types/whistle";
+import type { Kept } from "../../../defaults/addons/nix-whistle-ui/ui";
+import type { Model, Step, World } from "../../../defaults/addons/nix-whistle/model";
 import { utilities } from "../../../defaults/shared/whistle/utilities";
 import { eachNode, entryKey, fieldAt, fieldKey } from "../../../defaults/addons/nix-whistle/focus/fields";
-import { start, state, step } from "../../../defaults/addons/nix-whistle/router";
-import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/guide";
+import { state } from "../../../defaults/addons/nix-whistle/publication/state";
+import { start } from "../../../defaults/addons/nix-whistle/model";
+import { step } from "../../../defaults/addons/nix-whistle/router";
+import { desktopKeys } from "../../../defaults/addons/nix-whistle/publication/shortcuts";
 import { ui } from "../../../defaults/addons/nix-whistle-ui/ui";
 import { isObject } from "../../../defaults/shared/json";
 import assert from "node:assert/strict";
@@ -448,6 +451,10 @@ type PrView = NonNullable<World["prView"]>;
 function barLabel(field: string, context: BarOverrides = {}, model: Partial<Model> = {}, prView: PrView | null = null) {
   const w = {
     ...split(),
+    shared: {
+      [entryKey(fieldKey("sheet-side", { part: "agents", selectionField: "agents" }))]: { v: 3 },
+      [entryKey("utilities")]: { v: 3 },
+    },
     desktop: { ...desktopDefaults, cancel: "Esc", entry: "Ctrl+Space" },
     flash: null,
     last: null,
@@ -464,11 +471,11 @@ function barLabel(field: string, context: BarOverrides = {}, model: Partial<Mode
   find(w.layout, "panel").hidden = false;
   find(w.layout, "panel-body").active = "prs";
   const configured = step(normal(field), { tick: true }, w).model;
-  const whistle = state({ ...configured, field, ...model }, w);
+  const whistle = state({ ...configured, resize: null, visual: undefined, field, ...model }, w);
   const world = {
     ...w,
     size: { width: 380, height: 22 },
-    shared: { "nix-whistle.pr-view": prView, keynav: null, "whistle-ui.seen": null },
+    shared: { "nix-whistle.pr-view": prView, "whistle-ui.seen": null },
   };
   const { bar } = ui({ whistle, events: null, hints: null, config: null }, world).model;
   assert(bar);
@@ -476,6 +483,16 @@ function barLabel(field: string, context: BarOverrides = {}, model: Partial<Mode
   expect(label.length).toBeLessThanOrEqual(36);
   return label;
 }
+
+test("the bar identifies a custom block from the same field snapshot as the driver", () => {
+  const { layout } = split();
+  const block = find(layout, "agents");
+  block.id = "side-list";
+  const { mod, props } = contentOf(block);
+  const key = entryKey(fieldKey(mod, props));
+  expect(barLabel(block.id, { layout, shared: { [key]: { v: 3, label: "Build jobs" } } })).toBe("Build jobs");
+  expect(barLabel(block.id, { layout, shared: {} })).toBe("Agents");
+});
 
 test("the bar distinguishes panes, lists, utility frames and borrowed input", () => {
   expect(barLabel("main", {}, { mode: "type" })).toBe("Terminal");
@@ -498,6 +515,10 @@ const prLabel = (page: string, view: Partial<PrView> = {}, context: BarOverrides
 
 test("PR hints follow the current page, file browser and selected diff row", () => {
   expect(prLabel("list")).toBe("j/k PRs · Enter open · v select");
+  expect(prLabel("confirm", { action: "return", row: "missing" })).not.toContain("Enter");
+  expect(prLabel("detail", { action: "return" })).toContain("Enter back");
+  expect(prLabel("detail", { action: "loading" })).not.toContain("Changes");
+  expect(prLabel("list", { action: "retry" })).toContain("Enter retry");
   expect(prLabel("detail")).toBe("f Changes · r review · i comment");
   expect(prLabel("detail", { action: "merge" })).toContain("m merge");
   expect(prLabel("files", { row: "file" })).toBe("j/k files · Enter diff · f browse");

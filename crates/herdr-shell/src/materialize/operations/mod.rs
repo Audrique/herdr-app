@@ -1,16 +1,16 @@
 mod behavior;
-pub(crate) mod placement;
 pub(super) use behavior::apply_behavior;
 
-use crate::components::registry::{Children, SlotSpecs};
-use crate::materialize::motion::timeline::Loop;
-use crate::materialize::motion::{Motion, MotionPolicy, MotionProperty, set_motion};
-use crate::materialize::{Behavior, StateStyles, style};
+use super::{Children, SlotSpecs};
+use crate::components::style;
+use crate::materialize::motion::set_motion;
+use crate::materialize::{Behavior, StateStyles};
 use crate::runtime::value::Bridged;
+use crate::view::spec::methods::{ChromeHook, Event, MouseEvent, StateStyle};
+use crate::view::spec::motion::{Animation, Motion};
 use crate::view::spec::{SpecArena, SpecId, SpecNode, SpecOp};
-use gpui::{MouseButton, NavigationDirection, StyleRefinement};
+use gpui::StyleRefinement;
 use smallvec::SmallVec;
-use std::time::Duration;
 
 pub(in crate::materialize) fn resolve_ops(
     arena: &SpecArena,
@@ -33,207 +33,73 @@ pub(in crate::materialize) fn resolve_ops(
             SpecOp::NullaryStyle(index) => {
                 refinement = style::apply_nullary(*index, refinement);
             }
-            SpecOp::ParamStyle(name, args) => {
-                match style::apply_param(name, args, refinement.clone()) {
-                    Ok(next) => refinement = next,
-                    Err(error) => {
-                        // Argument coercion already ran when the op was
-                        // recorded, so reaching here means a host bug rather
-                        // than a script error. Keep the frame renderable.
-                        tracing::error!("style `{name}` failed during materialize: {error}");
-                    }
-                }
+            SpecOp::ParamStyle(param, value) => apply_style(param, value, &mut refinement),
+            SpecOp::Motion(Animation::Track(motion)) => set_motion(&mut motions, *motion),
+            SpecOp::Motion(Animation::Spin(period)) => behavior.spin = Some(*period),
+            SpecOp::Motion(Animation::Frames(ms, list)) => {
+                behavior.frames = Some((*ms, list.clone()))
             }
-            SpecOp::Method("transition", args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(duration),
-                    Bridged::Number(delay),
-                    Bridged::Str(easing),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    set_motion(
-                        &mut motions,
-                        Motion {
-                            property,
-                            policy: MotionPolicy::Transition {
-                                duration: checked_milliseconds(*duration).unwrap_or(Duration::ZERO),
-                                delay: checked_milliseconds(*delay).unwrap_or(Duration::ZERO),
-                                easing: easing.clone(),
-                            },
-                        },
-                    );
-                }
+            SpecOp::Motion(Animation::Loop(animation)) => {
+                behavior.loops.retain(|l| l.property != animation.property);
+                behavior.loops.push(*animation);
             }
-            SpecOp::Method("spring", args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(response),
-                    Bridged::Number(damping),
-                    Bridged::Number(epsilon),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    set_motion(
-                        &mut motions,
-                        Motion {
-                            property,
-                            policy: MotionPolicy::Spring {
-                                response: checked_milliseconds(*response).unwrap_or(Duration::ZERO),
-                                damping: *damping as f32,
-                                epsilon: *epsilon as f32,
-                            },
-                        },
-                    );
-                }
-            }
-            SpecOp::Method("spin", args) => {
-                if let [Bridged::Number(ms)] = args.as_slice() {
-                    behavior.spin = Some(ms.max(100.0));
-                }
-            }
-            SpecOp::Method("frames", args) => {
-                if let [Bridged::Number(ms), list @ ..] = args.as_slice() {
-                    let list: Vec<String> = list
-                        .iter()
-                        .filter_map(|s| match s {
-                            Bridged::Str(s) => Some(s.clone()),
-                            _ => None,
-                        })
-                        .collect();
-                    if !list.is_empty() {
-                        behavior.frames = Some((ms.max(16.0), list));
-                    }
-                }
-            }
-            SpecOp::Method("loop", args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(from),
-                    Bridged::Number(to),
-                    Bridged::Number(period),
-                    Bridged::Str(easing),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    behavior.loops.retain(|l| l.property != property);
-                    behavior.loops.push(Loop {
-                        property,
-                        from: *from as f32,
-                        to: *to as f32,
-                        period: period.max(100.0),
-                        easing: easing.clone(),
-                    });
-                }
-            }
-            SpecOp::Method(name, args) => {
-                if !matches!(
-                    *name,
-                    "move_to"
-                        | "line_to"
-                        | "curve_to"
-                        | "cubic_bezier_to"
-                        | "arc_to"
-                        | "close"
-                        | "dash_array"
-                ) {
-                    apply_behavior(&mut behavior, name, args)
-                }
-            }
+            SpecOp::Property(name, args) => apply_behavior(&mut behavior, *name, args),
+            // The path builder reads these in order, with the final drawing bounds.
+            SpecOp::Path(..) => {}
+            SpecOp::Dock(action) => behavior.dock_commands.push(*action),
             SpecOp::StateStyle(name, node) => {
                 let resolved = resolve_state(arena, *node);
-                match *name {
-                    "hover" => states.hover = Some(resolved),
-                    "active" => states.active = Some(resolved),
-                    "focus" => states.focus = Some(resolved),
-                    // Not a runtime state at all: the one style from which
-                    // a component draws a box of its own. It rides the same op
-                    // because what it collects is a refinement built from the
-                    // ordinary style methods, which is what a state style is.
-                    "range_style" => behavior.range_style = Some(resolved),
-                    // The three an `OtpInput` draws its own boxes from. Same
-                    // op, same reason: what they collect is a refinement built
-                    // from the ordinary style methods.
-                    "cell_style" => behavior.cell_style = Some(resolved),
-                    "cell_active_style" => behavior.cell_active_style = Some(resolved),
-                    "caret_style" => behavior.caret_style = Some(resolved),
-                    other => tracing::error!("unhandled state style `{other}`"),
+                match name {
+                    StateStyle::Hover => states.hover = Some(resolved),
+                    StateStyle::Active => states.active = Some(resolved),
+                    StateStyle::Focus => states.focus = Some(resolved),
+                    StateStyle::RangeStyle => behavior.range_style = Some(resolved),
+                    StateStyle::CellStyle => behavior.cell_style = Some(resolved),
+                    StateStyle::CellActiveStyle => behavior.cell_active_style = Some(resolved),
+                    StateStyle::CaretStyle => behavior.caret_style = Some(resolved),
                 }
             }
-            SpecOp::Callback(name, id) => match *name {
-                "on_click" => behavior.on_click = Some(*id),
-                "on_link_click" => behavior.on_link_click = Some(*id),
-                "on_selection_change" => behavior.on_selection_change = Some(*id),
-                "on_mouse_move" => behavior.on_mouse_move = Some(*id),
-                "on_window_mouse_move" => behavior.on_window_mouse_move = Some(*id),
-                "on_window_mouse_up_left" => {
-                    behavior.on_window_mouse_up.push((MouseButton::Left, *id))
-                }
-                "on_window_mouse_up_right" => {
-                    behavior.on_window_mouse_up.push((MouseButton::Right, *id))
-                }
-                "on_window_mouse_up_middle" => {
-                    behavior.on_window_mouse_up.push((MouseButton::Middle, *id))
-                }
-                "on_window_mouse_up_back" => behavior
-                    .on_window_mouse_up
-                    .push((MouseButton::Navigate(NavigationDirection::Back), *id)),
-                "on_window_mouse_up_forward" => behavior
-                    .on_window_mouse_up
-                    .push((MouseButton::Navigate(NavigationDirection::Forward), *id)),
-                "on_hover" => behavior.on_hover = Some(*id),
-                "on_key_down" => behavior.on_key_down = Some(*id),
-                "on_key_up" => behavior.on_key_up = Some(*id),
-                "on_modifiers_changed" => behavior.on_modifiers_changed = Some(*id),
-                // The button is carried in the op name rather than beside it:
-                // `SpecOp::Callback` is a `&'static str` and a handle, and
-                // three fixed names cost nothing next to widening every op to
-                // carry an argument only these four use.
-                "on_mouse_down_left" => behavior.on_mouse_down.push((MouseButton::Left, *id)),
-                "on_mouse_down_right" => behavior.on_mouse_down.push((MouseButton::Right, *id)),
-                "on_mouse_down_middle" => behavior.on_mouse_down.push((MouseButton::Middle, *id)),
-                "on_mouse_up_left" => behavior.on_mouse_up.push((MouseButton::Left, *id)),
-                "on_mouse_up_right" => behavior.on_mouse_up.push((MouseButton::Right, *id)),
-                "on_mouse_up_middle" => behavior.on_mouse_up.push((MouseButton::Middle, *id)),
-                "on_mouse_down_back" => behavior
-                    .on_mouse_down
-                    .push((MouseButton::Navigate(NavigationDirection::Back), *id)),
-                "on_mouse_down_forward" => behavior
-                    .on_mouse_down
-                    .push((MouseButton::Navigate(NavigationDirection::Forward), *id)),
-                "on_mouse_up_back" => behavior
-                    .on_mouse_up
-                    .push((MouseButton::Navigate(NavigationDirection::Back), *id)),
-                "on_mouse_up_forward" => behavior
-                    .on_mouse_up
-                    .push((MouseButton::Navigate(NavigationDirection::Forward), *id)),
-                "on_mouse_down_out" => behavior.on_mouse_down_out = Some(*id),
-                "on_drop" => behavior.on_drop = Some(*id),
-                "on_scroll_wheel" => behavior.on_scroll_wheel = Some(*id),
-                "on_pinch" => behavior.on_pinch = Some(*id),
-                "on_resize" => behavior.on_resize = Some(*id),
-                "on_size_change" => behavior.on_size_change = Some(*id),
-                "on_change" => behavior.on_change = Some(*id),
-                "token" => behavior.token = Some(*id),
-                "on_token_click" => behavior.on_token_click = Some(*id),
-                "on_token_hover" => behavior.on_token_hover = Some(*id),
-                "on_step" => behavior.on_step = Some(*id),
-                "on_open_change" => behavior.on_open_change = Some(*id),
-                "on_confirm" => behavior.on_confirm = Some(*id),
-                "on_dismiss" => behavior.on_dismiss = Some(*id),
-                "on_item_click" => behavior.on_item_click = Some(*id),
-                "on_item_secondary_click" => behavior.on_item_secondary_click = Some(*id),
-                "tab_bar" => behavior.dock_chrome.tab_bar = Some(*id),
-                "empty_group" => behavior.dock_chrome.empty_group = Some(*id),
-                "drop_indicator" => behavior.dock_chrome.drop_indicator = Some(*id),
-                "dock" => behavior.dock_chrome.dock = Some(*id),
-                other => tracing::error!("unhandled callback `{other}` reached materialize"),
+            SpecOp::Callback(name, id) => match name {
+                Event::Click => behavior.on_click = Some(*id),
+                Event::LinkClick => behavior.on_link_click = Some(*id),
+                Event::SelectionChange => behavior.on_selection_change = Some(*id),
+                Event::MouseMove => behavior.on_mouse_move = Some(*id),
+                Event::WindowMouseMove => behavior.on_window_mouse_move = Some(*id),
+                Event::Hover => behavior.on_hover = Some(*id),
+                Event::KeyDown => behavior.on_key_down = Some(*id),
+                Event::KeyUp => behavior.on_key_up = Some(*id),
+                Event::ModifiersChanged => behavior.on_modifiers_changed = Some(*id),
+                Event::MouseDownOut => behavior.on_mouse_down_out = Some(*id),
+                Event::Drop => behavior.on_drop = Some(*id),
+                Event::ScrollWheel => behavior.on_scroll_wheel = Some(*id),
+                Event::Pinch => behavior.on_pinch = Some(*id),
+                Event::ItemClick => behavior.on_item_click = Some(*id),
+                Event::ItemSecondaryClick => behavior.on_item_secondary_click = Some(*id),
+                Event::Resize => behavior.on_resize = Some(*id),
+                Event::SizeChange => behavior.on_size_change = Some(*id),
+                Event::Change => behavior.on_change = Some(*id),
+                Event::Token => behavior.token = Some(*id),
+                Event::TokenClick => behavior.on_token_click = Some(*id),
+                Event::TokenHover => behavior.on_token_hover = Some(*id),
+                Event::Confirm => behavior.on_confirm = Some(*id),
+                Event::Dismiss => behavior.on_dismiss = Some(*id),
+                Event::Step => behavior.on_step = Some(*id),
+                Event::OpenChange => behavior.on_open_change = Some(*id),
+            },
+            SpecOp::Chrome(name, id) => match name {
+                ChromeHook::TabBar => behavior.dock_chrome.tab_bar = Some(*id),
+                ChromeHook::EmptyGroup => behavior.dock_chrome.empty_group = Some(*id),
+                ChromeHook::DropIndicator => behavior.dock_chrome.drop_indicator = Some(*id),
+                ChromeHook::Dock => behavior.dock_chrome.dock = Some(*id),
+            },
+            SpecOp::Mouse(name, button, id) => match name {
+                MouseEvent::Down => behavior.on_mouse_down.push((*button, *id)),
+                MouseEvent::Up => behavior.on_mouse_up.push((*button, *id)),
+                MouseEvent::WindowUp => behavior.on_window_mouse_up.push((*button, *id)),
             },
             SpecOp::ActionCallback(id, callback) => {
                 behavior.on_action.push((id.clone(), *callback))
             }
-            SpecOp::RegisteredMethod(_) => {}
             // Filling the same slot twice replaces it, the way a second
             // `open(...)` replaces the first: the last call in the chain is
             // what the script meant.
@@ -245,6 +111,12 @@ pub(in crate::materialize) fn resolve_ops(
     }
 
     (refinement, behavior, states, motions, slots)
+}
+
+fn apply_style(param: &style::Parameter, value: &Bridged, refinement: &mut StyleRefinement) {
+    if let Err(error) = param.apply(value, refinement) {
+        tracing::error!("style `{}` failed during replay: {error}", param.name);
+    }
 }
 
 /// Resolves a detached state node into a refinement. Only style ops are
@@ -259,21 +131,11 @@ fn resolve_state(arena: &SpecArena, node: SpecId) -> StyleRefinement {
     for op in node.ops() {
         match op {
             SpecOp::NullaryStyle(index) => refinement = style::apply_nullary(*index, refinement),
-            SpecOp::ParamStyle(name, args) => {
-                if let Ok(next) = style::apply_param(name, args, refinement.clone()) {
-                    refinement = next;
-                }
-            }
+            SpecOp::ParamStyle(param, value) => apply_style(param, value, &mut refinement),
             _ => {}
         }
     }
     refinement
-}
-
-pub(super) fn checked_milliseconds(ms: f64) -> Option<Duration> {
-    ms.is_finite()
-        .then(|| Duration::try_from_secs_f64(ms.max(0.0) / 1000.0).ok())
-        .flatten()
 }
 
 /// Trigger and content slots own the visible surfaces of an anchored popup.

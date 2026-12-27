@@ -1,69 +1,7 @@
-// Whistle's events (docs/contracts/events.md): the catalog of kinds and their groups, the feed's
-// window, the changes in the whistle state that are events, and the pushes to subscribers
-// (ADR 0018). Pure, like the rest of the core.
-
-import type { WhistleState } from "../../../frontend.js";
-import type { Notice, Filter, Subscriptions, Model, World } from "../../../types/whistle.js";
+import type { WhistleState, Filter, Subscriptions } from "../../../types/whistle.js";
+import type { Model, World } from "../model.js";
 import { matches } from "../shared/whistle/protocol.js";
 import { modBlocks } from "../focus/fields.js";
-import { keyLabel } from "../shared/whistle/keys.js";
-
-// How many events whistle.events keeps: the last ones.
-export const EVENTS_KEPT = 32;
-
-// Each kind's groups. A kind is unique across groups; an event may be in several.
-export const GROUPS: Record<string, Array<string>> = {
-  "mode-switched": ["mode"],
-  "whistle-enabled": ["whistle"],
-  "whistle-disabled": ["whistle"],
-  "whistle-inert": ["whistle", "problem"],
-  "whistle-active": ["whistle"],
-  "sequence-started": ["sequence"],
-  "sequence-ended": ["sequence"],
-  "key-unmapped": ["sequence", "problem"],
-  "field-selected": ["field"],
-  "cant-select": ["field", "problem"],
-  "command-ran": ["command"],
-  "command-failed": ["command", "problem"],
-  "verb-failed": ["command", "problem"],
-  "conflict-new": ["config", "problem"],
-  "mod-problem-new": ["config", "problem"],
-  "settings-unread": ["settings", "problem"],
-  "settings-broken": ["settings", "problem"],
-  "settings-write-failed": ["settings", "problem"],
-};
-
-// The model with an event in its feed: { kind, text, ...data } numbered with the next seq, its
-// groups added, the oldest dropped past EVENTS_KEPT.
-export function raised(model: Model, event: Notice) {
-  const seq = (model.eventSeq ?? 0) + 1;
-  const { kind, text, ...data } = event;
-  const e = { seq, kind, groups: [...(GROUPS[kind] ?? [])], text, ...data };
-  return { ...model, eventSeq: seq, events: [...(model.events ?? []), e].slice(-EVENTS_KEPT) };
-}
-
-const keysText = (keys: Array<string>) => keys.map(keyLabel).join(" ");
-
-// A key sequence that started: keys so far, mappingGroup the name of the mapping group they
-// reached (not an event group: those are `groups`).
-export const sequenceStarted = (keys: Array<string>, mappingGroup: string | null | undefined) => ({
-  kind: "sequence-started",
-  keys: [...keys],
-  mappingGroup,
-  text: `${keysText(keys)}: ${mappingGroup ?? "group"}`,
-});
-
-// How a key sequence ends (sequence-ended's `by`), the only values it takes: a mapping ran, a
-// key it doesn't map, or left (cancelled, or left another way).
-export const ENDED_BY = Object.freeze({ ran: "ran", unmapped: "unmapped", left: "left" });
-
-// A key sequence that ended, by one of ENDED_BY.
-export const sequenceEnded = (keys: Array<string>, by: string) => ({
-  kind: "sequence-ended",
-  keys: [...keys],
-  by,
-  text: `${keysText(keys)}: ${by}`,
-});
 
 // The events a change of the whistle state is (state() in step.js; before: the state published
 // before, null: none yet, so nothing changed): the mode switched, WHISTLE switched on or off,

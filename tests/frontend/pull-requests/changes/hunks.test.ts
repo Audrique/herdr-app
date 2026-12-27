@@ -74,14 +74,14 @@ test("hunk controls reveal the next group with its heading and never wrap into a
   place(panel, { kind: "files", files: [file], parent: currentPage(panel), n: 1, pr });
   panel.changes.openFile(visiblePage(panel, "files"), file, cx);
   const page = visiblePage(panel, "diff");
-  panel.stepHunk(page, 1, cx);
+  panel.navigate("next-hunk", cx);
   expect(page.rows[page.at].oldLine).toBe(30);
   expect(page.rows[required(page.top)].text).toStartWith("@@ -30");
-  panel.stepHunk(page, 1, cx);
+  panel.navigate("next-hunk", cx);
   expect(page.rows[page.at].oldLine).toBe(30);
-  panel.stepHunk(page, -1, cx);
+  panel.navigate("previous-hunk", cx);
   expect(page.at).toBe(1);
-  panel.stepHunk(page, -1, cx);
+  panel.navigate("previous-hunk", cx);
   expect(page.at).toBe(1);
 });
 

@@ -1,3 +1,6 @@
+import { element } from "../fixtures/elements";
+import { TextInput } from "../fixtures/text-input";
+import type { Windowless } from "../fixtures/mount";
 import { mountInstalled, installedFunctions } from "../fixtures/mount";
 import type ProjectDialog from "../../../defaults/addons/project-dialog.ts";
 import type { Project, validate } from "../../../defaults/shared/projects/configuration.ts";
@@ -18,13 +21,15 @@ function dialog(
   worktree = false,
   beforeSession?: string,
   failure?: "changed" | "exit" | "timeout" | "staleSetup" | "review",
+  extra: Array<Project> = [],
 ) {
   const project = { name: "Alpha", folder: "~/alpha", worktree, beforeSession };
+  const projects = [project, ...extra];
   const calls: Array<unknown> = [];
   const reads: Array<string> = [];
   const shared = new Map<string, unknown>(
     Object.entries({
-      "nix-whistle.projects": [project],
+      "nix-whistle.projects": projects,
       "nix-whistle.space-groups": [{ path: null, sessions: ["chat"] }],
       "nix-whistle.folded-projects": ["/home/test/alpha", "@standalone"],
     }),
@@ -47,43 +52,28 @@ function dialog(
     timer: { after: (_delay: number, fn: () => void) => retries.push(fn) },
     spawn: (fn: (context: unknown) => Promise<void>) => tasks.push(fn(cx)),
   };
-  class Input {
-    text = "";
-    range = { start: 0, end: 0 };
-    handlers: Record<string, (event: unknown, context: typeof cx) => void> = {};
-    on(event: string, handler: (event: unknown, context: typeof cx) => void) {
-      this.handlers[event] = handler;
-    }
-    submit() {
-      this.handlers.submit({}, cx);
-    }
-    focus() {
-      focused = this;
-      this.handlers.focus?.({}, cx);
-    }
-    value() {
-      return this.text;
-    }
-    set_value(text: string) {
-      this.text = text;
-      this.range = { start: text.length, end: text.length };
-    }
-    selected_range() {
-      return this.range;
-    }
-    set_selected_range(range: typeof this.range) {
-      this.range = range;
-    }
-  }
-  const prompt = {
+  const input = () =>
+    new TextInput(cx, (field) => {
+      focused = field;
+    });
+  let prompt = {
     cwd: "/home/test/alpha",
     commands: [{ phase: "pre-start", template: "just setup", approved: false }],
   };
   const host = {
     View: class {},
-    InputState: { new: () => new Input() },
-    TextareaState: { new: () => new Input() },
-    ScrollHandle: { new: () => ({}) },
+    InputState: { new: input },
+    TextareaState: { new: input },
+    ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
+    Scrollbar: { vertical: element },
+    div: element,
+    svg: element,
+    v_flex: element,
+    h_flex: element,
+    Input: { new: element },
+    Textarea: { new: element },
+    theme: () => ({}),
+    layout: () => ({}),
     checking: () => false,
     props: () => (typeof action === "string" ? { action } : action),
     spaces: () => [{ id: "chat", name: "Session-1" }],
@@ -96,7 +86,7 @@ function dialog(
     closeOverlay() {},
     readTextFile: async (path: string) => {
       reads.push(path);
-      return path === "/app/spaces.json" ? JSON.stringify(stale ? [] : [project]) : null;
+      return path === "/app/spaces.json" ? JSON.stringify(stale ? [] : projects) : null;
     },
     createWorktree: async (_cwd: string, _branch: string, _base: string | undefined, review: unknown) => {
       if (failure === "review" && review !== prompt) {
@@ -131,16 +121,21 @@ function dialog(
       }
     },
     localBranches: async () => ["Alpha-1"],
-    prepareWorktree: async (cwd: string) => {
+    prepareWorktree: async (cwd: string, review: unknown) => {
       prepared.push(cwd);
+      if (failure === "review" && review !== prompt) {
+        return prompt;
+      }
     },
   };
-  type Form = Omit<ProjectDialog, "inputs" | "init"> & {
-    inputs: Record<string, Input>;
+  type Editor = Windowless<Omit<ProjectDialog["editor"], "inputs">, typeof cx>;
+  interface Form {
+    editor: Editor & { inputs: Record<string, TextInput<typeof cx>> };
+    render(): ReturnType<typeof element>;
     init(props: object, context: typeof cx): void;
-  };
-  const view = mountInstalled<Form, typeof cx>(path + "main.js", host, {
-    methods: ["init", "move", "key", "escape"],
+  }
+  const dialog = mountInstalled<Form>(path + "main.js", host, {
+    methods: ["init", "render"],
     override(id) {
       if (id === "./shared/projects/worktree.js") {
         return {
@@ -151,8 +146,16 @@ function dialog(
       }
     },
   });
-  view.init({}, cx);
+  dialog.init({}, cx);
+  const view = dialog.editor;
   return {
+    paintedButton(id: string) {
+      const click = dialog.render().get(id).handler("on_click");
+      return () => click({}, cx);
+    },
+    replaceReview() {
+      prompt = { ...prompt, commands: [{ ...prompt.commands[0], template: "just different" }] };
+    },
     name: view.inputs.name,
     folder: view.inputs.folder,
     model: view.inputs.model,
@@ -321,7 +324,9 @@ test("Create accepts Enter and Folder before disk responds, without replacing ex
   expect(form.reads).not.toContain("/app/spaces.json");
   form.key("last", "enter", "enter");
   expect(form.saved).toEqual([]);
+  form.script.set_value("late input");
   await form.ready();
+  expect(form.saved[1].beforeSession).toBeUndefined();
   expect(form.folder.value()).toBe("~/beta");
   expect(form.reads.filter((file) => file === "/app/spaces.json")).toHaveLength(1);
   expect(form.saved.map(({ name, folder }) => [name, folder])).toEqual([
@@ -367,11 +372,19 @@ test("Remove opens and navigates its chooser during loading but never confirms a
   expect(form.field()).toBe("save");
   expect(form.writes).toEqual([]);
 
-  const targeted = dialog({ action: "Remove", target: "/home/test/alpha" });
-  targeted.key("enter");
-  await targeted.ready();
-  expect(targeted.field()).toBe("save");
-  expect(targeted.writes).toEqual([]);
+  for (const target of ["/home/test/alpha", "", "/missing"]) {
+    const targeted = dialog({ action: "Remove", target });
+    targeted.key("enter");
+    await targeted.ready();
+    if (target === "/home/test/alpha") {
+      expect(targeted.field()).toBe("save");
+    } else {
+      expect(targeted.error()).toContain("no longer exists");
+      targeted.key("last", "enter");
+      await targeted.ready();
+    }
+    expect(targeted.writes).toEqual([]);
+  }
 });
 
 test("New session keeps a quick Enter for the same plain shell only", async () => {
@@ -422,6 +435,7 @@ test("worktree approval starts on Back, and only explicit approval resumes the c
   form.key("enter");
   await form.ready();
   expect(form.field()).toBe("back");
+  form.name.set_value("late input");
   form.key("right", "enter", "enter");
   await form.ready();
   expect(form.calls).toEqual([
@@ -444,3 +458,60 @@ for (const stage of ["changed", "staleSetup"] as const) {
     expect(form.calls).toHaveLength(stage === "changed" ? 1 : 2);
   });
 }
+
+test("an approval click belongs to the reviewed commands even after Back and a second review", async () => {
+  const form = dialog("New session", true, undefined, "review");
+  await form.ready();
+  form.normal();
+  form.key("last", "enter");
+  await form.ready();
+  const old = form.paintedButton("approve");
+  form.cancel();
+  form.replaceReview();
+  form.key("enter");
+  await form.ready();
+  expect(form.field()).toBe("back");
+  old();
+  await form.ready();
+  expect(form.calls).toEqual([]);
+  form.paintedButton("approve")();
+  await form.ready();
+  expect(form.calls[0]).toBe("checkout");
+});
+
+const beta = { name: "Beta", folder: "~/beta" };
+test("a stale Remove click cannot delete a different project after a keyboard selection", async () => {
+  const form = dialog("Remove", false, undefined, undefined, [beta]);
+  await form.ready();
+  const old = form.paintedButton("save");
+  form.key("enter", "down", "enter");
+  old();
+  await form.ready();
+  expect(form.writes).toEqual([]);
+  form.paintedButton("save")();
+  await form.ready();
+  expect(form.saved.map((p) => p.name)).toEqual(["Alpha"]);
+});
+
+test("Edit pins the opening project across a sidebar change during the file read", async () => {
+  const form = dialog("Edit", false, undefined, undefined, [beta]);
+  form.shared.set("nix-whistle.project", "/home/test/beta");
+  await form.ready();
+  expect(form.name.value()).toBe("Alpha");
+  expect(form.folder.value()).toBe("~/alpha");
+});
+
+test("an edit whose file changed cannot persist a worktree approval", async () => {
+  const form = dialog("Edit", true, undefined, "review");
+  await form.ready();
+  form.normal();
+  form.key("last", "enter");
+  await form.ready();
+  expect(form.field()).toBe("back");
+  form.invalidate();
+  form.paintedButton("approve")();
+  await form.ready();
+  expect(form.prepared).toEqual(["/home/test/alpha"]);
+  expect(form.writes).toEqual([]);
+  expect(form.error()).toContain("spaces.json changed");
+});

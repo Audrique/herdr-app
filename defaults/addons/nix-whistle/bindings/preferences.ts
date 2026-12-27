@@ -1,13 +1,31 @@
 // Client preferences change keys, never commands, their arguments or the
 // identities captured by a menu. Read this file independently of whistle.json
 // so the settings dialog never rewrites a file managed by the client.
-import type { World } from "../../../types/whistle.js";
+import type { keys as desktopKeys } from "herdr";
 import { isObject } from "../shared/json.js";
-import { SAFETY } from "./composition.js";
 import { utilities } from "../shared/whistle/utilities.js";
 import { canonicalKey, keyLabel, keyParts } from "../shared/whistle/keys.js";
 
 export const KEYBINDINGS = "keybindings.json";
+// The own keys built into whistle's code, for when there are no defaults at all (mappings.json
+// missing or broken, with no last good version): WHISTLE never traps the keyboard.
+export const SAFETY = {
+  keys: {
+    "field-left": ["ctrl-h"],
+    "field-down": ["ctrl-j"],
+    "field-up": ["ctrl-k"],
+    "field-right": ["ctrl-l"],
+    left: ["h", "left"],
+    down: ["j", "down"],
+    up: ["k", "up"],
+    right: ["l", "right"],
+    pick: ["enter"],
+    type: ["i"],
+    cancel: ["escape"],
+  },
+  map: {},
+};
+
 export const defaults = {
   movement: { ...SAFETY.keys, cancel: ["escape", "ctrl-["] },
   normal: {
@@ -156,7 +174,7 @@ function parse(text: string, platform: string | null): ClientFile {
 
 // A broken native section can leave the old Desktop shortcuts active.
 // Keep only first strokes here. Never copy a personal command into a diagnostic.
-export function nativeStrokes(keys: NonNullable<World["keys"]>, platform: string | null) {
+export function nativeStrokes(keys: ReturnType<typeof desktopKeys>, platform: string | null) {
   return keys.flatMap(({ section, keys, action }) => {
     if (!["global", "layout:main", "mod:nix-whistle", "terminal"].includes(section)) {
       return [];
@@ -215,7 +233,10 @@ export function readBindings(
   good: ClientFile | null,
   text: string | null | undefined,
   platform: string | null,
-  { nativeStrokes: taken = [], bindingsProblem: problem }: World["configFiles"] = {},
+  {
+    nativeStrokes: taken = [],
+    bindingsProblem: problem,
+  }: { nativeStrokes?: Array<string>; bindingsProblem?: string } = {},
   previous?: Array<string>,
 ) {
   if (text === null) {

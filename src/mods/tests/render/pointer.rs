@@ -5,8 +5,8 @@ fn a_mod_hears_a_pinch_only_over_its_element(cx: &mut TestAppContext) {
     use gpui::{Modifiers, PinchEvent, TouchPhase, VisualTestContext, point, px};
 
     cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    std::fs::write(staged.path().join("main.js"), r#"
+    let fixture = script_fixture(
+        r#"
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 export default class Demo extends View {
@@ -20,10 +20,9 @@ export default class Demo extends View {
       .child(div().child(`log=${this.log.join(" ")}`));
   }
 }
-"#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(staged.path(), window, cx).unwrap()));
+"#,
+    );
+    let window = script_window(cx, fixture.path(), Policy::new());
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window
@@ -68,9 +67,7 @@ fn a_mod_hears_mouse_back_and_forward_buttons(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, NavigationDirection, VisualTestContext, point, px};
 
     cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    std::fs::write(
-        staged.path().join("main.js"),
+    let fixture = script_fixture(
         r#"
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
@@ -118,11 +115,8 @@ export default class Demo extends View {
   }
 }
 "#,
-    )
-    .unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
-    let window =
-        cx.add_window(|window, cx| Mounted(runtime.try_load(staged.path(), window, cx).unwrap()));
+    );
+    let window = script_window(cx, fixture.path(), Policy::new());
     let mut context = VisualTestContext::from_window(window.into(), cx);
     context.update(|window, cx| window.draw(cx).clear(cx));
     let view: gpui::Entity<herdr_shell::ScriptView> = window

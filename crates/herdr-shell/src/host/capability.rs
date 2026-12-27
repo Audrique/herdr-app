@@ -402,30 +402,6 @@ impl std::fmt::Display for CapabilityError {
 
 impl std::error::Error for CapabilityError {}
 
-// ---------------------------------------------------------------------------
-// The installed grant
-// ---------------------------------------------------------------------------
-
-/// Grants the application that is about to be loaded.
-///
-/// The grant lives on the default [`Policy`](crate::host::policy), which is what a
-/// call inherits when nothing narrower is in force. A plugin host that runs
-/// several applications in one runtime builds a policy for each instead of
-/// calling this, so that two plugins can hold two different grants at the same
-/// time.
-///
-/// This is deliberately not a knob on the engine. It used to be one, and an
-/// engine constructed any other way — in a test, in a second embedding — would
-/// then answer the security question differently from the one the host had
-/// configured. A grant is a decision about the *application*, not about the
-/// interpreter, and there is now nowhere for an engine to answer it
-/// differently.
-///
-/// The default is [`Capabilities::default`], which allows nothing.
-pub fn install(capabilities: Capabilities) {
-    crate::host::policy::update_default(|policy| policy.with_capabilities(capabilities));
-}
-
 /// A granted directory, and the path to use against it.
 ///
 /// Holding the directory open is what makes this a capability rather than a

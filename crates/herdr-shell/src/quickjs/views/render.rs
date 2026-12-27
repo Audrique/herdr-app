@@ -1,36 +1,62 @@
-use crate::quickjs::bindings::dock;
-use crate::quickjs::elements::element_id;
 use crate::quickjs::elements::recording::TemporarySpecArena;
+use crate::quickjs::execution::callback::Callback;
+use crate::quickjs::execution::callback::SnapshotRecording;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
-use crate::quickjs::execution::events::RenderCall;
 use crate::quickjs::execution::tasks;
+use crate::quickjs::execution::values;
 use crate::quickjs::{ShellRuntime, ViewObject};
 use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
 use crate::view::ScriptView;
 use crate::view::snapshot::RenderSnapshot;
-use crate::view::spec::{CallbackId, SpecArena, SpecId};
+use crate::view::spec::{CallbackId, ItemSpecs, SpecArena, SpecId, SpecRoot};
 use anyhow::Result;
 use gpui::{App, Entity, Window};
 use rquickjs::function::This;
-use rquickjs::{Exception, Function, Object, Value};
+use rquickjs::{Exception, Function, IntoJs, Object, Value};
 use smallvec::SmallVec;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+impl Callback<'_> {
+    pub(crate) fn describe_chrome(
+        &self,
+        payload: &serde_json::Value,
+    ) -> Result<(SpecArena, Option<SpecId>)> {
+        self.runtime.metrics().time_frame_script(|| {
+            let temporary = TemporarySpecArena::enter(self.runtime);
+            let root = self.render_element(values::JsonPayload(payload))?;
+            Ok((temporary.finish(), root.map(SpecRoot::into_id)))
+        })
+    }
+
+    pub(crate) fn describe_token(
+        &self,
+        data: crate::components::input_tokens::Data,
+    ) -> Result<Option<RenderSnapshot>> {
+        let temporary = TemporarySpecArena::enter(self.runtime);
+        let recording = temporary.record_interactive()?;
+        let Some(root) = self.render_element(data)? else {
+            return Ok(None);
+        };
+        Ok(Some(recording.publish(root, temporary.finish())))
+    }
+
+    fn render_element(&self, payload: impl for<'js> IntoJs<'js>) -> Result<Option<SpecRoot>> {
+        self.invoke(|ctx, handler, context| {
+            let value: Value = handler.call((payload, context))?;
+            if value.is_null() || value.is_undefined() {
+                Ok(None)
+            } else {
+                self.runtime.rendered_root(ctx, &value).map(Some)
+            }
+        })
+    }
+}
+
 impl ShellRuntime {
-    /// Runs the script's `render` and freezes what it described.
-    ///
-    /// This is the only path into the VM's render function, and it is called
-    /// only when a view says its description may be out of date — never once
-    /// per frame. Everything it produces belongs to the returned snapshot:
-    /// the element descriptions, the root, and the handlers registered while
-    /// building it.
-    ///
-    /// The build is transactional. The scratch arena and an open callback
-    /// generation are staging; they are published together at the end, and a
-    /// script that throws discards both, leaving whatever snapshot the caller
-    /// already had untouched.
+    /// Freeze one description with its callbacks. Only dirty views enter
+    /// the VM. A failed render leaves the previous snapshot usable.
     pub(crate) fn build_snapshot(
         self: &Rc<Self>,
         object: &ViewObject,
@@ -39,15 +65,10 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RenderSnapshot> {
-        // One theme sync per description makes cx.theme() a JS-only cache read.
-        // The native snapshot crosses the boundary only when this revision
-        // changes, rather than once per component asking for the theme.
-        crate::materialize::theme_tokens::sync(cx);
+        crate::runtime::theme_tokens::sync(cx);
+        let recording = self.record_snapshot()?;
         self.arena.borrow_mut().reset();
-        let callbacks = self.callbacks.borrow_mut().begin();
-
-        let first_render = !object.jit_warm.get();
-        let render = || {
+        let mut render = || {
             self.metrics.time_script_render(|| {
                 let (_guard, generation) = scope::enter_with_application(
                     self,
@@ -58,54 +79,32 @@ impl ShellRuntime {
                     policy.clone(),
                     object.application_generation(),
                 );
-                (self.call_render(object, generation), policy)
+                self.call_render(object, generation, &recording)
             })
         };
-        let (root, policy) = if first_render {
-            self.with_jit_suspended(|| Ok(render()))?
-        } else {
+        let root = if object.jit_warm.get() {
             render()
+        } else {
+            self.with_jit_suspended(render)
         };
-
-        let root = match root {
+        let snapshot = match root {
             Ok(root) => {
                 object.jit_warm.set(true);
-                root
+                let arena = std::mem::take(&mut *self.arena.borrow_mut());
+                Ok(recording.publish(root, arena))
             }
             Err(error) => {
-                self.callbacks.borrow_mut().abort();
+                drop(recording);
                 self.arena.borrow_mut().reset();
-                if let Some(view) = view {
-                    tasks::drain_after_render(self, view, policy, window, cx);
-                }
-                return Err(error);
+                Err(error)
             }
         };
-
-        self.callbacks.borrow_mut().commit();
-        // Taking the arena publishes the description and leaves a fresh scratch
-        // arena behind, so the snapshot owns its nodes outright rather than
-        // sharing them with the next build.
-        let arena = std::mem::take(&mut *self.arena.borrow_mut());
-        let snapshot = RenderSnapshot::new(
-            self,
-            callbacks,
-            root,
-            arena,
-            object.application_generation(),
-            view.as_ref().map(Entity::downgrade),
-        );
-
-        // Promise callbacks only run when the host drains QuickJS's job queue.
-        // That drain is deferred to the event loop rather than run here: a
-        // continuation is application code of unbounded length, and a render is
-        // the last path it belongs on. It costs one check when nothing is
-        // queued, which is the usual case.
+        // Promise jobs can reenter GPUI. Defer them until the event loop,
+        // including jobs scheduled before a render threw.
         if let Some(view) = view {
             tasks::drain_after_render(self, view, policy, window, cx);
         }
-
-        Ok(snapshot)
+        snapshot
     }
 
     /// Runs the script and returns the element description as text.
@@ -141,41 +140,34 @@ impl ShellRuntime {
         range: std::ops::Range<usize>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<crate::view::spec::ItemSpecs> {
+    ) -> Option<ItemSpecs> {
         let key_entry = self.callbacks.borrow().get(get_key)?;
-        let RenderCall {
-            entry,
-            generation,
-            _guard,
-        } = self
-            .enter_callback(id, ScopePhase::Layout, window, cx)
-            .ok()?;
+        let call = self.layout_callback(id, window, cx).ok()?;
         let temporary = TemporarySpecArena::enter(self);
 
-        let described = self.with_js(|ctx| {
-            let handler = entry.value.clone().restore(ctx)?;
-            let key_handler = key_entry.value.clone().restore(ctx)?;
+        let described = call.invoke(|ctx, handler, context| {
+            let key_handler = key_entry.value.restore(ctx)?;
             let payload = Object::new(ctx.clone())?;
             payload.set("start", range.start)?;
             payload.set("end", range.end)?;
-            let produced: Value =
-                handler.call((payload, context_object(ctx, ContextBinding::Call(generation))?))?;
+            let produced: Value = handler.call((payload, context))?;
             let items = produced.into_array().ok_or_else(|| {
                 Exception::throw_type(
                     ctx,
                     "a virtual list's item renderer must return an array of elements, one per item in the range it was given",
                 )
             })?;
-            let mut roots = SmallVec::new();
-            for item in items.iter::<Value>() {
-                roots.push(element_id(ctx, &item?)?);
+            values::require_array_len(ctx, &items, range.len())?;
+            let mut roots = SmallVec::<[SpecRoot; 16]>::new();
+            for index in 0..range.len() {
+                roots.push(self.rendered_root(ctx, &items.get(index)?)?);
             }
-            let mut keys = Vec::new();
-            keys.try_reserve_exact(range.len()).map_err(|_| {
-                Exception::throw_range(ctx, "the virtual list item-key table could not be allocated")
+            let mut rows = Vec::new();
+            rows.try_reserve_exact(range.len()).map_err(|_| {
+                Exception::throw_range(ctx, "the virtual list row table could not be allocated")
             })?;
             let mut unique = HashSet::new();
-            for index in range.clone() {
+            for (index, root) in range.zip(roots) {
                 let key: String = key_handler.call((index,))?;
                 if !unique.insert(key.clone()) {
                     return Err(Exception::throw_type(
@@ -183,14 +175,14 @@ impl ShellRuntime {
                         &format!("virtual list get_key returned duplicate key `{key}` in one visible range"),
                     ));
                 }
-                keys.push(key);
+                rows.push((root.into_id(), key));
             }
-            Ok((roots, keys))
+            Ok(rows)
         });
         let arena = temporary.finish();
 
         match described {
-            Ok((roots, keys)) => Some(crate::view::spec::ItemSpecs::new(arena, roots, keys)),
+            Ok(rows) => Some(ItemSpecs { arena, rows }),
             Err(error) => {
                 tracing::error!("error in virtual list item renderer: {error}");
                 None
@@ -198,67 +190,24 @@ impl ShellRuntime {
         }
     }
 
-    /// Cache a successful null as empty chrome, but never cache a missing or
-    /// failing handler (outer None). The arena lives as long as the cached root.
-    pub(crate) fn describe_dock_chrome(
-        self: &Rc<Self>,
-        id: CallbackId,
-        payload: &serde_json::Value,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<(SpecArena, Option<SpecId>)> {
-        self.metrics.time_frame_script(|| {
-            let RenderCall {
-                entry,
-                generation,
-                _guard,
-            } = self
-                .enter_callback(id, ScopePhase::Layout, window, cx)
-                .ok()?;
-            let temporary = TemporarySpecArena::enter(self);
-
-            let described = self.with_js(|ctx| {
-                let handler = entry.value.clone().restore(ctx)?;
-                let produced: Value = handler.call((
-                    dock::to_js(ctx, payload)?,
-                    context_object(ctx, ContextBinding::Call(generation))?,
-                ))?;
-                if produced.is_null() || produced.is_undefined() {
-                    return Ok(None);
-                }
-                element_id(ctx, &produced).map(Some)
-            });
-            let arena = temporary.finish();
-
-            match described {
-                Ok(root) => Some((arena, root)),
-                Err(error) => {
-                    tracing::error!("error in a dock chrome handler: {error}");
-                    None
-                }
-            }
-        })
-    }
-
     /// Renders once, and on a "not a function" failure renders again with the
     /// diagnostic prototype installed so the error can name the method and
     /// suggest a correction. See the prelude for why this is two passes.
-    fn call_render(&self, object: &ViewObject, generation: u64) -> Result<SpecId> {
+    fn call_render(
+        &self,
+        object: &ViewObject,
+        generation: u64,
+        recording: &SnapshotRecording<'_>,
+    ) -> Result<SpecRoot> {
         match self.call_render_once(object, generation) {
             Ok(id) => Ok(id),
             Err(error) if error.to_string().contains("not a function") => {
                 self.set_diagnostics(true);
                 self.arena.borrow_mut().reset();
-                // The first attempt already recorded handlers into the open
-                // generation; the retry describes the same tree again, so it
-                // must start from an empty index space.
-                self.callbacks.borrow_mut().rollback();
+                recording.retry();
                 let diagnosed = self.call_render_once(object, generation);
                 self.set_diagnostics(false);
-                match diagnosed {
-                    Ok(id) => Ok(id),
-                    Err(better) => Err(better),
-                }
+                diagnosed
             }
             Err(error) => Err(error),
         }
@@ -268,7 +217,7 @@ impl ShellRuntime {
         let _ = self.with_js(|ctx| ctx.globals().set("__diagnostics", enabled));
     }
 
-    fn call_render_once(&self, object: &ViewObject, generation: u64) -> Result<SpecId> {
+    fn call_render_once(&self, object: &ViewObject, generation: u64) -> Result<SpecRoot> {
         self.with_js(|ctx| {
             let prepare_theme: Function = ctx.globals().get("__prepare_theme")?;
             prepare_theme.call::<_, ()>(())?;
@@ -280,7 +229,7 @@ impl ShellRuntime {
                 This(instance),
                 context_object(ctx, ContextBinding::Call(generation))?,
             ))?;
-            element_id(ctx, &produced)
+            self.rendered_root(ctx, &produced)
         })
     }
 }

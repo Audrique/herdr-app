@@ -4,13 +4,7 @@ pub(super) mod slider;
 pub(super) mod toggle;
 
 use super::feedback;
-
-use crate::materialize::interaction::dispatch::{dispatch_change, dispatch_click};
-use crate::materialize::interaction::focus::{tracked_focus, warn_unhonoured_a11y};
-use crate::materialize::interaction::with_input_handlers;
-use crate::materialize::{
-    MaterializeParts, finish, warn_ignored_key, with_active_and_focus, with_hover,
-};
+use crate::materialize::{MaterializeParts, dispatch_change, dispatch_click, tracked_focus};
 use crate::quickjs::ShellRuntime;
 use gpui::{AnyElement, SharedString, Window};
 use gpui_base::{Button, Checkbox, CheckboxState, Link, Switch};
@@ -23,19 +17,7 @@ pub(super) fn button(
     parts: Box<MaterializeParts>,
     window: &mut Window,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Button");
-    warn_unhonoured_a11y(
-        &behavior,
-        "Button",
-        &["track_focus", "tab_index", "tab_stop", "role"],
-    );
+    let behavior = parts.keyed("Button", &["track_focus", "tab_index", "tab_stop", "role"]);
     let mut button = Button::new(SharedString::from(id))
         .disabled(behavior.disabled)
         .selected(behavior.selected);
@@ -47,7 +29,7 @@ pub(super) fn button(
     // Base's own builders, not GPUI's: `Button::render` builds the
     // focus handle it tracks from these three fields, so the trait
     // methods of the same name would be overwritten a moment later.
-    if let Some(focus) = tracked_focus(runtime, &behavior, "Button") {
+    if let Some(focus) = tracked_focus(runtime, behavior, "Button") {
         button = button.track_focus(&focus);
     }
     if let Some(index) = behavior.tab_index {
@@ -69,11 +51,9 @@ pub(super) fn button(
         });
     }
 
-    let button = with_hover(button, &states);
-    let button = with_active_and_focus(button, &states);
-    let button = feedback::tooltip::with_tooltip(button, &behavior, window);
-    let button = with_input_handlers(button, &behavior, runtime);
-    finish(button, refinement, children)
+    let button = parts.stateful(button);
+    let button = feedback::tooltip::with_tooltip(button, behavior, window);
+    parts.control(runtime, button)
 }
 
 #[inline(never)]
@@ -82,18 +62,7 @@ pub(super) fn link(
     id: String,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Link");
-    // No `track_focus`: base's `Link` builds its own keyed handle and
-    // has no builder to replace it, so a script's handle would name a
-    // focus target the link never focuses.
-    warn_unhonoured_a11y(&behavior, "Link", &["tab_index", "tab_stop"]);
+    let behavior = parts.keyed("Link", &["tab_index", "tab_stop"]);
     let mut link = Link::new(SharedString::from(id)).disabled(behavior.disabled);
     if let Some(label) = behavior.accessibility_label.clone() {
         link = link.accessibility_label(label);
@@ -115,10 +84,8 @@ pub(super) fn link(
             dispatch_click(&runtime, callback, event, window, cx);
         });
     }
-    let link = with_hover(link, &states);
-    let link = with_active_and_focus(link, &states);
-    let link = with_input_handlers(link, &behavior, runtime);
-    finish(link, refinement, children)
+    let link = parts.stateful(link);
+    parts.control(runtime, link)
 }
 
 #[inline(never)]
@@ -127,16 +94,7 @@ pub(super) fn checkbox(
     id: String,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Checkbox");
-    warn_unhonoured_a11y(
-        &behavior,
+    let behavior = parts.keyed(
         "Checkbox",
         &["track_focus", "tab_index", "tab_stop", "role"],
     );
@@ -148,7 +106,7 @@ pub(super) fn checkbox(
         checkbox = checkbox.accessibility_label(label);
     }
 
-    if let Some(focus) = tracked_focus(runtime, &behavior, "Checkbox") {
+    if let Some(focus) = tracked_focus(runtime, behavior, "Checkbox") {
         checkbox = checkbox.track_focus(&focus);
     }
     if let Some(index) = behavior.tab_index {
@@ -176,10 +134,8 @@ pub(super) fn checkbox(
         });
     }
 
-    let checkbox = with_hover(checkbox, &states);
-    let checkbox = with_active_and_focus(checkbox, &states);
-    let checkbox = with_input_handlers(checkbox, &behavior, runtime);
-    finish(checkbox, refinement, children)
+    let checkbox = parts.stateful(checkbox);
+    parts.control(runtime, checkbox)
 }
 
 #[inline(never)]
@@ -188,17 +144,7 @@ pub(super) fn switch(
     id: String,
     parts: Box<MaterializeParts>,
 ) -> AnyElement {
-    let MaterializeParts {
-        refinement,
-        behavior,
-        states,
-        children,
-        ..
-    } = *parts;
-    warn_ignored_key(&behavior, "Switch");
-    // Like `Link`, `Switch` builds its own keyed focus handle and
-    // announces `Role::Switch` itself.
-    warn_unhonoured_a11y(&behavior, "Switch", &["tab_index", "tab_stop"]);
+    let behavior = parts.keyed("Switch", &["tab_index", "tab_stop"]);
     let mut switch = Switch::new(SharedString::from(id))
         .disabled(behavior.disabled)
         .checked(behavior.checked);
@@ -217,12 +163,9 @@ pub(super) fn switch(
         });
     }
 
-    // `Switch` itself is not interactive — `SwitchTrack` is — so a
-    // state style on the switch root has nowhere to land. Saying so is
-    // better than dropping it without a word.
-    if states.hover.is_some() || states.active.is_some() || states.focus.is_some() {
+    // SwitchTrack owns interaction on this control.
+    if !parts.states.is_empty() {
         tracing::warn!("state styles on a Switch are ignored; style the row around it instead");
     }
-    let switch = with_input_handlers(switch, &behavior, runtime);
-    finish(switch, refinement, children)
+    parts.control(runtime, switch)
 }

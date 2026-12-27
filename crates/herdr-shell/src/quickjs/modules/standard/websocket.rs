@@ -24,7 +24,7 @@ use tungstenite::{
 };
 
 use super::connect as network_connect;
-use crate::quickjs::{bindings::host, execution::tasks};
+use crate::{quickjs::execution::tasks, runtime::scope};
 
 const MESSAGE_LIMIT: usize = 8 * 1024 * 1024;
 const COMMAND_QUEUE_LIMIT: usize = 8;
@@ -143,7 +143,7 @@ fn connect<'js>(ctx: Ctx<'js>, url: String, options: Opt<ConnectOptions>) -> Res
         .host_str()
         .ok_or_else(|| Exception::throw_type(&ctx, "WebSocket URL has no host"))?
         .to_owned();
-    if !host::capabilities().may_reach(&host_name) {
+    if !scope::policy().capabilities().may_reach(&host_name) {
         return Err(Exception::throw_type(
             &ctx,
             &format!(
@@ -537,7 +537,6 @@ impl<'js> IntoJs<'js> for Socket {
 mod tests {
     use super::*;
     use crate::tests::services::network_fixture::mount;
-    use crate::tests::window::{draw_view, snapshot_text};
     use gpui::TestAppContext;
 
     #[gpui::test]
@@ -578,16 +577,15 @@ export default class Probe extends View {
   render() { return v_flex().child(this.state); }
 }
 "#;
-        let (_runtime, view, mut context) =
-            mount(cx, source, crate::Capabilities::new(), |runtime| {
-                runtime
-                    .with_js(|ctx| {
-                        ctx.globals().set("socket", socket)?;
-                        ctx.globals().set("capacity", COMMAND_QUEUE_LIMIT)
-                    })
-                    .unwrap();
-            });
-        context.run_until_parked();
+        let mut script = mount(cx, source, crate::Capabilities::new(), |runtime| {
+            runtime
+                .with_js(|ctx| {
+                    ctx.globals().set("socket", socket)?;
+                    ctx.globals().set("capacity", COMMAND_QUEUE_LIMIT)
+                })
+                .unwrap();
+        });
+        script.context.run_until_parked();
         let queued: Vec<_> = receiver.try_iter().collect();
         assert_eq!(queued.len(), COMMAND_QUEUE_LIMIT);
         drop(receiver);
@@ -598,10 +596,11 @@ export default class Probe extends View {
             assert_eq!(text.len(), 2 * 1024 * 1024);
             reply.settle(Ok(()));
         }
-        context.executor().advance_clock(Duration::from_millis(10));
-        context.run_until_parked();
-        draw_view(&mut context, &view);
-        let rendered = snapshot_text(&mut context, &view);
+        script
+            .context
+            .executor()
+            .advance_clock(Duration::from_millis(10));
+        let rendered = script.settle();
         assert!(
             rendered.contains("overflow rejected and tasks reaped"),
             "{rendered}"

@@ -1,7 +1,7 @@
 use crate::ScriptView;
-use crate::tests::window::{blank_window, draw_view, isolated_runtime};
+use crate::tests::render::{script_object, shell_window};
+use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
-use std::rc::Rc;
 
 /// A tab list holds no selection: each tab is told whether it is selected and
 /// reports activation back, so the description has to carry both directions.
@@ -29,10 +29,7 @@ export default class Settings extends View {
 }
 "#;
     let view_type = runtime.load_source("tabs", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -100,10 +97,7 @@ export default class Preferences extends View {
 }
 "#;
     let view_type = runtime.load_source("radio_toggle", source).expect("load");
-    let mut context = blank_window(cx);
-    let object = context
-        .update(|window, cx| runtime.instantiate(&view_type, window, cx))
-        .expect("instantiate");
+    let (object, mut context) = script_object(cx, &runtime, &view_type);
 
     let tree = context
         .update(|window, cx| runtime.render_to_spec(&object, None, window, cx))
@@ -163,14 +157,7 @@ export default class FormWithTabs extends View {
     let view_type = runtime
         .load_source("tabs-not-tab-stop", source)
         .expect("load");
-    let runtime_for_view = Rc::clone(&runtime);
-    let (root, context) = cx.add_window_view(move |window, cx| {
-        let object = runtime_for_view
-            .instantiate(&view_type, window, cx)
-            .expect("instantiate");
-        let view = cx.new(|_| ScriptView::new(runtime_for_view, object));
-        crate::view::root::ShellRoot::new(view.into(), window, cx)
-    });
+    let (root, context) = shell_window(cx, &runtime, &view_type);
     // Draw twice so any sync_tab_stops refresh would take effect if the opt-out regressed.
     context.update(|window, cx| window.draw(cx).clear(cx));
     context.run_until_parked();

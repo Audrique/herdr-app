@@ -1,7 +1,8 @@
 import type { JsonObject } from "../../../defaults/shared/json";
 import type MachineAdd from "../../../defaults/mods/machine-add/main.ts";
 import type { HerdAdd } from "../../../defaults/mods/machine-add/herd.ts";
-import type { parseConfig } from "../../../defaults/mods/machine-add/ssh-config.ts";
+import type { connections } from "../../../defaults/mods/machine-add/ssh/connections.ts";
+import type { parseConfig } from "../../../defaults/mods/machine-add/ssh/config.ts";
 import { isObject } from "../../../defaults/shared/json.ts";
 import { mountInstalled, installedFunctions } from "../fixtures/mount";
 import type { Windowless } from "../fixtures/mount";
@@ -20,6 +21,7 @@ function setup(result: { code: number; stdout?: string; stderr?: string }) {
   const probes: Array<unknown> = [];
   const timers: Array<(cx: object) => void> = [];
   let task: Promise<void>;
+  let input = "";
   const values = {
     ScrollHandle: { new: () => ({}) },
     View: class {},
@@ -28,7 +30,16 @@ function setup(result: { code: number; stdout?: string; stderr?: string }) {
     TextView: {},
     v_flex() {},
     h_flex() {},
-    InputState: { new: () => ({ on() {}, focus() {}, set_value() {} }) },
+    InputState: {
+      new: () => ({
+        on() {},
+        focus() {},
+        value: () => input,
+        set_value(next: string) {
+          input = next;
+        },
+      }),
+    },
     Input: {},
     home: () => "/home/test",
     readTextFile: async () => null,
@@ -73,10 +84,13 @@ function setup(result: { code: number; stdout?: string; stderr?: string }) {
     overlays,
     machines,
     probes,
-    async add(target = "my-host") {
+    async add(target = "my-host", next?: string) {
       await task;
-      view.typed = target;
+      view.input.set_value(target);
       view.add(` ${target} `, cx);
+      if (next) {
+        view.input.set_value(next);
+      }
       await task;
     },
     async poll() {
@@ -90,10 +104,10 @@ for (const kind of ["hc_missing", "incompatible", "login_needed", "auth_failed",
   test(`${kind} gives terminal instructions without starting a terminal`, async () => {
     const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind, message: "needs attention" } }) });
     await s.add();
-    expect(s.view.state["my-host"]).toContain("Couldn't add my-host here");
-    expect(s.view.state["my-host"]).toContain("`hc machine add my-host`");
-    expect(s.view.state["my-host"]).toContain("`hc machine --help`");
-    expect(s.view.isAdded("my-host")).toBe(false);
+    expect(s.view.connections.status("my-host")?.message).toContain("Couldn't add my-host here");
+    expect(s.view.connections.status("my-host")?.message).toContain("`hc machine add my-host`");
+    expect(s.view.connections.status("my-host")?.message).toContain("`hc machine --help`");
+    expect(s.view.connections.machine("my-host")).toBeUndefined();
     expect(s.calls.every((args) => args[0] === "machine")).toBe(true);
     expect(s.overlays).toEqual([]);
   });
@@ -103,7 +117,7 @@ for (const message of ["Enter password", "Enter passphrase", "new host key", "Pe
   test(`${message} also gives instructions`, async () => {
     const s = setup({ code: 1, stderr: JSON.stringify({ error: { kind: "other", message } }) });
     await s.add();
-    expect(s.view.state["my-host"]).toContain("`hc machine add my-host`");
+    expect(s.view.connections.status("my-host")?.message).toContain("`hc machine add my-host`");
   });
 }
 
@@ -114,7 +128,7 @@ for (const [target, quoted] of [
   test(`instructions quote ${target} as one shell argument`, async () => {
     const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind: "host_key" } }) });
     await s.add(target);
-    expect(s.view.state[target]).toContain(`\`hc machine add ${quoted}\``);
+    expect(s.view.connections.status(target)?.message).toContain(`\`hc machine add ${quoted}\``);
     expect(s.calls.find((args) => args[1] === "add")?.[2]).toBe(target);
     const shell = Bun.spawnSync(["sh", "-c", `printf '%s' ${quoted}`]);
     expect(shell.exitCode).toBe(0);
@@ -126,16 +140,15 @@ test("pending guidance clears when another terminal adds the host and checks Mac
   const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind: "host_key" } }) });
   await s.add();
   await s.poll();
-  expect(s.view.pending.has("my-host")).toBe(true);
-  expect(s.view.state["my-host"]).toContain("hc machine add my-host");
+  expect(s.view.connections.status("my-host")?.command).toBe("hc machine add my-host");
+  expect(s.view.connections.status("my-host")?.message).toContain("hc machine add my-host");
   expect(s.probes).toEqual([]);
   s.machines.push({ target: "my-host", name: "remote" });
   await s.poll();
-  expect(s.view.isAdded("my-host")).toBe(true);
-  expect(s.view.state["my-host"]).toBeUndefined();
-  expect(s.view.pending.size).toBe(0);
-  expect(s.view.typed).toBe("");
-  expect(s.view.macs["my-host"]).toEqual({ name: "remote", core: "/remote/herdr-core" });
+  expect(s.view.connections.machine("my-host")).toBeDefined();
+  expect(s.view.connections.status("my-host")).toBeUndefined();
+  expect(s.view.input.value()).toBe("");
+  expect(s.view.macs.get("my-host")).toEqual({ name: "remote", core: "/remote/herdr-core" });
   expect(s.probes).toEqual(["remote"]);
   const count = s.calls.length;
   await s.poll();
@@ -145,7 +158,7 @@ test("pending guidance clears when another terminal adds the host and checks Mac
 test("other failures keep their message and do not poll", async () => {
   const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind: "offline", message: "connection refused" } }) });
   await s.add();
-  expect(s.view.state["my-host"]).toBe("connection refused");
+  expect(s.view.connections.status("my-host")?.message).toBe("connection refused");
   const count = s.calls.length;
   await s.poll();
   expect(s.calls.length).toBe(count);
@@ -154,12 +167,49 @@ test("other failures keep their message and do not poll", async () => {
 test("success refreshes the list and clears the typed target without opening anything", async () => {
   const s = setup({ code: 0, stdout: "{}" });
   await s.add();
-  expect(s.view.isAdded("my-host")).toBe(true);
-  expect(s.view.state["my-host"]).toBeUndefined();
-  expect(s.view.typed).toBe("");
+  expect(s.view.connections.machine("my-host")).toBeDefined();
+  expect(s.view.connections.status("my-host")).toBeUndefined();
+  expect(s.view.input.value()).toBe("");
   expect(s.probes).toEqual(["my-host"]);
+  expect(s.calls.filter((args) => args[1] === "ls")).toHaveLength(2);
   expect(s.calls.every((args) => args[0] === "machine")).toBe(true);
   expect(s.overlays).toEqual([]);
+});
+
+test("a completed connection keeps the target entered while it was connecting", async () => {
+  const s = setup({ code: 0, stdout: "{}" });
+  await s.add("my-host", "next-host");
+  expect(s.view.input.value()).toBe("next-host");
+});
+
+test("a poll started before a connection cannot replace the newer machine list", async () => {
+  const { connections: create } = installedFunctions<{ connections: typeof connections }>(
+    "mods/machine-add/ssh/connections.js",
+    {},
+    "connections",
+  );
+  const slow = Promise.withResolvers<void>();
+  let added = false;
+  const ssh = create(
+    async ([, action]) => {
+      if (action === "add") {
+        added = true;
+      }
+      const machines = added ? [{ name: "remote", target: "office" }] : [];
+      if (!added) {
+        await slow.promise;
+      }
+      return { code: 0, stdout: JSON.stringify({ machines }), stderr: "" };
+    },
+    async () => {},
+  );
+  const poll = ssh.refresh();
+  const connect = ssh.begin("office");
+  expect(ssh.begin("office")).toBeUndefined();
+  await connect?.();
+  slow.resolve();
+  await poll;
+  expect(ssh.machine("office")?.name).toBe("remote");
 });
 
 // The ssh config reading with real files and a real sh, started the way Herdr
@@ -181,7 +231,7 @@ async function hostsUnder(prefix: string) {
       },
     };
     const configReader = installedFunctions<{ parseConfig: typeof parseConfig }>(
-      "mods/machine-add/ssh-config.js",
+      "mods/machine-add/ssh/config.js",
       values,
       "parseConfig",
     );

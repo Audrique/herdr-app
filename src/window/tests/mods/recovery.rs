@@ -122,7 +122,7 @@ fn unchanged_mod_events_do_not_restart_a_healthy_vm(cx: &mut gpui::TestAppContex
             &first.upgrade().unwrap(),
             this.runtime.as_ref().unwrap()
         ));
-        assert!(this.copies.values().all(|c| c.error.is_none()));
+        assert!(this.copies.values().all(|c| c.error().is_none()));
     });
     assert_eq!(edit_heavy(&view, 1, 200, cx), (1, vec![]));
     assert!(
@@ -176,10 +176,10 @@ fn failed_mass_mounts_retry_on_a_fresh_vm(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     let (loaded, errors) = view.update(cx, |this, _| {
         (
-            this.copies.values().filter(|c| c.root.is_some()).count(),
+            this.copies.values().filter(|c| c.mount.is_ok()).count(),
             this.copies
                 .values()
-                .filter_map(|c| c.error.clone())
+                .filter_map(|c| c.error().map(str::to_owned))
                 .collect::<Vec<_>>(),
         )
     });
@@ -251,16 +251,12 @@ fn check_failed_load_recovery(cx: &mut gpui::TestAppContext, held_mib: usize, br
             &fresh.upgrade().unwrap(),
             this.runtime.as_ref().unwrap()
         ));
-        assert_eq!(this.copies.values().filter(|c| c.root.is_some()).count(), 2);
+        assert_eq!(this.copies.values().filter(|c| c.mount.is_ok()).count(), 2);
         assert_eq!(
             crate::mods::shared("vmdead.sentinel"),
             Some(serde_json::json!(42))
         );
-        let errors: Vec<_> = this
-            .copies
-            .values()
-            .filter_map(|c| c.error.as_ref())
-            .collect();
+        let errors: Vec<_> = this.copies.values().filter_map(|c| c.error()).collect();
         assert_eq!(errors.len(), 1, "the broken mod's error is still reported");
         if held_mib == 200 {
             assert!(
@@ -273,7 +269,7 @@ fn check_failed_load_recovery(cx: &mut gpui::TestAppContext, held_mib: usize, br
     cx.update(|window, cx| {
         let this = view.read(cx);
         let dialog = this.overlays.iter().find(|o| o.id == "dialog").unwrap();
-        assert!(this.copies[&dialog.slot].root.is_some());
+        assert!(this.copies[&dialog.slot].mount.is_ok());
         assert!(
             dialog.focus.contains_focused(window, cx),
             "the reopened dialog keeps the keyboard"
@@ -376,10 +372,10 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
                     >= crate::window::views::recovery::RESTART_MODS_AT
             );
             assert_eq!(
-                this.copies.values().filter(|c| c.error.is_some()).count(),
+                this.copies.values().filter(|c| c.error().is_some()).count(),
                 1
             );
-            assert_eq!(this.copies.values().filter(|c| c.root.is_some()).count(), 1);
+            assert_eq!(this.copies.values().filter(|c| c.mount.is_ok()).count(), 1);
         });
     }
     std::fs::write(home.join("mods/broken/main.js"), "throw null;").unwrap();
@@ -398,7 +394,7 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
             this.reload.failed_loads,
             this.copies
                 .values()
-                .map(|c| (&c.inst.name, &c.error))
+                .map(|c| (&c.inst.name, c.error()))
                 .collect::<Vec<_>>()
         )
     });
@@ -408,7 +404,7 @@ fn persistent_load_errors_do_not_restart_on_layout_switches(cx: &mut gpui::TestA
     );
     view.update(cx, |this, _| {
         assert_eq!(
-            this.copies.values().filter(|c| c.error.is_some()).count(),
+            this.copies.values().filter(|c| c.error().is_some()).count(),
             1
         );
     });
@@ -445,7 +441,7 @@ fn a_new_vm_loads_the_open_popup_again(cx: &mut gpui::TestAppContext) {
                 .expect("the popup stays open");
             let copy = this.copies.get(&o.slot);
             (
-                copy.is_some_and(|c| c.root.is_some() && c.error.is_none()),
+                copy.is_some_and(|c| c.mount.is_ok() && c.error().is_none()),
                 o.focus.contains_focused(window, cx),
             )
         })
@@ -482,7 +478,7 @@ fn a_new_vm_loads_the_open_popup_again(cx: &mut gpui::TestAppContext) {
         view.update(cx, |this, _| this
             .copies
             .values()
-            .filter(|c| c.root.is_some())
+            .filter(|c| c.mount.is_ok())
             .count()),
         2,
         "the block and the popup"
