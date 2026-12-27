@@ -11,6 +11,7 @@ import type { InputState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
 
 interface ChangeHost {
+  reveal?: boolean;
   readonly page: Page | null;
   readonly short?: boolean;
   readonly typing?: boolean;
@@ -180,6 +181,29 @@ export class ChangeNavigator {
 
   // Keep the file list as the single Back destination. Even across a
   // GitHub page boundary, reveal the file currently being read on return.
+  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
+    if (!this.panel.current(page)) {
+      return;
+    }
+    if (this.panel.typing) {
+      this.panel.leaveInput(cx);
+    }
+    const here = page.hunks.filter((start) => start <= page.at).length - 1;
+    const start = page.hunks[here + by];
+    if (start === undefined) {
+      return;
+    }
+    this.panel.nav.select();
+    page.onBack = false;
+    page.visual = undefined;
+    page.note = undefined;
+    page.at = start + 1;
+    page.browsing = undefined;
+    page.top = start;
+    this.panel.reveal = true;
+    cx.notify();
+  }
+
   stepFile(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
     if (!this.panel.current(page)) {
       return;

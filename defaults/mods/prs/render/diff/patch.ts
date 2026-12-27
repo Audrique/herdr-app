@@ -4,7 +4,7 @@ import type { PageOf } from "../../pages/navigation.js";
 import { fieldOutline } from "../../shared/input/field-outline.js";
 import { VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY, visualLines } from "../../shared/input/visual-lines.js";
 import type { PanelControls } from "../controls.js";
-import { patchHeight } from "./geometry.js";
+import { patchHeight, patchMetrics } from "./geometry.js";
 import { Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import type { Color, Context } from "gpui-kit";
 import { div } from "gpui-kit";
@@ -16,7 +16,7 @@ export function renderPatch(
   t: Theme,
   preview?: ReturnType<typeof visualLines>,
 ) {
-  const size = Math.max(12, settings().font_size - 1);
+  const { size, gutterWidth, max } = patchMetrics(page, panel.patchWidth);
   const mono = settings().font_family ?? "JetBrains Mono";
   const selected = !preview && panel.nav.inside && !page.onBack && page.browsing === undefined ? page.at : -1;
   const selection = preview ?? (page.visual === undefined ? null : visualLines(page.visual, page.at));
@@ -32,8 +32,6 @@ export function renderPatch(
       ),
   );
   const height = patchHeight();
-  const gutterWidth = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
-  const max = panel.panLimit(page);
   const offset = Math.min(page.pan, max);
   const gutter = (value: number | string | null | undefined, color: Color | null) =>
     div()

@@ -763,22 +763,23 @@ export class Panel extends View {
   }
 
   pick(p: Page, cx: Context, clicked?: string, key?: string) {
-    if (p !== this.page || p.busy || !this.shown() || !p.selection.listIds) {
+    if (p !== this.page || p.busy || !this.shown()) {
       return;
     }
-    const rows = this.rows(p);
-    const item = clicked === undefined ? p.selection.chosen(rows, p.at) : rows.find((r) => r.id === clicked);
-    if (!item) {
+    const choice = p.selection.pick(this.rows(p), p.at, clicked);
+    const cycle = key === "left" || key === "right";
+    if (!choice || (cycle && !choice.item.cycle)) {
       return;
     }
-    p.at = p.selection.listIds.indexOf(item.id);
+    const { at, item } = choice;
+    p.at = at;
     if (this.typing && !item.input) {
       this.normal(cx);
     }
     this.nav.select();
     if (item.input) {
       this.inputs[item.id].state.focus();
-    } else if (key === "left" || key === "right") {
+    } else if (cycle) {
       item.cycle?.(key === "left" ? -1 : 1);
     } else if (key !== "type") {
       item.action?.(cx);
@@ -798,9 +799,6 @@ export class Panel extends View {
       return this.pick(p, cx);
     }
     if (["pick", "type", "left", "right"].includes(key)) {
-      if ((key === "left" || key === "right") && !p.selection.chosen(this.rows(p), p.at)?.cycle) {
-        return;
-      }
       return this.pick(p, cx, undefined, key);
     }
     const count = p.selection.listIds?.length;

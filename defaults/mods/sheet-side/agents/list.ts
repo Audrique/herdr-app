@@ -1,3 +1,4 @@
+import { sameOrder } from "../shared/input/selection.js";
 import { AgentPins } from "./pins.js";
 import { AgentHistory, helperChoices, setHelperFold } from "./history.js";
 import { agentGroups, urgency } from "./roster.js";
@@ -509,7 +510,7 @@ export class AgentList {
       // A pinned helper can also be visible under its parent. Close it once.
       const ids = [...new Set(rows.flatMap((row) => (row.terminal ? [row.terminal] : [])))];
       const previous = shared("nix-whistle.visible-agents");
-      if (previous?.length !== ids.length || ids.some((id, i) => previous[i] !== id)) {
+      if (!sameOrder(ids, previous)) {
         setShared("nix-whistle.visible-agents", ids);
       }
       const hasRows = rows.length > 0;

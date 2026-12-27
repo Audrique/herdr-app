@@ -3,6 +3,7 @@ import type { Stroke } from "../bindings/sequences.js";
 import { sequenceEnd } from "../bindings/sequences.js";
 import { fieldAt } from "../focus/fields.js";
 import { rangeRows, selectedPane, targetKind } from "../focus/targets.js";
+import { sameOrder } from "../shared/input/selection.js";
 import { selectedRows, toggleSkipped } from "../shared/input/visual-lines.js";
 import { blockFor, visualBlocks } from "./blocks.js";
 import type { RangeStart } from "./blocks.js";
@@ -44,8 +45,7 @@ export function currentRange(model: Model, visual: Selection, world: World) {
   ) {
     return false;
   }
-  const current = rangeRows(world, kind, project);
-  return current.length === rows.length && current.every((id, i) => id === rows[i]);
+  return sameOrder(rangeRows(world, kind, project), rows);
 }
 
 export function extendSelection(model: Model, visual: Selection, cursor: number): Step {

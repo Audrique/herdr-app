@@ -1,9 +1,30 @@
-import type { PullRow } from "../../../../types/pulls.js";
-import { mergeMethods } from "../../github/mutations.js";
+import type { Context } from "gpui-kit";
+import type { Detail, PullRow } from "../../../../types/pulls.js";
+import { mergeMethods, planBatch } from "../../github/mutations.js";
 import type { RowActions } from "../controls.js";
 import { row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
 import { prose } from "../text.js";
+
+export function prepareBatch(
+  panel: RowActions,
+  parent: PageOf<"list">,
+  pulls: Array<Detail>,
+  merge: boolean,
+  cx: Context,
+) {
+  panel.load(
+    {
+      kind: "batch",
+      done: 0,
+      title: merge ? "Merge selected PRs" : "Close PRs on GitHub?",
+      parent,
+      method: merge ? undefined : "close",
+    },
+    cx,
+    async (api) => ({ plan: await planBatch(api, pulls, merge) }),
+  );
+}
 
 export function batchRows(panel: RowActions, page: PageOf<"batch">): Array<PullRow> {
   const { plan, method, result } = page;

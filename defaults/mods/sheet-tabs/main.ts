@@ -1,3 +1,4 @@
+import { sameOrder } from "./shared/input/selection.js";
 import { tabLabel, leadPanes } from "./shared/desktop/agent-labels.js";
 import { programColors } from "./shared/appearance/program-colors.js";
 import { programIcon } from "./shared/appearance/program-icon.js";
@@ -60,10 +61,6 @@ function pick(tab: TabInfo) {
 
 function stop(_event: unknown, cx: Context) {
   cx.stop_propagation();
-}
-
-function sameIds(a: Array<string>, b: Array<string>) {
-  return a.length === b.length && a.every((id, i) => b[i] === id);
 }
 
 export default class Tabs extends View {
@@ -131,7 +128,7 @@ export default class Tabs extends View {
         this.measure(cx, attempt + 1);
         return;
       }
-      if (!sameIds(next.left, this.edges.left) || !sameIds(next.right, this.edges.right)) {
+      if (!sameOrder(next.left, this.edges.left) || !sameOrder(next.right, this.edges.right)) {
         this.edges = next;
         cx.notify();
       }

@@ -3,11 +3,11 @@ import type { PageReads } from "./session/cache.js";
 import { activeVisit, deliveryHost } from "./checkout.js";
 import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
-import { mergeMethods, planBatch, publishAction, publishBatch } from "./github/mutations.js";
+import { mergeMethods, publishAction, publishBatch } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
 import { row } from "./pages/controls.js";
 import { cardStep } from "./pages/measurements.js";
-import { batchRows } from "./pages/merge/batch.js";
+import { batchRows, prepareBatch } from "./pages/merge/batch.js";
 import { confirmationRows } from "./pages/merge/confirmation.js";
 import { mergeRows } from "./pages/merge/options.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
@@ -15,12 +15,13 @@ import { preparePage, previousPage, publicationKeys, rowId, viewContext } from "
 import { fileRows } from "./pages/changes/list.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
 import { linkRows, listRows, updateList } from "./pages/pulls/list.js";
+import { rangeCards, selectPulls } from "./pages/pulls/selection.js";
 import { overviewRows } from "./pages/pulls/overview.js";
 import { stackRows } from "./pages/pulls/stack.js";
 import { conversationRows } from "./pages/review/conversation.js";
 import { agentRows, deliveryRows } from "./pages/review/delivery.js";
 import { confirmDraftRows, editorRows, reviewRows, staleNotes } from "./pages/review/drafts.js";
-import { patchHeight } from "./render/diff/geometry.js";
+import { patchHeight, patchMetrics } from "./render/diff/geometry.js";
 import { renderPanel } from "./render/panel.js";
 import { recipient, sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
@@ -29,11 +30,11 @@ import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
 import { listIndex } from "./shared/input/selection.js";
-import { selectedRows, visualLines, toggleSkipped } from "./shared/input/visual-lines.js";
+import { visualLines } from "./shared/input/visual-lines.js";
 import { InputState, ScrollHandle, TextareaState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
 import { View } from "gpui-kit";
-import { checking, exec, knownAgents, panes, run, setShared, settings, shared, spaces, terminals, theme } from "herdr";
+import { checking, exec, knownAgents, panes, run, setShared, shared, spaces, terminals, theme } from "herdr";
 
 export default class PullRequests extends View {
   readonly session = new PullSession();
@@ -643,83 +644,6 @@ export default class PullRequests extends View {
 
   // Recheck on paint and on delivery: a late report can change the list
   // before the next frame, even when automatic refresh is paused.
-  rangeCards(page: PageOf<"list">, rows: Array<PullRow>) {
-    const cards = rows.flatMap((row) => (row.pr?.state === "OPEN" ? [row.pr] : []));
-    const pinned = page.range?.cards;
-    if (pinned && (cards.length !== pinned.length || cards.some((pr, i) => pr !== pinned[i]))) {
-      page.range = undefined;
-      page.note = "PR list changed. Select again.";
-      page.warning = true;
-      return;
-    }
-    return cards;
-  }
-
-  selectPulls(page: PageOf<"list">, key: string, cx: Context) {
-    const painted = page.selection.listIds;
-    if (page.loading || page.error || !painted) {
-      return;
-    }
-    const rows = listRows(this);
-    const cards = this.rangeCards(page, rows);
-    if (!cards) {
-      return cx.notify();
-    }
-    const ids = cards.map((pr) => `pr:${pr.number}`);
-    const range = page.range;
-    if (!range) {
-      if (
-        key !== "visual" ||
-        !cards.length ||
-        rows.length !== painted.length ||
-        rows.some((row, i) => rowId(row) !== painted[i])
-      ) {
-        return;
-      }
-      const at = page.selection.chosen(rows, page.at);
-      if (!at) {
-        return;
-      }
-      // Starting on a group heading makes v G useful from the top of the list.
-      const start = at.heading ? rows.slice(page.at + 1).find((row) => row.pr?.state === "OPEN") : at;
-      const anchor = start ? ids.indexOf(rowId(start)) : -1;
-      if (anchor < 0) {
-        return;
-      }
-      page.range = { kind: "pull", rows: ids, cards, anchor, cursor: anchor };
-    } else if (["visual", "cancel", "back"].includes(key)) {
-      page.range = undefined;
-    } else if (key === "skip") {
-      page.range = toggleSkipped(range);
-    } else if (key === "merge-options" || key === "close-selection") {
-      const selected = new Set(selectedRows(range));
-      if (!selected.size) {
-        return;
-      }
-      const pulls = cards.filter((_, i) => selected.has(ids[i]));
-      page.range = undefined;
-      const merge = key === "merge-options";
-      return this.load(
-        {
-          kind: "batch",
-          done: 0,
-          title: merge ? "Merge selected PRs" : "Close PRs on GitHub?",
-          parent: page,
-          method: merge ? undefined : "close",
-        },
-        cx,
-        async (api) => ({ plan: await planBatch(api, pulls, merge) }),
-      );
-    } else {
-      range.cursor = listIndex(range.cursor, key, ids.length);
-    }
-    if (page.range) {
-      page.at = painted.indexOf(ids[page.range.cursor]);
-      this.reveal = true;
-    }
-    cx.notify();
-  }
-
   submitBatch(page: PageOf<"batch">, cx: Context) {
     const { plan, method } = page;
     if (!plan || !method || page.result) {
@@ -844,21 +768,14 @@ export default class PullRequests extends View {
     if (page.kind === "list" && page.range) {
       return;
     }
-    if (page.kind !== "diff" && !page.selection.listIds) {
-      return;
-    }
-    const rows = this.rows(page);
-    // A report can insert a row and a draft can disappear. Resolve
-    // against the row we drew, never whatever happens to occupy its index.
-    const item =
+    const choice =
       page.kind === "diff"
-        ? rows[index]
-        : clickedId !== undefined
-          ? rows.find((r) => rowId(r) === clickedId)
-          : page.selection.chosen(rows, index);
-    if (!item) {
+        ? { item: page.rows[index], at: index }
+        : page.selection.pick(this.rows(page), index, clickedId);
+    if (!choice?.item) {
       return;
     }
+    const { item } = choice;
     if (page.kind === "diff" && page.visual !== undefined) {
       if (item.anchor) {
         page.at = index;
@@ -874,7 +791,7 @@ export default class PullRequests extends View {
     }
     this.nav.select();
     page.onBack = false;
-    page.at = page.kind === "diff" ? index : (page.selection.listIds?.indexOf(rowId(item)) ?? index);
+    page.at = choice.at;
     this.reveal = true;
     if (item.threads && page.pr) {
       this.show(
@@ -912,7 +829,14 @@ export default class PullRequests extends View {
       key = "close-selection";
     }
     if (page?.kind === "list" && this.current(page) && (key === "visual" || page.range)) {
-      return this.selectPulls(page, key, cx);
+      const pulls = selectPulls(page, this.rows(page), key);
+      if (pulls) {
+        return prepareBatch(this, page, pulls, key === "merge-options", cx);
+      }
+      if (page.range) {
+        this.reveal = true;
+      }
+      return cx.notify();
     }
     if (key === "skip" || key === "close-selection") {
       return;
@@ -941,7 +865,7 @@ export default class PullRequests extends View {
         return this.changes.stepFile(page, key === "next-file" ? 1 : -1, cx);
       }
       if (key === "previous-hunk" || key === "next-hunk") {
-        return this.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
+        return this.changes.stepHunk(page, key === "next-hunk" ? 1 : -1, cx);
       }
       if (key === "browse-files" || page.browsing !== undefined) {
         return this.changes.browse(page, key, cx);
@@ -1024,7 +948,7 @@ export default class PullRequests extends View {
         this.reveal = true;
       }
     } else if (diff && (key === "left" || key === "right")) {
-      this.pan(page, Math.min(this.panLimit(page), page.pan) + (key === "left" ? -48 : 48), cx);
+      this.pan(page, Math.min(patchMetrics(page, this.patchWidth).max, page.pan) + (key === "left" ? -48 : 48), cx);
       return;
     } else {
       const height = (diff ? this.lines : page.cardSizes ? this.cards : this.scroll)?.viewport_size().height || 400;
@@ -1043,41 +967,12 @@ export default class PullRequests extends View {
     cx.notify();
   }
 
-  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context) {
-    if (!this.current(page)) {
-      return;
-    }
-    if (this.typing) {
-      this.leaveInput(cx);
-    }
-    const here = page.hunks.filter((start) => start <= page.at).length - 1;
-    const start = page.hunks[here + by];
-    if (start === undefined) {
-      return;
-    }
-    this.nav.select();
-    page.onBack = false;
-    page.visual = undefined;
-    page.note = undefined;
-    page.at = start + 1;
-    page.browsing = undefined;
-    page.top = start;
-    this.reveal = true;
-    cx.notify();
-  }
-
   pan(page: PageOf<"diff">, x: number, cx: Context) {
     if (!this.current(page)) {
       return;
     }
-    page.pan = Math.max(0, Math.min(x, this.panLimit(page)));
+    page.pan = Math.max(0, Math.min(x, patchMetrics(page, this.patchWidth).max));
     cx.notify();
-  }
-
-  panLimit(page: PageOf<"diff">) {
-    const size = Math.max(12, settings().font_size - 1);
-    const gutter = Math.max(25, Math.ceil(page.digits * (size - 1) * 0.7));
-    return Math.max(0, Math.ceil(page.columns * size * 0.72) + 2 * gutter + 55 - (this.patchWidth ?? 300));
   }
 
   // Keep the last known tint while the panel is closed. Share no PR data or paths.
@@ -1147,7 +1042,7 @@ export default class PullRequests extends View {
     const rows = page ? this.rows(page) : [];
     const sessionColor = this.sessionColor();
     if (page?.kind === "list" && page.range) {
-      this.rangeCards(page, rows);
+      rangeCards(page, rows);
     }
     const whistle = shared("whistle");
     const keys = whistle?.field === "prs" ? whistle.navigation : undefined;

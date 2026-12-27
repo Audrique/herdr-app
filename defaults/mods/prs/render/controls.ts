@@ -56,11 +56,9 @@ export interface PanelControls {
   switchTab(page: Page, tab: number, cx: Context): void;
   readonly changes: Pick<
     ChangeNavigator,
-    "browse" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"
+    "browse" | "stepHunk" | "stepFile" | "chooseFile" | "turnBatch" | "fileColumn" | "fileCount"
   >;
-  stepHunk(page: PageOf<"diff">, by: -1 | 1, cx: Context): void;
   pan(page: PageOf<"diff">, x: number, cx: Context): void;
-  panLimit(page: PageOf<"diff">): number;
   visual(page: PageOf<"diff">, key: string, cx: Context): void;
 }
 

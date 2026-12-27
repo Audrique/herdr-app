@@ -30,6 +30,13 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
     item.reason = "Hidden";
   });
   panel.navigate("pick", { notify() {} });
+  // A delayed click must stay cancelled even if the PR reappears before the next paint.
+  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  panel.session.review.update(pr.number, (item) => {
+    item.reason = "Reported";
+  });
+  expect(panel.rows(page).some((row) => row.id === rows[1].id)).toBeTrue();
+  panel.pick(page, 1, { notify() {} }, rows[1].id);
   expect(opened).toEqual([11, 11]);
 });
 

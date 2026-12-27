@@ -1,3 +1,7 @@
+export function sameOrder<T>(rows: ReadonlyArray<T>, previous: ReadonlyArray<T> | null | undefined) {
+  return previous?.length === rows.length && rows.every((id, i) => previous[i] === id);
+}
+
 export function listMotion(key: string | undefined) {
   return key !== undefined && ["up", "down", "first", "last", "row-start", "row-end"].includes(key);
 }
@@ -66,6 +70,17 @@ export class ListSelection<T> {
 
   resetList() {
     this.listIds = null;
+  }
+
+  // A click can outlive a repaint. Its ID must belong to both the last
+  // painted list and the live data, even when it moved between them.
+  pick(items: Array<T>, index: number, clicked?: string) {
+    if (!this.listIds) {
+      return;
+    }
+    const at = clicked === undefined ? index : this.listIds.indexOf(clicked);
+    const item = this.chosen(items, at);
+    return item === undefined ? undefined : { at, item };
   }
 
   chosen(items: Array<T>, at: number) {
