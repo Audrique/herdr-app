@@ -1,15 +1,5 @@
 import type { Run, Effect, Step, Field, Model, World } from "../model.js";
-import {
-  fieldAt,
-  fields,
-  terminal,
-  declaredKeys,
-  requestKey,
-  requestOf,
-  AFTER_TERMINAL,
-  TERMINAL,
-  KEYNAV,
-} from "./fields.js";
+import { fieldAt, fields, terminal, declaredKeys, requestKey, requestOf, TERMINAL, KEYNAV } from "./fields.js";
 import { blockFor } from "../modes/blocks.js";
 import { sequenceEnd } from "../bindings/sequences.js";
 import { raised } from "../model.js";
@@ -188,7 +178,7 @@ function requests(model: Model, world: World) {
     return model;
   }
   const m = { ...model, requestAt: request.at, holdUntil: world.sticky ? 0 : world.now + HOLD_MS };
-  return request.after === AFTER_TERMINAL && terminal(world.layout, m.recent) ? onTerminalPane(m, world) : m;
+  return request.after === "terminal" && terminal(world.layout, m.recent) ? onTerminalPane(m, world) : m;
 }
 
 // whistle.focus waiting for the block it showed: selected once it shows, given up at the deadline.

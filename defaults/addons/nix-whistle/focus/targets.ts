@@ -216,16 +216,12 @@ export function menuTarget(prefix: string, field: Field | null, world: World): T
 // Undefined means perpendicular motion. A missing item is a boundary, not
 // permission to wrap. Only the layout router knows the next adjacent field.
 export function listStep(target: Target, direction: string) {
-  const axis = blockFor(target)?.move;
-  const [before, after] = axis === "horizontal" ? ["left", "right"] : ["up", "down"];
-  if (direction !== before && direction !== after) {
-    return;
-  }
+  const delta = blockFor(target)?.motion[direction];
   const { items, index } = target;
-  if (!items || index === undefined) {
+  if (!delta || !items || index === undefined) {
     return;
   }
-  const forward = direction === after;
-  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + (forward ? 1 : -1)];
+  const forward = delta > 0;
+  const id = index < 0 ? items.at(forward ? 0 : -1) : items[index + delta];
   return { id, exit: forward && index >= 0 && !id };
 }

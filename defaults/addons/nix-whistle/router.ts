@@ -235,8 +235,7 @@ function unsubscribe(model: Model, world: World, mod: string): Step {
   return subscribed(model, world, rest);
 }
 
-function command(model: Model, world: World, c: string): Step {
-  const p = parseCommand(c);
+function command(model: Model, world: World, c: string, p = parseCommand(c)): Step {
   const none = { model, effects: [] };
   const inWhistle = model.mode === "whistle";
   const normal =
@@ -469,20 +468,24 @@ function stepped(model: Model, input: Input, world: World, inactive: boolean): S
       effects: [],
     };
   }
-  if (inactive && input.command && parseCommand(input.command)?.when === KEPT_INERT) {
-    return command(model, world, input.command);
+  if (inactive) {
+    const parsed = parseCommand(input.command);
+    return input.command && parsed?.when === KEPT_INERT
+      ? command(model, world, input.command, parsed)
+      : standAside(model, input, world);
   }
-  return inactive ? standAside(model, input, world) : publishKeynav(running(model, input, world), world);
+  return publishKeynav(running(model, input, world), world);
 }
 
 // A step while whistle runs, then keynav told which field is selected.
 function running(model: Model, input: Input, world: World): Step {
+  const stroke = "key" in input || input.command?.startsWith("key-");
   const previous = model.files.bindings;
   model = configured(model, world);
   // A second stroke from the old menu must never reach a new action.
   if (model.sequence && model.files.bindings !== previous) {
     model = sequenceEnd(model);
-    if ("key" in input || input.command?.startsWith("key-")) {
+    if (stroke) {
       return held(model, world, []);
     }
   }
@@ -497,7 +500,7 @@ function running(model: Model, input: Input, world: World): Step {
   if (world.sticky && model.mode === "whistle") {
     if (model.visual && !currentRange(model, model.visual, world)) {
       model = { ...sequenceEnd(model), visual: undefined };
-      if ("key" in input || input.command?.startsWith("key-")) {
+      if (stroke) {
         return held(model, world, []);
       }
     }
@@ -517,7 +520,7 @@ function running(model: Model, input: Input, world: World): Step {
         model = { ...model, resize: null };
         // Never reinterpret the stroke that discovered a lost target as
         // a Normal close, split or movement against its replacement.
-        if ("key" in input || input.command?.startsWith("key-")) {
+        if (stroke) {
           return held(model, world, []);
         }
       }
@@ -526,23 +529,21 @@ function running(model: Model, input: Input, world: World): Step {
   const none = { model, effects: [] };
   const c = input.command;
   const target = jumpTarget(c);
-  const named = typeof c === "string" && !c.startsWith("key-") && !target;
-  // A command whistle doesn't know fails, whether whistle is on or off.
-  if (named && !parseCommand(c)) {
-    return unknown(model, c);
-  }
-  // Commands that work switched off too (commands.js `when`).
-  if (named && parseCommand(c)?.when) {
-    return command(model, world, c);
+  if (typeof c === "string" && !c.startsWith("key-") && !target) {
+    const parsed = parseCommand(c);
+    // Invalid commands still report an error when Whistle is disabled.
+    if (!parsed) {
+      return unknown(model, c);
+    }
+    if (parsed.when || model.config?.enabled !== false) {
+      return command(model, world, c, parsed);
+    }
   }
   if (model.config?.enabled === false) {
     return standAside(model, input, world);
   }
   const pressed = (name: string | null | undefined) =>
     !model.utilityInput && model.mode === "whistle" && name ? key(model, world, name) : { ...none, handled: false };
-  if (named) {
-    return command(model, world, c);
-  }
   if (target) {
     return jump(model, world, target);
   }

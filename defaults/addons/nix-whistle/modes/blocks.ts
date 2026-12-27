@@ -32,22 +32,28 @@ function reviewClose(selection: Selection): { overlay: RouterOverlay } {
   return { overlay: { mod: "confirm", kind: "dialog", width: 460, height: 340, props: { selection } } };
 }
 
+interface Modes {
+  input?: "terminal" | "owner";
+  divider?: Divider;
+}
+interface Block {
+  readonly move: Motion;
+  readonly motion: Readonly<Record<string, number>>;
+  readonly actions: Readonly<Partial<Record<Action, Handler>>>;
+  readonly modes: Readonly<Modes>;
+}
+
 const horizontal = { left: -1, right: 1 };
 const vertical = { down: 1, up: -1 };
-const motions: Record<Motion, Record<string, number>> = {
-  horizontal,
-  vertical,
-  spatial: { ...horizontal, ...vertical },
-};
+const motions = { horizontal, vertical, spatial: { ...horizontal, ...vertical } };
 
 // The builder runs once. It stores no focus, preferences or host objects.
 // An action sees only the target revalidated for this particular stroke.
 function whistle(move: Motion, actions: Partial<Record<Action, Handler>>) {
-  const modes: { input?: "terminal" | "owner"; divider?: Divider } = {};
+  const modes: Modes = {};
+  const base: Block = { move, motion: motions[move], actions, modes };
   return {
-    move,
-    actions,
-    modes,
+    ...base,
     insert(input: "terminal" | "owner") {
       modes.input = input;
       return this;
@@ -66,7 +72,7 @@ function whistle(move: Motion, actions: Partial<Record<Action, Handler>>) {
         row === "project"
           ? id && firstSession && { range: { kind, id: firstSession, project: id } }
           : id && { range: { kind, id } };
-      return { move, actions, modes, block, label, motion: motions[move], close };
+      return { ...base, block, label, close };
     },
   };
 }
@@ -192,6 +198,13 @@ const review = whistle("vertical", {
   skip: (_target, { prView }) => prView?.page === "list" && { keynav: "skip" },
 }).insert("owner");
 
+// Only used when a shipped list has no active keynav registration.
+export const STOCK_FIELDS: Record<string, Record<string, string>> = {
+  spaces: { label: spaces.label, down: "space.next", up: "space.prev" },
+  tabs: { label: tabs.label, right: "tab.next", left: "tab.prev" },
+  agents: { label: agents.label, down: "agent.next", up: "agent.prev", pick: "terminal" },
+};
+
 export const visualBlocks = { session: spaces, agent: agents, tab: tabs, pane: panes };
 const blocks = {
   session: spaces,
@@ -204,7 +217,7 @@ const blocks = {
   utility: contents,
 };
 
-export function blockFor(target: Target | null) {
+export function blockFor(target: Target | null): Block | undefined {
   if (!target || target.kind === "stale" || target.kind === "workspace") {
     return;
   }
@@ -216,5 +229,5 @@ export function reviewsPulls(target: Target | null) {
 }
 
 export function recipe(target: Target | null, action: Action, world: World) {
-  return target && blockFor(target)?.actions[action]?.(target, world);
+  return (target && blockFor(target)?.actions[action]?.(target, world)) || undefined;
 }

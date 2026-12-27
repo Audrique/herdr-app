@@ -1,15 +1,3 @@
-// Fields: the parts of the window whistle can select in WHISTLE, found in the layout, and the
-// field in a direction. Pure: it reads only the layout it is given (world.layout).
-//
-// A field is { block, kind, label }, plus { stock } for a stock field and { mod, key, keys }
-// for a keynav field. Kinds:
-//   - the terminal: each block that shows a pane;
-//   - stock fields: a block of one of Herdr's own spaces, tabs or agents mods (ADR 0016);
-//   - the panel frame, wrapping the selected, opted-in utility;
-//   - keynav (docs/contracts/keynav.md): a utility body or a mod whose entry
-//     shared("keynav.field:<fieldKey>") says v 3. `shared` is the shared state the shell read
-//     ({ "<shared key>": value }); stale entries for blocks not in the layout never count.
-
 import type { LayoutNode } from "../../../frontend.js";
 import type { KeynavEntry } from "../../../types/whistle.js";
 import type { Nav, Config, Keynav, Field } from "../model.js";
@@ -17,6 +5,7 @@ import { V as KEYNAV_V, entryKey, fieldKey } from "../shared/whistle/protocol.js
 export { V as KEYNAV_V, entryKey, fieldKey, requestKey } from "../shared/whistle/protocol.js";
 import { canonicalKey, isChord } from "../shared/whistle/keys.js";
 import { stackActive, visibleChildren } from "../shared/desktop/visibility.js";
+import { STOCK_FIELDS } from "../modes/blocks.js";
 import { utilityFor } from "../shared/whistle/utilities.js";
 
 export const TERMINAL = "terminal";
@@ -24,29 +13,11 @@ export const STOCK = "stock";
 export const KEYNAV = "keynav";
 export const PANEL = "panel";
 
-// The stock fields: Herdr's own mods, each to the Herdr commands its moves run (ADR 0016).
-// This is the one place whistle names a mod, and only Herdr's own; no config adds to it. A
-// direction left out does nothing. `pick: "terminal"`: pick (and the move into the item's
-// content, `right`) goes on to the terminal field; otherwise pick stays (the item is already
-// shown). Utilities use keynav commands instead of stock commands.
-export const STOCK_FIELDS: Record<string, Record<string, string>> = {
-  spaces: { label: "Spaces", down: "space.next", up: "space.prev" },
-  tabs: { label: "Tabs", right: "tab.next", left: "tab.prev" },
-  agents: { label: "Agents", down: "agent.next", up: "agent.prev", pick: "terminal" },
-};
-
-// The keynav version whistle speaks (the driver's entry announces it), and what a request asks:
-// "terminal" (whistle selects the terminal on the pane the field focused) or "hold" (whistle
-// takes the keyboard back).
-export const AFTER_TERMINAL = "terminal";
-export const AFTER_HOLD = "hold";
-// What a request, { after: "terminal" | "hold", at }, asks: AFTER_TERMINAL | AFTER_HOLD | null
-// (not a request).
 export function requestOf(r: KeynavEntry | null) {
   if (!r || typeof r !== "object" || typeof r.at !== "number") {
     return null;
   }
-  return r.after === AFTER_TERMINAL || r.after === AFTER_HOLD ? { after: r.after, at: r.at } : null;
+  return r.after === "terminal" || r.after === "hold" ? { after: r.after, at: r.at } : null;
 }
 // A keynav field's entry, if it is in the version this driver speaks: { v, label, keys }.
 export function entryOf(shared: Keynav | null, key: string) {
@@ -142,12 +113,10 @@ function list(idx: ReturnType<typeof index>, shared: Keynav | null) {
     // A view that declares a field owns navigation; stock commands are the fallback.
     const key = c.mod ? fieldKey(c.mod, c.props) : null;
     const e = key && entryOf(shared, key);
-    // Herdr 0.1.20 combines its stock spaces and agents lists in sheet-side.
     const stock = c.mod === "sheet-side" ? c.props?.part : c.mod === "sheet-tabs" ? "tabs" : c.mod;
     if (c.pane) {
       out.push({ block: id, kind: TERMINAL, label: "Terminal" });
     } else if (
-      // Preserve same-name opt-in for existing personal utilities.
       c.mod &&
       key &&
       (c.mod === id || utilityFor(id)?.mod === c.mod) &&

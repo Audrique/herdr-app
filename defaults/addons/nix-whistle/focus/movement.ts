@@ -1,6 +1,6 @@
 import type { Effect, Step, Field, Model, World } from "../model.js";
-import { fieldAt, terminal, neighbour, TERMINAL, STOCK, STOCK_FIELDS, KEYNAV, PANEL } from "./fields.js";
-import { blockFor, recipe } from "../modes/blocks.js";
+import { fieldAt, terminal, neighbour, TERMINAL, STOCK, KEYNAV, PANEL } from "./fields.js";
+import { blockFor, recipe, STOCK_FIELDS } from "../modes/blocks.js";
 import type { Recipe } from "../modes/blocks.js";
 import { headerKey } from "../shared/projects/selection.js";
 import { extendSelection, startRange } from "../modes/range.js";
@@ -33,12 +33,7 @@ const toTerminal = (model: Model, world: World) => ({
   handled: true,
 });
 
-export function perform(
-  model: Model,
-  world: World,
-  field: Field | null,
-  action: Recipe | null | undefined | false | "",
-): Step {
+export function perform(model: Model, world: World, field: Field | null, action: Recipe | undefined): Step {
   if (!action) {
     return held(model, world, []);
   }
