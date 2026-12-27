@@ -90,8 +90,9 @@ investigate a reported import path.
   effects outside the readers so each view subscribes to its own window.
   Keep keymaps on the app. Shortcut parsers cannot import installation
   code, and the lint flags static locks in `src/keys`.
-  It reads rooted imports and qualified names, including inactive platform
-  branches and macro arguments that parse as expressions. It does not expand macros.
+  It follows rooted paths and named crate-root imports across both Rust file
+  layouts, including inactive platform branches and expression arguments to
+  macros. It does not expand macros or resolve wildcard re-exports.
 
 ### Writing a view
 

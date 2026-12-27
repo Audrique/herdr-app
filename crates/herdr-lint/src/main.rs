@@ -1,4 +1,5 @@
 //! Keep this check independent of both native builds. Run it from the workspace root.
+mod bindings;
 mod imports;
 #[cfg(test)]
 mod tests;
@@ -37,15 +38,17 @@ fn desktop(file: &Path, targets: &mut BTreeSet<String>) {
 }
 
 fn desktop_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut Vec<String>) {
-    let reads = file.starts_with("mods/snapshots");
-    if (reads || file.starts_with("mods/host") || file.starts_with("keys")) && imports.thread_local
+    let module = file.with_extension("");
+    let reads = module.starts_with("mods/snapshots");
+    if (reads || module.starts_with("mods/host") || module.starts_with("keys"))
+        && imports.thread_local
     {
         errors.push(format!(
             "{} -> inject the owning app, window or copy state instead of declaring thread_local!",
             file.display()
         ));
     }
-    if file.starts_with("keys") {
+    if module.starts_with("keys") {
         for name in &imports.locked_statics {
             errors.push(format!(
                 "{} -> store {name} with the app or window that owns its shortcuts",
@@ -69,8 +72,8 @@ fn desktop_boundaries(file: &Path, imports: &imports::Imports<'_>, errors: &mut 
                     | "*"
             ) {
             "snapshot readers cannot own or queue window effects"
-        } else if (file.starts_with("keys/bindings") && !matches!(target, "bindings" | "Listing"))
-            || (file.starts_with("keys/client")
+        } else if (module.starts_with("keys/bindings") && !matches!(target, "bindings" | "Listing"))
+            || (module.starts_with("keys/client")
                 && !matches!(target, "client" | "bindings" | "Listing"))
         {
             "keep shortcut parsing independent of installation, combine maps in keys/mod.rs"
@@ -99,15 +102,16 @@ fn model(file: &Path, targets: &mut BTreeSet<String>) {
 
 fn shell(file: &Path, targets: &mut BTreeSet<String>) {
     let owner = owner(file);
-    let spec = file.starts_with("view/spec") || file == Path::new("view/spec.rs");
-    let mounting = file.starts_with("application/mount");
+    let module = file.with_extension("");
+    let spec = module.starts_with("view/spec");
+    let mounting = module.starts_with("application/mount");
     let paints = owner == "materialize" || mounting || (owner == "view" && !spec);
     let inputs = owner == "host" || (owner == "application" && !mounting);
     let description = owner == "components" || spec;
     targets.retain(|target| match target.as_str() {
         "materialize" => !paints,
-        "quickjs" | "ShellRuntime" | "typings" => inputs || description,
-        "runtime" | "view" | "ScriptView" | "with_current" | "with_current_app" => inputs,
+        "quickjs" | "typings" => inputs || description,
+        "runtime" | "view" => inputs,
         "application" => description || owner == "host",
         _ => false,
     });
@@ -115,7 +119,13 @@ fn shell(file: &Path, targets: &mut BTreeSet<String>) {
 
 type Violations = fn(&Path, &mut BTreeSet<String>);
 
-fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec<String>) {
+fn check(
+    root: &Path,
+    directory: &Path,
+    bindings: &bindings::Root,
+    violations: Violations,
+    errors: &mut Vec<String>,
+) {
     for entry in fs::read_dir(directory).unwrap_or_else(|e| panic!("{}: {e}", directory.display()))
     {
         let entry = entry.unwrap();
@@ -125,7 +135,7 @@ fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec
             continue;
         }
         if kind.is_dir() {
-            check(root, &path, violations, errors);
+            check(root, &path, bindings, violations, errors);
             continue;
         }
         if !kind.is_file() || path.extension().is_none_or(|ext| ext != "rs") {
@@ -136,14 +146,13 @@ fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec
         if file == Path::new("main.rs") || file == Path::new("lib.rs") {
             continue;
         }
-        let depth = file.components().count() - usize::from(file.ends_with("mod.rs"));
         let source = fs::read_to_string(&path).unwrap();
-        let references = imports::inspect(&source, depth, owner(file))
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let references =
+            imports::inspect(&source, file).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         if root == Path::new("src") {
             desktop_boundaries(file, &references, errors);
         }
-        let mut modules = references.root;
+        let mut modules = bindings.resolve(references.root);
         if modules.contains("*") {
             errors.push(format!("{} -> ambiguous crate root import", path.display()));
         }
@@ -156,13 +165,15 @@ fn check(root: &Path, directory: &Path, violations: Violations, errors: &mut Vec
 
 fn main() -> ExitCode {
     let mut errors = Vec::new();
-    for (root, violations) in [
-        ("src", desktop as Violations),
-        ("crates/herdr-model/src", model),
-        ("crates/herdr-shell/src", shell),
+    for (entry, violations) in [
+        ("src/main.rs", desktop as Violations),
+        ("crates/herdr-model/src/lib.rs", model),
+        ("crates/herdr-shell/src/lib.rs", shell),
     ] {
-        let root = Path::new(root);
-        check(root, root, violations, &mut errors);
+        let root = Path::new(entry).parent().unwrap();
+        let bindings = bindings::Root::parse(&fs::read_to_string(entry).unwrap())
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        check(root, root, &bindings, violations, &mut errors);
     }
     if errors.is_empty() {
         return ExitCode::SUCCESS;

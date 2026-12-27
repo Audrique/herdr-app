@@ -1,16 +1,16 @@
 //! Inspect rooted imports and qualified names in every target, including inactive cfg branches.
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 use syn::{
-    Ident, ItemMod, UseTree,
+    Ident, ItemMod,
     ext::IdentExt as _,
     visit::{self, Visit},
 };
 
-pub(super) fn inspect<'a>(source: &str, depth: usize, owner: &'a str) -> syn::Result<Imports<'a>> {
+pub(super) fn inspect<'a>(source: &str, file: &'a Path) -> syn::Result<Imports<'a>> {
     let syntax = syn::parse_file(source)?;
     let mut imports = Imports {
-        depth,
-        owner,
+        depth: file.components().count() - usize::from(file.ends_with("mod.rs")),
+        owner: super::owner(file),
         ..Default::default()
     };
     imports.visit_file(&syntax);
@@ -52,30 +52,10 @@ impl Imports<'_> {
         }
     }
 
-    fn imports(&mut self, depth: usize, tree: &UseTree) {
-        match tree {
-            UseTree::Group(group) => {
-                for item in &group.items {
-                    self.imports(depth, item);
-                }
-            }
-            UseTree::Path(path) => {
-                if let Some(depth) = self.segment(depth, &path.ident) {
-                    self.imports(depth, &path.tree);
-                }
-            }
-            UseTree::Name(name) => {
-                if let Some(depth) = self.segment(depth, &name.ident) {
-                    self.wildcard(depth);
-                }
-            }
-            UseTree::Rename(name) => {
-                if let Some(depth) = self.segment(depth, &name.ident) {
-                    self.wildcard(depth);
-                }
-            }
-            UseTree::Glob(_) => self.wildcard(depth),
-        }
+    fn follow<'a>(&mut self, segments: impl IntoIterator<Item = &'a Ident>) -> Option<usize> {
+        segments
+            .into_iter()
+            .try_fold(self.depth, |depth, segment| self.segment(depth, segment))
     }
 
     fn wildcard(&mut self, depth: usize) {
@@ -120,7 +100,11 @@ impl<'ast> Visit<'ast> for Imports<'_> {
     }
 
     fn visit_item_use(&mut self, import: &'ast syn::ItemUse) {
-        self.imports(self.depth, &import.tree);
+        super::bindings::each(&import.tree, |path, _| {
+            if let Some(depth) = self.follow(path.iter().copied()) {
+                self.wildcard(depth);
+            }
+        });
     }
 
     // Common calls such as format! and vec! take expression lists. Custom
@@ -143,13 +127,7 @@ impl<'ast> Visit<'ast> for Imports<'_> {
     }
 
     fn visit_path(&mut self, path: &'ast syn::Path) {
-        let mut depth = self.depth;
-        for segment in &path.segments {
-            let Some(next) = self.segment(depth, &segment.ident) else {
-                break;
-            };
-            depth = next;
-        }
+        self.follow(path.segments.iter().map(|segment| &segment.ident));
         visit::visit_path(self, path);
     }
 }
