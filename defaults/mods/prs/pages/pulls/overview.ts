@@ -7,7 +7,7 @@ import { discussion } from "../review/conversation.js";
 import type { Page, PageOf } from "../navigation.js";
 import { staleNotes } from "../review/drafts.js";
 import { draftPreview, label, prose, summary } from "../text.js";
-import { mergeBox, stackBanner } from "./stack.js";
+import { mergeBox, nativeStack, stackBanner } from "./stack.js";
 
 export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<PullRow> {
   const { pr, activity } = page;
@@ -19,7 +19,8 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
   const linked = panel.session.review.rows(panel.session.pulls).flatMap((r) => (r.pr ? [r.pr] : []));
   const tracked = linked.some((other) => other.number === pr.number);
   const stack = sessionStacks(linked, panel.session.review.repo).get(pr.number);
-  const navigator = stack && stackBanner(panel, stack, pr.number);
+  const confirmed = stack?.number && !stack.proposed ? stack : nativeStack(pr, linked, panel.session.review.repo);
+  const preview = stack && stack !== confirmed ? stackBanner(panel, stack, pr.number) : undefined;
   const checks = activity?.statusCheckRollup ?? [];
   const count = activity?.checkCount ?? checks.length;
   const pass = checks.filter((check) => checkStatus(check) === "Passed").length;
@@ -35,14 +36,10 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
       id: resume?.id ?? "summary",
       title: resume?.title,
       pr,
-      activity,
-      checks: count ? `${pass}/${count}` : undefined,
-      // GitHub puts native stack navigation beside the state badge.
-      // Keep locally inferred previews visibly distinct from membership.
-      action: pr.stack && !stack?.proposed ? navigator?.action : resume?.action,
+      action: confirmed ? stackBanner(panel, confirmed, pr.number).action : resume?.action,
     },
     tabRow(panel, page),
-    ...(navigator && (!pr.stack || stack?.proposed) ? [navigator] : []),
+    ...(preview ? [preview] : []),
     {
       id: "body",
       post: { id: "body", author: pr.author, createdAt: pr.createdAt ?? "", body: pr.body?.trim() ? pr.body : "" },
@@ -72,7 +69,7 @@ export function overviewRows(panel: RowActions, page: PageOf<"detail">): Array<P
       : activity === null
         ? [prose("Checks and review status unavailable.")]
         : []),
-    ...mergeBox(panel, page, pr, stack),
+    ...mergeBox(panel, page, pr, tracked ? confirmed : undefined),
     row("Write a comment", (cx) => panel.edit(pr, cx), "Saved locally until you post"),
     ...(drafts.length ? [{ heading: "Local drafts", tag: String(drafts.length) }] : []),
     ...drafts.map<PullRow>((draft) => ({

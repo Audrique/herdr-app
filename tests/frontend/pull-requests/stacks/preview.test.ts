@@ -2,7 +2,7 @@ import { preparePage, rowId } from "../../../../defaults/mods/prs/pages/navigati
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { currentPage, place, view, visiblePage } from "../fixtures/panel";
 import { draft, repo, store } from "../fixtures/pulls";
-import { middle, stackMembers } from "../fixtures/stacks";
+import { foundation, middle, stackMembers, top } from "../fixtures/stacks";
 import { expect, test } from "bun:test";
 
 test("preview is local, follows keyboard selection through regrouping and rejects a stale stack click", () => {
@@ -124,4 +124,30 @@ test("unlinking from a nested preview retires the old map and preserves the loca
   const ids = panel.rows(list).map((r) => r.id);
   expect(ids.slice(0, 5)).toEqual(["session", "pr:10", "pr:12", "repository", "pr:11"]);
   expect(panel.session.review.drafts(11)).toEqual([draft]);
+});
+
+test("the header badge follows GitHub membership independently of session suggestions and links", () => {
+  for (const tracked of [false, true]) {
+    const { panel, actions } = view();
+    const cx = { notify() {} };
+    panel.session.checkout = new Review(store(), "s", repo);
+    const stack = { number: 7, size: 2, base: { ref: foundation.baseRefName } };
+    const pr = { ...middle, stack: { ...stack, position: 2 } };
+    panel.session.pulls = [{ ...foundation, stack: { ...stack, position: 1 } }, pr, top];
+    panel.session.review.associate(tracked ? [10, 11, 12] : [12]);
+    const page = place(panel, { kind: "detail", pr });
+    const rows = panel.rows(page);
+    expect(rows.some((r) => r.title === "Preview stack")).toBe(tracked);
+    if (!tracked) {
+      expect(rows.some((r) => r.id === "merge-options")).toBeFalse();
+    }
+    page.at = page.selection.reconcile(rows, 0);
+    panel.navigate("pick", cx);
+    const map = visiblePage(panel, "stack");
+    const layers = panel.rows(map);
+    expect(layers.filter((r) => r.pr).map((r) => r.pr?.number)).toEqual(tracked ? [11, 10] : [11]);
+    expect(layers[0]).toMatchObject({ current: true, position: 2, compact: true });
+    expect(layers.some((r) => r.id === "merge-options" || r.id === "extend-stack")).toBeFalse();
+    expect(actions).toEqual([]);
+  }
 });

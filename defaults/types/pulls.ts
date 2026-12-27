@@ -135,7 +135,6 @@ export interface PullRow {
   post?: Post;
   markdown?: string;
   owner?: string;
-  checks?: string;
   mapLabel?: string;
   thread?: string;
   primary?: boolean;

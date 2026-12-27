@@ -11,10 +11,22 @@ import type { PageOf } from "../navigation.js";
 import { prose, stackCount } from "../text.js";
 import type { Context } from "gpui-kit";
 
+// The badge describes GitHub membership, even when this branch also
+// has suggested additions. Include the PR being read without linking
+// it or revealing any other unlinked layers in the session.
+export function nativeStack(pr: Detail, linked: Array<Detail>, repo: string) {
+  if (!pr.stack) {
+    return;
+  }
+  const members = linked.filter((layer) => layer.stack?.number === pr.stack?.number && layer.number !== pr.number);
+  return sessionStacks([pr, ...members], repo).get(pr.number);
+}
+
 export function stackBanner(panel: RowActions, stack: Stack, current?: number) {
   const title = stack.number && !stack.proposed ? "View stack" : "Preview stack";
   const index = stack.layers.findIndex(({ pr }) => pr.number === current);
   const position = stack.layers[index]?.position;
+  const navigator = !!current && !!stack.number && !stack.proposed;
   const action = (cx: Context) =>
     panel.show(
       {
@@ -24,7 +36,8 @@ export function stackBanner(panel: RowActions, stack: Stack, current?: number) {
         key: stack.key,
         member: current ?? stack.layers[0].pr.number,
         current,
-        at: (current && stack.number && !stack.proposed ? 0 : 1) + Math.max(0, index),
+        navigator,
+        at: (navigator ? 0 : 1) + Math.max(0, index),
       },
       cx,
     );
@@ -44,12 +57,19 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   // Re-check membership on activation too. A refresh or unlink can remove
   // a layer while its preview is in the history.
   const linked = panel.session.review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : []));
-  const stack = sessionStacks(linked, panel.session.review.repo).get(page.member);
+  const repo = panel.session.review.repo;
+  const stack =
+    page.navigator && page.parent?.pr
+      ? nativeStack(page.parent.pr, linked, repo)
+      : sessionStacks(linked, repo).get(page.member);
   if (!stack || stack.key !== page.key) {
     return [
       prose("This stack changed. Return to the session list to review it again."),
       row("Go back", (cx) => panel.back(cx)),
     ];
+  }
+  if (page.navigator) {
+    return mapLayers(panel, stack, { current: page.current, source: "navigator" });
   }
   const visible = stack.layers.length;
   const tip = stack.layers[0].pr;
@@ -65,11 +85,6 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
             .reverse(),
         }
       : null;
-  // The badge in a pull request opens a compact navigator. The stack
-  // card on the session list also carries the tip's merge status.
-  if (page.current && !operation) {
-    return mapLayers(panel, stack, { current: page.current, source: "navigator" });
-  }
   return [
     {
       id: "stack-info",

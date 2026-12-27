@@ -31,7 +31,6 @@ function pullState(pr: Detail, t: Theme) {
 
 function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
   const { label } = pullState(pr, t);
-  const readiness = mergeStatus(pr, item.activity);
   const badge =
     label === "Merged" ? "#8957e5" : label === "Closed" ? "#da3633" : label === "Draft" ? "#656c76" : mergeGreen;
   const native = pr.stack;
@@ -105,9 +104,7 @@ function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
               .rounded(14)
               .border_1()
               .border_color(t.input)
-              .tooltip(
-                `Stack #${native?.number} · ${native?.position} of ${native?.size}${item.action ? "" : " · Link to session to navigate"}`,
-              )
+              .tooltip(`Stack #${native?.number} · ${native?.position} of ${native?.size}`)
               .child(icon("layers", t.muted))
               .child(div().text_size(12).child(`${native?.position}/${native?.size}`)),
           ),
@@ -121,9 +118,6 @@ function header(line: Element, item: PullRow, pr: Detail, t: Theme) {
             .truncate()
             .tooltip(pr.author?.login ?? "ghost")
             .child(pr.author?.login ?? "ghost"),
-        )
-        .when(!!item.checks && !compact, (el) =>
-          el.child(caption(item.checks ?? "", t[readiness.color]).tooltip(readiness.reason)),
         )
         .child(stats(pr, t))
         .when(!!item.title, (el) =>

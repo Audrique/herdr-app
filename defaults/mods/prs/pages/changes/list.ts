@@ -3,8 +3,7 @@ import type { PullRow } from "../../../../types/pulls.js";
 import type { RowActions } from "../controls.js";
 import { row, tabRow } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { sessionStacks } from "../../review/drafts.js";
-import { stackBanner } from "../pulls/stack.js";
+import { nativeStack, stackBanner } from "../pulls/stack.js";
 import { prose } from "../text.js";
 
 export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRow> {
@@ -13,10 +12,11 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
   const stack =
     pr.stack &&
     review &&
-    sessionStacks(
+    nativeStack(
+      pr,
       review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : [])),
       review.repo,
-    ).get(pr.number);
+    );
   const comments = new Map<string, number>();
   for (const group of page.parent.groups ?? []) {
     const path = group[0]?.path;

@@ -74,7 +74,7 @@ export type NewPage = PageState &
         historyError?: string;
         previousCursors?: Set<string>;
       }
-    | { kind: "stack"; member: number; key: string; current?: number }
+    | { kind: "stack"; member: number; key: string; current?: number; navigator?: boolean }
     | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction }
     | { kind: "conversation"; pr: Detail; anchor?: Anchor; code?: string }
