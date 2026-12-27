@@ -11,6 +11,8 @@ import { keyLabel, keyName } from "../whistle/keys.js";
 // Pointer and keyboard activation share the same action. Keyboard selection has no click event.
 export type ControlAction = (event: ClickEvent | undefined, cx: Context) => void;
 
+export type DialogScroll = (key: "up" | "down" | "pageup" | "pagedown", cx: Context) => void;
+
 type Inputs = Record<string, InputState | TextareaState>;
 type OnKey = (key: string | undefined, cx: Context, event?: KeyEvent) => void;
 interface PopupList {
@@ -27,7 +29,7 @@ type Popup<Field extends string | null> = (
   cancel?: (cx: Context) => void;
   // Read-only content above an action row can scroll without changing which
   // button Enter activates. Keep gg, G, Tab and horizontal motion on buttons.
-  scroll?: (key: "up" | "down" | "pageup" | "pagedown", cx: Context) => void;
+  scroll?: DialogScroll;
   editable?: (field: Field) => boolean;
   shortcut?: (event: KeyEvent, cx: Context) => boolean;
 };
