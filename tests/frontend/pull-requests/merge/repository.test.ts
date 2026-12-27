@@ -117,3 +117,39 @@ test("a policy change between selection and confirmation stops the write even wi
     expect(currentPage(panel).error).toContain("settings changed");
   }
 });
+
+test("the GitHub viewer's default is checked only when the repository and queue permit it", async () => {
+  for (const [preferred, allowSquash, queue, expected] of [
+    ["SQUASH", true, false, "method:squash"],
+    ["SQUASH", false, false, "method:merge"],
+    ["REBASE", true, false, "method:merge"],
+    ["SQUASH", true, true, "method:queue"],
+  ] as const) {
+    const { panel, pick, done, queueCalls, calls } = actionPanel(
+      () => {
+        throw Error("unexpected write");
+      },
+      () => ({ ...repository, allow_rebase_merge: false }),
+      () => ({
+        data: {
+          repository: {
+            ...queueResponse(queue).data.repository,
+            viewerDefaultMergeMethod: preferred,
+            mergeCommitAllowed: true,
+            squashMergeAllowed: allowSquash,
+            rebaseMergeAllowed: true,
+          },
+        },
+      }),
+    );
+    place(panel, { kind: "detail", pr: middle });
+    pick("Merge pull request…");
+    await done();
+    expect(queueCalls[0][5]).toContain("viewerDefaultMergeMethod");
+    const rows = panel.rows(currentPage(panel));
+    expect(rows.filter((row) => row.preferred).map((row) => row.id)).toEqual([expected]);
+    expect(rows.some((row) => row.id === "method:rebase")).toBeFalse();
+    expect(rows.some((row) => row.id === "method:squash")).toBe(allowSquash && !queue);
+    expect(calls).toEqual([]);
+  }
+});

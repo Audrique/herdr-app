@@ -45,6 +45,6 @@ export function confirmationRows(panel: RowActions, page: PageOf<"confirm-action
     ...(!create && operation.method === "squash" && active.length > 1
       ? [prose(`GitHub creates ${active.length} commits, one per pull request.`)]
       : []),
-    row(title, (cx) => panel.publish(page, cx), create ? null : mergeMethods[operation.method]),
+    { ...row(title, (cx) => panel.publish(page, cx), create ? null : mergeMethods[operation.method]), primary: true },
   ];
 }

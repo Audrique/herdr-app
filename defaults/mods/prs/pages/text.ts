@@ -2,24 +2,10 @@ import type { Detail, Stack } from "../../../types/pulls.js";
 
 export const prose = (text: string) => ({ text });
 
-// Short blocks keep long descriptions and reviews reachable with row motions.
+// Parse the whole document before wrapping. Blank lines and long code
+// blocks belong to the Markdown parser, even in a draft preview.
 export function paragraphs(body: string, id: string) {
-  return body
-    .trim()
-    .split(/\n\s*\n/)
-    .flatMap((p) => p.match(/[\s\S]{1,280}(?:\s|$)|[\s\S]{1,280}/gu) ?? [])
-    .map((text, i) => ({ text: text.trim(), id: `${id}:${i}` }));
-}
-
-export function commentRows(
-  id: string,
-  author: string | undefined,
-  tag: string,
-  body: string | undefined,
-  reply = false,
-) {
-  const [first, ...rest] = paragraphs(body || "", id);
-  return [{ id, author: author || "unknown", tag, text: first?.text, reply }, ...rest];
+  return [{ id, markdown: body }];
 }
 
 export const summary = (pr: Detail) => `${pr.headRefName} → ${pr.baseRefName}  ·  @${pr.author?.login ?? "unknown"}`;

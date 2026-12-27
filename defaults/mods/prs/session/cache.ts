@@ -1,8 +1,8 @@
-import type { Activity, Comment, Detail, FileChange } from "../../../types/pulls.js";
+import type { Activity, Timeline, Comment, Detail, FileChange } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
 
 type Client = ReturnType<typeof github>;
-export type PageReads = Pick<Client, "pull" | "files" | "activity" | "conversation">;
+export type PageReads = Pick<Client, "pull" | "files" | "activity" | "timeline" | "inline">;
 type Current = () => boolean;
 type Snapshot = Awaited<ReturnType<Client["pull"]>>;
 
@@ -84,6 +84,7 @@ const snapshot = (pr: Detail) => JSON.stringify([...revision(pr), pr.updatedAt, 
 export class ReviewCache {
   private details = new Entries<Snapshot>(20_000, 512_000);
   private checks = new Entries<Activity>(20_000, 512_000);
+  private posts = new Entries<Timeline>(20_000, 1_000_000);
   private threads = new Entries<Array<Array<Comment>>>(20_000, 1_000_000);
   private patches = new Entries<Array<FileChange>>(300_000, 3_000_000);
 
@@ -92,6 +93,7 @@ export class ReviewCache {
   reset() {
     this.details.clear();
     this.checks.clear();
+    this.posts.clear();
     this.threads.clear();
   }
 
@@ -105,7 +107,9 @@ export class ReviewCache {
     return {
       pull: (number) => this.details.read(String(number), current, () => api.pull(number)),
       activity: (pr) => this.checks.read(snapshot(pr), current, () => api.activity(pr)),
-      conversation: (pr) => this.threads.read(snapshot(pr), current, () => api.conversation(pr)),
+      timeline: (pr, before) =>
+        this.posts.read(JSON.stringify([snapshot(pr), before]), current, () => api.timeline(pr, before)),
+      inline: (pr) => this.threads.read(snapshot(pr), current, () => api.inline(pr)),
       files: (pr, page) => {
         const key = JSON.stringify([...revision(pr), page]);
         return this.patches.read(key, current, () => api.files(pr, page));

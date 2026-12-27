@@ -5,7 +5,8 @@ import { github, linkNumber } from "./github/client.js";
 import type { PullAction } from "./github/mutations.js";
 import { mergeMethods, publishAction, publishBatch } from "./github/mutations.js";
 import type { Request } from "./pages/controls.js";
-import { moveCursor } from "./pages/cursor.js";
+import { loadOlder, readPull } from "./pages/pulls/read.js";
+import { moveCursor, rememberTop, restoreTab, scrollPost } from "./pages/cursor.js";
 import { pageRows } from "./pages/rows.js";
 import { prepareBatch } from "./pages/merge/batch.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
@@ -19,6 +20,7 @@ import { renderPanel } from "./render/panel.js";
 import { recipient, sendNotes } from "./review/delivery.js";
 import type { Review } from "./review/drafts.js";
 import { handoff, rangeAnchor, reported, trackedBy } from "./review/drafts.js";
+import { otherLinks } from "./session/links.js";
 import { PullSession } from "./session/pulls.js";
 import type { Visit } from "./session/pulls.js";
 import { Utility } from "./shared/desktop/utility.js";
@@ -183,6 +185,13 @@ export default class PullRequests extends View {
   }
 
   show(page: NewPage, cx: Context) {
+    if (this.page && this.page !== page) {
+      rememberTop(this.page, this.scroll);
+      restoreTab(this.page);
+      if (this.page.kind === "files") {
+        this.changes.remember(this.page);
+      }
+    }
     if (this.page?.kind === "diff" && this.page.file) {
       const current = this.page;
       if (this.typing) {
@@ -376,38 +385,11 @@ export default class PullRequests extends View {
     }
     const parent = this.page?.kind === "detail" && this.page.pr?.number === number ? this.page.parent : this.page;
     const page: NewPage = { kind: "detail", title: `#${number}`, parent, at: 1 };
-    this.loadReview(page, cx, async (api) => {
-      const pr = await api.pull(number);
-      if (!this.current(page)) {
-        return;
-      }
-      this.session.remember(pr);
-      const [activity, groups] = await Promise.all([
-        api.activity(pr).catch(() => null),
-        api.conversation(pr).catch(() => null),
-      ]);
-      if (!this.current(page)) {
-        return;
-      }
-      // GitHub may finish computing mergeability between the REST read and
-      // this revision-checked activity response.
-      if (
-        activity?.mergeable &&
-        activity.mergeable !== "UNKNOWN" &&
-        (pr.mergeable !== activity.mergeable ||
-          (activity.mergeStateStatus && pr.mergeStateStatus !== activity.mergeStateStatus))
-      ) {
-        const checked = {
-          ...pr,
-          mergeable: activity.mergeable,
-          mergeStateStatus: activity.mergeStateStatus ?? pr.mergeStateStatus,
-        };
-        this.session.remember(checked);
-        this.session.cache.remember(checked);
-        return { pr: checked, activity, groups };
-      }
-      return { pr, activity, groups };
-    });
+    this.loadReview(page, cx, (api) => readPull(number, api, this.session, () => this.current(page)));
+  }
+
+  older(page: PageOf<"detail">, cx: Context) {
+    loadOlder(this, page, cx);
   }
 
   edit(pr: Detail, cx: Context, anchor?: Anchor | null, existing?: Draft) {
@@ -700,12 +682,21 @@ export default class PullRequests extends View {
     if (!this.current(page)) {
       return;
     }
+    restoreTab(page);
     if (tab === 1 && page.kind === "detail" && page.pr) {
-      this.changes.showBatch(page.pr, 1, cx);
+      this.changes.reopen(page, page.pr, cx);
     }
     if (tab === 0 && page.kind === "files") {
       this.back(cx);
     }
+  }
+
+  owners() {
+    return otherLinks(this.session.review, spaces());
+  }
+
+  resume(id: string) {
+    run("space.select", { id });
   }
 
   rows(page: Page): Array<PullRow> {
@@ -732,6 +723,9 @@ export default class PullRequests extends View {
       return;
     }
     const { item } = choice;
+    if (item.id === "older") {
+      return item.action?.(cx);
+    }
     if (page.kind === "diff" && page.visual !== undefined) {
       if (item.anchor) {
         page.at = choice.at;
@@ -748,7 +742,10 @@ export default class PullRequests extends View {
     this.nav.select();
     page.onBack = false;
     page.at = choice.at;
-    this.reveal = true;
+    if (!item.tabs) {
+      page.tabFrom = undefined;
+    }
+    this.reveal = !item.post;
     if (item.threads && page.pr) {
       this.show(
         {
@@ -805,7 +802,7 @@ export default class PullRequests extends View {
     }
     if (page && key === "browse-files" && !page.loading && !page.error) {
       if (page.kind === "detail" && page.pr) {
-        return this.changes.showBatch(page.pr, 1, cx);
+        return this.switchTab(page, 1, cx);
       }
       if (page.kind === "files" && page.files.length) {
         return this.changes.browseList(page, cx);
@@ -852,13 +849,17 @@ export default class PullRequests extends View {
       }
       return;
     }
+    if (scrollPost(page, key, this.scroll)) {
+      this.reveal = false;
+      return cx.notify();
+    }
     if (
       moveCursor(page, key, () => {
         const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cards : this.scroll;
         return { height: handle?.viewport_size().height || 400, line: page.kind === "diff" ? patchHeight() : 54 };
       })
     ) {
-      this.reveal = !page.onBack;
+      this.reveal = !page.onBack && !page.tabFrom;
       cx.notify();
     }
   }

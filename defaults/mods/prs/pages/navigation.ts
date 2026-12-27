@@ -1,6 +1,6 @@
 import type { knownAgents } from "herdr";
 import type { Shared } from "../../../frontend.js";
-import type { Detail, FileChange, Comment, Anchor, Draft, Activity, PullRow } from "../../../types/pulls.js";
+import type { Detail, FileChange, Comment, Anchor, Draft, Activity, Timeline, PullRow } from "../../../types/pulls.js";
 import type { BatchMethod, BatchPlan, MergeOptions, PullAction } from "../github/mutations.js";
 import type { Recipient } from "../review/delivery.js";
 import type { PatchLine } from "../review/patch.js";
@@ -49,6 +49,9 @@ interface PageState {
   working?: boolean;
   onBack?: boolean;
   tab?: number;
+  tabFrom?: string;
+  measuredFrom?: number;
+  resume?: { key: string; offset: number };
   groups?: Array<Array<Comment>> | null;
   anchor?: Anchor;
   positions?: Map<string, ReadingPosition>;
@@ -61,7 +64,16 @@ export type NewPage = PageState &
     | { kind: "list"; range?: VisualSelection<"pull"> & { cards: Array<Detail> } }
     | { kind: "batch"; plan?: BatchPlan; method?: BatchMethod; done: number; result?: string }
     | { kind: "link"; parent: PageOf<"list"> }
-    | { kind: "detail"; activity?: Activity | null }
+    | {
+        kind: "detail";
+        activity?: Activity | null;
+        timeline?: Timeline | null;
+        showChecks?: boolean;
+        hideStack?: boolean;
+        loadingOlder?: boolean;
+        historyError?: string;
+        previousCursors?: Set<string>;
+      }
     | { kind: "stack"; member: number; key: string; current?: number }
     | { kind: "merge"; layers: Array<Detail>; options?: MergeOptions; queueOnly?: boolean; reason?: string }
     | { kind: "confirm-action"; operation: PullAction }

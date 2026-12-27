@@ -13,14 +13,26 @@ export const mergeMethods = {
 export interface MergeOptions {
   policy: MergePolicy;
   queue: boolean | null;
+  preferred?: Exclude<keyof typeof mergeMethods, "queue">;
 }
 
 export async function mergeOptions(client: Client, target: Detail): Promise<MergeOptions> {
-  const [policy, queue] = await Promise.all([
+  const [policy, branch] = await Promise.all([
     client.policy(),
     client.queue(target.stack?.base.ref ?? target.baseRefName).catch(() => null),
   ]);
-  return { policy, queue };
+  // A read-only REST response can omit method flags. Never offer a
+  // method explicitly disabled by either view of the repository.
+  return {
+    policy: {
+      ...policy,
+      allow_merge_commit: policy.allow_merge_commit === false ? false : (branch?.merge ?? policy.allow_merge_commit),
+      allow_squash_merge: policy.allow_squash_merge === false ? false : (branch?.squash ?? policy.allow_squash_merge),
+      allow_rebase_merge: policy.allow_rebase_merge === false ? false : (branch?.rebase ?? policy.allow_rebase_merge),
+    },
+    queue: branch?.queue ?? null,
+    preferred: branch?.preferred,
+  };
 }
 
 export function methodsFor({ policy, queue }: MergeOptions, queueOnly = false) {
@@ -291,7 +303,7 @@ export async function planBatch(client: Client, selected: Array<Detail>, merge: 
   }
   const policy = await client.policy();
   for (const branch of bases.keys()) {
-    if ((await client.queue(branch)) !== false) {
+    if ((await client.queue(branch)).queue !== false) {
       throw new Error(`Review the merge queue for ${branch} in Overview.`);
     }
   }

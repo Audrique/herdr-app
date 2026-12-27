@@ -3,13 +3,43 @@ import type { PullRow } from "../../../../types/pulls.js";
 import type { RowActions } from "../controls.js";
 import { row, tabRow } from "../controls.js";
 import type { PageOf } from "../navigation.js";
+import { sessionStacks } from "../../review/drafts.js";
+import { stackBanner } from "../pulls/stack.js";
 import { prose } from "../text.js";
 
 export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRow> {
   const { pr, n } = page;
+  const review = panel.session.checkout;
+  const stack =
+    pr.stack &&
+    review &&
+    sessionStacks(
+      review.rows(panel.session.pulls).flatMap(({ pr }) => (pr ? [pr] : [])),
+      review.repo,
+    ).get(pr.number);
+  const comments = new Map<string, number>();
+  for (const group of page.parent.groups ?? []) {
+    const path = group[0]?.path;
+    if (path) {
+      comments.set(path, (comments.get(path) ?? 0) + group.length);
+    }
+  }
+  const drafts = panel.session.checkout?.drafts(pr.number) ?? [];
+  const discussion = (path: string) => {
+    const count = comments.get(path) ?? 0;
+    const local = drafts.filter((draft) => draft.anchor?.path === path).length;
+    return [count && `${count} comment${count === 1 ? "" : "s"}`, local && `${local} draft${local === 1 ? "" : "s"}`]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   return [
-    { id: "summary", pr, compact: panel.short },
+    {
+      id: "summary",
+      pr,
+      compact: panel.short,
+      action: stack ? stackBanner(panel, stack, pr.number).action : undefined,
+    },
     tabRow(panel, page),
     ...(n > 1 ? [row("Previous files", (cx) => panel.changes.showBatch(pr, n - 1, cx))] : []),
     ...page.files.map((file) => ({
@@ -17,7 +47,9 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
       ...row(
         file.filename,
         (cx) => panel.changes.openFile(page, file, cx),
-        file.patch ? (file.previous_filename ?? file.status) : "No patch provided · binary or too large",
+        [file.patch ? (file.previous_filename ?? file.status) : "Binary or too large", discussion(file.filename)]
+          .filter(Boolean)
+          .join(" · "),
         null,
         `file:${file.filename}`,
       ),

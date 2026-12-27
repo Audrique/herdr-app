@@ -52,7 +52,9 @@ export class PullSession {
     if (verified) {
       this.lists.mark(pr);
     }
-    this.pulls = [...this.pulls.filter((p) => p.number !== pr.number), pr];
+    this.pulls = this.pulls.some((p) => p.number === pr.number)
+      ? this.pulls.map((p) => (p.number === pr.number ? pr : p))
+      : [...this.pulls, pr];
   }
 
   invalidateReads() {

@@ -62,7 +62,7 @@ test("never publish, or offer a mixed-revision patch, if the PR moved", async ()
   expect(calls).toEqual([]);
 });
 
-test("general and inline comments retain their threads, without attaching a different side or revision", () => {
+test("inline comments retain their threads, without attaching a different side or revision", () => {
   const comment = {
     id: 1,
     body: "inline",
@@ -73,12 +73,11 @@ test("general and inline comments retain their threads, without attaching a diff
     commit_id: anchor.head,
   };
   const reply = { ...comment, id: 2, in_reply_to_id: 1 };
-  const general = { id: 1, body: "general", created_at: "2026-01-01" };
-  const groups = threads([general], [comment, reply]);
-  expect(groups).toEqual([[general], [comment, reply]]);
+  const groups = threads([comment, reply]);
+  expect(groups).toEqual([[comment, reply]]);
   expect(lineThreads(groups, anchor)).toEqual([[comment, reply]]);
   for (const change of [{ side: "RIGHT" as const }, { head: "new" }, { path: "other" }, { line: 90 }]) {
     expect(lineThreads(groups, { ...anchor, ...change })).toEqual([]);
   }
-  expect(lineThreads(threads([], [reply]), anchor)).toEqual([]);
+  expect(lineThreads(threads([reply]), anchor)).toEqual([]);
 });

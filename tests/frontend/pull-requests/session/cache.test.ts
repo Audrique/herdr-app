@@ -11,7 +11,11 @@ test("revisiting Overview, Changes and a file uses successful reads, while Refre
   const { panel } = view({
     exec: async (_program: string, args: Array<string>) => {
       if (readPull(args)) {
-        calls.push(args[5].includes("reviews") ? "checks" : "verify");
+        if (args[5].includes("timelineItems")) {
+          calls.push("timeline");
+          return snapshotResult({ ...pr, timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: [] } });
+        }
+        calls.push(args[5].includes("reviewDecision") ? "checks" : "verify");
         return snapshotResult(pr);
       }
       const path = args[3];

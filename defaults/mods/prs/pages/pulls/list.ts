@@ -92,12 +92,17 @@ export function listRows(panel: RowActions): Array<PullRow> {
   section("repository", linked.length ? "Other open PRs" : "Open PRs", others.length);
   if (!panel.session.folded.has("repository")) {
     const saved = panel.session.review.read();
+    const owners = panel.owners();
     for (const pr of others) {
       rows.push({
         ...row(pr.title, (cx) => panel.open(pr.number, cx), null, null, `pr:${pr.number}`),
         number: pr.number,
         pr,
         count: saved[pr.number]?.drafts?.length,
+        owner: owners
+          .get(pr.number)
+          ?.map((space) => space.name)
+          .join(", "),
       });
     }
     if (!others.length && !panel.page?.refreshing && !panel.page?.note) {

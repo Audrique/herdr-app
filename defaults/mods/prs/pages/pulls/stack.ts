@@ -1,4 +1,6 @@
-import type { PullRow, Stack } from "../../../../types/pulls.js";
+import type { Activity, Detail, PullRow, Stack } from "../../../../types/pulls.js";
+import { mergeStatus } from "../../github/client.js";
+import { mergeLayers } from "../../github/mutations.js";
 import type { PullAction } from "../../github/mutations.js";
 import { sessionStacks } from "../../review/drafts.js";
 import { urlFor } from "../../shared/projects/checkout.js";
@@ -66,6 +68,7 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
   return [
     {
       id: "stack-info",
+      ...(!operation ? { mapHeader: stackStatus(tip, stack) } : {}),
       heading: stack.proposed
         ? `Add ${stack.proposed} to stack #${stack.number}`
         : stack.number
@@ -73,27 +76,10 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
           : "Suggested stack",
       tag: stackCount(stack, "pull request"),
     },
-    ...stack.layers.map(({ pr, position, above, below }) => ({
-      ...row(
-        pr.title,
-        (cx) => (page.current === pr.number ? panel.back(cx) : panel.open(pr.number, cx)),
-        null,
-        null,
-        `layer:${pr.number}`,
-      ),
-      pr,
-      position,
-      above,
-      below: below || position === 1,
-      proposed: !!stack.proposed && !pr.stack,
-      tag: stack.proposed && pr.stack ? `In #${stack.number}` : undefined,
-      current: page.current === pr.number,
-    })),
-    { id: "trunk", trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
-    ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+    ...mapLayers(panel, stack, page.current),
     // Restacking is a separate GitHub merge-box action, not rebase-and-merge.
     // Do not run a local rebase or force-push the session checkout.
-    ...(!operation && tip.state === "OPEN"
+    ...(!operation && tip.state === "OPEN" && needsRebase(stack)
       ? [
           row(
             "Rebase stack on GitHub ↗",
@@ -105,7 +91,7 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
         ]
       : []),
     ...(!operation && visible === stack.size && tip.state === "OPEN" && !tip.isDraft
-      ? [mergeControl(panel, tip, stack)]
+      ? [stackMerge(panel, tip, stack)]
       : []),
     ...(operation
       ? [
@@ -120,5 +106,94 @@ export function stackRows(panel: RowActions, page: PageOf<"stack">): Array<PullR
           ),
         ]
       : []),
+  ];
+}
+
+function mapLayers(panel: RowActions, stack: Stack, current?: number): Array<PullRow> {
+  const visible = stack.layers.length;
+  return [
+    ...stack.layers.map(({ pr, position, above, below }, index) => ({
+      ...row(
+        pr.title,
+        (cx) => (current === pr.number ? panel.page?.kind === "stack" && panel.back(cx) : panel.open(pr.number, cx)),
+        null,
+        null,
+        `layer:${pr.number}`,
+      ),
+      pr,
+      map: true,
+      mapLabel: !index && stack.number && !stack.proposed ? `Stack #${stack.number}` : undefined,
+      position,
+      above,
+      below: below || position === 1,
+      proposed: !!stack.proposed && !pr.stack,
+      tag: stack.proposed && pr.stack ? `In #${stack.number}` : undefined,
+      current: current === pr.number,
+    })),
+    { id: "trunk", map: true, trunk: stack.base, above: stack.layers[visible - 1].position === 1 },
+    ...(visible < stack.size ? [prose("Only pull requests loaded in this session are shown.")] : []),
+  ];
+}
+
+function needsRebase(stack: Stack) {
+  return stack.layers.some(({ pr }) => pr.state === "OPEN" && pr.mergeStateStatus === "BEHIND");
+}
+
+function stackStatus(pr: Detail, stack: Stack, activity?: Activity | null) {
+  const prefix = mergeLayers(pr, stack);
+  const open = prefix.filter((layer) => layer.state === "OPEN");
+  const ready =
+    pr.state === "OPEN" &&
+    prefix.length > 0 &&
+    prefix.every(
+      (layer) =>
+        layer.state === "MERGED" ||
+        (layer.state === "OPEN" && mergeStatus(layer, layer.number === pr.number ? activity : null).color === "ansi2"),
+    );
+  const count = open.length - 1;
+  const message =
+    count > 0
+      ? `Merging this pull request will also merge ${count} pull request${count === 1 ? "" : "s"} below it.`
+      : pr.state === "OPEN" && prefix.length
+        ? `Merge into ${stack.base}`
+        : stackCount(stack, "pull request");
+  return { ready, message };
+}
+
+function stackMerge(panel: RowActions, pr: Detail, stack: Stack, activity?: Activity | null): PullRow {
+  const open = mergeLayers(pr, stack).filter((layer) => layer.state === "OPEN");
+  return { ...mergeControl(panel, pr, stack, activity), map: true, mergeCount: open.length };
+}
+
+// The conversation targets the selected layer. Only the dedicated stack
+// page targets the tip. Suggested branches have no implicit merge scope.
+export function mergeBox(panel: RowActions, page: PageOf<"detail">, pr: Detail, stack?: Stack): Array<PullRow> {
+  const canMerge = pr.state === "OPEN" && !pr.isDraft;
+  if (!stack?.number || stack.proposed || !pr.stack) {
+    return canMerge ? [mergeControl(panel, pr, stack, page.activity)] : [];
+  }
+  return [
+    {
+      id: "stack-info",
+      mapHeader: stackStatus(pr, stack, page.activity),
+      collapsed: !!page.hideStack,
+      action: (cx) => {
+        page.hideStack = !page.hideStack;
+        cx.notify();
+      },
+    },
+    ...(page.hideStack ? [] : mapLayers(panel, stack, pr.number)),
+    ...(needsRebase(stack) && canMerge
+      ? [
+          row(
+            "Rebase stack on GitHub ↗",
+            (cx) => cx.open_url(urlFor(panel.session.review.repo, pr.number)),
+            null,
+            null,
+            `rebase-stack:${pr.number}`,
+          ),
+        ]
+      : []),
+    ...(canMerge ? [stackMerge(panel, pr, stack, page.activity)] : []),
   ];
 }

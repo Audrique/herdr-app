@@ -1,5 +1,6 @@
 import type { Theme } from "../../../frontend.js";
 import type { PullRow } from "../../../types/pulls.js";
+import { prIcon } from "./stack.js";
 import { paintRow } from "./cards.js";
 import { cardSizes } from "../pages/measurements.js";
 import type { Page } from "../pages/navigation.js";
@@ -31,16 +32,20 @@ function renderMeasuredList(
       .px(10)
       .py(7)
       .gap(4)
-      .when(selected && !range, (el) => el.bg(t.selected))
+      .when(selected && !range && !item.post, (el) => el.bg(t.selected))
       .when(included, (el) => el.bg(VISUAL_BACKGROUND))
       .when(!!item.action && !range, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)));
     if (sizes) {
       line.h(sizes[index] - 3).justify_center();
     }
     const card = mark(paintRow(line, item, t, !!sizes), selected, 6, included ? VISUAL_SECONDARY : undefined);
-    return sizes ? card : div().pb(3).child(card);
+    return sizes
+      ? card
+      : div()
+          .pb(item.map || item.mapHeader ? 0 : 3)
+          .child(card);
   };
-  const id = sizes ? "pr-cards" : "pr-activity";
+  const id = sizes ? "pr-cards" : `pr-${page.kind}-${page.pr?.number ?? 0}`;
   const count = rows.length - pinned;
   const key = (i: number) => rowId(rows[pinned + i]);
   const list = sizes
@@ -49,7 +54,8 @@ function renderMeasuredList(
       ).track_scroll(panel.cards)
     : measuredList(id, count, key, (i) => paint(pinned + i)).track_scroll(panel.scroll);
   list.size_full().on_item_click((id, cx) => {
-    if (rows.find((item) => rowId(item) === id)?.action) {
+    const row = rows.find((item) => rowId(item) === id);
+    if (row?.action || row?.post) {
       panel.pick(page, id, cx);
     }
   });
@@ -67,27 +73,28 @@ function renderListRow(
 ) {
   if (item.tabs && page.pr) {
     const active = page.kind === "files" ? 1 : 0;
+    const counts = [page.pr.comments, page.pr.changedFiles];
     return h_flex()
       .flex_none()
       .gap(4)
       .border_b(1)
       .border_color(t.border)
       .children(
-        ["Overview", `Changes  ${page.pr.changedFiles}`].map((name, tab) =>
+        ["Conversation", "Files changed"].map((name, tab) =>
           panel.nav.mark(
-            div()
+            h_flex()
               .id(`pr-tab-${tab}`)
+              .items_center()
+              .justify_center()
+              .gap(6)
               .flex_1()
               .min_w(0)
               .py(8)
-              .text_center()
-              .truncate()
               .cursor_pointer()
-              .font_medium()
-              .text_color(tab === active ? t.accent : t.muted)
-              .when(tab === active, (el) => el.bg(`${t.accent}0d`).font_semibold())
-              .border_b(2)
-              .border_color(tab === active ? t.accent : t.border)
+              .text_color(tab === active ? t.foreground : t.muted)
+              .when(tab === active, (el) => el.rounded_t(6).border_t(1).border_l(1).border_r(1).font_semibold())
+              .when(tab !== active, (el) => el.border_b(1))
+              .border_color(t.input)
               .hover((el) => el.bg(t.hover))
               .on_click((_e, cx) => {
                 if (!panel.current(page)) {
@@ -95,12 +102,14 @@ function renderListRow(
                 }
                 panel.nav.select();
                 page.onBack = false;
-                page.at = index;
-                page.tab = tab;
                 panel.switchTab(page, tab, cx);
                 cx.notify();
               })
-              .child(name),
+              .when(!panel.narrow, (el) => el.child(prIcon(tab ? "diff" : "discussion", t.muted)))
+              .child(div().min_w(0).truncate().child(name))
+              .when(!panel.narrow && counts[tab] !== undefined, (el) =>
+                el.child(div().px(6).text_size(11).rounded(10).bg(t.selected).child(String(counts[tab]))),
+              ),
             selected && (page.tab ?? 1 - active) === tab,
             5,
           ),
@@ -140,15 +149,23 @@ export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow
   const active = panel.nav.inside && !panel.typing && !page.onBack ? page.at : -1;
   const paint = (item: PullRow, i: number) => renderListRow(panel, page, item, i, t, active === i);
   const files = page.kind === "files" && rows[1]?.tabs;
-  page.cardSizes = page.kind === "list" || page.kind === "stack" || files ? cardSizes(rows) : undefined;
+  page.cardSizes = page.kind === "list" || page.kind === "stack" ? cardSizes(rows) : undefined;
   // Checks, comments and reviews wrap to different heights. Let GPUI
   // measure only the visible rows and the small band beside them.
-  const activity = rows.length >= 24 && ["detail", "conversation", "review", "deliver", "batch"].includes(page.kind);
+  const activity =
+    ["detail", "files", "conversation", "review", "deliver", "confirm"].includes(page.kind) ||
+    (rows.length >= 24 && page.kind === "batch");
+  page.measuredFrom = activity ? (rows[1]?.tabs ? 2 : 0) : undefined;
   if (page.cardSizes || activity) {
     // A lazy row can only receive one click action. Keep the two tab
     // targets and title above the scrolling rows.
     const pinned = rows[1]?.tabs ? 2 : 0;
-    if (reveal) {
+    const resume = page.resume;
+    const index = resume ? page.selection.indexOf(resume.key) : -1;
+    page.resume = undefined;
+    if (resume && index >= pinned && index < rows.length) {
+      panel.scroll.scroll_to_item(index - pinned, resume.offset);
+    } else if (reveal) {
       (page.cardSizes ? panel.cards : panel.scroll).scroll_to_item(Math.max(page.at - pinned, 0));
     }
     const list = renderMeasuredList(panel, page, rows, t, active, pinned);
@@ -184,7 +201,7 @@ export function renderList(panel: PanelControls, page: Page, rows: Array<PullRow
         .overflow_y_scroll()
         .track_scroll(panel.scroll)
         .p(7)
-        .gap(3)
+        .gap(0)
         .children(rows.map(paint)),
     )
     .child(Scrollbar.vertical("pr-list").absolute().inset_0());

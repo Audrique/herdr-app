@@ -11,13 +11,16 @@ export function cardSizes(rows: Array<PullRow>) {
       return 0;
     } // pinned above Changes
     if (item.banner) {
-      return 68;
+      return 36;
+    }
+    if (item.mapHeader) {
+      return 128;
     }
     if (item.heading || item.trunk) {
       return 38;
     }
     if (item.pr) {
-      return item.position && item.number ? 122 : 158;
+      return item.mapLabel ? 102 : item.position ? 78 : 84;
     }
     if (item.number) {
       return 84;

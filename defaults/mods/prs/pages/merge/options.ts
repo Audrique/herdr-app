@@ -63,6 +63,7 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
   const { policy, queue } = options;
   const methods = methodsFor(options, page.queueOnly);
 
+  const preferred = options.preferred && methods.includes(options.preferred) ? options.preferred : methods[0];
   const base = target.stack?.base.ref ?? target.baseRefName;
   const open = page.layers.filter((layer) => layer.state === "OPEN");
   const multiple = open.length > 1;
@@ -89,15 +90,15 @@ export function mergeRows(panel: RowActions, page: PageOf<"merge">): Array<PullR
     ...(multiple ? [prose(open.map((layer) => `#${layer.number}`).join(" → "))] : []),
     ...(page.reason ? [prose(page.reason)] : []),
     ...(notice ? [prose(notice)] : []),
-    ...methods.map((method) =>
-      row(
+    ...methods.map((method) => ({
+      preferred: method === preferred,
+      ...row(
         `${mergeMethods[method]}…`,
         (cx) => panel.confirmAction({ kind: "merge", layers: page.layers, method, options }, cx),
         descriptions[method],
         null,
         `method:${method}`,
       ),
-    ),
-    prose("GitHub enforces repository rules, permissions and required checks."),
+    })),
   ];
 }

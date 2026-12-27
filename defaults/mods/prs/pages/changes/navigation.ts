@@ -31,7 +31,7 @@ function changesPage(pr: Detail, n: number, parent: Page, overview: Page): PageO
   return preparePage({
     kind: "files",
     files: [],
-    title: `#${pr.number} · Changes`,
+    title: `#${pr.number} · Files changed`,
     parent,
     pr,
     n,
@@ -42,17 +42,34 @@ function changesPage(pr: Detail, n: number, parent: Page, overview: Page): PageO
 
 export class ChangeNavigator {
   private readonly panel: ChangeHost;
+  private readonly last = new WeakMap<Page, Pick<PageOf<"files">, "n" | "at" | "resume">>();
+
+  remember(page: PageOf<"files">) {
+    if (!page.loading && !page.error && page.files.length) {
+      const { n, at, resume } = page;
+      this.last.set(page.parent, { n, at, resume });
+    }
+  }
+
+  reopen(parent: Page, pr: Detail, cx: Context) {
+    const saved = this.last.get(parent);
+    this.showBatch(pr, saved?.n ?? 1, cx, saved);
+  }
 
   constructor(panel: ChangeHost) {
     this.panel = panel;
   }
 
-  showBatch(pr: Detail, n: number, cx: Context) {
+  showBatch(pr: Detail, n: number, cx: Context, saved?: Pick<PageOf<"files">, "at" | "resume">) {
     const parent = this.panel.page?.kind === "files" ? this.panel.page.parent : this.panel.page;
     if (!parent) {
       return;
     }
-    this.panel.loadReview(changesPage(pr, n, parent, parent), cx, async (api) => ({ files: await api.files(pr, n) }));
+    const page = changesPage(pr, n, parent, parent);
+    if (saved) {
+      Object.assign(page, saved);
+    }
+    this.panel.loadReview(page, cx, async (api) => ({ files: await api.files(pr, n) }));
   }
 
   browseList(list: PageOf<"files">, cx: Context) {
@@ -64,7 +81,6 @@ export class ChangeNavigator {
 
   openFile(parent: PageOf<"files">, file: FileChange, cx: Context) {
     parent.at = this.panel.rows(parent).findIndex((row) => row.file === file);
-    parent.selection.resetList();
     const { pr } = parent;
     const saved = parent.positions?.get(file.filename);
     const patch = patchView(pr, file, parent.parent.groups ?? []);

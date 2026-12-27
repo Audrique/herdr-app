@@ -66,6 +66,7 @@ export function renderPatch(
       if (!anchor) {
         const hunk = /^@@ (.*?) @@\s*(.*)/.exec(text);
         return line
+          .when(!!threads, (el) => el.bg(`${t.accent}15`).border_color(t.accent).cursor_pointer().tooltip(text))
           .text_color(t.accent)
           .text_size(size - 1)
           .child(

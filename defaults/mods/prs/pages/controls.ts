@@ -1,6 +1,7 @@
 import type { Anchor, Detail, Draft } from "../../../types/pulls.js";
 import type { github } from "../github/client.js";
 import type { PullAction } from "../github/mutations.js";
+import type { Owner } from "../session/links.js";
 import type { PullSession, Visit } from "../session/pulls.js";
 import type { ChangeNavigator } from "./changes/navigation.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./navigation.js";
@@ -36,11 +37,14 @@ export interface RowActions {
   readonly page: Page | null;
   readonly visit?: Visit | null;
   readonly short?: boolean;
+  owners(): Map<number, Array<Owner>>;
+  resume(id: string): void;
   back(cx: Context): void;
   refresh(cx: Context): void;
   show(page: NewPage, cx: Context): void;
   load(page: NewPage, cx: Context, request: Request): void;
   open(number: number, cx: Context, refresh?: boolean): void;
+  older(page: PageOf<"detail">, cx: Context): void;
   linkForm(cx: Context): void;
   link(page: PageOf<"link">, cx: Context, value?: string): void;
   switchTab(page: Page, tab: number, cx: Context): void;

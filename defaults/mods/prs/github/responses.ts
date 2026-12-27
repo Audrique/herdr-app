@@ -1,6 +1,16 @@
 import { isObject, isArray } from "../shared/json.js";
 import type { JsonObject, Json } from "../shared/json.js";
-import type { Activity, Check, Comment, Detail, FileChange, GitHubStack, MergePolicy } from "../../../types/pulls.js";
+import type {
+  Timeline,
+  Post,
+  Activity,
+  Check,
+  Comment,
+  Detail,
+  FileChange,
+  GitHubStack,
+  MergePolicy,
+} from "../../../types/pulls.js";
 import { urlFor } from "../shared/projects/checkout.js";
 
 type Field = Json | undefined;
@@ -149,8 +159,10 @@ export function detail(data: JsonObject, repo: string, number: number): Detail {
     baseRefName: required(base.ref, "base branch"),
     baseRefOid: required(base.sha, "base revision"),
     changedFiles: count(data.changed_files),
+    comments: typeof data.comments === "number" ? count(data.comments) + count(data.review_comments) : undefined,
     additions: count(data.additions),
     deletions: count(data.deletions),
+    createdAt: text(data.created_at),
     updatedAt: text(data.updated_at),
     stack: stack(data.stack, number),
   };
@@ -184,6 +196,7 @@ export function policyOf(data: JsonObject, repo: string): MergePolicy {
 function check(value: Json): Check {
   const node = object(value);
   return {
+    id: text(node.id),
     name: text(node.name),
     context: text(node.context),
     state: text(node.state),
@@ -202,7 +215,6 @@ export function snapshot(response: Json, repo: string, pr: Detail) {
 }
 
 export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Activity {
-  const reviews = isObject(node.reviews) ? node.reviews : undefined;
   const head = isObject(node.commits) ? array(node.commits.nodes)[0] : undefined;
   const commit = head ? object(object(head).commit) : undefined;
   if (commit && commit.oid !== live.headRefOid) {
@@ -214,16 +226,48 @@ export function activityOf({ node, ...live }: ReturnType<typeof snapshot>): Acti
     ...live,
     ...mergeFields(node),
     reviewDecision: text(node.reviewDecision),
-    reviews: reviews
-      ? array(reviews.nodes).map((value) => {
-          const row = object(value);
-          return { author: author(row.author), state: required(row.state, "review state"), body: text(row.body) };
-        })
-      : [],
-    reviewCount: reviews ? count(reviews.totalCount) : undefined,
     statusCheckRollup: contexts ? array(contexts.nodes).map(check) : [],
     checkCount: contexts ? count(contexts.totalCount) : undefined,
     checkState: text(rollup?.state),
+  };
+}
+
+function timestamp(value: Field) {
+  const date = required(value, "post date");
+  if (!Number.isFinite(Date.parse(date))) {
+    throw new Error("Invalid GitHub post date.");
+  }
+  return date;
+}
+
+export function timelineOf({ node }: ReturnType<typeof snapshot>): Timeline {
+  const feed = object(node.timelineItems);
+  const page = object(feed.pageInfo);
+  const items = new Map<string, Post>();
+  for (const entry of array(feed.nodes)) {
+    const post = object(entry);
+    const review = post.__typename === "PullRequestReview";
+    if (!review && post.__typename !== "IssueComment") {
+      throw new Error("Unrecognized GitHub activity.");
+    }
+    if (review && post.state === "PENDING") {
+      continue;
+    }
+    const id = required(post.id, "post ID");
+    items.set(id, {
+      id,
+      author: author(post.author),
+      body: text(post.body) ?? "",
+      createdAt: timestamp(review ? post.submittedAt : post.createdAt),
+      review: review ? required(post.state, "review state") : undefined,
+    });
+  }
+  if (typeof page.hasPreviousPage !== "boolean") {
+    throw new Error("Incomplete GitHub history.");
+  }
+  return {
+    items: Array.from(items.values()),
+    before: page.hasPreviousPage ? required(page.startCursor, "history cursor") : undefined,
   };
 }
 
@@ -252,7 +296,7 @@ export function commentsOf(data: Json): Array<Comment> {
       commit_id: text(row.commit_id),
       side: text(row.side),
       user: author(row.user),
-      created_at: required(row.created_at, "comment date"),
+      created_at: timestamp(row.created_at),
       path: text(row.path),
       line: positive(row.line) ? row.line : undefined,
       body: text(row.body) ?? "",
@@ -268,7 +312,14 @@ export function checkedQueue(data: Json, repo: string) {
   ) {
     throw new Error("Cannot verify merge queue.");
   }
-  return values.mergeQueue !== null;
+  const preference = text(values.viewerDefaultMergeMethod)?.toLowerCase();
+  return {
+    queue: values.mergeQueue !== null,
+    preferred: preference === "merge" || preference === "squash" || preference === "rebase" ? preference : undefined,
+    merge: flag(values.mergeCommitAllowed),
+    squash: flag(values.squashMergeAllowed),
+    rebase: flag(values.rebaseMergeAllowed),
+  } as const;
 }
 
 export function confirmComment(response: Json) {
