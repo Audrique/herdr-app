@@ -10,178 +10,8 @@ test_prs() {
   git init -q -b review "$folder"
   git -C "$folder" remote add origin https://github.com/example/project.git
   printf '#!%s\n' "$BASH" >"$root/bin/gh"
-  cat >>"$root/bin/gh" <<'GH'
-set -eu
-pr='{"url":"https://github.com/example/project/pull/42","number":42,"isDraft":false,"title":"Handle empty queries in the search parser","author":{"login":"maya"},"headRefName":"fix/empty-query","baseRefName":"main","state":"OPEN","headRefOid":"1234567","baseRefOid":"abcdef0","headRepository":{"nameWithOwner":"example/project"},"changedFiles":3,"additions":32,"deletions":8,"updatedAt":"2026-09-23T12:00:00Z","body":"Trim the query before tokenizing it. Empty input now returns an empty result without starting a search.","reviewDecision":"APPROVED","reviews":[{"author":{"login":"alex"},"state":"APPROVED","body":"The new whitespace cases look good."}],"statusCheckRollup":[{"name":"Unit tests","conclusion":"SUCCESS"},{"name":"Type check","conclusion":"SUCCESS"},{"context":"Preview build","state":"PENDING"}]}'
-echo "$4" >>"$HOME/requests"
-version=' -H X-GitHub-Api-Version: 2026-03-10'
-settings() {
-  echo '{"id":42,"full_name":"example/project","default_branch":"main","archived":false,"permissions":{"push":true,"admin":true},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":false,"delete_branch_on_merge":true}'
-}
-case "$*" in
-  'api --hostname github.com repos/example/project'"$version")
-    settings
-    echo policy >>"$HOME/policy"; exit ;;
-  'api --hostname github.com graphql -f query=query('*'mergeQueue(branch: $branch)'*' -f owner=example -f name=project -f branch=main')
-    echo '{"data":{"repository":{"nameWithOwner":"example/project","mergeQueue":null}}}'
-    echo queue >>"$HOME/queue"; exit ;;
-  'api --hostname github.com repos/example/project/pulls/42/merge-async'"$version"' --method PUT -f sha=1234567 -f merge_action=direct_merge -f merge_method=squash')
-    [[ -f $HOME/stacked && ! -f $HOME/merged ]] || exit 98
-    echo '{"status":"merged","details":{}}'
-    echo merge >>"$HOME/merged"; exit ;;
-  'api --hostname github.com repos/example/project/stacks'"$version"' --method POST -F pull_requests[]=42 -F pull_requests[]=68 -F pull_requests[]=71')
-    [[ ! -f $HOME/created && ! -f $HOME/extend ]] || exit 98
-    echo '{"number":5,"pull_requests":[{"number":42},{"number":68},{"number":71}]}'
-    echo create >>"$HOME/created"; exit ;;
-  'api --hostname github.com repos/example/project/stacks/7/add'"$version"' --method POST -F pull_requests[]=68 -F pull_requests[]=71')
-    [[ -f $HOME/extend && ! -f $HOME/appended ]] || exit 98
-    echo '{"number":7,"pull_requests":[{"number":57},{"number":42},{"number":68},{"number":71}]}'
-    echo append >>"$HOME/appended"; exit ;;
-  'api --hostname github.com graphql -f query=mutation('*)
-    [[ $* == *'event: COMMENT'* && $* == *'startLine: 1, startSide: LEFT'* &&
-       $* == *'line: 2, side: LEFT'* && $* == *'note0=test whitespace only input'* ]] || exit 98
-    echo '{"data":{"addPullRequestReview":{"pullRequestReview":{"id":"fixture","state":"COMMENTED"}}}}'
-    echo review >>"$HOME/reviews"; exit ;;
-  'api --hostname github.com graphql -f query=query HerdrPull('*)
-    [[ $* == *'number url id headRefOid baseRefOid'* && $* == *' -f owner=example -f name=project -F number='* ]] || exit 98
-    number=${!#}
-    number=${number#number=}
-    [[ $number == 99 || $number == 42 || $number == 68 ]] || exit 98 ;;
-  'api --hostname github.com repos/example/project/pulls/50'[12]"$version")
-    number=${4##*/}
-    base=abcdef0
-    if [[ -s $HOME/batch-writes ]]; then base=merged501; fi
-    jq --argjson n "$number" --arg base "$base" '{number:$n,html_url:"https://github.com/example/project/pull/\($n)",title,draft:false,changed_files:.changedFiles,additions,deletions,state:"open",mergeable:true,mergeable_state:"clean",head:{repo:{full_name:"example/project"},ref:"batch-\($n)",sha:"head\($n)"},base:{ref:"main",sha:$base}}' <<<"$pr"
-    exit ;;
-  'api --hostname github.com repos/example/project/pulls/50'[12]'/merge'"$version"' --method PUT -f sha=head50'[12]' -f merge_method=squash')
-    number=${4%/merge}; number=${number##*/}
-    [[ $* == *"sha=head$number "* && -f $HOME/batch ]] || exit 98
-    echo "$number" >>"$HOME/batch-writes"
-    sleep .5
-    printf '{"merged":true,"sha":"merged%s"}\n' "$number"; exit ;;
-  'api --hostname github.com graphql '*)
-    if [[ -f $HOME/batch ]]; then
-      jq '{data:{repository:{pullRequests:{nodes:[(501,502) as $n | {
-        number:$n,url:"https://github.com/example/project/pull/\($n)",title,author,headRepository,state,
-        headRefName:"batch-\($n)",headRefOid:"head\($n)",baseRefName,baseRefOid,stackEntry:null,
-        mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
-      }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
-      exit
-    fi
-    if [[ -f $HOME/long-stack ]]; then
-      [[ $* == *'stackEntry { position stack { number size baseRefName } }'* ]] || exit 98
-      jq '{data:{repository:{pullRequests:{
-        nodes:[range(100;0;-1) as $i | {
-          number:(200+$i),url:"https://github.com/example/project/pull/\(200+$i)",
-          title:"Search rollout, part \($i)",author,headRepository,state,
-          headRefName:(if $i==100 then "review" else "rollout-\($i)" end),
-          baseRefName:(if $i==1 then "main" else "rollout-\($i-1)" end),
-          headRefOid:"commit-\($i)",baseRefOid:"commit-\($i-1)",
-          stackEntry:(if $i<=98 then {position:$i,stack:{number:20,size:98,baseRefName:"main"}} else null end),
-          mergeable:"MERGEABLE",mergeStateStatus:"CLEAN",isDraft:false,updatedAt,additions,deletions,changedFiles
-        }],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
-      exit
-    fi
-    jq '{data:{repository:{pullRequests:{nodes:[. | .number=99 | .url="https://github.com/example/project/pull/99" | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103],pageInfo:{hasNextPage:false,endCursor:null}}}}}' <<<"$pr"
-    echo list >>"$HOME/lists"; exit ;;
-  'api --hostname github.com repos/example/project/pulls/42'"$version"|'api --hostname github.com repos/example/project/pulls/57'"$version"|\
-  'api --hostname github.com repos/example/project/pulls/99'"$version"|'api --hostname github.com repos/example/project/pulls/68'"$version"|'api --hostname github.com repos/example/project/pulls/71'"$version")
-    number=${4##*/} ;;
-esac
-if [[ -n ${number:-} ]]; then
-  case $number in
-    42) echo view >>"$HOME/views"; position=1 ;;
-    99)
-      pr=$(jq '.number=99 | .headRefName="feature" | .title="Review search results" | .isDraft=true | .changedFiles=103 | .additions=103 | .deletions=103' <<<"$pr") ;;
-    57)
-      pr=$(jq '.number=57 | .title="Show recent searches in the command menu" | .isDraft=true | .headRefName="feat/history" | .additions=76 | .deletions=14 | .changedFiles=5' <<<"$pr")
-      echo link >>"$HOME/links" ;;
-    68)
-      pr=$(jq '.number=68 | .title="Parse quoted search terms" | .headRefName="search/quotes" | .baseRefName="fix/empty-query" | .baseRefOid="1234567" | .headRefOid="2345678" | .body="Keep quoted phrases together when splitting the query." | .additions=48 | .deletions=6 | .changedFiles=2' <<<"$pr")
-      position=2 ;;
-    71)
-      pr=$(jq '.number=71 | .title="Suggest completions for phrases" | .headRefName="search/suggestions" | .baseRefName="search/quotes" | .baseRefOid="2345678" | .headRefOid="3456789" | .isDraft=true | .additions=62 | .deletions=11 | .changedFiles=4' <<<"$pr")
-      position=3 ;;
-  esac
-  pr=$(jq '.url="https://github.com/example/project/pull/\(.number)"' <<<"$pr")
-  if [[ $4 == graphql ]]; then
-    if [[ $number == 99 && $* == *reviewDecision* ]]; then
-      pr=$(jq '
-        .statusCheckRollup = [range(1;101) | {name:"Test \(.)",conclusion:"SUCCESS"}] |
-        .reviews = [range(1;101) | {author:{login:"alex"},state:"COMMENTED",body:"Review \(.) of the search results."}]
-      ' <<<"$pr")
-    fi
-    jq '{data:{repository:{pullRequest:{
-      number,url,headRefOid,baseRefOid,id:"pr-id",reviewDecision,
-      reviews:{totalCount:(.reviews|length),nodes:.reviews},
-      commits:{nodes:[{commit:{oid:.headRefOid,statusCheckRollup:{
-        contexts:{nodes:.statusCheckRollup,totalCount:(.statusCheckRollup|length)}
-      }}}]}
-    }}}}' <<<"$pr"
-    exit
-  fi
-  if [[ -f $HOME/created && ! -f $HOME/extend ]]; then
-    echo "$number" >>"$HOME/create-read-back"
-    if [[ -n ${position:-} ]]; then
-      pr=$(jq --argjson pos "$position" '.stack={number:5,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
-    fi
-  elif [[ -f $HOME/stacked && -n ${position:-} ]]; then
-    pr=$(jq --argjson pos "$position" '.isDraft=false | .stack={number:7,position:$pos,size:3,base:{ref:"main"}}' <<<"$pr")
-  elif [[ -f $HOME/extend && ! -f $HOME/stacked ]]; then
-    case $number in
-      57) pr=$(jq '.headRefOid="abcdef0" | .baseRefOid="1111111" | .isDraft=false' <<<"$pr"); position=1 ;;
-      42) pr=$(jq '.baseRefName="feat/history"' <<<"$pr"); position=2 ;;
-      68) position=3 ;;
-      71) position=4 ;;
-    esac
-    if [[ -f $HOME/appended ]]; then
-      size=4
-      echo "$number" >>"$HOME/append-read-back"
-    else
-      size=2
-    fi
-    if ((position <= size)); then
-      pr=$(jq --argjson pos "$position" --argjson size "$size" '.stack={number:7,position:$pos,size:$size,base:{ref:"main"}}' <<<"$pr")
-    fi
-  fi
-  if [[ $number == 42 && -f $HOME/merged ]]; then
-    pr=$(jq '.merged=true' <<<"$pr")
-    touch "$HOME/merge-read-back"
-  fi
-  jq '{number,html_url:.url,title,body,user:.author,draft:.isDraft,merged,state:(if .merged then "closed" else "open" end),mergeable:true,mergeable_state:"clean",head:{repo:{full_name:.headRepository.nameWithOwner},ref:.headRefName,sha:.headRefOid},base:{ref:.baseRefName,sha:.baseRefOid},changed_files:.changedFiles,additions,deletions,updated_at:.updatedAt,stack}' <<<"$pr"
-  exit
-fi
-case "$*" in
-  'api --hostname github.com repos/example/project/pulls/99/files?per_page=100&page='[12])
-    jq -nc --arg page "${4##*=}" '
-      [if $page == "1" then
-         (["author","category","date","file","language","license","path","project","size","status"][] as $name
-         | ["analyze","compile","format","highlight","index","match","normalize","parse","rank","render"][] as $verb
-         | "src/search/filters/\($name)/\($verb).ts")
-       else "tests/search/parser.test.ts","tests/search/ranking.test.ts","tests/search/results.test.ts"
-       end | {filename: .,status:"modified",additions:1,deletions:1,patch:"@@ -1,3 +1,3 @@\n export function matches(value: string) {\n-  return value.length > 0;\n+  return value.trim().length > 0;\n }"}]
-      | map(if .filename == "src/search/filters/author/compile.ts" then
-          .patch = (["@@ -1,60 +1,60 @@", (range(1;60) | " const row\(.) = source.at(\(.));"),
-                     "-return rows;","+return rows.sort();",
-                     "@@ -201,60 +201,60 @@", (range(201;259) | " const line\(.) = buffer.at(\(.));"),
-                     "-return result;","+return result.sort();"," }"] | join("\n"))
-          | .additions = 2 | .deletions = 2
-        else . end)' ;;
-  'api --hostname github.com repos/example/project/issues/99/comments?per_page=100'|\
-  'api --hostname github.com repos/example/project/pulls/99/comments?per_page=100'|\
-  'api --hostname github.com repos/example/project/issues/68/comments?per_page=100'|\
-  'api --hostname github.com repos/example/project/pulls/68/comments?per_page=100') echo '[]' ;;
-  'api --hostname github.com repos/example/project/issues/42/comments?per_page=100')
-    echo '[{"id":10,"user":{"login":"maya"},"created_at":"2026-09-22","body":"Ready for a second look. Added regression tests for tabs and blank lines."}]' ;;
-  'api --hostname github.com repos/example/project/pulls/42/comments?per_page=100')
-    echo '[{"id":11,"user":{"login":"alex"},"created_at":"2026-09-23","body":"Can we skip tokenization for whitespace too?","path":"src/parser.js","line":2,"side":"RIGHT","commit_id":"1234567"},{"id":12,"in_reply_to_id":11,"user":{"login":"maya"},"created_at":"2026-09-23","body":"Yes, the early return covers both cases now.","path":"src/parser.js","line":2,"side":"RIGHT","commit_id":"1234567"}]' ;;
-  'api --hostname github.com repos/example/project/pulls/42/files?per_page=100&page=1')
-    echo '[{"filename":"src/parser.js","status":"modified","additions":5,"deletions":2,"patch":"@@ -1,6 +1,9 @@\n export function parse(input) {\n-  const tokens = tokenize(input);\n-  return tokens;\n+  const query = input.trim();\n+  if (!query) {\n+    return [];\n+  }\n+  return tokenize(query);\n }\n \n // Search helpers"},{"filename":"src/search/index.js","status":"modified","additions":6,"deletions":6,"patch":"@@ -1 +1 @@\n-parse(raw);\n+parse(input);\n@@ -21 +21 @@\n-search(raw);\n+search(input);"},{"filename":"tests/parser.test.js","status":"added","additions":21,"deletions":0,"patch":"@@ -0,0 +1 @@\n+testEmptyQuery();"}]' ;;
-  'api --hostname github.com repos/example/project/pulls/42/comments --method POST -f body=reviewnotehjklx -f commit_id=1234567 -f path=src/parser.js -f side=RIGHT -F line=5')
-    echo '{"id":12}'; echo post >>"$HOME/posts" ;;
-  *) echo "$*" >>"$TMPDIR/unexpected-helper"; exit 97 ;;
-esac
-GH
+  cp "$helpers/../../tests/frontend/pull-requests/fixtures/description.md" "$HOME/description.md"
+  cat "$helpers/utilities/prs-gh.sh" >>"$root/bin/gh"
   # Both panes report the same idle agent. Focus the left pane and verify
   # that only the rightmost one receives a confirmed review.
   local idle=$'\033]7501;state=idle:app=fixture\007'
@@ -211,7 +41,9 @@ rgb = subprocess.check_output(["magick", sys.argv[1], "-depth", "8", "rgb:-"])
 top, bottom, length, *bounds = map(int, sys.argv[3:])
 left, width, height = bounds or (905, 1280, 0)
 edges = [y for y in range(top, bottom) if color * length in rgb[(width*y+left)*3:width*(y+1)*3]]
-sys.exit(not edges or edges[-1] - edges[0] < height)
+if not edges or edges[-1] - edges[0] < height:
+    sys.exit(1)
+Path(sys.argv[1]).with_suffix(".y").write_text(str((edges[0] + edges[-1]) // 2))
 PY
   }
   # A toolbar click and a keyboard activation both land on the frame.
@@ -246,7 +78,7 @@ PY
   await outlined folded-link 135 205 200
   key k Return
   key g g j
-  await outlined prs-ready 125 320 200 905 1280 85
+  await outlined prs-ready 130 360 200 905 1280 48
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   stored() { grep -qsF "$1" "$HERDR_APP_HOME"/data/prs/store-*.json; }
   sleep .5
@@ -264,7 +96,7 @@ PY
   key Up
   await outlined link-back 46 80 20
   click 933 62
-  await outlined repository-return 220 380 200
+  await outlined repository-return 188 355 200
   [[ ! -e $HOME/views && ! -e $HOME/links ]]
   core label "$terminal" herdr.pr.42=https://github.com/example/project/pull/42 >/dev/null
   await stored Reported
@@ -277,7 +109,7 @@ PY
   await stored Pinned
   field prs
   files_verified() { [[ $(wc -l <"$HOME/views") -ge "$1" ]]; }
-  await outlined linked-pr 180 520 200 905 1280 85
+  await outlined linked-pr 130 360 200 905 1280 48
   click 1230 62 # Header refresh icon
   await files_verified 2
   sleep .5
@@ -311,38 +143,79 @@ PY
   key Escape
   await shared_state '.["nix-whistle.pr-view"].pulls == null and .whistle.field == "prs"'
   key g g j
-  await outlined prs 135 310 200 905 1280 85
+  await outlined prs 130 360 200 905 1280 48
   key Return
   await files_verified 3
   sleep .5
-  await outlined detail 230 280 110
+  await outlined detail 176 259 110 905 1280 29
   key Left
-  await outlined overview 235 290 110 905 1280 32
-  key shift+g k k k Return
-  await outlined comments 110 150 200
-  key g g
-  await outlined comments-back 46 80 20
-  key Return
-  key Left Right Return
+  await outlined overview 176 259 110 905 1280 29
+  # Read through a single fenced block taller than the viewport, then
+  # select the second comment after the submitted review. Wait for paint
+  # before paging a measured Markdown row or sampling its position.
+  key j
+  await outlined opening-post 223 318 200
+  key ctrl+d
+  await outlined end-of-post 675 765 200
+  key j
+  await outlined history-loader 665 765 200 905 1280 26
+  key j
+  await outlined first-comment 565 765 200 905 1280 80
+  key j
+  await outlined submitted-review 610 765 200 905 1280 60
+  key j
+  await outlined second-comment 500 765 200 905 1280 118
+  # Keep the loader's rendered coordinates, even if a font change moves it.
+  key k k k
+  await outlined visible-loader 260 500 200 905 1280 24
+  key j j j
+  await outlined reading 500 765 200 905 1280 118
+  same_comment() {
+    outlined "$1" 500 765 200 905 1280 118 || return 1
+    [[ $(<"$evidence/$1.y") == "$(<"$evidence/reading.y")" ]] || return 1
+    # Compare the selected author's comment and code, clear of the scrollbar.
+    local top=$(( $(<"$evidence/reading.y") - 58 ))
+    local changed
+    changed=$(magick "$evidence/reading.png" "$evidence/$1.png" -crop "298x116+930+$top" +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    (( changed == 0 ))
+  }
+  key Right Return
   await files_verified 4
-  sleep .4
-  await outlined changes 270 330 200
-  click 988 261 # Overview
-  await outlined pointer-overview 230 280 110
-  click 1160 261 # Changes
-  await outlined pointer-changes 270 330 200
-  # The same f shortcut opens Changes from Overview, then opens the
+  await outlined changes 199 309 200 905 1280 44
+  key Escape
+  await same_comment reading-return
+  click 1000 "$(<"$evidence/visible-loader.y")"
+  await test -f "$HOME/older"
+  history_drawn() {
+    same_comment paged-comment || return 1
+    local changed
+    changed=$(magick "$evidence/reading.png" "$evidence/paged-comment.png" -crop 285x70+935+318 +repage \
+      -compose Difference -composite -colorspace Gray -threshold 10% -format '%[fx:round(mean*w*h)]' info:)
+    (( changed > 200 ))
+  }
+  await history_drawn
+  cmp <(printf 'page\n') "$HOME/older"
+  click 1160 "$(<"$evidence/detail.y")" # Files changed
+  await outlined pointer-changes 199 309 200 905 1280 44
+  key Left
+  await outlined files-tabs 145 228 110 905 1280 25
+  click 988 "$(<"$evidence/files-tabs.y")" # Conversation
+  await same_comment pointer-overview
+  click 1160 "$(<"$evidence/detail.y")"
+  await outlined pointer-file-return 199 309 200 905 1280 44
+  # The same f shortcut opens Files changed from Conversation, then opens the
   # inline browser for the selected file. Leave it without losing focus.
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "detail"'
   key f
-  await outlined quick-changes 270 330 200
+  await outlined quick-changes 199 309 200 905 1280 44
   key f
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "diff"'
   key Escape
-  await outlined quick-return 270 330 200
+  await outlined quick-return 199 309 200 905 1280 44
   # Revisiting Changes must reuse the verified page, including its SHA
   # check. Count the fake CLI calls made by the native view.
   [[ $(grep -cF 'pulls/42/files?' "$HOME/requests") -eq 1 ]]
@@ -351,8 +224,8 @@ PY
   resize 520 640
   await outlined stacked-changes 330 610 200 269 520 48
   resize 1280 800
-  await outlined changes-restored 270 330 200
-  click 1000 315
+  await outlined changes-restored 199 309 200 905 1280 44
+  click 1000 "$(<"$evidence/changes-restored.y")"
   sleep .3
   await outlined patch 705 749 200
   # The file chooser lives above the patch. Test real punctuation routing,
@@ -490,9 +363,9 @@ TOML
   key Escape
   field prs
   key r
-  await outlined review-local 110 155 200
+  await outlined review-local 81 155 200
   key j j j Return
-  await outlined agent-confirm 110 155 200
+  await outlined agent-confirm 81 155 200
   [[ ! -s $HOME/left.input && ! -s $HOME/right.input && ! -f $HOME/reviews ]]
   key j Return
   await grep -q 'test whitespace only input' "$HOME/right.input"
@@ -501,7 +374,7 @@ TOML
   [[ ! -s $HOME/left.input && ! -f $HOME/reviews ]]
   await outlined sent-review 125 205 200
   key j j j j Return
-  await outlined review-confirm 110 155 200
+  await outlined review-confirm 81 155 200
   [[ ! -f $HOME/reviews ]]
   key j Return
   await test -f "$HOME/reviews"
@@ -511,13 +384,13 @@ TOML
   await outlined visual-return 705 749 200
   key k
   key r
-  await outlined review-tray 110 155 200
+  await outlined review-tray 81 155 200
   key BackSpace
   await outlined review-return 705 749 200
   [[ ! -f $HOME/posts ]]
   key Down j j j Return
   sleep .5
-  await outlined thread 140 155 200
+  await outlined thread 83 162 200
   key g g
   await outlined thread-back 46 80 20
   key Return
@@ -568,13 +441,13 @@ TOML
   key Return
   await outlined patch-draft 705 749 200
   key Escape
-  await outlined file-return 270 330 200
+  await outlined file-return 199 309 200 905 1280 44
   key g g
   await outlined changes-back 46 80 20
   key Return
   # Open the agent picker, then leave without starting a program.
   key shift+g k k Return
-  await outlined agents 110 155 200
+  await outlined agents 81 155 200
   key g g
   await outlined agents-back 46 80 20
   key Return
@@ -583,14 +456,14 @@ TOML
   key Escape
   field prs
   key j Return
-  await outlined confirm 110 155 200
+  await outlined confirm 81 155 200
   key g g
   await outlined confirm-back 46 80 20
   [[ ! -f $HOME/posts ]]
   key Return
-  await outlined edit-return 305 357 200
+  await outlined edit-return 255 357 200
   key Return
-  await outlined confirm-again 110 155 200
+  await outlined confirm-again 81 155 200
   [[ ! -f $HOME/posts ]]
   key j Return
   await test -f "$HOME/posts"
@@ -605,7 +478,7 @@ TOML
   key g g
   await outlined reentered-back 46 80 20
   key Return
-  await outlined reentered-list 130 315 200 905 1280 85
+  await outlined reentered-list 130 360 200 905 1280 48
 
   # Two late reports build on #42. The unrelated linked PR stays separate.
   core label "$terminal" herdr.pr.68=https://github.com/example/project/pull/68 >/dev/null
@@ -629,54 +502,54 @@ TOML
     await files_verified "$((views+1))"
     await stack_ready
     key g g j
-    await outlined "$1" 130 225 200 905 1280 45
+    await outlined "$1" 125 232 200 905 1280 24
   }
   await stack_ready
   refresh_stack stack-list
   requests=$(wc -l <"$HOME/requests")
   key Return
-  await outlined preview-stack 140 320 200 905 1280 90
+  await outlined preview-stack 108 213 200 905 1280 44
   key ctrl+d
-  await outlined stack-footer 580 667 200
+  await outlined stack-footer 280 480 200 905 1280 40
   key ctrl+u
-  await outlined stack-heading 110 155 200
+  await outlined stack-heading 83 154 200 905 1280 23
   key Down j
-  await outlined stack-middle 265 473 200 905 1280 90
+  await outlined stack-middle 150 287 200 905 1280 44
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   key Return
-  await outlined layer-overview 230 292 110
+  await outlined layer-overview 163 277 105 905 1280 28
   key j
-  await outlined stack-offer 285 369 200 905 1280 45
+  await outlined stack-offer 220 310 200 905 1280 23
   key Return
-  await outlined stack-current 265 473 200 905 1280 90
+  await outlined stack-current 150 287 200 905 1280 44
   resize 520 640
-  await outlined narrow-stack 320 613 200 269 520 90
+  await outlined narrow-stack 328 612 175 269 520 45
   resize 1280 800
-  await outlined stack-restored 265 473 200 905 1280 90
+  await outlined stack-restored 150 287 200 905 1280 44
   key g g
   await outlined stack-back 46 80 20
   key Return
-  await outlined stack-offer-return 285 369 200 905 1280 45
+  await outlined stack-offer-return 220 310 200 905 1280 23
   key Escape
-  await outlined stack-middle-return 265 473 200 905 1280 90
+  await outlined stack-middle-return 150 287 200 905 1280 44
   key k k k
   await outlined stack-first-back 46 80 20
   key Return
-  await outlined stack-list-return 130 225 200 905 1280 45
+  await outlined stack-list-return 125 232 200 905 1280 24
 
   # Starting from the session list, create a native stack from the
   # three-layer preview. Inspecting and cancelling must remain local.
   key Return
-  await outlined creation-preview 140 320 200 905 1280 90
+  await outlined creation-preview 108 213 200 905 1280 44
   await shared_state '."nix-whistle.pr-view".action == "create"'
   requests=$(wc -l <"$HOME/requests")
   click 1200 62
-  await outlined creation-confirm 110 155 200
+  await outlined creation-confirm 81 155 200
   key Return
   await shared_state '."nix-whistle.pr-view".page == "stack"'
   [[ $(wc -l <"$HOME/requests") == "$requests" && ! -e $HOME/created ]]
   key shift+g Return
-  await outlined create-recheck 110 155 200
+  await outlined create-recheck 81 155 200
   key shift+g Return
   await test -f "$HOME/created"
   members_read() { [[ -s $1 && $(sort -u "$1" | wc -l) == 4 ]]; }
@@ -685,9 +558,9 @@ TOML
   await stack_ready
   cmp <(printf 'create\n') "$HOME/created"
   key g g j
-  await outlined creation-list 130 292 200 905 1280 45
+  await outlined creation-list 125 232 200 905 1280 24
   key Return
-  await outlined creation-result 140 370 200 905 1280 90
+  await outlined creation-result 132 285 200 905 1280 43
   await shared_state '."nix-whistle.pr-view" == {"page":"stack","lines":0}'
   key Escape
   await shared_state '."nix-whistle.pr-view".page == "list"'
@@ -698,7 +571,7 @@ TOML
   refresh_stack addition-list
   requests=$(wc -l <"$HOME/requests")
   key Return
-  await outlined addition-preview 140 320 200 905 1280 90
+  await outlined addition-preview 108 213 200 905 1280 44
   await shared_state '."nix-whistle.pr-view".action == "extend"'
   key question
   opened help
@@ -706,13 +579,13 @@ TOML
   key question
   closed
   click 1200 62 # Add to stack in the sticky header
-  await outlined addition-confirm 110 155 200
+  await outlined addition-confirm 81 155 200
   key Return
   opened_preview() { shared_state '."nix-whistle.pr-view".page == "stack"'; }
   await opened_preview
   [[ $(wc -l <"$HOME/requests") == "$requests" && ! -f $HOME/appended ]]
   key shift+g Return
-  await outlined addition-recheck 110 155 200
+  await outlined addition-recheck 81 155 200
   key shift+g Return
   await test -f "$HOME/appended"
   # A list is visible before the first refreshed response. Finish reading
@@ -726,50 +599,68 @@ TOML
   touch "$HOME/stacked"
   refresh_stack confirmed-list
   requests=$(wc -l <"$HOME/requests")
-  click 981 175
-  await outlined confirmed-stack 140 320 200 905 1280 90
+  click 981 "$(<"$evidence/confirmed-list.y")"
+  await outlined confirmed-stack 132 285 200 905 1280 43
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   await shared_state '."nix-whistle.pr-view".action == "merge"'
   key m
-  await outlined stack-methods 110 155 200
-  key shift+g k Return
+  # The fixture prefers squash. Enter reviews exactly that method,
+  # with Cancel focused until the user deliberately confirms.
+  await outlined stack-methods 205 420 200 905 1280 50
+  key Return
   await shared_state '."nix-whistle.pr-view".page == "confirm-action"'
-  await outlined stack-squash 110 155 200
+  await outlined stack-squash 81 155 200
   key Return Escape
   await opened_preview
   [[ ! -e $HOME/merged ]]
   key Escape
-  await outlined confirmed-return 130 225 200 905 1280 45
+  await outlined confirmed-return 125 232 200 905 1280 24
 
   # Unlink the middle PR from its Overview inside the map. A new
   # preview must leave its layer out even while the label is still live.
   key Return
-  await outlined confirmed-reopen 140 320 200 905 1280 90
-  click 1050 350
-  await outlined confirmed-layer 230 292 110
+  await outlined confirmed-reopen 132 285 200 905 1280 43
+  # Click the next layer and open its native stack navigator. The current
+  # marker belongs to #68 even though it has no description.
+  key j
+  await outlined native-middle 190 342 200 905 1280 44
+  click 1050 "$(<"$evidence/native-middle.y")"
+  await outlined confirmed-layer 163 277 105 905 1280 28
+  key k
+  await outlined layer-summary 82 206 200 905 1280 78
+  click 1012 139
+  await opened_preview
+  await outlined current-member 123 241 200 905 1280 43
+  key Escape
+  await shared_state '."nix-whistle.pr-view".page == "detail"'
   key shift+g k Return
   await stored Hidden
   key g g j
-  await outlined partial-list 130 225 200 905 1280 45
+  await outlined partial-list 125 232 200 905 1280 24
   requests=$(wc -l <"$HOME/requests")
   key Return
-  await outlined partial-stack 140 320 200 905 1280 90
+  await outlined partial-stack 132 285 200 905 1280 43
   [[ $(wc -l <"$HOME/requests") == "$requests" ]]
   # Sample the rail just below each badge, clear of the card and ring.
   # Layer 3 loses its connector, but layer 1 still leads to the base.
-  rail_colors() { magick "$evidence/$1.png" -crop "16x28+922+$2" -format '%k' info:; }
-  [[ $(rail_colors confirmed-stack 244) -gt 1 ]]
-  [[ $(rail_colors partial-stack 244) -eq 1 ]]
-  [[ $(rail_colors partial-stack 380) -gt 1 ]]
+  rail_colors() {
+    local y=$(( $(<"$evidence/$1.y") + 6 ))
+    magick "$evidence/$1.png" -crop "18x9+919+$y" -format '%k' info:
+  }
+  [[ $(rail_colors confirmed-stack) -gt 1 ]]
+  [[ $(rail_colors partial-stack) -eq 1 ]]
+  key j
+  await outlined partial-bottom 166 296 200 905 1280 45
+  [[ $(rail_colors partial-bottom) -gt 1 ]]
   key Escape
-  await outlined partial-return 130 225 200 905 1280 45
+  await outlined partial-return 125 232 200 905 1280 24
 
   # Review the bottom PR through the native stack. Confirming once
   # must issue one SHA-pinned squash to the fake GitHub CLI.
   key Return
-  await outlined merge-stack 140 320 200 905 1280 90
+  await outlined merge-stack 132 285 200 905 1280 43
   key j Return
-  await outlined merge-overview 230 292 110
+  await outlined merge-overview 163 277 105 905 1280 28
   await shared_state '."nix-whistle.pr-view".action == "merge"'
   key question
   opened help
@@ -778,26 +669,26 @@ TOML
   closed
   key m
   await shared_state '."nix-whistle.pr-view".page == "merge"'
-  await outlined merge-methods 110 155 200
-  key Return # default Cancel
+  await outlined merge-methods 194 415 200 905 1280 50
+  key Escape
   await shared_state '."nix-whistle.pr-view".page == "detail"'
-  # At this width the header must keep Merge, Review, Refresh and Close
-  # inside the panel. Use Merge while stacked under the terminal.
+  # Merge is in the box below the discussion. Its pointer target and
+  # the selected GitHub method must stay reachable under the terminal.
   resize 520 640
-  await outlined narrow-overview 330 613 80 269 520 0
-  click 380 345
+  key shift+g k k k
+  await outlined narrow-merge 421 613 150 269 520 45
+  click 380 "$(<"$evidence/narrow-merge.y")"
   await shared_state '."nix-whistle.pr-view".page == "merge"'
-  await outlined narrow-methods 369 509 150 269 520 18
+  await outlined narrow-methods 394 613 150 269 520 50
   resize 1280 800
-  await outlined merge-header 110 155 200
-  # The fixture allows merge and squash with no queue. Squash is last.
-  key shift+g k Return
-  await outlined merge-confirm 110 155 200
+  await outlined merge-header 194 415 200 905 1280 50
+  key Return
+  await outlined merge-confirm 80 155 200
   key Return
   await shared_state '."nix-whistle.pr-view".page == "merge"'
   [[ ! -f $HOME/merged ]]
-  key shift+g k Return
-  await outlined merge-recheck 110 155 200
+  key Return
+  await outlined merge-recheck 81 155 200
   key shift+g Return
   await test -f "$HOME/merged"
   await shared_state '."nix-whistle.pr-view".page == "list"'
@@ -811,33 +702,33 @@ TOML
   # Browse and filter a 103-file PR. Preview the next batch without
   # committing the selection, then reopen it from cache and choose a file.
   key shift+g k k Return
-  await outlined large-overview 230 292 110
+  await outlined large-overview 163 277 105 905 1280 28
   # Page through wrapped activity below the pinned title and tabs. A
   # jump to the last row skips checks and reviews we haven't measured.
   key ctrl+d
-  await outlined large-check 470 770 200 905 1280 16
+  await outlined large-activity 192 493 200 905 1280 55
   key shift+g k
   await outlined large-footer 705 770 200 905 1280 27
   key ctrl+u
-  await outlined large-review 265 420 200 905 1280 55
+  await outlined large-review 192 493 200 905 1280 55
   key g g
   await outlined large-back 46 80 20
   key j
-  await outlined large-summary 110 310 200 905 1280 95
+  await outlined large-summary 81 287 200 905 1280 78
   # The draft has no merge action and ignores m.
   key m
   await shared_state '."nix-whistle.pr-view" == {"page":"detail","lines":0}'
   key f
-  await outlined large-changes 175 273 200 905 1280 42
+  await outlined large-changes 187 312 200 905 1280 42
   # The title and tabs stay pinned while a full page of files scrolls.
   # Click file 100, move to file 101 in the next batch, and return.
   key ctrl+d
   await outlined file-page 650 765 200 905 1280 40
   key shift+g
-  await outlined more-files 713 765 200 905 1280 25
+  await outlined more-files 679 765 200 905 1280 25
   key k
-  await outlined last-file 630 723 200 905 1280 40
-  click 1050 689
+  await outlined last-file 609 746 200 905 1280 40
+  click 1050 "$(<"$evidence/last-file.y")"
   await shared_state '."nix-whistle.pr-view".page == "diff"'
   await outlined batch-end 690 750 200
   batch_title() {
@@ -856,9 +747,9 @@ TOML
   key Escape
   await outlined last-file-return 630 765 200 905 1280 40
   key h
-  await outlined pinned-tabs 141 201 110 905 1280 20
+  await outlined pinned-tabs 142 252 110 905 1280 25
   key j
-  await outlined first-file-return 175 273 200 905 1280 42
+  await outlined first-file-return 187 312 200 905 1280 42
   key f
   await shared_state '."nix-whistle.pr-view".page == "browse"'
   await outlined large-browser 150 220 200
@@ -1017,35 +908,35 @@ PY
   key g g j
   # The virtual list may keep its heading in view or scroll it offscreen.
   # Both edges of the preview action fit above the first full card in either case.
-  await outlined rollout-list 108 225 200 905 1280 58
+  await outlined rollout-list 125 232 200 905 1280 24
   key Return
   await shared_state '."nix-whistle.pr-view".action == "extend"'
-  await outlined rollout-preview 110 320 200 905 1280 148
+  await outlined rollout-preview 104 248 200 905 1280 65
   # The panel may still publish its cursor if a render runs out of time.
   # Check the selection in the actual frame at both ends of a full page.
   key ctrl+d
-  await outlined rollout-page 525 765 200 905 1280 100
+  await outlined rollout-page 525 765 200 905 1280 65
   key shift+g
   await outlined rollout-add 675 765 200 905 1280 40
   key Return
-  await outlined rollout-confirm 110 155 200
+  await outlined rollout-confirm 81 155 200
   key Escape
   await outlined rollout-return 675 765 200 905 1280 40
   key ctrl+u
-  await outlined rollout-up 110 345 200 905 1280 100
+  await outlined rollout-up 82 345 200 905 1280 65
   # A card near the bottom can have the same outline as the first one.
   # Wait for the back button and heading to paint between them.
   key g g
   await outlined rollout-back-key 46 80 20
   key j
-  await outlined rollout-heading 108 163 200 905 1280 25
+  await outlined rollout-heading 81 171 200 905 1280 24
   key j
-  await outlined rollout-first 110 320 200 905 1280 148
+  await outlined rollout-first 104 248 200 905 1280 65
   key Escape
-  await outlined rollout-back 110 230 200 905 1280 45
+  await outlined rollout-back 125 232 200 905 1280 24
   click 1050 168
   await opened_preview
-  await outlined rollout-click 110 320 200 905 1280 148
+  await outlined rollout-click 104 248 200 905 1280 65
   [[ $(wc -l <"$HOME/requests") -eq $((requests+1)) ]]
   [[ ! -s $HOME/rollout.input ]]
   # Two independent changes to the same base. The fake server advances it
@@ -1082,7 +973,7 @@ from pathlib import Path
 color = bytes.fromhex(json.loads(Path(sys.argv[2]).read_text())["whistle"].removeprefix("#"))
 back = subprocess.check_output(["magick", str(Path(sys.argv[1]) / "patch-back.png"), "-depth", "8", "rgb:-"])
 assert any(color * 10 in back[(1280*y+905)*3:(1280*y+940)*3] for y in range(46, 80)), "Back isn't outlined"
-for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 85, 155), ("prs", 85, 155),
+for name, lo, hi in [("prs-frame", 700, 730), ("prs-ready", 48, 91), ("prs", 48, 91),
                      ("patch", 525, 565), ("draft", 0, 0)]:
     rgb = subprocess.check_output(["magick", str(Path(sys.argv[1]) / (name + ".png")), "-depth", "8", "rgb:-"])
     edges = [y for y in range(46, 770) if color * 200 in rgb[(1280*y+900)*3:1280*(y+1)*3]]
