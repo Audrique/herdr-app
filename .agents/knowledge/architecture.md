@@ -111,6 +111,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   installs ordinary calls and slots. Only add a wrapper for extra arguments,
   validation or a component-specific receiver. Check integer bounds on the
   original JavaScript number before converting to pixels or native indices.
+  Group [styles with arguments](../../crates/herdr-shell/src/components/style/parameters.rs)
+  by value converter and TypeScript argument type. Each entry supplies both
+  the native setter and its editor documentation.
 - Add a built-in control to its family in the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs).
   [Traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs)
   and leaves [typed slots](../../crates/herdr-shell/src/materialize/slots.rs) to their parent.

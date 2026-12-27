@@ -164,17 +164,6 @@ fn parse_hex(hex: &str) -> Option<Hsla> {
     Some(rgba(rgba_value).into())
 }
 
-/// Reads the positional arguments of a bound method.
-pub fn arg(args: &[Bridged], index: usize, method: &str) -> ShellResult<Bridged> {
-    args.get(index).cloned().ok_or_else(|| {
-        ShellError::runtime(format!(
-            "`{method}` expects at least {} argument(s), got {}",
-            index + 1,
-            args.len()
-        ))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

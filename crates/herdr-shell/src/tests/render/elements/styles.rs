@@ -4,6 +4,39 @@ use crate::tests::window::{draw_view, isolated_runtime};
 use gpui::{AppContext as _, TestAppContext};
 
 #[gpui::test]
+fn invalid_style_values_fail_before_layout(cx: &mut TestAppContext) {
+    let runtime = isolated_runtime(cx);
+    let source = r#"
+import { View, div } from "gpui-kit";
+export default class Invalid extends View {
+  render() {
+    const accepted = [];
+    for (const [name, value] of [
+      ["w", Infinity], ["h", 1e100], ["p", "NaNpx"], ["max_w", "1e100%"],
+      ["border", "Infinityrem"], ["line_height", NaN], ["flex_grow", -Infinity]
+    ]) {
+      try { div()[name](value); accepted.push(name); }
+      catch (error) {
+        if (!(error instanceof TypeError) || !error.message.includes(name)) throw error;
+      }
+    }
+    try { div().p(); accepted.push("missing padding"); }
+    catch (error) {
+      if (!(error instanceof TypeError) || !error.message.includes("p")) throw error;
+    }
+    return accepted.join(", ") || "rejected all";
+  }
+}
+"#;
+    let view_type = runtime.load_source("invalid-style.js", source).unwrap();
+    let tree = render_spec(cx, &runtime, &view_type).unwrap();
+    assert!(
+        tree.contains("rejected all"),
+        "accepted invalid styles: {tree}"
+    );
+}
+
+#[gpui::test]
 fn an_unknown_style_method_suggests_the_closest_name(cx: &mut TestAppContext) {
     let runtime = isolated_runtime(cx);
 

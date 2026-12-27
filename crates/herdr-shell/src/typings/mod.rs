@@ -11,8 +11,6 @@ pub use editor::write_type_declarations;
 use std::fmt::Write as _;
 
 pub fn type_declarations(policy: &crate::Policy) -> String {
-    let (nullary, parametric) = styles::style_methods();
-
     let mut out = String::with_capacity(160 * 1024);
     out.push_str(
         &concat!(include_str!("templates/header.d.ts.in"), "\n")
@@ -34,8 +32,8 @@ pub fn type_declarations(policy: &crate::Policy) -> String {
         include_str!("templates/methods/behavior.d.ts.in"),
         include_str!("templates/methods/controls.d.ts.in"),
     ));
-    out.push_str(&styles::parametric_styles(&parametric));
-    out.push_str(&styles::nullary_styles(&nullary));
+    out.push_str(&styles::parametric_styles());
+    out.push_str(&styles::nullary_styles());
     out.push_str("  }\n");
     out.push_str(concat!(
         include_str!("templates/kit/elements.d.ts.in"),

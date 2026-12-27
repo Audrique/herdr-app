@@ -31,7 +31,7 @@ pub(crate) type Params = SmallVec<[Bridged; 1]>;
 #[derive(Clone, Debug)]
 pub(crate) enum SpecOp {
     NullaryStyle(u16),
-    ParamStyle(&'static str, Bridged),
+    ParamStyle(&'static crate::components::style::Parameter, Bridged),
     Property(Property, Params),
     Motion(MotionMethod, Params),
     Path(PathMethod, Params),

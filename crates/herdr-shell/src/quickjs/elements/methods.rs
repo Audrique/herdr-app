@@ -56,9 +56,10 @@ pub(in crate::quickjs) fn install(
         Func::from(
             move |ctx: Ctx<'_>, ElementId(id): ElementId, index: usize, value: Opt<Argument>| {
                 let runtime = upgrade(&param_style_runtime, &ctx)?;
-                let name = crate::components::style::param_style_at(index)
+                let parameter = crate::components::style::PARAMETERS
+                    .get(index)
                     .ok_or_else(|| Exception::throw_type(&ctx, "unknown element method"))?;
-                runtime.record_param_style(&ctx, id, name, value.0)
+                runtime.record_param_style(&ctx, id, parameter, value.0)
             },
         ),
     )?;

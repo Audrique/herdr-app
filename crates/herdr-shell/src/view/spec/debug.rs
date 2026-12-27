@@ -89,7 +89,9 @@ impl SpecArena {
                     " .{}",
                     crate::components::style::nullary_name(*index)
                 )),
-                SpecOp::ParamStyle(name, args) => out.push_str(&format!(" .{name}[{args:?}]")),
+                SpecOp::ParamStyle(param, value) => {
+                    out.push_str(&format!(" .{}[{value:?}]", param.name))
+                }
                 SpecOp::Motion(MotionMethod::Transition, args) => {
                     if let [
                         Bridged::Str(property),
@@ -141,8 +143,8 @@ impl SpecArena {
                                         ".{}",
                                         crate::components::style::nullary_name(*index)
                                     )),
-                                    SpecOp::ParamStyle(name, args) => {
-                                        out.push_str(&format!(".{name}[{args:?}]"))
+                                    SpecOp::ParamStyle(param, value) => {
+                                        out.push_str(&format!(".{}[{value:?}]", param.name))
                                     }
                                     _ => {}
                                 }

@@ -1,33 +1,12 @@
-//! Probe the runtime style table for accepted values. This keeps reflected and
-//! handwritten methods on the same path as script calls.
-
+//! Use the same argument kinds and documentation as the native setter table.
 use crate::{
-    components::{a11y, style},
+    components::{
+        a11y,
+        style::{self, Argument},
+    },
     runtime::theme_tokens::COLOR_TOKEN_NAMES,
-    runtime::value::Bridged,
 };
-use gpui::StyleRefinement;
 use std::fmt::Write as _;
-
-pub(super) fn style_methods() -> (Vec<&'static str>, Vec<&'static str>) {
-    style::known_names()
-        .into_iter()
-        .partition(|name| style::param_style_name(name).is_none())
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Argument {
-    String,
-    Length,
-    DefiniteLength,
-    AbsoluteLength,
-    Color,
-    Number,
-    /// Nothing the probe recognizes. Emitted as `never` rather than `any` so a
-    /// style method added to the runtime without a matching literal here fails
-    /// loudly at the first call site instead of silently accepting anything.
-    Unrecognized,
-}
 
 impl Argument {
     fn ts_type(self) -> &'static str {
@@ -38,32 +17,7 @@ impl Argument {
             Argument::AbsoluteLength => "AbsoluteLength",
             Argument::Color => "Color",
             Argument::Number => "number",
-            Argument::Unrecognized => "never",
         }
-    }
-}
-
-pub(super) fn argument_of(name: &str) -> Argument {
-    if name == "font_family" {
-        return Argument::String;
-    }
-    if name == "font_weight" {
-        return Argument::Number;
-    }
-    let accepts = |value: Bridged| style::apply_param(name, &[value], StyleRefinement::default());
-
-    if accepts(Bridged::Str("#ff0000".into())).is_ok() {
-        Argument::Color
-    } else if accepts(Bridged::Str("auto".into())).is_ok() {
-        Argument::Length
-    } else if accepts(Bridged::Str("50%".into())).is_ok() {
-        Argument::DefiniteLength
-    } else if accepts(Bridged::Str("12px".into())).is_ok() {
-        Argument::AbsoluteLength
-    } else if accepts(Bridged::Number(1.)).is_ok() {
-        Argument::Number
-    } else {
-        Argument::Unrecognized
     }
 }
 
@@ -126,24 +80,28 @@ pub(super) fn anchor_type() -> String {
     out
 }
 
-pub(super) fn parametric_styles(names: &[&'static str]) -> String {
+pub(super) fn parametric_styles() -> String {
+    let mut params: Vec<_> = style::PARAMETERS.iter().collect();
+    params.sort_unstable_by_key(|param| param.name);
     let mut out = String::new();
     out.push_str("\n    // Style methods that take an argument. Which length type a method\n");
     out.push_str("    // accepts follows its Rust signature, so `.p(\"auto\")` and\n");
     out.push_str("    // `.rounded(\"50%\")` are type errors here for the same reason they\n");
     out.push_str("    // throw at run time.\n");
-    for name in names {
-        out.push_str(&doc_comment(style::documentation(name), 4));
+    for param in params {
+        out.push_str(&doc_comment(Some(param.documentation), 4));
         let _ = writeln!(
             out,
-            "    {name}<Self extends Element>(this: Self, value: {}): Self;",
-            argument_of(name).ts_type()
+            "    {}<Self extends Element>(this: Self, value: {}): Self;",
+            param.name,
+            param.argument.ts_type()
         );
     }
     out
 }
 
-pub(super) fn nullary_styles(names: &[&'static str]) -> String {
+pub(super) fn nullary_styles() -> String {
+    let names = style::nullary_styles();
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -152,8 +110,8 @@ pub(super) fn nullary_styles(names: &[&'static str]) -> String {
          // documentation is GPUI's own.",
         names.len()
     );
-    for name in names {
-        out.push_str(&doc_comment(style::documentation(name), 4));
+    for (name, index) in names {
+        out.push_str(&doc_comment(style::documentation(index), 4));
         let _ = writeln!(out, "    {name}<Self extends Element>(this: Self): Self;");
     }
     out

@@ -110,9 +110,10 @@ impl ShellRuntime {
         &self,
         ctx: &Ctx<'_>,
         id: SpecId,
-        name: &'static str,
+        parameter: &'static style::Parameter,
         value: Option<Argument>,
     ) -> JsResult<()> {
+        let name = parameter.name;
         let value = match value {
             Some(Argument::Value(value)) => value,
             Some(Argument::Handler(_)) => {
@@ -129,8 +130,9 @@ impl ShellRuntime {
             }
         };
         // Report invalid values at the call site while the script stack is available.
-        style::apply_param(name, std::slice::from_ref(&value), Default::default())
+        parameter
+            .validate(&value)
             .map_err(|error| Exception::throw_type(ctx, error.message()))?;
-        self.record_op(ctx, id, SpecOp::ParamStyle(name, value))
+        self.record_op(ctx, id, SpecOp::ParamStyle(parameter, value))
     }
 }

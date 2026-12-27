@@ -34,17 +34,7 @@ pub(in crate::materialize) fn resolve_ops(
             SpecOp::NullaryStyle(index) => {
                 refinement = style::apply_nullary(*index, refinement);
             }
-            SpecOp::ParamStyle(name, args) => {
-                match style::apply_param(name, std::slice::from_ref(args), refinement.clone()) {
-                    Ok(next) => refinement = next,
-                    Err(error) => {
-                        // Argument coercion already ran when the op was
-                        // recorded, so reaching here means a host bug rather
-                        // than a script error. Keep the frame renderable.
-                        tracing::error!("style `{name}` failed during materialize: {error}");
-                    }
-                }
-            }
+            SpecOp::ParamStyle(param, value) => apply_style(param, value, &mut refinement),
             SpecOp::Motion(MotionMethod::Transition, args) => {
                 if let [
                     Bridged::Str(property),
@@ -198,6 +188,12 @@ pub(in crate::materialize) fn resolve_ops(
     (refinement, behavior, states, motions, slots)
 }
 
+fn apply_style(param: &style::Parameter, value: &Bridged, refinement: &mut StyleRefinement) {
+    if let Err(error) = param.apply(value, refinement) {
+        tracing::error!("style `{}` failed during replay: {error}", param.name);
+    }
+}
+
 /// Resolves a detached state node into a refinement. Only style ops are
 /// meaningful there; anything else is a script mistake already reported at the
 /// call site.
@@ -210,13 +206,7 @@ fn resolve_state(arena: &SpecArena, node: SpecId) -> StyleRefinement {
     for op in node.ops() {
         match op {
             SpecOp::NullaryStyle(index) => refinement = style::apply_nullary(*index, refinement),
-            SpecOp::ParamStyle(name, args) => {
-                if let Ok(next) =
-                    style::apply_param(name, std::slice::from_ref(args), refinement.clone())
-                {
-                    refinement = next;
-                }
-            }
+            SpecOp::ParamStyle(param, value) => apply_style(param, value, &mut refinement),
             _ => {}
         }
     }

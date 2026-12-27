@@ -103,8 +103,8 @@ impl ShellRuntime {
                 Some(BuilderMethod::StateStyle(_)) | None => {
                     if let Some(index) = style::nullary_index(method) {
                         SpecOp::NullaryStyle(index)
-                    } else if let Some(name) = style::param_style_name(method) {
-                        return self.record_param_style(ctx, id, name, args.first());
+                    } else if let Some(parameter) = style::parameter(method) {
+                        return self.record_param_style(ctx, id, parameter, args.first());
                     } else {
                         return Err(Exception::throw_type(ctx, &unknown_method(method)));
                     }

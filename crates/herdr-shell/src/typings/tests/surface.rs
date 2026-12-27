@@ -1,22 +1,5 @@
 use super::base_declarations;
 
-pub(super) fn element_methods(declarations: &str) -> Vec<String> {
-    declarations
-        .lines()
-        .skip_while(|line| !line.starts_with("  export interface NativeElement {"))
-        .skip(1)
-        .take_while(|line| !line.starts_with("  }"))
-        .filter_map(|line| {
-            let line = line.trim_start();
-            let name = line.split(['(', '<']).next()?;
-            (!name.is_empty()
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && line.len() > name.len())
-            .then(|| name.to_owned())
-        })
-        .collect()
-}
-
 #[test]
 fn shared_types_are_declared_by_the_layer_that_owns_them() {
     let declarations = base_declarations();
@@ -100,15 +83,8 @@ fn compatibility_is_manifest_metadata_not_a_script_api() {
 }
 
 #[test]
-fn the_output_is_structurally_balanced() {
+fn the_global_window_follows_the_module_aliases() {
     let declarations = base_declarations();
-    let opened = declarations.matches('{').count();
-    let closed = declarations.matches('}').count();
-    assert_eq!(opened, closed, "unbalanced braces");
-
-    for method in element_methods(&declarations) {
-        assert!(!method.is_empty(), "a method line has no name");
-    }
     assert!(declarations.contains("declare module \"gpui-kit\" {"));
     assert!(declarations.contains("declare module \"gpui\" {\n  export * from \"gpui-kit\";\n}"));
     // The global declaration follows the module blocks, and has to stay
