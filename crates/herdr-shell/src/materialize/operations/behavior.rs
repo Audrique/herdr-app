@@ -1,6 +1,5 @@
 use crate::materialize::Behavior;
-use crate::runtime::value::Bridged;
-use crate::runtime::value::checked_milliseconds;
+use crate::runtime::value::{Bridged, checked_milliseconds};
 use crate::{runtime::placement::anchor_from_name, view::dock::DockAction};
 use gpui::{MouseButton, NavigationDirection, Pixels, SharedString};
 use std::time::Duration;
@@ -12,9 +11,10 @@ fn whole_count(args: &[Bridged]) -> Option<usize> {
 }
 
 fn milliseconds(args: &[Bridged]) -> Option<Duration> {
-    args.first()
-        .and_then(|value| value.as_f32().ok())
-        .and_then(|ms| checked_milliseconds(f64::from(ms)))
+    let Bridged::Number(ms) = args.first()? else {
+        return None;
+    };
+    checked_milliseconds(*ms)
 }
 
 pub(in crate::materialize) fn apply_behavior(

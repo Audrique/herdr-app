@@ -179,10 +179,15 @@ fn a_delay_crosses_the_bridge_in_milliseconds() {
     apply_behavior(&mut behavior, "open_delay", &[Bridged::Number(250.0)]);
     assert_eq!(behavior.open_delay, Some(Duration::from_millis(250)));
 
-    // A negative delay is a number the script computed wrongly, not a
-    // request to open before the pointer arrives.
-    apply_behavior(&mut behavior, "close_delay", &[Bridged::Number(-5.0)]);
-    assert_eq!(behavior.close_delay, Some(Duration::ZERO));
+    for (ms, expected) in [
+        (-5.0, Some(Duration::ZERO)),
+        (f64::NEG_INFINITY, None),
+        (f64::NAN, None),
+        (1e100, None),
+    ] {
+        apply_behavior(&mut behavior, "close_delay", &[Bridged::Number(ms)]);
+        assert_eq!(behavior.close_delay, expected, "{ms}");
+    }
 }
 
 #[test]

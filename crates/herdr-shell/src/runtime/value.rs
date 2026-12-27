@@ -11,7 +11,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 pub(crate) fn checked_milliseconds(ms: f64) -> Option<Duration> {
-    Duration::try_from_secs_f64(ms / 1000.0).ok()
+    if !ms.is_finite() {
+        return None;
+    }
+    Duration::try_from_secs_f64(ms.max(0.0) / 1000.0).ok()
 }
 
 // HERDR: one app-wide zoom applied to every pixel length a script writes, so
