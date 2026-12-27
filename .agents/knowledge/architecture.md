@@ -68,6 +68,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   owns its handlers until the last frame lets go. Virtual rows use the list's
   handler. [Inline tokens](../../crates/herdr-shell/src/quickjs/input_tokens/mod.rs)
   record a frame of their own and hold the input weakly.
+- [The entity store](../../crates/herdr-shell/src/runtime/entities/mod.rs) assigns
+  application and view ownership when retaining a control. [Release](../../crates/herdr-shell/src/runtime/entities/release.rs)
+  detaches the entire subtree before cancelling work or updating GPUI.
 - [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.
