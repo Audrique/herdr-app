@@ -663,25 +663,25 @@ alone. See [security and privacy](security.md) before enabling a rule.
 In a local session, select a terminal in a checkout with a github.com
 `origin` and sign in with `gh auth login`. Press **Ctrl+Space** for Whistle,
 then **Shift+U p** to open PRs. Press **Enter** to move inside the panel.
-Use **j/k** to choose a PR and **Enter** to open its Overview.
+Use **j/k** to choose a PR and **Enter** to open **Conversation**.
 You can also click **PRs** in the top bar and then click a PR.
 
 | Where you are | Default keys | What happens |
 | --- | --- | --- |
 | Any main Whistle view | **?** then **/** | Search the shortcuts for this view |
-| Overview | **f** | Jump to Changes |
-| Changes or a diff | **f** then **i** | [Browse files](images/prs/file-browser.png) and filter paths |
+| Conversation | **f** | Jump to Files changed |
+| Files changed or a diff | **f** then **i** | [Browse files](images/prs/file-browser.png) and filter paths |
 | Diff | `[` and `]` | Open the previous or next file |
 | Diff with multiple hunks | `{` and `}` | Jump to the previous or next hunk |
 | [PR list](#select-several-pull-requests) | **v**, **j/k**, **m** or **x** | Review merging or closing selected PRs |
 | Code line | **v**, **j/k**, **c** | Select lines and draft a comment |
 | [Stack preview](#create-or-extend-a-github-stack) | **G** then **Enter** | Review the PRs to create or extend a stack |
-| [Overview with merge options](#merge-options) | **m** | Check available merge methods |
+| [Conversation with merge options](#merge-options) | **m** | Check available merge methods |
 
 #### List and refresh
 
 The list includes drafts and contributions from forks. The header
-refresh icon or **G** then **Enter** refreshes the list or Overview. The
+refresh icon or **G** then **Enter** refreshes the list or Conversation. The
 visible list also updates when an agent finishes work, a PR report arrives
 or 30 seconds pass. Herdr loads stack positions with each page of open
 PRs. It checks linked PRs separately when GitHub omits that information,
@@ -693,7 +693,7 @@ original refresh time still applies. An older list may appear while
 GitHub updates. If that update fails, the panel flags the previous
 results and retries on the next poll.
 
-Revisiting Overview can reuse details, checks and comments for up to
+Revisiting Conversation can reuse details, checks and comments for up to
 20 seconds. Verified changes stay in a bounded memory cache for up to
 five minutes, keyed to the PR, head and base commits, and page. Refresh
 to bypass the cache. Posting a review, stacking and merging always check
@@ -707,9 +707,12 @@ closure and merge. The list remembers a unique open PR whose head matches
 the checked-out branch in this repository. For a series created with
 `gh pr create --head feature-b --base feature-a`, it also follows the
 unambiguous chain of open base PRs when branch names and revisions agree.
-The **Branch** badge indicates a match, which doesn't prove who created a PR.
+**Branch** marks a match. Anyone with access could have opened that PR.
+If another local session has linked the PR, its name appears on the card.
+Open the PR and choose **Resume** with the session name to return to its work.
+Each session keeps its drafts separate.
 
-Use **Link to session** in Overview or **Link a pull request** at the bottom
+Use **Link to session** in Conversation or **Link a pull request** at the bottom
 of the list. In the [link form](images/prs/link.png), enter a number, `#42`
 or the full pull request URL for that origin. Press **Enter** to verify it
 with GitHub. This also works for a PR closed before the list first saw it.
@@ -718,17 +721,31 @@ An agent can report a PR from its terminal or helper with
 Replace the number and URL. **Unlink from session** keeps local notes and
 prevents an automatic relink. Open PRs return to the repository list.
 
-**Overview** shows the author, branches, description, checks, reviews,
-comments and local drafts. Stack links stay within this session.
-Choose **Changes**, then a file, to read the patch without checking out
-the branch. A thread preview opens the discussion on that revision.
-**Comments** also includes general comments and older threads. GitHub
-returns up to 100 general and 100 inline comments here. Overview shows
-up to 100 checks and the latest 100 reviews. The check status includes
-GitHub’s overall result even if the list is longer.
-In a long Overview the title and tabs stay visible. Use **Ctrl+D** or
-**Ctrl+U** to page through checks and reviews. Long comments wrap to
-the panel width. **G** then **k** jumps to the last row below the tabs.
+#### Read a pull request
+
+**Conversation** starts with the title, number, state, author and source
+and target branches. A stack badge such as **2/3** opens the linked
+layers with your current PR marked. Choose a layer to read it. Local
+stack suggestions appear separately under **Preview stack**.
+
+The opening post shows the full description or **No description provided**.
+Headings, checklists, links, tables and code use GitHub-flavored Markdown.
+Images show their alternative text. Comments and submitted reviews follow
+in time order. Replies stay with their inline thread. Select **Load earlier
+activity** to read beyond the most recent 30 comments and reviews.
+Herdr loads the latest 100 inline comments separately. If a read fails,
+the panel says which part of the conversation is missing.
+
+The title and tabs stay in view. Use **j/k** to move through a long post
+and **Ctrl+D** or **Ctrl+U** to read a page at a time. **G** then **k**
+jumps to the last row below the tabs. Expand **Checks** after the
+discussion to inspect up to 100 results. GitHub’s overall status includes
+any additional checks.
+
+Choose **Files changed** or press **f** to see patches, discussion counts
+and local drafts without checking out the branch. Open a file and select a
+thread under a line to read the discussion on that revision. **Esc** returns
+to the file list. Return to **Conversation** to continue where you left off.
 
 Herdr uses `gh api` to verify both commit IDs when loading a file batch
 or posting a review. This works even if your version of `gh pr view`
@@ -737,7 +754,7 @@ cannot show the base commit.
 #### Create or extend a GitHub stack
 
 **Preview stack** appears in the [session list](images/prs/stack-list.png)
-and [Overview](images/prs/stack-overview.png) when open PRs from the same
+and [Conversation](images/prs/stack-overview.png) when open PRs from the same
 repository form a chain. Each PR targets the branch below it, and both
 revisions of the shared branch must match. Draft PRs can be part of a
 stack. Refresh after a push. Herdr skips ambiguous chains and fork branches.
@@ -750,7 +767,7 @@ On long lists and [stack previews](images/prs/stack-long.png), **Ctrl+D**
 and **Ctrl+U** page through the cards. Hover over a two-line title to read
 the full text.
 
-**View stack** uses GitHub's layer numbers for an
+Choose the stack heading in the list to see GitHub’s layer numbers for an
 [existing stack](images/prs/stack-existing.png), including merged PRs.
 Only PRs loaded for this session appear. A [gap in the stack](images/prs/stack-partial.png)
 means a layer is missing here. Previewing uses the loaded details and
@@ -784,7 +801,7 @@ open PRs from the current card to the end of the list.
 
 - **m** checks that all selected PRs are clean and offers the repository’s
   direct merge methods. Choose a method, review the revisions and order,
-  then confirm. Use Overview for GitHub stacks and merge queues.
+  then confirm. Use Conversation for GitHub stacks and merge queues.
 - **x** reviews closing the selected PRs **on GitHub without merging**.
   This does not discard local review drafts.
 
@@ -796,27 +813,30 @@ Hiding the panel prevents further requests but cannot cancel one already sent.
 
 #### Merge options
 
-The list and Overview show GitHub's merge status. **Mergeable** means
+The list and Conversation show GitHub’s merge status. **Ready** means
 GitHub reports a clean merge. **No conflicts** leaves other requirements
 unconfirmed. **Checking** and **Conflicts** let you refresh after GitHub
 finishes computing or you resolve a conflict. **Blocked** or **Behind**
-can require a branch update, review or merge queue. Overview also calls
+can require a branch update, review or merge queue. Conversation also calls
 out pending or failed checks, including optional ones.
 
-To merge an open PR, press **m** in Overview, click **Merge** in the
-header or choose **Merge pull request**. Herdr checks the repository's
+To merge an open PR, press **m** in **Conversation** or choose
+**Merge pull request** below the checks. Herdr checks the repository's
 [merge methods](images/prs/merge-methods.png), your access and the target
 branch's merge queue when you open this page. For stacked PRs it checks
-the queue on the stack's base.
-Pick a method, then review the destination and revisions before you
-confirm. Herdr rechecks merge settings before merging. GitHub
+the queue on the stack’s base. When available, GitHub’s preferred method
+is selected among the permitted choices. Open it or choose another.
+Review the destination and revisions. **Cancel** has focus until you
+choose the final confirmation. GitHub supplies the default commit
+message. For a custom message, use **Commit options on GitHub ↗** to
+finish there. Herdr rechecks merge settings before submitting. GitHub
 enforces permissions, required checks and reviews. A queued or pending
 request can still fail. Check GitHub for its final status.
 
 Manage automatic remote branch deletion in [GitHub repository settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 Herdr does not change this policy.
 
-For a **GitHub stack**, open **View stack** and press **m** or choose
+For a **GitHub stack**, open the stack from the list and press **m** or choose
 **Merge stack** to review the whole stack at once. All layers must be
 linked and loaded. GitHub handles the stack in one request. **Squash and
 merge** creates one commit per PR, **Create a merge commit** preserves
@@ -828,16 +848,16 @@ view. This opens the PR in your browser. Use GitHub's [Rebase stack](https://doc
 button if it appears, then refresh in Herdr and review the new revisions.
 This updates the stack without merging it. Herdr does not rewrite your checkout.
 
-To merge part of a stack, open a layer's Overview. Merging it includes
+To merge part of a stack, open **Conversation** on that layer. Merging it includes
 **every open layer below it**. Link the selected and lower PRs to see them
-before merging. To merge only the bottom PR, open its Overview. For a **suggested stack**, each PR
+before merging. To merge only the bottom PR, open that PR. For a **suggested stack**, each PR
 merges into its own base branch. Herdr checks the displayed revisions again
 before sending the request. Refresh after a push and review any changes.
 
 #### Navigate changed files
 
-Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. On
-Overview and Changes, **h/l** selects a tab and **Enter** activates it.
+Use **j/k** or the arrow keys to move and **Ctrl+D/U** to page. In
+**Conversation** or **Files changed**, **h/l** selects a tab and **Enter** activates it.
 In the diff **h/l** pans the code while the old and new line numbers stay
 visible. Stronger shading marks the changed text in paired lines. Use
 **Prev** and **Next** or `[` and `]` to step between files. Click a file in
@@ -848,13 +868,13 @@ file without losing the selection. If every file in a batch shares a
 directory, the column shows that directory once at the top. Filtering
 still matches the full path.
 
-Press **f** in Overview to jump to Changes. On a
+Press **f** in Conversation to jump to Files changed. On a
 [long file list](images/prs/changes-long.png), the PR title and tabs stay
 visible as you page through the paths. Click a file or press **Enter** to
 open it. In the diff, `]` takes you from file 100 to 101 and `[` takes
-you back without reopening Changes.
+you back without reopening Files changed.
 
-From Changes or a diff, **f**
+From Files changed or a diff, **f**
 opens the file browser, even in a short window. Use **j/k**,
 **gg**, **G** or **Ctrl+D/U** to select a path. Press **i** to filter by
 name or directory. The [filter](images/prs/file-filter.png) also matches
@@ -869,7 +889,7 @@ In a file with several hunks, press `{` or `}`
 or click **↑** or **↓** to jump between them. **Ctrl+D** and **Ctrl+U**
 move the selection by a page of code. Switching files on the same revision
 restores the selected line and its surrounding code. The **← Files**
-button returns to the current file in Changes. **G** goes to the last row. In Overview,
+button returns to the current file in Files changed. **G** goes to the last row. In Conversation,
 **G** then **Enter** refreshes the PR. On nested pages,
 the back arrow takes you to the previous screen. In a narrow panel the
 header shows the filename. Hover for the full path. **←** and **→** in the
@@ -904,8 +924,8 @@ drafts local. They include the PR URL and revision. Leave out secrets.
 Drafts are stored as plain text by session, repository and PR, and sent
 as process arguments when you choose a destination.
 
-See [Overview](images/prs/overview.png),
-[Changes](images/prs/changes.png), [line diff](images/prs/diff.png),
+See [Conversation](images/prs/overview.png),
+[Files changed](images/prs/changes.png), [line diff](images/prs/diff.png),
 [Visual Line](images/prs/visual-lines.png), [local review](images/prs/review-local.png)
 and [review thread](images/prs/thread.png) in a sample session. Compare
 [a stacked file list](images/prs/stacked.png) and

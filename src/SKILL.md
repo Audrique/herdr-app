@@ -313,7 +313,7 @@ those files or the generated guide. The app rewrites them on start.
   using `gh api`. Herdr verifies both commit IDs before showing file changes
   or posting a review. Enter on This session or Other open PRs folds each
   group independently. The header refresh icon or `G` then Enter refreshes
-  the list or Overview, bypassing cached answers. **Recent** indicates
+  the list or Conversation, bypassing cached answers. **Recent** indicates
   reuse within 30 seconds after checkout and session validation. The open
   list loads GitHub stack positions together where available. Verified file
   pages are keyed to both revisions. Publishing always rechecks GitHub.
@@ -323,41 +323,47 @@ those files or the generated guide. The app rewrites them on start.
   Substitute the actual number and URL. The visible list updates on reports,
   when work finishes and every 30 seconds. It remembers a unique open PR
   for the current branch and its matching same-repository base chain.
-  Use Link to session in Overview or enter a number or same-origin URL
+  Conversation displays the description, comments and submitted reviews.
+  Choose Load earlier activity for older pages. Inline threads are limited
+  to the last 100 comments. A PR can list another linked local session.
+  Use Resume with its name to return to that session.
+  Use Link to session in Conversation or enter a number or same-origin URL
   under Link a pull request.
   Relinking restores local drafts. Preview stack shows a possible chain of
-  open session PRs. View stack shows GitHub's existing stack positions.
+  open session PRs. The stack badge by the PR state opens
+  the linked layers with the current one highlighted.
   Ctrl+D and Ctrl+U page through long lists and stack previews.
   Opening either view only uses loaded session PRs. Create stack on GitHub
-  in the preview and Merge pull request in Overview require confirmation.
+  in the preview and Merge pull request in Conversation require confirmation.
   A matching chain above the current tip appears in the same preview.
   Use Add to stack to confirm just the new layers from bottom to top.
   In the PR list `v` or Shift+V selects open cards. Extend with `j/k`, `gg`
   or `G`, Space to skip/restore. `m` reviews merging clean PRs in list order;
   `x` reviews closing them on GitHub. Both require confirmation, report
-  progress and stop on failure. Keep the panel open. Use Overview for
+  progress and stop on failure. Keep the panel open. Use Conversation for
   GitHub stacks and queues.
   Cards show merge status. Refresh if GitHub is still checking or reports
-  conflicts. Press m or use Merge in Overview to review available methods.
-  Press ? in a stack preview, Overview or a diff for its own shortcuts.
-  Merge checks repository methods and the target branch's queue. GitHub
+  conflicts. Press m or choose Merge pull request below the checks to review available methods.
+  Press ? in a stack preview, Conversation or a diff for its own shortcuts.
+  Merge checks repository methods and the target branch's queue.
+  GitHub’s preferred method is selected when available. GitHub
   enforces checks, reviews, branch rules and automatic branch deletion.
-  A merge in a GitHub stack includes all open lower layers. Use m in
-  View stack for the entire stack. Squash creates one commit per PR.
+  A merge in a GitHub stack includes all open lower layers. Open the stack
+  from the PR list and press m to review the entire stack. Squash creates one commit per PR.
   Check the full list and target branch before confirming. Rebase stack
   on GitHub opens the PR in a browser; GitHub offers the rebase when
   needed. Refresh before reviewing the updated stack.
-  Use h/l then Enter for Overview or Changes. In the diff, [ and ] move
+  Use h/l then Enter for Conversation or Files changed. In the diff, [ and ] move
   between files, { and } jump between hunks. Use Ctrl+D and Ctrl+U for
   pages of code. Returning to a file restores the selected line.
-  Press f in Overview for Changes. Long lists keep the PR title and tabs
+  Press f in Conversation for Files changed. Long lists keep the PR title and tabs
   visible as you page through checks, reviews or files with Ctrl+D or Ctrl+U. Press Enter to
   open a file. The bracket keys cross batches of 100 files.
-  Press f in Changes or a diff for the file browser. Wider panels show
+  Press f in Files changed or a diff for the file browser. Wider panels show
   changed files beside the code. Resizing keeps your place. In the browser use
   i to filter paths, j/k to select, h/l for another batch and Enter to open
   or Esc to cancel. In the diff use h/l to pan and i to draft a comment. Back
-  returns to the current file in Changes. In narrow panels, hover over the
+  returns to the current file in Files changed. In narrow panels, hover over the
   filename for its full path. Use the arrows in the file strip to step files.
   v or Shift+V starts Visual Line. Extend with j/k and press c to open
   the comment popup over the diff. Done keeps the draft locally.

@@ -353,7 +353,7 @@ draft (gray), closed (red), merged (purple). Click or press Enter on
 **This session** or **Other open PRs** to fold either group independently.
 Linked PRs include closed and merged ones. The list
 remembers a unique same-repository head matching the checkout branch and
-its matching base chain. Use **Link to session** in Overview or **Link a
+its matching base chain. Use **Link to session** in Conversation or **Link a
 pull request** with a number or URL for the origin. Relinking restores drafts.
 After creating a PR, report it from the agent's terminal or helper with
 `hc label "$HC_TERMINAL_ID" herdr.pr.42=https://github.com/owner/repo/pull/42`.
@@ -362,11 +362,19 @@ work finishes and every 30 seconds. Use the header icon or `G` then Enter
 to refresh immediately. **Recent** means the same checkout and session
 reused a list loaded less than 30 seconds ago. GitHub returns stack
 positions with open PRs when available. Herdr checks missing details
-separately. Reopening Overview and Changes reuses recent reads in
+separately. Reopening Conversation and Files changed reuses recent reads in
 memory. A manual refresh bypasses them and writing to GitHub always
 checks the current revision.
+A card can name another local session that has linked the PR. Choose
+**Resume** with that name in Conversation to return to the session.
+**Conversation** shows the opening post, comments and submitted reviews
+in time order with inline replies in their threads. Use **Load earlier
+activity** for previous pages. Up to 100 inline comments and 100 checks
+are shown separately. Use `j/k` or Ctrl+D and Ctrl+U to read a long post.
 **Preview stack** groups open session PRs whose branches and revisions
-line up. **View stack** shows GitHub's existing layers. In either map,
+line up. Choose the stack heading for GitHub’s existing layers.
+The position badge by the PR state opens the linked layers with the
+current one highlighted. In either map,
 select a PR and press Enter to open it. Use Ctrl+D and Ctrl+U to page
 through cards in a long list or preview. **Create stack on GitHub** in
 the preview groups the existing PRs after confirmation. If new PRs target
@@ -376,26 +384,26 @@ On an open PR card, `v` then `j/k` or `G` selects visible open PRs.
 Space skips/restores a card. `m` reviews a sequential merge of clean PRs;
 `x` reviews closing them **on GitHub** instead of closing the panel.
 Confirm the list and method. The panel shows progress and stops at the
-first problem. Use Overview for native stacks or merge queues.
+first problem. Use Conversation for native stacks or merge queues.
 Cards show GitHub merge status. **Checking** or **Conflicts** offers a
-refresh instead of a merge. Press `m` or click **Merge** in Overview to
+refresh instead of a merge. Press `m` or click **Merge pull request** below the checks to
 review merge options. Press `?` for shortcuts specific to the current
 screen, including stack previews and confirmations. Herdr reads repository
-settings and checks for a merge queue on the target branch. Check that
-branch and every listed PR before confirming. Manage automatic remote
+settings and checks for a merge queue on the target branch. GitHub’s preferred
+method is selected when available. Check the target branch and every listed PR before confirming. Manage automatic remote
 branch deletion in GitHub repository settings, not in the PRs panel.
-A GitHub stack merge includes all open lower layers. In **View stack**,
+A GitHub stack merge includes all open lower layers. From the list’s stack view,
 press `m` or choose **Merge stack** to review all linked layers together.
 GitHub offers merge commits, squash (one commit per PR), rebase or a
 queue according to repository rules. To update a stack without merging,
 **Rebase stack on GitHub ↗** opens the PR in your browser. Use GitHub's
 Rebase stack button if shown, then refresh and review the new revisions.
-Use `h/l` then Enter for Overview or Changes. In Overview, `G` then Enter
+Use `h/l` then Enter for Conversation or Files changed. In Conversation, `G` then Enter
 refreshes the PR. Use `[` and `]` or **Prev** and **Next** to change files.
-Press `f` in Overview for Changes. Long lists keep the PR title and tabs
+Press `f` in Conversation for Files changed. Long lists keep the PR title and tabs
 visible while you scroll through checks, reviews or files. Use Ctrl+D or
 Ctrl+U to page through them and press Enter on a file to open
-one. The bracket keys cross batches of 100. In Changes or a diff, press `f` to
+one. The bracket keys cross batches of 100. In Files changed or a diff, press `f` to
 browse files, move with `j/k` and press Enter. Widening the panel moves
 the list from above the code to a full-height column beside it. Use `i` to
 filter paths and Esc to navigate matches. Use `h/l` to browse batches of
