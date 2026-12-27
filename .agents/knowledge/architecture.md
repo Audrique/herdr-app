@@ -31,7 +31,7 @@ parent split across a sibling file and directory.
 points to consumers and shared contracts. PR pages own measurements used
 by both navigation and rendering. Whistle publishes [wire values](../../defaults/types/whistle.ts)
 from its [private model](../../defaults/addons/nix-whistle/model.ts). Keep the
-host out of the router, PR pages, session, GitHub logic and automation rules,
+host out of the router, list selection, PR pages, session, GitHub logic and automation rules,
 including via shared helpers. Pass in a snapshot or an operation instead.
 
 ## Follow an action
@@ -82,7 +82,9 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   file limits and coalesce concurrent reads by machine and path.
 - [Whistle](../../defaults/ADDONS.md#whistle-state-and-effects) resolves an
   input to a visible target. A mod owns its cursor, draft and action. Publish
-  the selection before repaint and verify its identity again at delivery.
+  the selection before repaint. [ListSelection](../../defaults/shared/input/selection.ts)
+  checks the rendered ID against live rows before a key or click can activate it.
+  [PopupList](../../defaults/shared/input/popup-menu.ts) wires that check into menus.
   Test a disappearing row in [popup tests](../../tests/frontend/input/popup.test.ts) and
   actual terminal input with `just test-ui --keyboard-only`.
 - [PullSession](../../defaults/mods/prs/session/pulls.ts) binds list and review

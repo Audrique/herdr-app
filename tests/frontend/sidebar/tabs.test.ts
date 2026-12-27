@@ -316,6 +316,15 @@ test("overflow keeps the outlined tab when a different tab exits, and falls back
   }
 });
 
+test("overflow ignores a delayed click after a tab exits", () => {
+  const sheet = sheetTabs(["a", "b"], ["a", "b"]);
+  const click = sheet.render().get("hidden-tab-a").handler("on_click");
+  sheet.render(["b"]);
+  click({}, sheet.cx);
+  expect(sheet.picked).toEqual([]);
+  expect(sheet.closed).toEqual([]);
+});
+
 test("overflow releases the keyboard when its last candidate disappears", () => {
   const sheet = sheetTabs(["a", "active"], ["a"]);
   expect(sheet.render().findById("hidden-tab-a")).toBeDefined();

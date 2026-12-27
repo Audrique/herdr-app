@@ -1,3 +1,4 @@
+import { ListSelection } from "./shared/input/selection.js";
 import { liveFamilies } from "./shared/desktop/terminal-tree.js";
 import { spaceAvatar } from "./shared/appearance/avatar.js";
 import { listMachines } from "./shared/desktop/machines.js";
@@ -31,7 +32,8 @@ export default class Picker extends View {
   declare filter: string;
   declare input: InputState;
   declare showMatches: boolean;
-  declare keys: DialogKeys<string, Row>;
+  declare keys: DialogKeys;
+  declare selection: ListSelection<Row>;
   declare at: number | null;
   declare scroll: number;
   declare showEarlier: boolean;
@@ -39,13 +41,14 @@ export default class Picker extends View {
   declare listHeight?: number;
 
   init(_props: unknown, cx: AsyncContext) {
+    this.selection = new ListSelection(rowId);
     this.filter = "";
     this.input = InputState.new({ placeholder: "Go to a tab, session or agent…" });
     this.input.on("change", (_e, cx) => {
       this.filter = this.input.value();
       // Reveal matches on every edit without changing the unfiltered fold.
       this.showMatches = true;
-      this.keys.resetList();
+      this.selection.resetList();
       this.at = this.filter
         ? Math.max(
             0,
@@ -56,7 +59,7 @@ export default class Picker extends View {
         : 0;
       cx.notify();
     });
-    this.input.on("submit", (_e, cx) => this.go(this.selected(), cx));
+    this.input.on("submit", (_e, cx) => this.go(cx));
     this.keys = new DialogKeys(cx, "filter", { filter: this.input });
     this.input.focus();
     this.keys.autofocus(cx);
@@ -121,17 +124,18 @@ export default class Picker extends View {
     return out;
   }
 
-  selected() {
+  selected(clicked?: string) {
     if (this.at === null) {
       return;
     }
-    return this.keys.chosen(
-      this.rows().filter((r) => r.kind !== "head"),
-      this.at,
-    );
+    const rows = this.rows().filter((r) => r.kind !== "head");
+    return clicked === undefined
+      ? this.selection.chosen(rows, this.at)
+      : this.selection.pick(rows, this.at, clicked)?.item;
   }
 
-  go(r: Row | undefined, cx: Context) {
+  go(cx: Context, clicked?: string) {
+    const r = this.selected(clicked);
     if (!r) {
       return;
     }
@@ -181,7 +185,7 @@ export default class Picker extends View {
         pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active),
       );
     }
-    this.at = this.keys.reconcile(pickable, this.at, rowId);
+    this.at = this.selection.reconcile(pickable, this.at);
     const sel = pickable[this.at];
     const H = { head: 29, earlier: 35, new: 36, ctx: 32, space: 32 };
     type Bounds = { top: number; bottom: number };
@@ -243,7 +247,7 @@ export default class Picker extends View {
           .cursor_pointer()
           .when(r === sel, (el) => el.bg(t.selected).text_color(t.foreground))
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => this.go(r, cx))
+          .on_click((_e, cx) => this.go(cx, rowId(r)))
           .child(`earlier: ${r.count} quiet session${r.count > 1 ? "s" : ""} ${r.expanded ? "▴" : "▾"}`);
       }
       const on = r === sel;
@@ -262,7 +266,7 @@ export default class Picker extends View {
           .cursor_pointer()
           .when(on, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.go(r, cx))
+          .on_click((_e, cx) => this.go(cx, rowId(r)))
           .child(div().w(12).child("+"))
           .child(label);
       }
@@ -279,7 +283,7 @@ export default class Picker extends View {
         .cursor_pointer()
         .when(on, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.go(r, cx))
+        .on_click((_e, cx) => this.go(cx, rowId(r)))
         .child(this.glyph(t, r.ctx.status))
         .child(
           div()
@@ -311,7 +315,7 @@ export default class Picker extends View {
           },
           wrapArrows: true,
         },
-        activate: (_at: number, cx: Context) => this.go(this.selected(), cx),
+        activate: (_at: number, cx: Context) => this.go(cx),
         cancel: () => this.close(),
         shortcut: (e) => {
           if (!dialogShortcut(e, "close-tab", "ctrl-d")) {

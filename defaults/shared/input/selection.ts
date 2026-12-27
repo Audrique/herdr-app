@@ -52,42 +52,61 @@ export function neighbor(rows: Array<Array<string>>, field: string, key: string)
 }
 
 export class ListSelection<T> {
-  declare listIds?: Array<string> | null;
-  declare identify: (item: T) => string;
+  private ids?: Array<string>;
+  private readonly identify: (item: T) => string;
+  private readonly missing: "clear" | "nearest";
 
-  // Remember the *rendered* IDs, not just an index. A list can reorder
-  // between paints (agent status, asynchronous menu items). Losing the row
-  // leaves no selection until the user moves or explicitly resets the list.
-  reconcile(items: Array<T>, at: number, identify: (item: T) => string) {
-    const previous = this.listIds?.[at];
+  constructor(identify: (item: T) => string, missing: "clear" | "nearest" = "clear") {
     this.identify = identify;
-    this.listIds = items.map((item) => identify(item));
+    this.missing = missing;
+  }
+
+  get count() {
+    return this.ids?.length;
+  }
+
+  indexOf(id: string) {
+    return this.ids?.indexOf(id) ?? -1;
+  }
+
+  matches(items: Array<T>) {
+    return sameOrder(items.map(this.identify), this.ids);
+  }
+
+  // Follow the rendered item across reorderings. Most lists require explicit
+  // movement if it disappears. Tab overflow keeps the nearest surviving row.
+  reconcile(items: Array<T>, at: number) {
+    const previous = this.ids?.[at];
+    this.ids = items.map(this.identify);
     if (previous !== undefined) {
-      return this.listIds.indexOf(previous);
+      const current = this.indexOf(previous);
+      if (current >= 0 || this.missing === "clear") {
+        return current;
+      }
     }
     return Math.min(at, Math.max(0, items.length - 1));
   }
 
   resetList() {
-    this.listIds = null;
+    this.ids = undefined;
   }
 
   // A click can outlive a repaint. Its ID must belong to both the last
   // painted list and the live data, even when it moved between them.
   pick(items: Array<T>, index: number, clicked?: string) {
-    if (!this.listIds) {
+    if (!this.ids) {
       return;
     }
-    const at = clicked === undefined ? index : this.listIds.indexOf(clicked);
+    const at = clicked === undefined ? index : this.indexOf(clicked);
     const item = this.chosen(items, at);
     return item === undefined ? undefined : { at, item };
   }
 
   chosen(items: Array<T>, at: number) {
-    if (!this.listIds) {
+    if (!this.ids) {
       return items[at];
     }
-    const id = this.listIds[at];
+    const id = this.ids[at];
     return id === undefined ? undefined : items.find((item) => this.identify(item) === id);
   }
 }

@@ -5,7 +5,7 @@ import { FILE_HEIGHT } from "../measurements.js";
 import { patchView } from "../../review/patch.js";
 import { ListSelection, listIndex } from "../../shared/input/selection.js";
 import type { NewPage, Page, PageOf, PageUpdate } from "../navigation.js";
-import { preparePage } from "../navigation.js";
+import { preparePage, rowId } from "../navigation.js";
 import { FileBrowser } from "./browser.js";
 import type { InputState, VirtualListScrollHandle } from "gpui-base";
 import type { AsyncContext, Context } from "gpui-kit";
@@ -174,7 +174,7 @@ export class ChangeNavigator {
     }
     const list =
       browser && browser.n !== page.parent.n
-        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>() }
+        ? { ...page.parent, files: browser.files, n: browser.n, selection: new ListSelection<PullRow>(rowId) }
         : page.parent;
     this.openFile(list, next, cx);
   }

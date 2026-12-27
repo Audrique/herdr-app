@@ -107,7 +107,7 @@ const page = <K extends Page["kind"]>(kind: K, title: string, parent?: Page) => 
   title,
   parent,
   at: 0,
-  selection: new ListSelection<Row>(),
+  selection: new ListSelection<Row>((item) => item.id),
 });
 
 function editor(key: string, placeholder: string, submit: Action) {
@@ -190,7 +190,7 @@ export class Panel extends View {
       const input = editor(key, placeholder, (cx) => this.normal(cx));
       this.inputs[key] = input;
       input.state.on("focus", (_e, cx) => {
-        const at = this.page.selection.listIds?.indexOf(key) ?? -1;
+        const at = this.page.selection.indexOf(key);
         if (this.page.kind !== "form" || at < 0 || !this.shown()) {
           return;
         }
@@ -801,7 +801,7 @@ export class Panel extends View {
     if (["pick", "type", "left", "right"].includes(key)) {
       return this.pick(p, cx, undefined, key);
     }
-    const count = p.selection.listIds?.length;
+    const count = p.selection.count;
     if (!count) {
       return;
     }
@@ -884,7 +884,7 @@ export class Panel extends View {
     const rows = this.rows(p);
     const title = p.kind === "detail" ? (this.rules.find((r) => r.id === p.id)?.name ?? p.title) : p.title;
     const before = p.at;
-    p.at = p.selection.reconcile(rows, p.at, (r) => r.id);
+    p.at = p.selection.reconcile(rows, p.at);
     if (p.at >= 0 && (this.reveal || before !== p.at)) {
       this.scroll.scroll_to_item(p.at);
     }

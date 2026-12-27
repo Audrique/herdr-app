@@ -1,4 +1,3 @@
-import { rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { result } from "./github";
 import { currentPage, place, tasks, view } from "./panel";
@@ -61,7 +60,7 @@ export function actionPanel(
     const rows = panel.rows(page);
     const at = rows.findIndex((row) => row.title === title);
     expect(at).toBeGreaterThanOrEqual(0);
-    page.at = page.selection.reconcile(rows, at, rowId);
+    page.at = page.selection.reconcile(rows, at);
     panel.navigate("pick", cx);
   }
   return { calls, policyCalls, queueCalls, panel, switchSession, cx, done, pick, refreshed: () => refreshed };

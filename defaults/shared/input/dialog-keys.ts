@@ -1,4 +1,4 @@
-import { listMotion, listIndex, neighbor, ListSelection } from "./selection.js";
+import { listMotion, listIndex, neighbor } from "./selection.js";
 import type { Context, Element, KeyEvent, FocusHandle, ClickEvent } from "gpui-kit";
 import type { InputState, TextareaState } from "gpui-base";
 import { div } from "gpui-kit";
@@ -218,7 +218,7 @@ export function dialogKey(
 
 // Keep the anchor's mode, selection and Resize target untouched. The focused
 // dialog handles the actual layout action, not a second copy of keys.json.
-export class DialogKeys<Initial extends string | null = string, Item = never> extends ListSelection<Item> {
+export class DialogKeys<Initial extends string | null = string> {
   field: string | Initial;
   readonly handle: FocusHandle;
   readonly inputs: Inputs = {};
@@ -227,7 +227,6 @@ export class DialogKeys<Initial extends string | null = string, Item = never> ex
   readonly controls = new Map<string, ControlAction>();
 
   constructor(cx: Context, field: Initial, inputs: Inputs = {}, onFocus?: (field: string) => void) {
-    super();
     this.handle = cx.focus_handle();
     this.field = field;
     this.typing = field !== null && Boolean(inputs[field]);

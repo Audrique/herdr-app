@@ -1,9 +1,8 @@
 import { cardSizes, cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
 import type { NewPage } from "../../../../defaults/mods/prs/pages/navigation.ts";
-import { preparePage, rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { preparePage, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { patchView } from "../../../../defaults/mods/prs/review/patch.ts";
-import { ListSelection } from "../../../../defaults/shared/input/selection.ts";
 import { currentPage, place, required, tasks, view, visiblePage } from "../fixtures/panel";
 import { draft, file, parent, pr, repo, store } from "../fixtures/pulls";
 import { expect, test } from "bun:test";
@@ -17,13 +16,12 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   const page = place(panel, { kind: "list" });
 
   const rows = panel.rows(page);
-  const id = rowId;
-  page.at = page.selection.reconcile(rows, 1, id);
+  page.at = page.selection.reconcile(rows, 1);
   const opened: Array<number> = [];
   panel.open = (n: number) => opened.push(n);
   panel.session.review.associate([parent.number]);
   panel.navigate("pick", { notify() {} });
-  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  page.at = page.selection.reconcile(panel.rows(page), page.at);
   expect(page.at).toBe(2);
   panel.pick(page, 1, { notify() {} }, rows[1].id);
   panel.session.review.update(pr.number, (item) => {
@@ -31,7 +29,7 @@ test("a report moving another PR ahead of the selected one cannot redirect Enter
   });
   panel.navigate("pick", { notify() {} });
   // A delayed click must stay cancelled even if the PR reappears before the next paint.
-  page.at = page.selection.reconcile(panel.rows(page), page.at, id);
+  page.at = page.selection.reconcile(panel.rows(page), page.at);
   panel.session.review.update(pr.number, (item) => {
     item.reason = "Reported";
   });
@@ -48,7 +46,7 @@ test("navigation immediately after a fold uses the new rows before the next pain
 
   const paint = () => {
     const rows = panel.rows(page);
-    page.at = page.selection.reconcile(rows, page.at, (r: { id?: string; text?: string }) => r.id ?? `text:${r.text}`);
+    page.at = page.selection.reconcile(rows, page.at);
     return rows[page.at];
   };
   const keys = (...sequence: Array<string>) => {
@@ -84,7 +82,7 @@ test("Back is reachable from every PR child, including a loading page and a virt
   Object.assign(panel, { lines: { offset: () => ({ y: 0 }), viewport_size: () => ({ height: 300 }) } });
   for (const child of children) {
     const page = place(panel, child);
-    page.selection.listIds = ["a", "b"];
+    page.selection.reconcile([{ id: "a" }, { id: "b" }], 0);
 
     for (const key of ["up", "up", "down", "down"]) {
       panel.navigate(key, cx);
@@ -106,7 +104,7 @@ test("a queued activation cannot run a replacement agent command under the same 
   const page = place(panel, { kind: "agents", pr, drafts: [draft], agents: [{ name: "A", key: "a", run: ["agent"] }] });
 
   const rows = panel.rows(page);
-  page.at = page.selection.reconcile(rows, 2, rowId);
+  page.at = page.selection.reconcile(rows, 2);
   page.agents[0].run = ["other"];
   panel.navigate("pick", { notify() {} });
   panel.pick(page, 2, { notify() {} }, rows[2].id);
@@ -130,13 +128,12 @@ test("long Changes lists page by file height and preserve file identity below th
     files,
     parent: currentPage(panel),
     n: 1,
-    selection: new ListSelection(),
     pr: { ...pr, changedFiles: 103 },
     at: 2,
   });
   const page = visiblePage(panel, "files");
   const rows = panel.rows(page);
-  page.selection.reconcile(rows, page.at, rowId);
+  page.selection.reconcile(rows, page.at);
   page.cardSizes = cardSizes(rows);
   expect(page.cardSizes?.slice(0, 4)).toEqual([0, 0, 62, 62]);
   Object.assign(panel, { cards: { viewport_size: () => ({ height: 5 * 62 }) } });
@@ -164,14 +161,14 @@ test("long Changes lists page by file height and preserve file identity below th
 test("tab motions never launch helpers and Back keeps priority over a pending activation", () => {
   const { panel } = view();
   const list = currentPage(panel);
-  const page = preparePage({ kind: "detail", pr, parent: list, at: 1, selection: new ListSelection() });
+  const page = preparePage({ kind: "detail", pr, parent: list, at: 1 });
   panel.page = page;
   panel.session.pulls = [pr];
   panel.session.checkout = new Review(store(), "s", repo);
   const cx = { notify() {} };
   const calls: Array<number> = [];
   panel.changes.showBatch = (_pr: object, n: number) => calls.push(n);
-  page.selection.reconcile(panel.rows(page), 1, rowId);
+  page.selection.reconcile(panel.rows(page), 1);
   for (const key of ["last", "page-up", "page-down", "left", "right", "first"]) {
     panel.navigate(key, cx);
   }
@@ -227,14 +224,14 @@ test("virtual diff page motions use the viewport, clamp, and leave the header re
 test("Overview keeps G then Enter on refresh even with local drafts", () => {
   const { panel } = view();
   const cx = { notify() {} };
-  const page = preparePage({ kind: "detail", pr, parent: currentPage(panel), at: 1, selection: new ListSelection() });
+  const page = preparePage({ kind: "detail", pr, parent: currentPage(panel), at: 1 });
   panel.page = page;
   panel.session.checkout = new Review(store(), "s", repo);
   panel.session.review.associate([pr.number]);
   panel.session.review.save(pr.number, draft);
   const seen: Array<number> = [];
   panel.open = (number: number) => seen.push(number);
-  page.selection.reconcile(panel.rows(page), page.at, rowId);
+  page.selection.reconcile(panel.rows(page), page.at);
   panel.navigate("last", cx);
   panel.navigate("pick", cx);
   expect(seen).toEqual([pr.number]);

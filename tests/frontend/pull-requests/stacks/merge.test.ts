@@ -1,4 +1,4 @@
-import { rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { actionPanel, queueResponse } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
 import { repo, rest } from "../fixtures/pulls";
@@ -71,7 +71,7 @@ test("the native stack map offers one atomic merge through the tip for every dir
     const rows = panel.rows(map);
     expect(rows.at(-1)?.title).toBe("Merge entire stack…");
     expect(viewContext(map, rows).action).toBe("merge");
-    map.selection.reconcile(rows, 1, rowId);
+    map.selection.reconcile(rows, 1);
     panel.navigate("merge-options", cx);
     await done();
     const methods = panel.rows(currentPage(panel));

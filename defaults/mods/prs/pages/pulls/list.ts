@@ -3,7 +3,6 @@ import { sessionStacks, trackedBy } from "../../review/drafts.js";
 import type { RowActions } from "../controls.js";
 import { refreshControl, row } from "../controls.js";
 import type { PageOf } from "../navigation.js";
-import { rowId } from "../navigation.js";
 import type { ListWarning } from "../../session/pulls.js";
 import { editHint, prose } from "../text.js";
 import { stackBanner } from "./stack.js";
@@ -62,7 +61,7 @@ export function listRows(panel: RowActions): Array<PullRow> {
         }
         // Another key can arrive before paint. Only an explicit fold changes
         // this snapshot early. Background updates still resolve by painted ID.
-        page.at = page.selection.reconcile(listRows(panel), page.at, rowId);
+        page.at = page.selection.reconcile(listRows(panel), page.at);
         cx.notify();
       },
     });

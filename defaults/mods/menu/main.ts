@@ -3,9 +3,8 @@ import { formatShortcut } from "./shared/input/shortcut.js";
 import { isObject } from "./shared/json.js";
 import type { JsonObject } from "./shared/json.js";
 import type { AsyncContext } from "gpui-kit";
-import { DialogKeys } from "./shared/input/dialog-keys.js";
 import type { MenuItem } from "./shared/input/popup-menu.js";
-import { popupMenu } from "./shared/input/popup-menu.js";
+import { PopupList, popupMenu } from "./shared/input/popup-menu.js";
 import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { run, theme, keys, window, terminals, panes } from "herdr";
@@ -109,15 +108,13 @@ function actions(): Array<MenuItem> {
 }
 
 export default class Menu extends View {
-  declare at: number;
-  declare keys: DialogKeys<string, MenuItem>;
+  declare list: PopupList<MenuItem>;
 
   init(_props: unknown, cx: AsyncContext) {
-    this.at = 0;
-    this.keys = new DialogKeys(cx, "menu");
+    this.list = new PopupList(cx, "menu");
   }
 
   render() {
-    return popupMenu(this, v_flex().id("menu"), theme(), actions);
+    return popupMenu(this.list, v_flex().id("menu"), theme(), actions);
   }
 }

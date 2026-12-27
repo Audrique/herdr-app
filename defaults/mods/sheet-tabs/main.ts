@@ -4,12 +4,12 @@ import { programColors } from "./shared/appearance/program-colors.js";
 import { programIcon } from "./shared/appearance/program-icon.js";
 import { preferenceMap } from "./shared/json.js";
 import { strings } from "./shared/desktop/options.js";
-import { blockOptions, textOption, dismiss } from "./shared/desktop/host-options.js";
+import { blockOptions, textOption } from "./shared/desktop/host-options.js";
 import type { Context, AsyncContext, Element, ScrollWheelEvent, Task } from "gpui-kit";
 import type { Theme, LayoutNode, Click } from "../../frontend.js";
 import type { TabInfo, SpaceInfo } from "herdr";
 import { View, div, svg, PathBuilder, Background } from "gpui-kit";
-import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { Button, h_flex, ScrollHandle } from "gpui-base";
 import {
   spaces,
   panes,
@@ -28,7 +28,7 @@ import { fieldOutline, rowHover } from "./shared/input/field-outline.js";
 import { selectedRows, VISUAL_ACCENT, VISUAL_BACKGROUND, VISUAL_SECONDARY } from "./shared/input/visual-lines.js";
 import { stackActive } from "./shared/desktop/visibility.js";
 import { availableUtilities } from "./shared/whistle/utilities.js";
-import { DialogKeys, dialogOutline } from "./shared/input/dialog-keys.js";
+import { tabOverflow } from "./overflow.js";
 import { SIDEBAR, findNode, rememberWidth, toggleSidebar } from "./shared/desktop/sidebar.js";
 
 interface Edges {
@@ -37,7 +37,6 @@ interface Edges {
 }
 
 const TAB_HEIGHT = 35;
-const MENU_ROW_HEIGHT = 31;
 
 function shownPanel(panel: LayoutNode | null, body: LayoutNode | null) {
   return panel && !panel.hidden && body && !body.hidden ? (stackActive(body) ?? null) : null;
@@ -54,17 +53,12 @@ function savedPanels() {
   return panels;
 }
 
-function pick(tab: TabInfo) {
-  dismiss();
-  run("tab.select", { id: tab.id });
-}
-
 function stop(_event: unknown, cx: Context) {
   cx.stop_propagation();
 }
 
 export default class Tabs extends View {
-  declare menu?: { ids: Array<string>; at: number; keys: DialogKeys; scroll: ScrollHandle; selected?: string };
+  declare overflow?: (t: Theme) => Element;
   declare hover: ReturnType<typeof rowHover>;
   declare pressed: string | null;
   declare scroll: ScrollHandle;
@@ -88,7 +82,7 @@ export default class Tabs extends View {
     // Opened as the popup listing tabs scrolled out of view.
     const { hidden } = blockOptions();
     if (strings(hidden)) {
-      this.menu = { ids: hidden, at: 0, keys: new DialogKeys(cx, "tabs"), scroll: ScrollHandle.new() };
+      this.overflow = tabOverflow(cx, hidden);
       return;
     }
     if (!checking() && textOption("selectionField") === "tabs") {
@@ -376,109 +370,10 @@ export default class Tabs extends View {
     }
   }
 
-  renderMenu(t: Theme, menu: NonNullable<Tabs["menu"]>) {
-    const tabs = (spaces().find((s) => s.active)?.tabs ?? []).filter((tab) => menu.ids.includes(tab.id));
-    // An empty popup would still own the keyboard, even without any rows.
-    if (!tabs.length) {
-      dismiss();
-      return div();
-    }
-    const allPanes = panes();
-    const leads = leadPanes(allPanes);
-    // A terminal can exit while the menu is open. Keep the same tab, or
-    // the nearest remaining row if the selected tab itself disappeared.
-    const retained = tabs.findIndex((tab) => tab.id === menu.selected);
-    const next = retained >= 0 ? retained : Math.min(menu.at, tabs.length - 1);
-    if (next !== menu.at) {
-      menu.scroll.scroll_to_item(next);
-    }
-    menu.at = next;
-    menu.selected = tabs[menu.at].id;
-    const root = menu.keys
-      .popup(v_flex().id("hidden-tabs"), {
-        list: {
-          count: tabs.length,
-          index: () => menu.at,
-          wrapArrows: true,
-          select: (at: number) => {
-            menu.at = at;
-            menu.selected = tabs[at].id;
-            menu.scroll.scroll_to_item(at);
-          },
-        },
-        activate: (at: number) => pick(tabs[at]),
-        cancel: dismiss,
-      })
-      .w_full()
-      .min_h(0)
-      .p(5)
-      .bg(t.popover)
-      .text_size(12.8)
-      .child(
-        h_flex()
-          .h(28)
-          .flex_none()
-          .px(8)
-          .items_center()
-          .justify_between()
-          .text_size(11)
-          .text_color(t.dim)
-          .child("More tabs"),
-      );
-    // Keep the tab indices relative to the scrollable list.
-    const list = v_flex()
-      .id("hidden-tab-list")
-      .min_h(0)
-      .h(Math.min(tabs.length, 9) * MENU_ROW_HEIGHT)
-      .overflow_y_scrollbar()
-      .mode("hover")
-      .track_scroll(menu.scroll)
-      .children(
-        tabs.map((tab, i) => {
-          const lead = leads.get(tab.id);
-          const pic = programIcon(lead?.program, 14, t.muted);
-          return h_flex()
-            .id(`hidden-tab-${tab.id}`)
-            .h(MENU_ROW_HEIGHT)
-            .px(8)
-            .gap(9)
-            .rounded(7)
-            .items_center()
-            .flex_none()
-            .text_color(t.foreground)
-            .when(i === menu.at, (el) => dialogOutline(el.bg(t.selected)))
-            .hover((s) => s.bg(t.hover))
-            .cursor_pointer()
-            .on_click(() => pick(tab))
-            .child(
-              div()
-                .size(14)
-                .flex_none()
-                .children(pic ? [pic] : []),
-            )
-            .child(div().flex_1().min_w(0).truncate().child(tabLabel(tab, lead)))
-            .when(tab.status === "working", (el) =>
-              el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)),
-            )
-            .children(
-              tab.status === "blocked" || tab.status === "done"
-                ? [div().size(6).rounded(3).flex_none().bg(t[tab.status])]
-                : [],
-            );
-        }),
-      );
-    return menu.keys.frame(root.child(list), {
-      label: [
-        ["vertical", "Move"],
-        ["pick", "Select"],
-      ],
-    });
-  }
-
   render(cx: Context) {
     const t = theme();
-    if (this.menu) {
-      return this.renderMenu(t, this.menu);
+    if (this.overflow) {
+      return this.overflow(t);
     }
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];

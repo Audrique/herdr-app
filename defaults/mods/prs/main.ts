@@ -11,7 +11,7 @@ import { batchRows, prepareBatch } from "./pages/merge/batch.js";
 import { confirmationRows } from "./pages/merge/confirmation.js";
 import { mergeRows } from "./pages/merge/options.js";
 import type { Agent, NewPage, Page, PageOf, PageUpdate } from "./pages/navigation.js";
-import { preparePage, previousPage, publicationKeys, rowId, viewContext } from "./pages/navigation.js";
+import { preparePage, previousPage, publicationKeys, viewContext } from "./pages/navigation.js";
 import { fileRows } from "./pages/changes/list.js";
 import { ChangeNavigator } from "./pages/changes/navigation.js";
 import { linkRows, listRows, updateList } from "./pages/pulls/list.js";
@@ -845,7 +845,7 @@ export default class PullRequests extends View {
       if ((page?.kind !== "detail" && page?.kind !== "stack") || !this.current(page)) {
         return;
       }
-      const index = page.selection.listIds?.indexOf(key) ?? -1;
+      const index = page.selection.indexOf(key);
       if (index >= 0) {
         this.pick(page, index, cx, key);
       }
@@ -936,14 +936,15 @@ export default class PullRequests extends View {
       return this.pick(page, page.at, cx);
     }
     if (!diff && (key === "left" || key === "right")) {
-      if (page.selection.listIds?.includes("tabs")) {
-        page.at = page.selection.listIds.indexOf("tabs");
+      const tabs = page.selection.indexOf("tabs");
+      if (tabs >= 0) {
+        page.at = tabs;
         page.tab = key === "left" ? 0 : 1;
         this.reveal = true;
       } else if (key === "left" && page.parent) {
         page.onBack = true;
       } else {
-        const count = page.selection.listIds?.length ?? 0;
+        const count = page.selection.count ?? 0;
         page.at = listIndex(page.at, key === "right" ? "down" : "up", count);
         this.reveal = true;
       }
@@ -957,7 +958,7 @@ export default class PullRequests extends View {
         direction && page.cardSizes
           ? cardStep(page.cardSizes, page.at, height, direction)
           : direction * Math.max(1, Math.floor(height / (diff ? patchHeight() : 54)));
-      const count = diff ? page.rows.length : page.selection.listIds?.length;
+      const count = diff ? page.rows.length : page.selection.count;
       if (!count) {
         return;
       }
@@ -1049,7 +1050,7 @@ export default class PullRequests extends View {
     // Publish hints for the same row we draw, including after a refresh or reorder.
     const previous = page?.at;
     if (page && rows.length && page.kind !== "diff") {
-      page.at = page.selection.reconcile(rows, page.at, rowId);
+      page.at = page.selection.reconcile(rows, page.at);
     }
     if (this.nav.enabled) {
       const view = page && this.nav.inside ? viewContext(page, rows) : null;

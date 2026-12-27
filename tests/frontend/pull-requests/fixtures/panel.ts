@@ -1,7 +1,7 @@
 import { github } from "../../../../defaults/mods/prs/github/client.ts";
 import type PullRequests from "../../../../defaults/mods/prs/main.ts";
 import type { NewPage, Page, PageOf } from "../../../../defaults/mods/prs/pages/navigation.ts";
-import { preparePage, rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import type { Windowless } from "../../fixtures/mount";
 import { mountInstalled } from "../../fixtures/mount";
 import { repo, store } from "./pulls";
@@ -33,7 +33,7 @@ export function pickAction(panel: ReturnType<typeof view>["panel"], title: strin
   const rows = panel.rows(page);
   const index = rows.findIndex((r) => (id ? r.id === id : r.title === title));
   ok(index >= 0 && rows[index].action, `Expected action: ${title}`);
-  page.selection.reconcile(rows, index, rowId);
+  page.selection.reconcile(rows, index);
   panel.pick(page, index, cx);
 }
 

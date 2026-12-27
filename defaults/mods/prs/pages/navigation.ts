@@ -95,7 +95,7 @@ export type PageOf<K extends NewPage["kind"]> = Page & { kind: K };
 // Requests capture the page by identity. Mounting or revisiting it must
 // preserve both the object and any selection that has already been painted.
 export function preparePage<T extends NewPage>(page: T) {
-  return Object.assign(page, { at: page.at ?? 0, selection: page.selection ?? new ListSelection<PullRow>() });
+  return Object.assign(page, { at: page.at ?? 0, selection: page.selection ?? new ListSelection<PullRow>(rowId) });
 }
 
 export const previousPage = (page: Page) => (page.kind === "diff" && page.fromReview) || page.parent;

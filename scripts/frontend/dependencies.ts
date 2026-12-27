@@ -55,6 +55,7 @@ function isolated(path: string) {
     path === "addons/nix-whistle/router.ts" ||
     path === "addons/nix-whistle-ui/ui.ts" ||
     path === "mods/machine-add/ssh/connections.ts" ||
+    /^shared\/input\/(selection|shortcut|visual-lines)\.ts$/.test(path) ||
     pullData.test(path) ||
     path.startsWith(pullPages) ||
     /^shared\/automations\/(rules|calendar)\.ts$/.test(path)

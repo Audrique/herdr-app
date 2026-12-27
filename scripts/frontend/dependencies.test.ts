@@ -37,11 +37,13 @@ test("a connection can use erased host types but cannot import a live adapter", 
 
 test("presentation consumes decisions from navigation, focus and bindings", () => {
   const issues = inspect({
+    "shared/input/selection.ts": 'import { div } from "gpui-kit";',
     "mods/prs/pages/controls.ts": 'import { patchHeight } from "../render/diff/geometry.js";',
     "mods/prs/session/pulls.ts": 'import type { Page } from "../pages/navigation.js";',
     "mods/prs/pages/text.ts": 'import { shared } from "herdr";',
     "addons/nix-whistle/modes/blocks.ts": 'import { guide } from "../publication/guide.js";',
   });
+  expect(issues).toContainEqual(expect.stringContaining("selection.ts -> gpui-kit."));
   expect(issues).toContainEqual(expect.stringContaining("Keep page state"));
   expect(issues).toContainEqual(expect.stringContaining("Return pull data"));
   expect(issues).toContainEqual(expect.stringContaining("pages/text.ts -> herdr."));

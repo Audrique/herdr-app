@@ -1,4 +1,3 @@
-import { rowId } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { listing } from "../fixtures/listing";
 import { currentPage } from "../fixtures/panel";
 import { pr, rest } from "../fixtures/pulls";
@@ -16,7 +15,7 @@ test("the visible list auto-loads, imports late reports, folds the session and r
   expect(calls).toEqual(["graphql", "graphql", "repos/Owner/Repo/pulls/11"]);
   expect(ids().slice(0, 4)).toEqual(["session", "pr:11", "repository", "pr:13"]);
   const page = currentPage(panel);
-  page.at = page.selection.reconcile(rows(), 0, rowId);
+  page.at = page.selection.reconcile(rows(), 0);
   panel.navigate("pick", cx);
   expect(ids().slice(0, 3)).toEqual(["session", "repository", "pr:13"]);
   panel.navigate("last", cx);
@@ -37,7 +36,7 @@ test("the visible list auto-loads, imports late reports, folds the session and r
 test("repository folding survives a late session link without hiding either header or the actions", async () => {
   const { panel, host, tick, rows, ids, cx } = listing();
   await tick();
-  const select = () => currentPage(panel).selection.reconcile(rows(), 0, rowId);
+  const select = () => currentPage(panel).selection.reconcile(rows(), 0);
   select();
   panel.navigate("pick", cx);
   expect(ids()).toEqual(["repository", "action:Link a pull request", "refresh"]);

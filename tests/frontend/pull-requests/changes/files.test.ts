@@ -2,7 +2,6 @@ import { preparePage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
 import { FileBrowser, commonDirectory } from "../../../../defaults/mods/prs/pages/changes/browser.ts";
 import { fileBatches } from "../../../../defaults/mods/prs/github/files.ts";
-import { ListSelection } from "../../../../defaults/shared/input/selection.ts";
 import type { FileChange } from "../../../../defaults/types/pulls.ts";
 import { currentPage, fakeClient, place, required, tasks, view, visiblePage } from "../fixtures/panel";
 import { file, pr, repo, store } from "../fixtures/pulls";
@@ -18,7 +17,6 @@ test("previous and next files share one Changes page and retain the cursor, scro
     files,
     parent: currentPage(panel),
     n: 1,
-    selection: new ListSelection(),
     pr: changed,
   });
   panel.page = parent;
@@ -50,7 +48,7 @@ test("the diff file browser is a reversible second cursor, even when compact or 
   const { cx } = tasks();
   const files = Array.from({ length: 10 }, (_, n) => ({ ...file, filename: `dir-${n}/index.ts` }));
   const changed = { ...pr, changedFiles: files.length };
-  place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, selection: new ListSelection(), pr: changed });
+  place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, pr: changed });
   panel.changes.openFile(visiblePage(panel, "files"), files[2], cx);
   const original = visiblePage(panel, "diff");
   original.at = 4;
@@ -102,7 +100,7 @@ test("the side file column pages by its actual viewport and keeps the selected f
   const { cx } = tasks();
   const files = Array.from({ length: 60 }, (_, i) => ({ ...file, filename: `src/${i}.ts` }));
   const changed = { ...pr, changedFiles: files.length };
-  place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, selection: new ListSelection(), pr: changed });
+  place(panel, { kind: "files", files, parent: currentPage(panel), n: 1, pr: changed });
   panel.changes.openFile(visiblePage(panel, "files"), files[2], cx);
   const original = visiblePage(panel, "diff");
   original.at = 4;
@@ -175,7 +173,7 @@ test("browsing across batches keeps the patch in place until selection and ignor
         },
       });
     panel.session.checkout = new Review(store(), "s", repo);
-    place(panel, { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4, selection: new ListSelection() });
+    place(panel, { kind: "files", files, parent: overview, n: 1, pr: changed, at: 4 });
     panel.navigate("browse-files", cx);
     const original = visiblePage(panel, "diff");
     expect(original.file).toBe(files[2]);
@@ -242,7 +240,7 @@ test("file navigation crosses a verified page boundary, and leaving during the r
           return [file];
         },
       });
-    place(panel, { kind: "files", files, parent: overview, n: 1, selection: new ListSelection(), pr: changed });
+    place(panel, { kind: "files", files, parent: overview, n: 1, pr: changed });
     panel.changes.openFile(visiblePage(panel, "files"), files[99], cx);
     const previous = visiblePage(panel, "diff");
     dispatch((event) => panel.navigate("next-file", event));

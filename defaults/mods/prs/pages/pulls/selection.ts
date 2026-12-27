@@ -17,8 +17,7 @@ export function rangeCards(page: PageOf<"list">, rows: Array<PullRow>) {
 }
 
 export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: string) {
-  const painted = page.selection.listIds;
-  if (page.loading || page.error || !painted) {
+  if (page.loading || page.error || !page.selection.count) {
     return;
   }
   const cards = rangeCards(page, rows);
@@ -27,7 +26,7 @@ export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: str
   }
   const range = page.range;
   if (!range) {
-    if (key !== "visual" || !sameOrder(rows.map(rowId), painted)) {
+    if (key !== "visual" || !page.selection.matches(rows)) {
       return;
     }
     const row = rows[page.at];
@@ -53,6 +52,6 @@ export function selectPulls(page: PageOf<"list">, rows: Array<PullRow>, key: str
     range.cursor = listIndex(range.cursor, key, cards.length);
   }
   if (page.range) {
-    page.at = painted.indexOf(page.range.rows[page.range.cursor]);
+    page.at = page.selection.indexOf(page.range.rows[page.range.cursor]);
   }
 }

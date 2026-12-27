@@ -18,9 +18,9 @@ interface Session {
 interface Popups {
   prompt: object;
   confirm: Pick<Confirm, "review" | "scroll">;
-  menu: Pick<Menu, "at">;
+  menu: Pick<Menu, "list">;
   "new-menu": { agents: Array<{ key: string; name: string; installed: boolean; run: Array<string> }> };
-  "sheet-side": Pick<SidebarMenu, "at" | "git" | "coreMachines">;
+  "sheet-side": Pick<SidebarMenu, "list" | "git" | "coreMachines">;
 }
 
 type Popup<Name extends keyof Popups> = Popups[Name] & {
@@ -541,7 +541,7 @@ test("cancel, missing sessions and changes to any reviewed target leave the enti
 });
 
 test("popup lists: page size is opt-in and a live cursor clamps before another paint", () => {
-  const p = popup("menu");
+  const p = popup("prompt");
   let at = 0;
   p.view.keys.popup(p.element(), {
     list: {
@@ -564,11 +564,11 @@ test("popup lists: page size is opt-in and a live cursor clamps before another p
 
 test("context menu: only an in-range item activates; a fresh render restores a visible cursor", () => {
   const d = popup("menu");
-  d.view.at = 4;
+  d.view.list.at = 4;
   d.key("enter");
   expect(d.calls).toEqual([]);
   d.view.render();
-  expect(d.view.at).toBe(2);
+  expect(d.view.list.at).toBe(2);
   d.key("g");
   d.key("g");
   d.key("enter");
@@ -580,7 +580,7 @@ test("context menu: only an in-range item activates; a fresh render restores a v
 
 test("agent sort is a sidebar choice and keeps selection in the popup", () => {
   const d = popup("sheet-side", true, "sort");
-  expect(d.view.at).toBe(0);
+  expect(d.view.list.at).toBe(0);
   d.key("j");
   d.key("enter");
   expect(d.calls).toEqual([
@@ -698,13 +698,13 @@ test("context menu: repeats read the live index, arrows clamp, and Normal jumps 
   for (const key of ["down", "down", "down"]) {
     expect(d.key(key)).toBe(true);
   }
-  expect(d.view.at).toBe(2);
+  expect(d.view.list.at).toBe(2);
   d.key("g");
   d.key("g", { is_held: true });
-  expect(d.view.at).toBe(2);
+  expect(d.view.list.at).toBe(2);
   d.key("g");
   d.key("k");
-  expect(d.view.at).toBe(0);
+  expect(d.view.list.at).toBe(0);
   d.key("j");
   d.key("enter");
   expect(d.calls).toEqual([
@@ -714,9 +714,9 @@ test("context menu: repeats read the live index, arrows clamp, and Normal jumps 
   const plain = popup("menu", false);
   expect(plain.key("j")).toBe(false);
   expect(plain.key("down", { modifiers: { alt: true } })).toBe(false);
-  expect(plain.view.at).toBe(0);
+  expect(plain.view.list.at).toBe(0);
   plain.key("down");
-  expect(plain.view.at).toBe(1);
+  expect(plain.view.list.at).toBe(1);
 });
 
 test("popup mode stays in the last full bar while native focus enters and leaves inputs", () => {
@@ -785,6 +785,7 @@ test("a late pointer click cannot activate the action that moved into its row", 
   const old = dialog.view.render({}).get("menu-item-worktree-new");
   dialog.view.git = undefined;
   dialog.view.render({});
+  dialog.view.git = "linked";
   old.handler("on_click")();
   expect(dialog.calls).toEqual([]);
 });

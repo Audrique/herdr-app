@@ -81,7 +81,7 @@ function picker(machines = 12, whistle = false, overrides?: Record<string, Array
   testSpaces = [];
   closed = 0;
   const view = mountInstalled<PickerView, typeof cx>("mods/picker/main.js", values, {
-    methods: ["render", "init", "go"],
+    methods: ["render", "init"],
   });
   view.init({}, cx);
   view.machines = Array.from({ length: machines }, (_, i) => `machine-${i}`);
@@ -144,6 +144,16 @@ test("picker: Type keeps text and native submit; only physical arrows wrap in No
 });
 
 const space = (id: string, status = "working") => ({ id, status, name: id, tabs: [{ id, name: id }] });
+
+test("picker ignores a delayed click on an exited tab", () => {
+  const view = picker(0, true);
+  commands.length = 0;
+  testSpaces = [space("one"), space("two")];
+  const click = view.render().get("pk-one").handler("on_click");
+  testSpaces = [space("two")];
+  click({}, cx);
+  expect(commands).toEqual([]);
+});
 
 test("picker: status changes cannot redirect activation or close to the replacement at the old index", () => {
   for (const action of ["submit", "enter", "close"]) {
@@ -210,10 +220,15 @@ test("picker: Ctrl+D is local to tab results and never closes a creation row", (
 });
 
 test("picker space choices explicitly target this computer or the selected machine", () => {
-  const view = picker();
   commands.length = 0;
-  view.go({ kind: "space", machine: null }, cx);
-  view.go({ kind: "space", machine: "cloud" }, cx);
+  for (const id of ["here", "cloud"]) {
+    const view = picker();
+    view.machines = ["cloud"];
+    view
+      .render()
+      .get("pk-space-" + id)
+      .handler("on_click")({}, cx);
+  }
   expect(commands).toEqual([
     ["space.new", { machine: "" }],
     ["space.new", { machine: "cloud" }],

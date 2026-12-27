@@ -864,7 +864,7 @@ test("the archive is idle on selection, watches only while shown and follows the
   view.page = p;
   const paint = () => {
     const rows = view.rows(view.page);
-    view.page.at = view.page.selection.reconcile(rows, view.page.at, (r: { id: string }) => r.id);
+    view.page.at = view.page.selection.reconcile(rows, view.page.at);
     return rows;
   };
   view.refresh(cx);
@@ -909,7 +909,7 @@ test("PR rules have no archive and scheduled history opens by immutable task ID 
   view.rules = [task];
   const detail: Panel["page"] = { ...view.home(), kind: "detail", id: "one" };
   view.page = detail;
-  detail.selection.reconcile(view.rows(detail), 0, (row) => row.id);
+  detail.selection.reconcile(view.rows(detail), 0);
   view.show = (next) => {
     view.page = next;
   };
@@ -1182,7 +1182,7 @@ test("cycling and choosing an option share the same rule draft", () => {
   ok(form.kind === "form");
   const pick = (id: string, key?: string) => {
     const p = view.page;
-    p.selection.reconcile(view.rows(p), p.at, (row) => row.id);
+    p.selection.reconcile(view.rows(p), p.at);
     view.pick(p, cx, id, key);
   };
   pick("agent", "right");

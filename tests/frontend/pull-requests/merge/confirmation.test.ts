@@ -1,4 +1,4 @@
-import { rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
+import { viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { actionPanel } from "../fixtures/merge";
 import { currentPage, place, visiblePage } from "../fixtures/panel";
 import { draft, repo, rest } from "../fixtures/pulls";
@@ -11,7 +11,7 @@ test("the merge shortcut opens only visible options and never submits a confirma
   const detail = visiblePage(panel, "detail");
   const draw = () => {
     const rows = panel.rows(detail);
-    detail.selection.reconcile(rows, 1, rowId);
+    detail.selection.reconcile(rows, 1);
     return viewContext(detail, rows);
   };
   panel.navigate("merge-options", cx);
