@@ -1,12 +1,9 @@
 use crate::quickjs::elements::arguments::finite_whole_number;
 
-use crate::ComponentArgument;
 use crate::host::capability::is_openable_url;
 use crate::materialize::style;
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::elements::arguments::{Arguments, finite_number};
-use crate::runtime::scope::ScopePhase;
-use crate::runtime::{CallbackEntry, scope};
 use crate::view::spec::{SpecId, SpecOp};
 use rquickjs::{Ctx, Exception, Result as JsResult};
 
@@ -75,102 +72,7 @@ impl ShellRuntime {
         // in is a slot. Checked before the dispatch below because the ordinary
         // path would reject the sentinel as neither a value nor a function.
         if let Some((position, argument)) = args.first_slot() {
-            if self.is_registered_component(id) {
-                return Err(Exception::throw_type(
-                    ctx,
-                    &format!(
-                        "`{method}` cannot take a template argument yet; registered component methods are validated when their values are recorded"
-                    ),
-                ));
-            }
             return self.apply_slot(ctx, id, method, position, argument);
-        }
-
-        let registered_method = self.registered_method_descriptor(id, method);
-        // The declarations withhold these from a registered component that does
-        // not declare them, so the two lists must agree — see the test below.
-        let registered_common_behavior =
-            crate::components::registry::REGISTERED_COMMON_BEHAVIORS.contains(&method);
-        let registered_common_slot = matches!(
-            method,
-            "content"
-                | "trigger"
-                | "input"
-                | "decrement_button"
-                | "increment_button"
-                | "image"
-                | "fallback"
-                | "header"
-                | "footer"
-                | "panel"
-        );
-        if registered_common_behavior
-            && self.is_registered_component(id)
-            && registered_method.is_none()
-        {
-            return Err(Exception::throw_type(ctx, &unknown_method(method)));
-        }
-        if registered_common_behavior && let Some(descriptor) = registered_method.as_ref() {
-            self.arena
-                .borrow()
-                .check_live(id)
-                .map_err(|error| Exception::throw_type(ctx, &error.to_string()))?;
-            let mut callback = None;
-            self.component_payload_transaction(
-                ctx,
-                descriptor.name(),
-                descriptor.arguments(),
-                &args,
-                |arguments| {
-                    if method == "on_click"
-                        && let [ComponentArgument::Callback(id)] = arguments
-                    {
-                        callback = Some(*id);
-                    }
-                    descriptor.record(arguments)
-                },
-            )?;
-            if method == "on_click" {
-                let callback = callback.ok_or_else(|| {
-                    Exception::throw_type(
-                        ctx,
-                        "on_click descriptor must declare exactly one callback argument",
-                    )
-                })?;
-                return self.push_op_checked(
-                    ctx,
-                    self.push_op(id, SpecOp::Callback("on_click", callback)),
-                );
-            }
-        }
-        if !registered_common_behavior && let Some(descriptor) = registered_method {
-            self.arena
-                .borrow()
-                .check_live(id)
-                .map_err(|error| Exception::throw_type(ctx, &error.to_string()))?;
-            let payload = self.component_payload_transaction(
-                ctx,
-                descriptor.name(),
-                descriptor.arguments(),
-                &args,
-                |arguments| descriptor.record(arguments),
-            )?;
-            return self.push_op_checked(
-                ctx,
-                self.push_op(
-                    id,
-                    SpecOp::RegisteredMethod(crate::RecordedComponentMethod::new(
-                        descriptor.name(),
-                        payload,
-                    )),
-                ),
-            );
-        }
-        if self.is_registered_component(id)
-            && !registered_common_behavior
-            && !registered_common_slot
-        {
-            return Err(Exception::throw_type(ctx, &unknown_method(method)));
         }
 
         match method {
@@ -197,16 +99,6 @@ impl ShellRuntime {
             // a `Callback` op because the name is discovered at run time and a
             // `Callback` holds a `&'static str`; see `SpecOp::ActionCallback`.
             "on_action" => {
-                if scope::current_phase() == Some(ScopePhase::Layout)
-                    && !self.interactive_inline_layout.get()
-                {
-                    return Err(Exception::throw_type(
-                        ctx,
-                        "`on_action` cannot be registered from a virtual list's item \
-                         renderer: the rows are rebuilt every frame, so a handler \
-                         registered there would pile up for as long as the view stood",
-                    ));
-                }
                 let action = args
                     .first_value()
                     .and_then(|value| value.as_str().ok().map(str::to_owned))
@@ -224,34 +116,13 @@ impl ShellRuntime {
                         "on_action(action, handler) expects a function second",
                     )
                 })?;
-                let callback = self.callbacks.borrow_mut().push(CallbackEntry {
-                    value: saved,
-                    view: scope::current_view().map(|view| view.downgrade()),
-                    application: scope::current_application_generation(),
-                    registered_in: scope::current_generation(),
-                });
+                let callback = self.record_handler(ctx, method, saved)?;
                 self.push_op_checked(
                     ctx,
                     self.push_op(id, SpecOp::ActionCallback(action.into(), callback)),
                 )
             }
-            // The only two element methods that take an argument *and* a
-            // handler. The button is folded into the recorded op name — three
-            // fixed names GPUI's own `MouseButton` maps onto — so the op stays
-            // the `(&'static str, CallbackId)` pair every other callback uses.
             "on_mouse_down" | "on_mouse_up" | "on_window_mouse_up" => {
-                if scope::current_phase() == Some(ScopePhase::Layout)
-                    && !self.interactive_inline_layout.get()
-                {
-                    return Err(Exception::throw_type(
-                        ctx,
-                        &format!(
-                            "`{method}` cannot be registered from a virtual list's item \
-                             renderer: the rows are rebuilt every frame, so a handler \
-                             registered there would pile up for as long as the view stood"
-                        ),
-                    ));
-                }
                 let button = args
                     .first_value()
                     .and_then(|value| value.as_str().ok().map(str::to_owned))
@@ -297,12 +168,7 @@ impl ShellRuntime {
                         ));
                     }
                 };
-                let callback = self.callbacks.borrow_mut().push(CallbackEntry {
-                    value: saved,
-                    view: scope::current_view().map(|view| view.downgrade()),
-                    application: scope::current_application_generation(),
-                    registered_in: scope::current_generation(),
-                });
+                let callback = self.record_handler(ctx, method, saved)?;
                 self.push_op_checked(ctx, self.push_op(id, SpecOp::Callback(name, callback)))
             }
             "on_click"
@@ -334,41 +200,10 @@ impl ShellRuntime {
             | "empty_group"
             | "drop_indicator"
             | "dock" => {
-                // A handler registered from inside a virtual list's item
-                // renderer has nowhere to live. Callbacks belong to the
-                // snapshot that registered them and are retired with it; the
-                // snapshot outlives thousands of frames, while the rows are
-                // rebuilt on every one — so twenty handlers a frame would
-                // accumulate, unreachable and unreleased, for as long as the
-                // description stood. Refused where it was written rather than
-                // leaked quietly. `on_item_click` on the list is the one
-                // handler that covers the rows, and it is registered from
-                // `render()` like every other.
-                if scope::current_phase() == Some(ScopePhase::Layout)
-                    && !self.interactive_inline_layout.get()
-                {
-                    return Err(Exception::throw_type(
-                        ctx,
-                        &format!(
-                            "`{method}` cannot be registered from a virtual list's item \
-                             renderer: the rows are rebuilt every frame, so a handler \
-                             registered there would pile up for as long as the view stood. \
-                             Use `on_item_click((key, cx) => ...)` or \
-                             `on_item_secondary_click((key, event, cx) => ...)` on the list \
-                             itself, and read the row out of your own data with the stable key \
-                             it gives you"
-                        ),
-                    ));
-                }
                 let saved = args.first_handler().ok_or_else(|| {
                     Exception::throw_type(ctx, &format!("{method}(handler) expects a function"))
                 })?;
-                let callback = self.callbacks.borrow_mut().push(CallbackEntry {
-                    value: saved,
-                    view: scope::current_view().map(|view| view.downgrade()),
-                    application: scope::current_application_generation(),
-                    registered_in: scope::current_generation(),
-                });
+                let callback = self.record_handler(ctx, method, saved)?;
                 let name = callback_op_name(method).expect("this arm's own list");
                 self.push_op_checked(ctx, self.push_op(id, SpecOp::Callback(name, callback)))
             }

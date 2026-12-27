@@ -1,7 +1,7 @@
 use crate::quickjs::modules::host as host_modules;
 use crate::quickjs::{ShellRuntime, upgrade};
+use crate::runtime::scope;
 use crate::runtime::scope::ScopePhase;
-use crate::runtime::{CallbackEntry, scope};
 use crate::view::spec::{CallbackId, Component, SpecId};
 use rquickjs::function::Func;
 use rquickjs::{Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult, Value};
@@ -127,21 +127,16 @@ fn guard_lazy_list(
     Ok(store)
 }
 
-/// Files a lazy list's two script functions against the open generation.
 fn register_item_callbacks(
-    store: &Rc<ShellRuntime>,
+    ctx: &Ctx<'_>,
+    store: &ShellRuntime,
     get_key: ItemKeyResolver,
     render: ItemRenderer,
-) -> (CallbackId, CallbackId) {
-    let entry = |value| {
-        store.callbacks.borrow_mut().push(CallbackEntry {
-            value,
-            view: scope::current_view().map(|view| view.downgrade()),
-            application: scope::current_application_generation(),
-            registered_in: scope::current_generation(),
-        })
-    };
-    (entry(get_key.0), entry(render.0))
+) -> JsResult<(CallbackId, CallbackId)> {
+    Ok((
+        store.record_handler(ctx, "get_key", get_key.0)?,
+        store.record_handler(ctx, "render_items", render.0)?,
+    ))
 }
 
 /// `v_virtual_list` and `h_virtual_list`.
@@ -222,7 +217,7 @@ pub(in crate::quickjs) fn virtual_list_constructor(
                     }
                 };
 
-                let (get_key, callback) = register_item_callbacks(&store, get_key, render);
+                let (get_key, callback) = register_item_callbacks(&ctx, &store, get_key, render)?;
                 Ok(store.push_node(Component::VirtualList(Rc::new(
                     crate::view::spec::VirtualListSpec::new(
                         id,
@@ -261,7 +256,7 @@ pub(in crate::quickjs) fn list_constructor(
                   -> JsResult<SpecId> {
                 let store = guard_lazy_list(&ctx, &runtime, count)?;
 
-                let (get_key, callback) = register_item_callbacks(&store, get_key, render);
+                let (get_key, callback) = register_item_callbacks(&ctx, &store, get_key, render)?;
                 Ok(
                     store.push_node(Component::List(Rc::new(crate::view::spec::ListSpec::new(
                         id, kind, count, get_key, callback,

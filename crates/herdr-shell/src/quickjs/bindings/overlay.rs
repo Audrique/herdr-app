@@ -707,7 +707,8 @@ mod tests {
         T: for<'js> FromJs<'js> + 'static,
     {
         cx.update(|window, app| {
-            let (_guard, generation) = scope::enter_runtime(runtime, window, app, phase, None);
+            let (_guard, generation) =
+                scope::enter_with_runtime(runtime, window, app, phase, None, scope::policy());
             runtime.with_js(|ctx| {
                 ctx.globals().set(
                     "cx",

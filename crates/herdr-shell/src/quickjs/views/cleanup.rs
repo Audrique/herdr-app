@@ -40,8 +40,6 @@ impl ShellRuntime {
         application: &Rc<ApplicationGeneration>,
         cx: &mut impl gpui::AppContext,
     ) -> BTreeMap<&'static str, usize> {
-        self.component_app_effects.retire(application, cx);
-        self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
@@ -59,7 +57,6 @@ impl ShellRuntime {
         &self,
         application: &Rc<ApplicationGeneration>,
     ) {
-        self.release_component_states(application);
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire_without_context();

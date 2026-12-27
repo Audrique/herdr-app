@@ -25,7 +25,7 @@ pub fn install() -> std::io::Result<Vec<String>> {
         let _ = std::fs::remove_file(dir.join("CLAUDE.md"));
     }
     write_if_changed(&dir.join("herdr.d.ts"), DECLARATIONS)?;
-    let types = herdr_shell::type_declarations(&herdr_shell::FrozenComponentRegistry::default());
+    let types = herdr_shell::type_declarations();
     write_if_changed(&dir.join("gpui-kit.d.ts"), &types)?;
     let _ = std::fs::remove_dir_all(frame_dir());
     write_mod_files(&frame_dir(), FRAME_MODS, "")?;

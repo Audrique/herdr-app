@@ -60,7 +60,6 @@ use rquickjs::{Coerced, Ctx, Exception, Function, Persistent, Result as JsResult
 use smallvec::SmallVec;
 
 use crate::quickjs::ShellRuntime;
-use crate::runtime::CallbackEntry;
 use crate::{
     materialize::style,
     runtime::ApplicationGeneration,
@@ -312,9 +311,11 @@ impl ShellRuntime {
                         "this template argument fills a handler and must be a function",
                     )
                 })?;
-                Ok(SlotValue::Handler(
-                    self.register_handler(Persistent::save(ctx, handler.clone())),
-                ))
+                Ok(SlotValue::Handler(self.record_handler(
+                    ctx,
+                    "template handler",
+                    Persistent::save(ctx, handler.clone()),
+                )?))
             }
         }
     }
@@ -381,20 +382,6 @@ impl ShellRuntime {
                 argument,
             ),
         )
-    }
-
-    /// Registers one script function and answers the id a description holds it
-    /// by.
-    ///
-    /// The callback belongs to the view and the snapshot generation that are
-    /// current now, which is what retires it when that description is replaced.
-    fn register_handler(&self, handler: Persistent<Function<'static>>) -> CallbackId {
-        self.callbacks.borrow_mut().push(CallbackEntry {
-            value: handler,
-            view: scope::current_view().map(|view| view.downgrade()),
-            application: scope::current_application_generation(),
-            registered_in: scope::current_generation(),
-        })
     }
 
     /// Drops every template an application defined, when that application is

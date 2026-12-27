@@ -5,7 +5,6 @@ mod fields;
 mod flex;
 mod layout;
 mod media;
-mod registered;
 mod text;
 mod text_view;
 
@@ -41,7 +40,6 @@ pub(super) fn materialize_component(
     warn_unhonoured_input(&component, &parts.behavior);
 
     match component {
-        Component::Registered(spec) => registered::build(source, spec, parts, window, cx),
         Component::ChildView(child) => child.view().clone().into_any_element(),
         Component::Div => flex::build(runtime, id, div(), parts, window, cx),
         Component::HFlex => flex::build(runtime, id, h_flex(), parts, window, cx),

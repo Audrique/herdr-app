@@ -2,7 +2,7 @@ mod scroll;
 use super::{collections, feedback, layout};
 use scroll::Scrollable;
 
-use crate::components::registry::Children;
+use crate::materialize::Children;
 use crate::materialize::interaction::dispatch::dispatch_click;
 use crate::materialize::interaction::focus::{tracked_focus, with_aria, with_gpui_focus};
 use crate::materialize::interaction::size::observe_size;

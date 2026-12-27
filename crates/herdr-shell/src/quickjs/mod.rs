@@ -1,17 +1,16 @@
 //! QuickJS ownership and the lifetime of values retained by Desktop.
 
 pub(crate) mod bindings;
-mod components;
 mod create;
 mod elements;
 mod execution;
+pub(crate) mod input_tokens;
 pub(crate) mod modules;
 mod prelude;
 #[cfg(test)]
 mod tests;
 mod views;
 
-use crate::FrozenComponentRegistry;
 use crate::application::dependencies::GitDependencyStore;
 use crate::quickjs::bindings::dock;
 use crate::quickjs::elements::templates;
@@ -38,7 +37,7 @@ use rquickjs::{
 };
 use rquickjs_jit::JitRuntime;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -180,13 +179,7 @@ pub struct ShellRuntime {
     /// `Persistent` handle must be released while the context still exists.
     /// QuickJS aborts the process if a value outlives its runtime.
     callbacks: RefCell<CallbackArena<Persistent<Function<'static>>>>,
-    components: FrozenComponentRegistry,
-    component_state_proof: String,
     interactive_inline_layout: Cell<bool>,
-    component_states: RefCell<crate::components::registry::RetainedStateStore>,
-    pending_component_state_releases: RefCell<Vec<Rc<ApplicationGeneration>>>,
-    pub(crate) component_app_effects: crate::components::registry::AppEffects,
-    warned_deprecated_exports: RefCell<HashSet<&'static str>>,
     arena: RefCell<SpecArena>,
     /// Templates the script has defined, indexed by the id its closure keeps.
     ///
@@ -261,7 +254,6 @@ pub struct ShellRuntime {
 
 impl Drop for ShellRuntime {
     fn drop(&mut self) {
-        self.flush_component_state_releases();
         // Both hold `Persistent` script values, and a persistent handle
         // released after its runtime aborts the process.
         tasks::shutdown(self);
@@ -296,18 +288,6 @@ fn upgrade(runtime: &Weak<ShellRuntime>, ctx: &Ctx<'_>) -> JsResult<Rc<ShellRunt
 }
 
 impl ShellRuntime {
-    pub fn component_registry(&self) -> &FrozenComponentRegistry {
-        &self.components
-    }
-
-    pub fn type_declarations(&self) -> String {
-        crate::typings::type_declarations(&self.components)
-    }
-
-    pub fn write_type_declarations(&self, root: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
-        crate::typings::write_type_declarations(root, &self.components)
-    }
-
     pub(crate) fn set_global(self: &Rc<Self>, cx: &mut App) {
         cx.set_global(RuntimeGlobal(Rc::downgrade(self)));
     }
@@ -317,7 +297,7 @@ impl ShellRuntime {
     /// while the previous runtime is alive. Its copies keep it until they finish
     /// closing, and it is freed when the last of them drops it.
     pub fn replace_default(cx: &mut App) -> Result<Rc<Self>> {
-        let runtime = Self::new_isolated_with_components(FrozenComponentRegistry::default())?;
+        let runtime = Self::new_isolated()?;
         runtime.set_global(cx);
         Ok(runtime)
     }

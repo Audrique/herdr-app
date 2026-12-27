@@ -2,7 +2,7 @@ mod behavior;
 pub(crate) mod placement;
 pub(super) use behavior::apply_behavior;
 
-use crate::components::registry::{Children, SlotSpecs};
+use super::{Children, SlotSpecs};
 use crate::materialize::motion::timeline::Loop;
 use crate::materialize::motion::{Motion, MotionPolicy, MotionProperty, set_motion};
 use crate::materialize::{Behavior, StateStyles, style};
@@ -233,7 +233,6 @@ pub(in crate::materialize) fn resolve_ops(
             SpecOp::ActionCallback(id, callback) => {
                 behavior.on_action.push((id.clone(), *callback))
             }
-            SpecOp::RegisteredMethod(_) => {}
             // Filling the same slot twice replaces it, the way a second
             // `open(...)` replaces the first: the last call in the chain is
             // what the script meant.

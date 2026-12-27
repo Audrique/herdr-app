@@ -1,4 +1,4 @@
-use crate::components::registry::{SlotSpecs, Slots};
+use super::{SlotSpecs, Slots};
 use crate::materialize::motion::apply_motion;
 use crate::materialize::operations::resolve_ops;
 use crate::materialize::{Behavior, RenderNode, element_id};
@@ -32,11 +32,7 @@ pub(super) fn build(
 
 fn needs_element(component: &Component, name: &str, open: Option<bool>) -> bool {
     match component {
-        // Registered factories and typed parents consume descriptions directly.
-        Component::Registered(_)
-        | Component::NumberInput(_)
-        | Component::Avatar
-        | Component::AccordionItem => false,
+        Component::NumberInput(_) | Component::Avatar | Component::AccordionItem => false,
         Component::Collapsible => open == Some(true),
         // The trigger always stays mounted. Native state controls an unspecified popover.
         Component::Popover(_) if name == "content" => open != Some(false),

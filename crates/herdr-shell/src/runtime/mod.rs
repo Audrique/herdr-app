@@ -220,18 +220,6 @@ impl<T: Clone> CallbackArena<T> {
         self.building.is_some()
     }
 
-    pub(crate) fn checkpoint(&self) -> usize {
-        self.building
-            .as_ref()
-            .map_or(0, |pending| pending.entries.len())
-    }
-
-    pub(crate) fn rollback_to(&mut self, checkpoint: usize) {
-        if let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() {
-            entries.truncate(checkpoint);
-        }
-    }
-
     /// Opens a generation. Any generation left open by an earlier failed build
     /// is discarded rather than committed.
     pub(crate) fn begin(&mut self) -> u64 {
@@ -297,21 +285,15 @@ impl<T: Clone> CallbackArena<T> {
         self.live.retain(|_, (_, entry)| keep(entry));
     }
 
-    pub(crate) fn push(&mut self, entry: CallbackEntry<T>) -> CallbackId {
-        let Some(PendingCallbacks { entries, .. }) = self.building.as_mut() else {
-            // Reached only if a handler is registered outside a script render,
-            // which is a host bug. An id no lookup can match is the harmless
-            // answer.
-            tracing::error!("a callback was registered outside a snapshot build");
-            return CallbackId::MAX;
-        };
+    pub(crate) fn push(&mut self, entry: CallbackEntry<T>) -> Option<CallbackId> {
+        let PendingCallbacks { entries, .. } = self.building.as_mut()?;
         let id = self.next_callback;
         self.next_callback = self
             .next_callback
             .checked_add(1)
             .expect("a shell runtime exhausted its callback ids");
         entries.push((id, entry));
-        id
+        Some(id)
     }
 
     #[cfg(test)]
@@ -823,14 +805,15 @@ mod identity_tests {
         let mut arena = CallbackArena::default();
 
         let first_generation = arena.begin();
-        let first = arena.push(callback(1));
+        let first = arena.push(callback(1)).unwrap();
         arena.commit();
 
         arena.next_generation = u64::from(u16::MAX) + 1;
         let later_generation = arena.begin();
-        let later = arena.push(callback(2));
+        let later = arena.push(callback(2)).unwrap();
         arena.commit();
 
+        assert!(arena.push(callback(3)).is_none());
         assert_ne!(first_generation, later_generation);
         assert_ne!(first, later);
         assert_eq!(arena.get(first).map(|entry| entry.value), Some(1));

@@ -241,7 +241,6 @@ pub(crate) enum Component {
     /// that was already published.
     ChildView(ChildViewSpec),
     Text(String),
-    Registered(RegisteredComponentSpec),
     Button(String),
     Link(String),
     Checkbox(String),
@@ -447,35 +446,6 @@ pub(crate) enum Component {
     List(Rc<ListSpec>),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct RegisteredComponentSpec {
-    id: crate::ComponentId,
-    name: &'static str,
-    payload: crate::ComponentPayload,
-}
-
-impl RegisteredComponentSpec {
-    pub fn new(
-        id: crate::ComponentId,
-        name: &'static str,
-        payload: crate::ComponentPayload,
-    ) -> Self {
-        Self { id, name, payload }
-    }
-
-    pub fn id(&self) -> crate::ComponentId {
-        self.id
-    }
-
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub fn payload(&self) -> &crate::ComponentPayload {
-        &self.payload
-    }
-}
-
 /// The retained entity mounted by one `child_view(handle)` description.
 ///
 /// Equality and diagnostics use the runtime-unique handle. The entity is the
@@ -660,10 +630,7 @@ impl Component {
     /// fingerprint is only ever compared against another taken in the same
     /// process, from the same view, one render apart.
     fn shape(&self) -> u64 {
-        match self {
-            Component::Registered(component) => mix(59, u64::from(component.id().as_u32())),
-            _ => hashed(&std::mem::discriminant(self)),
-        }
+        hashed(&std::mem::discriminant(self))
     }
 
     pub fn name(&self) -> &'static str {
@@ -675,7 +642,6 @@ impl Component {
             Component::TextView(_) => "TextView",
             Component::ChildView(_) => "child_view",
             Component::Text(_) => "text",
-            Component::Registered(component) => component.name(),
             Component::Button(_) => "Button",
             Component::Link(_) => "Link",
             Component::Checkbox(_) => "Checkbox",
@@ -758,9 +724,6 @@ pub enum SpecOp {
     ParamStyle(&'static str, SmallVec<[Bridged; 2]>),
     /// A component behavior method.
     Method(&'static str, SmallVec<[Bridged; 2]>),
-    /// A method recorded by a registered descriptor. Its erased payload is
-    /// interpreted only by the adapter that registered the component.
-    RegisteredMethod(crate::RecordedComponentMethod),
     /// An event handler pointing into the callback arena.
     Callback(&'static str, CallbackId),
     /// A handler for one named action.
@@ -808,7 +771,6 @@ impl SpecOp {
             SpecOp::NullaryStyle(index) => mix(1, u64::from(*index)),
             SpecOp::ParamStyle(name, _) => mix(2, static_name(name)),
             SpecOp::Method(name, _) => mix(3, static_name(name)),
-            SpecOp::RegisteredMethod(method) => mix(3, static_name(method.name())),
             SpecOp::Callback(name, _) => mix(4, static_name(name)),
             // The name is the script's own, discovered at run time, so there is
             // no pointer to lean on. Action handlers are rare enough per
@@ -1203,7 +1165,6 @@ impl SpecArena {
                     SpecOp::NullaryStyle(_)
                     | SpecOp::ParamStyle(..)
                     | SpecOp::Method(..)
-                    | SpecOp::RegisteredMethod(..)
                     | SpecOp::Callback(..)
                     | SpecOp::ActionCallback(..) => {}
                 }
@@ -1431,9 +1392,6 @@ impl SpecArena {
                     }
                 }
                 SpecOp::Method(name, args) => out.push_str(&format!(" :{name}{args:?}")),
-                SpecOp::RegisteredMethod(method) => {
-                    out.push_str(&format!(" :{}(registered)", method.name()))
-                }
                 SpecOp::Callback(name, _) => out.push_str(&format!(" :{name}(fn)")),
                 SpecOp::ActionCallback(id, _) => out.push_str(&format!(" :on_action({id}, fn)")),
                 SpecOp::StateStyle(name, node) => {

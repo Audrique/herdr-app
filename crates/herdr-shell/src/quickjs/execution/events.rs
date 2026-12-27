@@ -90,7 +90,7 @@ impl ShellRuntime {
         })
     }
 
-    fn dispatch_event(
+    pub(in crate::quickjs) fn dispatch_event(
         self: &Rc<Self>,
         id: CallbackId,
         what: &str,

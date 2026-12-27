@@ -97,7 +97,7 @@ impl ShellRuntime {
             None => {
                 // Declaration generation also walks source directories. Refresh
                 // once per revision, not once for every copy of that revision.
-                if let Err(error) = self.write_type_declarations(root) {
+                if let Err(error) = crate::typings::write_type_declarations(root) {
                     tracing::debug!(
                         "could not update declarations in {}: {error}",
                         root.display()

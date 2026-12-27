@@ -3,9 +3,17 @@
 
 use rquickjs::{Ctx, Function, Object, Result};
 
-use crate::{
-    FrozenComponentRegistry, components::registry::ELEMENT_METHOD_VALUES, materialize::style,
-};
+use crate::materialize::style;
+
+const ELEMENT_METHOD_VALUES: &[(&str, &[&str])] = &[
+    ("anchor", &crate::materialize::ANCHOR_NAMES),
+    ("axis", &["horizontal", "vertical"]),
+    ("mode", &["scrolling", "hover", "always"]),
+    (
+        "mouse_button",
+        &["left", "right", "middle", "back", "forward"],
+    ),
+];
 
 const INSTALL: &str = concat!(
     "(checkedMethods, nullary, indexes, parametric, behaviors) => {\n",
@@ -94,7 +102,7 @@ const BEHAVIORS: &[&str] = &[
     "with_item_to_measure_index",
 ];
 
-pub(super) fn install(ctx: &Ctx<'_>, components: &FrozenComponentRegistry) -> Result<()> {
+pub(super) fn install(ctx: &Ctx<'_>) -> Result<()> {
     let methods = Object::new(ctx.clone())?;
     for &(name, values) in ELEMENT_METHOD_VALUES {
         methods.set(name, values.to_vec())?;
@@ -102,17 +110,8 @@ pub(super) fn install(ctx: &Ctx<'_>, components: &FrozenComponentRegistry) -> Re
 
     let (nullary, indexes): (Vec<_>, Vec<_>) = style::nullary_styles().into_iter().unzip();
     let parametric = style::param_styles().collect::<Vec<_>>();
-    let behaviors = BEHAVIORS
-        .iter()
-        .copied()
-        .chain(
-            components
-                .descriptors()
-                .flat_map(|descriptor| descriptor.methods().iter().map(|method| method.name())),
-        )
-        .collect::<Vec<_>>();
     let install: Function = ctx.eval(INSTALL)?;
-    install.call((methods, nullary, indexes, parametric, behaviors))
+    install.call((methods, nullary, indexes, parametric, BEHAVIORS.to_vec()))
 }
 
 #[cfg(test)]

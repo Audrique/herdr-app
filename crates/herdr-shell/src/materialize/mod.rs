@@ -2,7 +2,7 @@
 //! temporary arena and charge script work to the current frame budget.
 //! Their factories cannot retain state, register callbacks or request a render.
 
-mod build;
+mod check;
 mod components;
 mod interaction;
 mod motion;
@@ -12,13 +12,12 @@ pub(crate) mod style;
 #[cfg(test)]
 mod tests;
 
-use build::checking;
+use check::checking;
 use components::materialize_component;
 pub(crate) use interaction::a11y;
 pub(crate) use operations::placement::{ANCHOR_NAMES, anchor_from_name, dock_placement};
 pub(crate) use style::theme_tokens;
 
-use crate::components::registry::{Children, SlotSpecs, Slots};
 use crate::materialize::interaction::dispatch::{
     dispatch_change, dispatch_click, dispatch_resize, dispatch_signal,
 };
@@ -42,33 +41,15 @@ use smallvec::SmallVec;
 use std::rc::Rc;
 use std::time::Duration;
 
-fn materialize_factory_subtree(
-    runtime: &Rc<ShellRuntime>,
-    snapshot: &RenderSnapshot,
-    root: SpecId,
-    inherited: gpui::Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::subtree(|| {
-        materialize_node(
-            runtime,
-            Some(snapshot),
-            snapshot.arena(),
-            root,
-            inherited,
-            window,
-            cx,
-        )
-    })
-}
+type Children = SmallVec<[AnyElement; 8]>;
+type Slots = SmallVec<[(&'static str, AnyElement); 2]>;
+type SlotSpecs = SmallVec<[(&'static str, SpecId); 2]>;
 
 /// The description and inherited color used to render a node and its typed slots.
 /// A resizable panel must keep its size constraints until its group constructs it.
 #[derive(Clone, Copy)]
 struct RenderNode<'a> {
     runtime: &'a Rc<ShellRuntime>,
-    snapshot: Option<&'a RenderSnapshot>,
     arena: &'a SpecArena,
     id: SpecId,
     node: &'a SpecNode,
@@ -93,15 +74,7 @@ impl<'a> RenderNode<'a> {
 
     /// The ordinary path, for every child the parent does not own.
     fn element(&self, id: SpecId, window: &mut Window, cx: &mut App) -> AnyElement {
-        materialize_node(
-            self.runtime,
-            self.snapshot,
-            self.arena,
-            id,
-            self.inherited,
-            window,
-            cx,
-        )
+        materialize_node(self.runtime, self.arena, id, self.inherited, window, cx)
     }
 
     /// Resolve styling and children for a typed child built by its parent.
@@ -315,7 +288,6 @@ pub fn materialize(
     metrics.time_materialize(|| {
         materialize_node(
             runtime,
-            Some(snapshot),
             snapshot.arena(),
             snapshot.root(),
             ambient,
@@ -325,16 +297,14 @@ pub fn materialize(
     })
 }
 
-/// Builds the same eager element tree as a view render, preserving registered
-/// component failures for a source check instead of only showing a fallback.
-/// Deferred slots, nested views, and layout callbacks are not driven here.
-pub(crate) fn try_materialize(
+/// Build the eager tree once without scheduling follow-up frames.
+pub(crate) fn check(
     runtime: &Rc<ShellRuntime>,
     snapshot: &RenderSnapshot,
     window: &mut Window,
     cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::check(|| materialize(runtime, snapshot, window, cx))
+) {
+    check::run(|| drop(materialize(runtime, snapshot, window, cx)))
 }
 
 /// The caller times lazy script execution and this temporary arena together.
@@ -346,23 +316,12 @@ pub(crate) fn materialize_subtree(
     cx: &mut App,
 ) -> AnyElement {
     let ambient = window.text_style().color;
-    materialize_node(runtime, None, arena, root, ambient, window, cx)
-}
-
-pub(crate) fn try_materialize_subtree(
-    runtime: &Rc<ShellRuntime>,
-    arena: &SpecArena,
-    root: SpecId,
-    window: &mut Window,
-    cx: &mut App,
-) -> anyhow::Result<AnyElement> {
-    build::subtree(|| materialize_subtree(runtime, arena, root, window, cx))
+    materialize_node(runtime, arena, root, ambient, window, cx)
 }
 
 // Carry text color down the tree before GPUI resolves styles so icons inherit it.
 fn materialize_node(
     runtime: &Rc<ShellRuntime>,
-    snapshot: Option<&RenderSnapshot>,
     arena: &SpecArena,
     id: SpecId,
     inherited: gpui::Hsla,
@@ -389,7 +348,6 @@ fn materialize_node(
 
     let source = RenderNode {
         runtime,
-        snapshot,
         arena,
         node,
         id,
@@ -397,7 +355,7 @@ fn materialize_node(
     };
     let children: Children = if let Some((current, list)) = frame_text {
         smallvec::smallvec![SharedString::from(list[current].clone()).into_any_element()]
-    } else if takes_typed_children(&component) || matches!(component, Component::Registered(_)) {
+    } else if takes_typed_children(&component) {
         Children::new()
     } else {
         source.children(node, window, cx)

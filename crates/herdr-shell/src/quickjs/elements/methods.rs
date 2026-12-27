@@ -1,4 +1,4 @@
-use crate::quickjs::elements::arguments::{Arguments, StyleArgument};
+use crate::quickjs::elements::arguments::{Argument, Arguments};
 use crate::quickjs::elements::dispatch::unknown_method;
 use crate::quickjs::elements::templates::{instantiate_template_binding, template_owner_binding};
 use crate::quickjs::{ShellRuntime, upgrade};
@@ -48,7 +48,7 @@ pub(in crate::quickjs) fn install(
     globals.set(
         "__applyParamStyle",
         Func::from(
-            move |ctx: Ctx<'_>, id: u32, index: usize, value: Opt<StyleArgument>| {
+            move |ctx: Ctx<'_>, id: u32, index: usize, value: Opt<Argument>| {
                 let runtime = upgrade(&param_style_runtime, &ctx)?;
                 runtime.apply_param_style(&ctx, id, index, value.0)
             },

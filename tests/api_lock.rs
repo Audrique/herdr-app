@@ -9,8 +9,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn current_gpui_kit_dts() -> String {
-    herdr_shell::type_declarations(&herdr_shell::FrozenComponentRegistry::default())
-        .replace("\r\n", "\n")
+    herdr_shell::type_declarations().replace("\r\n", "\n")
 }
 
 /// Strips `//` and `/* ... */` comments outside string/template literals and

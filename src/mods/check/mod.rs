@@ -15,7 +15,7 @@ pub(super) fn install_policy() {
 
 pub(crate) fn write_types(path: &Path) -> anyhow::Result<()> {
     super::register_host();
-    herdr_shell::write_type_declarations(path, &Default::default())?;
+    herdr_shell::write_type_declarations(path)?;
     Ok(())
 }
 

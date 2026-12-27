@@ -33,19 +33,6 @@ pub use anyhow;
 pub use application::assets::AppAssets;
 pub use application::watch::Watcher;
 pub use components::ComponentArgs;
-#[cfg(test)]
-pub(crate) use components::registry::ComponentState;
-pub use components::registry::{
-    ArgumentDescriptor, ArgumentSchema, COMPONENT_REGISTRY_API_VERSION, ComponentArgument,
-    ComponentCallback, ComponentCallbackArgument, ComponentDataCallback, ComponentDataValue,
-    ComponentDelegateSnapshot, ComponentDescriptor, ComponentElementCallback,
-    ComponentElementFactory, ComponentMaterializer, ComponentPayload, ComponentRegistry,
-    ConstructorDescriptor, DEFAULT_COMPONENT_MODULE, FrozenComponentRegistry, MaterializeRequest,
-    MethodDescriptor, RegistryError, StateDescriptor, StateMethodDescriptor,
-};
-pub(crate) use components::registry::{
-    ComponentCallbackValue, ComponentId, RecordedComponentMethod,
-};
 pub use gpui;
 pub use host::capability::{Capabilities, ExecuteGrant, HttpRequestGrant, NetworkGrant};
 pub use host::modules::{

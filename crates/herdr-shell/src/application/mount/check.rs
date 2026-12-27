@@ -1,5 +1,5 @@
 use super::{ApplicationSource, ShellRuntime};
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use gpui::{App, Context, IntoElement, Render, Window};
 use std::rc::Rc;
 #[cfg(feature = "render-test-support")]
@@ -70,15 +70,11 @@ impl ShellRuntime {
         struct CheckView {
             runtime: Rc<ShellRuntime>,
             snapshot: Option<crate::RenderSnapshot>,
-            result: Option<Result<()>>,
         }
         impl Render for CheckView {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 if let Some(snapshot) = self.snapshot.take() {
-                    self.result = Some(
-                        crate::materialize::try_materialize(&self.runtime, &snapshot, window, cx)
-                            .map(drop),
-                    );
+                    crate::materialize::check(&self.runtime, &snapshot, window, cx);
                 }
                 gpui::Empty
             }
@@ -87,12 +83,12 @@ impl ShellRuntime {
         let check = window.replace_root(cx, |_, _| CheckView {
             runtime: self.clone(),
             snapshot: Some(snapshot),
-            result: None,
         });
         window.draw(cx).clear(cx);
-        check
-            .update(cx, |check, _| check.result.take())
-            .context("check view was not rendered")??;
+        anyhow::ensure!(
+            check.read(cx).snapshot.is_none(),
+            "check view was not rendered"
+        );
         Ok(description)
     }
 }

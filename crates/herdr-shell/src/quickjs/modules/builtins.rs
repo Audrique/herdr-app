@@ -36,7 +36,7 @@ macro_rules! builtin_modules {
             BuiltinResolver::default()$(.with_module($module::SPECIFIER))+
         }
 
-        pub(crate) const BUILTIN_SPECIFIERS: &[&str] = &[$($module::SPECIFIER),+, crate::DEFAULT_COMPONENT_MODULE];
+        pub(crate) const BUILTIN_SPECIFIERS: &[&str] = &[$($module::SPECIFIER),+, "gpui-component"];
 
         pub(in crate::quickjs) fn builtin_specifiers() -> String {
             BUILTIN_SPECIFIERS.iter()

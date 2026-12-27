@@ -1,13 +1,6 @@
-use crate::{components::registry::ELEMENT_METHOD_VALUES, quickjs::ShellRuntime};
+use super::ELEMENT_METHOD_VALUES;
+use crate::quickjs::ShellRuntime;
 use rquickjs::Function;
-
-#[test]
-fn declarations_withhold_the_behaviors_the_engine_gates() {
-    assert_eq!(
-        crate::components::registry::REGISTERED_COMMON_BEHAVIORS,
-        ["disabled", "selected", "on_click"]
-    );
-}
 
 #[test]
 fn checked_methods_dispatch_every_declared_value_and_reject_unknown_values() {

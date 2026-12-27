@@ -164,22 +164,6 @@ pub fn enter(
     )
 }
 
-/// Opens a scope for a runtime that the caller already knows.
-pub fn enter_runtime(
-    runtime: &Rc<ShellRuntime>,
-    window: &mut Window,
-    app: &mut App,
-    phase: ScopePhase,
-    view: Option<Entity<ScriptView>>,
-) -> (CallScopeGuard, u64) {
-    let policy = view
-        .as_ref()
-        .map(|view| view.read(app).policy())
-        .or_else(current_policy)
-        .unwrap_or_else(crate::host::policy::default);
-    enter_with_runtime(runtime, window, app, phase, view, policy)
-}
-
 /// Opens a scope under a policy the caller names.
 ///
 /// The entry points with no view yet use this: "under whose authority is this

@@ -5,7 +5,6 @@ pub(super) mod select;
 mod tokens;
 
 use crate::{
-    ComponentCallback, ComponentElementCallback,
     components::input_tokens,
     materialize::{MaterializeParts, warn_unhonoured_a11y},
     quickjs::ShellRuntime,
@@ -37,22 +36,21 @@ macro_rules! text_field {
 
             let field = $element::new(&state)
                 .when_some(behavior.token, |field, id| {
-                    let callback = ComponentElementCallback::from_runtime(runtime, id);
-                    field.token(tokens::renderer(&state, callback))
+                    field.token(tokens::renderer(&state, runtime, id))
                 })
                 .when_some(behavior.on_token_click, |field, id| {
-                    let callback = ComponentCallback::from_runtime(runtime, id);
                     field.on_token_click(tokens::listener(
                         &state,
-                        callback,
+                        runtime,
+                        id,
                         input_tokens::click_data,
                     ))
                 })
                 .when_some(behavior.on_token_hover, |field, id| {
-                    let callback = ComponentCallback::from_runtime(runtime, id);
                     field.on_token_hover(tokens::listener(
                         &state,
-                        callback,
+                        runtime,
+                        id,
                         input_tokens::hover_data,
                     ))
                 });

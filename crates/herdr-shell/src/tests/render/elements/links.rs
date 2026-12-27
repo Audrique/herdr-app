@@ -51,7 +51,7 @@ export default class InvalidExternalLink extends View {
 
 #[test]
 fn link_typings_expose_a_real_external_target() {
-    let types = crate::typings::type_declarations(&crate::FrozenComponentRegistry::default());
+    let types = crate::typings::type_declarations();
     assert!(types.contains("export const Link: ComponentType;"));
     assert!(types.contains("href<Self extends Element>(this: Self, url: string): Self;"));
 }

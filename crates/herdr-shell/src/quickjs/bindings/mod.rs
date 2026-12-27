@@ -12,7 +12,6 @@ mod window;
 
 use crate::quickjs::{
     ShellRuntime,
-    components::exports,
     elements::{constructors, methods},
     execution::{context::async_context_object, tasks},
     modules::{host as host_modules, standard},
@@ -34,10 +33,7 @@ impl ShellRuntime {
             handles::install(&globals, &runtime)?;
             overlay::install(ctx, &globals)?;
             window::install(ctx)?;
-            prelude::install(ctx, &self.components)?;
-
-            // A registered component may have the same name as a builtin.
-            exports::install(ctx, &runtime, &self.components)?;
+            prelude::install(ctx)?;
             let module: Object = globals.get("__gpui")?;
             host::install(ctx, &module)?;
             host_modules::install(ctx)?;

@@ -1,11 +1,21 @@
 //! UTF-16 data and state operations for script text fields.
-use crate::ComponentDataValue as Data;
 use anyhow::{Result, anyhow, bail};
 use gpui::{App, Entity, Window};
 use gpui_base::input::{
     EditorState, InlineToken, InlineTokenClickEvent, InlineTokenContext, InlineTokenError,
     InlineTokenHoverEvent, InputContent, InputState, Rope, RopeExt as _, TextareaState,
 };
+
+/// The text bridge only accepts plain values. Shell handles never cross it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Data {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<Data>),
+    Object(Vec<(String, Data)>),
+}
 
 fn object(fields: impl IntoIterator<Item = (&'static str, Data)>) -> Data {
     Data::Object(

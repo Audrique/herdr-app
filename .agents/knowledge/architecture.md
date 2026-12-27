@@ -58,12 +58,16 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the
   [render workflow](../../crates/herdr-shell/src/tests/render/) that uses it.
-- [Snapshot traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies
-  [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs).
-  [Slot selection](../../crates/herdr-shell/src/materialize/slots.rs) leaves
-  typed slots to their parent. Add a component to the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs)
-  and its family. [Source checks](../../crates/herdr-shell/src/materialize/build.rs)
-  capture build errors without scheduling more frames.
+- Add a built-in control to its family in the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs).
+  [Traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs)
+  and leaves [typed slots](../../crates/herdr-shell/src/materialize/slots.rs) to their parent.
+  For an app-specific component, use [HostModule::component](../../crates/herdr-shell/src/host/modules.rs).
+  Its builder belongs to the exported module and can be [revoked](../../crates/herdr-shell/src/tests/render/components/modules.rs).
+- [Source checks](../../crates/herdr-shell/src/materialize/check.rs) construct eager elements
+  without scheduling future frames. A [snapshot](../../crates/herdr-shell/src/quickjs/elements/recording.rs)
+  owns its handlers until the last frame lets go. Virtual rows use the list's
+  handler. [Inline tokens](../../crates/herdr-shell/src/quickjs/input_tokens/mod.rs)
+  record a frame of their own and hold the input weakly.
 - [Nested views](../../crates/herdr-shell/src/quickjs/views/nested.rs) and
   dock edits share a queue. Check the owning application before inspecting a
   handle, then recheck it when the operation runs outside the QuickJS lock.

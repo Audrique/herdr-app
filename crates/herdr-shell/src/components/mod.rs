@@ -1,7 +1,6 @@
 //! Rust elements exported by a host module for scripts to place as opaque leaves.
 
 pub(crate) mod input_tokens;
-pub(crate) mod registry;
 pub(crate) mod syntax;
 
 use std::{fmt, rc::Rc};

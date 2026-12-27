@@ -8,7 +8,7 @@ pub(in crate::quickjs) mod recording;
 pub(in crate::quickjs) mod templates;
 use crate::materialize::style;
 use crate::quickjs::ShellRuntime;
-use crate::quickjs::elements::arguments::StyleArgument;
+use crate::quickjs::elements::arguments::Argument;
 use crate::runtime::value::Bridged;
 use crate::view::spec::{Component, SpecArena, SpecId, SpecOp};
 use anyhow::Result;
@@ -202,22 +202,22 @@ impl ShellRuntime {
         ctx: &Ctx<'_>,
         id: SpecId,
         index: usize,
-        value: Option<StyleArgument>,
+        value: Option<Argument>,
     ) -> JsResult<()> {
         let name = style::param_style_at(index)
             .ok_or_else(|| Exception::throw_type(ctx, "unknown element method"))?;
         let value = match value {
-            Some(StyleArgument::Value(value)) => value,
+            Some(Argument::Value(value)) => value,
             // The value is not known yet, so neither is whether it is valid.
             // A placeholder is recorded, the position is noted, and the same
             // `style::apply_param` check runs at instantiation with the real
             // argument in hand — so a bad colour still reports, one call later.
-            Some(StyleArgument::Slot(argument)) => {
+            Some(Argument::Slot(argument)) => {
                 let placeholder: SmallVec<[Bridged; 2]> = smallvec::smallvec![Bridged::Nil];
                 self.push_op_checked(ctx, self.push_op(id, SpecOp::ParamStyle(name, placeholder)))?;
                 return self.record_slot_at_last_op(ctx, id, 0, argument);
             }
-            Some(StyleArgument::Handler) => {
+            Some(Argument::Handler(_)) => {
                 return Err(Exception::throw_type(
                     ctx,
                     &format!("`{name}` does not take a function"),

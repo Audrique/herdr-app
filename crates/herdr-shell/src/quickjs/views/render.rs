@@ -1,6 +1,6 @@
 use crate::quickjs::bindings::dock;
 use crate::quickjs::elements::element_id;
-use crate::quickjs::elements::recording::TemporarySpecArena;
+use crate::quickjs::elements::recording::{SnapshotRecording, TemporarySpecArena};
 use crate::quickjs::execution::context::{ContextBinding, context_object};
 use crate::quickjs::execution::events::RenderCall;
 use crate::quickjs::execution::tasks;
@@ -19,18 +19,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 impl ShellRuntime {
-    /// Runs the script's `render` and freezes what it described.
-    ///
-    /// This is the only path into the VM's render function, and it is called
-    /// only when a view says its description may be out of date — never once
-    /// per frame. Everything it produces belongs to the returned snapshot:
-    /// the element descriptions, the root, and the handlers registered while
-    /// building it.
-    ///
-    /// The build is transactional. The scratch arena and an open callback
-    /// generation are staging; they are published together at the end, and a
-    /// script that throws discards both, leaving whatever snapshot the caller
-    /// already had untouched.
+    /// Freeze one description with its callbacks. Only dirty views enter
+    /// the VM. A failed render leaves the previous snapshot usable.
     pub(crate) fn build_snapshot(
         self: &Rc<Self>,
         object: &ViewObject,
@@ -39,15 +29,10 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RenderSnapshot> {
-        // One theme sync per description makes cx.theme() a JS-only cache read.
-        // The native snapshot crosses the boundary only when this revision
-        // changes, rather than once per component asking for the theme.
         crate::materialize::theme_tokens::sync(cx);
         self.arena.borrow_mut().reset();
-        let callbacks = self.callbacks.borrow_mut().begin();
-
-        let first_render = !object.jit_warm.get();
-        let render = || {
+        let recording = SnapshotRecording::begin(self);
+        let mut render = || {
             self.metrics.time_script_render(|| {
                 let (_guard, generation) = scope::enter_with_application(
                     self,
@@ -58,54 +43,32 @@ impl ShellRuntime {
                     policy.clone(),
                     object.application_generation(),
                 );
-                (self.call_render(object, generation), policy)
+                self.call_render(object, generation)
             })
         };
-        let (root, policy) = if first_render {
-            self.with_jit_suspended(|| Ok(render()))?
-        } else {
+        let root = if object.jit_warm.get() {
             render()
+        } else {
+            self.with_jit_suspended(render)
         };
-
-        let root = match root {
+        let snapshot = match root {
             Ok(root) => {
                 object.jit_warm.set(true);
-                root
+                let arena = std::mem::take(&mut *self.arena.borrow_mut());
+                Ok(recording.publish(root, arena))
             }
             Err(error) => {
-                self.callbacks.borrow_mut().abort();
+                drop(recording);
                 self.arena.borrow_mut().reset();
-                if let Some(view) = view {
-                    tasks::drain_after_render(self, view, policy, window, cx);
-                }
-                return Err(error);
+                Err(error)
             }
         };
-
-        self.callbacks.borrow_mut().commit();
-        // Taking the arena publishes the description and leaves a fresh scratch
-        // arena behind, so the snapshot owns its nodes outright rather than
-        // sharing them with the next build.
-        let arena = std::mem::take(&mut *self.arena.borrow_mut());
-        let snapshot = RenderSnapshot::new(
-            self,
-            callbacks,
-            root,
-            arena,
-            object.application_generation(),
-            view.as_ref().map(Entity::downgrade),
-        );
-
-        // Promise callbacks only run when the host drains QuickJS's job queue.
-        // That drain is deferred to the event loop rather than run here: a
-        // continuation is application code of unbounded length, and a render is
-        // the last path it belongs on. It costs one check when nothing is
-        // queued, which is the usual case.
+        // Promise jobs can reenter GPUI. Defer them until the event loop,
+        // including jobs scheduled before a render threw.
         if let Some(view) = view {
             tasks::drain_after_render(self, view, policy, window, cx);
         }
-
-        Ok(snapshot)
+        snapshot
     }
 
     /// Runs the script and returns the element description as text.

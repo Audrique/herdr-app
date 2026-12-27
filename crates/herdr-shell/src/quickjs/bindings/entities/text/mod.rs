@@ -7,10 +7,10 @@ mod textarea;
 
 use super::{needs_call, refuse_mutation_in_render};
 use crate::{
-    ComponentDataValue,
+    components::input_tokens::Data,
     quickjs::{
         ShellRuntime,
-        components::data::{DataResult, PlainDataArguments, state_operation_error},
+        input_tokens::data::{TextArguments, operation_error},
     },
     runtime::{entities::EntityHandle, scope},
 };
@@ -27,13 +27,7 @@ pub(super) fn install(globals: &Object<'_>, runtime: &Weak<ShellRuntime>) -> JsR
 
 type Field<M> = Entity<InputBaseState<M>>;
 type Lookup<M> = fn(&Ctx<'_>, &Weak<ShellRuntime>, EntityHandle) -> JsResult<Field<M>>;
-type Edit<M> = fn(
-    &Field<M>,
-    &str,
-    &[ComponentDataValue],
-    &mut Window,
-    &mut App,
-) -> anyhow::Result<ComponentDataValue>;
+type Edit<M> = fn(&Field<M>, &str, &[Data], &mut Window, &mut App) -> anyhow::Result<Data>;
 
 fn bind<M: InputModeKind>(
     globals: &Object<'_>,
@@ -93,8 +87,8 @@ fn bind<M: InputModeKind>(
             move |ctx: Ctx<'_>,
                   handle: EntityHandle,
                   method: String,
-                  args: PlainDataArguments|
-                  -> JsResult<DataResult> {
+                  args: TextArguments|
+                  -> JsResult<Data> {
                 if !matches!(
                     method.as_str(),
                     "value" | "content" | "tokens" | "selected_range"
@@ -106,8 +100,7 @@ fn bind<M: InputModeKind>(
                     .ok_or_else(|| {
                         Exception::throw_type(&ctx, "text operation requires a live host call")
                     })?
-                    .map(DataResult)
-                    .map_err(|error| state_operation_error(&ctx, error))
+                    .map_err(|error| operation_error(&ctx, error))
             },
         ),
     )
