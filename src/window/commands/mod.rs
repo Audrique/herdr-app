@@ -4,7 +4,7 @@ mod mod_panes;
 mod requests;
 
 use crate::commands::Document;
-use crate::layout::{Axis, Node};
+use crate::layout::Axis;
 use crate::model::Model;
 use crate::mods;
 use crate::window::AppWindow;
@@ -29,10 +29,6 @@ pub(in crate::window) fn new_space_machine(
         })
         .filter(|m| !m.is_empty())
         .map(str::to_owned)
-}
-
-pub(in crate::window) fn fill_ids(n: &mut Node, m: &mut Model) {
-    n.fill_ids(&mut || m.fresh_id("n"));
 }
 
 impl AppWindow {

@@ -31,8 +31,8 @@ impl AppWindow {
         let machine = self.machine_of(&space);
         self.require_document(machine.as_deref())?;
         let (ctx, pane) = (
-            self.model.fresh_id_on("tb", machine.as_deref()),
-            self.model.fresh_id_on("p", machine.as_deref()),
+            crate::model::fresh_id("tb", machine.as_deref()),
+            crate::model::fresh_id("p", machine.as_deref()),
         );
         self.add_new_tab(
             &space,
@@ -57,15 +57,15 @@ impl AppWindow {
         let target = pane
             .or_else(|| self.model.focused_pane())
             .ok_or("no pane to split")?;
-        if self.model.tab_of(&target).is_none() {
+        let Some((space, _, _)) = self.model.pane_location(&target) else {
             return Err(format!("no pane {target:?}"));
-        }
+        };
         if self.view_mod(&name).is_none() {
             return Err(format!("no mod {name:?} in mods/"));
         }
-        let machine = self.model.space_of(&target).and_then(|s| s.machine.clone());
-        self.require_document(machine.as_deref())?;
-        let new = self.model.fresh_id_on("p", machine.as_deref());
+        let machine = space.machine.as_deref();
+        self.require_document(machine)?;
+        let new = crate::model::fresh_id("p", machine);
         self.model.split_with(
             &target,
             axis,

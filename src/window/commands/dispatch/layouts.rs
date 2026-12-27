@@ -1,7 +1,6 @@
 use super::Update;
 use crate::layout::{Node, Size as Span};
 use crate::layout_sync;
-use crate::window::commands::fill_ids;
 use crate::window::configuration::layouts::{layout_path, state_path};
 use crate::window::{AppWindow, write_atomic};
 use gpui::*;
@@ -38,7 +37,7 @@ impl AppWindow {
                     args.get("layout").cloned().unwrap_or_default(),
                 ) {
                     Ok(mut n) => {
-                        fill_ids(&mut n, &mut self.model);
+                        n.fill_ids(&mut || crate::model::fresh_id("n", None));
                         let text = layout_sync::text_of(&n);
                         if !write_atomic(&layout_path(&self.layout_name), &text) {
                             return Err(format!("cannot write layouts/{}.json", self.layout_name));

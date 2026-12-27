@@ -87,7 +87,7 @@ fn same(a: &Tab, b: &Tab) -> bool {
         && a.name == b.name
         && a.root == b.root
         && a.settled == b.settled
-        && a.zoomed == b.zoomed
+        && a.is_zoomed() == b.is_zoomed()
         && a.rest == b.rest
 }
 impl Layout {
@@ -130,18 +130,9 @@ impl Layout {
                 && self
                     .after
                     .as_ref()
-                    .is_some_and(|t| t.focused != now.focused)
-                && now
-                    .focused
-                    .as_ref()
-                    .is_some_and(|id| old.root.find(id).is_some())
+                    .is_some_and(|t| t.focused_pane() != now.focused_pane())
             {
-                old.focused = now.focused;
-                old.before = now
-                    .before
-                    .into_iter()
-                    .filter(|id| old.root.find(id).is_some())
-                    .collect();
+                old.keep_focus_from(&now);
             }
             let index = if self.order.is_some() {
                 self.index

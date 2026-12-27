@@ -77,7 +77,7 @@ impl AppWindow {
                 let first = p
                     .active_tab()
                     .and_then(|c| c.focused_pane())
-                    .and_then(|pane| m.address_of(&pane));
+                    .and_then(|pane| m.address_of(pane));
                 let branch = first
                     .and_then(|a| m.folder_info.get(&a))
                     .and_then(|f| f.branch.clone());
@@ -99,7 +99,7 @@ impl AppWindow {
                 for p in ctx.root.panes() {
                     let focused = m.active.as_deref() == Some(pr.id.as_str())
                         && focused_pane.as_deref() == Some(p.id.as_str());
-                    let zoomed = ctx.zoomed.as_deref() == Some(p.id.as_str());
+                    let zoomed = ctx.zoomed_pane() == Some(p.id.as_str());
                     // A mod pane: what it shows, no terminal.
                     if let Some(Content::Mod { name, .. }) = p.content() {
                         panes.push(json!({ "pane": p.id, "terminal": null, "mod": name, "tab": ctx.id, "title": name, "name": p.title, "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
@@ -148,8 +148,8 @@ impl AppWindow {
                 "shown": null, "agent": self.shown_agent(), "cwd": self.directories.cwds.get(address) }));
         }
         let pane = ctx.focused_pane()?;
-        let cwd = (if self.shows_agent() { self.shown_agent() } else { m.address_of(&pane) }).and_then(|a| self.directories.cwds.get(&a).cloned());
-        Some(json!({ "space": p.id, "tab": ctx.id, "terminal": m.address_of(&pane), "shown": self.swapped.get(&pane),
+        let cwd = (if self.shows_agent() { self.shown_agent() } else { m.address_of(pane) }).and_then(|a| self.directories.cwds.get(&a).cloned());
+        Some(json!({ "space": p.id, "tab": ctx.id, "terminal": m.address_of(pane), "shown": self.swapped.get(pane),
             "pane": pane, "agent": self.shown_agent(), "cwd": cwd }))
     });
         let machines = self

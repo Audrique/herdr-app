@@ -165,7 +165,7 @@ impl AppWindow {
     pub(in crate::window) fn go_target(&self, from: &str, dir: &str) -> Option<String> {
         self.model
             .active_tab()
-            .filter(|tab| tab.zoomed.as_deref() == Some(from))
+            .filter(|tab| tab.zoomed_pane() == Some(from))
             .and_then(|tab| self.unzoomed_neighbor(tab, from, dir))
             .or_else(|| self.neighbor(from, dir, true))
     }
@@ -231,7 +231,7 @@ impl AppWindow {
             {
                 return Err("that pane isn't on screen".into());
             }
-            if tab.zoomed.is_some() {
+            if tab.is_zoomed() {
                 return Ok(());
             }
             let root = &tab.root;

@@ -365,7 +365,6 @@ impl AppWindow {
     pub(in crate::window) fn veil(&self, veil: Option<f32>, pane: &str) -> Option<f32> {
         let v = veil?;
         let tab = self.model.active_tab()?;
-        (tab.zoomed.is_none() && tab.focused_pane().as_deref() != Some(pane))
-            .then_some(v.clamp(0., 1.))
+        (!tab.is_zoomed() && tab.focused_pane() != Some(pane)).then_some(v.clamp(0., 1.))
     }
 }

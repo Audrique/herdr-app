@@ -55,6 +55,22 @@ fn undo_targets_the_recorded_tab_and_rejects_newer_edits() {
     assert_eq!(order(m.space("s").unwrap()), ["a", "b"]);
 }
 #[test]
+fn undo_keeps_navigation_inside_a_zoomed_tab() {
+    let (mut m, mut h) = setup();
+    m.split("p", Axis::Row, "q", "t2");
+    assert!(m.toggle_zoom("p"));
+    capture(&mut h, &mut m, "tab.rename", |m| {
+        m.tab_mut("a").unwrap().name = "new".into();
+    });
+    m.focus_pane("q");
+    last(&h).restore(&mut m).unwrap();
+    let restored = m.active_tab().unwrap();
+    assert_eq!(restored.name, "");
+    assert_eq!(restored.shown().id, "q");
+    assert_eq!(restored.focused_pane(), Some("q"));
+}
+
+#[test]
 fn undo_mod_close_and_creation_never_replaces_added_work() {
     let (mut m, mut h) = setup();
     let block = Node::block(

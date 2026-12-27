@@ -357,7 +357,7 @@ mod tests {
         assert!(frame.border(false).is_none());
         assert_eq!(inner(tab.shown(), frame), gpui::size(px(44.), px(74.)));
 
-        tab.zoomed = Some("a".into());
+        assert!(tab.toggle_zoom("a"));
         let frame = TabFrame::new(&style, 2, tab.shown()).unwrap();
         assert!(frame.border(true).is_none());
         assert_eq!(inner(tab.shown(), frame), size);
@@ -402,7 +402,7 @@ impl AppWindow {
     ) -> Option<(u16, u16)> {
         let focused = tab
             .focused_pane()
-            .and_then(|f| tab.root.path_to(&f))
+            .and_then(|f| tab.root.path_to(f))
             .unwrap_or_default()
             .into_iter()
             .collect();

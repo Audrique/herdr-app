@@ -335,9 +335,8 @@ impl AppWindow {
                             .and_then(pane_size::TabFrame::selection_outline)
                             .and_then(|style| self.selection_outline(&n.id, style, Some(tab)));
                         let selected = outline.as_ref().and_then(|_| tab.focused_pane());
-                        let frame = frame.map(|frame| {
-                            frame.with_selection(selected.as_deref().zip(outline.as_ref()))
-                        });
+                        let frame =
+                            frame.map(|frame| frame.with_selection(selected.zip(outline.as_ref())));
                         let tab_scope = match (pane.as_deref(), style) {
                             (Some(pane), Some(style)) if std::ptr::eq(pane, style) => {
                                 scope.for_tab(n, &tab.root, style)

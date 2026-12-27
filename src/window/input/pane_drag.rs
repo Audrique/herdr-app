@@ -53,7 +53,7 @@ impl AppWindow {
         let Some(tab) = self.model.active_tab() else {
             return false;
         };
-        if tab.zoomed.is_some()
+        if tab.is_zoomed()
             || tab.root.panes().len() < 2
             || !tab.root.find(pane).is_some_and(Node::is_pane)
         {
@@ -176,7 +176,7 @@ impl AppWindow {
         let tab = self
             .model
             .active_tab()
-            .filter(|t| t.id == d.tab && t.zoomed.is_none())?;
+            .filter(|t| t.id == d.tab && !t.is_zoomed())?;
         let bounds = self.bounds.borrow();
         tab.shown()
             .visible_blocks()

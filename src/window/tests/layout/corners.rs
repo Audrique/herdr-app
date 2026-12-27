@@ -55,7 +55,7 @@ fn conflicting_pane_style_suppresses_sheet_corners(cx: &mut gpui::TestAppContext
             crate::model::pane("b", "term-b"),
             "row".into(),
         );
-        tab.zoomed = Some("a".into());
+        assert!(tab.toggle_zoom("a"));
         this.sync_views(window, cx);
     });
     assert!(!cover_painted(cx), "zoomed split");
@@ -161,7 +161,6 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
         let mut empty = crate::model::Tab::new("empty", "", "unused", "unused");
         empty.root =
             crate::layout::Node::new("empty-row", crate::layout::Kind::Row { children: vec![] });
-        empty.focused = None;
         this.model.add_space("space", "test", "/", one);
         this.model.add_tab_unselected("space", split);
         this.model.add_tab_unselected("space", empty);
@@ -205,7 +204,7 @@ fn pane_corners_follow_the_tab_style(cx: &mut gpui::TestAppContext) {
         "both pane borders follow all four corners"
     );
     view.update_in(cx, |this, window, cx| {
-        this.model.tab_mut("split").unwrap().zoomed = Some("b".into());
+        assert!(this.model.toggle_zoom("b"));
         this.sync_views(window, cx);
     });
     assert_eq!(

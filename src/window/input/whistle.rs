@@ -44,7 +44,7 @@ impl AppWindow {
         let Some(tab) = self.model.active_tab() else {
             return Value::Null;
         };
-        let focused = tab.focused_pane();
+        let focused = tab.focused_node().map(|n| &n.id);
         // Prefer the selection, falling back to split order if hidden or zoomed away.
         let visible: Vec<_> = tab
             .shown()
@@ -56,13 +56,13 @@ impl AppWindow {
         let pane = visible
             .iter()
             .copied()
-            .min_by_key(|id| Some(*id) != focused.as_ref());
+            .min_by_key(|id| Some(*id) != focused);
         let edges = focused
-            .filter(|pane| self.bounds.borrow().contains_key(pane))
+            .filter(|pane| self.bounds.borrow().contains_key(*pane))
             .map(|from| {
                 json!({
-                    "left": self.go_target(&from, "left").is_none(),
-                    "up": self.go_target(&from, "up").is_none(),
+                    "left": self.go_target(from, "left").is_none(),
+                    "up": self.go_target(from, "up").is_none(),
                 })
             });
         // Layout mods see the saved row, not the narrow-window stack or the

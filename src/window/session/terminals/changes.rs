@@ -96,8 +96,8 @@ impl AppWindow {
             .as_deref()
             .and_then(|p| self.model.tab_of(p))
             .map(|t| t.id.clone())
-            .unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
-        let pane = self.model.fresh_id_on("p", machine.as_deref());
+            .unwrap_or_else(|| crate::model::fresh_id("tb", machine.as_deref()));
+        let pane = crate::model::fresh_id("p", machine.as_deref());
         let name = self
             .inventory
             .live

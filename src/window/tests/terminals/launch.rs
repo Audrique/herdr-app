@@ -157,6 +157,11 @@ fn terminal_launch_completes_without_holding_up_the_window(cx: &mut gpui::TestAp
             this.model
                 .add_space("s2", "two", "", crate::model::Tab::new("b", "", "pb", "tb"));
             this.run_as("space.select", json!({"id":"s1"}), false, window, cx);
+            let rejected = this.run_as(
+                "pane.split", json!({"pane":"a","direction":"right","argv":["split"]}), false, window, cx,
+            );
+            assert_eq!(rejected["error"], "no pane \"a\"");
+            assert!(this.launches.pending.is_empty());
             let result = launch(
                 this,
                 "pane.split",

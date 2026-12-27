@@ -194,7 +194,7 @@ impl AppWindow {
                 .any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == id));
             if !shown {
                 let mut block = Node::block(
-                    self.model.fresh_id("b"),
+                    crate::model::fresh_id("b", None),
                     Content::Mod {
                         name: id.clone(),
                         props: Value::Null,
@@ -203,7 +203,7 @@ impl AppWindow {
                 block.size = Some(Span::Px {
                     px: f.hint.size.unwrap_or(320.0),
                 });
-                let wrapper = self.model.fresh_id("r");
+                let wrapper = crate::model::fresh_id("r", None);
                 self.chrome.dock(block, edge, wrapper);
                 layout_changed = true;
             }

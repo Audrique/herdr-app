@@ -19,7 +19,7 @@ fn a_pane_hidden_before_first_paint_still_attaches(cx: &mut gpui::TestAppContext
         this.model.add_space("space", "test", "/", tab);
         this.sync_views(window, cx);
         assert!(!this.terms["b"].view.read(cx).lost);
-        this.model.tab_mut("tab").unwrap().zoomed = Some("a".into());
+        assert!(this.model.toggle_zoom("a"));
         this.sync_views(window, cx);
     });
     cx.run_until_parked();
@@ -159,8 +159,8 @@ fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext
             this.model = crate::model::Model::default();
             let mut tab = crate::model::Tab::new("tab", "", "a", "probe-a");
             tab.root = root.clone();
-            tab.focus(&target);
             this.model.add_space("space", "test", "/", tab);
+            assert!(this.model.focus_pane(&target));
             this.sync_views(window, cx);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -190,7 +190,7 @@ fn initial_pane_size_matches_the_rendered_terminal(cx: &mut gpui::TestAppContext
         view.update_in(cx, |this, window, cx| {
             let tab = &mut this.model.spaces[0].tabs[0];
             tab.root = root.clone();
-            tab.focus(&target);
+            assert!(this.model.focus_pane(&target));
             this.sync_views(window, cx);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -236,8 +236,8 @@ fn hidden_tabs_follow_the_window(cx: &mut gpui::TestAppContext) {
         this.model = crate::model::Model::default();
         let mut tab = crate::model::Tab::new("ta", "", "a", "probe-a");
         tab.root = root;
-        tab.focus("a2");
         this.model.add_space("space", "test", "/", tab);
+        assert!(this.model.focus_pane("a2"));
         this.model
             .add_tab("space", crate::model::Tab::new("tb", "", "b", "probe-b"));
         this.sync_views(window, cx);

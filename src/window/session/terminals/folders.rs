@@ -172,9 +172,8 @@ impl AppWindow {
         let p = self.model.space(space);
         let here = p
             .and_then(|p| p.active_tab())
-            .and_then(|c| c.focused_pane())
-            .and_then(|f| self.model.address_of(&f))
-            .and_then(|a| self.directories.cwds.get(&a).cloned());
+            .and_then(|c| c.focused_node()?.terminal())
+            .and_then(|a| self.directories.cwds.get(a).cloned());
         here.or_else(|| p.map(|p| p.folder.clone()))
             .unwrap_or_else(crate::window::home)
     }

@@ -1,5 +1,4 @@
 use crate::layout::Node;
-use crate::window::commands::fill_ids;
 use crate::window::{AppWindow, QUITTING, notify_recoveries, workspace_file, write_atomic};
 use crate::{layout_sync, mods};
 use gpui::*;
@@ -80,7 +79,7 @@ impl AppWindow {
         if from_file {
             self.persist_node_ids(&mut chrome);
         } else {
-            fill_ids(&mut chrome, &mut self.model);
+            chrome.fill_ids(&mut || crate::model::fresh_id("n", None));
         }
         self.file_chrome = chrome.clone();
         let mut state = read_state(name);

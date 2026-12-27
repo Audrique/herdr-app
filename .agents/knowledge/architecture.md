@@ -184,6 +184,10 @@ including via shared helpers. Pass in a snapshot or an operation instead.
 
 - [Layout](../../crates/herdr-model/src/layout/mod.rs) defines the document.
   [Tree edits](../../crates/herdr-model/src/layout/edit.rs) work on slots.
+  [Pane commands](../../crates/herdr-model/src/panes/mod.rs) require a terminal
+  or mod leaf. Resolve the pane before launching a split. The tab owns
+  [focus history and zoom](../../crates/herdr-model/src/panes/focus.rs). A zoomed
+  tab follows its keyboard focus, including across undo.
   [Options](../../crates/herdr-model/src/layout/options/mod.rs) preserve authored
   values. Their [projection](../../crates/herdr-model/src/layout/options/projection/mod.rs)
   applies saved choices to the visible tree without rewriting the document.
