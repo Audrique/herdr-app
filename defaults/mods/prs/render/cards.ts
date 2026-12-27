@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { settings } from "herdr";
 import { mergeStatus } from "../github/client.js";
 
+import { fileMark } from "./controls.js";
 import { markdown, paintPost } from "./post.js";
 import { banner, caption, icon, layer, mapTitle, mergeGreen, prIcon } from "./stack.js";
 
@@ -316,16 +317,14 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
       ? item.collapsed
         ? "chevron-right"
         : "chevron-down"
-      : item.file
-        ? "file-text"
-        : item.status
-          ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status]
-          : (
-              {
-                "Link a pull request": "plus",
-                "Write a comment": "square-pen",
-              } as Record<string, string | undefined>
-            )[label];
+      : item.status
+        ? { Passed: "circle-check", Failed: "x", Pending: "clock", Skipped: "minus" }[item.status]
+        : (
+            {
+              "Link a pull request": "plus",
+              "Write a comment": "square-pen",
+            } as Record<string, string | undefined>
+          )[label];
   const badge = status ?? tag;
   if (item.heading) {
     line.pt(10).pb(3).text_size(13).font_semibold();
@@ -333,11 +332,17 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.status) {
     line.py(4).text_size(12);
   }
-  if (item.file?.patch) {
-    line.border_1().border_color(t.border);
+  if (file) {
+    line
+      .py(subtitle ? 8 : 13)
+      .rounded(0)
+      .border_b(1)
+      .border_color(t.border);
   }
   const body = h_flex().gap(7).items_center();
-  if (glyph) {
+  if (file) {
+    body.child(fileMark(file, t));
+  } else if (glyph) {
     body.child(icon(glyph, color));
   }
   body.child(
@@ -357,9 +362,9 @@ export function paintRow(line: Element, item: PullRow, t: Theme, bounded = false
   if (item.action && !file && !heading) {
     body.child(icon("chevron-right", t.dim));
   }
-  line.tooltip(subtitle ? `${label} · ${subtitle}` : label).child(body);
-  if (item.subtitle) {
-    line.child(caption(item.subtitle, t.muted));
+  line.tooltip([label, file?.status, subtitle].filter(Boolean).join(" · ")).child(body);
+  if (subtitle) {
+    line.child(caption(subtitle, t.muted).when(!!file, (el) => el.ml(21)));
   }
   return line;
 }

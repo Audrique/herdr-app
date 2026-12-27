@@ -1,4 +1,4 @@
-import { cardSizes, cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
+import { cardStep } from "../../../../defaults/mods/prs/pages/measurements.ts";
 import type { NewPage } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { preparePage, rowId, viewContext } from "../../../../defaults/mods/prs/pages/navigation.ts";
 import { Review } from "../../../../defaults/mods/prs/review/drafts.ts";
@@ -142,7 +142,7 @@ test("page movement counts the actual card heights, including from the pinned re
   expect(cardStep(sizes, 2, 80, 1)).toBe(1);
 });
 
-test("long Changes lists page by file height and preserve file identity below the pinned tabs", () => {
+test("long Files changed lists page by measured file height and preserve file identity below the pinned tabs", () => {
   const { panel } = view();
   const { cx } = tasks();
   const files = Array.from({ length: 100 }, (_, i) => ({ ...file, filename: `batch-${i}.ts`, status: "modified" }));
@@ -157,9 +157,14 @@ test("long Changes lists page by file height and preserve file identity below th
   const page = visiblePage(panel, "files");
   const rows = panel.rows(page);
   page.selection.reconcile(rows, page.at);
-  page.cardSizes = cardSizes(rows);
-  expect(page.cardSizes?.slice(0, 4)).toEqual([0, 0, 62, 62]);
-  Object.assign(panel, { cards: { viewport_size: () => ({ height: 5 * 62 }) } });
+  page.measuredFrom = 2;
+  const height = 47;
+  Object.assign(panel, {
+    scroll: {
+      viewport_size: () => ({ height: 5 * height }),
+      list_position: (index = 0) => ({ index, height, offset: 0 }),
+    },
+  });
   panel.navigate("page-down", cx);
   expect(rows[page.at].file).toBe(files[5]);
   panel.navigate("page-up", cx);

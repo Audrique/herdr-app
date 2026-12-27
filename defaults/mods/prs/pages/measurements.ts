@@ -7,9 +7,6 @@ export function cardSizes(rows: Array<PullRow>) {
     return;
   }
   return rows.map((item) => {
-    if (item.tabs || item.id === "summary") {
-      return 0;
-    } // pinned above Files changed
     if (item.banner) {
       return 36;
     }

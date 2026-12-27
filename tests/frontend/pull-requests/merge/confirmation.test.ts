@@ -24,6 +24,7 @@ test("the merge shortcut opens only visible options and never submits a confirma
   expect(policyCalls).toHaveLength(0);
   detail.pr = middle;
   draw();
+  detail.at = detail.selection.indexOf("body");
   panel.navigate("merge-options", cx);
   await done();
   expect(currentPage(panel).kind).toBe("merge");
@@ -31,6 +32,9 @@ test("the merge shortcut opens only visible options and never submits a confirma
   panel.navigate("merge-options", cx);
   expect(policyCalls).toHaveLength(1);
   expect(calls).toHaveLength(0);
+  panel.navigate("cancel", cx);
+  expect(currentPage(panel)).toBe(detail);
+  expect(detail.selection.idAt(detail.at)).toBe("body");
 });
 
 test("Overview requires method and confirmation, pins the head and preserves drafts on merge", async () => {

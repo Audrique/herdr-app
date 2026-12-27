@@ -71,9 +71,12 @@ function pageStep(page: Page, key: string, viewport: Viewport) {
   }
   const direction = key === "page-up" ? -1 : 1;
   const { height, line } = viewport();
-  return page.cardSizes
-    ? cardStep(page.cardSizes, page.at, height, direction)
-    : direction * Math.max(1, Math.floor(height / line));
+  if (page.cardSizes) {
+    return cardStep(page.cardSizes, page.at, height, direction);
+  }
+  // Pinned tabs take no space in the measured file list.
+  const pinned = page.kind === "files" && direction > 0 ? Math.max(0, (page.measuredFrom ?? 0) - page.at) : 0;
+  return pinned + direction * Math.max(1, Math.floor(height / line));
 }
 
 // The header stays mounted while a child loads. Its selection must survive

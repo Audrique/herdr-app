@@ -72,6 +72,7 @@ test("Files changed, Back and prepending older activity preserve the selected co
     const rows = panel.rows(files);
     expect(rows[2].subtitle).toContain("2 comments");
     expect(rows[2].subtitle).toContain("1 draft");
+    expect(rows[3].subtitle).toBeFalsy();
     files.measuredFrom = 2;
     files.at = files.selection.reconcile(rows, 3);
     scroll.position = { index: 0, offset: 12, height: 82 };

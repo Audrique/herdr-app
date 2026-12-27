@@ -5,7 +5,7 @@ import { commonDirectory } from "../../pages/changes/browser.js";
 import { fileBatches } from "../../github/files.js";
 import { fieldOutline } from "../../shared/input/field-outline.js";
 import type { Navigation, PanelControls } from "../controls.js";
-import { actionButton, shortcut } from "../controls.js";
+import { actionButton, fileMark, shortcut } from "../controls.js";
 import { FILE_HEIGHT } from "../../pages/measurements.js";
 import { renderPatch } from "./patch.js";
 import { Input, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
@@ -86,8 +86,6 @@ function renderFiles(panel: PanelControls, page: PageOf<"diff">, t: Theme, direc
       files.slice(range.start, range.end).map((file, i) => {
         const at = range.start + i;
         const open = active === at;
-        const status = file.status === "removed" ? "D" : file.status[0]?.toUpperCase();
-        const color = status === "D" ? t.ansi1 : status === "A" ? t.ansi2 : t.muted;
         return h_flex()
           .h(height)
           .px(9)
@@ -102,7 +100,7 @@ function renderFiles(panel: PanelControls, page: PageOf<"diff">, t: Theme, direc
           .border_color(open ? t.accent : t.canvas)
           .tooltip(file.previous_filename ? `${file.previous_filename} → ${file.filename}` : file.filename)
           .when(at === cursor && !panel.typing, (el) => mark(el, true, 4))
-          .child(div().w(14).text_size(10).font_bold().text_color(color).child(status))
+          .child(fileMark(file, t))
           .child(
             div()
               .flex_1()

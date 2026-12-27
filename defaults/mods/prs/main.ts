@@ -795,8 +795,10 @@ export default class PullRequests extends View {
       return;
     }
     if (key === "merge-options") {
-      if (page?.kind === "detail" || page?.kind === "stack") {
-        this.pick(page, key, cx);
+      if ((page?.kind === "detail" || page?.kind === "stack") && !page.loading) {
+        // A shortcut can open the menu from a comment far above the
+        // merge box. Leave focus on that comment when Cancel returns.
+        page.selection.pick(this.rows(page), key)?.item.action?.(cx);
       }
       return;
     }
@@ -856,7 +858,14 @@ export default class PullRequests extends View {
     if (
       moveCursor(page, key, () => {
         const handle = page.kind === "diff" ? this.lines : page.cardSizes ? this.cards : this.scroll;
-        return { height: handle?.viewport_size().height || 400, line: page.kind === "diff" ? patchHeight() : 54 };
+        const file =
+          page.kind === "files" && page.measuredFrom !== undefined
+            ? this.scroll.list_position(Math.max(0, page.at - page.measuredFrom))
+            : null;
+        return {
+          height: handle?.viewport_size().height || 400,
+          line: page.kind === "diff" ? patchHeight() : file?.height || 54,
+        };
       })
     ) {
       this.reveal = !page.onBack && !page.tabFrom;

@@ -24,10 +24,15 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
       comments.set(path, (comments.get(path) ?? 0) + group.length);
     }
   }
-  const drafts = panel.session.checkout?.drafts(pr.number) ?? [];
+  const drafts = new Map<string, number>();
+  for (const { anchor } of review?.drafts(pr.number) ?? []) {
+    if (anchor) {
+      drafts.set(anchor.path, (drafts.get(anchor.path) ?? 0) + 1);
+    }
+  }
   const discussion = (path: string) => {
     const count = comments.get(path) ?? 0;
-    const local = drafts.filter((draft) => draft.anchor?.path === path).length;
+    const local = drafts.get(path) ?? 0;
     return [count && `${count} comment${count === 1 ? "" : "s"}`, local && `${local} draft${local === 1 ? "" : "s"}`]
       .filter(Boolean)
       .join(" · ");
@@ -47,7 +52,7 @@ export function fileRows(panel: RowActions, page: PageOf<"files">): Array<PullRo
       ...row(
         file.filename,
         (cx) => panel.changes.openFile(page, file, cx),
-        [file.patch ? (file.previous_filename ?? file.status) : "Binary or too large", discussion(file.filename)]
+        [discussion(file.filename), file.previous_filename, !file.patch && "Binary or too large"]
           .filter(Boolean)
           .join(" · "),
         null,
