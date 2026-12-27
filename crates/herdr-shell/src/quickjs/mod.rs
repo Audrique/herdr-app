@@ -24,12 +24,6 @@ use crate::runtime::metrics::Metrics;
 use crate::runtime::{ApplicationGeneration, CallbackArena, scope};
 use crate::view::spec::SpecArena;
 use anyhow::Result;
-#[cfg(test)]
-pub(crate) use execution::tasks::task_count;
-pub(crate) use execution::tasks::{
-    cancel_application_generation as cancel_application_tasks,
-    cancel_policy as cancel_policy_tasks, cancel_view as cancel_view_tasks,
-};
 use gpui::{App, Global};
 use rquickjs::{
     Context as JsContext, Ctx, Exception, FromJs, Function, Object, Persistent, Result as JsResult,
@@ -162,6 +156,7 @@ struct ViewStateCheckpoint(Persistent<Function<'static>>);
 type SourceRevision = dyn Fn(&Path) -> Option<u64>;
 
 pub struct ShellRuntime {
+    tasks: tasks::Registry,
     /// Declared first because fields drop in declaration order and every
     /// `Persistent` handle must be released while the context still exists.
     /// QuickJS aborts the process if a value outlives its runtime.
@@ -243,7 +238,7 @@ impl Drop for ShellRuntime {
     fn drop(&mut self) {
         // Both hold `Persistent` script values, and a persistent handle
         // released after its runtime aborts the process.
-        tasks::shutdown(self);
+        self.tasks.shutdown();
         self.callbacks.borrow_mut().clear();
         // Each holds a `Persistent` view class, which must be released while
         // the context is still alive — and the panel registry keeps a second

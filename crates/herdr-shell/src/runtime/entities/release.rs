@@ -35,7 +35,7 @@ impl EntityRelease {
         for (view, runtime) in self.views() {
             if let Some(runtime) = runtime.upgrade() {
                 runtime.retire_view_callbacks(view.entity_id());
-                crate::quickjs::cancel_view_tasks(&runtime, view.entity_id());
+                runtime.cancel_view_tasks(view.entity_id());
             }
         }
     }

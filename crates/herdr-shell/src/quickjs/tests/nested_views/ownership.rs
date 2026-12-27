@@ -179,7 +179,7 @@ export default class Child extends View {
         "the retained child object must keep its evaluated module lease"
     );
     context.update(|_, cx| runtime.release_application_generation(&application, cx));
-    cancel_application_tasks(&application);
+    runtime.cancel_application_tasks(&application);
     assert!(
         runtime.entities().view(handle).is_none(),
         "application unload must remove the child's retained handle"
@@ -224,7 +224,7 @@ export default class Child extends View {
     let window_b = other.add_window(|_, _| gpui::Empty);
     let mut context_a = VisualTestContext::from_window(*window_a, cx);
     let mut context_b = VisualTestContext::from_window(*window_b, &other);
-    let tasks_before = task_count();
+    let counts = || (runtime_a.task_count(), runtime_b.task_count());
     let handle_a = context_a
         .update(|window, cx| {
             runtime_a.instantiate_nested_view(
@@ -260,17 +260,17 @@ export default class Child extends View {
         "typed release must reject a handle from another runtime's store"
     );
     assert!(runtime_b.entities().view(handle_b).is_some());
-    assert_eq!(task_count(), tasks_before + 2);
+    assert_eq!(counts(), (1, 1));
     assert!(context_a.update(|_, cx| runtime_a.release_view_handle(handle_a, cx)));
     assert_eq!(
-        task_count(),
-        tasks_before + 1,
+        counts(),
+        (0, 1),
         "releasing one App's colliding EntityId must preserve the other runtime's task"
     );
     assert!(runtime_b.entities().view(handle_b).is_some());
 
     assert!(context_b.update(|_, cx| runtime_b.release_view_handle(handle_b, cx)));
-    assert_eq!(task_count(), tasks_before);
+    assert_eq!(counts(), (0, 0));
     drop(entity_a);
     drop(entity_b);
 }

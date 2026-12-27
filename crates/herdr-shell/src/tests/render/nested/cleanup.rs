@@ -217,12 +217,12 @@ export default class Parent extends View {
         };
     let retained_before = runtime.entities().len();
     let aliases_before = runtime.nested_view_alias_count();
-    let tasks_before = crate::quickjs::task_count();
+    let tasks_before = runtime.task_count();
     let fail = change(&mut context, &parent, "fail-update");
     context.update(|window, cx| runtime.dispatch_change(fail, true, window, cx));
     assert_eq!(runtime.entities().len(), retained_before);
     assert_eq!(runtime.nested_view_alias_count(), aliases_before);
-    assert_eq!(crate::quickjs::task_count(), tasks_before);
+    assert_eq!(runtime.task_count(), tasks_before);
 
     // Force a fresh child build through its pre-update callback. If `update`
     // touched the live object this would expose "half committed" here.

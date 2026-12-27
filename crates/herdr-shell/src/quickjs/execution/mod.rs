@@ -24,7 +24,7 @@ impl ShellRuntime {
             .to_owned();
         if self.terminal_job_error.borrow().is_none() {
             *self.terminal_job_error.borrow_mut() = Some(message.clone());
-            tasks::shutdown(self);
+            self.tasks.shutdown();
         }
         anyhow!(message)
     }

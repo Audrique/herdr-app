@@ -557,15 +557,13 @@ fn drive_store(host: &tasks::Host, policy: &Rc<Policy>) {
 
     let revision = pending.revision();
     let (path, body) = pending.into_parts();
-    let abandoned = policy.clone();
     let policy = policy.clone();
     let next = host.clone();
 
     // A failure is logged rather than thrown: nobody asked for this write, so
     // there is no call to fail. A script that wants to be told awaits `flush`,
     // which waits for this same write and rejects with it.
-    let started = tasks::detached_on(
-        host,
+    host.run_blocking(
         move || herdr_storage::store::persist(&path, &body),
         move |result| {
             // The policy that started the write, not whichever one happens to
@@ -581,17 +579,11 @@ fn drive_store(host: &tasks::Host, policy: &Rc<Policy>) {
             drive_store(&next, &policy);
         },
     );
-
-    if !started {
-        // The executor is gone. Leaving the revision in flight would stop every
-        // later write, so it is released rather than trusted.
-        abandoned.with_local_storage(|store| store.abort_write(revision));
-    }
 }
 
 /// Kicks the queue from inside a host call.
 fn schedule_persist(ctx: &Ctx<'_>) {
-    let Ok(host) = tasks::host(ctx, "localStorage") else {
+    let Ok(host) = tasks::Host::capture(ctx, "localStorage") else {
         return;
     };
     drive_store(&host, &scope::policy());
@@ -622,7 +614,9 @@ fn flush<'js>(ctx: Ctx<'js>) -> JsResult<Promise<'js>> {
     let settle = tasks::deferred(&ctx, "localStorage.flush()", resolve, reject)?;
 
     if let Some(settle) = with_local_storage(&ctx, |store| {
-        store.wait(settle).map_err(|error| fail(&ctx, &error))
+        store
+            .wait(Box::new(settle))
+            .map_err(|error| fail(&ctx, &error))
     })? {
         settle(Ok(()));
         return Ok(promise);

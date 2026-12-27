@@ -274,7 +274,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
     std::fs::write(directory.join("main.js"), source("first")).expect("initial source");
 
     let mut context = blank_window(cx);
-    let baseline = crate::quickjs::task_count();
+    let baseline = runtime.task_count();
     let view = context.update(|window, cx| {
         let policy = Rc::new(Policy::default());
         let (_scope, _) = crate::runtime::scope::enter_with_runtime(
@@ -290,7 +290,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
             .instantiate_view_with_policy(&view_type, policy, window, cx)
             .expect("instantiate")
     });
-    assert_eq!(crate::quickjs::task_count(), baseline + 1);
+    assert_eq!(runtime.task_count(), baseline + 1);
 
     std::fs::write(directory.join("main.js"), source("second")).expect("replacement source");
     context
@@ -299,7 +299,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
         })
         .expect("successful reload");
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         baseline + 1,
         "the old instance's timer must be retired when the new one commits"
     );
@@ -317,7 +317,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
         })
         .expect_err("the replacement must fail");
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         baseline + 1,
         "work created by a failed reload must be rolled back"
     );
@@ -337,7 +337,7 @@ fn reload_replaces_old_tasks_and_rolls_back_failed_new_tasks(cx: &mut TestAppCon
         })
         .expect_err("initialization failure must roll back the candidate generation");
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         baseline + 1,
         "work created by a candidate init must be rolled back without touching the live app"
     );

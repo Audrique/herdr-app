@@ -2,12 +2,9 @@ mod initialization;
 mod ownership;
 mod release;
 
-use crate::quickjs::cancel_application_tasks;
-
 use crate::host::policy::Policy;
 use crate::quickjs::execution::context::{ContextBinding, context_object};
 use crate::quickjs::execution::tasks;
-use crate::quickjs::execution::tasks::task_count;
 use crate::quickjs::views::nested::Mutation;
 use crate::quickjs::{ShellRuntime, ViewType};
 use crate::runtime::scope::ScopePhase;

@@ -95,7 +95,7 @@ export default class Parent extends View {
   render(cx) { return "parent"; }
 }
 "#;
-    let tasks = crate::quickjs::task_count();
+    let tasks = runtime.task_count();
     let view_type = runtime
         .load_source("nested-public-constructor-failure.js", source)
         .expect("load");
@@ -109,7 +109,7 @@ export default class Parent extends View {
     );
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::quickjs::task_count(), tasks);
+    assert_eq!(runtime.task_count(), tasks);
 }
 
 #[gpui::test]

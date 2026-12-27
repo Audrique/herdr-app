@@ -234,13 +234,6 @@ impl Storage {
         self.settle_up_to(revision, &result)
     }
 
-    /// Releases a write that was never started, so the queue does not stall.
-    pub fn abort_write(&mut self, revision: u64) {
-        if self.in_flight == Some(revision) {
-            self.in_flight = None;
-        }
-    }
-
     /// Waits for everything written so far to reach the disk.
     ///
     /// Settles `settle` immediately when it already has. Returns it unused in
@@ -418,18 +411,6 @@ mod tests {
                 .revision(),
             2
         );
-    }
-
-    /// A write that is never started must release the queue, or every later one
-    /// waits behind a write that does not exist.
-    #[test]
-    fn an_abandoned_write_releases_the_queue() {
-        let mut store = store();
-        store.touch();
-        let pending = store.begin_write().expect("the write");
-        store.abort_write(pending.revision());
-
-        assert!(store.begin_write().is_some(), "the queue has to move again");
     }
 
     #[test]

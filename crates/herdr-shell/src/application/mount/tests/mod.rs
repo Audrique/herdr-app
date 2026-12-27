@@ -209,7 +209,7 @@ fn runtime_load_cancels_tasks_when_initialization_fails(cx: &mut TestAppContext)
     let runtime = cx
         .update(ShellRuntime::new)
         .expect("default application runtime");
-    let tasks_before = crate::quickjs::task_count();
+    let tasks_before = runtime.task_count();
     let window = cx.add_window(|_, _| gpui::Empty);
     let mut context = VisualTestContext::from_window(*window.deref(), cx);
     let error = context
@@ -220,7 +220,7 @@ fn runtime_load_cancels_tasks_when_initialization_fails(cx: &mut TestAppContext)
         "{error:#}"
     );
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         tasks_before,
         "tasks started before initialization failed must be cancelled"
     );

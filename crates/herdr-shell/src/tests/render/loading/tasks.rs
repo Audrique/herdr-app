@@ -1,6 +1,6 @@
+use crate::ScriptView;
 use crate::host::policy::Policy;
 use crate::tests::window::{BlankWindow, blank_window, draw_view, isolated_runtime, snapshot_text};
-use crate::ScriptView;
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -33,7 +33,7 @@ export default class Panel extends View {
     )
     .expect("main.js");
 
-    let before = crate::quickjs::task_count();
+    let before = runtime.task_count();
     let mut context = blank_window(cx);
     context.update(|window, cx| {
         let policy = Rc::new(Policy::default());
@@ -52,7 +52,7 @@ export default class Panel extends View {
     });
 
     assert_eq!(
-        crate::quickjs::task_count(),
+        runtime.task_count(),
         before + 1,
         "work started from init must reach the scheduler"
     );

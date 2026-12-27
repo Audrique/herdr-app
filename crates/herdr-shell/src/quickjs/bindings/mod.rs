@@ -40,7 +40,7 @@ impl ShellRuntime {
             theme::install(ctx, &module)?;
             entities::install(&globals, &runtime)?;
             dock::install(ctx, &module, runtime)?;
-            tasks::install(ctx, &module)?;
+            tasks::install(ctx)?;
             standard::install(ctx)?;
             sandbox::install(ctx)
         })

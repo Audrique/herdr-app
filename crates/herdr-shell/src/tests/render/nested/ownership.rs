@@ -135,7 +135,7 @@ export default class Parent extends View {
   }
 }
 "#;
-    let baseline_tasks = crate::quickjs::task_count();
+    let baseline_tasks = runtime.task_count();
     let view_type = runtime
         .load_source("nested-public-release-cleanup.js", source)
         .expect("load");
@@ -162,7 +162,7 @@ export default class Parent extends View {
     });
     assert_eq!(runtime.entities().len(), 4);
     assert_eq!(runtime.nested_view_alias_count(), 2);
-    assert_eq!(crate::quickjs::task_count(), baseline_tasks + 2);
+    assert_eq!(runtime.task_count(), baseline_tasks + 2);
     assert_eq!(runtime.live_callbacks(), 3);
 
     let release = context.update(|_, cx| {
@@ -187,7 +187,7 @@ export default class Parent extends View {
 
     assert!(runtime.entities().is_empty());
     assert_eq!(runtime.nested_view_alias_count(), 0);
-    assert_eq!(crate::quickjs::task_count(), baseline_tasks);
+    assert_eq!(runtime.task_count(), baseline_tasks);
     assert_eq!(
         runtime.live_callbacks(),
         1,

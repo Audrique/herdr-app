@@ -1,5 +1,3 @@
-use crate::quickjs::cancel_application_tasks;
-
 use crate::quickjs::ShellRuntime;
 use crate::quickjs::execution::tasks;
 use crate::runtime::ApplicationGeneration;
@@ -43,7 +41,7 @@ impl ShellRuntime {
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);
-        let callbacks = cancel_application_tasks(application);
+        let callbacks = self.cancel_application_tasks(application);
         self.retire_templates(application);
         callbacks
     }
@@ -60,7 +58,7 @@ impl ShellRuntime {
         let release = { self.entities().release_application(application) };
         self.purge_released_view_aliases(&release);
         release.retire_without_context();
-        cancel_application_tasks(application);
+        self.cancel_application_tasks(application);
         self.retire_templates(application);
     }
 
@@ -70,7 +68,7 @@ impl ShellRuntime {
         tasks: tasks::TaskCheckpoint,
         cx: &mut impl gpui::AppContext,
     ) {
-        tasks::rollback_runtime_tasks(tasks);
+        self.tasks.rollback(tasks);
         let release = { self.entities().rollback(entities) };
         self.purge_released_view_aliases(&release);
         release.retire(cx);

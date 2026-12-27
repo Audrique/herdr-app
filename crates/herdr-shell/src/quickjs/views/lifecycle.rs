@@ -36,7 +36,7 @@ impl Closing {
             self.policy.clone(),
             Some(self.application.clone()),
         );
-        tasks::poll_synchronous_close(runtime);
+        runtime.poll_synchronous_close();
         tasks::drain_runtime_jobs(runtime, window, cx);
         let Some(promise) = &self.promise else {
             return false;
@@ -159,7 +159,7 @@ impl ShellRuntime {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let _pump = tasks::SynchronousClose::enter();
+        let _pump = self.tasks.begin_close();
         let Some(closing) = self.start_close(root, deadline, window, cx) else {
             return;
         };

@@ -102,6 +102,7 @@ impl ShellRuntime {
         limits::apply(&js_runtime);
 
         let runtime = Rc::new(Self {
+            tasks: Default::default(),
             callbacks: RefCell::new(CallbackArena::default()),
             interactive_inline_layout: Cell::new(false),
             arena: RefCell::new(SpecArena::new()),

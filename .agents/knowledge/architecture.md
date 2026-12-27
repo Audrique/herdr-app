@@ -67,6 +67,11 @@ including via shared helpers. Pass in a snapshot or an operation instead.
   native operations, builds the [JS prototype](../../crates/herdr-shell/src/quickjs/prelude/)
   and freezes built-ins. Test a new method through the
   [render workflow](../../crates/herdr-shell/src/tests/render/) that uses it.
+- The [scheduler](../../crates/herdr-shell/src/quickjs/execution/tasks/mod.rs)
+  belongs to one runtime. A task keeps its mount policy and application
+  generation across awaits. Cancel by generation on reload. Use a task
+  checkpoint only for synchronous construction or updates. A continuation
+  must drain in the owner's [call scope](../../crates/herdr-shell/src/quickjs/execution/tasks/foreground.rs).
 - Add a built-in control to its family in the [dispatcher](../../crates/herdr-shell/src/materialize/components/mod.rs).
   [Traversal](../../crates/herdr-shell/src/materialize/mod.rs) applies [operations](../../crates/herdr-shell/src/materialize/operations/mod.rs)
   and leaves [typed slots](../../crates/herdr-shell/src/materialize/slots.rs) to their parent.

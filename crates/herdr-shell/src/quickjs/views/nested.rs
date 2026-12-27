@@ -459,7 +459,7 @@ impl ShellRuntime {
         // the child-init drain and acquire the child's ownership/authority.
         tasks::drain_jobs_transactionally(self, window, cx)?;
         let entity_checkpoint = { self.entities().checkpoint() };
-        let task_checkpoint = tasks::checkpoint_runtime_tasks(self);
+        let task_checkpoint = self.tasks.checkpoint();
 
         let application = view_type.application.clone();
         let (construct_scope, _) = scope::enter_with_application(
@@ -513,7 +513,7 @@ impl ShellRuntime {
         // Drain init continuations before rollback can retire their child.
         let init_jobs = tasks::drain_jobs_transactionally(self, window, cx);
         if let Err(error) = initialized.and(nested).and(init_jobs) {
-            tasks::rollback_runtime_tasks(task_checkpoint);
+            self.tasks.rollback(task_checkpoint);
             let released = self.release_view_handle(handle, cx);
             debug_assert!(released, "the candidate child handle must still be live");
             let residual = { self.entities().rollback(entity_checkpoint) };
@@ -550,7 +550,7 @@ impl ShellRuntime {
         // A checkpoint walks the entire reachable object graph. Skip views without update().
         let state_checkpoint = self.checkpoint_view_object_if_updatable(&object)?;
         let entity_checkpoint = { self.entities().checkpoint() };
-        let task_checkpoint = tasks::checkpoint_runtime_tasks(self);
+        let task_checkpoint = self.tasks.checkpoint();
         let (event_scope, _) = scope::enter_with_application(
             self,
             window,

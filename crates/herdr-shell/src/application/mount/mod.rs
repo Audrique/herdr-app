@@ -46,7 +46,7 @@ impl ShellRuntime {
             })
         };
         if loaded.is_err() {
-            crate::quickjs::cancel_policy_tasks(&policy);
+            self.cancel_policy_tasks(&policy);
         }
         loaded
     }

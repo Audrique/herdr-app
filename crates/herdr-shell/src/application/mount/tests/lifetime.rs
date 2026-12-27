@@ -67,7 +67,7 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
             }),
         )
         .unwrap();
-    let tasks = crate::quickjs::task_count();
+    let tasks = runtime.task_count();
     let mut context = blank_window(cx);
     let (root, retained, live) = context.update(|window, cx| {
         let root = runtime
@@ -85,7 +85,7 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
     context.update(|_, cx| assert!(retained.read(cx).snapshot().is_some()));
     assert!(builder.upgrade().is_some(), "reload lost the host module");
     assert_eq!(runtime.entities().len(), 1);
-    assert_eq!(crate::quickjs::task_count(), tasks + 1);
+    assert_eq!(runtime.task_count(), tasks + 1);
     context.update(|_, _| drop(root));
     assert!(
         !live.is_active(),
@@ -95,7 +95,7 @@ fn releasing_a_reloaded_root_retires_the_live_view_even_if_a_frame_retains_it(
         runtime.entities().is_empty(),
         "the input and its subscriptions outlived their root"
     );
-    assert_eq!(crate::quickjs::task_count(), tasks);
+    assert_eq!(runtime.task_count(), tasks);
     assert!(
         builder.upgrade().is_none(),
         "a frame retained the component builder after root release"

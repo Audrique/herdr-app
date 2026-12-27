@@ -30,7 +30,7 @@ export default class Child extends View {
         })
         .expect("props");
     let mut context = blank_window(cx);
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
     let records_before = runtime.entities().len();
 
     let handle = context
@@ -71,14 +71,14 @@ export default class Child extends View {
         "the continuation's retained state must be owned beside its child view"
     );
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before + 1,
         "init work must be registered under the final child owner"
     );
 
     assert!(context.update(|_, cx| runtime.release_view_handle(handle, cx)));
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before,
         "releasing the handle must cancel its exact-owner task even while a frame retains the entity"
     );
@@ -139,7 +139,7 @@ export default class Child extends View {
     let application = parent_type.application.clone();
     let mut context = blank_window(cx);
     let records_before = runtime.entities().len();
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
     let parent = context
         .update(|window, cx| {
             runtime.instantiate_nested_view(
@@ -197,7 +197,7 @@ export default class Child extends View {
     } else {
         let child = child.expect("child");
         assert_eq!(runtime.entities().len(), records_before + 4);
-        assert_eq!(task_count(), tasks_before + 2);
+        assert_eq!(runtime.task_count(), tasks_before + 2);
 
         assert!(context.update(|_, cx| runtime.release_view_handle(child, cx)));
     }
@@ -207,14 +207,14 @@ export default class Child extends View {
         "the parent view and its continuation-owned input survive"
     );
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before + 1,
         "the parent continuation-owned timer survives"
     );
 
     assert!(context.update(|_, cx| runtime.release_view_handle(parent, cx)));
     assert_eq!(runtime.entities().len(), records_before);
-    assert_eq!(task_count(), tasks_before);
+    assert_eq!(runtime.task_count(), tasks_before);
     drop(parent_entity);
     context.update(|_, _| {});
 }
@@ -266,7 +266,7 @@ export default class BrokenChild extends View {
         .expect("parent");
     let parent_entity = runtime.entities().view(parent).expect("parent entity");
     let records_before = runtime.entities().len();
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
 
     let error = context
         .update(|window, cx| {
@@ -286,7 +286,7 @@ export default class BrokenChild extends View {
         records_before,
         "terminal job failure must roll back the candidate child locally"
     );
-    assert_eq!(task_count(), tasks_before);
+    assert_eq!(runtime.task_count(), tasks_before);
     context.update(|window, cx| {
         tasks::drain_after_render(
             &runtime,
@@ -297,7 +297,7 @@ export default class BrokenChild extends View {
         )
     });
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before,
         "terminal pending jobs must not register a later deferred drain"
     );
@@ -357,7 +357,7 @@ export default class BrokenChild extends View {
         .update(|_, cx| runtime.entities().create_focus(Some(application), cx))
         .expect("room for one focus handle");
     let records_before = runtime.entities().len();
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
 
     let error = context
         .update(|window, cx| {
@@ -382,7 +382,7 @@ export default class BrokenChild extends View {
         "rollback must preserve application-owned state"
     );
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before,
         "rollback must cancel the candidate child's exact-owner task"
     );

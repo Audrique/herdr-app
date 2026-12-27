@@ -95,7 +95,7 @@ export default class Child extends View {
     );
     let application = view_type.application.clone().expect("application");
     let mut context = blank_window(cx);
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
     let application_focus = context
         .update(|_, cx| runtime.entities().create_focus(Some(application), cx))
         .expect("room for one focus handle");
@@ -126,7 +126,7 @@ export default class Child extends View {
         })
         .expect("second child");
 
-    assert_eq!(task_count(), tasks_before + 2);
+    assert_eq!(runtime.task_count(), tasks_before + 2);
     assert!(context.update(|_, cx| runtime.release_view_handle(first, cx)));
     context.update(|_, _| {});
 
@@ -140,7 +140,7 @@ export default class Child extends View {
         "nested cleanup must not release application-owned retained state"
     );
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before + 1,
         "nested cleanup must cancel only the released child's task"
     );
@@ -148,7 +148,7 @@ export default class Child extends View {
     assert!(context.update(|_, cx| runtime.release_view_handle(second, cx)));
     assert!(runtime.entities().release(application_focus));
     context.update(|_, _| {});
-    assert_eq!(task_count(), tasks_before);
+    assert_eq!(runtime.task_count(), tasks_before);
 }
 
 #[gpui::test]
@@ -167,7 +167,7 @@ export default class Child extends View {
     );
     let application = view_type.application.clone();
     let mut context = blank_window(cx);
-    let tasks_before = task_count();
+    let tasks_before = runtime.task_count();
     let parent = context
         .update(|window, cx| {
             runtime.instantiate_nested_view(
@@ -205,12 +205,12 @@ export default class Child extends View {
         .view(descendant)
         .expect("descendant entity clone");
 
-    assert_eq!(task_count(), tasks_before + 2);
+    assert_eq!(runtime.task_count(), tasks_before + 2);
     assert!(context.update(|_, cx| runtime.release_view_handle(parent, cx)));
     assert!(runtime.entities().view(parent).is_none());
     assert!(runtime.entities().view(descendant).is_none());
     assert_eq!(
-        task_count(),
+        runtime.task_count(),
         tasks_before,
         "subtree cleanup must cancel descendant tasks even while GPUI retains their entities"
     );

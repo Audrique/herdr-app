@@ -279,7 +279,7 @@ impl ScriptView {
         {
             runtime.release_application_generation(&generation, cx);
         }
-        crate::quickjs::cancel_policy_tasks(&policy);
+        runtime.cancel_policy_tasks(&policy);
         // A retained frame can outlive the root and its host handles.
         policy.revoke_modules();
     }
@@ -352,7 +352,7 @@ impl Drop for ScriptView {
                 // Child-owned retained records are removed by EntityStore in
                 // the same operation that removes the child handle. Reaching
                 // back into that RefCell here would re-enter its mutable borrow.
-                crate::quickjs::cancel_view_tasks(&self.runtime, entity_id);
+                self.runtime.cancel_view_tasks(entity_id);
             }
         }
     }
