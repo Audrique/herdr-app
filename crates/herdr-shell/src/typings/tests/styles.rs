@@ -2,7 +2,7 @@ use super::base_declarations;
 use super::surface::element_methods;
 use crate::{
     components::style,
-    runtime::theme_tokens::color_token_names,
+    runtime::theme_tokens::COLOR_TOKEN_NAMES,
     typings::styles::{Argument, argument_of, style_methods},
 };
 
@@ -170,7 +170,7 @@ fn every_parametric_style_is_classified() {
 #[test]
 fn colors_require_concrete_values_from_the_theme_api() {
     let declarations = base_declarations();
-    for name in color_token_names() {
+    for name in COLOR_TOKEN_NAMES {
         assert!(
             declarations.contains(&format!("    | \"{name}\"\n")),
             "`{name}` is missing from ColorToken"

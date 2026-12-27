@@ -3,7 +3,7 @@
 
 use crate::{
     components::{a11y, style},
-    runtime::theme_tokens::color_token_names,
+    runtime::theme_tokens::COLOR_TOKEN_NAMES,
     runtime::value::Bridged,
 };
 use gpui::StyleRefinement;
@@ -71,7 +71,7 @@ pub(super) fn base_color_token_type() -> String {
     let mut out = String::new();
     out.push_str("  /** Every semantic color token the installed Base palette defines. */\n");
     out.push_str("  export type ColorToken =\n");
-    for name in color_token_names() {
+    for name in COLOR_TOKEN_NAMES {
         let _ = writeln!(out, "    | \"{name}\"");
     }
     out.push_str("    ;\n\n");

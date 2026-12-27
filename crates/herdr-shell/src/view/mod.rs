@@ -71,7 +71,7 @@ pub struct ScriptView {
     /// the entity for an older frame, but it must never rebuild after release.
     retired: bool,
     /// The tokens and appearance the current snapshot resolved against.
-    theme: Option<crate::runtime::theme_tokens::ThemeSnapshotKey>,
+    theme_revision: Option<u32>,
     /// The failure of the most recent build, if it failed.
     ///
     /// Held rather than re-derived so a script that throws is not re-run on
@@ -134,7 +134,7 @@ impl ScriptView {
             dirty: true,
             retired: false,
             policy,
-            theme: None,
+            theme_revision: None,
             error: None,
             ownership,
             runtime,
@@ -357,9 +357,9 @@ impl Render for ScriptView {
         if self.is_retired() {
             return div().into_any_element();
         }
-        let theme = crate::runtime::theme_tokens::sync(cx);
-        if self.theme.as_ref() != Some(&theme) {
-            self.theme = Some(theme);
+        let revision = crate::runtime::theme_tokens::sync(cx);
+        if self.theme_revision != Some(revision) {
+            self.theme_revision = Some(revision);
             self.dirty = true;
         }
         if self.dirty {

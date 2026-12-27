@@ -61,6 +61,14 @@ globalThis.window = {
 globalThis.localStorage = globalThis.window.localStorage;
 globalThis.sessionStorage = globalThis.window.sessionStorage;
 
+const freezeTheme = (value) => {
+  if (value !== null && typeof value === "object") {
+    for (const token of Object.values(value)) freezeTheme(token);
+    Object.freeze(value);
+  }
+  return value;
+};
+
 let cachedThemeSource;
 let cachedTheme;
 let cachedThemeRevision = -1;
@@ -70,12 +78,8 @@ const refreshTheme = () => {
   if (!globalThis.__theme_dirty && revision === cachedThemeRevision) return;
   const source = __theme_snapshot();
   if (source !== cachedThemeSource) {
+    cachedTheme = freezeTheme(JSON.parse(source));
     cachedThemeSource = source;
-    cachedTheme = JSON.parse(source);
-    Object.freeze(cachedTheme.colors);
-    Object.freeze(cachedTheme.spacing);
-    Object.freeze(cachedTheme.radius);
-    Object.freeze(cachedTheme);
   }
   cachedThemeRevision = revision;
   globalThis.__theme_dirty = false;
