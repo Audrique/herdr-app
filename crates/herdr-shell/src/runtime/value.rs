@@ -55,6 +55,12 @@ pub enum Bridged {
 }
 
 impl Bridged {
+    pub(crate) fn finite_number(&self) -> Option<f32> {
+        let Self::Number(n) = self else { return None };
+        let number = *n as f32;
+        number.is_finite().then_some(number)
+    }
+
     pub(crate) fn integer(&self) -> Option<i64> {
         match self {
             Self::Number(n) => safe_integer(*n),

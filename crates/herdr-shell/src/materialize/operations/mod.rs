@@ -3,15 +3,14 @@ pub(super) use behavior::apply_behavior;
 
 use super::{Children, SlotSpecs};
 use crate::components::style;
-use crate::materialize::motion::timeline::Loop;
-use crate::materialize::motion::{Motion, MotionPolicy, MotionProperty, set_motion};
+use crate::materialize::motion::set_motion;
 use crate::materialize::{Behavior, StateStyles};
-use crate::runtime::value::{Bridged, checked_milliseconds};
-use crate::view::spec::methods::{ChromeHook, Event, MotionMethod, MouseEvent, StateStyle};
+use crate::runtime::value::Bridged;
+use crate::view::spec::methods::{ChromeHook, Event, MouseEvent, StateStyle};
+use crate::view::spec::motion::{Animation, Motion};
 use crate::view::spec::{SpecArena, SpecId, SpecNode, SpecOp};
 use gpui::StyleRefinement;
 use smallvec::SmallVec;
-use std::time::Duration;
 
 pub(in crate::materialize) fn resolve_ops(
     arena: &SpecArena,
@@ -35,88 +34,14 @@ pub(in crate::materialize) fn resolve_ops(
                 refinement = style::apply_nullary(*index, refinement);
             }
             SpecOp::ParamStyle(param, value) => apply_style(param, value, &mut refinement),
-            SpecOp::Motion(MotionMethod::Transition, args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(duration),
-                    Bridged::Number(delay),
-                    Bridged::Str(easing),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    set_motion(
-                        &mut motions,
-                        Motion {
-                            property,
-                            policy: MotionPolicy::Transition {
-                                duration: checked_milliseconds(*duration).unwrap_or(Duration::ZERO),
-                                delay: checked_milliseconds(*delay).unwrap_or(Duration::ZERO),
-                                easing: easing.clone(),
-                            },
-                        },
-                    );
-                }
+            SpecOp::Motion(Animation::Track(motion)) => set_motion(&mut motions, *motion),
+            SpecOp::Motion(Animation::Spin(period)) => behavior.spin = Some(*period),
+            SpecOp::Motion(Animation::Frames(ms, list)) => {
+                behavior.frames = Some((*ms, list.clone()))
             }
-            SpecOp::Motion(MotionMethod::Spring, args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(response),
-                    Bridged::Number(damping),
-                    Bridged::Number(epsilon),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    set_motion(
-                        &mut motions,
-                        Motion {
-                            property,
-                            policy: MotionPolicy::Spring {
-                                response: checked_milliseconds(*response).unwrap_or(Duration::ZERO),
-                                damping: *damping as f32,
-                                epsilon: *epsilon as f32,
-                            },
-                        },
-                    );
-                }
-            }
-            SpecOp::Motion(MotionMethod::Spin, args) => {
-                if let [Bridged::Number(ms)] = args.as_slice() {
-                    behavior.spin = Some(ms.max(100.0));
-                }
-            }
-            SpecOp::Motion(MotionMethod::Frames, args) => {
-                if let [Bridged::Number(ms), list @ ..] = args.as_slice() {
-                    let list: Vec<String> = list
-                        .iter()
-                        .filter_map(|s| match s {
-                            Bridged::Str(s) => Some(s.clone()),
-                            _ => None,
-                        })
-                        .collect();
-                    if !list.is_empty() {
-                        behavior.frames = Some((ms.max(16.0), list));
-                    }
-                }
-            }
-            SpecOp::Motion(MotionMethod::Loop, args) => {
-                if let [
-                    Bridged::Str(property),
-                    Bridged::Number(from),
-                    Bridged::Number(to),
-                    Bridged::Number(period),
-                    Bridged::Str(easing),
-                ] = args.as_slice()
-                    && let Some(property) = MotionProperty::parse(property)
-                {
-                    behavior.loops.retain(|l| l.property != property);
-                    behavior.loops.push(Loop {
-                        property,
-                        from: *from as f32,
-                        to: *to as f32,
-                        period: period.max(100.0),
-                        easing: easing.clone(),
-                    });
-                }
+            SpecOp::Motion(Animation::Loop(animation)) => {
+                behavior.loops.retain(|l| l.property != animation.property);
+                behavior.loops.push(*animation);
             }
             SpecOp::Property(name, args) => apply_behavior(&mut behavior, *name, args),
             // The path builder reads these in order, with the final drawing bounds.

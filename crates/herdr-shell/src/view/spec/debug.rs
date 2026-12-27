@@ -1,6 +1,5 @@
-use super::methods::MotionMethod;
+use super::motion::{Animation, Motion};
 use super::{Component, SpecArena, SpecId, SpecOp, TextViewFormat};
-use crate::runtime::value::Bridged;
 
 impl SpecArena {
     /// A stable textual dump, used by snapshot tests. Rendering never needs a
@@ -92,38 +91,47 @@ impl SpecArena {
                 SpecOp::ParamStyle(param, value) => {
                     out.push_str(&format!(" .{}[{value:?}]", param.name))
                 }
-                SpecOp::Motion(MotionMethod::Transition, args) => {
-                    if let [
-                        Bridged::Str(property),
-                        Bridged::Number(duration),
-                        Bridged::Number(delay),
-                        Bridged::Str(easing),
-                    ] = args.as_slice()
-                    {
-                        out.push_str(&format!(
-                            " :transition({property}, {duration}ms, {delay}ms, {easing})"
-                        ));
-                    } else {
-                        out.push_str(" :transition(?)");
+                SpecOp::Motion(Animation::Track(track)) => {
+                    let property = track.property().channel();
+                    let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.0;
+                    match track {
+                        Motion::Transition {
+                            duration,
+                            delay,
+                            easing,
+                            ..
+                        } => out.push_str(&format!(
+                            " :transition({property}, {}ms, {}ms, {})",
+                            ms(*duration),
+                            ms(*delay),
+                            easing.name()
+                        )),
+                        Motion::Spring {
+                            response,
+                            damping,
+                            epsilon,
+                            ..
+                        } => out.push_str(&format!(
+                            " :spring({property}, {}ms, {damping}, {epsilon})",
+                            ms(*response)
+                        )),
                     }
                 }
-                SpecOp::Motion(MotionMethod::Spring, args) => {
-                    if let [
-                        Bridged::Str(property),
-                        Bridged::Number(response),
-                        Bridged::Number(damping),
-                        Bridged::Number(epsilon),
-                    ] = args.as_slice()
-                    {
-                        out.push_str(&format!(
-                            " :spring({property}, {response}ms, {damping}, {epsilon})"
-                        ));
-                    } else {
-                        out.push_str(" :spring(?)");
-                    }
+                SpecOp::Motion(Animation::Loop(animation)) => out.push_str(&format!(
+                    " :loop({}, {}, {}, {}ms, {})",
+                    animation.property.channel(),
+                    animation.from,
+                    animation.to,
+                    animation.period,
+                    animation.easing.name()
+                )),
+                SpecOp::Motion(Animation::Spin(period)) => {
+                    out.push_str(&format!(" :spin({period:?})"))
+                }
+                SpecOp::Motion(Animation::Frames(ms, frames)) => {
+                    out.push_str(&format!(" :frames({ms}ms, {frames:?})"))
                 }
                 SpecOp::Property(name, args) => out.push_str(&format!(" :{name}{args:?}")),
-                SpecOp::Motion(name, args) => out.push_str(&format!(" :{name}{args:?}")),
                 SpecOp::Path(name, args) => out.push_str(&format!(" :{name}{args:?}")),
                 SpecOp::Mouse(name, button, _) => out.push_str(&format!(
                     " :{name}_{}(fn)",

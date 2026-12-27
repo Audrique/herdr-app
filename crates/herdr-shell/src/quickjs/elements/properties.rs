@@ -5,10 +5,6 @@ use crate::{
 };
 use rquickjs::{Ctx, Exception, Result as JsResult};
 
-fn finite_number(value: &Bridged) -> Option<f32> {
-    value.as_f32().ok().filter(|n| n.is_finite())
-}
-
 pub(super) fn validate(ctx: &Ctx<'_>, name: Property, args: &[Bridged]) -> JsResult<()> {
     let first = args.first();
     let text = || match first {
@@ -27,7 +23,7 @@ pub(super) fn validate(ctx: &Ctx<'_>, name: Property, args: &[Bridged]) -> JsRes
                 "tooltip(text) expects a string; a tooltip built from an element is not bound yet",
             ));
         }
-        Property::Value if first.and_then(finite_number).is_none() => {
+        Property::Value if first.and_then(Bridged::finite_number).is_none() => {
             return Err(invalid("value(percent) expects a number between 0 and 100"));
         }
         Property::SetPosition => {
@@ -40,14 +36,14 @@ pub(super) fn validate(ctx: &Ctx<'_>, name: Property, args: &[Bridged]) -> JsRes
             }
         }
         Property::SizeRange => {
-            let min = first.and_then(finite_number).ok_or_else(|| {
+            let min = first.and_then(Bridged::finite_number).ok_or_else(|| {
                 Exception::throw_range(
                     ctx,
                     "size_range minimum does not fit the native pixel range",
                 )
             })?;
             if let Some(max) = args.get(1) {
-                let max = finite_number(max).ok_or_else(|| {
+                let max = max.finite_number().ok_or_else(|| {
                     Exception::throw_range(
                         ctx,
                         "size_range maximum does not fit the native pixel range",

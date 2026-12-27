@@ -3,11 +3,10 @@ use crate::runtime::placement::{ANCHOR_NAMES, anchor_from_name};
 use crate::materialize::Behavior;
 use crate::materialize::interaction::focus::{with_aria, with_gpui_focus};
 use crate::materialize::interaction::should_dispatch_hover;
-use crate::materialize::motion::{
-    Motion, MotionPolicy, MotionProperty, motion_element_id, set_motion,
-};
+use crate::materialize::motion::{motion_element_id, set_motion};
 use crate::materialize::operations::apply_behavior;
 use crate::runtime::value::Bridged;
+use crate::view::spec::motion::{Curve, Motion, MotionProperty};
 use crate::view::spec::{Component, methods::Property};
 use gpui::{Bounds, InteractiveElement, div};
 use smallvec::SmallVec;
@@ -62,29 +61,25 @@ fn the_last_motion_policy_for_a_property_wins() {
     let mut motions = SmallVec::new();
     set_motion(
         &mut motions,
-        Motion {
+        Motion::Transition {
             property: MotionProperty::Left,
-            policy: MotionPolicy::Transition {
-                duration: Duration::from_millis(100),
-                delay: Duration::ZERO,
-                easing: "linear".to_owned(),
-            },
+            duration: Duration::from_millis(100),
+            delay: Duration::ZERO,
+            easing: Curve::Linear,
         },
     );
     set_motion(
         &mut motions,
-        Motion {
+        Motion::Spring {
             property: MotionProperty::Left,
-            policy: MotionPolicy::Spring {
-                response: Duration::from_millis(300),
-                damping: 0.8,
-                epsilon: 0.001,
-            },
+            response: Duration::from_millis(300),
+            damping: 0.8,
+            epsilon: 0.001,
         },
     );
 
     assert_eq!(motions.len(), 1);
-    assert!(matches!(motions[0].policy, MotionPolicy::Spring { .. }));
+    assert!(matches!(motions[0], Motion::Spring { .. }));
 }
 
 /// The accessibility calls land on the fields GPUI reads them back from.

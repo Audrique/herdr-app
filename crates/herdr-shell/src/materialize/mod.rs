@@ -21,12 +21,13 @@ use crate::materialize::interaction::focus::{
     content_focus, tracked_focus, warn_unhonoured_a11y, with_aria, with_gpui_focus,
 };
 use crate::materialize::interaction::with_input_handlers;
-use crate::materialize::motion::timeline::{Loop, apply_loops, svg_animation};
+use crate::materialize::motion::timeline::{apply_loops, svg_animation};
 use crate::materialize::motion::{apply_motion, motion_element_id};
 use crate::materialize::operations::{resolve_ops, warn_unsupported, warn_without_surface};
 use crate::materialize::slots::{resolve_slot, take_slot, warn_unread_slots};
 use crate::quickjs::ShellRuntime;
 use crate::view::snapshot::RenderSnapshot;
+use crate::view::spec::motion::Loop;
 use crate::view::spec::{CallbackId, Component, SpecArena, SpecId, SpecNode};
 use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
@@ -137,9 +138,9 @@ impl StateStyles {
 
 #[derive(Default)]
 struct Behavior {
-    frames: Option<(f64, Vec<String>)>,
+    frames: Option<(f64, Rc<[String]>)>,
     loops: SmallVec<[Loop; 1]>,
-    spin: Option<f64>,
+    spin: Option<Duration>,
     disabled: bool,
     selectable: Option<bool>,
     text_scrollable: Option<bool>,

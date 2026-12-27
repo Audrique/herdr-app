@@ -5,10 +5,9 @@ mod component;
 mod debug;
 mod dock;
 pub(crate) mod methods;
+pub(crate) mod motion;
 pub(crate) use dock::{DockAction, DockCommand};
-use methods::{
-    ChromeHook, Event, MotionMethod, MouseEvent, PathMethod, Property, Slot, StateStyle,
-};
+use methods::{ChromeHook, Event, MouseEvent, PathMethod, Property, Slot, StateStyle};
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +42,7 @@ pub(crate) enum SpecOp {
     NullaryStyle(u16),
     ParamStyle(&'static crate::components::style::Parameter, Bridged),
     Property(Property, Params),
-    Motion(MotionMethod, Params),
+    Motion(motion::Animation),
     Path(PathMethod, Params),
     Callback(Event, CallbackId),
     Mouse(MouseEvent, gpui::MouseButton, CallbackId),

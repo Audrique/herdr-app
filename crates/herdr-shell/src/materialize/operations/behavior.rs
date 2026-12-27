@@ -26,7 +26,7 @@ pub(in crate::materialize) fn apply_behavior(
         }
         Property::AriaLevel => {
             behavior.aria_level = first
-                .and_then(|value| value.as_f32().ok())
+                .and_then(Bridged::finite_number)
                 .map(|level| level.max(1.0) as usize);
         }
         Property::KeepMounted => behavior.keep_mounted = flag,
@@ -66,7 +66,7 @@ pub(in crate::materialize) fn apply_behavior(
         Property::RawHtml => behavior.raw_html = Some(flag),
         Property::Selected => behavior.selected = flag,
         Property::Checked => behavior.checked = flag,
-        Property::Value => behavior.value = first.and_then(|value| value.as_f32().ok()),
+        Property::Value => behavior.value = first.and_then(Bridged::finite_number),
         Property::Indeterminate => behavior.indeterminate = flag,
         Property::Pressed => behavior.pressed = flag,
         Property::Start => behavior.start = flag,
@@ -98,8 +98,8 @@ pub(in crate::materialize) fn apply_behavior(
             });
         }
         Property::ScrollSize => {
-            let width = first.and_then(|value| value.as_f32().ok());
-            let height = args.get(1).and_then(|value| value.as_f32().ok());
+            let width = first.and_then(Bridged::finite_number);
+            let height = args.get(1).and_then(Bridged::finite_number);
             if let (Some(width), Some(height)) = (width, height) {
                 behavior.scroll_size = Some(gpui::size(gpui::px(width), gpui::px(height)));
             }
@@ -108,11 +108,11 @@ pub(in crate::materialize) fn apply_behavior(
         Property::ControlsRight => behavior.controls_right = true,
         Property::PanelVisible => behavior.visible = Some(flag),
         Property::PanelSize => {
-            behavior.panel_size = first.and_then(|value| value.as_f32().ok()).map(gpui::px);
+            behavior.panel_size = first.and_then(Bridged::finite_number).map(gpui::px);
         }
         Property::SizeRange => {
-            if let Some(min) = first.and_then(|value| value.as_f32().ok()) {
-                let max = args.get(1).and_then(|value| value.as_f32().ok());
+            if let Some(min) = first.and_then(Bridged::finite_number) {
+                let max = args.get(1).and_then(Bridged::finite_number);
                 behavior.size_range = Some(gpui::px(min)..max.map_or(Pixels::MAX, gpui::px));
             }
         }

@@ -2,7 +2,7 @@ use super::{arguments::Arguments, properties};
 use crate::components::{mouse, style};
 use crate::quickjs::ShellRuntime;
 use crate::runtime::value::Bridged;
-use crate::view::spec::{DockAction, SpecId, SpecOp, methods::BuilderMethod};
+use crate::view::spec::{DockAction, SpecId, SpecOp, methods::BuilderMethod, motion::Animation};
 use rquickjs::{Ctx, Exception, Result as JsResult};
 
 pub(in crate::quickjs) fn unknown_method(name: &str) -> String {
@@ -88,7 +88,11 @@ impl ShellRuntime {
                     SpecOp::Property(property, params)
                 }
                 Some(BuilderMethod::MotionMethod(motion)) => {
-                    SpecOp::Motion(motion, args.values(method)?)
+                    let animation =
+                        Animation::parse(motion, args.values(method)?).map_err(|error| {
+                            Exception::throw_type(ctx, &format!("{method}: {error}"))
+                        })?;
+                    SpecOp::Motion(animation)
                 }
                 Some(BuilderMethod::PathMethod(command)) => {
                     SpecOp::Path(command, args.values(method)?)
