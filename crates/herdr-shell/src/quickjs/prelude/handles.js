@@ -1,5 +1,7 @@
 // Retained state is held by handle; the methods close over it so nothing has
 // to read it back off `this`.
+const retained = (handle) => ({ __handle: handle, release: () => __entity_release(handle) });
+
 const tokenStateMethods = (handle, invoke) =>
   Object.fromEntries(
     [
@@ -17,7 +19,7 @@ const setValue = (handle, setText, invoke) => (next) =>
   next !== null && typeof next === "object" ? invoke(handle, "set_value", [next]) : setText(handle, String(next ?? ""));
 const inputState = (handle) => ({
   ...tokenStateMethods(handle, __input_token_call),
-  __handle: handle,
+  ...retained(handle),
   value: () => __input_value(handle),
   set_value: setValue(handle, __input_set_value, __input_token_call),
   on: (event, handler) => __input_on(handle, String(event), handler),
@@ -31,14 +33,13 @@ const inputState = (handle) => ({
   set_loading: (loading) => __input_set_loading(handle, Boolean(loading)),
   focus: () => __input_focus(handle),
   blur: () => __input_blur(handle),
-  release: () => __input_release(handle),
 });
 
 // The multi-line state shares almost all of its surface with the single-line
 // one, and adds the three calls that only mean anything once text can wrap.
 const textareaState = (handle) => ({
   ...tokenStateMethods(handle, __textarea_token_call),
-  __handle: handle,
+  ...retained(handle),
   value: () => __textarea_value(handle),
   set_value: setValue(handle, __textarea_set_value, __textarea_token_call),
   on: (event, handler) => __textarea_on(handle, String(event), handler),
@@ -52,7 +53,6 @@ const textareaState = (handle) => ({
   set_soft_wrap: (wrap) => __textarea_set_soft_wrap(handle, Boolean(wrap)),
   focus: () => __textarea_focus(handle),
   blur: () => __textarea_blur(handle),
-  release: () => __textarea_release(handle),
 });
 
 // A slider's value crosses as an array either way, because a bare number
@@ -73,20 +73,19 @@ const sliderValues = (value, api) => {
 };
 
 const sliderState = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   value: () => sliderValue(__slider_value(handle)),
   set_value: (next) => __slider_set_value(handle, sliderValues(next, "set_value(value)")),
   min_value: () => __slider_bounds(handle)[0],
   max_value: () => __slider_bounds(handle)[1],
   step_value: () => __slider_bounds(handle)[2],
   on: (event, handler) => __slider_on(handle, String(event), handler),
-  release: () => __slider_release(handle),
 });
 
 // A one-time code. `len` is read rather than set: base fixes it when the
 // state is created and offers no setter, because it is what the state is.
 const otpState = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   value: () => __otp_value(handle),
   set_value: (next) => __otp_set_value(handle, String(next ?? "")),
   len: () => __otp_len(handle),
@@ -94,7 +93,6 @@ const otpState = (handle) => ({
   set_masked: (masked) => __otp_set_masked(handle, Boolean(masked)),
   focus: () => __otp_focus(handle),
   on: (event, handler) => __otp_on(handle, String(event), handler),
-  release: () => __otp_release(handle),
 });
 
 // A calendar's month, and the date chosen in it.
@@ -134,7 +132,7 @@ const calendarParts = (value, api) => {
   return [value];
 };
 const calendarState = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   month_days: () => __calendar_month_days(handle),
   year: () => __calendar_year(handle),
   month: () => __calendar_month(handle),
@@ -144,14 +142,12 @@ const calendarState = (handle) => ({
   next_month: () => __calendar_next_month(handle),
   prev_month: () => __calendar_prev_month(handle),
   on: (event, handler) => __calendar_on(handle, String(event), (parts, cx) => handler(calendarDate(parts), cx)),
-  release: () => __calendar_release(handle),
 });
 
 const focusHandle = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   focus: () => __focus_focus(handle),
   is_focused: () => __focus_is_focused(handle),
-  release: () => __focus_release(handle),
 });
 
 // `__entity` is the discriminant `.child()` needs: every retained handle in
@@ -180,7 +176,7 @@ const scrollPosition = (handle) => ({
 });
 
 const scrollHandle = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   scroll_to_item: (index) => {
     if (!Number.isSafeInteger(index) || index < 0) {
       throw new TypeError("scroll_to_item(index) needs a whole, non-negative index");
@@ -188,11 +184,10 @@ const scrollHandle = (handle) => ({
     __scroll_to_item(handle, index);
   },
   ...scrollPosition(handle),
-  release: () => __scroll_release(handle),
 });
 
 const virtualScrollHandle = (handle) => ({
-  __handle: handle,
+  ...retained(handle),
   // The strategy is base's own word for where the item lands. `top` puts it
   // at the near edge, `center` in the middle; base's default is `top`.
   scroll_to_item: (index, strategy) => {
@@ -203,5 +198,4 @@ const virtualScrollHandle = (handle) => ({
   },
   scroll_to_bottom: () => __virtual_scroll_to_bottom(handle),
   ...scrollPosition(handle),
-  release: () => __virtual_scroll_release(handle),
 });

@@ -144,7 +144,7 @@ const dockAreaElement = (area) => {
 
 const dockArea = (handle) => ({
   __dock: handle,
-  __handle: handle,
+  ...retained(handle),
   add_panel: (view, options) => {
     if (typeof view?.__handle !== "number" || !view.__entity) {
       throw new TypeError(
@@ -202,5 +202,4 @@ const dockArea = (handle) => ({
   is_zoomed: () => __dock_is_zoomed(handle),
   zoom_out: () => __dock_zoom_out(handle),
   on: (event, handler) => __dock_on(handle, String(event), handler),
-  release: () => __dock_release(handle),
 });

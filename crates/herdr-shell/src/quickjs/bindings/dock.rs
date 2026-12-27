@@ -472,16 +472,6 @@ pub fn install(
 
     install_elements(&globals, runtime.clone())?;
 
-    let discard = runtime.clone();
-    globals.set(
-        "__dock_release",
-        Func::from(move |handle: EntityHandle| {
-            discard
-                .upgrade()
-                .is_some_and(|runtime| runtime.entities().release(handle))
-        }),
-    )?;
-
     Ok(())
 }
 

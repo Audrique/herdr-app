@@ -42,7 +42,7 @@ impl ShellRuntime {
             host::install(ctx, &module)?;
             host_modules::install(ctx)?;
             theme::install(ctx, &module)?;
-            entities::install(ctx, &module, runtime.clone())?;
+            entities::install(&globals, &runtime)?;
             dock::install(ctx, &module, runtime)?;
             tasks::install(ctx, &module)?;
             standard::install(ctx)?;

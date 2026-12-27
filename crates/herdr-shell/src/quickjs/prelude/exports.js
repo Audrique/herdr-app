@@ -178,7 +178,7 @@ globalThis.__gpui = {
     new: (options = {}) => {
       const handle = __editor_state_new(JSON.stringify(options));
       return {
-        __handle: handle,
+        ...retained(handle),
         selected_range: () => __editor_text_call(handle, "selected_range", []),
         set_selected_range: (range) => __editor_text_call(handle, "set_selected_range", [range]),
         replace: (text) => __editor_text_call(handle, "replace", [String(text)]),
@@ -190,7 +190,6 @@ globalThis.__gpui = {
         focus: () => __editor_focus(handle),
         blur: () => __editor_blur(handle),
         set_soft_wrap: (wrap) => __editor_set_soft_wrap(handle, Boolean(wrap)),
-        release: () => __editor_release(handle),
       };
     },
   },
